@@ -1,13 +1,7 @@
 module test.claim.empty_list_element_fabrication_witness
 
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
-import gunbc.compile_diagnostic_census { census_blocking_rows, CensusObserved, CensusNotRunnable }
-import gunbc.compile_census_probe { blocking_class_census, census_verdict, census_exit}
-import std.process { ProcessExit }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data red_both_branches_empty_source: String = "module probe_empty_list_join\ntype Row { label: String }\nfn both_empty(flag: Bool) -> List<String> {\n  let picked = if flag { [] } else { [] }\n  picked |> map(r => r.label)\n}\n"
 
@@ -15,13 +9,13 @@ data green_one_branch_typed_source: String = "module probe_empty_list_typed_arm\
 
 fn compiles_with_no_blocking_diagnostic(source: String) -> Bool {
   match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => (census_blocking_rows(rows: rows) |> count) == 0
-    CensusNotRunnable { cause: _ } => false
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => (gunbc.compile_diagnostic_census.census_blocking_rows(rows: rows) |> count) == 0
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => false
   }
 }
 
-test fn an_empty_list_in_both_branches_does_not_fabricate_a_unit_element() -> ProcessExit {
-  census_exit(census_verdict(census: blocking_class_census(source: red_both_branches_empty_source, wanted_class: "InternalError"), holds: fn(n) { n >= 1 }))
+test fn an_empty_list_in_both_branches_does_not_fabricate_a_unit_element() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_exit(gunbc.compile_census_probe.census_verdict(census: gunbc.compile_census_probe.blocking_class_census(source: red_both_branches_empty_source, wanted_class: "InternalError"), holds: fn(n) { n >= 1 }))
 }
 
 test fn a_typed_branch_beside_an_empty_one_still_resolves() -> Bool {

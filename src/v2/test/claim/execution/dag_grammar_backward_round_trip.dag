@@ -1,145 +1,131 @@
 module v2.test.claim.execution.dag_grammar_backward_round_trip
 
-import v2.compiler.program_assembly { dag_prepared_grammar }
-import gunbc.instruments.dag_emit_real_grammar_round_trips { dag_round_trip_parse, dag_round_trips }
-import v2.extdeps.languages.dag { dag_emit_parse_tree, dag_emit_parse_tree_with_root, dag_grammar_root }
-import std.algebra { list_snoc_item, length }
-import std.types { List }
-import v2.std.diagnostic { Accepted, Diagnostic, Outcome, Rejected, bind_outcome, node_locus, outcome_accepted }
-import v2.std.fn_index { non_empty_diagnostics_list }
-import v2.std.grammar { GrammarProduction, GrammarRoot, Sequence, grammar_atom, grammar_emit_parse_tree, grammar_expr_terminal, node_atom_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.node { Conj, Authored, Edge, Node, Symbol, TypeNode, NotADeclaration }
-import v2.std.node_query { NamedChildAmbiguous, NamedChildFound, NamedChildMissing, named_child_lookup }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn rt_parse(text: String) -> Outcome<Node> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: prepared, diagnostics: _ } => dag_round_trip_parse(prepared: prepared, text: text)
+fn rt_parse(text: String) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => gunbc.instruments.dag_emit_real_grammar_round_trips.dag_round_trip_parse(prepared: prepared, text: text)
   }
 }
 
-fn rt_emit_of(text: String) -> Outcome<String> {
-  bind_outcome(o: rt_parse(text: text), f: fn(tree) { dag_emit_parse_tree(tree: tree) })
+fn rt_emit_of(text: String) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(o: rt_parse(text: text), f: fn(tree) { v2.extdeps.languages.dag.dag_emit_parse_tree(tree: tree) })
 }
 
 data rt_data_decl_source: String = "module rt.data_decl\ndata m: Int = 1\n"
 
-test fn a_data_declaration_round_trips_holds() -> Bool { dag_round_trips(text: rt_data_decl_source) }
+test fn a_data_declaration_round_trips_holds() -> Bool { gunbc.instruments.dag_emit_real_grammar_round_trips.dag_round_trips(text: rt_data_decl_source) }
 
-fn rt_root_without(production: Symbol) -> GrammarRoot {
-  let root = dag_grammar_root()
-  GrammarRoot {
+fn rt_root_without(production: v2.std.node.Symbol) -> v2.std.grammar.GrammarRoot {
+  let root = v2.extdeps.languages.dag.dag_grammar_root()
+  v2.std.grammar.GrammarRoot {
     start: root.start,
-    productions: fold(root.productions, init: [], f: fn(acc, p) { if p.name == production { acc } else { list_snoc_item(xs: acc, item: p) } }),
+    productions: fold(root.productions, init: [], f: fn(acc, p) { if p.name == production { acc } else { std.algebra.list_snoc_item(xs: acc, item: p) } }),
     sync_tokens: root.sync_tokens
   }
 }
 
-fn rt_stamp_of(node: Node) -> Optional<Symbol> {
-  match named_child_lookup(root: node, name: ^grammar_production_identity_node_projection) {
-    NamedChildFound { target: t } => node_atom_identity_optional(node: t)
-    NamedChildMissing => optional_absent()
-    NamedChildAmbiguous => optional_absent()
+fn rt_stamp_of(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
+  match v2.std.node_query.named_child_lookup(root: node, name: ^grammar_production_identity_node_projection) {
+    v2.std.node_query.NamedChildFound { target: t } => v2.std.grammar.node_atom_identity_optional(node: t)
+    v2.std.node_query.NamedChildMissing => std.optional.optional_absent()
+    v2.std.node_query.NamedChildAmbiguous => std.optional.optional_absent()
   }
 }
 
-fn rt_first_stamped(node: Node, emitted: Symbol) -> Optional<Node> {
+fn rt_first_stamped(node: v2.std.node.Node, emitted: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   match rt_stamp_of(node: node) {
-    Present { value: s } =>
+    std.optional.Present { value: s } =>
       if s == emitted {
-        optional_present(value: node)
+        std.optional.optional_present(value: node)
       } else {
         rt_first_stamped_in_children(node: node, emitted: emitted)
       }
-    Absent => rt_first_stamped_in_children(node: node, emitted: emitted)
+    std.optional.Absent => rt_first_stamped_in_children(node: node, emitted: emitted)
   }
 }
 
-fn rt_first_stamped_in_children(node: Node, emitted: Symbol) -> Optional<Node> {
+fn rt_first_stamped_in_children(node: v2.std.node.Node, emitted: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   fold(
     node.children,
-    init: optional_absent(),
+    init: std.optional.optional_absent(),
     f: fn(found, e) {
       match found {
-        Present { value: n } => optional_present(value: n)
-        Absent => rt_first_stamped(node: e.target, emitted: emitted)
+        std.optional.Present { value: n } => std.optional.optional_present(value: n)
+        std.optional.Absent => rt_first_stamped(node: e.target, emitted: emitted)
       }
     }
   )
 }
 
-fn rt_refused_at(ds: List<Diagnostic>, reason: Symbol, at: Node) -> Bool {
-  fold(ds, init: false, f: fn(acc, d) { acc || ((d.reason == reason) && (d.at == node_locus(node: at))) })
+fn rt_refused_at(ds: std.types.List<v2.std.diagnostic.Diagnostic>, reason: v2.std.node.Symbol, at: v2.std.node.Node) -> Bool {
+  fold(ds, init: false, f: fn(acc, d) { acc || ((d.reason == reason) && (d.at == v2.std.diagnostic.node_locus(node: at))) })
 }
 
 test fn a_production_missing_its_row_refuses_located_at_its_capture_holds() -> Bool {
   match rt_parse(text: rt_data_decl_source) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       match rt_first_stamped(node: tree, emitted: ^dag_surface_data_decl) {
-        Absent => false
-        Present { value: capture } =>
-          match dag_emit_parse_tree_with_root(root: rt_root_without(production: ^dag_production_data_decl), tree: tree) {
-            Accepted { value: _, diagnostics: _ } => false
-            Rejected { diagnostics: ds } => rt_refused_at(ds: non_empty_diagnostics_list(d: ds), reason: ^grammar_emit_production_unknown, at: capture)
+        std.optional.Absent => false
+        std.optional.Present { value: capture } =>
+          match v2.extdeps.languages.dag.dag_emit_parse_tree_with_root(root: rt_root_without(production: ^dag_production_data_decl), tree: tree) {
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+            v2.std.diagnostic.Rejected { diagnostics: ds } => rt_refused_at(ds: v2.std.fn_index.non_empty_diagnostics_list(d: ds), reason: ^grammar_emit_production_unknown, at: capture)
           }
       }
   }
 }
 
-fn rt_edge(name: Symbol, target: Node) -> Edge { Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration } }
+fn rt_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge { v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration } }
 
-fn rt_conj(children: List<Edge>) -> Node { Node { kind: TypeNode { connective: Conj }, children: children, occurrence_id: OccurrenceSynthetic } }
+fn rt_conj(children: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node { v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: children, occurrence_id: std.occurrence_identity.OccurrenceSynthetic } }
 
-fn rt_probe_root() -> GrammarRoot {
-  GrammarRoot {
+fn rt_probe_root() -> v2.std.grammar.GrammarRoot {
+  v2.std.grammar.GrammarRoot {
     start: ^rt_probe_production,
     productions: [
-      GrammarProduction {
+      v2.std.grammar.GrammarProduction {
         name: ^rt_probe_production,
-        expression: Sequence { left: grammar_expr_terminal(token_class: ^rt_probe_a), right: grammar_expr_terminal(token_class: ^rt_probe_b) },
-        emitted: grammar_atom(identity: ^rt_probe_emitted)
+        expression: v2.std.grammar.Sequence { left: v2.std.grammar.grammar_expr_terminal(token_class: ^rt_probe_a), right: v2.std.grammar.grammar_expr_terminal(token_class: ^rt_probe_b) },
+        emitted: v2.std.grammar.grammar_atom(identity: ^rt_probe_emitted)
       }
     ],
     sync_tokens: []
   }
 }
 
-fn rt_probe_left() -> Edge { rt_edge(name: ^grammar_sequence_left_node_projection, target: grammar_atom(identity: ^rt_probe_a)) }
+fn rt_probe_left() -> v2.std.node.Edge { rt_edge(name: ^grammar_sequence_left_node_projection, target: v2.std.grammar.grammar_atom(identity: ^rt_probe_a)) }
 
-fn rt_probe_right() -> Edge { rt_edge(name: ^grammar_sequence_right_node_projection, target: grammar_atom(identity: ^rt_probe_b)) }
+fn rt_probe_right() -> v2.std.node.Edge { rt_edge(name: ^grammar_sequence_right_node_projection, target: v2.std.grammar.grammar_atom(identity: ^rt_probe_b)) }
 
-fn rt_probe_tree(captured: Node) -> Node {
+fn rt_probe_tree(captured: v2.std.node.Node) -> v2.std.node.Node {
   rt_conj(children: [
-    rt_edge(name: ^grammar_production_identity_node_projection, target: grammar_atom(identity: ^rt_probe_emitted)),
+    rt_edge(name: ^grammar_production_identity_node_projection, target: v2.std.grammar.grammar_atom(identity: ^rt_probe_emitted)),
     rt_edge(name: ^grammar_production_captured_node_projection, target: captured)
   ])
 }
 
 test fn a_duplicated_projection_edge_refuses_as_ambiguous_holds() -> Bool {
   let captured = rt_conj(children: [rt_probe_left(), rt_probe_left(), rt_probe_right()])
-  match grammar_emit_parse_tree(root: rt_probe_root(), tree: rt_probe_tree(captured: captured)) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: ds } => rt_refused_at(ds: non_empty_diagnostics_list(d: ds), reason: ^grammar_emit_projection_ambiguous, at: captured)
+  match v2.std.grammar.grammar_emit_parse_tree(root: rt_probe_root(), tree: rt_probe_tree(captured: captured)) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: ds } => rt_refused_at(ds: v2.std.fn_index.non_empty_diagnostics_list(d: ds), reason: ^grammar_emit_projection_ambiguous, at: captured)
   }
 }
 
 test fn a_single_projection_edge_walks_holds() -> Bool {
-  match grammar_emit_parse_tree(root: rt_probe_root(), tree: rt_probe_tree(captured: rt_conj(children: [rt_probe_left(), rt_probe_right()]))) {
-    Accepted { value: ts, diagnostics: _ } => length(xs: ts) == 2
-    Rejected { diagnostics: _ } => false
+  match v2.std.grammar.grammar_emit_parse_tree(root: rt_probe_root(), tree: rt_probe_tree(captured: rt_conj(children: [rt_probe_left(), rt_probe_right()]))) {
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } => std.algebra.length(xs: ts) == 2
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn the_unmutated_root_emits_the_red_fixture_holds() -> Bool {
   match rt_emit_of(text: rt_data_decl_source) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

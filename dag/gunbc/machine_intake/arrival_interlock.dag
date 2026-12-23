@@ -1,219 +1,190 @@
 module gunbc.machine_intake.arrival_interlock
 
-import std.types { NonEmptyStr, String }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import std.durable_compare_and_set { CasGeneration }
-import std.durable_exclusive_hold {
-  DurableHoldOwnerRef, DurableHoldReleaseRef,
-  DurableHoldHolderLiveness, HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable,
-  Fence, hold_fence_of, DurableHoldRef
-}
-import std.optional { Present, Absent }
-import extdeps.github.workflow_runs { Completed, WorkflowRunStatus, workflow_run_status_wire_label }
-import extdeps.github.auth { github_rest }
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestRefusal, rest_refusal_text }
-import gunbc.repository { gunbc_repository }
-import gunbc.durable_exclusive_hold_file_store {
-  file_hold_acquire, file_hold_release_assess, file_hold_release_commit, file_hold_ref,
-  FileHoldAcquireOutcome,
-  FileHoldAcquired, FileHoldOccupied, FileHoldAcquireLost, FileHoldAcquireStoreUnavailable,
-  file_hold_recover_dead_holder,
-  FileHoldDeadHolderRecovered, FileHoldDeadHolderHolderLive, FileHoldDeadHolderHolderUnobservable,
-  FileHoldDeadHolderNotEligible, FileHoldDeadHolderReleaseLost,
-  FileHoldDeadHolderReleaseStoreUnavailable, FileHoldDeadHolderReleaseKeyNotAddressable,
-  FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable,
-  FileHoldReleasePlanned, FileHoldReleaseNotEligible,
-  FileHoldReleased, FileHoldReleaseLost, FileHoldReleaseStoreUnavailable, FileHoldReleaseKeyNotSlotAddressable,
-}
-import gunbc.machine_intake.bmc_rotation_route {
-  BmcRotationRouteStanding, rotation_route_is_grounded,
-}
-import gunbc.machine_intake.arrival_subject { ArrivalSubjectAdmitted }
 
-fn arrival_slot_key(subject_wire: NonEmptyStr) -> NonEmptyStr {
-  join(["arrival:", subject_wire as String], "") as NonEmptyStr
+fn arrival_slot_key(subject_wire: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["arrival:", subject_wire as String], "") as std.types.NonEmptyStr
 }
 
 type ArrivalSlotStanding
-  = ArrivalSlotHeld { subject: ArrivalSubjectAdmitted }
-  | ArrivalSlotNotHeld { cause: NonEmptyStr }
+  = ArrivalSlotHeld { subject: gunbc.machine_intake.arrival_subject.ArrivalSubjectAdmitted }
+  | ArrivalSlotNotHeld { cause: std.types.NonEmptyStr }
 
 type ArrivalArchiveInterlockStanding
-  = ArrivalArchiveInterlockAdmitted { subject: ArrivalSubjectAdmitted }
-  | ArrivalArchiveInterlockRefused { cause: NonEmptyStr }
+  = ArrivalArchiveInterlockAdmitted { subject: gunbc.machine_intake.arrival_subject.ArrivalSubjectAdmitted }
+  | ArrivalArchiveInterlockRefused { cause: std.types.NonEmptyStr }
 
 type ArrivalBmcSecureInterlockStanding
-  = ArrivalBmcSecureInterlockAdmitted { subject: ArrivalSubjectAdmitted }
-  | ArrivalBmcSecureInterlockRefused { cause: NonEmptyStr }
+  = ArrivalBmcSecureInterlockAdmitted { subject: gunbc.machine_intake.arrival_subject.ArrivalSubjectAdmitted }
+  | ArrivalBmcSecureInterlockRefused { cause: std.types.NonEmptyStr }
 
-fn admit_arrival_archive_interlock(subject: ArrivalSubjectAdmitted, slot: ArrivalSlotStanding) -> ArrivalArchiveInterlockStanding {
+fn admit_arrival_archive_interlock(subject: gunbc.machine_intake.arrival_subject.ArrivalSubjectAdmitted, slot: ArrivalSlotStanding) -> ArrivalArchiveInterlockStanding {
   match slot {
     ArrivalSlotHeld { subject: held } =>
       if (held.wire as String) == (subject.wire as String) {
         ArrivalArchiveInterlockAdmitted { subject: subject }
       } else {
-        ArrivalArchiveInterlockRefused { cause: "arrival slot was held for a different subject" as NonEmptyStr }
+        ArrivalArchiveInterlockRefused { cause: "arrival slot was held for a different subject" as std.types.NonEmptyStr }
       }
     ArrivalSlotNotHeld { cause: c } => ArrivalArchiveInterlockRefused { cause: c }
   }
 }
 
 fn admit_arrival_bmc_secure_interlock(
-  subject: ArrivalSubjectAdmitted,
+  subject: gunbc.machine_intake.arrival_subject.ArrivalSubjectAdmitted,
   slot: ArrivalSlotStanding,
-  route: BmcRotationRouteStanding,
+  route: gunbc.machine_intake.bmc_rotation_route.BmcRotationRouteStanding,
 ) -> ArrivalBmcSecureInterlockStanding {
   match admit_arrival_archive_interlock(subject: subject, slot: slot) {
     ArrivalArchiveInterlockRefused { cause: c } => ArrivalBmcSecureInterlockRefused { cause: c }
     ArrivalArchiveInterlockAdmitted { subject: s } =>
-      if rotation_route_is_grounded(standing: route) {
+      if gunbc.machine_intake.bmc_rotation_route.rotation_route_is_grounded(standing: route) {
         ArrivalBmcSecureInterlockAdmitted { subject: s }
       } else {
-        ArrivalBmcSecureInterlockRefused { cause: "rotation route is not grounded; admit_rotation_apply refuses" as NonEmptyStr }
+        ArrivalBmcSecureInterlockRefused { cause: "rotation route is not grounded; admit_rotation_apply refuses" as std.types.NonEmptyStr }
       }
   }
 }
 
-fn arrival_slot_acquire_refusal(outcome: FileHoldAcquireOutcome) -> NonEmptyStr {
+fn arrival_slot_acquire_refusal(outcome: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireOutcome) -> std.types.NonEmptyStr {
   match outcome {
-    FileHoldAcquired { slot_key: _, owner: _, generation: _ } => "arrival slot acquire succeeded" as NonEmptyStr
-    FileHoldOccupied { slot_key: k, holder: h, generation: _ } =>
-      join(["arrival slot ", k as String, " is held by '", h as String, "'"], "") as NonEmptyStr
-    FileHoldAcquireLost { slot_key: k } => join(["lost the race for arrival slot ", k as String], "") as NonEmptyStr
-    FileHoldAcquireStoreUnavailable { slot_key: k, cause: _ } =>
-      join(["arrival slot store unavailable for ", k as String], "") as NonEmptyStr
-    FileHoldSlotUndecodable { slot_key: k, generation: _, detail: _ } =>
-      join(["arrival slot ", k as String, " is undecodable"], "") as NonEmptyStr
-    FileHoldKeyNotSlotAddressable { slot_key: k } =>
-      join(["arrival slot key ", k as String, " is not slot-addressable"], "") as NonEmptyStr
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _ } => "arrival slot acquire succeeded" as std.types.NonEmptyStr
+    gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: k, holder: h, generation: _ } =>
+      join(["arrival slot ", k as String, " is held by '", h as String, "'"], "") as std.types.NonEmptyStr
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: k } => join(["lost the race for arrival slot ", k as String], "") as std.types.NonEmptyStr
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: k, cause: _ } =>
+      join(["arrival slot store unavailable for ", k as String], "") as std.types.NonEmptyStr
+    gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: k, generation: _, detail: _ } =>
+      join(["arrival slot ", k as String, " is undecodable"], "") as std.types.NonEmptyStr
+    gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: k } =>
+      join(["arrival slot key ", k as String, " is not slot-addressable"], "") as std.types.NonEmptyStr
   }
 }
 
 type ArrivalArchiveSlotHeld sole_constructor {
-  acquisition_fence: Fence
-  subject: ArrivalSubjectAdmitted
-  slot_key: NonEmptyStr
-  owner: DurableHoldOwnerRef
-  generation: CasGeneration
+  acquisition_fence: std.durable_fence.Fence
+  subject: gunbc.machine_intake.arrival_subject.ArrivalSubjectAdmitted
+  slot_key: std.types.NonEmptyStr
+  owner: std.durable_exclusive_hold.DurableHoldOwnerRef
+  generation: std.durable_compare_and_set.CasGeneration
 }
 
 type ArrivalArchiveSlotAcquire
   = ArrivalArchiveSlotAcquired { held: ArrivalArchiveSlotHeld }
-  | ArrivalArchiveSlotAcquireRefused { cause: NonEmptyStr }
+  | ArrivalArchiveSlotAcquireRefused { cause: std.types.NonEmptyStr }
 
 type ArrivalArchiveSlotRelease
-  = ArrivalArchiveSlotReleased { generation: CasGeneration }
-  | ArrivalArchiveSlotReleaseRefused { cause: NonEmptyStr }
+  = ArrivalArchiveSlotReleased { generation: std.durable_compare_and_set.CasGeneration }
+  | ArrivalArchiveSlotReleaseRefused { cause: std.types.NonEmptyStr }
 
-fn arrival_holder_run_id(subject: ArrivalSubjectAdmitted, holder: DurableHoldOwnerRef) -> String? {
+fn arrival_holder_run_id(subject: gunbc.machine_intake.arrival_subject.ArrivalSubjectAdmitted, holder: std.durable_exclusive_hold.DurableHoldOwnerRef) -> String? {
   let prefix = join(["arrival/", subject.host as String, "/"], "")
   let raw = holder as String
   let rest = substring(s: raw, start: string_length(s: prefix), end: string_length(s: raw))
   if !starts_with(s: raw, prefix: prefix) || string_length(s: rest) == 0 {
-    Absent
+    std.optional.Absent
   } else {
-    Present { value: rest }
+    std.optional.Present { value: rest }
   }
 }
 
-fn arrival_liveness_from_status(run_id: String, observed: WorkflowRunStatus?) -> DurableHoldHolderLiveness {
+fn arrival_liveness_from_status(run_id: String, observed: extdeps.github.workflow_runs.WorkflowRunStatus?) -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
   match observed {
-    Absent =>
-      HolderLivenessUnobservable {
-        cause: join(["no status could be observed for holder run ", run_id], "") as NonEmptyStr
+    std.optional.Absent =>
+      std.durable_exclusive_hold.HolderLivenessUnobservable {
+        cause: join(["no status could be observed for holder run ", run_id], "") as std.types.NonEmptyStr
       }
-    Present { value: status } =>
+    std.optional.Present { value: status } =>
       match status {
-        Completed =>
-          HolderObservedDead { evidence: join(["workflow run ", run_id, " has completed"], "") as NonEmptyStr }
+        extdeps.github.workflow_runs.Completed =>
+          std.durable_exclusive_hold.HolderObservedDead { evidence: join(["workflow run ", run_id, " has completed"], "") as std.types.NonEmptyStr }
         _ =>
-          HolderObservedLive {
-            evidence: join(["workflow run ", run_id, " is ", workflow_run_status_wire_label(status: status)], "") as NonEmptyStr
+          std.durable_exclusive_hold.HolderObservedLive {
+            evidence: join(["workflow run ", run_id, " is ", extdeps.github.workflow_runs.workflow_run_status_wire_label(status: status)], "") as std.types.NonEmptyStr
           }
       }
   }
 }
 
-fn arrival_holder_run_liveness(run_id: String) -> DurableHoldHolderLiveness {
-  match github_rest(
+fn arrival_holder_run_liveness(run_id: String) -> std.durable_exclusive_hold.DurableHoldHolderLiveness {
+  match extdeps.github.auth.github_rest(
     call: token =>
-      github.WorkflowRuns.GetRun(
+      extdeps.github.workflow_runs.github.WorkflowRuns.GetRun(
         auth_token: token,
-        owner: gunbc_repository.owner,
-        repo: gunbc_repository.name,
+        owner: gunbc.repository.gunbc_repository.owner,
+        repo: gunbc.repository.gunbc_repository.name,
         run_id: run_id,
       )
   ) {
-    RestAnswered { answer: got } =>
-      arrival_liveness_from_status(run_id: run_id, observed: Present { value: got.run.status })
-    RestRefused { refusal: _ } => arrival_liveness_from_status(run_id: run_id, observed: Absent)
+    extdeps.transports.rest.RestAnswered { answer: got } =>
+      arrival_liveness_from_status(run_id: run_id, observed: std.optional.Present { value: got.run.status })
+    extdeps.transports.rest.RestRefused { refusal: _ } => arrival_liveness_from_status(run_id: run_id, observed: std.optional.Absent)
   }
 }
 
 
 type ArrivalArchiveSlotRecovery
-  = ArrivalArchiveSlotRecovered { holder_run_id: String, evidence: NonEmptyStr }
+  = ArrivalArchiveSlotRecovered { holder_run_id: String, evidence: std.types.NonEmptyStr }
   | ArrivalArchiveSlotSelfHolder { holder_run_id: String }
-  | ArrivalArchiveSlotRecoveryRefused { cause: NonEmptyStr }
+  | ArrivalArchiveSlotRecoveryRefused { cause: std.types.NonEmptyStr }
 
 fn arrival_archive_slot_recover_dead_holder(
-  root: NonEmptyStr,
-  subject: ArrivalSubjectAdmitted,
-  holder: DurableHoldOwnerRef,
-  generation: CasGeneration,
+  root: std.types.NonEmptyStr,
+  subject: gunbc.machine_intake.arrival_subject.ArrivalSubjectAdmitted,
+  holder: std.durable_exclusive_hold.DurableHoldOwnerRef,
+  generation: std.durable_compare_and_set.CasGeneration,
   self_run_id: String,
-  live_reader: fn(String) -> DurableHoldHolderLiveness,
+  live_reader: fn(String) -> std.durable_exclusive_hold.DurableHoldHolderLiveness,
 ) -> ArrivalArchiveSlotRecovery
   admit_callers: [
     decl_ref(module_path: "gunbc.machine_intake.arrival_interlock", decl_name: "arrival_archive_slot_acquire"),
   ]
 {
   match arrival_holder_run_id(subject: subject, holder: holder) {
-    Absent =>
+    std.optional.Absent =>
       ArrivalArchiveSlotRecoveryRefused {
         cause: join([
           "ARRIVAL ARCHIVE SLOT RECOVERY REFUSED: holder ", holder as String,
           " is not arrival/", subject.host as String, "/<run_id>, so nothing about it is observable",
           " -- controller untouched",
-        ], "") as NonEmptyStr
+        ], "") as std.types.NonEmptyStr
       }
-    Present { value: run_id } =>
+    std.optional.Present { value: run_id } =>
       if run_id == self_run_id {
         ArrivalArchiveSlotSelfHolder { holder_run_id: run_id }
       } else {
-        match file_hold_recover_dead_holder(
+        match gunbc.durable_exclusive_hold_file_store.file_hold_recover_dead_holder(
           root: root,
           slot_key: arrival_slot_key(subject_wire: subject.wire),
           holder: holder,
           generation: generation,
-          released_by: join(["arrival-recovered-dead-holder:", holder as String], "") as DurableHoldReleaseRef,
+          released_by: join(["arrival-recovered-dead-holder:", holder as String], "") as std.durable_exclusive_hold.DurableHoldReleaseRef,
           live_owner: h => live_reader(run_id),
         ) {
-          FileHoldDeadHolderRecovered { dead_holder: d, evidence: e } =>
+          gunbc.durable_exclusive_hold_file_store.FileHoldDeadHolderRecovered { dead_holder: d, evidence: e } =>
             ArrivalArchiveSlotRecovered { holder_run_id: run_id, evidence: e }
-          FileHoldDeadHolderHolderLive { holder: _, evidence: e } =>
+          gunbc.durable_exclusive_hold_file_store.FileHoldDeadHolderHolderLive { holder: _, evidence: e } =>
             ArrivalArchiveSlotRecoveryRefused {
-              cause: join(["ARRIVAL ARCHIVE SLOT RECOVERY REFUSED: ", e as String, " -- controller untouched"], "") as NonEmptyStr
+              cause: join(["ARRIVAL ARCHIVE SLOT RECOVERY REFUSED: ", e as String, " -- controller untouched"], "") as std.types.NonEmptyStr
             }
-          FileHoldDeadHolderHolderUnobservable { holder: _, cause: c } =>
+          gunbc.durable_exclusive_hold_file_store.FileHoldDeadHolderHolderUnobservable { holder: _, cause: c } =>
             ArrivalArchiveSlotRecoveryRefused {
-              cause: join(["ARRIVAL ARCHIVE SLOT RECOVERY REFUSED: ", c as String, " -- controller untouched"], "") as NonEmptyStr
+              cause: join(["ARRIVAL ARCHIVE SLOT RECOVERY REFUSED: ", c as String, " -- controller untouched"], "") as std.types.NonEmptyStr
             }
-          FileHoldDeadHolderNotEligible { refusal: _ } =>
+          gunbc.durable_exclusive_hold_file_store.FileHoldDeadHolderNotEligible { refusal: _ } =>
             ArrivalArchiveSlotRecoveryRefused {
-              cause: "ARRIVAL ARCHIVE SLOT RECOVERY REFUSED: the store found the slot not eligible to be recovered -- controller untouched" as NonEmptyStr
+              cause: "ARRIVAL ARCHIVE SLOT RECOVERY REFUSED: the store found the slot not eligible to be recovered -- controller untouched" as std.types.NonEmptyStr
             }
-          FileHoldDeadHolderReleaseLost =>
+          gunbc.durable_exclusive_hold_file_store.FileHoldDeadHolderReleaseLost =>
             ArrivalArchiveSlotRecoveryRefused {
-              cause: "ARRIVAL ARCHIVE SLOT RECOVERY REFUSED: the recovery release was lost, the slot moved under it -- retry on a fresh transaction" as NonEmptyStr
+              cause: "ARRIVAL ARCHIVE SLOT RECOVERY REFUSED: the recovery release was lost, the slot moved under it -- retry on a fresh transaction" as std.types.NonEmptyStr
             }
-          FileHoldDeadHolderReleaseStoreUnavailable { cause: _ } =>
+          gunbc.durable_exclusive_hold_file_store.FileHoldDeadHolderReleaseStoreUnavailable { cause: _ } =>
             ArrivalArchiveSlotRecoveryRefused {
-              cause: "ARRIVAL ARCHIVE SLOT RECOVERY REFUSED: the hold store was unavailable -- controller untouched" as NonEmptyStr
+              cause: "ARRIVAL ARCHIVE SLOT RECOVERY REFUSED: the hold store was unavailable -- controller untouched" as std.types.NonEmptyStr
             }
-          FileHoldDeadHolderReleaseKeyNotAddressable =>
+          gunbc.durable_exclusive_hold_file_store.FileHoldDeadHolderReleaseKeyNotAddressable =>
             ArrivalArchiveSlotRecoveryRefused {
-              cause: "ARRIVAL ARCHIVE SLOT RECOVERY REFUSED: the hold store refused to address the slot key -- controller untouched" as NonEmptyStr
+              cause: "ARRIVAL ARCHIVE SLOT RECOVERY REFUSED: the hold store refused to address the slot key -- controller untouched" as std.types.NonEmptyStr
             }
         }
       }
@@ -221,27 +192,27 @@ fn arrival_archive_slot_recover_dead_holder(
 }
 
 fn arrival_archive_slot_acquire(
-  root: NonEmptyStr,
-  subject: ArrivalSubjectAdmitted,
-  owner: DurableHoldOwnerRef,
+  root: std.types.NonEmptyStr,
+  subject: gunbc.machine_intake.arrival_subject.ArrivalSubjectAdmitted,
+  owner: std.durable_exclusive_hold.DurableHoldOwnerRef,
   self_run_id: String,
-  live_reader: fn(String) -> DurableHoldHolderLiveness,
+  live_reader: fn(String) -> std.durable_exclusive_hold.DurableHoldHolderLiveness,
 ) -> ArrivalArchiveSlotAcquire {
   let key = arrival_slot_key(subject_wire: subject.wire)
-  match file_hold_acquire(root: root, slot_key: key, requested_owner: owner) {
-    FileHoldOccupied { slot_key: k, holder: h, generation: g } =>
+  match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: root, slot_key: key, requested_owner: owner) {
+    gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: k, holder: h, generation: g } =>
       match arrival_archive_slot_recover_dead_holder(
         root: root, subject: subject, holder: h, generation: g, self_run_id: self_run_id, live_reader: live_reader,
       ) {
         ArrivalArchiveSlotRecovered { holder_run_id: _, evidence: _ } =>
-          match file_hold_acquire(root: root, slot_key: key, requested_owner: owner) {
-            FileHoldAcquired { slot_key: k2, owner: o2, generation: g2, acquisition_fence: fence2 } =>
+          match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: root, slot_key: key, requested_owner: owner) {
+            gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: k2, owner: o2, generation: g2, acquisition_fence: fence2 } =>
               ArrivalArchiveSlotAcquired {
                 held: ArrivalArchiveSlotHeld { subject: subject, slot_key: k2, owner: o2, generation: g2, acquisition_fence: fence2 },
               }
             _ =>
               ArrivalArchiveSlotAcquireRefused {
-                cause: "ARRIVAL ARCHIVE SLOT ACQUIRE REFUSED: the dead holder was recovered through the model and the retry still refused -- retry on a fresh transaction" as NonEmptyStr
+                cause: "ARRIVAL ARCHIVE SLOT ACQUIRE REFUSED: the dead holder was recovered through the model and the retry still refused -- retry on a fresh transaction" as std.types.NonEmptyStr
               }
           }
         ArrivalArchiveSlotSelfHolder { holder_run_id: run_id } =>
@@ -250,79 +221,79 @@ fn arrival_archive_slot_acquire(
               "ARRIVAL ARCHIVE SLOT ACQUIRE REFUSED: this very run (", run_id,
               ") already holds the slot, and a re-run keeps its run id -- dispatch a fresh run to take it; ",
               "this run cannot release and reacquire its own live hold, and controller untouched",
-            ], "") as NonEmptyStr
+            ], "") as std.types.NonEmptyStr
           }
         ArrivalArchiveSlotRecoveryRefused { cause: c } =>
           ArrivalArchiveSlotAcquireRefused { cause: c }
       }
-    FileHoldAcquireLost { slot_key: k } =>
-      ArrivalArchiveSlotAcquireRefused { cause: arrival_slot_acquire_refusal(outcome: FileHoldAcquireLost { slot_key: k }) }
-    FileHoldAcquireStoreUnavailable { slot_key: k, cause: c } =>
-      ArrivalArchiveSlotAcquireRefused { cause: arrival_slot_acquire_refusal(outcome: FileHoldAcquireStoreUnavailable { slot_key: k, cause: c }) }
-    FileHoldSlotUndecodable { slot_key: k, generation: g, detail: d } =>
-      ArrivalArchiveSlotAcquireRefused { cause: arrival_slot_acquire_refusal(outcome: FileHoldSlotUndecodable { slot_key: k, generation: g, detail: d }) }
-    FileHoldKeyNotSlotAddressable { slot_key: k } =>
-      ArrivalArchiveSlotAcquireRefused { cause: arrival_slot_acquire_refusal(outcome: FileHoldKeyNotSlotAddressable { slot_key: k }) }
-    FileHoldAcquired { slot_key: k, owner: o, generation: g, acquisition_fence: fence } =>
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: k } =>
+      ArrivalArchiveSlotAcquireRefused { cause: arrival_slot_acquire_refusal(outcome: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: k }) }
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: k, cause: c } =>
+      ArrivalArchiveSlotAcquireRefused { cause: arrival_slot_acquire_refusal(outcome: gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: k, cause: c }) }
+    gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: k, generation: g, detail: d } =>
+      ArrivalArchiveSlotAcquireRefused { cause: arrival_slot_acquire_refusal(outcome: gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: k, generation: g, detail: d }) }
+    gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: k } =>
+      ArrivalArchiveSlotAcquireRefused { cause: arrival_slot_acquire_refusal(outcome: gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: k }) }
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: k, owner: o, generation: g, acquisition_fence: fence } =>
       ArrivalArchiveSlotAcquired {
         held: ArrivalArchiveSlotHeld { subject: subject, slot_key: k, owner: o, generation: g, acquisition_fence: fence },
       }
   }
 }
 
-fn arrival_archive_slot_release(root: NonEmptyStr, held: ArrivalArchiveSlotHeld) -> ArrivalArchiveSlotRelease {
-  match file_hold_release_assess(
+fn arrival_archive_slot_release(root: std.types.NonEmptyStr, held: ArrivalArchiveSlotHeld) -> ArrivalArchiveSlotRelease {
+  match gunbc.durable_exclusive_hold_file_store.file_hold_release_assess(
     root: root,
     slot_key: held.slot_key,
     owner: held.owner,
     presented: held.acquisition_fence,
-    released_by: "arrival-converge-archive-interlock" as DurableHoldReleaseRef,
+    released_by: "arrival-converge-archive-interlock" as std.durable_exclusive_hold.DurableHoldReleaseRef,
   ) {
-    FileHoldReleaseNotEligible { slot_key: _, refusal: _ } =>
-      ArrivalArchiveSlotReleaseRefused { cause: "arrival slot release was not eligible" as NonEmptyStr }
-    FileHoldReleasePlanned { plan: p } =>
-      match file_hold_release_commit(plan: p) {
-        FileHoldReleased { slot_key: _, generation: g } => ArrivalArchiveSlotReleased { generation: g }
-        FileHoldReleaseLost { slot_key: _ } =>
-          ArrivalArchiveSlotReleaseRefused { cause: "arrival slot release lost the race" as NonEmptyStr }
-        FileHoldReleaseStoreUnavailable { slot_key: _, cause: _ } =>
-          ArrivalArchiveSlotReleaseRefused { cause: "arrival slot store unavailable on release" as NonEmptyStr }
-        FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } =>
-          ArrivalArchiveSlotReleaseRefused { cause: "arrival slot key not addressable on release" as NonEmptyStr }
+    gunbc.durable_exclusive_hold_file_store.FileHoldReleaseNotEligible { slot_key: _, refusal: _ } =>
+      ArrivalArchiveSlotReleaseRefused { cause: "arrival slot release was not eligible" as std.types.NonEmptyStr }
+    gunbc.durable_exclusive_hold_file_store.FileHoldReleasePlanned { plan: p } =>
+      match gunbc.durable_exclusive_hold_file_store.file_hold_release_commit(plan: p) {
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleased { slot_key: _, generation: g } => ArrivalArchiveSlotReleased { generation: g }
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseLost { slot_key: _ } =>
+          ArrivalArchiveSlotReleaseRefused { cause: "arrival slot release lost the race" as std.types.NonEmptyStr }
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseStoreUnavailable { slot_key: _, cause: _ } =>
+          ArrivalArchiveSlotReleaseRefused { cause: "arrival slot store unavailable on release" as std.types.NonEmptyStr }
+        gunbc.durable_exclusive_hold_file_store.FileHoldReleaseKeyNotSlotAddressable { slot_key: _ } =>
+          ArrivalArchiveSlotReleaseRefused { cause: "arrival slot key not addressable on release" as std.types.NonEmptyStr }
       }
   }
 }
 
-fn arrival_combine_prefix_and_release(prefix: ProcessExit, slot: ArrivalArchiveSlotRelease) -> ProcessExit {
+fn arrival_combine_prefix_and_release(prefix: std.process.ProcessExit, slot: ArrivalArchiveSlotRelease) -> std.process.ProcessExit {
   match slot {
     ArrivalArchiveSlotReleased { generation: _ } => prefix
     ArrivalArchiveSlotReleaseRefused { cause: c } =>
       match prefix {
-        ExitSuccess => exit_failure(reason: concat("arrival_converge: prefix held, then slot release refused: ", c as String))
-        ExitFailure { code: code, reason: reason } =>
-          ExitFailure { code: code, reason: concat(reason, concat("; then slot release refused: ", c as String)) }
+        std.process.ExitSuccess => std.process.exit_failure(reason: concat("arrival_converge: prefix held, then slot release refused: ", c as String))
+        std.process.ExitFailure { code: code, reason: reason } =>
+          std.process.ExitFailure { code: code, reason: concat(reason, concat("; then slot release refused: ", c as String)) }
       }
   }
 }
 
 fn arrival_archive_slot_held(
-  subject: ArrivalSubjectAdmitted,
-  slot_key: NonEmptyStr,
-  owner: DurableHoldOwnerRef,
-  generation: CasGeneration,
-  acquisition_fence: Fence,
+  subject: gunbc.machine_intake.arrival_subject.ArrivalSubjectAdmitted,
+  slot_key: std.types.NonEmptyStr,
+  owner: std.durable_exclusive_hold.DurableHoldOwnerRef,
+  generation: std.durable_compare_and_set.CasGeneration,
+  acquisition_fence: std.durable_fence.Fence,
 ) -> ArrivalArchiveSlotHeld {
   ArrivalArchiveSlotHeld { subject: subject, slot_key: slot_key, owner: owner, generation: generation, acquisition_fence: acquisition_fence }
 }
 
 fn arrival_after_acquire(
   outcome: ArrivalArchiveSlotAcquire,
-  body: fn() -> ProcessExit,
+  body: fn() -> std.process.ProcessExit,
   release_fn: fn(ArrivalArchiveSlotHeld) -> ArrivalArchiveSlotRelease,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   match outcome {
     ArrivalArchiveSlotAcquireRefused { cause: c } =>
-      exit_failure(reason: concat("arrival_converge: ", c as String))
+      std.process.exit_failure(reason: concat("arrival_converge: ", c as String))
     ArrivalArchiveSlotAcquired { held: h } =>
       arrival_combine_prefix_and_release(prefix: body(), slot: release_fn(h))
   }

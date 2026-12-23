@@ -1,42 +1,18 @@
 module extdeps.cloudflare.r2_buckets
-import std.types { Bearer }
-import std.resources { Network }
 
-import std.types { NonEmptyStr, String, List, Secret, HttpStatus }
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestStatusRefused, RestTransportRefused, RestCredentialRefused, rest_credential_refusal_cause, RestBodyUndecodable }
-import extdeps.cloudflare.client_v4 {
-  cloudflare_client_v4_base,
-  CloudflareApiError,
-  cloudflare_error_codes,
-  CloudflareErrorCodesListed,
-  CloudflareErrorEnvelopeUnreadable,
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.cloudflare.r2 {
-  r2_create_bucket_authority,
-  r2_get_bucket_authority,
-  r2_error_codes_authority,
-  R2Jurisdiction,
-  parse_r2_jurisdiction,
-  R2BucketLocation,
-  r2_bucket_location_wire_optional,
-  r2_not_entitled_error_code,
-  r2_no_such_bucket_error_code,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = r2_get_bucket_authority
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.cloudflare.r2.r2_get_bucket_authority
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloudflare.r2_buckets",
       decl_name: "R2BucketResponse",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
-  further_citations: [r2_create_bucket_authority, r2_error_codes_authority]
+  further_citations: [extdeps.cloudflare.r2.r2_create_bucket_authority, extdeps.cloudflare.r2.r2_error_codes_authority]
 }
 
 type R2BucketResponse {
@@ -48,13 +24,13 @@ type R2BucketResponse {
 
 service cloudflare.R2Buckets {
   config {
-    endpoint: cloudflare_client_v4_base
-    auth: Bearer
+    endpoint: extdeps.cloudflare.client_v4.cloudflare_client_v4_base
+    auth: std.types.Bearer
     auth_input: auth_token
   }
 
   operation Get {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       account_id: String
@@ -72,20 +48,20 @@ service cloudflare.R2Buckets {
     }
     response {
       200 => R2BucketResponse
-      401 => CloudflareApiError
-      403 => CloudflareApiError
-      404 => CloudflareApiError
-      5xx => CloudflareApiError
+      401 => extdeps.cloudflare.client_v4.CloudflareApiError
+      403 => extdeps.cloudflare.client_v4.CloudflareApiError
+      404 => extdeps.cloudflare.client_v4.CloudflareApiError
+      5xx => extdeps.cloudflare.client_v4.CloudflareApiError
     }
   }
 
   operation Create {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       account_id: String
       name: String
-      location_hint: R2BucketLocation?
+      location_hint: extdeps.cloudflare.r2.R2BucketLocation?
     }
     output {
       name: String from "result/name"
@@ -97,16 +73,16 @@ service cloudflare.R2Buckets {
       path: "/accounts/\{account_id\}/r2/buckets",
       body: {
         name: name,
-        locationHint: r2_bucket_location_wire_optional(location: location_hint)
+        locationHint: extdeps.cloudflare.r2.r2_bucket_location_wire_optional(location: location_hint)
       }
     }
     response {
       200 => R2BucketResponse
-      400 => CloudflareApiError
-      401 => CloudflareApiError
-      403 => CloudflareApiError
-      409 => CloudflareApiError
-      5xx => CloudflareApiError
+      400 => extdeps.cloudflare.client_v4.CloudflareApiError
+      401 => extdeps.cloudflare.client_v4.CloudflareApiError
+      403 => extdeps.cloudflare.client_v4.CloudflareApiError
+      409 => extdeps.cloudflare.client_v4.CloudflareApiError
+      5xx => extdeps.cloudflare.client_v4.CloudflareApiError
     }
   }
 }
@@ -115,45 +91,45 @@ type R2BucketRead
   = R2BucketPresent { bucket: R2BucketResponse }
   | R2BucketAbsent
   | R2AccountNotEntitled
-  | R2BucketReadRefused { cause: NonEmptyStr }
+  | R2BucketReadRefused { cause: std.types.NonEmptyStr }
 
-fn r2_codes_text(codes: List<String>) -> String {
+fn r2_codes_text(codes: std.types.List<String>) -> String {
   if codes.length() == 0 { "no codes" } else { join(codes, ",") }
 }
 
-fn classify_r2_bucket_refusal(status: HttpStatus, body: String) -> R2BucketRead {
-  match cloudflare_error_codes(body: body) {
-    CloudflareErrorEnvelopeUnreadable { cause: cause } =>
+fn classify_r2_bucket_refusal(status: std.types.HttpStatus, body: String) -> R2BucketRead {
+  match extdeps.cloudflare.client_v4.cloudflare_error_codes(body: body) {
+    extdeps.cloudflare.client_v4.CloudflareErrorEnvelopeUnreadable { cause: cause } =>
       R2BucketReadRefused {
-        cause: join(["status ", to_string(status), " with an unreadable error envelope: ", cause as String], "") as NonEmptyStr
+        cause: join(["status ", to_string(status), " with an unreadable error envelope: ", cause as String], "") as std.types.NonEmptyStr
       }
-    CloudflareErrorCodesListed { codes: codes } =>
-      if status == 403 && contains(codes, r2_not_entitled_error_code as String) {
+    extdeps.cloudflare.client_v4.CloudflareErrorCodesListed { codes: codes } =>
+      if status == 403 && contains(codes, extdeps.cloudflare.r2.r2_not_entitled_error_code as String) {
         R2AccountNotEntitled
-      } else if status == 404 && contains(codes, r2_no_such_bucket_error_code as String) {
+      } else if status == 404 && contains(codes, extdeps.cloudflare.r2.r2_no_such_bucket_error_code as String) {
         R2BucketAbsent
       } else {
         R2BucketReadRefused {
-          cause: join(["status ", to_string(status), " carrying ", r2_codes_text(codes: codes), ", which names neither NotEntitled nor NoSuchBucket"], "") as NonEmptyStr
+          cause: join(["status ", to_string(status), " carrying ", r2_codes_text(codes: codes), ", which names neither NotEntitled nor NoSuchBucket"], "") as std.types.NonEmptyStr
         }
       }
   }
 }
 
-fn classify_r2_bucket_get(outcome: RestResult<R2BucketResponse>) -> R2BucketRead {
+fn classify_r2_bucket_get(outcome: extdeps.transports.rest.RestResult<R2BucketResponse>) -> R2BucketRead {
   match outcome {
-    RestAnswered { answer } => R2BucketPresent { bucket: answer }
-    RestRefused { refusal } => match refusal {
-      RestStatusRefused { status: status, body: body } => classify_r2_bucket_refusal(status: status, body: body)
-      RestTransportRefused { cause: cause } =>
-        R2BucketReadRefused { cause: concat("no response: ", cause as String) as NonEmptyStr }
-      RestCredentialRefused { refusal: credential_refusal } => {
-        let cause = rest_credential_refusal_cause(refusal: credential_refusal)
-        R2BucketReadRefused { cause: cause as NonEmptyStr }
+    extdeps.transports.rest.RestAnswered { answer } => R2BucketPresent { bucket: answer }
+    extdeps.transports.rest.RestRefused { refusal } => match refusal {
+      extdeps.transports.rest.RestStatusRefused { status: status, body: body } => classify_r2_bucket_refusal(status: status, body: body)
+      extdeps.transports.rest.RestTransportRefused { cause: cause } =>
+        R2BucketReadRefused { cause: concat("no response: ", cause as String) as std.types.NonEmptyStr }
+      extdeps.transports.rest.RestCredentialRefused { refusal: credential_refusal } => {
+        let cause = extdeps.transports.rest.rest_credential_refusal_cause(refusal: credential_refusal)
+        R2BucketReadRefused { cause: cause as std.types.NonEmptyStr }
       }
-      RestBodyUndecodable { status: status, cause: cause } =>
+      extdeps.transports.rest.RestBodyUndecodable { status: status, cause: cause } =>
         R2BucketReadRefused {
-          cause: join(["status ", to_string(status), " body did not decode: ", cause as String], "") as NonEmptyStr
+          cause: join(["status ", to_string(status), " body did not decode: ", cause as String], "") as std.types.NonEmptyStr
         }
     }
   }

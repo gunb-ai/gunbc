@@ -1,37 +1,28 @@
 module extdeps.crm.salesforce_opportunity
 
-import std.measure { BasisPoint }
-import std.nat { Nat }
-import std.types { List, NonEmptyStr }
 
-import extdeps.securities { Securities }
-import extdeps.vendor { Vendor }
-import extdeps.vendor.salesforce { salesforce }
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developer.salesforce.com/docs/atlas.en-us.object_reference.meta/object_reference/sforce_api_objects_opportunitystage.htm"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.crm.salesforce_opportunity",
       decl_name: "SalesforceForecastCategoryRow",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data salesforce_opportunity_subject: Vendor<Securities> = salesforce
+data salesforce_opportunity_subject: extdeps.vendor.Vendor<extdeps.securities.Securities> = extdeps.vendor.salesforce.salesforce
 
 type SalesforceForecastCategory
   = SalesforceForecastBestCase
@@ -43,8 +34,8 @@ type SalesforceForecastCategory
 
 type SalesforceForecastCategoryRow {
   category: SalesforceForecastCategory
-  wire_value: NonEmptyStr
-  citation: NonEmptyStr
+  wire_value: std.types.NonEmptyStr
+  citation: std.types.NonEmptyStr
 }
 
 data salesforce_forecast_best_case: SalesforceForecastCategoryRow = SalesforceForecastCategoryRow {
@@ -83,7 +74,7 @@ data salesforce_forecast_pipeline: SalesforceForecastCategoryRow = SalesforceFor
   citation: "sforce_api_objects_opportunitystage#ForecastCategory",
 }
 
-fn salesforce_forecast_category_catalog() -> List<SalesforceForecastCategoryRow> {
+fn salesforce_forecast_category_catalog() -> std.types.List<SalesforceForecastCategoryRow> {
   [
     salesforce_forecast_best_case,
     salesforce_forecast_closed,
@@ -95,18 +86,18 @@ fn salesforce_forecast_category_catalog() -> List<SalesforceForecastCategoryRow>
 }
 
 type SalesforceOpportunityStageRow {
-  master_label: NonEmptyStr
-  api_name: NonEmptyStr
-  default_probability_bp: BasisPoint
+  master_label: std.types.NonEmptyStr
+  api_name: std.types.NonEmptyStr
+  default_probability_bp: std.measure.BasisPoint
   forecast_category: SalesforceForecastCategory
   is_closed: Bool
   is_won: Bool
-  sort_order: Nat
+  sort_order: std.nat.Nat
 }
 
 type SalesforceDefaultStageRoster
-  = DefaultStageRosterCited { rows: List<SalesforceOpportunityStageRow>, citation: NonEmptyStr }
-  | DefaultStageRosterUnavailable { cause: NonEmptyStr }
+  = DefaultStageRosterCited { rows: std.types.List<SalesforceOpportunityStageRow>, citation: std.types.NonEmptyStr }
+  | DefaultStageRosterUnavailable { cause: std.types.NonEmptyStr }
 
 data salesforce_default_stage_roster: SalesforceDefaultStageRoster = DefaultStageRosterUnavailable {
   cause: "the machine-facing object reference deliberately does not enumerate the shipped default stage values (it directs callers to query OpportunityStage, per the configurability note), and the help article that lists the defaults (help.salesforce.com articleView sales.opportunity_stages) renders as a client-side shell this fetch cannot read (2026-08-01) -- refused, never filled from memory",

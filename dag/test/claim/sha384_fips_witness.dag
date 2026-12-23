@@ -1,32 +1,27 @@
 module test.claim.sha384_fips_witness
 
-import std.types { String, List }
-import std.integer { UInt8, uint8_octets_of_ints, QualifiedOctetsReady, QualifiedOctetsRefused }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import extdeps.crypto.sha2 { sha384 }
-import extdeps.numeric.base16 { base16_encode_lower }
 
-fn sha384_ascii(s: String) -> List<UInt8> {
-  bytes_octets(b: utf8_encode_bytes(s: s))
+fn sha384_ascii(s: String) -> std.types.List<std.integer.UInt8> {
+  std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: s))
 }
 
-fn sha384_hex_of(digest: List<UInt8>) -> String {
-  match uint8_octets_of_ints(values: digest) {
-    QualifiedOctetsReady { value: q } => base16_encode_lower(octets: q)
-    QualifiedOctetsRefused { observed: _ } => "REFUSED"
+fn sha384_hex_of(digest: std.types.List<std.integer.UInt8>) -> String {
+  match std.integer.uint8_octets_of_ints(values: digest) {
+    std.integer.QualifiedOctetsReady { value: q } => extdeps.numeric.base16.base16_encode_lower(octets: q)
+    std.integer.QualifiedOctetsRefused { observed: _ } => "REFUSED"
   }
 }
 
 test fn sha384_of_the_empty_message_is_the_published_value_and_one_octet_discriminates() -> Bool {
-  let empty = sha384(message: [])
-  let one = sha384(message: sha384_ascii(s: "a"))
+  let empty = extdeps.crypto.sha2.sha384(message: [])
+  let one = extdeps.crypto.sha2.sha384(message: sha384_ascii(s: "a"))
   sha384_hex_of(digest: empty) == "38b060a751ac96384cd9327eb1b1e36a21fdb71114be07434c0cc7bf63f6e1da274edebfe76f65fbd51ad2f14898b95b"
     && count(empty) == 48 && count(one) == 48 && empty != one
 }
 
 test fn sha384_of_abc_is_the_published_value_and_one_octet_discriminates() -> Bool {
-  let a = sha384(message: sha384_ascii(s: "abc"))
-  let b = sha384(message: sha384_ascii(s: "abd"))
+  let a = extdeps.crypto.sha2.sha384(message: sha384_ascii(s: "abc"))
+  let b = extdeps.crypto.sha2.sha384(message: sha384_ascii(s: "abd"))
   sha384_hex_of(digest: a) == "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7"
     && count(a) == 48 && count(b) == 48 && a != b
 }
@@ -34,8 +29,8 @@ test fn sha384_of_abc_is_the_published_value_and_one_octet_discriminates() -> Bo
 test fn sha384_of_the_896_bit_message_is_the_published_two_block_value_and_one_octet_discriminates() -> Bool {
   let msg = "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"
   let mutated = "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstv"
-  let a = sha384(message: sha384_ascii(s: msg))
-  let b = sha384(message: sha384_ascii(s: mutated))
+  let a = extdeps.crypto.sha2.sha384(message: sha384_ascii(s: msg))
+  let b = extdeps.crypto.sha2.sha384(message: sha384_ascii(s: mutated))
   sha384_hex_of(digest: a) == "09330c33f71147e83d192fc782cd1b4753111b173b3b05d22fa08086e3b0f712fcc7c71a557e2db966c3e9fa91746039"
     && count(a) == 48 && count(b) == 48 && a != b
 }

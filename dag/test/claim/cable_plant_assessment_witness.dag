@@ -1,165 +1,143 @@
 module test.claim.cable_plant_assessment_witness
 
-import std.types { Bool, List, NonEmptyStr }
-import extdeps.ethernet.link_mode { ieee_100gbase_cr2 }
-import extdeps.transceiver.sff_8636 {
-  sff8636_nominal_rate_from_byte140,
-  transceiver_identifier_from_byte, sff8636_encoding_from_byte,
-}
-import product.cable_leg_observation {
-  CableLegObservation, SecondaryObserved, cable_leg_observation,
-  ExtendedRateObserved,
-}
-import product.cable_plant_assessment {
-  CablePlant, cable_plant, CableLegReading, LegNeverRead, LegReadingTaken,
-  CablePlantObserved, CablePlantReceipt, CableLegOutcome,
-  PlantHoldsNoLegs,
-  inspect_cable_plant,
-}
-import std.goal_assessment {
-  GoalInspected, GoalObservationRefused,
-  GoalSatisfied, GoalDiverged, GoalIndeterminate, GoalAssessmentRefused,
-}
-import std.algebra { non_empty_to_list, length }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data delivered_fs_leg: CableLegObservation = cable_leg_observation(
-  identifier: transceiver_identifier_from_byte(code: 17),
+data delivered_fs_leg: product.cable_leg_observation.CableLegObservation = product.cable_leg_observation.cable_leg_observation(
+  identifier: extdeps.transceiver.sff_8636.transceiver_identifier_from_byte(code: 17),
   primary_compliance_code: 11,
-  secondary_compliance: SecondaryObserved { code: 0 },
-  encoding: sff8636_encoding_from_byte(code: 8),
-  nominal_rate: sff8636_nominal_rate_from_byte140(code: 255),
-  extended_rate: ExtendedRateObserved { code: 106 })
+  secondary_compliance: product.cable_leg_observation.SecondaryObserved { code: 0 },
+  encoding: extdeps.transceiver.sff_8636.sff8636_encoding_from_byte(code: 8),
+  nominal_rate: extdeps.transceiver.sff_8636.sff8636_nominal_rate_from_byte140(code: 255),
+  extended_rate: product.cable_leg_observation.ExtendedRateObserved { code: 106 })
 
-data correctly_coded_leg: CableLegObservation = cable_leg_observation(
-  identifier: transceiver_identifier_from_byte(code: 17),
+data correctly_coded_leg: product.cable_leg_observation.CableLegObservation = product.cable_leg_observation.cable_leg_observation(
+  identifier: extdeps.transceiver.sff_8636.transceiver_identifier_from_byte(code: 17),
   primary_compliance_code: 11,
-  secondary_compliance: SecondaryObserved { code: 64 },
-  encoding: sff8636_encoding_from_byte(code: 8),
-  nominal_rate: sff8636_nominal_rate_from_byte140(code: 255),
-  extended_rate: ExtendedRateObserved { code: 106 })
+  secondary_compliance: product.cable_leg_observation.SecondaryObserved { code: 64 },
+  encoding: extdeps.transceiver.sff_8636.sff8636_encoding_from_byte(code: 8),
+  nominal_rate: extdeps.transceiver.sff_8636.sff8636_nominal_rate_from_byte140(code: 255),
+  extended_rate: product.cable_leg_observation.ExtendedRateObserved { code: 106 })
 
-data installed_plant: CablePlant = cable_plant(
-  plant: "spark fabric, CRS812 QSFP-DD breakout legs" as NonEmptyStr,
-  required_mode: ieee_100gbase_cr2,
+data installed_plant: product.cable_plant_assessment.CablePlant = product.cable_plant_assessment.cable_plant(
+  plant: "spark fabric, CRS812 QSFP-DD breakout legs" as std.types.NonEmptyStr,
+  required_mode: extdeps.ethernet.link_mode.ieee_100gbase_cr2,
   readings: [
-    LegReadingTaken { endpoint: "qsfp56-dd-1-1" as NonEmptyStr, observation: delivered_fs_leg },
-    LegReadingTaken { endpoint: "qsfp56-dd-1-3" as NonEmptyStr, observation: delivered_fs_leg },
+    product.cable_plant_assessment.LegReadingTaken { endpoint: "qsfp56-dd-1-1" as std.types.NonEmptyStr, observation: delivered_fs_leg },
+    product.cable_plant_assessment.LegReadingTaken { endpoint: "qsfp56-dd-1-3" as std.types.NonEmptyStr, observation: delivered_fs_leg },
   ],
 )
 
-data repaired_plant: CablePlant = cable_plant(
-  plant: "spark fabric, CRS812 QSFP-DD breakout legs" as NonEmptyStr,
-  required_mode: ieee_100gbase_cr2,
+data repaired_plant: product.cable_plant_assessment.CablePlant = product.cable_plant_assessment.cable_plant(
+  plant: "spark fabric, CRS812 QSFP-DD breakout legs" as std.types.NonEmptyStr,
+  required_mode: extdeps.ethernet.link_mode.ieee_100gbase_cr2,
   readings: [
-    LegReadingTaken { endpoint: "qsfp56-dd-1-1" as NonEmptyStr, observation: correctly_coded_leg },
-    LegReadingTaken { endpoint: "qsfp56-dd-1-3" as NonEmptyStr, observation: correctly_coded_leg },
+    product.cable_plant_assessment.LegReadingTaken { endpoint: "qsfp56-dd-1-1" as std.types.NonEmptyStr, observation: correctly_coded_leg },
+    product.cable_plant_assessment.LegReadingTaken { endpoint: "qsfp56-dd-1-3" as std.types.NonEmptyStr, observation: correctly_coded_leg },
   ],
 )
 
-data partially_read_plant: CablePlant = cable_plant(
-  plant: "spark fabric, CRS812 QSFP-DD breakout legs" as NonEmptyStr,
-  required_mode: ieee_100gbase_cr2,
+data partially_read_plant: product.cable_plant_assessment.CablePlant = product.cable_plant_assessment.cable_plant(
+  plant: "spark fabric, CRS812 QSFP-DD breakout legs" as std.types.NonEmptyStr,
+  required_mode: extdeps.ethernet.link_mode.ieee_100gbase_cr2,
   readings: [
-    LegReadingTaken { endpoint: "qsfp56-dd-1-1" as NonEmptyStr, observation: correctly_coded_leg },
-    LegNeverRead { endpoint: "qsfp56-dd-1-3" as NonEmptyStr },
+    product.cable_plant_assessment.LegReadingTaken { endpoint: "qsfp56-dd-1-1" as std.types.NonEmptyStr, observation: correctly_coded_leg },
+    product.cable_plant_assessment.LegNeverRead { endpoint: "qsfp56-dd-1-3" as std.types.NonEmptyStr },
   ],
 )
 
-data one_miscoded_one_unread_plant: CablePlant = cable_plant(
-  plant: "spark fabric, CRS812 QSFP-DD breakout legs" as NonEmptyStr,
-  required_mode: ieee_100gbase_cr2,
+data one_miscoded_one_unread_plant: product.cable_plant_assessment.CablePlant = product.cable_plant_assessment.cable_plant(
+  plant: "spark fabric, CRS812 QSFP-DD breakout legs" as std.types.NonEmptyStr,
+  required_mode: extdeps.ethernet.link_mode.ieee_100gbase_cr2,
   readings: [
-    LegReadingTaken { endpoint: "qsfp56-dd-1-1" as NonEmptyStr, observation: delivered_fs_leg },
-    LegNeverRead { endpoint: "qsfp56-dd-1-3" as NonEmptyStr },
+    product.cable_plant_assessment.LegReadingTaken { endpoint: "qsfp56-dd-1-1" as std.types.NonEmptyStr, observation: delivered_fs_leg },
+    product.cable_plant_assessment.LegNeverRead { endpoint: "qsfp56-dd-1-3" as std.types.NonEmptyStr },
   ],
 )
 
-data empty_plant: CablePlant = cable_plant(
-  plant: "a rack nobody has cabled yet" as NonEmptyStr,
-  required_mode: ieee_100gbase_cr2,
+data empty_plant: product.cable_plant_assessment.CablePlant = product.cable_plant_assessment.cable_plant(
+  plant: "a rack nobody has cabled yet" as std.types.NonEmptyStr,
+  required_mode: extdeps.ethernet.link_mode.ieee_100gbase_cr2,
   readings: [],
 )
 
 test fn the_installed_plant_does_not_converge() -> Bool {
-  match inspect_cable_plant(subject: installed_plant) {
-    GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false
-    GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
+  match product.cable_plant_assessment.inspect_cable_plant(subject: installed_plant) {
+    std.goal_assessment.GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false
+    std.goal_assessment.GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
       match a {
-        GoalDiverged { deviations: ds } => length(xs: non_empty_to_list(xs: ds)) == 2
-        GoalSatisfied { evidence: e } => false
-        GoalIndeterminate { known_deviations: kd, unknowns: u } => false
-        GoalAssessmentRefused { cause: c } => false
+        std.goal_assessment.GoalDiverged { deviations: ds } => std.algebra.length(xs: std.algebra.non_empty_to_list(xs: ds)) == 2
+        std.goal_assessment.GoalSatisfied { evidence: e } => false
+        std.goal_assessment.GoalIndeterminate { known_deviations: kd, unknowns: u } => false
+        std.goal_assessment.GoalAssessmentRefused { cause: c } => false
       }
   }
 }
 
 test fn a_correctly_coded_plant_converges() -> Bool {
-  match inspect_cable_plant(subject: repaired_plant) {
-    GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false
-    GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
+  match product.cable_plant_assessment.inspect_cable_plant(subject: repaired_plant) {
+    std.goal_assessment.GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false
+    std.goal_assessment.GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
       match a {
-        GoalSatisfied { evidence: e } => e.legs_read == 2
-        GoalDiverged { deviations: ds } => false
-        GoalIndeterminate { known_deviations: kd, unknowns: u } => false
-        GoalAssessmentRefused { cause: c } => false
+        std.goal_assessment.GoalSatisfied { evidence: e } => e.legs_read == 2
+        std.goal_assessment.GoalDiverged { deviations: ds } => false
+        std.goal_assessment.GoalIndeterminate { known_deviations: kd, unknowns: u } => false
+        std.goal_assessment.GoalAssessmentRefused { cause: c } => false
       }
   }
 }
 
 test fn one_unread_leg_is_an_unknown_and_not_a_failed_read() -> Bool {
-  match inspect_cable_plant(subject: partially_read_plant) {
-    GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false
-    GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
+  match product.cable_plant_assessment.inspect_cable_plant(subject: partially_read_plant) {
+    std.goal_assessment.GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false
+    std.goal_assessment.GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
       match a {
-        GoalIndeterminate { known_deviations: kd, unknowns: u } =>
-          length(xs: kd) == 0 && u.head.endpoint == ("qsfp56-dd-1-3" as NonEmptyStr)
-        GoalSatisfied { evidence: e } => false
-        GoalDiverged { deviations: ds } => false
-        GoalAssessmentRefused { cause: c2 } => false
+        std.goal_assessment.GoalIndeterminate { known_deviations: kd, unknowns: u } =>
+          std.algebra.length(xs: kd) == 0 && u.head.endpoint == ("qsfp56-dd-1-3" as std.types.NonEmptyStr)
+        std.goal_assessment.GoalSatisfied { evidence: e } => false
+        std.goal_assessment.GoalDiverged { deviations: ds } => false
+        std.goal_assessment.GoalAssessmentRefused { cause: c2 } => false
       }
   }
 }
 
 test fn a_miscoded_leg_and_an_unread_leg_are_reported_together() -> Bool {
-  match inspect_cable_plant(subject: one_miscoded_one_unread_plant) {
-    GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false
-    GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
+  match product.cable_plant_assessment.inspect_cable_plant(subject: one_miscoded_one_unread_plant) {
+    std.goal_assessment.GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false
+    std.goal_assessment.GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
       match a {
-        GoalIndeterminate { known_deviations: kd, unknowns: u } =>
-          length(xs: kd) == 1 && u.head.endpoint == ("qsfp56-dd-1-3" as NonEmptyStr)
-        GoalSatisfied { evidence: e } => false
-        GoalDiverged { deviations: ds } => false
-        GoalAssessmentRefused { cause: c2 } => false
+        std.goal_assessment.GoalIndeterminate { known_deviations: kd, unknowns: u } =>
+          std.algebra.length(xs: kd) == 1 && u.head.endpoint == ("qsfp56-dd-1-3" as std.types.NonEmptyStr)
+        std.goal_assessment.GoalSatisfied { evidence: e } => false
+        std.goal_assessment.GoalDiverged { deviations: ds } => false
+        std.goal_assessment.GoalAssessmentRefused { cause: c2 } => false
       }
   }
 }
 
 test fn an_empty_plant_refuses_the_assessment() -> Bool {
-  match inspect_cable_plant(subject: empty_plant) {
-    GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false
-    GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
+  match product.cable_plant_assessment.inspect_cable_plant(subject: empty_plant) {
+    std.goal_assessment.GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false
+    std.goal_assessment.GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
       match a {
-        GoalAssessmentRefused { cause: c2 } =>
-          match c2 { PlantHoldsNoLegs { required: r } => true }
-        GoalSatisfied { evidence: e } => false
-        GoalDiverged { deviations: ds } => false
-        GoalIndeterminate { known_deviations: kd, unknowns: u } => false
+        std.goal_assessment.GoalAssessmentRefused { cause: c2 } =>
+          match c2 { product.cable_plant_assessment.PlantHoldsNoLegs { required: r } => true }
+        std.goal_assessment.GoalSatisfied { evidence: e } => false
+        std.goal_assessment.GoalDiverged { deviations: ds } => false
+        std.goal_assessment.GoalIndeterminate { known_deviations: kd, unknowns: u } => false
       }
   }
 }
 
 test fn the_refusal_names_the_diverging_endpoints() -> Bool {
-  match inspect_cable_plant(subject: installed_plant) {
-    GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false
-    GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
+  match product.cable_plant_assessment.inspect_cable_plant(subject: installed_plant) {
+    std.goal_assessment.GoalObservationRefused { subject: s, goal: g, request: rq, cause: c } => false
+    std.goal_assessment.GoalInspected { subject: s, goal: g, request: rq, observed: o, assessment: a } =>
       match a {
-        GoalDiverged { deviations: ds } => ds.head.endpoint == ("qsfp56-dd-1-1" as NonEmptyStr)
-        GoalSatisfied { evidence: e } => false
-        GoalIndeterminate { known_deviations: kd, unknowns: u } => false
-        GoalAssessmentRefused { cause: c } => false
+        std.goal_assessment.GoalDiverged { deviations: ds } => ds.head.endpoint == ("qsfp56-dd-1-1" as std.types.NonEmptyStr)
+        std.goal_assessment.GoalSatisfied { evidence: e } => false
+        std.goal_assessment.GoalIndeterminate { known_deviations: kd, unknowns: u } => false
+        std.goal_assessment.GoalAssessmentRefused { cause: c } => false
       }
   }
 }

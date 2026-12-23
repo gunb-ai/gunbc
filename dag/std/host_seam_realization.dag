@@ -1,57 +1,47 @@
 module std.host_seam_realization
 
-import std.types { Bool, Int, List, String }
-import std.decl_ref { DeclarationRef, declaration_ref_eq }
-import std.primitive_projection {
-  PrimitiveIdentity,
-  primitive_identity_runtime_name,
-  PrimitiveProjection,
-  ProjectionFidelity,
-  HostRealizedSeam,
-  primitive_projection_roster
-}
 
 type HostSeamRealization {
-  primitive: PrimitiveIdentity
-  declaration: DeclarationRef
+  primitive: std.primitive_projection.PrimitiveIdentity
+  declaration: std.decl_ref.DeclarationRef
 }
 
-fn host_seam_realization_rows() -> List<HostSeamRealization> {
-  primitive_projection_roster()
+fn host_seam_realization_rows() -> std.types.List<HostSeamRealization> {
+  std.primitive_projection.primitive_projection_roster()
     |> filter(row => primitive_projection_is_host_realized_seam(row: row))
     |> map(row => HostSeamRealization { primitive: row.primitive, declaration: row.declaration })
 }
 
-fn host_seam_projection_population() -> List<PrimitiveProjection> {
-  primitive_projection_roster()
+fn host_seam_projection_population() -> std.types.List<std.primitive_projection.PrimitiveProjection> {
+  std.primitive_projection.primitive_projection_roster()
 }
 
-fn primitive_projection_is_host_realized_seam(row: PrimitiveProjection) -> Bool {
+fn primitive_projection_is_host_realized_seam(row: std.primitive_projection.PrimitiveProjection) -> Bool {
   match row.fidelity {
-    HostRealizedSeam => true
+    std.primitive_projection.HostRealizedSeam => true
     _ => false
   }
 }
 
-fn host_seam_primitive_eq(left: PrimitiveIdentity, right: PrimitiveIdentity) -> Bool {
-  primitive_identity_runtime_name(identity: left) == primitive_identity_runtime_name(identity: right)
+fn host_seam_primitive_eq(left: std.primitive_projection.PrimitiveIdentity, right: std.primitive_projection.PrimitiveIdentity) -> Bool {
+  std.primitive_projection.primitive_identity_runtime_name(identity: left) == std.primitive_projection.primitive_identity_runtime_name(identity: right)
 }
 
-fn host_seam_realization_for_declaration(declaration: DeclarationRef) -> HostSeamRealization? {
-  match host_seam_select_declaration(declaration: declaration, rows: primitive_projection_roster()) {
+fn host_seam_realization_for_declaration(declaration: std.decl_ref.DeclarationRef) -> HostSeamRealization? {
+  match host_seam_select_declaration(declaration: declaration, rows: std.primitive_projection.primitive_projection_roster()) {
     SeamSelected { realization: realization } => Present { value: realization }
     _ => none
   }
 }
 
-fn host_seam_declaration_is_host_realized(declaration: DeclarationRef) -> Bool {
+fn host_seam_declaration_is_host_realized(declaration: std.decl_ref.DeclarationRef) -> Bool {
   match host_seam_realization_for_declaration(declaration: declaration) {
     Present { value: _ } => true
     Absent => false
   }
 }
 
-fn host_seam_realization_for_primitive(primitive: PrimitiveIdentity) -> HostSeamRealization? {
+fn host_seam_realization_for_primitive(primitive: std.primitive_projection.PrimitiveIdentity) -> HostSeamRealization? {
   host_seam_realization_rows()
     |> fold(init: none, f: fn(acc, row) {
       match acc {
@@ -67,7 +57,7 @@ fn host_seam_realization_for_runtime_name(runtime_name: String) -> HostSeamReali
       match acc {
         Present { value: _ } => acc
         Absent =>
-          if primitive_identity_runtime_name(identity: row.primitive) == runtime_name {
+          if std.primitive_projection.primitive_identity_runtime_name(identity: row.primitive) == runtime_name {
             Present { value: row }
           } else {
             acc
@@ -77,20 +67,20 @@ fn host_seam_realization_for_runtime_name(runtime_name: String) -> HostSeamReali
 }
 
 fn host_seam_matching_projection_rows(
-  rows: List<PrimitiveProjection>,
-  declaration: DeclarationRef
-) -> List<PrimitiveProjection> {
-  rows |> filter(row => declaration_ref_eq(a: row.declaration, b: declaration))
+  rows: std.types.List<std.primitive_projection.PrimitiveProjection>,
+  declaration: std.decl_ref.DeclarationRef
+) -> std.types.List<std.primitive_projection.PrimitiveProjection> {
+  rows |> filter(row => std.decl_ref.declaration_ref_eq(a: row.declaration, b: declaration))
 }
 
-fn host_seam_matching_row_count(rows: List<PrimitiveProjection>, declaration: DeclarationRef) -> Int {
+fn host_seam_matching_row_count(rows: std.types.List<std.primitive_projection.PrimitiveProjection>, declaration: std.decl_ref.DeclarationRef) -> Int {
   host_seam_matching_projection_rows(rows: rows, declaration: declaration)
     |> fold(init: 0, f: fn(n, _row) { n + 1 })
 }
 
 fn host_seam_matching_host_row_count(
-  rows: List<PrimitiveProjection>,
-  declaration: DeclarationRef
+  rows: std.types.List<std.primitive_projection.PrimitiveProjection>,
+  declaration: std.decl_ref.DeclarationRef
 ) -> Int {
   host_seam_matching_projection_rows(rows: rows, declaration: declaration)
     |> fold(init: 0, f: fn(n, row) {
@@ -99,9 +89,9 @@ fn host_seam_matching_host_row_count(
 }
 
 fn host_seam_first_matching_projection_row(
-  rows: List<PrimitiveProjection>,
-  declaration: DeclarationRef
-) -> Optional<PrimitiveProjection> {
+  rows: std.types.List<std.primitive_projection.PrimitiveProjection>,
+  declaration: std.decl_ref.DeclarationRef
+) -> Optional<std.primitive_projection.PrimitiveProjection> {
   host_seam_matching_projection_rows(rows: rows, declaration: declaration)
     |> fold(init: none, f: fn(acc, row) {
       match acc {
@@ -113,16 +103,16 @@ fn host_seam_first_matching_projection_row(
 
 type HostSeamDeclarationSelection
   = SeamSelected { realization: HostSeamRealization }
-  | NotAHostRealizedSeam { declaration: DeclarationRef }
+  | NotAHostRealizedSeam { declaration: std.decl_ref.DeclarationRef }
   | AmbiguousProjectionRows {
-      declaration: DeclarationRef,
+      declaration: std.decl_ref.DeclarationRef,
       row_count: Int,
       host_row_count: Int
     }
 
 fn host_seam_select_declaration(
-  declaration: DeclarationRef,
-  rows: List<PrimitiveProjection>
+  declaration: std.decl_ref.DeclarationRef,
+  rows: std.types.List<std.primitive_projection.PrimitiveProjection>
 ) -> HostSeamDeclarationSelection {
   let row_count = host_seam_matching_row_count(rows: rows, declaration: declaration)
   if row_count > 1 {
@@ -146,10 +136,10 @@ fn host_seam_select_declaration(
   }
 }
 
-fn host_seam_declaration_ambiguity(declaration: DeclarationRef) -> Int {
-  host_seam_matching_row_count(rows: primitive_projection_roster(), declaration: declaration)
+fn host_seam_declaration_ambiguity(declaration: std.decl_ref.DeclarationRef) -> Int {
+  host_seam_matching_row_count(rows: std.primitive_projection.primitive_projection_roster(), declaration: declaration)
 }
 
-fn host_seam_declaration_is_ambiguous(declaration: DeclarationRef) -> Bool {
+fn host_seam_declaration_is_ambiguous(declaration: std.decl_ref.DeclarationRef) -> Bool {
   host_seam_declaration_ambiguity(declaration: declaration) > 1
 }

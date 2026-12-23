@@ -1,59 +1,23 @@
 module v2.test.claim.emit.bind_tail_is_an_expression
 
-import std.optional { optional_absent }
-import v2.compiler.target_serialize { translate_project_transform_in_arrow_scope }
-import v2.extdeps.languages.dag { dag_value_expression_projection }
-import v2.extdeps.languages.typescript { ts_binding_spellings, ts_source_text_authority, ts_fn_add_lex_rules }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal, node_locus }
-import v2.std.arrow_signature { declared_signature }
-import v2.std.node {
-  Arrow,
-  Bind,
-  Atom,
-  ComputationNode,
-  Conj,
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  Symbol,
-  TypeNode,
-  node_synthetic,
-  ArrowBodyEdge,
-  core_edge,
-  NotADeclaration
-}
-import v2.std.compilers.target_model { PrimitiveRealizationsUnwired,
-  ProducedDeclUnwired,
-  TargetModel,
-  TargetValueExpression,
-  target_model_emit_transforms_empty,
-  target_operator_realizations_catalog_node,
-  target_project_arrow_body_to_value_expression,
-  value_expr_projection_bundle_node
-}
-import v2.std.compilers.lexing { ModeledLexRules }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.host_transport { target_emit_host_runtime_row_unconfigured }
-import v2.std.node_query { binder_edge }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn probe_atom(id: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: id } }, children: [])
+fn probe_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } }, children: [])
 }
 
-fn probe_named(name: Symbol, target: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
+fn probe_named(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn probe_positional(target: Node) -> Edge {
-  Edge { label: Positional, target: target, declaration: NotADeclaration }
+fn probe_positional(target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Positional, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn probe_bind(key: Symbol, value: Node, tail: Node) -> Node {
-  node_synthetic(
-    kind: ComputationNode { behavior: Bind },
+fn probe_bind(key: v2.std.node.Symbol, value: v2.std.node.Node, tail: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Bind },
     children: [
       probe_positional(target: probe_atom(id: key)),
       probe_positional(target: value),
@@ -62,62 +26,62 @@ fn probe_bind(key: Symbol, value: Node, tail: Node) -> Node {
   )
 }
 
-fn probe_fn(param: Symbol, body: Node) -> Node {
-  let signature = declared_signature(
-    params: [binder_edge(name: param, type_node: probe_atom(id: ^fold_call_type_int))],
+fn probe_fn(param: v2.std.node.Symbol, body: v2.std.node.Node) -> v2.std.node.Node {
+  let signature = v2.std.arrow_signature.declared_signature(
+    params: [v2.std.node_query.binder_edge(name: param, type_node: probe_atom(id: ^fold_call_type_int))],
     source: probe_atom(id: ^fold_call_type_int)
   )
-  node_synthetic(
-    kind: TypeNode { connective: Arrow },
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Arrow },
     children: [
       signature.domain,
       probe_positional(target: probe_atom(id: ^fold_call_type_int)),
       signature.order,
-      core_edge(marker: ArrowBodyEdge, target: body)
+      v2.std.node.core_edge(marker: v2.std.node.ArrowBodyEdge, target: body)
     ]
   )
 }
 
-data bind_tail_probe_param: Node = probe_atom(id: ^dag_token_kw_true)
+data bind_tail_probe_param: v2.std.node.Node = probe_atom(id: ^dag_token_kw_true)
 
-fn probe_target_model() -> TargetModel {
-  TargetModel {
-    primitive_realizations: PrimitiveRealizationsUnwired,
-    produced_decl_support: ProducedDeclUnwired,
-    bundle: node_synthetic(
-      kind: TypeNode { connective: Conj },
+fn probe_target_model() -> v2.std.compilers.target_model.TargetModel {
+  v2.std.compilers.target_model.TargetModel {
+    primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
+    produced_decl_support: v2.std.compilers.target_model.ProducedDeclUnwired,
+    bundle: v2.std.node.node_synthetic(
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
       children: [
         probe_named(
           name: ^target_model_edge_value_expression_projection,
-          target: value_expr_projection_bundle_node(projection: dag_value_expression_projection())
+          target: v2.std.compilers.target_model.value_expr_projection_bundle_node(projection: v2.extdeps.languages.dag.dag_value_expression_projection())
         ),
         probe_named(
           name: ^target_model_edge_operator_realizations,
-          target: target_operator_realizations_catalog_node(rows: [])
+          target: v2.std.compilers.target_model.target_operator_realizations_catalog_node(rows: [])
         )
       ]
     ),
-    lex: ModeledLexRules { root: ts_fn_add_lex_rules() },
-    binding_spellings: ts_binding_spellings(),
-    token_class_emit_transforms: target_model_emit_transforms_empty,
-    authority_source_text: ts_source_text_authority(),
-    runtime_row: target_emit_host_runtime_row_unconfigured
+    lex: v2.std.compilers.lexing.ModeledLexRules { root: v2.extdeps.languages.typescript.ts_fn_add_lex_rules() },
+    binding_spellings: v2.extdeps.languages.typescript.ts_binding_spellings(),
+    token_class_emit_transforms: v2.std.compilers.target_model.target_model_emit_transforms_empty,
+    authority_source_text: v2.extdeps.languages.typescript.ts_source_text_authority(),
+    runtime_row: v2.std.host_transport.target_emit_host_runtime_row_unconfigured
   }
 }
 
-fn probe_project(bind: Node) -> Outcome<TargetValueExpression> {
-  target_project_arrow_body_to_value_expression(
+fn probe_project(bind: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetValueExpression> {
+  v2.std.compilers.target_model.target_project_arrow_body_to_value_expression(
     arrow: probe_fn(param: ^bind_tail_probe_x, body: bind),
     target: probe_target_model(),
-    source_bool_form: dag_value_expression_projection().bool_literal_form,
-    handle_transform: fn(a, b, t) { translate_project_transform_in_arrow_scope(arrow: a, body: b, target: t, resolved_declarations: optional_absent()) }
+    source_bool_form: v2.extdeps.languages.dag.dag_value_expression_projection().bool_literal_form,
+    handle_transform: fn(a, b, t) { v2.compiler.target_serialize.translate_project_transform_in_arrow_scope(arrow: a, body: b, target: t, resolved_declarations: std.optional.optional_absent()) }
   )
 }
 
-fn probe_projects(bind: Node) -> Bool {
+fn probe_projects(bind: v2.std.node.Node) -> Bool {
   match probe_project(bind: bind) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -137,15 +101,15 @@ test fn a_bind_whose_tail_is_a_bind_projects() -> Bool {
   )
 }
 
-data bind_tail_probe_closure: Node = probe_fn(param: ^bind_tail_probe_y, body: probe_atom(id: ^bind_tail_probe_y))
+data bind_tail_probe_closure: v2.std.node.Node = probe_fn(param: ^bind_tail_probe_y, body: probe_atom(id: ^bind_tail_probe_y))
 
 test fn a_function_value_tail_reaches_the_returned_closure_route() -> Bool {
   match probe_project(
     bind: probe_bind(key: ^bind_tail_probe_a, value: bind_tail_probe_param, tail: bind_tail_probe_closure)
   ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
-      diagnostics_fatal(d: d).reason == ^target_value_expr_reason_function_type_position_unrealized
-        && diagnostics_fatal(d: d).at == node_locus(node: bind_tail_probe_closure)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_fatal(d: d).reason == ^target_value_expr_reason_function_type_position_unrealized
+        && v2.std.diagnostic.diagnostics_fatal(d: d).at == v2.std.diagnostic.node_locus(node: bind_tail_probe_closure)
   }
 }

@@ -1,36 +1,23 @@
 module test.claim.p384_dag_ecdsa_witness
 
-import std.types { Int, String, List }
-import std.bignat { BigNat, bignat_from_octets }
-import extdeps.crypto.sha2 { sha256, sha384 }
-import extdeps.crypto.nist_p384 { p384_curve, p384_on_curve, p384_point_octets_on_curve, p384_ecdsa_verify_octets, p384_gx, p384_gy, p384_p_octets, p384_gy_octets }
-import extdeps.crypto.nist_prime_curve { curve_affine, curve_double, curve_add, curve_negate, curve_jacobian_on_curve, jacobian_is_infinity }
-import extdeps.standards.rfc_8949 {
-  CborValue, CborSimple, CborDocumentDecoded, CborDocumentRefused, cbor_decode_document,
-  CborMemberFound, cbor_map_unique_text_member, cbor_byte_string_octets, cbor_array_items,
-}
-import extdeps.standards.rfc_5280 { X509Certificate, X509Decoded, X509Refused, decode_certificate, ecdsa_sig_value, EcdsaSigValueRead }
-import extdeps.standards.rfc_7468 { pem_decode, PemDecoded, PemRefused, pem_certificate_label }
-import extdeps.apple.app_attest { apple_app_attestation_root_ca_pem }
-import extdeps.apple.app_attest_sample_ios_14_4 { sample_attestation_octets }
 
-fn p384_member_value(v: CborValue, key: String) -> CborValue {
-  match cbor_map_unique_text_member(v: v, key: key) {
-    CborMemberFound { value: m } => m
-    _ => CborSimple { value: 23 }
+fn p384_member_value(v: extdeps.standards.rfc_8949.CborValue, key: String) -> extdeps.standards.rfc_8949.CborValue {
+  match extdeps.standards.rfc_8949.cbor_map_unique_text_member(v: v, key: key) {
+    extdeps.standards.rfc_8949.CborMemberFound { value: m } => m
+    _ => extdeps.standards.rfc_8949.CborSimple { value: 23 }
   }
 }
 
-fn p384_sample_x5c(i: Int) -> List<Int> {
-  match cbor_decode_document(octets: sample_attestation_octets) {
-    CborDocumentRefused { cause: _ } => []
-    CborDocumentDecoded { value: att } =>
-      match cbor_array_items(v: p384_member_value(v: p384_member_value(v: att, key: "attStmt"), key: "x5c")) {
+fn p384_sample_x5c(i: Int) -> std.types.List<Int> {
+  match extdeps.standards.rfc_8949.cbor_decode_document(octets: extdeps.apple.app_attest_sample_ios_14_4.sample_attestation_octets) {
+    extdeps.standards.rfc_8949.CborDocumentRefused { cause: _ } => []
+    extdeps.standards.rfc_8949.CborDocumentDecoded { value: att } =>
+      match extdeps.standards.rfc_8949.cbor_array_items(v: p384_member_value(v: p384_member_value(v: att, key: "attStmt"), key: "x5c")) {
         Absent => []
         Present { value: items } =>
           match items |> get(i) {
             null => []
-            c => match cbor_byte_string_octets(v: c) {
+            c => match extdeps.standards.rfc_8949.cbor_byte_string_octets(v: c) {
               Present { value: o } => o
               Absent => []
             }
@@ -39,47 +26,47 @@ fn p384_sample_x5c(i: Int) -> List<Int> {
   }
 }
 
-fn p384_cert(octets: List<Int>) -> X509Certificate? {
-  match decode_certificate(octets: octets) {
-    X509Decoded { certificate: c } => Present { value: c }
-    X509Refused { cause: _ } => none
+fn p384_cert(octets: std.types.List<Int>) -> extdeps.standards.rfc_5280.X509Certificate? {
+  match extdeps.standards.rfc_5280.decode_certificate(octets: octets) {
+    extdeps.standards.rfc_5280.X509Decoded { certificate: c } => Present { value: c }
+    extdeps.standards.rfc_5280.X509Refused { cause: _ } => none
   }
 }
 
-fn p384_root() -> X509Certificate? {
-  match pem_decode(text: apple_app_attestation_root_ca_pem(), label: pem_certificate_label) {
-    PemRefused { cause: _ } => none
-    PemDecoded { der: der } => p384_cert(octets: der)
+fn p384_root() -> extdeps.standards.rfc_5280.X509Certificate? {
+  match extdeps.standards.rfc_7468.pem_decode(text: extdeps.apple.app_attest.apple_app_attestation_root_ca_pem(), label: extdeps.standards.rfc_7468.pem_certificate_label) {
+    extdeps.standards.rfc_7468.PemRefused { cause: _ } => none
+    extdeps.standards.rfc_7468.PemDecoded { der: der } => p384_cert(octets: der)
   }
 }
 
 test fn the_p384_base_point_is_on_the_curve() -> Bool {
-  p384_on_curve(x: p384_gx, y: p384_gy)
+  extdeps.crypto.nist_p384.p384_on_curve(x: extdeps.crypto.nist_p384.p384_gx, y: extdeps.crypto.nist_p384.p384_gy)
 }
 
 test fn a_point_beside_the_base_point_is_off_the_curve() -> Bool {
-  !p384_on_curve(x: p384_gx, y: bignat_from_octets(octets: [54, 23, 222, 74, 150, 38, 44, 111, 93, 158, 152, 191, 146, 146, 220, 41, 248, 244, 29, 189, 40, 154, 20, 124, 233, 218, 49, 19, 181, 240, 184, 192, 10, 96, 177, 206, 29, 126, 129, 157, 122, 67, 29, 124, 144, 234, 14, 96]))
+  !extdeps.crypto.nist_p384.p384_on_curve(x: extdeps.crypto.nist_p384.p384_gx, y: std.bignat.bignat_from_octets(octets: [54, 23, 222, 74, 150, 38, 44, 111, 93, 158, 152, 191, 146, 146, 220, 41, 248, 244, 29, 189, 40, 154, 20, 124, 233, 218, 49, 19, 181, 240, 184, 192, 10, 96, 177, 206, 29, 126, 129, 157, 122, 67, 29, 124, 144, 234, 14, 96]))
 }
 
 test fn doubling_and_adding_the_base_point_stay_on_the_curve() -> Bool {
-  let g = curve_affine(c: p384_curve, x: p384_gx, y: p384_gy)
-  let g2 = curve_double(c: p384_curve, p: g)
-  let g3 = curve_add(c: p384_curve, p: g2, q: g)
-  curve_jacobian_on_curve(c: p384_curve, p: g2)
-    && curve_jacobian_on_curve(c: p384_curve, p: g3)
-    && !jacobian_is_infinity(p: g2)
-    && !jacobian_is_infinity(p: g3)
-    && jacobian_is_infinity(p: curve_add(c: p384_curve, p: g, q: curve_negate(c: p384_curve, p: g)))
+  let g = extdeps.crypto.nist_prime_curve.curve_affine(c: extdeps.crypto.nist_p384.p384_curve, x: extdeps.crypto.nist_p384.p384_gx, y: extdeps.crypto.nist_p384.p384_gy)
+  let g2 = extdeps.crypto.nist_prime_curve.curve_double(c: extdeps.crypto.nist_p384.p384_curve, p: g)
+  let g3 = extdeps.crypto.nist_prime_curve.curve_add(c: extdeps.crypto.nist_p384.p384_curve, p: g2, q: g)
+  extdeps.crypto.nist_prime_curve.curve_jacobian_on_curve(c: extdeps.crypto.nist_p384.p384_curve, p: g2)
+    && extdeps.crypto.nist_prime_curve.curve_jacobian_on_curve(c: extdeps.crypto.nist_p384.p384_curve, p: g3)
+    && !extdeps.crypto.nist_prime_curve.jacobian_is_infinity(p: g2)
+    && !extdeps.crypto.nist_prime_curve.jacobian_is_infinity(p: g3)
+    && extdeps.crypto.nist_prime_curve.jacobian_is_infinity(p: extdeps.crypto.nist_prime_curve.curve_add(c: extdeps.crypto.nist_p384.p384_curve, p: g, q: extdeps.crypto.nist_prime_curve.curve_negate(c: extdeps.crypto.nist_p384.p384_curve, p: g)))
 }
 
 test fn doubling_an_off_curve_point_stays_off_the_curve() -> Bool {
-  let bad = curve_affine(c: p384_curve, x: p384_gx, y: bignat_from_octets(octets: [54, 23, 222, 74, 150, 38, 44, 111, 93, 158, 152, 191, 146, 146, 220, 41, 248, 244, 29, 189, 40, 154, 20, 124, 233, 218, 49, 19, 181, 240, 184, 192, 10, 96, 177, 206, 29, 126, 129, 157, 122, 67, 29, 124, 144, 234, 14, 96]))
-  let bad2 = curve_double(c: p384_curve, p: bad)
-  !curve_jacobian_on_curve(c: p384_curve, p: bad2) && !jacobian_is_infinity(p: bad2)
+  let bad = extdeps.crypto.nist_prime_curve.curve_affine(c: extdeps.crypto.nist_p384.p384_curve, x: extdeps.crypto.nist_p384.p384_gx, y: std.bignat.bignat_from_octets(octets: [54, 23, 222, 74, 150, 38, 44, 111, 93, 158, 152, 191, 146, 146, 220, 41, 248, 244, 29, 189, 40, 154, 20, 124, 233, 218, 49, 19, 181, 240, 184, 192, 10, 96, 177, 206, 29, 126, 129, 157, 122, 67, 29, 124, 144, 234, 14, 96]))
+  let bad2 = extdeps.crypto.nist_prime_curve.curve_double(c: extdeps.crypto.nist_p384.p384_curve, p: bad)
+  !extdeps.crypto.nist_prime_curve.curve_jacobian_on_curve(c: extdeps.crypto.nist_p384.p384_curve, p: bad2) && !extdeps.crypto.nist_prime_curve.jacobian_is_infinity(p: bad2)
 }
 
 test fn a_point_with_a_coordinate_at_p_is_not_admitted() -> Bool {
-  !p384_point_octets_on_curve(point: concat([4], concat(p384_p_octets, p384_gy_octets)))
+  !extdeps.crypto.nist_p384.p384_point_octets_on_curve(point: concat([4], concat(extdeps.crypto.nist_p384.p384_p_octets, extdeps.crypto.nist_p384.p384_gy_octets)))
 }
 
 test fn apples_ca_and_root_keys_are_on_p384() -> Bool {
@@ -88,7 +75,7 @@ test fn apples_ca_and_root_keys_are_on_p384() -> Bool {
     Present { value: ca } =>
       match p384_root() {
         Absent => false
-        Present { value: root } => p384_point_octets_on_curve(point: ca.tbs.spki_public_key) && p384_point_octets_on_curve(point: root.tbs.spki_public_key)
+        Present { value: root } => extdeps.crypto.nist_p384.p384_point_octets_on_curve(point: ca.tbs.spki_public_key) && extdeps.crypto.nist_p384.p384_point_octets_on_curve(point: root.tbs.spki_public_key)
       }
   }
 }
@@ -100,9 +87,9 @@ fn the_sample_leaf_verifies_under_ca_1_with_sha256() -> Bool {
       match p384_cert(octets: p384_sample_x5c(i: 1)) {
         Absent => false
         Present { value: ca } =>
-          match ecdsa_sig_value(octets: leaf.signature_octets, width: 48) {
-            EcdsaSigValueRead { r_s_fixed: rs } =>
-              match p384_ecdsa_verify_octets(key: ca.tbs.spki_public_key, signature: rs, digest: sha256(message: leaf.tbs.tbs_octets)) {
+          match extdeps.standards.rfc_5280.ecdsa_sig_value(octets: leaf.signature_octets, width: 48) {
+            extdeps.standards.rfc_5280.EcdsaSigValueRead { r_s_fixed: rs } =>
+              match extdeps.crypto.nist_p384.p384_ecdsa_verify_octets(key: ca.tbs.spki_public_key, signature: rs, digest: extdeps.crypto.sha2.sha256(message: leaf.tbs.tbs_octets)) {
                 Present { value: v } => v
                 Absent => false
               }
@@ -119,9 +106,9 @@ fn the_sample_ca_verifies_under_the_pinned_root_with_sha384() -> Bool {
       match p384_root() {
         Absent => false
         Present { value: root } =>
-          match ecdsa_sig_value(octets: ca.signature_octets, width: 48) {
-            EcdsaSigValueRead { r_s_fixed: rs } =>
-              match p384_ecdsa_verify_octets(key: root.tbs.spki_public_key, signature: rs, digest: sha384(message: ca.tbs.tbs_octets)) {
+          match extdeps.standards.rfc_5280.ecdsa_sig_value(octets: ca.signature_octets, width: 48) {
+            extdeps.standards.rfc_5280.EcdsaSigValueRead { r_s_fixed: rs } =>
+              match extdeps.crypto.nist_p384.p384_ecdsa_verify_octets(key: root.tbs.spki_public_key, signature: rs, digest: extdeps.crypto.sha2.sha384(message: ca.tbs.tbs_octets)) {
                 Present { value: v } => v
                 Absent => false
               }
@@ -138,9 +125,9 @@ fn the_sample_leaf_signature_is_false_over_other_bytes() -> Bool {
       match p384_cert(octets: p384_sample_x5c(i: 1)) {
         Absent => false
         Present { value: ca } =>
-          match ecdsa_sig_value(octets: leaf.signature_octets, width: 48) {
-            EcdsaSigValueRead { r_s_fixed: rs } =>
-              match p384_ecdsa_verify_octets(key: ca.tbs.spki_public_key, signature: rs, digest: sha256(message: leaf.tbs.tbs_octets |> list_push(0))) {
+          match extdeps.standards.rfc_5280.ecdsa_sig_value(octets: leaf.signature_octets, width: 48) {
+            extdeps.standards.rfc_5280.EcdsaSigValueRead { r_s_fixed: rs } =>
+              match extdeps.crypto.nist_p384.p384_ecdsa_verify_octets(key: ca.tbs.spki_public_key, signature: rs, digest: extdeps.crypto.sha2.sha256(message: leaf.tbs.tbs_octets |> list_push(0))) {
                 Present { value: v } => !v
                 Absent => false
               }

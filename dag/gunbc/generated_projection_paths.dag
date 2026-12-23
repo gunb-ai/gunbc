@@ -1,12 +1,5 @@
 module gunbc.generated_projection_paths
 
-import gunbc.generated_artifact_registry { committed_generated_artifact_paths }
-import gunbc.stage0.stage0_cargo_manifest { stage0_cargo_toml_repo_path }
-import gunbc.stage0.stage0_rust_source_lifecycle_scaffold {
-  derived_hand_maintained_disposition_repo_paths,
-  stage0_src_repo_prefix
-}
-import std.types { List, String }
 
 type GeneratedProjectionPathRow {
   path: String
@@ -17,15 +10,15 @@ type GeneratedProjectionPathsRefusal = GeneratedProjectionPathCollision {
 }
 
 type GeneratedProjectionPathsOutcome
-  = GeneratedProjectionPathsAccepted { paths: List<String> }
+  = GeneratedProjectionPathsAccepted { paths: std.types.List<String> }
   | GeneratedProjectionPathsRefused { cause: GeneratedProjectionPathsRefusal }
 
 type GeneratedProjectionPathFoldOutcome
-  = GeneratedProjectionPathRowsAccepted { rows: List<GeneratedProjectionPathRow> }
+  = GeneratedProjectionPathRowsAccepted { rows: std.types.List<GeneratedProjectionPathRow> }
   | GeneratedProjectionPathRowsRefused { cause: GeneratedProjectionPathsRefusal }
 
 fn deterministic_generated_projection_paths_from_rows(
-  rows: List<GeneratedProjectionPathRow>
+  rows: std.types.List<GeneratedProjectionPathRow>
 ) -> GeneratedProjectionPathsOutcome {
   let outcome = fold(rows, init: GeneratedProjectionPathRowsAccepted { rows: [] }, f: fn(acc, row) {
     match acc {
@@ -50,7 +43,7 @@ fn deterministic_generated_projection_paths_from_rows(
 }
 
 fn deterministic_generated_projection_paths() -> GeneratedProjectionPathsOutcome {
-  let rows = committed_generated_artifact_paths()
+  let rows = gunbc.generated_artifact_registry.committed_generated_artifact_paths()
     |> map(path => GeneratedProjectionPathRow { path: path })
   deterministic_generated_projection_paths_from_rows(rows: rows)
 }
@@ -65,12 +58,12 @@ type GeneratedProjectionMergeRow {
 }
 
 type GeneratedProjectionMergeRowsOutcome
-  = GeneratedProjectionMergeRowsAccepted { rows: List<GeneratedProjectionMergeRow> }
+  = GeneratedProjectionMergeRowsAccepted { rows: std.types.List<GeneratedProjectionMergeRow> }
   | GeneratedProjectionMergeRowsRefused { cause: GeneratedProjectionPathsRefusal }
 
-data stage0_generated_source_pattern: String = concat(stage0_src_repo_prefix, "*.rs")
+data stage0_generated_source_pattern: String = concat(gunbc.stage0.stage0_rust_source_lifecycle_scaffold.stage0_src_repo_prefix, "*.rs")
 
-fn stage0_generated_projection_merge_rows() -> List<GeneratedProjectionMergeRow> {
+fn stage0_generated_projection_merge_rows() -> std.types.List<GeneratedProjectionMergeRow> {
   concat(
     [
       GeneratedProjectionMergeRow {
@@ -78,11 +71,11 @@ fn stage0_generated_projection_merge_rows() -> List<GeneratedProjectionMergeRow>
         setting: MergeGeneratedArtifact
       },
       GeneratedProjectionMergeRow {
-        pattern: stage0_cargo_toml_repo_path,
+        pattern: gunbc.stage0.stage0_cargo_manifest.stage0_cargo_toml_repo_path,
         setting: MergeGeneratedArtifact
       }
     ],
-    derived_hand_maintained_disposition_repo_paths()
+    gunbc.stage0.stage0_rust_source_lifecycle_scaffold.derived_hand_maintained_disposition_repo_paths()
       |> sort_by(path => path)
       |> map(path => GeneratedProjectionMergeRow {
         pattern: path,

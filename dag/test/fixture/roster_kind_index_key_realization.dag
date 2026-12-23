@@ -1,111 +1,103 @@
 module test.fixture.roster_kind_index_key_realization
 
-import std.types { Bool, Int }
-import std.optional { Absent, Present }
-import std.occurrence_identity { OccurrenceId, OccurrenceMinted }
-import v2.std.node {
-  Atom, Authored, Conj, content_hash, DeclaresAt, Edge, EdgeDeclaration, node_equal_ignoring_provenance, Node,
-  NotADeclaration, Symbol, TypeNode
-}
-import v2.std.kind { Kind, RosterKindIndex, roster_kind_index, roster_kind_index_lookup }
 
-fn rki_subject_field() -> Symbol { ^rki_subject }
+fn rki_subject_field() -> v2.std.node.Symbol { ^rki_subject }
 
-fn rki_leaf(name: Symbol, at: Int) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: name } },
+fn rki_leaf(name: v2.std.node.Symbol, at: Int) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } },
     children: [],
-    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: at } }
   }
 }
 
-fn rki_member_record(subject: Symbol, payload: Symbol, at: Int, decl: EdgeDeclaration) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn rki_member_record(subject: v2.std.node.Symbol, payload: v2.std.node.Symbol, at: Int, decl: v2.std.node.EdgeDeclaration) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Authored { name: ^rki_subject }, target: rki_leaf(name: subject, at: at + 1), declaration: decl },
-      Edge { label: Authored { name: ^rki_payload }, target: rki_leaf(name: payload, at: at + 2), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^rki_subject }, target: rki_leaf(name: subject, at: at + 1), declaration: decl },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^rki_payload }, target: rki_leaf(name: payload, at: at + 2), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: at } }
   }
 }
 
-fn rki_roster(at: Int, decl: EdgeDeclaration) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn rki_roster(at: Int, decl: v2.std.node.EdgeDeclaration) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Authored { name: ^rki_member_one },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^rki_member_one },
         target: rki_member_record(subject: ^rki_one_subject, payload: ^rki_one_payload, at: at + 10, decl: decl),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Authored { name: ^rki_member_two },
-        target: rki_member_record(subject: ^rki_two_subject, payload: ^rki_two_payload, at: at + 20, decl: NotADeclaration),
-        declaration: NotADeclaration
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^rki_member_two },
+        target: rki_member_record(subject: ^rki_two_subject, payload: ^rki_two_payload, at: at + 20, decl: v2.std.node.NotADeclaration),
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: at } }
   }
 }
 
-fn rki_index() -> RosterKindIndex {
-  roster_kind_index(roster: rki_roster(at: 1, decl: NotADeclaration), subject_field: rki_subject_field())
+fn rki_index() -> v2.std.kind.RosterKindIndex {
+  v2.std.kind.roster_kind_index(roster: rki_roster(at: 1, decl: v2.std.node.NotADeclaration), subject_field: rki_subject_field())
 }
 
-fn rki_kind_is_denotation(k: Kind) -> Bool {
+fn rki_kind_is_denotation(k: v2.std.kind.Kind) -> Bool {
   match k {
     TypeDenotationKind => true
     TypeFactKind => false
   }
 }
 
-fn rki_kind_is_fact(k: Kind) -> Bool {
+fn rki_kind_is_fact(k: v2.std.kind.Kind) -> Bool {
   match k {
     TypeDenotationKind => false
     TypeFactKind => true
   }
 }
 
-fn rki_probe_denotation(index: RosterKindIndex, n: Node) -> Bool {
-  match roster_kind_index_lookup(index: index, n: n) {
-    Present { value: k } => rki_kind_is_denotation(k: k)
-    Absent => false
+fn rki_probe_denotation(index: v2.std.kind.RosterKindIndex, n: v2.std.node.Node) -> Bool {
+  match v2.std.kind.roster_kind_index_lookup(index: index, n: n) {
+    std.optional.Present { value: k } => rki_kind_is_denotation(k: k)
+    std.optional.Absent => false
   }
 }
 
-fn rki_probe_fact(index: RosterKindIndex, n: Node) -> Bool {
-  match roster_kind_index_lookup(index: index, n: n) {
-    Present { value: k } => rki_kind_is_fact(k: k)
-    Absent => false
+fn rki_probe_fact(index: v2.std.kind.RosterKindIndex, n: v2.std.node.Node) -> Bool {
+  match v2.std.kind.roster_kind_index_lookup(index: index, n: n) {
+    std.optional.Present { value: k } => rki_kind_is_fact(k: k)
+    std.optional.Absent => false
   }
 }
 
-fn rki_probe_absent(index: RosterKindIndex, n: Node) -> Bool {
-  match roster_kind_index_lookup(index: index, n: n) {
-    Present { value: _ } => false
-    Absent => true
+fn rki_probe_absent(index: v2.std.kind.RosterKindIndex, n: v2.std.node.Node) -> Bool {
+  match v2.std.kind.roster_kind_index_lookup(index: index, n: n) {
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
-fn rki_member_one_subject(at: Int) -> Node {
+fn rki_member_one_subject(at: Int) -> v2.std.node.Node {
   rki_leaf(name: ^rki_one_subject, at: at + 11)
 }
 
-fn rki_member_one_payload_facts(at: Int) -> Node {
+fn rki_member_one_payload_facts(at: Int) -> v2.std.node.Node {
   rki_leaf(name: ^rki_one_payload, at: at + 12)
 }
 
-fn rki_member_two_subject(at: Int) -> Node {
+fn rki_member_two_subject(at: Int) -> v2.std.node.Node {
   rki_leaf(name: ^rki_two_subject, at: at + 21)
 }
 
-fn rki_member_two_payload_facts(at: Int) -> Node {
+fn rki_member_two_payload_facts(at: Int) -> v2.std.node.Node {
   rki_leaf(name: ^rki_two_payload, at: at + 22)
 }
 
 fn rki_roster_root_finds_its_denotation_kind() -> Bool {
-  rki_probe_denotation(index: rki_index(), n: rki_roster(at: 1, decl: NotADeclaration))
+  rki_probe_denotation(index: rki_index(), n: rki_roster(at: 1, decl: v2.std.node.NotADeclaration))
 }
 
 fn rki_provenance_rewritten_probe_still_finds_the_kind() -> Bool {
@@ -113,7 +105,7 @@ fn rki_provenance_rewritten_probe_still_finds_the_kind() -> Bool {
     index: rki_index(),
     n: rki_roster(
       at: 500,
-      decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 900 } } }
+      decl: v2.std.node.DeclaresAt { occurrence: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 900 } } }
     )
   )
 }
@@ -139,91 +131,91 @@ fn rki_distinct_members_settle_apart() -> Bool {
     && rki_probe_absent(index: index, n: rki_leaf(name: ^rki_unlisted_payload, at: 4012))
 }
 
-fn rki_collision_left_leaf() -> Node {
+fn rki_collision_left_leaf() -> v2.std.node.Node {
   rki_leaf(name: ^rki_collision_left, at: 901)
 }
 
-fn rki_collision_right_leaf() -> Node {
+fn rki_collision_right_leaf() -> v2.std.node.Node {
   rki_leaf(name: ^rki_collision_right, at: 902)
 }
 
-fn rki_collision_node_a() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn rki_collision_node_a() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Authored { name: ^rki_collision_left }, target: rki_collision_left_leaf(), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^rki_collision_right }, target: rki_collision_right_leaf(), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^rki_collision_left }, target: rki_collision_left_leaf(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^rki_collision_right }, target: rki_collision_right_leaf(), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 900 } }
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 900 } }
   }
 }
 
-fn rki_collision_node_b() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn rki_collision_node_b() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Authored { name: ^rki_collision_right }, target: rki_collision_right_leaf(), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^rki_collision_left }, target: rki_collision_left_leaf(), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^rki_collision_right }, target: rki_collision_right_leaf(), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^rki_collision_left }, target: rki_collision_left_leaf(), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 900 } }
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 900 } }
   }
 }
 
-fn rki_collision_record(at: Int) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn rki_collision_record(at: Int) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Authored { name: rki_subject_field() }, target: rki_leaf(name: ^rki_collision_subject, at: at + 1), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^rki_collision_slot }, target: rki_collision_node_a(), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Authored { name: rki_subject_field() }, target: rki_leaf(name: ^rki_collision_subject, at: at + 1), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^rki_collision_slot }, target: rki_collision_node_a(), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: at } }
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: at } }
   }
 }
 
-fn rki_collision_roster_one() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn rki_collision_roster_one() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Authored { name: ^rki_collision_record_edge },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^rki_collision_record_edge },
         target: rki_collision_record(at: 910),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 909 } }
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 909 } }
   }
 }
 
-fn rki_collision_roster_both() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn rki_collision_roster_both() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Authored { name: ^rki_collision_record_edge },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^rki_collision_record_edge },
         target: rki_collision_record(at: 910),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Authored { name: ^rki_collision_plain_edge },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^rki_collision_plain_edge },
         target: rki_collision_node_b(),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 909 } }
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 909 } }
   }
 }
 
-fn rki_collision_index_one() -> RosterKindIndex {
-  roster_kind_index(roster: rki_collision_roster_one(), subject_field: rki_subject_field())
+fn rki_collision_index_one() -> v2.std.kind.RosterKindIndex {
+  v2.std.kind.roster_kind_index(roster: rki_collision_roster_one(), subject_field: rki_subject_field())
 }
 
-fn rki_collision_index_both() -> RosterKindIndex {
-  roster_kind_index(roster: rki_collision_roster_both(), subject_field: rki_subject_field())
+fn rki_collision_index_both() -> v2.std.kind.RosterKindIndex {
+  v2.std.kind.roster_kind_index(roster: rki_collision_roster_both(), subject_field: rki_subject_field())
 }
 
 fn rki_collision_pair_shares_a_bucket_and_is_not_equal() -> Bool {
-  content_hash(n: rki_collision_node_a()) == content_hash(n: rki_collision_node_b())
-    && !node_equal_ignoring_provenance(a: rki_collision_node_a(), b: rki_collision_node_b())
+  v2.std.node.content_hash(n: rki_collision_node_a()) == v2.std.node.content_hash(n: rki_collision_node_b())
+    && !v2.std.node.node_equal_ignoring_provenance(a: rki_collision_node_a(), b: rki_collision_node_b())
 }
 
 fn rki_collision_sibling_in_the_same_bucket_is_absent() -> Bool {
@@ -239,10 +231,10 @@ fn rki_collision_entries_in_one_bucket_keep_their_own_kinds() -> Bool {
 fn rki_declaration_only_rewrite_still_finds_the_kind() -> Bool {
   rki_probe_denotation(
     index: rki_index(),
-    n: rki_roster(at: 1, decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 900 } } })
+    n: rki_roster(at: 1, decl: v2.std.node.DeclaresAt { occurrence: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 900 } } })
   )
 }
 
 fn rki_occurrence_only_rewrite_still_finds_the_kind() -> Bool {
-  rki_probe_denotation(index: rki_index(), n: rki_roster(at: 500, decl: NotADeclaration))
+  rki_probe_denotation(index: rki_index(), n: rki_roster(at: 500, decl: v2.std.node.NotADeclaration))
 }

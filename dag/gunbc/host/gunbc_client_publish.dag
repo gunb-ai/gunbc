@@ -1,0 +1,145 @@
+module gunbc.host.gunbc_client_publish
+
+
+data gunbc_client_publish_receipt_path: String = "target/gunbc-client-publish-receipt.txt"
+
+data gunbc_client_publish_built_directory: String = "target/release"
+
+type GunbcClientArchitectureReading
+  = GunbcClientArchitectureMatches
+  | GunbcClientArchitectureRefused { why: String }
+
+fn gunbc_client_run_refusal(run: extdeps.shell.exec.ProcessRunOutcome) -> String? {
+  match run {
+    extdeps.shell.exec.ProcessNotSpawned { program: p, cause: c } => std.optional.Present { value: join([p as String, " did not run: ", c as String], "") }
+    extdeps.shell.exec.ProcessRan { observation: o } => if o.exit_code == 0 { none } else { std.optional.Present { value: join(["exit ", to_string(o.exit_code), ": ", o.stderr], "") } }
+  }
+}
+
+fn gunbc_client_architecture_of(spelling: String, wanted: extdeps.toolchain.types.Architecture) -> GunbcClientArchitectureReading {
+  match extdeps.tools.uname.uname_linux_machine_architecture(spelling: spelling) {
+    std.optional.Absent => GunbcClientArchitectureRefused { why: concat("uname -m printed an architecture no row names: ", spelling) }
+    std.optional.Present { value: a } =>
+      if a == wanted { GunbcClientArchitectureMatches } else { GunbcClientArchitectureRefused { why: concat("this runner is ", spelling) } }
+  }
+}
+
+fn gunbc_client_runner_architecture() -> GunbcClientArchitectureReading {
+  let run = gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.uname.uname_machine_command(), transport: extdeps.exec.command.LocalExec {})
+  match run {
+    extdeps.shell.exec.ProcessNotSpawned { program: p, cause: c } => GunbcClientArchitectureRefused { why: join([p as String, " did not run: ", c as String], "") }
+    extdeps.shell.exec.ProcessRan { observation: o } =>
+      if o.exit_code != 0 {
+        GunbcClientArchitectureRefused { why: join(["uname -m exited ", to_string(o.exit_code), ": ", o.stderr], "") }
+      } else {
+        gunbc_client_architecture_of(spelling: std.algebra.trim(o.stdout), wanted: gunbc.host.gunbc_client_install.gunbc_client_fleet_target.arch)
+      }
+  }
+}
+
+fn gunbc_client_built_revision() -> String? {
+  match gunbc.command_runner.run_shell_command_observe_outcome(command: gunbc.gunbc_cli_command.gunbc_version_command(), transport: (extdeps.exec.command.LocalExec {})) {
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => std.optional.Absent
+    extdeps.shell.exec.ProcessRan { observation: o } =>
+      if o.exit_code != 0 { std.optional.Absent } else {
+        match gunbc.host.gunbc_client_install.gunbc_client_revision_of_version(stdout: o.stdout) {
+          std.optional.Present { value: r } => std.optional.Present { value: r as String }
+          std.optional.Absent => std.optional.Absent
+        }
+      }
+  }
+}
+
+fn gunbc_client_put_words(put: std.fabric_blob.FabricBlobPutVerdict) -> String {
+  match put {
+    std.fabric_blob.FabricBlobPutPreconditionRefused { precondition: p } => std.fabric_blob.fabric_blob_precondition_words(p: p)
+    std.fabric_blob.FabricBlobPutStep { delivery: delivery } => match delivery {
+      std.delivery.Answered { answer: std.fabric_blob.FabricBlobStored { address: _ }, running: _ } => "stored"
+      std.delivery.Answered { answer: std.fabric_blob.FabricBlobOccupied { address: _ }, running: _ } => "already-present"
+      std.delivery.Answered { answer: std.fabric_blob.FabricBlobRejected { address: _, fault: f }, running: _ } => concat("refused: ", std.fabric_blob.fabric_blob_fault_text(fault: f))
+      std.delivery.ProvenNotSent { cause: u } => std.fabric_blob.fabric_blob_not_sent_words(u: u)
+      std.delivery.Uncertain { cause: u } => std.fabric_blob.fabric_blob_not_sent_words(u: u)
+    }
+  }
+}
+
+fn gunbc_client_target_words() -> String {
+  match extdeps.rust.target_triple.render_rust_target_triple(triple: gunbc.host.gunbc_client_install.gunbc_client_fleet_target) {
+    std.optional.Present { value: s } => s as String
+    std.optional.Absent => "unrendered-target"
+  }
+}
+
+fn gunbc_client_publish_finish(receipt: String, outcome: std.process.ProcessExit) -> std.process.ProcessExit {
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc_client_publish_receipt_path, content: receipt)
+  if w.success == false {
+    std.process.exit_failure(reason: join(["gunbc_client_publish: receipt write failed: ", w.error, "\n", receipt], ""))
+  } else {
+    outcome
+  }
+}
+
+fn gunbc_client_publish_archive(head: String, archive: String, staging: String) -> std.process.ProcessExit {
+  match std.fabric_blob.read_staged_fabric_blob(path: archive as std.types.NonEmptyStr) {
+    std.fabric_blob.FabricBlobReadRefused { fault: f } => {
+      let removed = extdeps.shell.shell.Remove.RecursiveForce(path: staging as std.types.FilePath)
+      gunbc_client_publish_finish(receipt: join([head, "verdict=refused-archive-unread staging_removed=", if removed.success { "yes" } else { "no" }, "\n"], ""), outcome: std.process.exit_failure(reason: concat("gunbc_client_publish: the archive could not be read back: ", std.fabric_blob.fabric_blob_fault_text(fault: f))))
+    }
+    std.fabric_blob.FabricBlobRead { reading: r } => {
+      let address = std.fabric_blob.FabricBlobAddress { key: std.fabric_blob.fabric_blob_reading_digest(reading: r) }
+      let key = gunbc.host.gunbc_client_install.gunbc_client_object_key(address: address)
+      let head2 = join([head, "digest=sha256:", std.fabric_blob.fabric_blob_object_name(address: address) as String, " key=", key as String, " bytes=", to_string(std.measure.measure_count(m: std.fabric_blob.fabric_blob_reading_size(reading: r))), "\n"], "")
+      match gunbc.auth.access_token_source.select_access_token_source() {
+        gunbc.auth.access_token_source.AccessTokenSourceUnavailable { cause: c } => {
+          let removed = extdeps.shell.shell.Remove.RecursiveForce(path: staging as std.types.FilePath)
+          gunbc_client_publish_finish(receipt: join([head2, "verdict=refused-no-token-source staging_removed=", if removed.success { "yes" } else { "no" }, "\n"], ""), outcome: std.process.exit_failure(reason: concat("gunbc_client_publish: no access token source: ", c as String)))
+        }
+        gunbc.auth.access_token_source.AccessTokenSourceSelected { source: s } => {
+          let put = gunbc.fabric.fabric_blob_r2.put_fabric_blob(address: address, reading: r, key: key, bound: gunbc.fabric.fabric_blob_placement.fabric_workspace_object_bound(), purpose: gunbc.cloudflare.r2_origin.FabricWorkspace {}, token_source: s)
+          let removed = extdeps.shell.shell.Remove.RecursiveForce(path: staging as std.types.FilePath)
+          let receipt = join([head2, "upload=", gunbc_client_put_words(put: put.verdict), " staging_removed=", if removed.success { "yes" } else { "no" }, "\n"], "")
+          let landed = std.fabric_blob.fabric_blob_put_verdict_landed(verdict: put.verdict)
+          match put.credential {
+            gunbc.cloudflare.r2_staged_transfer.WriteCredentialResidueRemains { cause: why } =>
+              gunbc_client_publish_finish(receipt: join([receipt, "credential=RESIDUE ", why as String, "\nverdict=", if landed { "published-with-residue" } else { "refused-upload" }, "\n"], ""), outcome: std.process.exit_failure(reason: concat("gunbc_client_publish: the write credential was not shredded: ", why as String)))
+            gunbc.cloudflare.r2_staged_transfer.WriteCredentialShredded =>
+              if landed {
+                gunbc_client_publish_finish(receipt: concat(receipt, "credential=shredded\nverdict=published\n"), outcome: std.process.ExitSuccess)
+              } else {
+                gunbc_client_publish_finish(receipt: concat(receipt, "credential=shredded\nverdict=refused-upload\n"), outcome: std.process.exit_failure(reason: concat("gunbc_client_publish: the archive was not published: ", gunbc_client_put_words(put: put.verdict))))
+              }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn gunbc_client_publish_wet() -> std.process.ProcessExit {
+  let head = join(["gunbc_client_publish target=", gunbc_client_target_words(), " member=", gunbc.host.gunbc_client_install.gunbc_client_archive_member as String, " from=", gunbc_client_publish_built_directory, "\n"], "")
+  match gunbc_client_runner_architecture() {
+    GunbcClientArchitectureRefused { why: why } =>
+      gunbc_client_publish_finish(receipt: join([head, "verdict=refused-architecture ", why, "\n"], ""), outcome: std.process.exit_failure(reason: concat("gunbc_client_publish: the pinned client target is not this runner's architecture: ", why)))
+    GunbcClientArchitectureMatches =>
+      match gunbc_client_built_revision() {
+        std.optional.Absent => gunbc_client_publish_finish(receipt: concat(head, "verdict=refused-no-revision the built client did not answer --version with one revision\n"), outcome: std.process.exit_failure(reason: "gunbc_client_publish: the built client did not report its revision"))
+        std.optional.Present { value: revision } => gunbc_client_publish_built(head: concat(head, join(["revision=", revision, "\n"], "")))
+      }
+  }
+}
+
+fn gunbc_client_publish_built(head: String) -> std.process.ProcessExit {
+  let staging = extdeps.shell.shell.Mktemp.Dir()
+  if staging.success == false {
+    gunbc_client_publish_finish(receipt: concat(head, "verdict=refused-no-staging\n"), outcome: std.process.exit_failure(reason: "gunbc_client_publish: no private staging directory could be minted"))
+  } else {
+    let archive = join([staging.path as String, "/gunbc-client.tar"], "")
+    match gunbc_client_run_refusal(run: gunbc.command_runner.run_shell_command_observe_outcome(command: extdeps.tools.tar.tar_create_reproducible_member_command(archive: archive, from_directory: gunbc_client_publish_built_directory, member: gunbc.host.gunbc_client_install.gunbc_client_archive_member as String), transport: (extdeps.exec.command.LocalExec {}))) {
+      std.optional.Present { value: why } => {
+        let removed = extdeps.shell.shell.Remove.RecursiveForce(path: staging.path)
+        gunbc_client_publish_finish(receipt: join([head, "verdict=refused-archive ", why, " staging_removed=", if removed.success { "yes" } else { "no" }, "\n"], ""), outcome: std.process.exit_failure(reason: concat("gunbc_client_publish: the client archive could not be built: ", why)))
+      }
+      std.optional.Absent => gunbc_client_publish_archive(head: head, archive: archive, staging: staging.path as String)
+    }
+  }
+}

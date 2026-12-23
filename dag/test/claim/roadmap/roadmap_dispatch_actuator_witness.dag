@@ -1,301 +1,147 @@
 module test.claim.roadmap.roadmap_dispatch_actuator_witness
 
-import gunbc.planning.piece { MintedIdentity, creates, owed_tests, pid, new_module, rid, minted }
-import gunbc.planning.result { Result }
-import gunbc.roadmap.roadmap_attempt_state_store { AttemptAuditEvents, AttemptDirectoryPublication, AttemptDirectoryRoot, AttemptDirectoryWire, AttemptWorkerEvents, AttemptWorkerLog, attempt_state_directory_text, attempt_state_text , attempt_log_member_text }
-import gunbc.roadmap.dispatch_worker_unit_confinement { ClaudeCodeProvider, CodexDispatchProvider }
-import gunbc.roadmap.roadmap_attempt_occurrence { UnitRunOnSystemManager }
-import gunbc.roadmap.roadmap_sizing {
-  NodeSizing, IntricacyHigh, IntricacyLow, VolumeLarge, VolumeSmall,
-}
-import test.claim.roadmap.roadmap_node_fixture { fx_authored, fx_authored_wi, fx_derivable_wi, fx_ticket_row, fx_ticket_wi }
 
-import std.optional { Present }
-import extdeps.systemd.systemd_run { SystemdRunCommandReady, SystemdRunCommandRefused, SystemdRunProperty, NamedUnitSetting }
-import extdeps.systemd {
-  UMaskProperty,
-  systemd_unit_name_wire, systemd_service_unit_suffix,
-  SystemdUnitNameAdmitted, SystemdUnitNameStemEmpty, SystemdUnitNameDisallowedCharacter,
-  SystemdUnitNameOverlong,
-}
-import extdeps.exec.command { argv_words }
 
-import std.algebra { fold_list, length }
-import std.types { GitRef, List }
-import std.filesystem { path_parent_directory }
-import extdeps.tools.gnu_coreutils { coreutils_directory_mode_operand }
-import gunbc.managed_directory { declared_directory_mode, DirectoryOwnerOnly, DirectoryOwnerAllGroupTraverseSetgid, DirectoryOwnerGroupWritableSetgid }
-import std.types { NonEmptyStr, GitRef, FilePath, path_segment_is_safe }
-import std.measure { byte_size_count, kibibyte }
-import gunbc.roadmap.dispatch_worker_unit_confinement { session_process_bounds }
-import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_worker_unit_properties, dispatch_attempt_worker_worktree_grant }
-import gunbc.roadmap.roadmap_dispatch_actuator {
-  parse_dispatch_attempt_branch, dispatch_attempt_branches,
-  DispatchAttemptBranchParsed, DispatchAttemptBranchRefused, NotADispatchAttemptBranch,
-  DispatchAttemptBranchesRead, DispatchAttemptBranchesRefused,
-}
-import gunbc.roadmap.roadmap_attempt_key {
-  attempt_subject_of_key, attempt_subject_refusal_detail,
-  AttemptSubjectMinted, AttemptSubjectNotMinted, AttemptSubjectUnaddressable,
-}
-import std.disposition { Scaffold, Terminal }
-import gunbc.roadmap.roadmap_model {
-  RoadmapNodeId,
-  RoadmapNode, RoadmapEdge,
-  PrsMerged,
-  WorkItemDispatch, NotDispatchable, Dispatchable,
-  SectionElement, Group, SectionGroup,
-  AdmittedRoot, }
-import gunbc.roadmap.roadmap_status { DerivableLine, TicketLine, TicketFields }
-import gunbc.roadmap.roadmap_execution_contract { ExecutionContractUnspecified }
-import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
-import gunbc.roadmap.roadmap_spawner { next_spawnable, dispatch_brief_template, node_title }
-import std.upsert_decision {
-  Absent,
-  Apply,
-  Conflict,
-  Converged,
-  UnknownRefused,
-  Refuse,
-  UpsertClassification,
-}
-import extdeps.git { shape_git_worktree_add_argv }
-import extdeps.tmux {
-  shape_tmux_new_session_argv,
-  parse_tmux_ls_output,
-  TmuxLsEntry,
-  TmuxLsParsed,
-  TmuxLsParseRefused,
-  AttemptPanesParsed,
-  AttemptPanesParseRefused,
-  TmuxAttemptPaneAlive,
-  TmuxAttemptPaneExited,
-  parse_tmux_attempt_panes_output,
-  TmuxAttemptPaneAlive,
-  TmuxAttemptPaneExited,
-  TmuxAttemptPaneSignaled,
-}
-import extdeps.llm.cli {
-  shape_claude_invoke_argv,
-  ProviderAccountDefaultModel,
-  ProviderModelPinned,
-  shape_codex_exec_argv,
-  CodexExecSpec,
-  CodexWorkspaceWrite,
-  CodexApprovalNever,
-  ReasoningHigh,
-  ReasoningMedium,
-  ReasoningEffort,
-  ProviderModelSelection,
-  reasoning_effort_label,
-}
-import gunbc.roadmap.roadmap_attempt_exit_spool { AttemptWorkerRole }
-import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_audit_unit_command, dispatch_reviewer_attempt_identity, dispatch_actuator_selection, dispatch_actuator_vendor_selection, DispatchActuatorSelection, DispatchActuatorSelectionOk, DispatchActuatorSelectionRefused, dispatch_provider_inner_argv_for_launch, attempt_selection_launching, attempt_launch_provider, DispatchAttemptPrepared, DispatchAttemptSelectionRefused, DispatchSpawnPlan, provider_kind_to_dispatch_cli, DispatchProviderInnerArgv, DispatchProviderInnerArgvReady, CursorProviderOffCustodyHost, CursorProviderCredentialUnbound, CodexProviderOffCustodyHost, CodexProviderExecutableAbsent, ClaudeProviderCredentialUnbound, dispatch_tmux_session_name, dispatch_tmux_session_prefix, dispatch_tmux_process_fingerprint_observation_dissolution_trigger, fill_dispatch_brief, filled_dispatch_brief_for_node, claude_spawn_argv, codex_spawn_argv, dispatch_codex_exec_spec, dispatch_spawn_commands_for_launch, dispatch_brief_fields_for_environment, dispatch_review_unit_command, dispatch_unit_exec_argv, DispatchSpawnCommands, HostExecArgv, SystemdUnitContainer, TmuxSessionContainer, dispatch_session_container_for_provider, DispatchSessionContainerPlan, DispatchSessionContainerReady, DispatchSessionContainerUnavailable, DispatchSpawnReady, DispatchSpawnRefused, git_worktree_add_argv, tmux_spawn_argv, tmux_kill_session_argv, tmux_ls_argv, filter_dispatch_tmux_sessions, classify_dispatch_request_for_process_fingerprint, classify_dispatch_lease_upsert, classify_tmux_session, dispatch_tmux_session_scope_for_process_fingerprint, dispatch_live_session_row_for_scope, dispatch_live_sessions_from_entries, fixture_projection_standing_refusal_tmux_entry, classify_dispatch_request, dispatch_provider_instance_for_kind, session_lease_reuses_process_port_classifier_shape, hostile_node_id_stays_single_argv_token, DispatchPermitted, DispatchRefused, SessionAbsent, SessionNameObserved, SessionObserved, SpawnSession, dispatch_current_attempt_events_projection_argv_for_instance, gunbc_harness_review_argv, attempt_state_prepare_argvs_for_instance, dispatch_actuator_selection_for_provider_on, dispatch_attempt_unit_name, DispatchWorkerFirst, DispatchWorkerResumed, DispatchWorkerContinuedFrom, dispatch_worker_run_placement_ordinal }
-import gunbc.dispatch_selection {
-  dispatch_selection_standing_ineligible_reason,
-  default_provider_selection_request,
-  resolve_dispatch_selection,
-  fixture_codex_offer_with_standing,
-  codex_offer_for_instance_with_standing,
-  fixture_inventory_codex_only_available,
-  fixture_codex_process_fingerprint_standing,
-  dispatch_codex_process_fingerprint,
-  DispatchSelectionRefused,
-  DispatchSelectionResolved,
-  ProviderInventory,
-  OfferCodex,
-  ProfileAutomatic,
-  ProviderSelectionRequest,
-  SelectCodex,
-  dispatch_codex_default_model,
-  resolved_process_fingerprint,
-  resolved_model_selection,
-  NoDerivedSizingExpectation,
-  DerivedSizingExpectation,
-}
-import gunbc.provider_standing {
-  provider_standing_from_observed_bundle,
-  provider_standing_inventory_unobserved,
-  selection_fixture_standing_fact_id,
-}
-import gunbc.provider_standing_probe_bridge {
-  CodexProviderDashboardProbeObservation,
-  CodexStateRootPresent,
-  ProviderDashboardExecProbeReported,
-  provider_standing_bundle_from_codex_dashboard_probes,
-}
-import gunbc.provider_account { codex_roadmap_account_selection }
-import gunbc.dispatch_attempt { DispatchAttempt }
-import gunbc.dispatch_attempt_launch {
-  AttemptLaunch,
-  SnapshotFreeExecutor,
-  SnapshotFreeLaunch,
-  CodexWithoutSnapshot,
-  HarnessWithoutSnapshot,
-  PreparedAttemptLaunch,
-}
-import gunbc.dispatch_pipe_pane_emit {
-  PipeEmitted,
-  PipeEmitRefused,
-  dispatch_event_pipe_emission,
-}
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance,
-  srv1_lab_dashboard_instance,
-  srv1_live_dashboard_instance,
-  srv2_lab_dashboard_instance,
-  dashboard_instance_provider_executable,
-  dashboard_instance_provider_state_root,
-}
-import gunbc.roadmap.roadmap_alignment {
-  alignment_chain,
-  AlignmentResolution, AlignmentReady, AlignmentUnresolved,
-  AlignmentChained, AlignmentChainLink, AlignmentRowUndeclared,
-  alignment_resolve, alignment_resolve_chain, alignment_base_cadence_state, alignment_refusal_reason,
-}
-import std.decl_ref { decl_ref }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.systemd_unit_names { dispatch_attempt_unit_name }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn roadmap_dispatch_actuator_nid(s: String) -> RoadmapNodeId { s }
+fn roadmap_dispatch_actuator_nid(s: String) -> gunbc.roadmap.roadmap_model.RoadmapNodeId { s }
 
-fn roadmap_dispatch_actuator_iid(s: String) -> MintedIdentity { s }
+fn roadmap_dispatch_actuator_iid(s: String) -> gunbc.planning.piece.MintedIdentity { s }
 
-fn sized_derivable(id: String, prs: List<Int>, title: String) -> RoadmapNode {
-  RoadmapNode {
+fn sized_derivable(id: String, prs: std.types.List<Int>, title: String) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
     identity: roadmap_dispatch_actuator_iid(s: concat("rnfx_", id)),
     node: roadmap_dispatch_actuator_nid(s: id),
-    line: DerivableLine { prs: prs, title: title, description: "" },
+    line: gunbc.roadmap.roadmap_status.DerivableLine { prs: prs, title: title, description: "" },
     carriers: [],
-    dispatch: Dispatchable { repo: "gunbc", acceptance: PrsMerged },
-    execution: ExecutionContractUnspecified,
+    dispatch: gunbc.roadmap.roadmap_model.Dispatchable { repo: "gunbc", acceptance: gunbc.roadmap.roadmap_model.PrsMerged },
+    execution: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified,
     owner: "",
     parent: none,
   }
 }
 
 fn fx_prepared_launch(
-  requested: DispatchAttempt,
-  launch: AttemptLaunch,
-  effort: ReasoningEffort,
-  model: ProviderModelSelection,
-) -> PreparedAttemptLaunch? {
-  match attempt_selection_launching(
+  requested: gunbc.dispatch_attempt.DispatchAttempt,
+  launch: gunbc.dispatch_attempt_launch.AttemptLaunch,
+  effort: extdeps.llm.cli.ReasoningEffort,
+  model: extdeps.llm.cli.ProviderModelSelection,
+) -> gunbc.dispatch_attempt_launch.PreparedAttemptLaunch? {
+  match gunbc.roadmap.roadmap_dispatch_actuator.attempt_selection_launching(
     requested: requested,
-    selection: DispatchActuatorSelectionOk {
-      provider: attempt_launch_provider(launch: launch),
+    selection: (gunbc.roadmap.roadmap_dispatch_actuator.DispatchActuatorSelectionOk {
+      provider: gunbc.roadmap.roadmap_dispatch_actuator.attempt_launch_provider(launch: launch),
       effort: effort,
       model: model,
-      process_fingerprint: "fixture-process-fingerprint" as NonEmptyStr,
-    },
+      process_fingerprint: "fixture-process-fingerprint" as std.types.NonEmptyStr,
+    }),
     launch: launch,
   ) {
-    DispatchAttemptPrepared { prepared } => Present { value: prepared }
-    DispatchAttemptSelectionRefused { reason: _ } => none
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptPrepared { prepared } => std.optional.Present { value: prepared }
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptSelectionRefused { reason: _ } => none
   }
 }
 
 fn fx_snapshot_free_plan(
-  instance: HostDashboardInstance,
-  node: RoadmapNode,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  node: gunbc.roadmap.roadmap_model.RoadmapNode,
   session_uuid: String,
   attempt_key: String,
-  executor: SnapshotFreeExecutor,
-  effort: ReasoningEffort,
-  model: ProviderModelSelection,
-  resolution: AlignmentResolution,
-) -> DispatchSpawnPlan {
-  let attempt = DispatchAttempt { instance: instance, node: node, attempt_key: attempt_key }
-  match fx_prepared_launch(requested: attempt, launch: SnapshotFreeLaunch { attempt: attempt, executor: executor }, effort: effort, model: model) {
-    Present { value: prepared } =>
-      dispatch_spawn_commands_for_launch(prepared: prepared, session_uuid: session_uuid, resolution: resolution, run: DispatchWorkerFirst)
-    none => DispatchSpawnRefused { step: "fixture-preparation" as NonEmptyStr, detail: "the fixture launch was not prepared" }
+  executor: gunbc.dispatch_attempt_launch.SnapshotFreeExecutor,
+  effort: extdeps.llm.cli.ReasoningEffort,
+  model: extdeps.llm.cli.ProviderModelSelection,
+  resolution: gunbc.roadmap.roadmap_alignment.AlignmentResolution,
+) -> gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnPlan {
+  let attempt = gunbc.dispatch_attempt.DispatchAttempt { instance: instance, node: node, attempt_key: attempt_key }
+  match fx_prepared_launch(requested: attempt, launch: (gunbc.dispatch_attempt_launch.SnapshotFreeLaunch { attempt: attempt, executor: executor }), effort: effort, model: model) {
+    std.optional.Present { value: prepared } =>
+      gunbc.roadmap.roadmap_dispatch_actuator.dispatch_spawn_commands_for_launch(prepared: prepared, session_uuid: session_uuid, resolution: resolution, run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst)
+    none => gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnRefused { step: "fixture-preparation" as std.types.NonEmptyStr, detail: "the fixture launch was not prepared" }
   }
 }
 
-fn fixture_section(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>) -> RoadmapSection {
-  RoadmapSection {
+fn fixture_section(nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>, edges: std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> gunbc.roadmap.roadmap_document.RoadmapSection {
+  gunbc.roadmap.roadmap_document.RoadmapSection {
     title: "Test",
-    elements: [Group { group: SectionGroup { label: "test", nodes: nodes, edges: edges } }],
+    elements: [gunbc.roadmap.roadmap_model.Group { group: gunbc.roadmap.roadmap_model.SectionGroup { label: "test", nodes: nodes, edges: edges } }],
   }
 }
 
-fn fixture_doc(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>) -> RoadmapDocument {
-  RoadmapDocument {
+fn fixture_doc(nodes: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode>, edges: std.types.List<gunbc.roadmap.roadmap_model.RoadmapEdge>) -> gunbc.roadmap.roadmap_document.RoadmapDocument {
+  gunbc.roadmap.roadmap_document.RoadmapDocument {
     preamble: [],
     lead_lanes: [],
     sections: [fixture_section(nodes: nodes, edges: edges)],
   }
 }
 
-fn fixture_ready_resolution(node_id: String, result_ids: List<String>) -> AlignmentResolution {
-  alignment_resolve_chain(
-    chain: AlignmentChained {
-      task: AlignmentChainLink { node_id: node_id, purpose: "Fixture purpose", boundary: "Fixture boundary", current_approach: "fixture approach", red_control: "fixture red", handback: "fixture handback", displaced_cost: "fixture cost" },
-      results: map(result_ids, id => Result {
-        id: rid(s: id),
-        identity: minted(s: concat("rnfx_", id)),
+fn fixture_ready_resolution(node_id: String, result_ids: std.types.List<String>) -> gunbc.roadmap.roadmap_alignment.AlignmentResolution {
+  gunbc.roadmap.roadmap_alignment.alignment_resolve_chain(
+    chain: gunbc.roadmap.roadmap_alignment.AlignmentChained {
+      task: gunbc.roadmap.roadmap_alignment.AlignmentChainLink { node_id: node_id, purpose: "Fixture purpose", boundary: "Fixture boundary", current_approach: "fixture approach", red_control: "fixture red", handback: "fixture handback", displaced_cost: "fixture cost" },
+      results: map(result_ids, id => gunbc.planning.result.Result {
+        id: gunbc.planning.piece.rid(s: id),
+        identity: gunbc.planning.piece.minted(s: concat("rnfx_", id)),
         name: join(["Purpose of ", id], ""),
-        checks: [owed_tests(module_path: new_module(path: "test.claim.dispatch_fixture"))],
+        checks: [gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: "test.claim.dispatch_fixture"))],
       }),
-      root: decl_ref(module_path: "gunbc.design_document", decl_name: "design_document"),
+      root: std.decl_ref.decl_ref(module_path: "gunbc.design_document", decl_name: "design_document"),
     },
     turns_elapsed: 1,
-    state: alignment_base_cadence_state(),
+    state: gunbc.roadmap.roadmap_alignment.alignment_base_cadence_state(),
   )
 }
 
 test fn witness_tmux_session_name_prefix() -> Bool {
-  dispatch_tmux_session_name(node_id: roadmap_dispatch_actuator_iid(s: "rnfx_node-1")) == "gunbc-dispatch-rnfx_node-1"
+  gunbc.roadmap.roadmap_dispatch_actuator.dispatch_tmux_session_name(node_id: roadmap_dispatch_actuator_iid(s: "rnfx_node-1")) == "gunbc-dispatch-rnfx_node-1"
 }
 
 test fn witness_brief_fill_includes_node_metadata() -> Bool {
   let node = sized_derivable(id: "brief-node", prs: [1], title: "Brief Title")
-  let brief = fill_dispatch_brief(
-    template: dispatch_brief_template,
-    fields: dispatch_brief_fields_for_environment(node: node, environment: srv1_live_dashboard_instance().execution_environment),
+  let brief = gunbc.roadmap.roadmap_dispatch_actuator.fill_dispatch_brief(
+    template: gunbc.roadmap.roadmap_spawner.dispatch_brief_template,
+    fields: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_brief_fields_for_environment(node: node, environment: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance().execution_environment),
   )
   string_contains(s: brief, pattern: "Node: brief-node")
     && string_contains(s: brief, pattern: "Brief Title")
 }
 
 test fn witness_dispatch_effort_ignores_intricacy() -> Bool {
-  let instance = srv1_live_dashboard_instance()
-  let inventory = fixture_inventory_codex_only_available(instance: instance)
-  let high = resolve_dispatch_selection(
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  let inventory = gunbc.dispatch_selection.fixture_inventory_codex_only_available(instance: instance)
+  let high = gunbc.dispatch_selection.resolve_dispatch_selection(
     inventory: inventory,
-    request: default_provider_selection_request(),
-    sizing_expectation: DerivedSizingExpectation {
-      sizing: NodeSizing { intricacy: IntricacyHigh, volume: VolumeLarge },
+    request: gunbc.dispatch_selection.default_provider_selection_request(),
+    sizing_expectation: gunbc.dispatch_selection.DerivedSizingExpectation {
+      sizing: gunbc.roadmap.roadmap_sizing.NodeSizing { intricacy: gunbc.roadmap.roadmap_sizing.IntricacyHigh, volume: gunbc.roadmap.roadmap_sizing.VolumeLarge },
     },
   )
-  let low = resolve_dispatch_selection(
+  let low = gunbc.dispatch_selection.resolve_dispatch_selection(
     inventory: inventory,
-    request: default_provider_selection_request(),
-    sizing_expectation: DerivedSizingExpectation {
-      sizing: NodeSizing { intricacy: IntricacyLow, volume: VolumeSmall },
+    request: gunbc.dispatch_selection.default_provider_selection_request(),
+    sizing_expectation: gunbc.dispatch_selection.DerivedSizingExpectation {
+      sizing: gunbc.roadmap.roadmap_sizing.NodeSizing { intricacy: gunbc.roadmap.roadmap_sizing.IntricacyLow, volume: gunbc.roadmap.roadmap_sizing.VolumeSmall },
     },
   )
   match high {
-    DispatchSelectionResolved { receipt: high_receipt } =>
+    gunbc.dispatch_selection.DispatchSelectionResolved { receipt: high_receipt } =>
       match low {
-        DispatchSelectionResolved { receipt: low_receipt } =>
-          reasoning_effort_label(effort: high_receipt.applied_effort) == "medium"
-            && reasoning_effort_label(effort: low_receipt.applied_effort) == "medium"
+        gunbc.dispatch_selection.DispatchSelectionResolved { receipt: low_receipt } =>
+          extdeps.llm.cli.reasoning_effort_label(effort: high_receipt.applied_effort) == "medium"
+            && extdeps.llm.cli.reasoning_effort_label(effort: low_receipt.applied_effort) == "medium"
             && high_receipt.applied_effort == low_receipt.applied_effort
-        DispatchSelectionRefused { requested_selection: _, reason: _ } =>
+        gunbc.dispatch_selection.DispatchSelectionRefused { requested_selection: _, reason: _ } =>
           false
       }
-    DispatchSelectionRefused { requested_selection: _, reason: _ } => false
+    gunbc.dispatch_selection.DispatchSelectionRefused { requested_selection: _, reason: _ } => false
   }
 }
 
 test fn witness_claude_argv_uses_dangerous_skip_permissions() -> Bool {
-  let argv = claude_spawn_argv(
-    effort: ReasoningHigh,
-    model: ProviderAccountDefaultModel,
+  let argv = gunbc.roadmap.roadmap_dispatch_actuator.claude_spawn_argv(
+    effort: extdeps.llm.cli.ReasoningHigh,
+    model: extdeps.llm.cli.ProviderAccountDefaultModel,
     brief: "brief body",
   )
   string_contains(s: join(argv, separator: "\0"), pattern: "--dangerously-skip-permissions")
@@ -307,7 +153,7 @@ test fn witness_claude_argv_uses_dangerous_skip_permissions() -> Bool {
 }
 
 test fn witness_git_worktree_argv_is_execfile_safe() -> Bool {
-  let cmd = git_worktree_add_argv(
+  let cmd = gunbc.roadmap.roadmap_dispatch_actuator.git_worktree_add_argv(
     worktree_path: "/opt/gunbc/dispatch-worktrees/node-1",
     branch_name: "dispatch/node-1",
     remote_ref: "origin/main",
@@ -317,12 +163,12 @@ test fn witness_git_worktree_argv_is_execfile_safe() -> Bool {
 }
 
 test fn witness_tmux_spawn_argv_threads_claude_argv() -> Bool {
-  let claude = claude_spawn_argv(
-    effort: ReasoningMedium,
-    model: ProviderAccountDefaultModel,
+  let claude = gunbc.roadmap.roadmap_dispatch_actuator.claude_spawn_argv(
+    effort: extdeps.llm.cli.ReasoningMedium,
+    model: extdeps.llm.cli.ProviderAccountDefaultModel,
     brief: "brief",
   )
-  let cmd = tmux_spawn_argv(
+  let cmd = gunbc.roadmap.roadmap_dispatch_actuator.tmux_spawn_argv(
     session_name: "gunbc-dispatch-node-2",
     worktree_path: "/opt/gunbc/dispatch-worktrees/node-2",
     claude_argv: claude,
@@ -333,88 +179,88 @@ test fn witness_tmux_spawn_argv_threads_claude_argv() -> Bool {
 }
 
 test fn witness_probe_bridge_ineligible_standing_refuses_actuator_selection() -> Bool {
-  let instance = srv1_live_dashboard_instance()
-  match dashboard_instance_provider_executable(instance: instance) {
-    Absent => false
-    Present { value: executable } =>
-      match resolve_dispatch_selection(
-        inventory: ProviderInventory {
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_executable(instance: instance) {
+    std.upsert_decision.Absent => false
+    std.optional.Present { value: executable } =>
+      match gunbc.dispatch_selection.resolve_dispatch_selection(
+        inventory: (gunbc.dispatch_selection.ProviderInventory {
           offers: [
-            fixture_codex_offer_with_standing(
+            gunbc.dispatch_selection.fixture_codex_offer_with_standing(
               instance: instance,
-              standing: provider_standing_from_observed_bundle(
-                fact_id: selection_fixture_standing_fact_id,
-                provider: codex_offer_for_instance_with_standing(
+              standing: gunbc.provider_standing.provider_standing_from_observed_bundle(
+                fact_id: gunbc.provider_standing.selection_fixture_standing_fact_id,
+                provider: gunbc.dispatch_selection.codex_offer_for_instance_with_standing(
                   instance: instance,
-                  standing: provider_standing_inventory_unobserved(),
+                  standing: gunbc.provider_standing.provider_standing_inventory_unobserved(),
                   executable: executable,
-                  process_fingerprint: fixture_codex_process_fingerprint_standing(),
+                  process_fingerprint: gunbc.dispatch_selection.fixture_codex_process_fingerprint_standing(),
                 ).instance,
-                bundle: provider_standing_bundle_from_codex_dashboard_probes(
-                  observation: CodexProviderDashboardProbeObservation {
-                    state_root: CodexStateRootPresent,
-                    runtime: ProviderDashboardExecProbeReported {
+                bundle: gunbc.provider_standing_probe_bridge.provider_standing_bundle_from_codex_dashboard_probes(
+                  observation: (gunbc.provider_standing_probe_bridge.CodexProviderDashboardProbeObservation {
+                    state_root: gunbc.provider_standing_probe_bridge.CodexStateRootPresent,
+                    runtime: (gunbc.provider_standing_probe_bridge.ProviderDashboardExecProbeReported {
                       succeeded: true,
                       stdout: "codex-cli 0.145.0",
                       stderr: "",
-                    },
-                    auth: ProviderDashboardExecProbeReported {
+                    }),
+                    auth: (gunbc.provider_standing_probe_bridge.ProviderDashboardExecProbeReported {
                       succeeded: true,
                       stdout: "",
                       stderr: "Logged in using ChatGPT",
-                    },
-                  },
+                    }),
+                  }),
                 ),
               ),
               executable: executable,
             ),
           ],
-        },
-        request: default_provider_selection_request(),
-        sizing_expectation: NoDerivedSizingExpectation,
+        }),
+        request: gunbc.dispatch_selection.default_provider_selection_request(),
+        sizing_expectation: gunbc.dispatch_selection.NoDerivedSizingExpectation,
       ) {
-        DispatchSelectionRefused { requested_selection: _, reason } =>
-          reason == dispatch_selection_standing_ineligible_reason
-        DispatchSelectionResolved { receipt: _ } => false
+        gunbc.dispatch_selection.DispatchSelectionRefused { requested_selection: _, reason } =>
+          reason == gunbc.dispatch_selection.dispatch_selection_standing_ineligible_reason
+        gunbc.dispatch_selection.DispatchSelectionResolved { receipt: _ } => false
       }
   }
 }
 
 test fn witness_actuator_projection_refuses_missing_provider() -> Bool {
-  match dispatch_actuator_selection_for_provider_on(
-    instance: srv1_live_dashboard_instance(),
-    provider: ClaudeCodeProvider,
-    sizing_expectation: NoDerivedSizingExpectation,
+  match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_actuator_selection_for_provider_on(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+    provider: gunbc.roadmap.dispatch_worker_unit_confinement.ClaudeCodeProvider,
+    sizing_expectation: gunbc.dispatch_selection.NoDerivedSizingExpectation,
   ) {
-    DispatchActuatorSelectionRefused { reason: _ } => true
-    DispatchActuatorSelectionOk { provider: _, effort: _, model: _, process_fingerprint: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchActuatorSelectionRefused { reason: _ } => true
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchActuatorSelectionOk { provider: _, effort: _, model: _, process_fingerprint: _ } => false
   }
 }
 
 test fn witness_fixture_codex_fingerprint_is_historical_npm_shim_receipt() -> Bool {
-  match resolve_dispatch_selection(
-    inventory: fixture_inventory_codex_only_available(
-      instance: srv1_live_dashboard_instance(),
+  match gunbc.dispatch_selection.resolve_dispatch_selection(
+    inventory: gunbc.dispatch_selection.fixture_inventory_codex_only_available(
+      instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
     ),
-    request: default_provider_selection_request(),
-    sizing_expectation: NoDerivedSizingExpectation,
+    request: gunbc.dispatch_selection.default_provider_selection_request(),
+    sizing_expectation: gunbc.dispatch_selection.NoDerivedSizingExpectation,
   ) {
-    DispatchSelectionResolved { receipt } =>
-      resolved_process_fingerprint(resolved: receipt.resolved_selection) == ("node" as NonEmptyStr)
-    DispatchSelectionRefused { requested_selection: _, reason: _ } => false
+    gunbc.dispatch_selection.DispatchSelectionResolved { receipt } =>
+      gunbc.dispatch_selection.resolved_process_fingerprint(resolved: receipt.resolved_selection) == ("node" as std.types.NonEmptyStr)
+    gunbc.dispatch_selection.DispatchSelectionRefused { requested_selection: _, reason: _ } => false
   }
 }
 
 test fn witness_codex_argv_is_unattended_but_sandboxed() -> Bool {
-  let argv = codex_spawn_argv(
-    instance: srv1_live_dashboard_instance(),
-    effort: ReasoningHigh,
-    model: ProviderAccountDefaultModel,
+  let argv = gunbc.roadmap.roadmap_dispatch_actuator.codex_spawn_argv(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+    effort: extdeps.llm.cli.ReasoningHigh,
+    model: extdeps.llm.cli.ProviderAccountDefaultModel,
     worktree_path: "/opt/gunbc/dispatch-worktrees/codex-node",
     brief: "brief body",
   )
   let wire = join(argv, separator: "\0")
-  starts_with(s: wire, prefix: concat("env\0CODEX_HOME=", dashboard_instance_provider_state_root(instance: srv1_live_dashboard_instance()) as String))
+  starts_with(s: wire, prefix: concat("env\0CODEX_HOME=", gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_state_root(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()) as String))
     && string_contains(s: wire, pattern: "\0codex\0--ask-for-approval\0never\0exec")
     && string_contains(s: wire, pattern: "\0--sandbox\0workspace-write")
     && string_contains(s: wire, pattern: "\0--json")
@@ -426,17 +272,17 @@ test fn witness_codex_argv_is_unattended_but_sandboxed() -> Bool {
 }
 
 fn codex_tmux_command_shape_holds(
-  cmds: DispatchSpawnCommands,
+  cmds: gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnCommands,
   codex_executable: String,
 ) -> Bool {
   match cmds.session_container {
-    SystemdUnitContainer { plan: _ } => false
-    TmuxSessionContainer { spawn, default_shell: _, remain_on_exit: _, event_pipe: _, provider_start } =>
+    gunbc.roadmap.roadmap_dispatch_actuator.SystemdUnitContainer { plan: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.TmuxSessionContainer { spawn, default_shell: _, remain_on_exit: _, event_pipe: _, provider_start } =>
       codex_tmux_arm_shape_holds(spawn: spawn, provider_start: provider_start, codex_executable: codex_executable)
   }
 }
 
-fn codex_tmux_arm_shape_holds(spawn: HostExecArgv, provider_start: HostExecArgv, codex_executable: String) -> Bool {
+fn codex_tmux_arm_shape_holds(spawn: gunbc.roadmap.roadmap_dispatch_actuator.HostExecArgv, provider_start: gunbc.roadmap.roadmap_dispatch_actuator.HostExecArgv, codex_executable: String) -> Bool {
   let create_wire = join(spawn.args, separator: "\0")
   let provider_wire = join(provider_start.args, separator: "\0")
   spawn.program == "/usr/bin/tmux"
@@ -451,49 +297,49 @@ fn codex_tmux_arm_shape_holds(spawn: HostExecArgv, provider_start: HostExecArgv,
 
 test fn witness_selected_provider_shapes_codex_tmux_command() -> Bool {
   let node = sized_derivable(id: "codex-selected", prs: [1], title: "Codex selected")
-  match resolve_dispatch_selection(
-    inventory: fixture_inventory_codex_only_available(
-      instance: srv2_lab_dashboard_instance(),
+  match gunbc.dispatch_selection.resolve_dispatch_selection(
+    inventory: gunbc.dispatch_selection.fixture_inventory_codex_only_available(
+      instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance(),
     ),
-    request: SelectCodex {
-      profile: ProfileAutomatic,
-      account: codex_roadmap_account_selection(),
-      model: dispatch_codex_default_model,
-      effort: ReasoningMedium,
-      operator_asserted_native_limit_bucket: Absent,
-    },
-    sizing_expectation: NoDerivedSizingExpectation,
+    request: (gunbc.dispatch_selection.SelectCodex {
+      profile: gunbc.dispatch_selection.ProfileAutomatic,
+      account: gunbc.provider_account.codex_roadmap_account_selection(),
+      model: gunbc.dispatch_selection.dispatch_codex_default_model,
+      effort: extdeps.llm.cli.ReasoningMedium,
+      operator_asserted_native_limit_bucket: std.upsert_decision.Absent,
+    }),
+    sizing_expectation: gunbc.dispatch_selection.NoDerivedSizingExpectation,
   ) {
-    DispatchSelectionRefused { sizing_expectation: _, requested_selection: _, reason: _ } => false
-    DispatchSelectionResolved { receipt } => {
-  let attempt = DispatchAttempt { instance: srv2_lab_dashboard_instance(), node: node, attempt_key: "feedfacefeedface" }
-  match attempt_selection_launching(
+    gunbc.dispatch_selection.DispatchSelectionRefused { sizing_expectation: _, requested_selection: _, reason: _ } => false
+    gunbc.dispatch_selection.DispatchSelectionResolved { receipt } => {
+  let attempt = gunbc.dispatch_attempt.DispatchAttempt { instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance(), node: node, attempt_key: "feedfacefeedface" }
+  match gunbc.roadmap.roadmap_dispatch_actuator.attempt_selection_launching(
     requested: attempt,
-    selection: DispatchActuatorSelectionOk {
-      provider: provider_kind_to_dispatch_cli(kind: receipt.provider_kind),
+    selection: (gunbc.roadmap.roadmap_dispatch_actuator.DispatchActuatorSelectionOk {
+      provider: gunbc.roadmap.roadmap_dispatch_actuator.provider_kind_to_dispatch_cli(kind: receipt.provider_kind),
       effort: receipt.applied_effort,
-      model: resolved_model_selection(resolved: receipt.resolved_selection),
-      process_fingerprint: "fixture-process-fingerprint" as NonEmptyStr,
-    },
-    launch: SnapshotFreeLaunch { attempt: attempt, executor: CodexWithoutSnapshot },
+      model: gunbc.dispatch_selection.resolved_model_selection(resolved: receipt.resolved_selection),
+      process_fingerprint: "fixture-process-fingerprint" as std.types.NonEmptyStr,
+    }),
+    launch: (gunbc.dispatch_attempt_launch.SnapshotFreeLaunch { attempt: attempt, executor: gunbc.dispatch_attempt_launch.CodexWithoutSnapshot }),
   ) {
-    DispatchAttemptSelectionRefused { reason: _ } => false
-    DispatchAttemptPrepared { prepared } =>
-  match dispatch_spawn_commands_for_launch(
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptSelectionRefused { reason: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptPrepared { prepared } =>
+  match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_spawn_commands_for_launch(
     prepared: prepared,
     session_uuid: "uuid-unused-by-codex",
     resolution: fixture_ready_resolution(node_id: "codex-selected", result_ids: []),
-    run: DispatchWorkerFirst,
+    run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst,
   ) {
-    DispatchSpawnRefused { step: _, detail: _ } => false
-    DispatchSpawnReady { commands: cmds } =>
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnRefused { step: _, detail: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnReady { commands: cmds } =>
       codex_tmux_command_shape_holds(
         cmds: cmds,
-        codex_executable: match dashboard_instance_provider_executable(
-          instance: srv2_lab_dashboard_instance(),
+        codex_executable: match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_executable(
+          instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance(),
         ) {
-          Present { value: executable } => executable as String
-          Absent => ""
+          std.optional.Present { value: executable } => executable as String
+          std.upsert_decision.Absent => ""
         },
       )
   }
@@ -503,75 +349,75 @@ test fn witness_selected_provider_shapes_codex_tmux_command() -> Bool {
 }
 
 test fn witness_lab_instance_refuses_a_codex_spawn_at_the_custody_host() -> Bool {
-  let lab = srv1_lab_dashboard_instance()
+  let lab = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
   let node = sized_derivable(id: "ts-dispatch-provider-events", prs: [], title: "Provider execution facts")
   match fx_snapshot_free_plan(
     instance: lab,
     node: node,
     session_uuid: "00000000-0000-4000-8000-000000000001",
     attempt_key: "feedfacefeedface",
-    executor: CodexWithoutSnapshot,
-    effort: ReasoningMedium,
-    model: dispatch_codex_default_model,
+    executor: gunbc.dispatch_attempt_launch.CodexWithoutSnapshot,
+    effort: extdeps.llm.cli.ReasoningMedium,
+    model: gunbc.dispatch_selection.dispatch_codex_default_model,
     resolution: fixture_ready_resolution(node_id: "ts-dispatch-provider-events", result_ids: []),
   ) {
-    DispatchSpawnRefused { step, detail: _ } => step as String == "codex-credential-custody-host"
-    DispatchSpawnReady { commands: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnRefused { step, detail: _ } => step as String == "codex-credential-custody-host"
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnReady { commands: _ } => false
   }
 }
 
 test fn witness_tmux_attempt_panes_parse_alive_and_exit() -> Bool {
-  match parse_tmux_attempt_panes_output(
+  match extdeps.tmux.parse_tmux_attempt_panes_output(
     output: "gunbc-dispatch-a\t0\t\t\tnode\ngunbc-dispatch-b\t1\t7\t\tnode\n",
   ) {
-    AttemptPanesParsed { panes } =>
+    extdeps.tmux.AttemptPanesParsed { panes } =>
       count(panes) == 2
         && (match panes.first() {
-             Present { value: pane } =>
+             std.optional.Present { value: pane } =>
                match pane.standing {
-                 TmuxAttemptPaneAlive => true
-                 TmuxAttemptPaneExited { status: _ } => false
-                 TmuxAttemptPaneSignaled { signal: _ } => false
+                 extdeps.tmux.TmuxAttemptPaneAlive => true
+                 extdeps.tmux.TmuxAttemptPaneExited { status: _ } => false
+                 extdeps.tmux.TmuxAttemptPaneSignaled { signal: _ } => false
                }
-             Absent => false
+             std.upsert_decision.Absent => false
            })
         && (match panes.skip(n: 1).first() {
-             Present { value: pane } =>
+             std.optional.Present { value: pane } =>
                match pane.standing {
-                 TmuxAttemptPaneExited { status } => status == 7
-                 TmuxAttemptPaneAlive => false
-                 TmuxAttemptPaneSignaled { signal: _ } => false
+                 extdeps.tmux.TmuxAttemptPaneExited { status } => status == 7
+                 extdeps.tmux.TmuxAttemptPaneAlive => false
+                 extdeps.tmux.TmuxAttemptPaneSignaled { signal: _ } => false
                }
-             Absent => false
+             std.upsert_decision.Absent => false
            })
-    AttemptPanesParseRefused { line_number: _, raw: _, reason: _ } => false
+    extdeps.tmux.AttemptPanesParseRefused { line_number: _, raw: _, reason: _ } => false
   }
 }
 
 test fn witness_tmux_attempt_panes_parse_signal_dead() -> Bool {
-  match parse_tmux_attempt_panes_output(
+  match extdeps.tmux.parse_tmux_attempt_panes_output(
     output: "gunbc-dispatch-a\t1\t\t9\tsleep\n",
   ) {
-    AttemptPanesParsed { panes } =>
+    extdeps.tmux.AttemptPanesParsed { panes } =>
       match panes.first() {
-        Present { value: pane } =>
+        std.optional.Present { value: pane } =>
           match pane.standing {
-            TmuxAttemptPaneSignaled { signal } => signal == 9
-            TmuxAttemptPaneAlive => false
-            TmuxAttemptPaneExited { status: _ } => false
+            extdeps.tmux.TmuxAttemptPaneSignaled { signal } => signal == 9
+            extdeps.tmux.TmuxAttemptPaneAlive => false
+            extdeps.tmux.TmuxAttemptPaneExited { status: _ } => false
           }
-        Absent => false
+        std.upsert_decision.Absent => false
       }
-    AttemptPanesParseRefused { line_number: _, raw: _, reason: _ } => false
+    extdeps.tmux.AttemptPanesParseRefused { line_number: _, raw: _, reason: _ } => false
   }
 }
 
 test fn witness_tmux_attempt_panes_malformed_row_refuses() -> Bool {
-  match parse_tmux_attempt_panes_output(
+  match extdeps.tmux.parse_tmux_attempt_panes_output(
     output: "gunbc-dispatch-a\t1\tbogus\t\tnode\n",
   ) {
-    AttemptPanesParsed { panes: _ } => false
-    AttemptPanesParseRefused { line_number, raw, reason } =>
+    extdeps.tmux.AttemptPanesParsed { panes: _ } => false
+    extdeps.tmux.AttemptPanesParseRefused { line_number, raw, reason } =>
       line_number == 1
         && string_contains(s: raw, pattern: "bogus")
         && string_contains(s: reason, pattern: "dead/status/signal")
@@ -583,19 +429,19 @@ fn emitted_pipe_body_matches(body: String) -> Bool {
 }
 
 test fn witness_event_pipe_emits_grammar_quoted_command() -> Bool {
-  match dispatch_event_pipe_emission(
+  match gunbc.dispatch_pipe_pane_emit.dispatch_event_pipe_emission(
     tee_program: "/usr/bin/tee",
     events_path: "/tmp/a';$(touch nope)",
   ) {
-    PipeEmitRefused { detail: _ } => false
-    PipeEmitted { command } =>
+    gunbc.dispatch_pipe_pane_emit.PipeEmitRefused { detail: _ } => false
+    gunbc.dispatch_pipe_pane_emit.PipeEmitted { command } =>
       emitted_pipe_body_matches(body: command.body as String)
   }
 }
 
 test fn witness_provider_projection_is_exact_bounded_capability() -> Bool {
-  let cmd = dispatch_current_attempt_events_projection_argv_for_instance(
-    instance: srv1_lab_dashboard_instance(),
+  let cmd = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_current_attempt_events_projection_argv_for_instance(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
     node_id: roadmap_dispatch_actuator_iid(s: "rnfx_projection-node"),
   )
   let wire = join(cmd.args, separator: "\0")
@@ -611,43 +457,43 @@ test fn witness_provider_projection_is_exact_bounded_capability() -> Bool {
 }
 
 test fn witness_stop_argv_targets_session() -> Bool {
-  let cmd = tmux_kill_session_argv(session_name: "gunbc-dispatch-node-3")
+  let cmd = gunbc.roadmap.roadmap_dispatch_actuator.tmux_kill_session_argv(session_name: "gunbc-dispatch-node-3")
   cmd.args == ["kill-session", "-t", "gunbc-dispatch-node-3"]
 }
 
 test fn witness_tmux_ls_parse_filters_prefix() -> Bool {
   let output = "other: 1 windows (created Fri Jul  3 04:14:00 2026)\ngunbc-dispatch-node-4: 2 windows (created Fri Jul  3 04:15:00 2026)\n"
-  match parse_tmux_ls_output(output: output) {
-    TmuxLsParsed { entries } => {
-      let filtered = filter_dispatch_tmux_sessions(entries: entries)
+  match extdeps.tmux.parse_tmux_ls_output(output: output) {
+    extdeps.tmux.TmuxLsParsed { entries } => {
+      let filtered = gunbc.roadmap.roadmap_dispatch_actuator.filter_dispatch_tmux_sessions(entries: entries)
       count(filtered) == 1
         && match filtered.first() {
-             Present { value: entry } =>
+             std.optional.Present { value: entry } =>
                entry.session_name == "gunbc-dispatch-node-4" && entry.windows == 2
-             Absent => false
+             std.upsert_decision.Absent => false
            }
     }
-    TmuxLsParseRefused { line_number: _, raw: _, reason: _ } => false
+    extdeps.tmux.TmuxLsParseRefused { line_number: _, raw: _, reason: _ } => false
   }
 }
 
 test fn witness_not_ready_node_refused() -> Bool {
   let parent = sized_derivable(id: "parent", prs: [100], title: "Parent")
   let child = sized_derivable(id: "child", prs: [200], title: "Child")
-  let edges = [RoadmapEdge { child: roadmap_dispatch_actuator_nid(s: "child"), parent: roadmap_dispatch_actuator_nid(s: "parent") }]
+  let edges = [gunbc.roadmap.roadmap_model.RoadmapEdge { child: roadmap_dispatch_actuator_nid(s: "child"), parent: roadmap_dispatch_actuator_nid(s: "parent") }]
   let doc = fixture_doc(nodes: [parent, child], edges: edges)
-  let ready = next_spawnable(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
-  match classify_dispatch_request_for_process_fingerprint(
-    instance: srv1_live_dashboard_instance(),
+  let ready = gunbc.roadmap.roadmap_spawner.next_spawnable(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
+  match gunbc.roadmap.roadmap_dispatch_actuator.classify_dispatch_request_for_process_fingerprint(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
     node: child,
     ready: ready,
     tmux_entries: [],
     attempt_key: "feedfacefeedface",
-    process_fingerprint: dispatch_codex_process_fingerprint,
-    effort: ReasoningMedium,
-    model: ProviderAccountDefaultModel,
+    process_fingerprint: gunbc.dispatch_selection.dispatch_codex_process_fingerprint,
+    effort: extdeps.llm.cli.ReasoningMedium,
+    model: extdeps.llm.cli.ProviderAccountDefaultModel,
   ) {
-    DispatchRefused { reason: r } => string_contains(s: r as String, pattern: "not in ready frontier")
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchRefused { reason: r } => string_contains(s: r as String, pattern: "not in ready frontier")
     _ => false
   }
 }
@@ -655,23 +501,23 @@ test fn witness_not_ready_node_refused() -> Bool {
 test fn witness_ready_node_permitted_without_live_session() -> Bool {
   let node = sized_derivable(id: "ready-node", prs: [10], title: "Ready")
   let doc = fixture_doc(nodes: [node], edges: [])
-  let ready = next_spawnable(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
-  match classify_dispatch_request_for_process_fingerprint(
-    instance: srv1_live_dashboard_instance(),
+  let ready = gunbc.roadmap.roadmap_spawner.next_spawnable(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
+  match gunbc.roadmap.roadmap_dispatch_actuator.classify_dispatch_request_for_process_fingerprint(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
     node: node,
     ready: ready,
     tmux_entries: [],
     attempt_key: "feedfacefeedface",
-    process_fingerprint: dispatch_codex_process_fingerprint,
-    effort: ReasoningMedium,
-    model: ProviderAccountDefaultModel,
+    process_fingerprint: gunbc.dispatch_selection.dispatch_codex_process_fingerprint,
+    effort: extdeps.llm.cli.ReasoningMedium,
+    model: extdeps.llm.cli.ProviderAccountDefaultModel,
   ) {
-    DispatchPermitted { session_name: s, worktree_path: w, branch_name: b, brief: br, reasoning_effort: e, model: _ } =>
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchPermitted { session_name: s, worktree_path: w, branch_name: b, brief: br, reasoning_effort: e, model: _ } =>
       s == "gunbc-dispatch-rnfx_ready-node"
         && string_contains(s: w, pattern: "rnfx_ready-node-afeedfacefeedface")
         && b == "dispatch/rnfx_ready-node-afeedfacefeedface"
         && string_contains(s: br, pattern: "Ready")
-        && reasoning_effort_label(effort: e) == "medium"
+        && extdeps.llm.cli.reasoning_effort_label(effort: e) == "medium"
     _ => false
   }
 }
@@ -679,19 +525,19 @@ test fn witness_ready_node_permitted_without_live_session() -> Bool {
 test fn witness_live_lease_refused() -> Bool {
   let node = sized_derivable(id: "leased-node", prs: [11], title: "Leased")
   let doc = fixture_doc(nodes: [node], edges: [])
-  let ready = next_spawnable(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
-  let entries = [TmuxLsEntry { session_name: "gunbc-dispatch-rnfx_leased-node", windows: 1 }]
-  match classify_dispatch_request_for_process_fingerprint(
-    instance: srv1_live_dashboard_instance(),
+  let ready = gunbc.roadmap.roadmap_spawner.next_spawnable(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
+  let entries = [extdeps.tmux.TmuxLsEntry { session_name: "gunbc-dispatch-rnfx_leased-node", windows: 1 }]
+  match gunbc.roadmap.roadmap_dispatch_actuator.classify_dispatch_request_for_process_fingerprint(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
     node: node,
     ready: ready,
     tmux_entries: entries,
     attempt_key: "feedfacefeedface",
-    process_fingerprint: dispatch_codex_process_fingerprint,
-    effort: ReasoningMedium,
-    model: ProviderAccountDefaultModel,
+    process_fingerprint: gunbc.dispatch_selection.dispatch_codex_process_fingerprint,
+    effort: extdeps.llm.cli.ReasoningMedium,
+    model: extdeps.llm.cli.ProviderAccountDefaultModel,
   ) {
-    DispatchRefused { reason: r } =>
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchRefused { reason: r } =>
       string_contains(s: r as String, pattern: "name occupied")
         && string_contains(s: r as String, pattern: "fingerprint unobserved")
     _ => false
@@ -699,165 +545,165 @@ test fn witness_live_lease_refused() -> Bool {
 }
 
 test fn witness_absent_lease_classifies_spawn() -> Bool {
-  let scope = dispatch_tmux_session_scope_for_process_fingerprint(
+  let scope = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_tmux_session_scope_for_process_fingerprint(
     node_id: roadmap_dispatch_actuator_iid(s: "rnfx_lease-absent"),
-    process_fingerprint: dispatch_codex_process_fingerprint,
+    process_fingerprint: gunbc.dispatch_selection.dispatch_codex_process_fingerprint,
   )
-  match classify_dispatch_lease_upsert(scope: scope, obs: SessionAbsent) {
-    UpsertClassification { verdict: Absent, decision: Apply { plan: SpawnSession } } => true
+  match gunbc.roadmap.roadmap_dispatch_actuator.classify_dispatch_lease_upsert(scope: scope, obs: gunbc.roadmap.roadmap_dispatch_actuator.SessionAbsent) {
+    std.upsert_decision.UpsertClassification { verdict: std.upsert_decision.Absent, decision: std.upsert_decision.Apply { plan: gunbc.roadmap.roadmap_dispatch_actuator.SpawnSession } } => true
     _ => false
   }
 }
 
 test fn witness_hostile_node_id_single_argv_token() -> Bool {
-  hostile_node_id_stays_single_argv_token(instance: srv1_live_dashboard_instance(), node_id: "foo;rm -rf /")
+  gunbc.roadmap.roadmap_dispatch_actuator.hostile_node_id_stays_single_argv_token(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), node_id: "foo;rm -rf /")
 }
 
 test fn witness_live_sessions_panel_rows() -> Bool {
   let output = "gunbc-dispatch-rnfx_panel-a: 1 windows (created Fri Jul  3 04:14:00 2026)\n"
-  match parse_tmux_ls_output(output: output) {
-    TmuxLsParsed { entries } => {
-      let filtered = filter_dispatch_tmux_sessions(entries: entries)
+  match extdeps.tmux.parse_tmux_ls_output(output: output) {
+    extdeps.tmux.TmuxLsParsed { entries } => {
+      let filtered = gunbc.roadmap.roadmap_dispatch_actuator.filter_dispatch_tmux_sessions(entries: entries)
       if count(filtered) == 1 {
         match filtered.first() {
-          Present { value: entry } => {
-            let scope = dispatch_tmux_session_scope_for_process_fingerprint(
+          std.optional.Present { value: entry } => {
+            let scope = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_tmux_session_scope_for_process_fingerprint(
               node_id: roadmap_dispatch_actuator_iid(s: "rnfx_panel-a"),
-              process_fingerprint: dispatch_codex_process_fingerprint,
+              process_fingerprint: gunbc.dispatch_selection.dispatch_codex_process_fingerprint,
             )
-            let row = dispatch_live_session_row_for_scope(
-              entry: entry,
+            let row = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_live_session_row_for_scope(
+              session: gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionEntry { entry: entry, node_id: roadmap_dispatch_actuator_iid(s: "rnfx_panel-a") },
               scope: scope,
-              instance: dispatch_provider_instance_for_kind(kind: extdeps.llm.cli_lifecycle.CodexCliProvider),
+              instance: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_provider_instance_for_kind(kind: extdeps.llm.cli_lifecycle.CodexCliProvider),
             )
             row.node_id == "rnfx_panel-a"
               && row.session_name == "gunbc-dispatch-rnfx_panel-a"
-              && row.lease_verdict == UnknownRefused
+              && row.lease_verdict == std.upsert_decision.UnknownRefused
           }
-          Absent => false
+          std.upsert_decision.Absent => false
         }
       } else {
         false
       }
     }
-    TmuxLsParseRefused { line_number: _, raw: _, reason: _ } => false
+    extdeps.tmux.TmuxLsParseRefused { line_number: _, raw: _, reason: _ } => false
   }
 }
 
 test fn witness_projection_standing_refusal_specimen_holds() -> Bool {
-  let entry = fixture_projection_standing_refusal_tmux_entry()
+  let entry = gunbc.roadmap.roadmap_dispatch_actuator.fixture_projection_standing_refusal_tmux_entry()
   let node = sized_derivable(id: "panel-a", prs: [12], title: "Panel")
   let doc = fixture_doc(nodes: [node], edges: [])
-  let ready = next_spawnable(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
-  let selection = dispatch_actuator_vendor_selection(instance: srv1_live_dashboard_instance(), sizing_expectation: NoDerivedSizingExpectation)
+  let ready = gunbc.roadmap.roadmap_spawner.next_spawnable(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
+  let selection = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_actuator_vendor_selection(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), sizing_expectation: gunbc.dispatch_selection.NoDerivedSizingExpectation)
   match selection {
-    DispatchActuatorSelectionRefused { reason } =>
-      reason == dispatch_selection_standing_ineligible_reason
-    DispatchActuatorSelectionOk { provider: _, effort: _, model: _, process_fingerprint: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchActuatorSelectionRefused { reason } =>
+      reason == gunbc.dispatch_selection.dispatch_selection_standing_ineligible_reason
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchActuatorSelectionOk { provider: _, effort: _, model: _, process_fingerprint: _ } => false
   }
-    && count(dispatch_live_sessions_from_entries(entries: [entry], selection: selection)) == 0
-    && match classify_dispatch_request(
-      instance: srv1_live_dashboard_instance(),
+    && count(gunbc.roadmap.roadmap_dispatch_actuator.dispatch_live_sessions_from_entries(sessions: [gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionEntry { entry: entry, node_id: roadmap_dispatch_actuator_iid(s: "rnfx_panel-a") }], selection: selection)) == 0
+    && match gunbc.roadmap.roadmap_dispatch_actuator.classify_dispatch_request(
+      instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
       node: node,
       ready: ready,
       tmux_entries: [entry],
       attempt_key: "feedfacefeedface",
       selection: selection,
     ) {
-      DispatchRefused { reason: r } => r == dispatch_selection_standing_ineligible_reason
-      DispatchPermitted { session_name: _, worktree_path: _, branch_name: _, brief: _, reasoning_effort: _, model: _ } => false
+      gunbc.roadmap.roadmap_dispatch_actuator.DispatchRefused { reason: r } => r == gunbc.dispatch_selection.dispatch_selection_standing_ineligible_reason
+      gunbc.roadmap.roadmap_dispatch_actuator.DispatchPermitted { session_name: _, worktree_path: _, branch_name: _, brief: _, reasoning_effort: _, model: _ } => false
     }
 }
 
 test fn witness_name_only_observation_not_converged() -> Bool {
-  let scope = dispatch_tmux_session_scope_for_process_fingerprint(
+  let scope = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_tmux_session_scope_for_process_fingerprint(
     node_id: roadmap_dispatch_actuator_iid(s: "rnfx_name-only"),
-    process_fingerprint: dispatch_codex_process_fingerprint,
+    process_fingerprint: gunbc.dispatch_selection.dispatch_codex_process_fingerprint,
   )
-  match classify_tmux_session(
+  match gunbc.roadmap.roadmap_dispatch_actuator.classify_tmux_session(
     scope: scope,
-    obs: SessionNameObserved {
-      session_name: "gunbc-dispatch-rnfx_name-only" as NonEmptyStr,
+    obs: (gunbc.roadmap.roadmap_dispatch_actuator.SessionNameObserved {
+      session_name: "gunbc-dispatch-rnfx_name-only" as std.types.NonEmptyStr,
       windows: 1,
-    },
+    }),
   ) {
-    UnknownRefused => true
-    Converged => false
+    std.upsert_decision.UnknownRefused => true
+    std.upsert_decision.Converged => false
     _ => false
   }
 }
 
 test fn witness_foreign_process_fingerprint_is_conflict() -> Bool {
-  let scope = dispatch_tmux_session_scope_for_process_fingerprint(
+  let scope = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_tmux_session_scope_for_process_fingerprint(
     node_id: roadmap_dispatch_actuator_iid(s: "rnfx_foreign-proc"),
-    process_fingerprint: dispatch_codex_process_fingerprint,
+    process_fingerprint: gunbc.dispatch_selection.dispatch_codex_process_fingerprint,
   )
-  match classify_dispatch_lease_upsert(
+  match gunbc.roadmap.roadmap_dispatch_actuator.classify_dispatch_lease_upsert(
     scope: scope,
-    obs: SessionObserved {
-      session_name: "gunbc-dispatch-rnfx_foreign-proc" as NonEmptyStr,
+    obs: (gunbc.roadmap.roadmap_dispatch_actuator.SessionObserved {
+      session_name: "gunbc-dispatch-rnfx_foreign-proc" as std.types.NonEmptyStr,
       windows: 1,
-      process_fingerprint: "foreign-shell" as NonEmptyStr,
-    },
+      process_fingerprint: "foreign-shell" as std.types.NonEmptyStr,
+    }),
   ) {
-    UpsertClassification { verdict: Conflict, decision: Refuse { reason: _ } } => true
-    UpsertClassification { verdict: Converged, decision: _ } => false
+    std.upsert_decision.UpsertClassification { verdict: std.upsert_decision.Conflict, decision: std.upsert_decision.Refuse { reason: _ } } => true
+    std.upsert_decision.UpsertClassification { verdict: std.upsert_decision.Converged, decision: _ } => false
     _ => false
   }
 }
 
 test fn witness_fingerprint_scaffold_marker_present() -> Bool {
-  match dispatch_tmux_process_fingerprint_observation_dissolution_trigger {
-    Scaffold { dissolves_to: _, bind: _ } => false
-    Terminal { reason: r } => string_contains(s: r as String, pattern: "DISSOLVED")
+  match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_tmux_process_fingerprint_observation_dissolution_trigger {
+    std.disposition.Scaffold { dissolves_to: _, bind: _ } => false
+    std.disposition.Terminal { reason: r } => string_contains(s: r as String, pattern: "DISSOLVED")
   }
 }
 
 test fn witness_host_exec_argv_shapes_bound_to_extdeps() -> Bool {
-  let worktree_args = shape_git_worktree_add_argv(
-    path: "/opt/gunbc/dispatch-worktrees/bound-node" as FilePath,
-    branch: "dispatch/bound-node" as NonEmptyStr,
-    remote_ref: "origin/main" as GitRef,
+  let worktree_args = extdeps.git.shape_git_worktree_add_argv(
+    path: "/opt/gunbc/dispatch-worktrees/bound-node" as std.types.FilePath,
+    branch: "dispatch/bound-node" as std.types.NonEmptyStr,
+    remote_ref: "origin/main" as std.types.GitRef,
   )
-  let bound_worktree = git_worktree_add_argv(
+  let bound_worktree = gunbc.roadmap.roadmap_dispatch_actuator.git_worktree_add_argv(
     worktree_path: "/opt/gunbc/dispatch-worktrees/bound-node",
     branch_name: "dispatch/bound-node",
     remote_ref: "origin/main",
   )
-  let tmux_args = shape_tmux_new_session_argv(
+  let tmux_args = extdeps.tmux.shape_tmux_new_session_argv(
     session_name: "gunbc-dispatch-bound-node",
     working_dir: "/opt/gunbc/dispatch-worktrees/bound-node",
     inner_argv: ["env", "CLAUDE_CODE_NO_FLICKER=1"],
   )
-  let claude_args_dangerous = shape_claude_invoke_argv(
+  let claude_args_dangerous = extdeps.llm.cli.shape_claude_invoke_argv(
     session_id: "uuid-bound",
     node_id: "bound-node",
-    effort: ReasoningHigh,
+    effort: extdeps.llm.cli.ReasoningHigh,
     settings_json: "{}",
     append_system_prompt: "brief",
     start_prompt: "go",
-    model: ProviderAccountDefaultModel,
+    model: extdeps.llm.cli.ProviderAccountDefaultModel,
     permission_args: ["--dangerously-skip-permissions"],
   )
-  let claude_args_default = shape_claude_invoke_argv(
+  let claude_args_default = extdeps.llm.cli.shape_claude_invoke_argv(
     session_id: "uuid-bound",
     node_id: "bound-node",
-    effort: ReasoningHigh,
+    effort: extdeps.llm.cli.ReasoningHigh,
     settings_json: "{}",
     append_system_prompt: "brief",
     start_prompt: "go",
-    model: ProviderAccountDefaultModel,
+    model: extdeps.llm.cli.ProviderAccountDefaultModel,
     permission_args: [],
   )
-  let codex_args = shape_codex_exec_argv(
+  let codex_args = extdeps.llm.cli.shape_codex_exec_argv(
     codex_home: "/home/u/.codex-dispatch",
     cwd: "/opt/gunbc/dispatch-worktrees/bound-node",
     prompt: "brief",
-    reasoning_effort: ReasoningHigh,
-    model: ProviderAccountDefaultModel,
-    spec: CodexExecSpec {
-      sandbox: CodexWorkspaceWrite,
-      approval: CodexApprovalNever,
+    reasoning_effort: extdeps.llm.cli.ReasoningHigh,
+    model: extdeps.llm.cli.ProviderAccountDefaultModel,
+    spec: extdeps.llm.cli.CodexExecSpec {
+      sandbox: extdeps.llm.cli.CodexWorkspaceWrite,
+      approval: extdeps.llm.cli.CodexApprovalNever,
       json_events: true,
       persist_session: true,
     },
@@ -872,9 +718,9 @@ test fn witness_host_exec_argv_shapes_bound_to_extdeps() -> Bool {
 }
 
 test fn witness_claude_invoke_permission_args_are_gunbc_policy() -> Bool {
-  let argv = claude_spawn_argv(
-    effort: ReasoningHigh,
-    model: ProviderAccountDefaultModel,
+  let argv = gunbc.roadmap.roadmap_dispatch_actuator.claude_spawn_argv(
+    effort: extdeps.llm.cli.ReasoningHigh,
+    model: extdeps.llm.cli.ProviderAccountDefaultModel,
     brief: "brief",
   )
   string_contains(s: join(argv, separator: "\0"), pattern: "--dangerously-skip-permissions")
@@ -882,7 +728,7 @@ test fn witness_claude_invoke_permission_args_are_gunbc_policy() -> Bool {
 }
 
 test fn witness_tmux_new_session_service_op_splices_inner_argv() -> Bool {
-  let via_service_shape = shape_tmux_new_session_argv(
+  let via_service_shape = extdeps.tmux.shape_tmux_new_session_argv(
     session_name: "gunbc-dispatch-splice",
     working_dir: "/opt/gunbc/dispatch-worktrees/splice",
     inner_argv: ["claude", "--flag-a", "value with spaces", "--flag-b"],
@@ -895,15 +741,15 @@ test fn witness_tmux_new_session_service_op_splices_inner_argv() -> Bool {
 }
 
 test fn witness_session_lease_shape_reused() -> Bool {
-  session_lease_reuses_process_port_classifier_shape()
+  gunbc.roadmap.roadmap_dispatch_actuator.session_lease_reuses_process_port_classifier_shape()
 }
 
-fn ticket_fixture_node() -> RoadmapNode {
-  fx_ticket_wi(identity: "rnfx_QSK1R8XNYS14GRZEVM6C", id: "ticket-fixture", t: TicketFields { headline: "Fixture Headline", produces: [creates(module_path: new_module(path: "test.claim.dispatch_fixture"))], needs: [pid(s: "dispatch-parent")], checks: [owed_tests(module_path: new_module(path: "test.claim.dispatch_fixture"))] }, repo: "gunbc")
+fn ticket_fixture_node() -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  test.claim.roadmap.roadmap_node_fixture.fx_ticket_wi(identity: "rnfx_QSK1R8XNYS14GRZEVM6C", id: "ticket-fixture", t: gunbc.roadmap.roadmap_status.TicketFields { headline: "Fixture Headline", produces: [gunbc.planning.piece.creates(module_path: gunbc.planning.piece.new_module(path: "test.claim.dispatch_fixture"))], needs: [gunbc.planning.piece.pid(s: "dispatch-parent")], checks: [gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: "test.claim.dispatch_fixture"))] }, repo: "gunbc")
 }
 
 test fn witness_ticket_brief_fills_real_slots() -> Bool {
-  let brief = filled_dispatch_brief_for_node(instance: srv1_live_dashboard_instance(), node: ticket_fixture_node())
+  let brief = gunbc.roadmap.roadmap_dispatch_actuator.filled_dispatch_brief_for_node(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), node: ticket_fixture_node())
   string_contains(s: brief, pattern: "Name: Fixture Headline")
     && string_contains(s: brief, pattern: "Produces: create test.claim.dispatch_fixture")
     && string_contains(s: brief, pattern: "Needs: dispatch-parent")
@@ -913,23 +759,23 @@ test fn witness_ticket_brief_fills_real_slots() -> Bool {
 
 test fn witness_legacy_brief_still_stubs_with_title() -> Bool {
   let node = sized_derivable(id: "brief-node", prs: [1], title: "Brief Title")
-  let brief = filled_dispatch_brief_for_node(instance: srv1_live_dashboard_instance(), node: node)
+  let brief = gunbc.roadmap.roadmap_dispatch_actuator.filled_dispatch_brief_for_node(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), node: node)
   string_contains(s: brief, pattern: "Brief Title")
     && !string_contains(s: brief, pattern: "test.claim.dispatch_fixture")
 }
 
 test fn the_prepare_step_creates_the_publication_directory_with_the_attempt_directory() -> Bool {
-  let instance = srv1_live_dashboard_instance()
-  let node_id = "rnfx_BELTCAUSEPROBE" as MintedIdentity
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  let node_id = "rnfx_BELTCAUSEPROBE" as gunbc.planning.piece.MintedIdentity
   let key = "a0123456789abcdef"
-  let argvs = attempt_state_prepare_argvs_for_instance(
+  let argvs = gunbc.roadmap.roadmap_dispatch_actuator.attempt_state_prepare_argvs_for_instance(
     instance: instance,
     node_id: node_id,
     attempt_key: key,
   )
   let wire = join(fold(argvs, init: [], f: (acc, a) => concat(acc, a.args)), separator: "\0")
-  let attempt_dir = attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: AttemptDirectoryRoot)
-  let publication_dir = attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: AttemptDirectoryPublication)
+  let attempt_dir = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryRoot)
+  let publication_dir = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryPublication)
   fold(argvs, init: true, f: (ok, a) => ok && a.program == "/usr/bin/install")
     && string_contains(s: wire, pattern: attempt_dir)
     && string_contains(s: wire, pattern: publication_dir)
@@ -937,19 +783,19 @@ test fn the_prepare_step_creates_the_publication_directory_with_the_attempt_dire
 }
 
 test fn the_dedicated_worker_attempt_directory_is_group_traversable_and_its_scratch_group_writable() -> Bool {
-  let instance = srv1_lab_dashboard_instance()
-  let node_id = "rnfx_BELTCAUSEPROBE" as MintedIdentity
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance()
+  let node_id = "rnfx_BELTCAUSEPROBE" as gunbc.planning.piece.MintedIdentity
   let key = "a0123456789abcdef"
-  let argvs = attempt_state_prepare_argvs_for_instance(instance: instance, node_id: node_id, attempt_key: key)
-  let attempt_dir = attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: AttemptDirectoryRoot)
-  let scratch = path_parent_directory(path: attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: key, member: AttemptWorkerLog))
-  let publication_dir = attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: AttemptDirectoryPublication)
-  let wire_dir = attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: AttemptDirectoryWire)
-  let traverse = coreutils_directory_mode_operand(mode: declared_directory_mode(m: DirectoryOwnerAllGroupTraverseSetgid))
-  let writable = coreutils_directory_mode_operand(mode: declared_directory_mode(m: DirectoryOwnerGroupWritableSetgid))
-  let owner_only = coreutils_directory_mode_operand(mode: declared_directory_mode(m: DirectoryOwnerOnly))
-  let setgid_traverse = declared_directory_mode(m: DirectoryOwnerAllGroupTraverseSetgid)
-  length(xs: argvs) == 3
+  let argvs = gunbc.roadmap.roadmap_dispatch_actuator.attempt_state_prepare_argvs_for_instance(instance: instance, node_id: node_id, attempt_key: key)
+  let attempt_dir = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryRoot)
+  let scratch = std.filesystem.path_parent_directory(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerLog))
+  let publication_dir = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryPublication)
+  let wire_dir = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryWire)
+  let traverse = extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerAllGroupTraverseSetgid))
+  let writable = extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerGroupWritableSetgid))
+  let owner_only = extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerOnly))
+  let setgid_traverse = gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerAllGroupTraverseSetgid)
+  std.algebra.length(xs: argvs) == 3
     && any(argvs, a => any(a.args, w => w == attempt_dir) && any(a.args, w => w == traverse) && !any(a.args, w => w == scratch))
     && any(argvs, a => any(a.args, w => w == scratch) && any(a.args, w => w == writable) && !any(a.args, w => w == attempt_dir))
     && any(argvs, a => any(a.args, w => w == wire_dir) && any(a.args, w => w == writable))
@@ -959,24 +805,24 @@ test fn the_dedicated_worker_attempt_directory_is_group_traversable_and_its_scra
     && !any(argvs, a => any(a.args, w => w == attempt_dir) && (any(a.args, w => w == writable) || any(a.args, w => w == owner_only)))
 }
 
-fn umask_of(props: List<SystemdRunProperty>) -> List<String> {
-  fold(props, init: [] as List<String>, f: (acc, p) => match p {
-    NamedUnitSetting { property: UMaskProperty, value: v } => concat(acc, [v as String])
+fn umask_of(props: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>) -> std.types.List<String> {
+  fold(props, init: [] as std.types.List<String>, f: (acc, p) => match p {
+    extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.UMaskProperty, value: v } => concat(acc, [v as String])
     _ => acc
   })
 }
 
 test fn the_dedicated_worker_unit_runs_at_umask_0002_and_the_service_user_unit_does_not() -> Bool {
-  let lab = umask_of(props: dispatch_worker_unit_properties(instance: srv1_lab_dashboard_instance(), working_directory: "/wt", attempt_worktree: "/wt", worker_log_path: "/wt/log", granted: kibibyte(count: 1048576), process_bounds: session_process_bounds, exit_hook: "true" as NonEmptyStr, launch_route: UnitRunOnSystemManager))
-  let live = umask_of(props: dispatch_worker_unit_properties(instance: srv1_live_dashboard_instance(), working_directory: "/wt", attempt_worktree: "/wt", worker_log_path: "/wt/log", granted: kibibyte(count: 1048576), process_bounds: session_process_bounds, exit_hook: "true" as NonEmptyStr, launch_route: UnitRunOnSystemManager))
+  let lab = umask_of(props: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_unit_properties(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(), working_directory: "/wt", attempt_worktree: "/wt", worker_log_path: "/wt/log", granted: std.measure.kibibyte(count: 1048576), process_bounds: gunbc.roadmap.dispatch_worker_unit_confinement.session_process_bounds, exit_hook: "true" as std.types.NonEmptyStr, launch_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager))
+  let live = umask_of(props: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_unit_properties(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), working_directory: "/wt", attempt_worktree: "/wt", worker_log_path: "/wt/log", granted: std.measure.kibibyte(count: 1048576), process_bounds: gunbc.roadmap.dispatch_worker_unit_confinement.session_process_bounds, exit_hook: "true" as std.types.NonEmptyStr, launch_route: gunbc.roadmap.roadmap_attempt_occurrence.UnitRunOnSystemManager))
   lab == ["0002"] && count(live) == 0
 }
 
 test fn the_dedicated_worker_worktree_grant_sweeps_then_proves_and_never_touches_the_pointer() -> Bool {
   let wt = "/opt/gunbc-lab/x/attempts/n-ak"
-  let lab = dispatch_attempt_worker_worktree_grant(instance: srv1_lab_dashboard_instance(), attempt_worktree: wt, group: "gunbc-attempt" as NonEmptyStr)
-  let live = dispatch_attempt_worker_worktree_grant(instance: srv1_live_dashboard_instance(), attempt_worktree: wt, group: "gunbc-attempt" as NonEmptyStr)
-  let words = map(lab, c => argv_words(command: c))
+  let lab = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_worker_worktree_grant(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(), attempt_worktree: wt, group: "gunbc-attempt" as std.types.NonEmptyStr)
+  let live = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_worker_worktree_grant(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), attempt_worktree: wt, group: "gunbc-attempt" as std.types.NonEmptyStr)
+  let words = map(lab, c => extdeps.exec.command.argv_words(command: c))
   count(lab) == 2 && count(live) == 0
     && all(words, ws => any(ws, w => w == join([wt, "/.git"], "")) && any(ws, w => w == "-prune"))
     && any(words, ws => any(ws, w => w == "g+w") && !any(ws, w => w == "-group"))
@@ -984,38 +830,38 @@ test fn the_dedicated_worker_worktree_grant_sweeps_then_proves_and_never_touches
 }
 
 test fn the_service_user_worker_prepare_stays_one_owner_only_install() -> Bool {
-  let instance = srv1_live_dashboard_instance()
-  let node_id = "rnfx_BELTCAUSEPROBE" as MintedIdentity
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  let node_id = "rnfx_BELTCAUSEPROBE" as gunbc.planning.piece.MintedIdentity
   let key = "a0123456789abcdef"
-  let argvs = attempt_state_prepare_argvs_for_instance(instance: instance, node_id: node_id, attempt_key: key)
-  let attempt_dir = attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: AttemptDirectoryRoot)
-  let scratch = path_parent_directory(path: attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: key, member: AttemptWorkerLog))
-  let owner_only = coreutils_directory_mode_operand(mode: declared_directory_mode(m: DirectoryOwnerOnly))
-  length(xs: argvs) == 1
+  let argvs = gunbc.roadmap.roadmap_dispatch_actuator.attempt_state_prepare_argvs_for_instance(instance: instance, node_id: node_id, attempt_key: key)
+  let attempt_dir = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryRoot)
+  let scratch = std.filesystem.path_parent_directory(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_log_member_text(instance: instance, node_id: node_id, attempt_key: key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerLog))
+  let owner_only = extdeps.tools.gnu_coreutils.coreutils_directory_mode_operand(mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerOnly))
+  std.algebra.length(xs: argvs) == 1
     && all_owner_only_with(argvs: argvs, owner_only: owner_only, attempt_dir: attempt_dir, scratch: scratch)
 }
 
-fn all_owner_only_with(argvs: List<HostExecArgv>, owner_only: String, attempt_dir: String, scratch: String) -> Bool {
+fn all_owner_only_with(argvs: std.types.List<gunbc.roadmap.roadmap_dispatch_actuator.HostExecArgv>, owner_only: String, attempt_dir: String, scratch: String) -> Bool {
   any(argvs, a => any(a.args, w => w == owner_only) && any(a.args, w => w == attempt_dir) && any(a.args, w => w == scratch))
 }
 
 test fn the_prepared_publication_directory_is_inside_the_attempt_directory() -> Bool {
-  let instance = srv1_live_dashboard_instance()
-  let node_id = "rnfx_BELTCAUSEPROBE" as MintedIdentity
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  let node_id = "rnfx_BELTCAUSEPROBE" as gunbc.planning.piece.MintedIdentity
   let key = "a0123456789abcdef"
-  let attempt_dir = attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: AttemptDirectoryRoot)
-  let publication_dir = attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: AttemptDirectoryPublication)
+  let attempt_dir = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryRoot)
+  let publication_dir = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_directory_text(instance: instance, node_id: node_id, attempt_key: key, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryPublication)
   publication_dir == join([attempt_dir, "/publication"], "")
     && publication_dir != attempt_dir
 }
 
 
-data witness_pinned_dispatch_model: NonEmptyStr = "claude-opus-4-1-20250805" as NonEmptyStr
+data witness_pinned_dispatch_model: std.types.NonEmptyStr = "claude-opus-4-1-20250805" as std.types.NonEmptyStr
 
 test fn witness_pinned_model_reaches_claude_argv() -> Bool {
-  let argv = claude_spawn_argv(
-    effort: ReasoningHigh,
-    model: ProviderModelPinned { model: witness_pinned_dispatch_model },
+  let argv = gunbc.roadmap.roadmap_dispatch_actuator.claude_spawn_argv(
+    effort: extdeps.llm.cli.ReasoningHigh,
+    model: extdeps.llm.cli.ProviderModelPinned { model: witness_pinned_dispatch_model },
     brief: "brief",
   )
   string_contains(
@@ -1025,19 +871,19 @@ test fn witness_pinned_model_reaches_claude_argv() -> Bool {
 }
 
 test fn witness_claude_account_default_passes_no_model_flag() -> Bool {
-  let argv = claude_spawn_argv(
-    effort: ReasoningHigh,
-    model: ProviderAccountDefaultModel,
+  let argv = gunbc.roadmap.roadmap_dispatch_actuator.claude_spawn_argv(
+    effort: extdeps.llm.cli.ReasoningHigh,
+    model: extdeps.llm.cli.ProviderAccountDefaultModel,
     brief: "brief",
   )
   !string_contains(s: join(argv, separator: "\0"), pattern: "--model")
 }
 
 test fn witness_pinned_model_reaches_codex_argv() -> Bool {
-  let argv = codex_spawn_argv(
-    instance: srv1_live_dashboard_instance(),
-    effort: ReasoningHigh,
-    model: ProviderModelPinned { model: witness_pinned_dispatch_model },
+  let argv = gunbc.roadmap.roadmap_dispatch_actuator.codex_spawn_argv(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+    effort: extdeps.llm.cli.ReasoningHigh,
+    model: extdeps.llm.cli.ProviderModelPinned { model: witness_pinned_dispatch_model },
     worktree_path: "/opt/gunbc/dispatch-worktrees/codex-pin",
     brief: "brief",
   )
@@ -1048,48 +894,48 @@ test fn witness_pinned_model_reaches_codex_argv() -> Bool {
 }
 
 test fn witness_codex_account_default_passes_no_model_flag() -> Bool {
-  let argv = codex_spawn_argv(
-    instance: srv1_live_dashboard_instance(),
-    effort: ReasoningHigh,
-    model: ProviderAccountDefaultModel,
+  let argv = gunbc.roadmap.roadmap_dispatch_actuator.codex_spawn_argv(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(),
+    effort: extdeps.llm.cli.ReasoningHigh,
+    model: extdeps.llm.cli.ProviderAccountDefaultModel,
     worktree_path: "/opt/gunbc/dispatch-worktrees/codex-default",
     brief: "brief",
   )
   !string_contains(s: join(argv, separator: "\0"), pattern: "--model")
 }
 
-fn witness_inner_argv_wire(inner: DispatchProviderInnerArgv) -> String {
+fn witness_inner_argv_wire(inner: gunbc.roadmap.roadmap_dispatch_actuator.DispatchProviderInnerArgv) -> String {
   match inner {
-    DispatchProviderInnerArgvReady { argv } => join(argv, separator: "\0")
-    CursorProviderOffCustodyHost { reason: r } => r as String
-    CursorProviderCredentialUnbound { reason: r } => r as String
-    CodexProviderOffCustodyHost { reason: r } => r as String
-    CodexProviderExecutableAbsent { reason: r } => r as String
-    ClaudeProviderCredentialUnbound { reason: r } => r as String
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchProviderInnerArgvReady { argv } => join(argv, separator: "\0")
+    gunbc.roadmap.roadmap_dispatch_actuator.CursorProviderOffCustodyHost { reason: r } => r as String
+    gunbc.roadmap.roadmap_dispatch_actuator.CursorProviderCredentialUnbound { reason: r } => r as String
+    gunbc.roadmap.roadmap_dispatch_actuator.CodexProviderOffCustodyHost { reason: r } => r as String
+    gunbc.roadmap.roadmap_dispatch_actuator.CodexProviderExecutableAbsent { reason: r } => r as String
+    gunbc.roadmap.roadmap_dispatch_actuator.ClaudeProviderCredentialUnbound { reason: r } => r as String
   }
 }
 
 test fn witness_inner_argv_carries_pinned_model_for_codex() -> Bool {
-  let pinned = ProviderModelPinned { model: witness_pinned_dispatch_model }
+  let pinned = extdeps.llm.cli.ProviderModelPinned { model: witness_pinned_dispatch_model }
   let expected = concat("\0--model\0", witness_pinned_dispatch_model as String)
-  let attempt = DispatchAttempt {
-    instance: srv2_lab_dashboard_instance(),
+  let attempt = gunbc.dispatch_attempt.DispatchAttempt {
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv2_lab_dashboard_instance(),
     node: sized_derivable(id: "node-inner", prs: [], title: "Inner argv"),
     attempt_key: "feedfacefeedface",
   }
-  match fx_prepared_launch(requested: attempt, launch: SnapshotFreeLaunch { attempt: attempt, executor: CodexWithoutSnapshot }, effort: ReasoningHigh, model: pinned) {
+  match fx_prepared_launch(requested: attempt, launch: (gunbc.dispatch_attempt_launch.SnapshotFreeLaunch { attempt: attempt, executor: gunbc.dispatch_attempt_launch.CodexWithoutSnapshot }), effort: extdeps.llm.cli.ReasoningHigh, model: pinned) {
     none => false
-    Present { value: prepared } =>
+    std.optional.Present { value: prepared } =>
       string_contains(
         s: witness_inner_argv_wire(
-          inner: dispatch_provider_inner_argv_for_launch(
+          inner: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_provider_inner_argv_for_launch(
             prepared: prepared,
             session_uuid: "uuid-inner",
             worktree_path: "/opt/gunbc/dispatch-worktrees/node-inner",
             brief: "brief",
             alignment_chain_fingerprint: "fp",
             supervision_prompt: "the rendered chain",
-            run: DispatchWorkerFirst,
+            run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst,
           ),
         ),
         pattern: expected,
@@ -1099,11 +945,11 @@ test fn witness_inner_argv_carries_pinned_model_for_codex() -> Bool {
 
 
 test fn witness_review_attempt_identity_is_a_safe_path_segment() -> Bool {
-  path_segment_is_safe(raw: dispatch_reviewer_attempt_identity(node_id: "rnfx_node-1", attempt_key: "att-20260920", criterion_key: "conformance-external-facts", head_sha: "abc123"))
+  std.types.path_segment_is_safe(raw: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_reviewer_attempt_identity(node_id: "rnfx_node-1", attempt_key: "att-20260920", criterion_key: "conformance-external-facts", head_sha: "abc123"))
 }
 
 test fn witness_review_argv_carries_spawner_minted_attempt_identity() -> Bool {
-  let argv = gunbc_harness_review_argv(
+  let argv = gunbc.roadmap.roadmap_dispatch_actuator.gunbc_harness_review_argv(
     gunbc_program: "/opt/gunbc/target/release/gunbc",
     repo_root: "/opt/gunbc/repo",
     worktree_path: "/opt/gunbc/dispatch-worktrees/node-1",
@@ -1119,88 +965,88 @@ test fn witness_review_argv_carries_spawner_minted_attempt_identity() -> Bool {
 }
 
 test fn witness_review_unit_argv_mints_per_criterion_attempt_identity() -> Bool {
-  match dispatch_review_unit_command(
-    instance: srv1_lab_dashboard_instance(),
+  match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_review_unit_command(
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
     node_id: roadmap_dispatch_actuator_iid(s: "rnfx_node-1"),
     attempt_key: "att-20260920",
     worktree_path: "/opt/gunbc/dispatch-worktrees/node-1",
     brief: "brief",
     head_sha: "abc123",
     criterion_key: "conformance-external-facts",
-    exit_hook: "+install -d -m 0755 -o svc -g grp -- /i/attempt-exit-spool/inbox/x" as NonEmptyStr,
+    exit_hook: "+install -d -m 0755 -o svc -g grp -- /i/attempt-exit-spool/inbox/x" as std.types.NonEmptyStr,
   ) {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: command } => {
-      let cmd = dispatch_unit_exec_argv(command: command, resolved_program: "/usr/bin/systemd-run" as FilePath)
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } => {
+      let cmd = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_unit_exec_argv(command: command, resolved_program: "/usr/bin/systemd-run" as std.types.FilePath)
       string_contains(s: join(cmd.args, separator: "\0"), pattern: "attempt_identity=reviewer:11.rnfx_node-1.12.att-20260920.26.conformance-external-facts.6.abc123")
     }
   }
 }
 
 test fn witness_verdict_path_bearing_attempt_identity_refuses() -> Bool {
-  !path_segment_is_safe(raw: join(["reviewer:", "/state/node-1/att/review/abc123.c.json"], ""))
+  !std.types.path_segment_is_safe(raw: join(["reviewer:", "/state/node-1/att/review/abc123.c.json"], ""))
 }
 
 fn undeclared_specimen_id() -> String { "fixture-undeclared-specimen" }
 
-fn specimen_row() -> RoadmapNode {
-  RoadmapNode {
-    identity: "rnfx_R2PE6DBK7RVVR2NHNQN0" as MintedIdentity,
+fn specimen_row() -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
+    identity: "rnfx_R2PE6DBK7RVVR2NHNQN0" as gunbc.planning.piece.MintedIdentity,
     node: roadmap_dispatch_actuator_nid(s: undeclared_specimen_id()),
-    line: TicketLine {
-      ticket: TicketFields { headline: "Specimen headline", produces: [creates(module_path: new_module(path: "test.claim.dispatch_fixture"))], needs: [pid(s: "dispatch-parent")], checks: [owed_tests(module_path: new_module(path: "test.claim.dispatch_fixture"))] },
+    line: gunbc.roadmap.roadmap_status.TicketLine {
+      ticket: gunbc.roadmap.roadmap_status.TicketFields { headline: "Specimen headline", produces: [gunbc.planning.piece.creates(module_path: gunbc.planning.piece.new_module(path: "test.claim.dispatch_fixture"))], needs: [gunbc.planning.piece.pid(s: "dispatch-parent")], checks: [gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: "test.claim.dispatch_fixture"))] },
     },
     carriers: [],
-    dispatch: Dispatchable { repo: "gunbc", acceptance: PrsMerged },
-    execution: ExecutionContractUnspecified,
+    dispatch: gunbc.roadmap.roadmap_model.Dispatchable { repo: "gunbc", acceptance: gunbc.roadmap.roadmap_model.PrsMerged },
+    execution: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified,
     owner: "",
-    parent: Present { value: AdmittedRoot },
+    parent: std.optional.Present { value: gunbc.roadmap.roadmap_model.AdmittedRoot },
   }
 }
 
-fn undeclared_specimen_resolution() -> AlignmentResolution {
-  alignment_resolve_chain(
-    chain: alignment_chain(node_id: undeclared_specimen_id(), nodes: [], reached: []),
+fn undeclared_specimen_resolution() -> gunbc.roadmap.roadmap_alignment.AlignmentResolution {
+  gunbc.roadmap.roadmap_alignment.alignment_resolve_chain(
+    chain: gunbc.roadmap.roadmap_alignment.alignment_chain(node_id: undeclared_specimen_id(), nodes: [], reached: []),
     turns_elapsed: 1,
-    state: alignment_base_cadence_state(),
+    state: gunbc.roadmap.roadmap_alignment.alignment_base_cadence_state(),
   )
 }
 
 test fn the_real_alignment_rule_refuses_an_undeclared_row_and_resolves_its_declared_twin() -> Bool {
   (match undeclared_specimen_resolution() {
-    AlignmentReady { chain: _, due_levels: _, rendered_prompt: _ } => false
-    AlignmentUnresolved { cause: _ } => true
+    gunbc.roadmap.roadmap_alignment.AlignmentReady { chain: _, due_levels: _, rendered_prompt: _ } => false
+    gunbc.roadmap.roadmap_alignment.AlignmentUnresolved { cause: _ } => true
   })
-    && (match alignment_resolve_chain(
-      chain: alignment_chain(node_id: undeclared_specimen_id(), nodes: [specimen_row()], reached: []),
+    && (match gunbc.roadmap.roadmap_alignment.alignment_resolve_chain(
+      chain: gunbc.roadmap.roadmap_alignment.alignment_chain(node_id: undeclared_specimen_id(), nodes: [specimen_row()], reached: []),
       turns_elapsed: 1,
-      state: alignment_base_cadence_state(),
+      state: gunbc.roadmap.roadmap_alignment.alignment_base_cadence_state(),
     ) {
-      AlignmentReady { chain: _, due_levels: _, rendered_prompt: _ } => true
-      AlignmentUnresolved { cause: _ } => false
+      gunbc.roadmap.roadmap_alignment.AlignmentReady { chain: _, due_levels: _, rendered_prompt: _ } => true
+      gunbc.roadmap.roadmap_alignment.AlignmentUnresolved { cause: _ } => false
     })
 }
 
 test fn a_harness_spawn_hands_the_rendered_chain_to_supervision_and_not_to_the_brief() -> Bool {
   let resolution = fixture_ready_resolution(node_id: "ts-alignment-deep", result_ids: ["result-near", "result-far"])
   match resolution {
-    AlignmentUnresolved { cause: _ } => false
-    AlignmentReady { chain: _, due_levels: _, rendered_prompt } =>
+    gunbc.roadmap.roadmap_alignment.AlignmentUnresolved { cause: _ } => false
+    gunbc.roadmap.roadmap_alignment.AlignmentReady { chain: _, due_levels: _, rendered_prompt } =>
       match fx_snapshot_free_plan(
-        instance: srv1_lab_dashboard_instance(),
+        instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
         node: sized_derivable(id: "ts-alignment-deep", prs: [], title: "Supervised harness spawn"),
         session_uuid: "00000000-0000-4000-8000-000000000003",
         attempt_key: "feedfacefeedface",
-        executor: HarnessWithoutSnapshot,
-        effort: ReasoningMedium,
-        model: ProviderAccountDefaultModel,
+        executor: gunbc.dispatch_attempt_launch.HarnessWithoutSnapshot,
+        effort: extdeps.llm.cli.ReasoningMedium,
+        model: extdeps.llm.cli.ProviderAccountDefaultModel,
         resolution: resolution,
       ) {
-        DispatchSpawnRefused { step: _, detail: _ } => false
-        DispatchSpawnReady { commands } =>
+        gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnRefused { step: _, detail: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnReady { commands } =>
           match commands.session_container {
-            TmuxSessionContainer { spawn: _, default_shell: _, remain_on_exit: _, event_pipe: _, provider_start: _ } => false
-            SystemdUnitContainer { plan } =>
+            gunbc.roadmap.roadmap_dispatch_actuator.TmuxSessionContainer { spawn: _, default_shell: _, remain_on_exit: _, event_pipe: _, provider_start: _ } => false
+            gunbc.roadmap.roadmap_dispatch_actuator.SystemdUnitContainer { plan } =>
               any(plan.inner_argv, a => a == join(["supervision_prompt=", rendered_prompt], ""))
                 && rendered_prompt.contains("L1 result intent: result-far: Purpose of result-far")
                 && rendered_prompt.contains("L2 task contract: ts-alignment-deep: Fixture purpose")
@@ -1213,44 +1059,44 @@ test fn a_harness_spawn_hands_the_rendered_chain_to_supervision_and_not_to_the_b
 
 test fn an_unresolved_alignment_refuses_the_real_spawn_fold_with_zero_commands() -> Bool {
   match fx_snapshot_free_plan(
-    instance: srv1_lab_dashboard_instance(),
+    instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_lab_dashboard_instance(),
     node: specimen_row(),
     session_uuid: "00000000-0000-4000-8000-000000000004",
     attempt_key: "feedfacefeedface",
-    executor: CodexWithoutSnapshot,
-    effort: ReasoningMedium,
-    model: dispatch_codex_default_model,
+    executor: gunbc.dispatch_attempt_launch.CodexWithoutSnapshot,
+    effort: extdeps.llm.cli.ReasoningMedium,
+    model: gunbc.dispatch_selection.dispatch_codex_default_model,
     resolution: undeclared_specimen_resolution(),
   ) {
-    DispatchSpawnRefused { step, detail } =>
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnRefused { step, detail } =>
       step as String == "alignment"
         && string_contains(s: detail, pattern: undeclared_specimen_id())
         && string_contains(s: detail, pattern: "no ticket row")
-    DispatchSpawnReady { commands: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnReady { commands: _ } => false
   }
 }
 
-fn witness_argv_member(xs: List<String>, x: String) -> Bool {
-  fold_list(xs: xs, empty: false, cons: fn(acc, y) { acc || (y == x) })
+fn witness_argv_member(xs: std.types.List<String>, x: String) -> Bool {
+  std.algebra.fold_list(xs: xs, empty: false, cons: fn(acc, y) { acc || (y == x) })
 }
 
 test fn witness_auditor_launch_writes_the_events_path_metering_reads() -> Bool {
-  let instance = srv1_live_dashboard_instance()
-  match dispatch_audit_unit_command(
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_audit_unit_command(
     instance: instance,
     node_id: roadmap_dispatch_actuator_iid(s: "rnfx_witness-node"),
     attempt_key: "witness-attempt",
     worktree_path: "/tmp/fci-witness-worktree",
     brief: "witness brief",
     head_sha: "fci1witnesssha",
-    exit_hook: "+install -d -m 0755 -o svc -g grp -- /i/attempt-exit-spool/inbox/x" as NonEmptyStr,
+    exit_hook: "+install -d -m 0755 -o svc -g grp -- /i/attempt-exit-spool/inbox/x" as std.types.NonEmptyStr,
   ) {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: command } =>
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } =>
       witness_argv_member(
-        xs: argv_words(command: command),
+        xs: extdeps.exec.command.argv_words(command: command),
         x: join(
-          ["events_path=", attempt_log_member_text(instance: instance, node_id: roadmap_dispatch_actuator_iid(s: "rnfx_witness-node"), attempt_key: "witness-attempt", member: AttemptAuditEvents { head_sha: "fci1witnesssha" })],
+          ["events_path=", gunbc.roadmap.roadmap_attempt_state_store.attempt_log_member_text(instance: instance, node_id: roadmap_dispatch_actuator_iid(s: "rnfx_witness-node"), attempt_key: "witness-attempt", member: gunbc.roadmap.roadmap_attempt_state_store.AttemptAuditEvents { head_sha: "fci1witnesssha" })],
           "",
         ),
       )
@@ -1258,13 +1104,13 @@ test fn witness_auditor_launch_writes_the_events_path_metering_reads() -> Bool {
 }
 
 test fn witness_headless_claude_uses_a_transient_unit_with_stream_json_on_the_events_path() -> Bool {
-  let instance = srv1_live_dashboard_instance()
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
   let node_id = "rnfx_claude-headless"
   let attempt_key = "feedfacefeedface"
-  let events = attempt_log_member_text(instance: instance, node_id: roadmap_dispatch_actuator_iid(s: node_id), attempt_key: attempt_key, member: AttemptWorkerEvents)
-  let log = attempt_log_member_text(instance: instance, node_id: roadmap_dispatch_actuator_iid(s: node_id), attempt_key: attempt_key, member: AttemptWorkerLog)
-  match dispatch_session_container_for_provider(
-    provider: ClaudeCodeProvider,
+  let events = gunbc.roadmap.roadmap_attempt_state_store.attempt_log_member_text(instance: instance, node_id: roadmap_dispatch_actuator_iid(s: node_id), attempt_key: attempt_key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents)
+  let log = gunbc.roadmap.roadmap_attempt_state_store.attempt_log_member_text(instance: instance, node_id: roadmap_dispatch_actuator_iid(s: node_id), attempt_key: attempt_key, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerLog)
+  match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_session_container_for_provider(
+    provider: gunbc.roadmap.dispatch_worker_unit_confinement.ClaudeCodeProvider,
     instance: instance,
     node_id: node_id,
     attempt_key: attempt_key,
@@ -1274,23 +1120,23 @@ test fn witness_headless_claude_uses_a_transient_unit_with_stream_json_on_the_ev
     pane_working_directory: "/wt",
     worktree_path: "/wt",
     provider_inner: ["claude", "-p"],
-    worker_role: AttemptWorkerRole,
+    worker_role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerRole,
   ) {
-    DispatchSessionContainerUnavailable { step: _, detail: _ } => false
-    DispatchSessionContainerReady { container } =>
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionContainerUnavailable { step: _, detail: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionContainerReady { container } =>
       match container {
-        TmuxSessionContainer { spawn: _, default_shell: _, remain_on_exit: _, event_pipe: _, provider_start: _ } => false
-        SystemdUnitContainer { plan } =>
-          match dispatch_attempt_unit_name(node_id: node_id, attempt_key: attempt_key) {
-            SystemdUnitNameAdmitted { name } =>
-              (plan.unit as String) == (systemd_unit_name_wire(name: name) as String)
+        gunbc.roadmap.roadmap_dispatch_actuator.TmuxSessionContainer { spawn: _, default_shell: _, remain_on_exit: _, event_pipe: _, provider_start: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.SystemdUnitContainer { plan } =>
+          match gunbc.systemd_unit_names.dispatch_attempt_unit_name(node_id: node_id, attempt_key: attempt_key) {
+            extdeps.systemd.SystemdUnitNameAdmitted { name } =>
+              (plan.unit as String) == (extdeps.systemd.systemd_unit_name_wire(name: name) as String)
                 && plan.working_directory == "/wt"
                 && plan.attempt_worktree == "/wt"
                 && plan.stdout_path == events
                 && plan.stderr_path == log
-            SystemdUnitNameStemEmpty => false
-            SystemdUnitNameDisallowedCharacter { stem: _, character: _ } => false
-            SystemdUnitNameOverlong { length: _ } => false
+            extdeps.systemd.SystemdUnitNameStemEmpty => false
+            extdeps.systemd.SystemdUnitNameDisallowedCharacter { stem: _, character: _ } => false
+            extdeps.systemd.SystemdUnitNameOverlong { length: _ } => false
           }
       }
   }
@@ -1305,10 +1151,10 @@ fn unit_name_overlong_node() -> String {
   ], "")
 }
 
-fn container_plan_for_node(node_id: String) -> DispatchSessionContainerPlan {
-  let instance = srv1_live_dashboard_instance()
-  dispatch_session_container_for_provider(
-    provider: ClaudeCodeProvider,
+fn container_plan_for_node(node_id: String) -> gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionContainerPlan {
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()
+  gunbc.roadmap.roadmap_dispatch_actuator.dispatch_session_container_for_provider(
+    provider: gunbc.roadmap.dispatch_worker_unit_confinement.ClaudeCodeProvider,
     instance: instance,
     node_id: node_id,
     attempt_key: "k",
@@ -1318,94 +1164,111 @@ fn container_plan_for_node(node_id: String) -> DispatchSessionContainerPlan {
     pane_working_directory: "/wt",
     worktree_path: "/wt",
     provider_inner: ["claude", "-p"],
-    worker_role: AttemptWorkerRole,
+    worker_role: gunbc.roadmap.roadmap_attempt_exit_spool.AttemptWorkerRole,
   )
 }
 
 test fn an_empty_node_id_refuses_a_systemd_container_plan() -> Bool {
   match container_plan_for_node(node_id: "") {
-    DispatchSessionContainerUnavailable { step: st, detail: why } =>
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionContainerUnavailable { step: st, detail: why } =>
       (st as String) == "attempt-unit-name" && string_contains(s: why, pattern: "empty")
-    DispatchSessionContainerReady { container: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionContainerReady { container: _ } => false
   }
 }
 
 test fn an_overlong_node_id_refuses_a_systemd_container_plan() -> Bool {
   match container_plan_for_node(node_id: unit_name_overlong_node()) {
-    DispatchSessionContainerUnavailable { step: st, detail: why } =>
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionContainerUnavailable { step: st, detail: why } =>
       (st as String) == "attempt-unit-name" && string_contains(s: why, pattern: "255")
-    DispatchSessionContainerReady { container: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionContainerReady { container: _ } => false
   }
 }
 
 test fn valid_attempt_unit_parts_render_as_the_historical_join() -> Bool {
-  match dispatch_attempt_unit_name(node_id: "n1", attempt_key: "k1") {
-    SystemdUnitNameAdmitted { name } =>
-      (systemd_unit_name_wire(name: name) as String)
-        == join(["gunbc-attempt-", "n1", "-", "k1", systemd_service_unit_suffix], "")
-    SystemdUnitNameStemEmpty => false
-    SystemdUnitNameDisallowedCharacter { stem: _, character: _ } => false
-    SystemdUnitNameOverlong { length: _ } => false
+  match gunbc.systemd_unit_names.dispatch_attempt_unit_name(node_id: "n1", attempt_key: "k1") {
+    extdeps.systemd.SystemdUnitNameAdmitted { name } =>
+      (extdeps.systemd.systemd_unit_name_wire(name: name) as String)
+        == join(["gunbc-attempt-", "n1", "-", "k1", extdeps.systemd.systemd_service_unit_suffix], "")
+    extdeps.systemd.SystemdUnitNameStemEmpty => false
+    extdeps.systemd.SystemdUnitNameDisallowedCharacter { stem: _, character: _ } => false
+    extdeps.systemd.SystemdUnitNameOverlong { length: _ } => false
   }
 }
 
 
 test fn the_placement_figure_is_one_fail_closed_projection_of_the_run() -> Bool {
-  dispatch_worker_run_placement_ordinal(run: DispatchWorkerFirst) == Present { value: 0 }
-    && dispatch_worker_run_placement_ordinal(run: DispatchWorkerContinuedFrom { branch: "feature/x" }) == Present { value: 0 }
-    && dispatch_worker_run_placement_ordinal(run: DispatchWorkerResumed { ordinal: 3 }) == Present { value: 3 }
-    && dispatch_worker_run_placement_ordinal(run: DispatchWorkerResumed { ordinal: 1 }) == Present { value: 1 }
-    && dispatch_worker_run_placement_ordinal(run: DispatchWorkerResumed { ordinal: 0 }) == Absent
-    && dispatch_worker_run_placement_ordinal(run: DispatchWorkerResumed { ordinal: -2 }) == Absent
+  gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_run_placement_ordinal(run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerFirst) == std.optional.Present { value: 0 }
+    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_run_placement_ordinal(run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerContinuedFrom { branch: "feature/x" }) == std.optional.Present { value: 0 }
+    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_run_placement_ordinal(run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerResumed { ordinal: 3 }) == std.optional.Present { value: 3 }
+    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_run_placement_ordinal(run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerResumed { ordinal: 1 }) == std.optional.Present { value: 1 }
+    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_run_placement_ordinal(run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerResumed { ordinal: 0 }) == std.upsert_decision.Absent
+    && gunbc.roadmap.roadmap_dispatch_actuator.dispatch_worker_run_placement_ordinal(run: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerResumed { ordinal: -2 }) == std.upsert_decision.Absent
 }
 
 test fn a_name_keyed_branch_refuses_with_its_located_cause() -> Bool {
-  let keyed_by_name = parse_dispatch_attempt_branch(line: "dispatch/5-regen-cutover-afeedfacefeedface")
-  let keyless_by_name = parse_dispatch_attempt_branch(line: "dispatch/ts-authority-converge")
-  let keyed_by_identity = parse_dispatch_attempt_branch(line: "dispatch/rn_5REGENCUTOVER-afeedfacefeedface")
+  let keyed_by_name = gunbc.roadmap.roadmap_dispatch_actuator.parse_dispatch_attempt_branch(line: "dispatch/5-regen-cutover-afeedfacefeedface")
+  let keyless_by_name = gunbc.roadmap.roadmap_dispatch_actuator.parse_dispatch_attempt_branch(line: "dispatch/ts-authority-converge")
+  let keyed_by_identity = gunbc.roadmap.roadmap_dispatch_actuator.parse_dispatch_attempt_branch(line: "dispatch/rn_5REGENCUTOVER-afeedfacefeedface")
   return match keyed_by_name {
-    DispatchAttemptBranchRefused { branch, detail } =>
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptBranchRefused { branch, detail } =>
       branch == "dispatch/5-regen-cutover-afeedfacefeedface"
         && string_contains(s: detail, pattern: "5-regen-cutover")
         && string_contains(s: detail, pattern: "dispatch branch dispatch/5-regen-cutover-afeedfacefeedface")
     _ => false
   } && match keyless_by_name {
-    DispatchAttemptBranchRefused { branch: _, detail } => string_contains(s: detail, pattern: "ts-authority-converge")
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptBranchRefused { branch: _, detail } => string_contains(s: detail, pattern: "ts-authority-converge")
     _ => false
   } && match keyed_by_identity {
-    DispatchAttemptBranchParsed { attempt: _ } => true
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptBranchParsed { attempt: _ } => true
     _ => false
   }
 }
 
 test fn a_branch_listing_holding_a_name_keyed_branch_refuses_whole() -> Bool {
-  let mixed = dispatch_attempt_branches(git_output: "dispatch/rn_NODEX-afeedfacefeedface\ndispatch/ts-authority-converge\nmain\n")
-  let minted = dispatch_attempt_branches(git_output: "dispatch/rn_NODEX-afeedfacefeedface\ndispatch/rn_NODEY-afeedfacefeedface\nmain\n")
+  let mixed = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_branches(git_output: "dispatch/rn_NODEX-afeedfacefeedface\ndispatch/ts-authority-converge\nmain\n")
+  let minted = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_branches(git_output: "dispatch/rn_NODEX-afeedfacefeedface\ndispatch/rn_NODEY-afeedfacefeedface\nmain\n")
   return match mixed {
-    DispatchAttemptBranchesRefused { detail, refused } => refused == 1 && string_contains(s: detail, pattern: "ts-authority-converge")
-    DispatchAttemptBranchesRead { attempts: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptBranchesRefused { detail, refused } => refused == 1 && string_contains(s: detail, pattern: "ts-authority-converge")
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptBranchesRead { attempts: _ } => false
   } && match minted {
-    DispatchAttemptBranchesRead { attempts } =>
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptBranchesRead { attempts } =>
       count(attempts) == 2
         && any(attempts, r => (r.node_id as String) == "rn_NODEX" && r.attempt_key == "feedfacefeedface")
         && any(attempts, r => (r.node_id as String) == "rn_NODEY")
-    DispatchAttemptBranchesRefused { detail: _, refused: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchAttemptBranchesRefused { detail: _, refused: _ } => false
   }
 }
 
 test fn the_attempt_subject_admits_only_a_minted_identity() -> Bool {
-  let old_form = attempt_subject_of_key(key: "5-regen-cutover")
-  let new_form = attempt_subject_of_key(key: "rn_5REGENCUTOVER")
-  let unaddressable = attempt_subject_of_key(key: "rn_../escape")
+  let old_form = gunbc.roadmap.roadmap_attempt_key.attempt_subject_of_key(key: "5-regen-cutover")
+  let new_form = gunbc.roadmap.roadmap_attempt_key.attempt_subject_of_key(key: "rn_5REGENCUTOVER")
+  let unaddressable = gunbc.roadmap.roadmap_attempt_key.attempt_subject_of_key(key: "rn_../escape")
   return match old_form {
-    AttemptSubjectNotMinted { key } => key == "5-regen-cutover"
-      && string_contains(s: attempt_subject_refusal_detail(read: old_form, located: "attempt directory 5-regen-cutover-afeedfacefeedface"), pattern: "attempt directory 5-regen-cutover-afeedfacefeedface")
+    gunbc.roadmap.roadmap_attempt_key.AttemptSubjectNotMinted { key } => key == "5-regen-cutover"
+      && string_contains(s: gunbc.roadmap.roadmap_attempt_key.attempt_subject_refusal_detail(read: old_form, located: "attempt directory 5-regen-cutover-afeedfacefeedface"), pattern: "attempt directory 5-regen-cutover-afeedfacefeedface")
     _ => false
   } && match new_form {
-    AttemptSubjectMinted { identity } => (identity as String) == "rn_5REGENCUTOVER"
+    gunbc.roadmap.roadmap_attempt_key.AttemptSubjectMinted { identity } => (identity as String) == "rn_5REGENCUTOVER"
     _ => false
   } && match unaddressable {
-    AttemptSubjectUnaddressable { key: _ } => true
+    gunbc.roadmap.roadmap_attempt_key.AttemptSubjectUnaddressable { key: _ } => true
     _ => false
   }
+}
+
+test fn witness_live_session_entries_address_by_minted_identity_and_refuse_a_name() -> Bool {
+  let minted = extdeps.tmux.TmuxLsEntry { session_name: "gunbc-dispatch-rnfx_panel-a", windows: 1 }
+  let named = extdeps.tmux.TmuxLsEntry { session_name: "gunbc-dispatch-panel-a", windows: 1 }
+  let foreign = extdeps.tmux.TmuxLsEntry { session_name: "other-session", windows: 1 }
+  let addressed = match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_session_entries_addressed(entries: [minted, foreign]) {
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionEntriesAddressed { sessions } =>
+      count(sessions) == 1 && any(sessions, s => s.node_id == roadmap_dispatch_actuator_iid(s: "rnfx_panel-a") && s.entry.session_name == "gunbc-dispatch-rnfx_panel-a")
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionEntriesRefused { detail: _ } => false
+  }
+  let refused = match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_session_entries_addressed(entries: [minted, named]) {
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionEntriesAddressed { sessions: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchSessionEntriesRefused { detail } =>
+      string_contains(s: detail, pattern: "gunbc-dispatch-panel-a") && string_contains(s: detail, pattern: "not a minted item identity")
+  }
+  addressed && refused
 }

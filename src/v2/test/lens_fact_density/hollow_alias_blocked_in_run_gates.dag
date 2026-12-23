@@ -1,32 +1,19 @@
 module v2.test.lens_fact_density.hollow_alias_blocked_in_run_gates
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.compile {
-  fact_density_lens,
-  run_required_lens_gates
-}
-import v2.compiler.infer { InferredTree }
 
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { Atom, Node, Symbol, TypeNode }
-import v2.test.lens_common.infer_fixture {
-  claim_atom_node,
-  claim_inferred_facts,
-  claim_inferred_tree
-}
 
-data hollow_alias_run_gates_root: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^hollow_alias_run_gates_subject } },
+data hollow_alias_run_gates_root: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^hollow_alias_run_gates_subject } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data hollow_alias_run_gates_authority: Node = claim_atom_node(s: ^hollow_alias_run_gates_symbol)
+data hollow_alias_run_gates_authority: v2.std.node.Node = v2.test.lens_common.infer_fixture.claim_atom_node(s: ^hollow_alias_run_gates_symbol)
 
-fn hollow_alias_run_gates_tree() -> InferredTree {
-  claim_inferred_tree(
+fn hollow_alias_run_gates_tree() -> v2.compiler.inferred_tree.InferredTree {
+  v2.test.lens_common.infer_fixture.claim_inferred_tree(
     root: hollow_alias_run_gates_root,
-    facts: claim_inferred_facts(
+    facts: v2.test.lens_common.infer_fixture.claim_inferred_facts(
       type_symbol: ^hollow_alias_run_gates_type_sym,
       algebra_symbol: ^hollow_alias_run_gates_algebra_sym,
       descent_symbol: ^hollow_alias_run_gates_descent_sym
@@ -35,11 +22,11 @@ fn hollow_alias_run_gates_tree() -> InferredTree {
 }
 
 test fn hollow_alias_blocked_in_run_gates_holds() -> Bool {
-  match run_required_lens_gates(
+  match v2.compiler.compile.run_required_lens_gates(
     inferred: hollow_alias_run_gates_tree(),
-    lenses: [fact_density_lens]
+    lenses: [v2.compiler.compile.fact_density_lens]
   ) {
-    Rejected { diagnostics: r } => r.head.reason == ^fact_density_hollow_alias_locus
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: r } => r.head.reason == ^fact_density_hollow_alias_locus
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }

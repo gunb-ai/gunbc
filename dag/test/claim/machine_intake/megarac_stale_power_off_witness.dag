@@ -1,179 +1,131 @@
 module test.claim.machine_intake.megarac_stale_power_off_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, List, NonEmptyStr, String }
-import std.algebra { non_empty_singleton, string_contains }
-import extdeps.provisioning.ubuntu_seeded_install_media { ubuntu_seeded_install_media_image_name }
-import extdeps.bmc.ipmi_chassis_control { ChassisPowerObservation, ChassisPowerRead, ChassisUnreadable, ChassisStatusUndecodable, chassis_observation_is_off }
-import gunbc.machine_intake.mtcollins1_census_image { mtcollins1_census_image_stem }
-import gunbc.machine_intake.mtcollins1_access_observation { mtcollins1_firmware }
-import gunbc.machine_intake.megarac_media_attach {
-  CdErrorNone,
-  CdErrorRead,
-  ConvergeStepAwaitReadiness,
-  ConvergeStepDetachStale,
-  ConvergeStepRefuse,
-  ConvergenceStep,
-  MegaRacAttachResult, SecretFileRemoved, SecretFileResidueRemains,
-  MegaRacDetachAdmission,
-  MegaRacDetachAdmitted,
-  MegaRacDetachNotAdmitted,
-  MegaRacPresentationObserved,
-  MegaRacRawRead,
-  MegaRacSessionRefused,
-  MegaRacStaleDetachNotAdmitted,
-  SessionReleased,
-  SessionReleaseNotAttempted,
-  SessionReleaseRefused,
-  megarac_close_never_ran,
-  ShareBound,
-  ShareUnreadable,
-  attach_readiness,
-  megarac_convergence_step,
-  presented_convergence,
-  presented_media,
-}
-import gunbc.machine_intake.megarac_boot_diagnostic_bundle {
-  MegaRacStalePowerOffCommandRefused, MegaRacStalePowerOffNotNeeded, MegaRacStalePowerOffNotObserved, MegaRacStalePowerOffObserved,
-  LookSecretFileLeft, LookSessionNotReleased,
-}
-import gunbc.host.boot_attempt { PowerOffToReplaceStale, PowerOffToCycleShare }
-import gunbc.machine_intake.megarac_boot_media_attach {
-  PowerOffForStale,
-  PowerOffForShareCycle,
-  PowerOffNotNeeded,
-  PowerOffWithheld,
-  megarac_detach_admission,
-  megarac_detach_admission_after_power_off,
-  megarac_stale_power_off_need,
-  stale_power_off_look_owed,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data run_stale: NonEmptyStr = ubuntu_seeded_install_media_image_name(image_stem: mtcollins1_census_image_stem, output_digest: "30ca88d43f891399ff")
-data run_desired: NonEmptyStr = ubuntu_seeded_install_media_image_name(image_stem: mtcollins1_census_image_stem, output_digest: "161b98b9ae11214d00")
+data run_stale: std.types.NonEmptyStr = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem, output_digest: "30ca88d43f891399ff")
+data run_desired: std.types.NonEmptyStr = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_image_name(image_stem: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem, output_digest: "161b98b9ae11214d00")
 
-data host_on: ChassisPowerObservation = ChassisPowerRead { power_on: true }
-data host_off: ChassisPowerObservation = ChassisPowerRead { power_on: false }
+data host_on: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation = extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: true }
+data host_off: extdeps.bmc.ipmi_chassis_control.ChassisPowerObservation = extdeps.bmc.ipmi_chassis_control.ChassisPowerRead { power_on: false }
 
 fn presenting(name: String) -> String {
   concat("[{\"media_type\":1,\"image_name\":\"", concat(name, "\",\"redirection_status\":1,\"media_index\":0,\"session_index\":0}]"))
 }
 
-fn raw(body: String) -> MegaRacRawRead {
-  MegaRacRawRead { answered: true, body: body, observed_at: Present { value: 1000 } }
+fn raw(body: String) -> gunbc.machine_intake.megarac_media_attach.MegaRacRawRead {
+  gunbc.machine_intake.megarac_media_attach.MegaRacRawRead { answered: true, body: body, observed_at: Present { value: 1000 } }
 }
 
 fn offer(name: String, index: String) -> String {
   join(["{\"image_name\":\"", name, "\",\"image_index\":", index, "}"], "")
 }
 
-fn offering(offers: List<String>) -> String {
+fn offering(offers: std.types.List<String>) -> String {
   concat("[", concat(join(offers, ","), "]"))
 }
 
-fn look(configurations: String) -> MegaRacAttachResult {
+fn look(configurations: String) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult {
   look_listing(configurations: configurations, listing: raw(body: offering(offers: [offer(name: run_desired as String, index: "0")])))
 }
 
-fn look_listing(configurations: String, listing: MegaRacRawRead) -> MegaRacAttachResult {
-  MegaRacAttachResult {
-    outcome: MegaRacPresentationObserved {
-      share: ShareBound,
-      readiness: attach_readiness(answered: true, body: configurations, image_name: run_desired, firmware: mtcollins1_firmware),
-      cd_error: CdErrorRead { code: CdErrorNone },
+fn look_listing(configurations: String, listing: gunbc.machine_intake.megarac_media_attach.MegaRacRawRead) -> gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult {
+  gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult {
+    outcome: gunbc.machine_intake.megarac_media_attach.MegaRacPresentationObserved {
+      share: gunbc.machine_intake.megarac_media_attach.ShareBound,
+      readiness: gunbc.machine_intake.megarac_media_attach.attach_readiness(answered: true, body: configurations, image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware),
+      cd_error: gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone },
       general: raw(body: "{}"),
       configurations: raw(body: configurations),
       listing: listing,
       admitted_route: none,
     },
-    session_release: SessionReleased,
+    session_release: gunbc.machine_intake.megarac_media_attach.SessionReleased,
     baseline: none,
-   secret_file: SecretFileRemoved }
+   secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }
 }
 
-fn step(configurations: String, detach: MegaRacDetachAdmission) -> ConvergenceStep {
-  megarac_convergence_step(
-    convergence: presented_convergence(
-      presented: presented_media(body: configurations, image_name: run_desired, firmware: mtcollins1_firmware, replaceable: Present { value: non_empty_singleton(item: mtcollins1_census_image_stem) }),
+fn step(configurations: String, detach: gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmission) -> gunbc.machine_intake.megarac_media_attach.ConvergenceStep {
+  gunbc.machine_intake.megarac_media_attach.megarac_convergence_step(
+    convergence: gunbc.machine_intake.megarac_media_attach.presented_convergence(
+      presented: gunbc.machine_intake.megarac_media_attach.presented_media(body: configurations, image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware, replaceable: Present { value: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem) }),
       image_name: run_desired,
-      replaceable_seeded_stems: non_empty_singleton(item: mtcollins1_census_image_stem),
+      replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem),
     ),
     detach: detach,
     configurations: configurations,
-    cd_before: CdErrorRead { code: CdErrorNone },
+    cd_before: gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone },
   )
 }
 
 test fn run_36683309058_on_with_stale_refuses_without_the_power_off() -> Bool {
-  match step(configurations: presenting(name: run_stale as String), detach: megarac_detach_admission(power: host_on)) {
-    ConvergeStepRefuse { outcome: MegaRacStaleDetachNotAdmitted { stale_image: n, reason: _ } } => n == (run_stale as String)
+  match step(configurations: presenting(name: run_stale as String), detach: gunbc.machine_intake.megarac_boot_media_attach.megarac_detach_admission(power: host_on)) {
+    gunbc.machine_intake.megarac_media_attach.ConvergeStepRefuse { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacStaleDetachNotAdmitted { stale_image: n, reason: _ } } => n == (run_stale as String)
     _ => false
   }
 }
 
 test fn run_36683309058_on_with_stale_powers_off_then_detaches() -> Bool {
-  let off = MegaRacStalePowerOffObserved { purpose: PowerOffToReplaceStale { stale_image: run_stale as String }, before: host_on }
-  stale_power_off_look_owed(before: host_on)
-    && (match megarac_stale_power_off_need(look: look(configurations: presenting(name: run_stale as String)), image_name: run_desired, firmware: mtcollins1_firmware, replaceable_seeded_stems: non_empty_singleton(item: mtcollins1_census_image_stem)) {
-      PowerOffForStale { stale_image: n } => n == (run_stale as String)
+  let off = gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffObserved { purpose: gunbc.host.boot_attempt.PowerOffToReplaceStale { stale_image: run_stale as String }, before: host_on }
+  gunbc.machine_intake.megarac_boot_media_attach.stale_power_off_look_owed(before: host_on)
+    && (match gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_need(look: look(configurations: presenting(name: run_stale as String)), image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+      gunbc.machine_intake.megarac_boot_media_attach.PowerOffForStale { stale_image: n } => n == (run_stale as String)
       _ => false
     })
-    && (match step(configurations: presenting(name: run_stale as String), detach: megarac_detach_admission_after_power_off(power: host_off, off: off)) {
-      ConvergeStepDetachStale { row: r } => r.image_name == (run_stale as String)
+    && (match step(configurations: presenting(name: run_stale as String), detach: gunbc.machine_intake.megarac_boot_media_attach.megarac_detach_admission_after_power_off(power: host_off, off: off)) {
+      gunbc.machine_intake.megarac_media_attach.ConvergeStepDetachStale { row: r } => r.image_name == (run_stale as String)
       _ => false
     })
 }
 
 test fn off_with_stale_needs_no_power_off_and_detaches() -> Bool {
-  let off = MegaRacStalePowerOffNotNeeded { reason: "chassis power before the session: off" }
-  !stale_power_off_look_owed(before: host_off)
-    && (match step(configurations: presenting(name: run_stale as String), detach: megarac_detach_admission_after_power_off(power: host_off, off: off)) {
-      ConvergeStepDetachStale { row: r } => r.image_name == (run_stale as String)
+  let off = gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffNotNeeded { reason: "chassis power before the session: off" }
+  !gunbc.machine_intake.megarac_boot_media_attach.stale_power_off_look_owed(before: host_off)
+    && (match step(configurations: presenting(name: run_stale as String), detach: gunbc.machine_intake.megarac_boot_media_attach.megarac_detach_admission_after_power_off(power: host_off, off: off)) {
+      gunbc.machine_intake.megarac_media_attach.ConvergeStepDetachStale { row: r } => r.image_name == (run_stale as String)
       _ => false
     })
 }
 
 test fn on_with_desired_is_never_powered_off_and_stays_a_no_op() -> Bool {
-  (match megarac_stale_power_off_need(look: look(configurations: presenting(name: run_desired as String)), image_name: run_desired, firmware: mtcollins1_firmware, replaceable_seeded_stems: non_empty_singleton(item: mtcollins1_census_image_stem)) {
-    PowerOffNotNeeded { reason: _ } => true
+  (match gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_need(look: look(configurations: presenting(name: run_desired as String)), image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+    gunbc.machine_intake.megarac_boot_media_attach.PowerOffNotNeeded { reason: _ } => true
     _ => false
   })
-    && (match step(configurations: presenting(name: run_desired as String), detach: megarac_detach_admission(power: host_on)) {
-      ConvergeStepAwaitReadiness => true
+    && (match step(configurations: presenting(name: run_desired as String), detach: gunbc.machine_intake.megarac_boot_media_attach.megarac_detach_admission(power: host_on)) {
+      gunbc.machine_intake.megarac_media_attach.ConvergeStepAwaitReadiness => true
       _ => false
     })
 }
 
 test fn a_foreign_image_is_never_powered_off_for() -> Bool {
-  match megarac_stale_power_off_need(look: look(configurations: presenting(name: "someone-elses-installer.iso")), image_name: run_desired, firmware: mtcollins1_firmware, replaceable_seeded_stems: non_empty_singleton(item: mtcollins1_census_image_stem)) {
-    PowerOffNotNeeded { reason: _ } => true
+  match gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_need(look: look(configurations: presenting(name: "someone-elses-installer.iso")), image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+    gunbc.machine_intake.megarac_boot_media_attach.PowerOffNotNeeded { reason: _ } => true
     _ => false
   }
 }
 
 test fn nothing_presented_is_never_powered_off_for() -> Bool {
-  match megarac_stale_power_off_need(look: look(configurations: "[]"), image_name: run_desired, firmware: mtcollins1_firmware, replaceable_seeded_stems: non_empty_singleton(item: mtcollins1_census_image_stem)) {
-    PowerOffNotNeeded { reason: _ } => true
+  match gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_need(look: look(configurations: "[]"), image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+    gunbc.machine_intake.megarac_boot_media_attach.PowerOffNotNeeded { reason: _ } => true
     _ => false
   }
 }
 
 test fn an_unreadable_presentation_is_never_powered_off_for() -> Bool {
-  match megarac_stale_power_off_need(look: look(configurations: "curl: (28)"), image_name: run_desired, firmware: mtcollins1_firmware, replaceable_seeded_stems: non_empty_singleton(item: mtcollins1_census_image_stem)) {
-    PowerOffNotNeeded { reason: _ } => true
+  match gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_need(look: look(configurations: "curl: (28)"), image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+    gunbc.machine_intake.megarac_boot_media_attach.PowerOffNotNeeded { reason: _ } => true
     _ => false
   }
 }
 
 test fn an_unbound_share_is_never_powered_off_for() -> Bool {
   let l = look(configurations: presenting(name: run_stale as String))
-  let unbound = MegaRacAttachResult {
-    outcome: MegaRacPresentationObserved {
-      share: ShareUnreadable { detail: "curl: (28)" },
-      readiness: attach_readiness(answered: true, body: presenting(name: run_stale as String), image_name: run_desired, firmware: mtcollins1_firmware),
-      cd_error: CdErrorRead { code: CdErrorNone },
+  let unbound = gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult {
+    outcome: gunbc.machine_intake.megarac_media_attach.MegaRacPresentationObserved {
+      share: gunbc.machine_intake.megarac_media_attach.ShareUnreadable { detail: "curl: (28)" },
+      readiness: gunbc.machine_intake.megarac_media_attach.attach_readiness(answered: true, body: presenting(name: run_stale as String), image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware),
+      cd_error: gunbc.machine_intake.megarac_media_attach.CdErrorRead { code: gunbc.machine_intake.megarac_media_attach.CdErrorNone },
       general: raw(body: "{}"),
       configurations: raw(body: presenting(name: run_stale as String)),
       listing: raw(body: offering(offers: [offer(name: run_desired as String, index: "0")])),
@@ -181,113 +133,113 @@ test fn an_unbound_share_is_never_powered_off_for() -> Bool {
     },
     session_release: l.session_release,
     baseline: none,
-   secret_file: SecretFileRemoved }
-  match megarac_stale_power_off_need(look: unbound, image_name: run_desired, firmware: mtcollins1_firmware, replaceable_seeded_stems: non_empty_singleton(item: mtcollins1_census_image_stem)) {
-    PowerOffNotNeeded { reason: _ } => true
+   secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }
+  match gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_need(look: unbound, image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+    gunbc.machine_intake.megarac_boot_media_attach.PowerOffNotNeeded { reason: _ } => true
     _ => false
   }
 }
 
 test fn a_look_whose_session_leaked_withholds_the_power_off() -> Bool {
   let l = look(configurations: presenting(name: run_stale as String))
-  let leaked = MegaRacAttachResult { outcome: l.outcome, session_release: SessionReleaseRefused { detail: "probe 000" }, baseline: none , secret_file: SecretFileRemoved }
-  match megarac_stale_power_off_need(look: leaked, image_name: run_desired, firmware: mtcollins1_firmware, replaceable_seeded_stems: non_empty_singleton(item: mtcollins1_census_image_stem)) {
-    PowerOffWithheld { cause: LookSessionNotReleased { detail: d } } => d == "probe 000"
+  let leaked = gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: l.outcome, session_release: gunbc.machine_intake.megarac_media_attach.SessionReleaseRefused { detail: "probe 000" }, baseline: none , secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }
+  match gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_need(look: leaked, image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+    gunbc.machine_intake.megarac_boot_media_attach.PowerOffWithheld { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.LookSessionNotReleased { detail: d } } => d == "probe 000"
     _ => false
   }
 }
 
 test fn a_look_that_left_its_csrf_file_withholds_the_power_off() -> Bool {
   let l = look(configurations: presenting(name: run_stale as String))
-  let clean = MegaRacAttachResult { outcome: l.outcome, session_release: SessionReleased, baseline: none, secret_file: SecretFileRemoved }
-  let left = MegaRacAttachResult { outcome: l.outcome, session_release: SessionReleased, baseline: none, secret_file: SecretFileResidueRemains }
-  (match megarac_stale_power_off_need(look: clean, image_name: run_desired, firmware: mtcollins1_firmware, replaceable_seeded_stems: non_empty_singleton(item: mtcollins1_census_image_stem)) {
-    PowerOffForStale { stale_image: _ } => true
+  let clean = gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: l.outcome, session_release: gunbc.machine_intake.megarac_media_attach.SessionReleased, baseline: none, secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }
+  let left = gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: l.outcome, session_release: gunbc.machine_intake.megarac_media_attach.SessionReleased, baseline: none, secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileResidueRemains }
+  (match gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_need(look: clean, image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+    gunbc.machine_intake.megarac_boot_media_attach.PowerOffForStale { stale_image: _ } => true
     _ => false
   })
-    && (match megarac_stale_power_off_need(look: left, image_name: run_desired, firmware: mtcollins1_firmware, replaceable_seeded_stems: non_empty_singleton(item: mtcollins1_census_image_stem)) {
-      PowerOffWithheld { cause: LookSecretFileLeft } => true
+    && (match gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_need(look: left, image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+      gunbc.machine_intake.megarac_boot_media_attach.PowerOffWithheld { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.LookSecretFileLeft } => true
       _ => false
     })
 }
 
 test fn a_session_opened_and_never_closed_withholds_and_one_never_opened_does_not() -> Bool {
   let l = look(configurations: presenting(name: run_stale as String))
-  let never_opened = MegaRacAttachResult { outcome: l.outcome, session_release: SessionReleaseNotAttempted, baseline: none, secret_file: SecretFileRemoved }
-  let left_open = MegaRacAttachResult { outcome: l.outcome, session_release: megarac_close_never_ran(cause: "mktemp -d: Permission denied"), baseline: none, secret_file: SecretFileRemoved }
-  let never_opened_with_residue = MegaRacAttachResult { outcome: l.outcome, session_release: SessionReleaseNotAttempted, baseline: none, secret_file: SecretFileResidueRemains }
-  (match megarac_stale_power_off_need(look: never_opened, image_name: run_desired, firmware: mtcollins1_firmware, replaceable_seeded_stems: non_empty_singleton(item: mtcollins1_census_image_stem)) {
-    PowerOffNotNeeded { reason: r } => string_contains(s: r as String, pattern: "never opened")
+  let never_opened = gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: l.outcome, session_release: gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted, baseline: none, secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }
+  let left_open = gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: l.outcome, session_release: gunbc.machine_intake.megarac_media_attach.megarac_close_never_ran(cause: "mktemp -d: Permission denied"), baseline: none, secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }
+  let never_opened_with_residue = gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: l.outcome, session_release: gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted, baseline: none, secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileResidueRemains }
+  (match gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_need(look: never_opened, image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+    gunbc.machine_intake.megarac_boot_media_attach.PowerOffNotNeeded { reason: r } => std.algebra.string_contains(s: r as String, pattern: "never opened")
     _ => false
   })
-    && (match megarac_stale_power_off_need(look: left_open, image_name: run_desired, firmware: mtcollins1_firmware, replaceable_seeded_stems: non_empty_singleton(item: mtcollins1_census_image_stem)) {
-      PowerOffWithheld { cause: LookSessionNotReleased { detail: d } } => string_contains(s: d, pattern: "CloseSession never ran") && string_contains(s: d, pattern: "Permission denied")
+    && (match gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_need(look: left_open, image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+      gunbc.machine_intake.megarac_boot_media_attach.PowerOffWithheld { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.LookSessionNotReleased { detail: d } } => std.algebra.string_contains(s: d, pattern: "CloseSession never ran") && std.algebra.string_contains(s: d, pattern: "Permission denied")
       _ => false
     })
-    && (match megarac_stale_power_off_need(look: never_opened_with_residue, image_name: run_desired, firmware: mtcollins1_firmware, replaceable_seeded_stems: non_empty_singleton(item: mtcollins1_census_image_stem)) {
-      PowerOffWithheld { cause: LookSecretFileLeft } => true
+    && (match gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_need(look: never_opened_with_residue, image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+      gunbc.machine_intake.megarac_boot_media_attach.PowerOffWithheld { cause: gunbc.machine_intake.megarac_boot_diagnostic_bundle.LookSecretFileLeft } => true
       _ => false
     })
 }
 
 test fn a_refused_look_is_never_powered_off_for() -> Bool {
-  let refused = MegaRacAttachResult { outcome: MegaRacSessionRefused { detail: "HTTP 401" }, session_release: SessionReleaseNotAttempted, baseline: none , secret_file: SecretFileRemoved }
-  match megarac_stale_power_off_need(look: refused, image_name: run_desired, firmware: mtcollins1_firmware, replaceable_seeded_stems: non_empty_singleton(item: mtcollins1_census_image_stem)) {
-    PowerOffNotNeeded { reason: _ } => true
+  let refused = gunbc.machine_intake.megarac_media_attach.MegaRacAttachResult { outcome: gunbc.machine_intake.megarac_media_attach.MegaRacSessionRefused { detail: "HTTP 401" }, session_release: gunbc.machine_intake.megarac_media_attach.SessionReleaseNotAttempted, baseline: none , secret_file: gunbc.machine_intake.megarac_media_attach.SecretFileRemoved }
+  match gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_need(look: refused, image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+    gunbc.machine_intake.megarac_boot_media_attach.PowerOffNotNeeded { reason: _ } => true
     _ => false
   }
 }
 
 test fn unreadable_or_undecodable_power_takes_no_look_and_refuses() -> Bool {
-  let undecodable = ChassisStatusUndecodable { cause: "no System Power line" }
-  !stale_power_off_look_owed(before: ChassisUnreadable)
-    && !stale_power_off_look_owed(before: undecodable)
-    && (match megarac_detach_admission(power: ChassisUnreadable) { MegaRacDetachNotAdmitted { reason: _ } => true  _ => false })
-    && (match megarac_detach_admission(power: undecodable) { MegaRacDetachNotAdmitted { reason: _ } => true  _ => false })
+  let undecodable = extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: "no System Power line" }
+  !gunbc.machine_intake.megarac_boot_media_attach.stale_power_off_look_owed(before: extdeps.bmc.ipmi_chassis_control.ChassisUnreadable)
+    && !gunbc.machine_intake.megarac_boot_media_attach.stale_power_off_look_owed(before: undecodable)
+    && (match gunbc.machine_intake.megarac_boot_media_attach.megarac_detach_admission(power: extdeps.bmc.ipmi_chassis_control.ChassisUnreadable) { gunbc.machine_intake.megarac_media_attach.MegaRacDetachNotAdmitted { reason: _ } => true  _ => false })
+    && (match gunbc.machine_intake.megarac_boot_media_attach.megarac_detach_admission(power: undecodable) { gunbc.machine_intake.megarac_media_attach.MegaRacDetachNotAdmitted { reason: _ } => true  _ => false })
 }
 
 test fn a_power_off_not_observed_or_refused_never_admits() -> Bool {
-  let unobserved = MegaRacStalePowerOffNotObserved { purpose: PowerOffToReplaceStale { stale_image: run_stale as String }, before: host_on, last: ChassisUnreadable }
-  let refused = MegaRacStalePowerOffCommandRefused { purpose: PowerOffToReplaceStale { stale_image: run_stale as String }, before: host_on }
-  (match megarac_detach_admission_after_power_off(power: host_off, off: unobserved) { MegaRacDetachNotAdmitted { reason: _ } => true  _ => false })
-    && (match megarac_detach_admission_after_power_off(power: host_off, off: refused) { MegaRacDetachNotAdmitted { reason: _ } => true  _ => false })
+  let unobserved = gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffNotObserved { purpose: gunbc.host.boot_attempt.PowerOffToReplaceStale { stale_image: run_stale as String }, before: host_on, last: extdeps.bmc.ipmi_chassis_control.ChassisUnreadable }
+  let refused = gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffCommandRefused { purpose: gunbc.host.boot_attempt.PowerOffToReplaceStale { stale_image: run_stale as String }, before: host_on }
+  (match gunbc.machine_intake.megarac_boot_media_attach.megarac_detach_admission_after_power_off(power: host_off, off: unobserved) { gunbc.machine_intake.megarac_media_attach.MegaRacDetachNotAdmitted { reason: _ } => true  _ => false })
+    && (match gunbc.machine_intake.megarac_boot_media_attach.megarac_detach_admission_after_power_off(power: host_off, off: refused) { gunbc.machine_intake.megarac_media_attach.MegaRacDetachNotAdmitted { reason: _ } => true  _ => false })
 }
 
 test fn only_an_observed_off_ends_the_read_back() -> Bool {
-  chassis_observation_is_off(observation: host_off)
-    && !chassis_observation_is_off(observation: host_on)
-    && !chassis_observation_is_off(observation: ChassisUnreadable)
-    && !chassis_observation_is_off(observation: ChassisStatusUndecodable { cause: "x" })
+  extdeps.bmc.ipmi_chassis_control.chassis_observation_is_off(observation: host_off)
+    && !extdeps.bmc.ipmi_chassis_control.chassis_observation_is_off(observation: host_on)
+    && !extdeps.bmc.ipmi_chassis_control.chassis_observation_is_off(observation: extdeps.bmc.ipmi_chassis_control.ChassisUnreadable)
+    && !extdeps.bmc.ipmi_chassis_control.chassis_observation_is_off(observation: extdeps.bmc.ipmi_chassis_control.ChassisStatusUndecodable { cause: "x" })
 }
 
 
 test fn on_with_nothing_presented_and_a_lacking_listing_powers_off_to_cycle_then_admits() -> Bool {
   let lacking = raw(body: offering(offers: [offer(name: "debian-12.7.0-arm64-netinst.iso", index: "0"), offer(name: run_stale as String, index: "3")]))
-  let off = MegaRacStalePowerOffObserved { purpose: PowerOffToCycleShare { cycled: run_stale as String }, before: host_on }
-  (match megarac_detach_admission(power: host_on) { MegaRacDetachNotAdmitted { reason: _ } => true  _ => false })
-    && stale_power_off_look_owed(before: host_on)
-    && (match megarac_stale_power_off_need(look: look_listing(configurations: "[]", listing: lacking), image_name: run_desired, firmware: mtcollins1_firmware, replaceable_seeded_stems: non_empty_singleton(item: mtcollins1_census_image_stem)) {
-      PowerOffForShareCycle { cycled: c } => c == (run_stale as String)
+  let off = gunbc.machine_intake.megarac_boot_diagnostic_bundle.MegaRacStalePowerOffObserved { purpose: gunbc.host.boot_attempt.PowerOffToCycleShare { cycled: run_stale as String }, before: host_on }
+  (match gunbc.machine_intake.megarac_boot_media_attach.megarac_detach_admission(power: host_on) { gunbc.machine_intake.megarac_media_attach.MegaRacDetachNotAdmitted { reason: _ } => true  _ => false })
+    && gunbc.machine_intake.megarac_boot_media_attach.stale_power_off_look_owed(before: host_on)
+    && (match gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_need(look: look_listing(configurations: "[]", listing: lacking), image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+      gunbc.machine_intake.megarac_boot_media_attach.PowerOffForShareCycle { cycled: c } => c == (run_stale as String)
       _ => false
     })
-    && (match megarac_detach_admission_after_power_off(power: host_off, off: off) { MegaRacDetachAdmitted => true  _ => false })
+    && (match gunbc.machine_intake.megarac_boot_media_attach.megarac_detach_admission_after_power_off(power: host_off, off: off) { gunbc.machine_intake.megarac_media_attach.MegaRacDetachAdmitted => true  _ => false })
 }
 
 test fn nothing_presented_is_powered_off_for_only_when_the_attach_would_cycle() -> Bool {
-  let need = fn(listing) { megarac_stale_power_off_need(look: look_listing(configurations: "[]", listing: listing), image_name: run_desired, firmware: mtcollins1_firmware, replaceable_seeded_stems: non_empty_singleton(item: mtcollins1_census_image_stem)) }
-  let not_needed = fn(n) { match n { PowerOffNotNeeded { reason: _ } => true  _ => false } }
+  let need = fn(listing) { gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_need(look: look_listing(configurations: "[]", listing: listing), image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) }
+  let not_needed = fn(n) { match n { gunbc.machine_intake.megarac_boot_media_attach.PowerOffNotNeeded { reason: _ } => true  _ => false } }
   let twice = offering(offers: [offer(name: run_stale as String, index: "3"), offer(name: run_stale as String, index: "5")])
   not_needed(need(raw(body: offering(offers: [offer(name: run_stale as String, index: "3"), offer(name: run_desired as String, index: "4")]))))
     && not_needed(need(raw(body: "[]")))
     && not_needed(need(raw(body: offering(offers: [offer(name: "debian-12.7.0-arm64-netinst.iso", index: "0")]))))
     && not_needed(need(raw(body: twice)))
-    && not_needed(need(MegaRacRawRead { answered: false, body: "curl: (28)", observed_at: none }))
+    && not_needed(need(gunbc.machine_intake.megarac_media_attach.MegaRacRawRead { answered: false, body: "curl: (28)", observed_at: none }))
 }
 
 test fn a_stale_presentation_powers_off_to_replace_whatever_the_listing() -> Bool {
   let lacking = raw(body: offering(offers: [offer(name: run_stale as String, index: "3")]))
-  match megarac_stale_power_off_need(look: look_listing(configurations: presenting(name: run_stale as String), listing: lacking), image_name: run_desired, firmware: mtcollins1_firmware, replaceable_seeded_stems: non_empty_singleton(item: mtcollins1_census_image_stem)) {
-    PowerOffForStale { stale_image: n } => n == (run_stale as String)
+  match gunbc.machine_intake.megarac_boot_media_attach.megarac_stale_power_off_need(look: look_listing(configurations: presenting(name: run_stale as String), listing: lacking), image_name: run_desired, firmware: gunbc.machine_intake.mtcollins1_access_observation.mtcollins1_firmware, replaceable_seeded_stems: std.algebra.non_empty_singleton(item: gunbc.machine_intake.mtcollins1_census_image.mtcollins1_census_image_stem)) {
+    gunbc.machine_intake.megarac_boot_media_attach.PowerOffForStale { stale_image: n } => n == (run_stale as String)
     _ => false
   }
 }

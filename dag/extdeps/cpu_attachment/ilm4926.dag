@@ -1,40 +1,26 @@
 module extdeps.cpu_attachment.ilm4926
 
-import std.types { Bool, List, NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.cpu.ampere {
-  ampere_altra_classic_rev_a1_datasheet_authority,
-  ampere_altra_max_rev_a1_datasheet_authority,
-}
-import extdeps.ocp.mt_jade.subject { mt_jade_subject_authority_anchor }
-import extdeps.vendor.ampere { ampere_customer_reference_boards_authority }
-import extdeps.vendor.lotes { lotes }
-import extdeps.cpu_attachment.lotes_azifa072 { azifa072_drawing_authority, azifa072_footprint_may_emit }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ampere_altra_max_rev_a1_datasheet_authority
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.cpu.ampere.ampere_altra_max_rev_a1_datasheet_authority
 
-data altra_classic_datasheet_authority: ExternalAuthority = ampere_altra_classic_rev_a1_datasheet_authority
+data altra_classic_datasheet_authority: extdeps.external_authority.ExternalAuthority = extdeps.cpu.ampere.ampere_altra_classic_rev_a1_datasheet_authority
 
-data ocp_mt_jade_specification_authority: ExternalAuthority = mt_jade_subject_authority_anchor
+data ocp_mt_jade_specification_authority: extdeps.external_authority.ExternalAuthority = extdeps.ocp.mt_jade.subject.mt_jade_subject_authority_anchor
 
 type ProcessorAttachmentDesignation {
-  designator: NonEmptyStr
+  designator: std.types.NonEmptyStr
 }
 
 data ilm4926: ProcessorAttachmentDesignation = ProcessorAttachmentDesignation {
   designator: "ILM4926",
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cpu_attachment.ilm4926",
       decl_name: "ilm4926",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -45,7 +31,7 @@ type AttachmentDesignationReferent
   = SocketBodyOnly
   | IndependentLoadingMechanismOnly
   | SocketAssemblyIncludingLoadingMechanism
-  | ReferentUnresolvedByCitedDocuments { reason: NonEmptyStr }
+  | ReferentUnresolvedByCitedDocuments { reason: std.types.NonEmptyStr }
 
 data ilm4926_referent: AttachmentDesignationReferent = ReferentUnresolvedByCitedDocuments {
   reason: "no cited document expands the designator or attributes it to a vendor part; the Ampere datasheets call it a socket in passing while the initials most plausibly expand to Independent Loading Mechanism, and those name different parts",
@@ -61,12 +47,12 @@ fn designation_referent_is_resolved(referent: AttachmentDesignationReferent) -> 
 }
 
 type DesignationAttestation {
-  authority: ExternalAuthority
-  wording: NonEmptyStr
-  context: NonEmptyStr
+  authority: extdeps.external_authority.ExternalAuthority
+  wording: std.types.NonEmptyStr
+  context: std.types.NonEmptyStr
 }
 
-data ilm4926_attestations: List<DesignationAttestation> = [
+data ilm4926_attestations: std.types.List<DesignationAttestation> = [
   DesignationAttestation {
     authority: extdeps_external_authority_anchor,
     wording: "device seated in ILM4926 socket",
@@ -88,7 +74,7 @@ fn attestation_count() -> Int {
   count(ilm4926_attestations)
 }
 
-fn attestations_from_authority(authority: ExternalAuthority) -> List<DesignationAttestation> {
+fn attestations_from_authority(authority: extdeps.external_authority.ExternalAuthority) -> std.types.List<DesignationAttestation> {
   ilm4926_attestations |> filter(a => a.authority == authority)
 }
 
@@ -107,18 +93,18 @@ fn attested_by_independent_publishers() -> Bool {
 
 type AttestationStanding
   = PublisherOfRecord
-  | ThirdPartyUnofficial { claimant: NonEmptyStr }
+  | ThirdPartyUnofficial { claimant: std.types.NonEmptyStr }
 
-data lotes_azif0222_product_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data lotes_azif0222_product_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.lotes.cc/en/product.php?act=view&id=566"
   }
 }
 
-data ampere_community_lga4926_thread_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ampere_community_lga4926_thread_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "community.amperecomputing.com/t/lga4926-socket-details/2837"
   }
 }
@@ -127,20 +113,20 @@ type PartReferentClaim
   = ClaimedSocketBody
   | ClaimedLoadingMechanism
   | ClaimedLoadingMechanismWithBackplate
-  | ReferentAssignmentDisputed { because: NonEmptyStr }
+  | ReferentAssignmentDisputed { because: std.types.NonEmptyStr }
 
 type PartNumberCandidate {
-  part_number: NonEmptyStr
-  vendor: Vendor<Hardware>
+  part_number: std.types.NonEmptyStr
+  vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
   claimed_referent: PartReferentClaim
   standing: AttestationStanding
-  authority: ExternalAuthority
+  authority: extdeps.external_authority.ExternalAuthority
 }
 
-data lotes_part_attestations: List<PartNumberCandidate> = [
+data lotes_part_attestations: std.types.List<PartNumberCandidate> = [
   PartNumberCandidate {
     part_number: "AZIF0222",
-    vendor: lotes,
+    vendor: extdeps.vendor.lotes.lotes,
     claimed_referent: ClaimedLoadingMechanismWithBackplate,
     standing: PublisherOfRecord,
     authority: lotes_azif0222_product_authority,
@@ -175,12 +161,12 @@ fn part_referent_is_assigned(c: PartNumberCandidate) -> Bool {
 
 type DesignationResolutionStanding
   = DesignationFactEstablished {
-      value: NonEmptyStr
-      authority: ExternalAuthority
+      value: std.types.NonEmptyStr
+      authority: extdeps.external_authority.ExternalAuthority
     }
   | DesignationFactUnresolved {
-      reason: NonEmptyStr
-      next_authority_to_consult: ExternalAuthority?
+      reason: std.types.NonEmptyStr
+      next_authority_to_consult: extdeps.external_authority.ExternalAuthority?
     }
 
 type ConstituentStanding {
@@ -224,7 +210,7 @@ fn attachment_footprint_may_emit(a: AttachmentStanding) -> Bool {
 
 fn lga4926_footprint_may_release() -> Bool {
   attachment_footprint_may_emit(a: ilm4926_attachment_standing)
-    && azifa072_footprint_may_emit()
+    && extdeps.cpu_attachment.lotes_azifa072.azifa072_footprint_may_emit()
 }
 
 fn attachment_unresolved_constituent_count(a: AttachmentStanding) -> Int {
@@ -236,12 +222,12 @@ fn attachment_unresolved_constituent_count(a: AttachmentStanding) -> Int {
 
 type LandPatternRoute
   = PublicSocketVendorDrawing {
-      vendor_authority: ExternalAuthority
-      what_to_request: NonEmptyStr
+      vendor_authority: extdeps.external_authority.ExternalAuthority
+      what_to_request: std.types.NonEmptyStr
     }
   | AccessGatedReferenceCollateral {
-      access_route: ExternalAuthority
-      why_not_carriable: NonEmptyStr
+      access_route: extdeps.external_authority.ExternalAuthority
+      why_not_carriable: std.types.NonEmptyStr
     }
 
 data lga4926_land_pattern_public_route: LandPatternRoute = PublicSocketVendorDrawing {
@@ -250,15 +236,15 @@ data lga4926_land_pattern_public_route: LandPatternRoute = PublicSocketVendorDra
 }
 
 data lga4926_land_pattern_gated_route: LandPatternRoute = AccessGatedReferenceCollateral {
-  access_route: ampere_customer_reference_boards_authority,
+  access_route: extdeps.vendor.ampere.ampere_customer_reference_boards_authority,
   why_not_carriable: "Ampere reference materials are released under NDA through Customer Connect. This repository is public, so geometry taken from that package could not be carried here even once obtained -- the acquisition would resolve the question for a reader and leave the model exactly as unresolved as before.",
 }
 
 type VendorDocumentRequest {
-  vendor_authority: ExternalAuthority
-  part_number: NonEmptyStr
-  what_to_request: NonEmptyStr
-  requested_on: NonEmptyStr
+  vendor_authority: extdeps.external_authority.ExternalAuthority
+  part_number: std.types.NonEmptyStr
+  what_to_request: std.types.NonEmptyStr
+  requested_on: std.types.NonEmptyStr
 }
 
 data azif0222_retention_drawing_request: VendorDocumentRequest = VendorDocumentRequest {
@@ -279,15 +265,15 @@ data ilm4926_attachment_standing: AttachmentStanding = AttachmentStanding {
   socket_body: SocketBodyStanding {
     vendor_identity: DesignationFactEstablished {
       value: "Lotes Co., Ltd",
-      authority: azifa072_drawing_authority,
+      authority: extdeps.cpu_attachment.lotes_azifa072.azifa072_drawing_authority,
     },
     orderable_part_number: DesignationFactEstablished {
       value: "AZIFA072-P001CCS, drawing GAP-AZIFA072 rev 2, title LGA4926 SOCKET -- the socket body that receives the processor and solders to the board, distinct from the AZIF0222 retention assembly",
-      authority: azifa072_drawing_authority,
+      authority: extdeps.cpu_attachment.lotes_azifa072.azifa072_drawing_authority,
     },
     board_land_pattern: DesignationFactEstablished {
       value: "4926 pads, Ø0.46 +/-0.05 mm, staggered lattice at 1.000 mm column pitch and 0.870 mm row pitch, array extent 63.449 x 75.470 mm; positions and outline carried in extdeps.cpu_attachment.lotes_azifa072. NOT a complete footprint release: that module's azifa072_open_gaps still carries the stencil aperture, the Pin 1 corner and the mask opening, and azifa072_footprint_may_emit refuses while they stand.",
-      authority: azifa072_drawing_authority,
+      authority: extdeps.cpu_attachment.lotes_azifa072.azifa072_drawing_authority,
     },
   },
   retention_assembly: ConstituentStanding {

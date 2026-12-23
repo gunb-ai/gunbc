@@ -19,6 +19,7 @@ use crate::extdeps_linux_cgroup_v2_memory::{
     cgroup_memory_read_refusal_text, CgroupMemoryReadRefusal, CgroupMemorySnapshot,
     CgroupSwapSnapshot,
 };
+use crate::gunbc_invocation_termination::{invocation_exit_status, InvocationTermination};
 use crate::instrument_registry_generated::{
     claim_route_universe, emitted_crate_workspace_source_roots,
     heads_reading_differential_source_roots, self_host_source_roots, v2_native_cli_source_roots,
@@ -160,6 +161,17 @@ fn instrument_registry() -> Vec<(Label, TargetProducer)> {
     crate::instrument_registry_generated::instrument_registry_rows()
 }
 
+/// Whether `operand` is exactly a registry label bound to a declared operation row. Such a label
+/// runs on a remote-build serving host by default (`gunbc test`'s route), because its only
+/// realization is `RunDeclared` there; the remote client decodes the same label against
+/// `gunbc.instrument_targets` `declared_operation_bound_to`.
+pub fn operand_is_declared_operation_label(operand: &str) -> bool {
+    instrument_registry().iter().any(|(label, producer)| {
+        matches!(producer, TargetProducer::DeclaredOperation { .. })
+            && render_label(label) == operand
+    })
+}
+
 #[cfg(test)]
 fn instrument_label(target: &str) -> Label {
     Label {
@@ -189,11 +201,20 @@ pub enum InvocationRefusal {
     /// A generated row names a subject -- the entry path the host would evaluate -- that this
     /// checkout does not carry. The table and the corpus disagree; running the row would report on a
     /// subject that is gone, so the dispatch refuses instead (gunbc.design_argument::fail_closed: a refusal, not a plausible
-    /// line). `Termination::Refused` is the instrument contract's exit 2.
+    /// line). `InvocationTermination::InvocationRefused` is the instrument contract's exit 2.
     InstrumentSubjectAbsent {
         label: String,
         field: String,
         path: String,
+    },
+    /// A declared-operation label (`gunbc.target_binding` `DeclaredOperationProducer`) asked to run
+    /// on this host. Its only realization is `RunDeclared` on a remote-build serving host; no
+    /// local-provider entry admits a declared row yet (planning piece
+    /// `gunbc.planning.piece.declared_operation_runs_through_the_local_provider`), so the request
+    /// refuses at exit 2 rather than hand-rolling the command here.
+    DeclaredOperationHasNoLocalEntry {
+        label: String,
+        row: String,
     },
 }
 
@@ -222,34 +243,17 @@ fn invocation_refusal_rendered(refusal: &InvocationRefusal) -> String {
                     rostered_targets_rendered()
                 )
             }
+            InvocationRefusal::DeclaredOperationHasNoLocalEntry { label, row } => {
+                format!(
+                    "gunbc test: REFUSED: {label} is the declared operation `{row}`, realized as RunDeclared on a remote-build serving host, and no local-provider entry admits a declared row yet (gunbc.planning.piece.declared_operation_runs_through_the_local_provider); this request runs here (--local, --wet, --record, --fixture-store, CI, a served unit or GUNBC_TEST_ROUTE=local), so nothing ran. Drop what routes it here to run it remotely"
+                )
+            }
             InvocationRefusal::InstrumentSubjectAbsent { label, field, path } => {
                 format!(
                     "gunbc test: instrument {label} names {field} \"{path}\" which is absent from this checkout; the instrument table is stale against the corpus -- regenerate src/v1/stage0/src/instrument_registry_generated.rs from gunbc.instrument_targets instrument_bindings() rather than run a subject that is gone"
                 )
             }
         }
-    }
-}
-
-/// `gunbc.target_invocation` `InvocationTermination`. `SubjectUnreached` is NOT
-/// `ObservationDidNotHold`: a nonexistent root observed nothing, and that is not a defect finding.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Termination {
-    ObservationHeld,
-    ObservationDidNotHold,
-    SubjectUnreached,
-    Refused,
-}
-
-/// Three statuses, not two: 1 is an observation that did not hold, 2 is no observation — conflating
-/// them is the absorbing answer gunbc.design_argument::fail_closed forbids. Wildcard-free: a fifth termination must
-/// fail to compile rather than inherit a `_` status.
-pub fn invocation_exit_status(t: Termination) -> i32 {
-    match t {
-        Termination::ObservationHeld => 0,
-        Termination::ObservationDidNotHold => 1,
-        Termination::SubjectUnreached => 2,
-        Termination::Refused => 2,
     }
 }
 
@@ -268,7 +272,7 @@ pub fn invocation_exit_status(t: Termination) -> i32 {
 /// NOT CLAIMED: target-result caching, cross-run comparison, remote execution, replay, or "this
 /// standing was about source X". Each needs source binding first.
 pub struct InvocationOutcome {
-    pub termination: Termination,
+    pub termination: InvocationTermination,
     pub message: String,
 }
 
@@ -285,7 +289,7 @@ fn run_heads_reading_differential(source_roots: &[String]) -> InvocationOutcome 
     if !missing.is_empty() {
         let named: Vec<String> = missing.into_iter().cloned().collect();
         return InvocationOutcome {
-            termination: Termination::SubjectUnreached,
+            termination: InvocationTermination::InvocationSubjectUnreached,
             message: format!(
                 "heads-reading-differential: subject unreached (source root absent): {}",
                 named.join(", ")
@@ -295,7 +299,7 @@ fn run_heads_reading_differential(source_roots: &[String]) -> InvocationOutcome 
     let d = cli_run::heads_reading_differential(source_roots);
     if d.modules_compared == 0 {
         return InvocationOutcome {
-            termination: Termination::SubjectUnreached,
+            termination: InvocationTermination::InvocationSubjectUnreached,
             message: format!(
                 "heads-reading-differential: subject unreached (source population index refused): {}",
                 source_roots.join(", ")
@@ -349,9 +353,9 @@ fn run_heads_reading_differential(source_roots: &[String]) -> InvocationOutcome 
     ));
     InvocationOutcome {
         termination: if d.holds() {
-            Termination::ObservationHeld
+            InvocationTermination::InvocationObservationHeld
         } else {
-            Termination::ObservationDidNotHold
+            InvocationTermination::InvocationObservationDidNotHold
         },
         message,
     }
@@ -374,7 +378,7 @@ fn instrument_subject_is_present(path: &str) -> bool {
 /// not carry can only mean the committed table is stale against the corpus -- the shape of the defect
 /// this change removes, where the host read its own copy and a gone subject kept being reported on as
 /// though it were present. The dispatch therefore refuses, located and typed, at the instrument
-/// contract's exit 2 (`Termination::Refused`), rather than run what is no longer there.
+/// contract's exit 2 (`InvocationTermination::InvocationRefused`), rather than run what is no longer there.
 fn instrument_subject_absence_refusal(
     producer: &TargetProducer,
     label: &str,
@@ -406,7 +410,7 @@ fn instrument_subject_absence_refusal(
 fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
     if let Some(refusal) = instrument_subject_absence_refusal(&producer, label) {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: invocation_refusal_rendered(&refusal),
         };
     }
@@ -438,6 +442,15 @@ fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
             "dag/gunbc/instruments/self_host_behavioral_equivalence_take.dag",
             "take_self_host_behavioral_equivalence_receipt",
         ),
+        TargetProducer::DeclaredOperation { row } => InvocationOutcome {
+            termination: InvocationTermination::InvocationRefused,
+            message: invocation_refusal_rendered(
+                &InvocationRefusal::DeclaredOperationHasNoLocalEntry {
+                    label: label.to_string(),
+                    row: row.to_string(),
+                },
+            ),
+        },
     }
 }
 
@@ -449,7 +462,7 @@ fn run_cli_wire_program(entry: &'static str, function: &'static str) -> Invocati
 
 /// ONE RUNNER FOR EVERY INSTRUMENT WHOSE `.dag` ENTRY ANSWERS A `CliWireResponse`: resolve the
 /// entry, evaluate the named function, print the wire bytes on every termination, and map the
-/// wire exit to a Termination through the one classifier in `cli_run`. A new instrument of that
+/// wire exit to a InvocationTermination through the one classifier in `cli_run`. A new instrument of that
 /// shape is a label row plus one arm naming its entry and function, never a second runner.
 fn run_cli_wire_census(
     label: &'static str,
@@ -460,7 +473,7 @@ fn run_cli_wire_census(
     let function_name = function;
     if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label_name}: refused: could not anchor at the workspace root: {e}"),
         };
     }
@@ -476,7 +489,7 @@ fn run_cli_wire_census(
         Ok(loaded) => loaded,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: resolve failed for {entry}: {cause}"),
             };
         }
@@ -492,7 +505,7 @@ fn run_cli_wire_census(
                 cli_run::NamedFunctionRefusal::EvaluationFailed(error) => error.to_string(),
             };
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: eval failed: {cause}"),
             };
         }
@@ -500,10 +513,14 @@ fn run_cli_wire_census(
     match cli_run::classify_cli_wire(&value, &ctx) {
         cli_run::CliWireClass::Printable { bytes, exit } => {
             let termination = match &exit {
-                cli_run::ExitClass::Success => Termination::ObservationHeld,
-                cli_run::ExitClass::Failure { code: 1, .. } => Termination::ObservationDidNotHold,
-                cli_run::ExitClass::Failure { .. } => Termination::Refused,
-                cli_run::ExitClass::NotProcessExit { .. } => Termination::Refused,
+                cli_run::ExitClass::Success => InvocationTermination::InvocationObservationHeld,
+                cli_run::ExitClass::Failure { code: 1, .. } => {
+                    InvocationTermination::InvocationObservationDidNotHold
+                }
+                cli_run::ExitClass::Failure { .. } => InvocationTermination::InvocationRefused,
+                cli_run::ExitClass::NotProcessExit { .. } => {
+                    InvocationTermination::InvocationRefused
+                }
             };
             let reason = match exit {
                 cli_run::ExitClass::Success => format!("{label_name}: held"),
@@ -520,17 +537,17 @@ fn run_cli_wire_census(
             }
         }
         cli_run::CliWireClass::Unprintable { cause } => InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label_name}: renderer refused: {cause}"),
         },
         cli_run::CliWireClass::NotCliWire { type_name } => InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!(
                 "{label_name}: {function_name} returned `{type_name}`, not a CliWireResponse"
             ),
         },
         cli_run::CliWireClass::MalformedCliWire { detail } => InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label_name}: malformed CliWireResponse: {detail}"),
         },
     }
@@ -545,11 +562,11 @@ fn emitted_build_outcome(
 ) -> InvocationOutcome {
     match cli_run::emitted_build_not_clean_cause(label, status, warnings, headers) {
         Some(cause) => InvocationOutcome {
-            termination: Termination::ObservationDidNotHold,
+            termination: InvocationTermination::InvocationObservationDidNotHold,
             message: format!("{cause}\n{counters}"),
         },
         None => InvocationOutcome {
-            termination: Termination::ObservationHeld,
+            termination: InvocationTermination::InvocationObservationHeld,
             message: counters,
         },
     }
@@ -557,7 +574,7 @@ fn emitted_build_outcome(
 
 fn subject_unreached(message: String) -> InvocationOutcome {
     InvocationOutcome {
-        termination: Termination::SubjectUnreached,
+        termination: InvocationTermination::InvocationSubjectUnreached,
         message,
     }
 }
@@ -621,12 +638,12 @@ fn run_v2_native_frontier(source_roots: &[String]) -> InvocationOutcome {
     match cli_run::run_v2_native_frontier(source_roots) {
         Ok(run) => {
             let termination = match run.frontier.as_str() {
-                "held" | "advanced" | "grew-by-owned-correctness-flip" => Termination::ObservationHeld,
-                "lost" | "unminted" => Termination::ObservationDidNotHold,
-                "not-a-measurement" => Termination::SubjectUnreached,
+                "held" | "advanced" | "grew-by-owned-correctness-flip" => InvocationTermination::InvocationObservationHeld,
+                "lost" | "unminted" => InvocationTermination::InvocationObservationDidNotHold,
+                "not-a-measurement" => InvocationTermination::InvocationSubjectUnreached,
                 other => {
                     return InvocationOutcome {
-                        termination: Termination::SubjectUnreached,
+                        termination: InvocationTermination::InvocationSubjectUnreached,
                         message: format!(
                             "v2-native-frontier: the emitted binary reported an unknown frontier word {other:?}; \
                              v2.workflow.native_frontier_ratchet native_frontier_verdict_word and this match must agree"
@@ -704,9 +721,9 @@ fn run_emitted_crate_workspace(source_roots: &[String]) -> InvocationOutcome {
     match cli_run::run_emitted_crate_workspace(source_roots) {
         Ok(held) => InvocationOutcome {
             termination: if held.green_exit_status == 0 && held.green_warning_count == 0 {
-                Termination::ObservationHeld
+                InvocationTermination::InvocationObservationHeld
             } else {
-                Termination::ObservationDidNotHold
+                InvocationTermination::InvocationObservationDidNotHold
             },
             message: format!(
                 "emitted-crate-workspace: head={} closure_modules={} crates={}                  facade_is_whole_closure={} rustc={} green_exit_status={} green_warning_count={}                  red=drop {} from {} ({} -> {}) red_refused=\"{}\"",
@@ -743,7 +760,7 @@ fn native_claim_child_deadline_from_binding(
     let authority = NATIVE_CLAIM_RUNTIME_AUTHORITY_MODULES[0];
     let ungrounded = |detail: String| -> InvocationOutcome {
         InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!(
                 "{label_name}: NATIVE-CLAIM REFUSAL cause=NativeClaimDeadlineUngrounded \
                  module={authority} entry={entry} — {detail}"
@@ -825,12 +842,12 @@ fn run_cardinality_realization() -> InvocationOutcome {
     let label_name = "cardinality-realization";
     const READER: &str = "src/v2/test/claim/cardinality_realization_coverage.dag";
     let unreached = |message: String| InvocationOutcome {
-        termination: Termination::SubjectUnreached,
+        termination: InvocationTermination::InvocationSubjectUnreached,
         message: format!("{label_name}: {message}"),
     };
     if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label_name}: refused: could not anchor at the workspace root: {e}"),
         };
     }
@@ -1067,17 +1084,20 @@ fn run_cardinality_realization() -> InvocationOutcome {
         Err(cause) => return unreached(format!("the standing failed: {cause}")),
     };
     let (termination, verdict) = match standing {
-        cli_run::ExitClass::Success => (Termination::ObservationHeld, "held".to_string()),
+        cli_run::ExitClass::Success => (
+            InvocationTermination::InvocationObservationHeld,
+            "held".to_string(),
+        ),
         cli_run::ExitClass::Failure { code: 1, reason } => (
-            Termination::ObservationDidNotHold,
+            InvocationTermination::InvocationObservationDidNotHold,
             reason.unwrap_or_else(|| "not held".to_string()),
         ),
         cli_run::ExitClass::Failure { reason, .. } => (
-            Termination::SubjectUnreached,
+            InvocationTermination::InvocationSubjectUnreached,
             reason.unwrap_or_else(|| "no observation".to_string()),
         ),
         cli_run::ExitClass::NotProcessExit { type_name } => (
-            Termination::Refused,
+            InvocationTermination::InvocationRefused,
             format!("the standing returned `{type_name}`, not a ProcessExit"),
         ),
     };
@@ -1091,7 +1111,7 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
     let label_name = "native-claim";
     if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label_name}: refused: could not anchor at the workspace root: {e}"),
         };
     }
@@ -1115,7 +1135,7 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
             warning_count,
         }) => {
             return InvocationOutcome {
-                termination: Termination::ObservationDidNotHold,
+                termination: InvocationTermination::InvocationObservationDidNotHold,
                 message: format!(
                     "{label_name}: deadline exceeded entry={entry} budget_ms={} elapsed_ms={} closure={closure_identity} binary={binary_identity} seed={seed_identity} warning_count={warning_count}",
                     budget.as_millis(),
@@ -1125,7 +1145,7 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
         }
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: cause.message,
             }
         }
@@ -1144,7 +1164,7 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
         Ok(resolved) => resolved,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: resolve failed for {READER}: {cause}"),
             };
         }
@@ -1164,23 +1184,26 @@ fn run_native_claim_program(entry: &'static str) -> InvocationOutcome {
         Ok(value) => cli_run::classify_exit(&value, &ctx),
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: the report reader failed: {cause}"),
             }
         }
     };
     let (termination, verdict) = match standing {
-        cli_run::ExitClass::Success => (Termination::ObservationHeld, "held".to_string()),
+        cli_run::ExitClass::Success => (
+            InvocationTermination::InvocationObservationHeld,
+            "held".to_string(),
+        ),
         cli_run::ExitClass::Failure { code: 1, reason } => (
-            Termination::ObservationDidNotHold,
+            InvocationTermination::InvocationObservationDidNotHold,
             reason.unwrap_or_else(|| "not held".to_string()),
         ),
         cli_run::ExitClass::Failure { reason, .. } => (
-            Termination::SubjectUnreached,
+            InvocationTermination::InvocationSubjectUnreached,
             reason.unwrap_or_else(|| "no observation".to_string()),
         ),
         cli_run::ExitClass::NotProcessExit { type_name } => (
-            Termination::Refused,
+            InvocationTermination::InvocationRefused,
             format!("the report reader returned `{type_name}`, not a ProcessExit"),
         ),
     };
@@ -1410,7 +1433,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
                 Ok(value) => value,
                 Err(cause) => {
                     return InvocationOutcome {
-                        termination: Termination::Refused,
+                        termination: InvocationTermination::InvocationRefused,
                         message: format!("{label_name}: {cause}"),
                     }
                 }
@@ -1419,7 +1442,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     }
     if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label_name}: refused: could not anchor at the workspace root: {e}"),
         };
     }
@@ -1427,7 +1450,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         Ok(read) => read,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!("{label_name}: the binding row is unreadable: {cause}"),
             }
         }
@@ -1502,7 +1525,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         Ok(resolved) => resolved,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: resolve failed for {READER}: {cause}"),
             };
         }
@@ -1615,7 +1638,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     let serve_roots = need!(a_string_list(need!(ask_entry(ROOTS)), "the source roots"));
     if serve_roots.is_empty() {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label_name}: {READER} names no source root for {entry}"),
         };
     }
@@ -1623,7 +1646,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         crate::v1_interpreter::Value::Int(n) => n,
         other => {
             return InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!("{label_name}: the cpu budget is not an Int: {other:?}"),
             }
         }
@@ -1632,7 +1655,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         crate::v1_interpreter::Value::Int(n) => n,
         other => {
             return InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!("{label_name}: the wall budget is not an Int: {other:?}"),
             }
         }
@@ -1644,7 +1667,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     let requests = need!(a_string_list(need!(ask_entry(REQUESTS)), "the requests"));
     if requests.is_empty() {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label_name}: {READER} names no request for {entry}: parity between zero answers is not parity"),
         };
     }
@@ -1690,14 +1713,14 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
             Ok(suffix) => suffix,
             Err(cause) => {
                 return InvocationOutcome {
-                    termination: Termination::SubjectUnreached,
+                    termination: InvocationTermination::InvocationSubjectUnreached,
                     message: format!("{label_name}: {READER} {ANN_SUFFIX} failed: {cause}"),
                 }
             }
         },
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: {READER} {ANN_SUFFIX} failed: {cause}"),
             }
         }
@@ -1715,7 +1738,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         std::process::id()
     ));
     let refuse_stage = |cause: std::io::Error| InvocationOutcome {
-        termination: Termination::Refused,
+        termination: InvocationTermination::InvocationRefused,
         message: format!(
             "{label_name}: refused: could not stage the door at {}: {cause}",
             stage_dir.display()
@@ -1808,7 +1831,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
             Ok(source) => source,
             Err(cause) => {
                 return InvocationOutcome {
-                    termination: Termination::Refused,
+                    termination: InvocationTermination::InvocationRefused,
                     message: format!("{label_name}: {cause}"),
                 };
             }
@@ -1838,7 +1861,7 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
                 match binding {
                     Err(cause) => {
                         return InvocationOutcome {
-                            termination: Termination::Refused,
+                            termination: InvocationTermination::InvocationRefused,
                             message: format!(
                                 "{label_name}: {READER} {SUBJECT_OF} failed for {template}: {cause}"
                             ),
@@ -1999,23 +2022,26 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         Ok(value) => cli_run::classify_exit(&value, &ctx),
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: the probe reader failed: {cause}"),
             }
         }
     };
     let (termination, verdict) = match standing {
-        cli_run::ExitClass::Success => (Termination::ObservationHeld, "held".to_string()),
+        cli_run::ExitClass::Success => (
+            InvocationTermination::InvocationObservationHeld,
+            "held".to_string(),
+        ),
         cli_run::ExitClass::Failure { code: 1, reason } => (
-            Termination::ObservationDidNotHold,
+            InvocationTermination::InvocationObservationDidNotHold,
             reason.unwrap_or_else(|| "not held".to_string()),
         ),
         cli_run::ExitClass::Failure { reason, .. } => (
-            Termination::SubjectUnreached,
+            InvocationTermination::InvocationSubjectUnreached,
             reason.unwrap_or_else(|| "no observation".to_string()),
         ),
         cli_run::ExitClass::NotProcessExit { type_name } => (
-            Termination::Refused,
+            InvocationTermination::InvocationRefused,
             format!("the probe reader returned `{type_name}`, not a ProcessExit"),
         ),
     };
@@ -2180,11 +2206,11 @@ fn run_interpreted_serve_parity_witness(
     const CASE_ROW: &str = "interpreted_serve_probe_case_row";
     const REPORT: &str = "interpreted_serve_parity_report";
     let refuse = |cause: String| InvocationOutcome {
-        termination: Termination::Refused,
+        termination: InvocationTermination::InvocationRefused,
         message: format!("{LABEL_NAME}: refused: {cause}"),
     };
     let unreached = |cause: String| InvocationOutcome {
-        termination: Termination::SubjectUnreached,
+        termination: InvocationTermination::InvocationSubjectUnreached,
         message: format!("{LABEL_NAME}: {cause}"),
     };
     let (reader, _) = match read_interpreted_serve_binding(entry) {
@@ -2381,7 +2407,7 @@ fn run_interpreted_serve_parity_witness(
                 .unwrap_or_else(|| "the door died before exchanging".to_string());
             return if expectation == 2 {
                 InvocationOutcome {
-                    termination: Termination::ObservationHeld,
+                    termination: InvocationTermination::InvocationObservationHeld,
                     message: format!("{LABEL_NAME}: entry={entry} fixture={fixture} -- held: {why}, and the instrument is required to refuse rather than compare"),
                 }
             } else {
@@ -2401,7 +2427,7 @@ fn run_interpreted_serve_parity_witness(
                 .unwrap_or_else(|| "the door died before exchanging".to_string());
             return if expectation == 2 {
                 InvocationOutcome {
-                    termination: Termination::ObservationHeld,
+                    termination: InvocationTermination::InvocationObservationHeld,
                     message: format!("{LABEL_NAME}: entry={entry} fixture={fixture} -- held: {why}, and the instrument is required to refuse rather than compare"),
                 }
             } else {
@@ -2741,13 +2767,13 @@ fn run_interpreted_serve_parity_witness(
     if actual == expectation {
         match missing_sentence {
             None => InvocationOutcome {
-                termination: Termination::ObservationHeld,
+                termination: InvocationTermination::InvocationObservationHeld,
                 message: format!(
                     "{LABEL_NAME}: entry={entry} fixture={fixture} -- held: the judgment answered {actual}, which is what the stem expects, and the reader said what it accepted ({reason}){report_note}{surface_note}"
                 ),
             },
             Some(cause) => InvocationOutcome {
-                termination: Termination::ObservationDidNotHold,
+                termination: InvocationTermination::InvocationObservationDidNotHold,
                 message: format!(
                     "{LABEL_NAME}: entry={entry} fixture={fixture} -- DID-NOT-HOLD: {cause}"
                 ),
@@ -2755,7 +2781,7 @@ fn run_interpreted_serve_parity_witness(
         }
     } else {
         InvocationOutcome {
-            termination: Termination::ObservationDidNotHold,
+            termination: InvocationTermination::InvocationObservationDidNotHold,
             message: format!(
                 "{LABEL_NAME}: entry={entry} fixture={fixture} -- DID-NOT-HOLD: the judgment answered {actual}, the stem {fixture} expects {expectation} ({reason}){report_note}{surface_note}"
             ),
@@ -3013,7 +3039,7 @@ impl InterpretedServeDoor {
                     // The door is dropped as this refusal unwinds, and dropping a door it started is what
                     // kills and reaps it: a transport failure cannot leave a listener answering on the port.
                     return Err(InvocationOutcome {
-                        termination: Termination::SubjectUnreached,
+                        termination: InvocationTermination::InvocationSubjectUnreached,
                         message: format!(
                             "interpreted-serve-parity: the request {path} failed: {cause}"
                         ),
@@ -3074,7 +3100,7 @@ fn interpreted_serve_door_start(
     announce_suffix: &str,
 ) -> Result<InterpretedServeDoor, InvocationOutcome> {
     use std::io::Read;
-    let refuse = |termination: Termination, cause: String| {
+    let refuse = |termination: InvocationTermination, cause: String| {
         Err(InvocationOutcome {
             termination,
             message: format!("interpreted-serve-parity: {cause}"),
@@ -3089,7 +3115,7 @@ fn interpreted_serve_door_start(
         Ok(child) => child,
         Err(cause) => {
             return refuse(
-                Termination::SubjectUnreached,
+                InvocationTermination::InvocationSubjectUnreached,
                 format!("could not start the staged door: {cause}"),
             )
         }
@@ -3133,7 +3159,7 @@ fn interpreted_serve_door_start(
         match child.try_wait() {
             Ok(Some(status)) => {
                 return refuse(
-                    Termination::SubjectUnreached,
+                    InvocationTermination::InvocationSubjectUnreached,
                     format!(
                         "the door exited ({status}) before announcing: {}",
                         snapshot(&err).trim_end()
@@ -3145,7 +3171,7 @@ fn interpreted_serve_door_start(
                 let _ = child.kill();
                 let _ = child.wait();
                 return refuse(
-                    Termination::SubjectUnreached,
+                    InvocationTermination::InvocationSubjectUnreached,
                     format!("could not observe the door before it announced: {cause}"),
                 );
             }
@@ -3166,7 +3192,7 @@ fn interpreted_serve_door_start(
                     let _ = child.kill();
                     let _ = child.wait();
                     return refuse(
-                        Termination::Refused,
+                        InvocationTermination::InvocationRefused,
                         format!("the door announced a port this run cannot read: {line}"),
                     );
                 }
@@ -3176,7 +3202,7 @@ fn interpreted_serve_door_start(
             let _ = child.kill();
             let _ = child.wait();
             return refuse(
-                Termination::SubjectUnreached,
+                InvocationTermination::InvocationSubjectUnreached,
                 format!(
                     "the door did not announce within {admit_deadline_ms} ms: {}",
                     snapshot(&err).trim_end()
@@ -3231,7 +3257,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
     let label_name = "native-serve";
     if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label_name}: refused: could not anchor at the workspace root: {e}"),
         };
     }
@@ -3239,7 +3265,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         Ok(binding) => binding,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!("{label_name}: the binding row is unreadable: {cause}"),
             }
         }
@@ -3278,7 +3304,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         Ok(resolved) => resolved,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: resolve failed for {READER}: {cause}"),
             };
         }
@@ -3313,7 +3339,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         Ok(crate::v1_interpreter::Value::List(items)) => {
             let causes: Vec<String> = items.iter().filter_map(|item| text(item)).collect();
             return InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!(
                     "{label_name}: NATIVE-SERVE REFUSAL cause=PhaseUnsatisfied entry={entry} reader={READER} — {}",
                     causes.join("; ")
@@ -3322,7 +3348,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         }
         Ok(other) => {
             return InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!(
                 "{label_name}: {READER} native_serve_probe_phases_refused is not a List: {other:?}"
             ),
@@ -3330,7 +3356,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         }
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!(
                     "{label_name}: {READER} native_serve_probe_phases_refused failed: {cause}"
                 ),
@@ -3414,7 +3440,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         };
         if let Err(cause) = created {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!(
                     "{label_name}: NATIVE-SERVE REFUSAL cause=SocketDirectoryUncreated path={} — {cause}",
                     dir.display()
@@ -3491,7 +3517,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         Ok(plan) => plan,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: the probe plan is unreadable: {cause}"),
             }
         }
@@ -3508,7 +3534,7 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         Ok(run) => run,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: cause,
             }
         }
@@ -3599,23 +3625,26 @@ fn run_native_serve_program(entry: &'static str) -> InvocationOutcome {
         Ok(value) => cli_run::classify_exit(&value, &ctx),
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label_name}: the probe reader failed: {cause}"),
             }
         }
     };
     let (termination, verdict) = match standing {
-        cli_run::ExitClass::Success => (Termination::ObservationHeld, "held".to_string()),
+        cli_run::ExitClass::Success => (
+            InvocationTermination::InvocationObservationHeld,
+            "held".to_string(),
+        ),
         cli_run::ExitClass::Failure { code: 1, reason } => (
-            Termination::ObservationDidNotHold,
+            InvocationTermination::InvocationObservationDidNotHold,
             reason.unwrap_or_else(|| "not held".to_string()),
         ),
         cli_run::ExitClass::Failure { reason, .. } => (
-            Termination::SubjectUnreached,
+            InvocationTermination::InvocationSubjectUnreached,
             reason.unwrap_or_else(|| "no observation".to_string()),
         ),
         cli_run::ExitClass::NotProcessExit { type_name } => (
-            Termination::Refused,
+            InvocationTermination::InvocationRefused,
             format!("the probe reader returned `{type_name}`, not a ProcessExit"),
         ),
     };
@@ -3716,7 +3745,7 @@ fn run_native_test_route(pattern: &TargetPattern) -> InvocationOutcome {
             &summary,
         ),
         cli_run::NativeRouteOutcome::Unreached { cause } => InvocationOutcome {
-            termination: Termination::SubjectUnreached,
+            termination: InvocationTermination::InvocationSubjectUnreached,
             message: format!("native test route: {rendered} — {cause}"),
         },
     }
@@ -3746,15 +3775,18 @@ fn native_member_outcome(
         (Ok(member), Ok(termination)) => (member, termination),
         (Err(cause), _) | (_, Err(cause)) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("native test route: {rendered} — {cause}"),
             }
         }
     };
     let members_note = match member {
-        Termination::ObservationHeld => "every selected test passed",
-        Termination::ObservationDidNotHold => "a selected test evaluated and did not hold",
-        Termination::SubjectUnreached | Termination::Refused => {
+        InvocationTermination::InvocationObservationHeld => "every selected test passed",
+        InvocationTermination::InvocationObservationDidNotHold => {
+            "a selected test evaluated and did not hold"
+        }
+        InvocationTermination::InvocationSubjectUnreached
+        | InvocationTermination::InvocationRefused => {
             "no verdict was obtained for part of the selection (an empty selection, or a test that \
              could not be reached)"
         }
@@ -3772,12 +3804,12 @@ fn native_member_outcome(
 /// (v1 PURPOSE admission, `gunbc.v1.v1_maintenance_standing`: this arm only maps a word the `.dag`
 /// authority minted onto this verb's own termination; the fold and the lane's clamp are decided in
 /// `.dag`, inside the emitted binary, so no seed growth.)
-fn native_termination_from_word(word: &str) -> Result<Termination, String> {
+fn native_termination_from_word(word: &str) -> Result<InvocationTermination, String> {
     match word {
-        "held" => Ok(Termination::ObservationHeld),
-        "did_not_hold" => Ok(Termination::ObservationDidNotHold),
-        "subject_unreached" => Ok(Termination::SubjectUnreached),
-        "refused" => Ok(Termination::Refused),
+        "held" => Ok(InvocationTermination::InvocationObservationHeld),
+        "did_not_hold" => Ok(InvocationTermination::InvocationObservationDidNotHold),
+        "subject_unreached" => Ok(InvocationTermination::InvocationSubjectUnreached),
+        "refused" => Ok(InvocationTermination::InvocationRefused),
         other => Err(format!(
             "the emitted binary reported an unknown termination word {other:?}; \
              gunbc.invocation_termination invocation_termination_word and this match must agree"
@@ -3871,13 +3903,13 @@ fn evaluated_claim_verdict(outcome: &cli_run::ClaimOutcome) -> ClaimRouteVerdict
 
 /// `gunbc.target_invocation` `claim_route_termination`, mirrored: a definite failure dominates, an
 /// unobserved member or an empty selection is `SubjectUnreached`.
-fn claim_route_termination(verdicts: &[ClaimRouteVerdict]) -> Termination {
+fn claim_route_termination(verdicts: &[ClaimRouteVerdict]) -> InvocationTermination {
     if verdicts.contains(&ClaimRouteVerdict::ClaimDidNotHold) {
-        Termination::ObservationDidNotHold
+        InvocationTermination::InvocationObservationDidNotHold
     } else if verdicts.contains(&ClaimRouteVerdict::ClaimUnobserved) || verdicts.is_empty() {
-        Termination::SubjectUnreached
+        InvocationTermination::InvocationSubjectUnreached
     } else {
-        Termination::ObservationHeld
+        InvocationTermination::InvocationObservationHeld
     }
 }
 
@@ -3914,12 +3946,12 @@ impl ClaimRouteFold {
     /// one-outcome-per-claim contract, so it blocks SUCCESS only: it upgrades a would-be success to
     /// the subject unreached, but it never overrides a definite failure (which still exits 1) and
     /// never softens an unobserved/empty result (which already exits 2).
-    fn termination(&self) -> Termination {
+    fn termination(&self) -> InvocationTermination {
         let base = claim_route_termination(&self.verdicts);
         if (self.duplicate.is_some() || !self.unmatched.is_empty())
-            && base == Termination::ObservationHeld
+            && base == InvocationTermination::InvocationObservationHeld
         {
-            Termination::SubjectUnreached
+            InvocationTermination::InvocationSubjectUnreached
         } else {
             base
         }
@@ -4458,7 +4490,7 @@ fn run_claim_selection(
         Ok(judged) => judged,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("claim route: {rendered} — {cause}"),
             }
         }
@@ -4696,7 +4728,7 @@ impl TestInvocationOptions {
 /// separate invocations, and a reader needs to know what was mixed with what.
 fn mixed_batch_refusal(native: i64, claim: i64, exact: i64) -> InvocationOutcome {
     InvocationOutcome {
-        termination: Termination::Refused,
+        termination: InvocationTermination::InvocationRefused,
         message: format!(
             "gunbc test: one invocation runs one route's batch; this mixed {native} native, {claim} claim and {exact} registry operand(s). Pass them as separate invocations -- an invocation's result is derived by one rule, and a mixed batch would have two",
         ),
@@ -4708,7 +4740,7 @@ fn mixed_batch_refusal(native: i64, claim: i64, exact: i64) -> InvocationOutcome
 /// written twice.
 fn option_on_other_route_refusal(option: &str, route: &str, why: &str) -> InvocationOutcome {
     InvocationOutcome {
-        termination: Termination::Refused,
+        termination: InvocationTermination::InvocationRefused,
         message: format!("gunbc test: {option} is a claim-route option; {route}. {why}"),
     }
 }
@@ -4737,7 +4769,7 @@ fn test_source_root_not_walkable(root: &str) -> Option<String> {
 /// The plan's batch is the CLAIM batch; widening these two is a change to those routes, not to this one.
 fn single_operand_route_refusal(route: &str, count: usize) -> InvocationOutcome {
     InvocationOutcome {
-        termination: Termination::Refused,
+        termination: InvocationTermination::InvocationRefused,
         message: format!(
             "gunbc test: the {route} route runs one operand per invocation and this named {count}; the batch form is the claim route's (claim-entrypoints-cutover, gunb-ai/gunbc#16872)",
         ),
@@ -4800,7 +4832,7 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
     eprintln!("{}", crate::memory_governor::cgroup_bind_note(&bind));
     if let Some(diagnostic) = crate::memory_governor::cgroup_bind_refusal_diagnostic(&bind) {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: diagnostic,
         };
     }
@@ -4816,7 +4848,7 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
         Err(refusal) => {
             eprintln!("{refusal}");
             return InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: refusal,
             };
         }
@@ -4840,7 +4872,7 @@ pub fn test_verb_checked(options: &TestInvocationOptions) -> InvocationOutcome {
         Some(Err(violation)) => {
             eprintln!("{violation}");
             InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!("{}\n{violation}", outcome.message),
             }
         }
@@ -5273,7 +5305,7 @@ fn stale_binary_refusal(freshness: Rc<BinaryFreshness>) -> Option<InvocationOutc
         }
         BinaryFreshness::BinaryStale { .. } | BinaryFreshness::BinaryFreshnessUndecided { .. } => {
             Some(InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: line,
             })
         }
@@ -5370,7 +5402,7 @@ fn operand_classes(
             seen: seen.clone(),
         }),
         TestOperandsRefused { operand, cause } => Err(InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: crate::v1_compiler_seed_host_policy::seed_test_operand_refusal(
                 operand.clone(),
                 cause.clone(),
@@ -5418,7 +5450,7 @@ fn classify_decidable(
         Ok(universe) => universe,
         Err(cause) => {
             return Err(InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!(
                     "gunbc test: the native route's boundary, {:?}, is not an admitted target pattern; \
                      src/v1/stage0/src/native_route_seed_boundary_generated.rs is rendered from \
@@ -5434,7 +5466,7 @@ fn classify_decidable(
     let classes = classify_test_operands(&options.operands, &native_universe, &claim_universe)?;
     if classes.selected_is_empty() {
         return Err(InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: "gunbc test: an invocation names at least one target; nothing was supplied"
                 .to_string(),
         });
@@ -5457,7 +5489,7 @@ fn reading_outcome(
     if !reading.claim.is_empty() {
         if let Err(reason) = reading.admitted_execution_mode(options) {
             return Some(InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!("gunbc test: {reason}"),
             });
         }
@@ -5537,7 +5569,7 @@ fn unanimous_promotion_refusal(
 /// THE RENDERED ROOT REFUSAL, the one sentence shared by the claim branch and the unanimity arm.
 fn root_refusal_outcome(reason: String) -> InvocationOutcome {
     InvocationOutcome {
-        termination: Termination::Refused,
+        termination: InvocationTermination::InvocationRefused,
         message: format!("gunbc test: {reason}"),
     }
 }
@@ -5562,7 +5594,7 @@ fn claim_route_option_refusal(
         TestExecutionModeRefusal::OptionOnOtherRoute { option } => option.as_str(),
         _ => {
             return Some(InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!(
                     "gunbc test: {}",
                     admission::test_execution_mode_refusal_rendered(cause.clone())
@@ -5641,7 +5673,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
                     .map(labels::render_label)
                     .collect();
                 return InvocationOutcome {
-                    termination: Termination::SubjectUnreached,
+                    termination: InvocationTermination::InvocationSubjectUnreached,
                     message: format!(
                         "gunbc test: {} is bound to no instrument, and whether it names a claim \
                          could not be decided because module lookup in ({}) failed — no \
@@ -5688,7 +5720,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
             }
             Err(reason) => {
                 return InvocationOutcome {
-                    termination: Termination::Refused,
+                    termination: InvocationTermination::InvocationRefused,
                     message: format!("gunbc test: {reason}"),
                 }
             }
@@ -5697,7 +5729,7 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
             Ok(roots) => roots,
             Err(reason) => {
                 return InvocationOutcome {
-                    termination: Termination::Refused,
+                    termination: InvocationTermination::InvocationRefused,
                     message: format!("gunbc test: {reason}"),
                 }
             }
@@ -5730,11 +5762,11 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
         None => {
             let refusal = InvocationRefusal::TargetIsUnknown { target: key };
             InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: invocation_refusal_rendered(&refusal),
             }
         }
-        Some((bound, producer)) => run_producer(producer, &bound.target),
+        Some((_, producer)) => run_producer(producer, &key),
     }
 }
 
@@ -5777,7 +5809,7 @@ fn typed_graph_exclusive_bytes_over(
     use cli_run::TypedModuleClass as C;
     if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label}: refused: could not anchor at the workspace root: {e}"),
         };
     }
@@ -5802,7 +5834,7 @@ fn typed_graph_exclusive_bytes_over(
             Ok(g) => g,
             Err(e) => {
                 return InvocationOutcome {
-                    termination: Termination::SubjectUnreached,
+                    termination: InvocationTermination::InvocationSubjectUnreached,
                     message: format!("{label}: subject unreached: {e}"),
                 }
             }
@@ -5811,7 +5843,7 @@ fn typed_graph_exclusive_bytes_over(
             Ok(r) => raw.push((class_name, r)),
             Err(cause) => {
                 return InvocationOutcome {
-                    termination: Termination::Refused,
+                    termination: InvocationTermination::InvocationRefused,
                     message: format!("{label}: class {class_name} unattributable: {cause}"),
                 }
             }
@@ -5833,7 +5865,7 @@ fn typed_graph_exclusive_bytes_over(
         Ok(resolved) => resolved,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label}: resolve failed for {ENTRY}: {cause}"),
             }
         }
@@ -5857,7 +5889,7 @@ fn typed_graph_exclusive_bytes_over(
             .collect::<Result<Vec<_>, _>>()
         else {
             return InvocationOutcome {
-                termination: Termination::Refused,
+                termination: InvocationTermination::InvocationRefused,
                 message: format!(
                     "{label}: class {} carries a count past the i64 the fold reads",
                     class
@@ -5890,7 +5922,7 @@ fn typed_graph_exclusive_bytes_over(
         Ok(v) => v,
         Err(cause) => {
             return InvocationOutcome {
-                termination: Termination::SubjectUnreached,
+                termination: InvocationTermination::InvocationSubjectUnreached,
                 message: format!("{label}: the report could not be reached: {cause}"),
             }
         }
@@ -5912,13 +5944,13 @@ fn typed_graph_exclusive_bytes_over(
     } = &report
     else {
         return InvocationOutcome {
-            termination: Termination::SubjectUnreached,
+            termination: InvocationTermination::InvocationSubjectUnreached,
             message: format!("{label}: unrecognised report {}", ctx.format_value(&report)),
         };
     };
     if !ctx.sym_eq(*variant_name, "ExclusiveBytesReported") {
         return InvocationOutcome {
-            termination: Termination::Refused,
+            termination: InvocationTermination::InvocationRefused,
             message: format!("{label}: {}", ctx.format_value(&report)),
         };
     }
@@ -5954,7 +5986,7 @@ fn typed_graph_exclusive_bytes_over(
         bytes(ctx.field(fields, "sum_of_exclusives")),
     ));
     InvocationOutcome {
-        termination: Termination::ObservationHeld,
+        termination: InvocationTermination::InvocationObservationHeld,
         message: lines.join("\n"),
     }
 }
@@ -6041,7 +6073,7 @@ mod claim_route_result_contract_tests {
     /// outcomes into a result.
     fn route_fold(members: &[ClaimRouteMember]) -> (Vec<String>, i32, ClaimRouteFold) {
         let fold = claim_route_fold(&[], members, &[]);
-        let status = invocation_exit_status(fold.termination());
+        let status = invocation_exit_status(fold.termination()) as i32;
         (fold.lines.clone(), status, fold)
     }
 
@@ -7048,17 +7080,17 @@ mod native_route_termination_tests {
         let out = outcome("held", "subject_unreached");
         assert_eq!(
             (out.termination, invocation_exit_status(out.termination)),
-            (Termination::SubjectUnreached, 2)
+            (InvocationTermination::InvocationSubjectUnreached, 2)
         );
         let out = outcome("held", "held");
         assert_eq!(
             (out.termination, invocation_exit_status(out.termination)),
-            (Termination::ObservationHeld, 0)
+            (InvocationTermination::InvocationObservationHeld, 0)
         );
         let out = outcome("did_not_hold", "did_not_hold");
         assert_eq!(
             (out.termination, invocation_exit_status(out.termination)),
-            (Termination::ObservationDidNotHold, 1)
+            (InvocationTermination::InvocationObservationDidNotHold, 1)
         );
         assert!(
             out.message
@@ -7067,7 +7099,10 @@ mod native_route_termination_tests {
             out.message
         );
         let out = outcome("subject_unreached", "subject_unreached");
-        assert_eq!(out.termination, Termination::SubjectUnreached);
+        assert_eq!(
+            out.termination,
+            InvocationTermination::InvocationSubjectUnreached
+        );
         assert!(
             out.message.contains("no verdict was obtained"),
             "{}",
@@ -7088,7 +7123,10 @@ mod native_route_termination_tests {
                 "the lane's qualification held",
                 "s",
             );
-            assert_eq!(out.termination, Termination::SubjectUnreached);
+            assert_eq!(
+                out.termination,
+                InvocationTermination::InvocationSubjectUnreached
+            );
             assert!(
                 out.message.contains("invocation_termination_word"),
                 "the refusal must name the authority it disagrees with, got: {}",
@@ -7356,7 +7394,10 @@ mod binary_freshness_tests {
     fn a_stale_binary_is_refused_before_any_instrument_runs() {
         let stale = assess_binary_freshness(Rc::new(observed("sha256:aa", "sha256:bb")));
         let outcome = stale_binary_refusal(stale).expect("a stale binary is refused");
-        assert_eq!(outcome.termination, Termination::Refused);
+        assert_eq!(
+            outcome.termination,
+            InvocationTermination::InvocationRefused
+        );
         assert!(
             outcome.message.contains("cause=StaleBinary"),
             "{}",
@@ -7371,9 +7412,9 @@ fn run_self_host_frontier(source_roots: &[String], stage0_crate_dir: &str) -> In
     match cli_run::run_self_host_frontier(source_roots, stage0_crate_dir) {
         Ok(code) => InvocationOutcome {
             termination: match code {
-                0 => Termination::ObservationHeld,
-                1 => Termination::ObservationDidNotHold,
-                _ => Termination::SubjectUnreached,
+                0 => InvocationTermination::InvocationObservationHeld,
+                1 => InvocationTermination::InvocationObservationDidNotHold,
+                _ => InvocationTermination::InvocationSubjectUnreached,
             },
             message: format!(
                 "self-host-frontier: exit {code}; the [self-host-frontier] lines above are the derived frontier"
@@ -7532,7 +7573,8 @@ mod registry_rows_identity_tests {
             | TargetProducer::TypedGraphExclusiveBytes
             | TargetProducer::SelfHostBehavioralEquivalence
             | TargetProducer::SelfHostFrontier
-            | TargetProducer::CardinalityRealization => (None, None, None),
+            | TargetProducer::CardinalityRealization
+            | TargetProducer::DeclaredOperation { .. } => (None, None, None),
         };
         (format!("{kind}Producer"), entry, function, fixture)
     }
@@ -7721,7 +7763,7 @@ mod instrument_registry_generated_falsifier {
             let outcome = run_producer(producer, label);
             assert_eq!(
                 outcome.termination,
-                Termination::Refused,
+                InvocationTermination::InvocationRefused,
                 "an absent subject must refuse, not run: {label}"
             );
             assert!(
@@ -7739,6 +7781,40 @@ mod instrument_registry_generated_falsifier {
                 "the instrument contract refuses at exit 2"
             );
         }
+    }
+
+    /// A declared-operation label asked to run here refuses at exit 2 and names the missing
+    /// local-provider entry as its trigger; it never runs the declared command on this host. The
+    /// registry's clippy row is that label, and it is the only declared label the route sends remote.
+    #[test]
+    fn a_declared_operation_label_run_here_refuses_and_names_the_missing_local_entry() {
+        let label = "//gunbc/instruments:clippy";
+        let outcome = run_producer(TargetProducer::DeclaredOperation { row: "clippy" }, label);
+        assert_eq!(
+            outcome.termination,
+            InvocationTermination::InvocationRefused,
+            "{}",
+            outcome.message
+        );
+        assert_eq!(invocation_exit_status(outcome.termination), 2);
+        assert!(
+            outcome.message.contains(label)
+                && outcome.message.contains("`clippy`")
+                && outcome
+                    .message
+                    .contains("no local-provider entry admits a declared row")
+                && outcome.message.contains(
+                    "gunbc.planning.piece.declared_operation_runs_through_the_local_provider"
+                )
+                && outcome.message.contains("nothing ran"),
+            "{}",
+            outcome.message
+        );
+        assert!(operand_is_declared_operation_label(label));
+        assert!(!operand_is_declared_operation_label(
+            "//gunbc/instruments:self-host"
+        ));
+        assert!(!operand_is_declared_operation_label("clippy"));
     }
 }
 
@@ -7849,7 +7925,7 @@ mod test_batch_admission_controls {
         let out = test_verb(&options);
         assert_eq!(
             out.termination,
-            Termination::SubjectUnreached,
+            InvocationTermination::InvocationSubjectUnreached,
             "{}",
             out.message
         );
@@ -8152,7 +8228,10 @@ mod test_batch_admission_controls {
             let refused = claim_route_option_refusal(&classes, &request).unwrap_or_else(|| {
                 panic!("{route} batch must refuse --wet; it cannot be honoured there")
             });
-            assert_eq!(refused.termination, Termination::Refused);
+            assert_eq!(
+                refused.termination,
+                InvocationTermination::InvocationRefused
+            );
             assert!(refused.message.contains("--wet"), "{}", refused.message);
             assert!(
                 refused.message.contains("claim-route option"),
@@ -8172,7 +8251,10 @@ mod test_batch_admission_controls {
         assert_eq!(classes.native.len(), 1);
         assert_eq!(classes.claim.len(), 1);
         let refused = mixed_batch_refusal_if_mixed(&classes).expect("a mixed batch refuses");
-        assert_eq!(refused.termination, Termination::Refused);
+        assert_eq!(
+            refused.termination,
+            InvocationTermination::InvocationRefused
+        );
         assert!(
             refused.message.contains("1 native") && refused.message.contains("1 claim"),
             "{}",
@@ -8200,7 +8282,10 @@ mod test_batch_admission_controls {
         assert_eq!(classes.claim.len(), 0);
         let refused = mixed_batch_refusal_if_mixed(&classes)
             .expect("native + registry is mixed on the .dag route and must refuse");
-        assert_eq!(refused.termination, Termination::Refused);
+        assert_eq!(
+            refused.termination,
+            InvocationTermination::InvocationRefused
+        );
         assert!(
             refused.message.contains("1 native")
                 && refused.message.contains("1 registry")
@@ -8234,7 +8319,10 @@ mod test_batch_admission_controls {
         let refused = unanimous_promotion_refusal(&classes, &options).expect(
             "native + an unbound exact label refuses under every reading and must refuse early",
         );
-        assert_eq!(refused.termination, Termination::Refused);
+        assert_eq!(
+            refused.termination,
+            InvocationTermination::InvocationRefused
+        );
         assert!(
             refused
                 .message
@@ -8339,7 +8427,10 @@ mod test_batch_admission_controls {
     #[test]
     fn a_set_form_outside_every_universe_refuses() {
         let refused = refused(&["//not/a/universe/..."]);
-        assert_eq!(refused.termination, Termination::Refused);
+        assert_eq!(
+            refused.termination,
+            InvocationTermination::InvocationRefused
+        );
     }
 
     /// `:all-targets` IS NOT THIS GRAMMAR'S ALL, and the refusal carries the pattern authority's own cause
@@ -8388,7 +8479,7 @@ mod test_batch_admission_controls {
         let out = test_verb(&both);
         assert_eq!(
             out.termination,
-            Termination::SubjectUnreached,
+            InvocationTermination::InvocationSubjectUnreached,
             "{}",
             out.message
         );
@@ -8407,7 +8498,7 @@ mod test_batch_admission_controls {
         let out = test_verb(&twice);
         assert_eq!(
             out.termination,
-            Termination::ObservationHeld,
+            InvocationTermination::InvocationObservationHeld,
             "{}",
             out.message
         );

@@ -1,88 +1,62 @@
 module test.claim.prod_role_realization_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { NonEmptyStr, List, Bool }
-import gunbc.deployment_risk {
-  NoProdRole,
-  ProdRoleHeldBy,
-  srv1_daily_workspace_deployment,
-  srv2_deploy_deployment,
-  srv2_lab_v1_deletion_deployment,
-  macbook_local_deployment,
-}
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance,
-  ProdRoleRealization,
-  ProdRoleRealizedBy,
-  ProdRoleRealizationRefused,
-  ProdRoleUnheld,
-  ProdRoleHolderUnrealized,
-  ProdRoleHolderAmbiguous,
-  ProdRoleHolderUnactuatable,
-  prod_role_realization,
-  prod_role_realization_in,
-  srv1_live_dashboard_instance,
-  srv2_deploy_dashboard_instance,
-}
-import gunbc.live_deploy.desired { prod_role_actuated_realization, prod_role_actuated_realization_in }
-import gunbc.auth.approval_broker_placement { approval_broker_host_under, ApprovalBrokerHostResolved, ApprovalBrokerHostRefused }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn two_instances() -> List<HostDashboardInstance> {
-  [srv1_live_dashboard_instance(), srv2_deploy_dashboard_instance()]
+fn two_instances() -> std.types.List<gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance> {
+  [gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), gunbc.roadmap.roadmap_dashboard_instance.srv2_deploy_dashboard_instance()]
 }
 
-fn doubled_instances() -> List<HostDashboardInstance> {
-  [srv1_live_dashboard_instance(), srv1_live_dashboard_instance()]
+fn doubled_instances() -> std.types.List<gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance> {
+  [gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()]
 }
 
-fn holder_host_in(realization: ProdRoleRealization) -> String {
+fn holder_host_in(realization: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealization) -> String {
   match realization {
-    ProdRoleRealizedBy { holder } => holder.instance.host_identity as String
-    ProdRoleRealizationRefused { cause: _ } => ""
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizedBy { holder } => holder.instance.host_identity as String
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefused { cause: _ } => ""
   }
 }
 
 test fn no_prod_role_refuses_as_unheld_and_never_falls_back_to_srv1() -> Bool {
-  match prod_role_realization_in(selection: NoProdRole, instances: two_instances()) {
-    ProdRoleRealizationRefused { cause: ProdRoleUnheld } => true
+  match gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_in(selection: gunbc.deployment_risk.NoProdRole, instances: two_instances()) {
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefused { cause: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleUnheld } => true
     _ => false
   }
 }
 
 test fn a_holder_with_no_instance_refuses_as_unrealized() -> Bool {
-  match prod_role_realization_in(selection: ProdRoleHeldBy { deployment: srv2_lab_v1_deletion_deployment }, instances: two_instances()) {
-    ProdRoleRealizationRefused { cause: ProdRoleHolderUnrealized { deployment: _ } } => true
+  match gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_in(selection: (gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv2_lab_v1_deletion_deployment }), instances: two_instances()) {
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefused { cause: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleHolderUnrealized { deployment: _ } } => true
     _ => false
   }
 }
 
 test fn a_holder_with_two_instances_refuses_as_ambiguous_not_the_first() -> Bool {
-  match prod_role_realization_in(selection: ProdRoleHeldBy { deployment: srv1_daily_workspace_deployment }, instances: doubled_instances()) {
-    ProdRoleRealizationRefused { cause: ProdRoleHolderAmbiguous { deployment: _, count: n } } => n == 2
+  match gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_in(selection: (gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment }), instances: doubled_instances()) {
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefused { cause: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleHolderAmbiguous { deployment: _, count: n } } => n == 2
     _ => false
   }
 }
 
 test fn the_holder_realization_follows_the_selection_to_another_host() -> Bool {
-  holder_host_in(prod_role_realization_in(selection: ProdRoleHeldBy { deployment: srv2_deploy_deployment }, instances: two_instances())) == "srv2"
-    && holder_host_in(prod_role_realization_in(selection: ProdRoleHeldBy { deployment: srv1_daily_workspace_deployment }, instances: two_instances())) == "srv1"
+  holder_host_in(gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_in(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv2_deploy_deployment }, instances: two_instances())) == "srv2"
+    && holder_host_in(gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization_in(selection: gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.srv1_daily_workspace_deployment }, instances: two_instances())) == "srv1"
 }
 
 test fn the_actuated_join_refuses_a_holder_nothing_can_install() -> Bool {
-  match prod_role_actuated_realization_in(selection: ProdRoleHeldBy { deployment: macbook_local_deployment }) {
-    ProdRoleRealizationRefused { cause: ProdRoleHolderUnactuatable { deployment: d } } => d == macbook_local_deployment
+  match gunbc.live_deploy.desired.prod_role_actuated_realization_in(selection: (gunbc.deployment_risk.ProdRoleHeldBy { deployment: gunbc.deployment_risk.macbook_local_deployment })) {
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefused { cause: gunbc.roadmap.roadmap_dashboard_instance.ProdRoleHolderUnactuatable { deployment: d } } => d == gunbc.deployment_risk.macbook_local_deployment
     _ => false
   }
 }
 
 test fn the_real_route_places_the_broker_on_the_prod_role_holder() -> Bool {
-  let plain = holder_host_in(prod_role_realization())
-  let actuated = holder_host_in(prod_role_actuated_realization())
-  let broker = match approval_broker_host_under(realization: prod_role_actuated_realization()) {
-    ApprovalBrokerHostResolved { host } => host as String
-    ApprovalBrokerHostRefused { cause: _ } => ""
+  let plain = holder_host_in(gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization())
+  let actuated = holder_host_in(gunbc.live_deploy.desired.prod_role_actuated_realization())
+  let broker = match gunbc.auth.approval_broker_placement.approval_broker_host_under(realization: gunbc.live_deploy.desired.prod_role_actuated_realization()) {
+    gunbc.auth.approval_broker_placement.ApprovalBrokerHostResolved { host } => host as String
+    gunbc.auth.approval_broker_placement.ApprovalBrokerHostRefused { cause: _ } => ""
   }
   plain != "" && plain == actuated && actuated == broker
 }

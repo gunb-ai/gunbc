@@ -1,27 +1,9 @@
 module extdeps.provisioning.ubuntu_install_media
 
-import std.os.types { NobleNumbat2404Lts }
-import std.types { List, NonEmptyStr, Sha256, String }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https, uri_wire }
-import std.algebra { FreeSemigroup }
-import extdeps.provisioning.network_boot {
-  NetworkBootLoaderChain,
-  NetworkBootLoaderMember,
-  FirstStageLoader,
-  SecondStageLoader,
-  LoaderConfiguration,
-  KernelImage,
-  InitrdImage,
-  FirmwareSignatureDatabase,
-  ShimVendorCertificate,
-  ShimLockProtocol,
-  NotAuthenticated,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cdimage.ubuntu.com/releases/24.04/release/SHA256SUMS"
   }
 }
@@ -39,32 +21,32 @@ type UbuntuInstallMediaMirrorHost
 
 type UbuntuInstallMediaMirrorRow {
   host: UbuntuInstallMediaMirrorHost
-  locator: NonEmptyStr
+  locator: std.types.NonEmptyStr
 }
 
 type UbuntuInstallMediaArtifactRow {
-  distribution: NobleNumbat2404Lts
-  point_release: NonEmptyStr
+  distribution: std.os.types.NobleNumbat2404Lts
+  point_release: std.types.NonEmptyStr
   architecture: UbuntuInstallMediaArchitecture
   flavor: UbuntuInstallMediaFlavor
-  content_sha256: Sha256
-  sha256sums_authority: ExternalAuthority
+  content_sha256: std.types.Sha256
+  sha256sums_authority: extdeps.external_authority.ExternalAuthority
 }
 
-fn ubuntu_install_media_architecture_wire(arch: UbuntuInstallMediaArchitecture) -> NonEmptyStr {
+fn ubuntu_install_media_architecture_wire(arch: UbuntuInstallMediaArchitecture) -> std.types.NonEmptyStr {
   match arch {
     Aarch64 => "arm64"
     Amd64 => "amd64"
   }
 }
 
-fn ubuntu_install_media_flavor_wire(flavor: UbuntuInstallMediaFlavor) -> NonEmptyStr {
+fn ubuntu_install_media_flavor_wire(flavor: UbuntuInstallMediaFlavor) -> std.types.NonEmptyStr {
   match flavor {
     UbuntuLiveServer => "live-server"
   }
 }
 
-fn ubuntu_install_media_filename(artifact: UbuntuInstallMediaArtifactRow) -> NonEmptyStr {
+fn ubuntu_install_media_filename(artifact: UbuntuInstallMediaArtifactRow) -> std.types.NonEmptyStr {
   concat(
     concat(
       concat(
@@ -80,10 +62,10 @@ fn ubuntu_install_media_filename(artifact: UbuntuInstallMediaArtifactRow) -> Non
         ".iso",
       ),
     ),
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-fn ubuntu_install_media_mirror_path_segment(host: UbuntuInstallMediaMirrorHost) -> NonEmptyStr {
+fn ubuntu_install_media_mirror_path_segment(host: UbuntuInstallMediaMirrorHost) -> std.types.NonEmptyStr {
   match host {
     ReleasesUbuntuCom => "24.04"
     CdimageUbuntuCom => "releases/24.04/release"
@@ -94,21 +76,21 @@ fn ubuntu_install_media_mirror_path_segment(host: UbuntuInstallMediaMirrorHost) 
 fn ubuntu_install_media_mirror_url(
   artifact: UbuntuInstallMediaArtifactRow,
   mirror: UbuntuInstallMediaMirrorRow,
-) -> NonEmptyStr {
+) -> std.types.NonEmptyStr {
   let filename = ubuntu_install_media_filename(artifact: artifact)
-  uri_wire(uri: Uri {
-    scheme: Https,
+  extdeps.uri.uri_wire(uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: concat(
       concat(
         concat(mirror.locator as String, "/"),
         ubuntu_install_media_mirror_path_segment(host: mirror.host) as String,
       ),
       concat("/", filename as String),
-    ) as NonEmptyStr,
+    ) as std.types.NonEmptyStr,
   })
 }
 
-data ubuntu_install_media_mirror_rows: List<UbuntuInstallMediaMirrorRow> = [
+data ubuntu_install_media_mirror_rows: std.types.List<UbuntuInstallMediaMirrorRow> = [
   UbuntuInstallMediaMirrorRow {
     host: ReleasesUbuntuCom,
     locator: "releases.ubuntu.com",
@@ -130,33 +112,33 @@ fn ubuntu_install_media_publishing_mirror(arch: UbuntuInstallMediaArchitecture) 
   }
 }
 
-fn ubuntu_install_media_mirror_urls(artifact: UbuntuInstallMediaArtifactRow) -> List<NonEmptyStr> {
+fn ubuntu_install_media_mirror_urls(artifact: UbuntuInstallMediaArtifactRow) -> std.types.List<std.types.NonEmptyStr> {
   map(
     ubuntu_install_media_mirror_rows,
     m => ubuntu_install_media_mirror_url(artifact: artifact, mirror: m),
   )
 }
 
-fn ubuntu_install_media_install_path(dir: NonEmptyStr, artifact: UbuntuInstallMediaArtifactRow) -> NonEmptyStr {
+fn ubuntu_install_media_install_path(dir: std.types.NonEmptyStr, artifact: UbuntuInstallMediaArtifactRow) -> std.types.NonEmptyStr {
   concat(
     concat(dir as String, "/"),
     ubuntu_install_media_filename(artifact: artifact) as String,
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-fn ubuntu_install_media_part_path(install_path: NonEmptyStr) -> NonEmptyStr {
-  concat(install_path as String, ".part") as NonEmptyStr
+fn ubuntu_install_media_part_path(install_path: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  concat(install_path as String, ".part") as std.types.NonEmptyStr
 }
 
-data ubuntu_noble_2404_sha256sums_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ubuntu_noble_2404_sha256sums_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cdimage.ubuntu.com/releases/24.04/release/SHA256SUMS"
   }
 }
 
 data noble_numbat_2404_3_live_server_arm64: UbuntuInstallMediaArtifactRow = UbuntuInstallMediaArtifactRow {
-  distribution: NobleNumbat2404Lts,
+  distribution: std.os.types.NobleNumbat2404Lts,
   point_release: "24.04.3",
   architecture: Aarch64,
   flavor: UbuntuLiveServer,
@@ -165,7 +147,7 @@ data noble_numbat_2404_3_live_server_arm64: UbuntuInstallMediaArtifactRow = Ubun
 }
 
 data noble_numbat_2404_5_live_server_arm64: UbuntuInstallMediaArtifactRow = UbuntuInstallMediaArtifactRow {
-  distribution: NobleNumbat2404Lts,
+  distribution: std.os.types.NobleNumbat2404Lts,
   point_release: "24.04.5",
   architecture: Aarch64,
   flavor: UbuntuLiveServer,
@@ -173,17 +155,17 @@ data noble_numbat_2404_5_live_server_arm64: UbuntuInstallMediaArtifactRow = Ubun
   sha256sums_authority: ubuntu_noble_2404_sha256sums_authority,
 }
 
-data ubuntu_noble_2404_3_releases_sha256sums_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ubuntu_noble_2404_3_releases_sha256sums_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "releases.ubuntu.com/24.04.3/SHA256SUMS"
   }
 }
 
-data ubuntu_cd_image_signing_key_fingerprint: NonEmptyStr = "843938DF228D22F7B3742BC0D94AA3F0EFE21092"
+data ubuntu_cd_image_signing_key_fingerprint: std.types.NonEmptyStr = "843938DF228D22F7B3742BC0D94AA3F0EFE21092"
 
 data noble_numbat_2404_3_live_server_amd64: UbuntuInstallMediaArtifactRow = UbuntuInstallMediaArtifactRow {
-  distribution: NobleNumbat2404Lts,
+  distribution: std.os.types.NobleNumbat2404Lts,
   point_release: "24.04.3",
   architecture: Amd64,
   flavor: UbuntuLiveServer,
@@ -191,7 +173,7 @@ data noble_numbat_2404_3_live_server_amd64: UbuntuInstallMediaArtifactRow = Ubun
   sha256sums_authority: ubuntu_noble_2404_3_releases_sha256sums_authority,
 }
 
-data ubuntu_install_media_published_rows: List<UbuntuInstallMediaArtifactRow> = [
+data ubuntu_install_media_published_rows: std.types.List<UbuntuInstallMediaArtifactRow> = [
   noble_numbat_2404_3_live_server_arm64,
   noble_numbat_2404_5_live_server_arm64,
   noble_numbat_2404_3_live_server_amd64,
@@ -201,39 +183,39 @@ fn ubuntu_install_media_row_is_published(row: UbuntuInstallMediaArtifactRow) -> 
   any(ubuntu_install_media_published_rows, r => r == row)
 }
 
-data ubuntu_amd64_netboot_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ubuntu_amd64_netboot_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "documentation.ubuntu.com/server/how-to/installation/how-to-netboot-the-server-installer-on-amd64/"
   }
 }
 
 type UbuntuNetworkBootMemberSource
-  = IsoMember { iso_path: NonEmptyStr }
-  | PoolPackageMember { package: NonEmptyStr, version: NonEmptyStr, pool_path: NonEmptyStr, deb_sha256: NonEmptyStr, member_path: NonEmptyStr }
+  = IsoMember { iso_path: std.types.NonEmptyStr }
+  | PoolPackageMember { package: std.types.NonEmptyStr, version: std.types.NonEmptyStr, pool_path: std.types.NonEmptyStr, deb_sha256: std.types.NonEmptyStr, member_path: std.types.NonEmptyStr }
   | RenderedByConsumer
 
 type UbuntuNetworkBootMember {
-  member: NetworkBootLoaderMember
+  member: extdeps.provisioning.network_boot.NetworkBootLoaderMember
   source: UbuntuNetworkBootMemberSource
 }
 
 type UbuntuNetworkBootChain {
   media: UbuntuInstallMediaArtifactRow
-  members: FreeSemigroup<UbuntuNetworkBootMember>
+  members: std.algebra.FreeSemigroup<UbuntuNetworkBootMember>
 }
 
-fn ubuntu_network_boot_loader_chain(chain: UbuntuNetworkBootChain) -> NetworkBootLoaderChain {
-  NetworkBootLoaderChain {
-    members: FreeSemigroup { head: chain.members.head.member, tail: map(chain.members.tail, m => m.member) },
+fn ubuntu_network_boot_loader_chain(chain: UbuntuNetworkBootChain) -> extdeps.provisioning.network_boot.NetworkBootLoaderChain {
+  extdeps.provisioning.network_boot.NetworkBootLoaderChain {
+    members: std.algebra.FreeSemigroup { head: chain.members.head.member, tail: map(chain.members.tail, m => m.member) },
   }
 }
 
 data noble_numbat_2404_3_amd64_uefi_network_boot_chain: UbuntuNetworkBootChain = UbuntuNetworkBootChain {
   media: noble_numbat_2404_3_live_server_amd64,
-  members: FreeSemigroup {
+  members: std.algebra.FreeSemigroup {
     head: UbuntuNetworkBootMember {
-      member: NetworkBootLoaderMember { role: FirstStageLoader, served_path: "bootx64.efi", verifier: FirmwareSignatureDatabase },
+      member: extdeps.provisioning.network_boot.NetworkBootLoaderMember { role: extdeps.provisioning.network_boot.FirstStageLoader, served_path: "bootx64.efi", verifier: extdeps.provisioning.network_boot.FirmwareSignatureDatabase },
       source: PoolPackageMember {
         package: "shim-signed",
         version: "1.58+15.8-0ubuntu1",
@@ -244,7 +226,7 @@ data noble_numbat_2404_3_amd64_uefi_network_boot_chain: UbuntuNetworkBootChain =
     },
     tail: [
       UbuntuNetworkBootMember {
-        member: NetworkBootLoaderMember { role: SecondStageLoader, served_path: "grubx64.efi", verifier: ShimVendorCertificate },
+        member: extdeps.provisioning.network_boot.NetworkBootLoaderMember { role: extdeps.provisioning.network_boot.SecondStageLoader, served_path: "grubx64.efi", verifier: extdeps.provisioning.network_boot.ShimVendorCertificate },
         source: PoolPackageMember {
           package: "grub-efi-amd64-signed",
           version: "1.202.5+2.12-1ubuntu7.3",
@@ -254,33 +236,33 @@ data noble_numbat_2404_3_amd64_uefi_network_boot_chain: UbuntuNetworkBootChain =
         },
       },
       UbuntuNetworkBootMember {
-        member: NetworkBootLoaderMember { role: LoaderConfiguration, served_path: "grub/grub.cfg", verifier: NotAuthenticated },
+        member: extdeps.provisioning.network_boot.NetworkBootLoaderMember { role: extdeps.provisioning.network_boot.LoaderConfiguration, served_path: "grub/grub.cfg", verifier: extdeps.provisioning.network_boot.NotAuthenticated },
         source: RenderedByConsumer,
       },
       UbuntuNetworkBootMember {
-        member: NetworkBootLoaderMember { role: KernelImage, served_path: "vmlinuz", verifier: ShimLockProtocol },
+        member: extdeps.provisioning.network_boot.NetworkBootLoaderMember { role: extdeps.provisioning.network_boot.KernelImage, served_path: "vmlinuz", verifier: extdeps.provisioning.network_boot.ShimLockProtocol },
         source: IsoMember { iso_path: "casper/vmlinuz" },
       },
       UbuntuNetworkBootMember {
-        member: NetworkBootLoaderMember { role: InitrdImage, served_path: "initrd", verifier: NotAuthenticated },
+        member: extdeps.provisioning.network_boot.NetworkBootLoaderMember { role: extdeps.provisioning.network_boot.InitrdImage, served_path: "initrd", verifier: extdeps.provisioning.network_boot.NotAuthenticated },
         source: IsoMember { iso_path: "casper/initrd" },
       },
     ],
   },
 }
 
-data ubuntu_arm64_netboot_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ubuntu_arm64_netboot_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "documentation.ubuntu.com/server/how-to/installation/netboot-the-server-installer-via-uefi-pxe-on-arm-aarch64-arm64-and-x86-64-amd64/"
   }
 }
 
 data noble_numbat_2404_3_arm64_uefi_network_boot_chain: UbuntuNetworkBootChain = UbuntuNetworkBootChain {
   media: noble_numbat_2404_3_live_server_arm64,
-  members: FreeSemigroup {
+  members: std.algebra.FreeSemigroup {
     head: UbuntuNetworkBootMember {
-      member: NetworkBootLoaderMember { role: FirstStageLoader, served_path: "bootaa64.efi", verifier: FirmwareSignatureDatabase },
+      member: extdeps.provisioning.network_boot.NetworkBootLoaderMember { role: extdeps.provisioning.network_boot.FirstStageLoader, served_path: "bootaa64.efi", verifier: extdeps.provisioning.network_boot.FirmwareSignatureDatabase },
       source: PoolPackageMember {
         package: "shim-signed",
         version: "1.58+15.8-0ubuntu1",
@@ -291,7 +273,7 @@ data noble_numbat_2404_3_arm64_uefi_network_boot_chain: UbuntuNetworkBootChain =
     },
     tail: [
       UbuntuNetworkBootMember {
-        member: NetworkBootLoaderMember { role: SecondStageLoader, served_path: "grubaa64.efi", verifier: ShimVendorCertificate },
+        member: extdeps.provisioning.network_boot.NetworkBootLoaderMember { role: extdeps.provisioning.network_boot.SecondStageLoader, served_path: "grubaa64.efi", verifier: extdeps.provisioning.network_boot.ShimVendorCertificate },
         source: PoolPackageMember {
           package: "grub-efi-arm64-signed",
           version: "1.202.5+2.12-1ubuntu7.3",
@@ -301,33 +283,33 @@ data noble_numbat_2404_3_arm64_uefi_network_boot_chain: UbuntuNetworkBootChain =
         },
       },
       UbuntuNetworkBootMember {
-        member: NetworkBootLoaderMember { role: LoaderConfiguration, served_path: "grub/grub.cfg", verifier: NotAuthenticated },
+        member: extdeps.provisioning.network_boot.NetworkBootLoaderMember { role: extdeps.provisioning.network_boot.LoaderConfiguration, served_path: "grub/grub.cfg", verifier: extdeps.provisioning.network_boot.NotAuthenticated },
         source: RenderedByConsumer,
       },
       UbuntuNetworkBootMember {
-        member: NetworkBootLoaderMember { role: KernelImage, served_path: "arm64/vmlinuz", verifier: ShimLockProtocol },
+        member: extdeps.provisioning.network_boot.NetworkBootLoaderMember { role: extdeps.provisioning.network_boot.KernelImage, served_path: "arm64/vmlinuz", verifier: extdeps.provisioning.network_boot.ShimLockProtocol },
         source: IsoMember { iso_path: "casper/vmlinuz" },
       },
       UbuntuNetworkBootMember {
-        member: NetworkBootLoaderMember { role: InitrdImage, served_path: "arm64/initrd", verifier: NotAuthenticated },
+        member: extdeps.provisioning.network_boot.NetworkBootLoaderMember { role: extdeps.provisioning.network_boot.InitrdImage, served_path: "arm64/initrd", verifier: extdeps.provisioning.network_boot.NotAuthenticated },
         source: IsoMember { iso_path: "casper/initrd" },
       },
     ],
   },
 }
 
-fn ubuntu_casper_kernel_member_path() -> NonEmptyStr {
+fn ubuntu_casper_kernel_member_path() -> std.types.NonEmptyStr {
   "casper/vmlinuz"
 }
 
-fn ubuntu_casper_initrd_member_path() -> NonEmptyStr {
+fn ubuntu_casper_initrd_member_path() -> std.types.NonEmptyStr {
   "casper/initrd"
 }
 
 type UbuntuInstallMediaGrubConfig {
-  artifact_sha256: NonEmptyStr
+  artifact_sha256: std.types.NonEmptyStr
   content: String
-  content_sha256: NonEmptyStr
+  content_sha256: std.types.NonEmptyStr
 }
 
 data noble_numbat_2404_3_live_server_arm64_grub_cfg: UbuntuInstallMediaGrubConfig = UbuntuInstallMediaGrubConfig {
@@ -336,7 +318,7 @@ data noble_numbat_2404_3_live_server_arm64_grub_cfg: UbuntuInstallMediaGrubConfi
   content_sha256: "e1280b6cab9d57cf5a1e3b67153164cda0f730f85ebdcda14eda629995ecafe7",
 }
 
-data ubuntu_install_media_grub_configs: List<UbuntuInstallMediaGrubConfig> = [noble_numbat_2404_3_live_server_arm64_grub_cfg]
+data ubuntu_install_media_grub_configs: std.types.List<UbuntuInstallMediaGrubConfig> = [noble_numbat_2404_3_live_server_arm64_grub_cfg]
 
 fn ubuntu_install_media_grub_cfg_for(artifact: UbuntuInstallMediaArtifactRow) -> UbuntuInstallMediaGrubConfig? {
   first(flat_map(ubuntu_install_media_grub_configs, g => if (g.artifact_sha256 as String) == (artifact.content_sha256 as String) { [g] } else { [] }))

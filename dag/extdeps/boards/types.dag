@@ -1,39 +1,20 @@
 module extdeps.boards.types
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure {
-  Micrometer,
-  Watt, watt, watt_count,
-  Millimeter, millimeter_count,
-  SquareMillimeter, square_millimeter, square_millimeter_count,
-  MegatransfersPerSecond,
-}
-import extdeps.bmc.endpoint { BmcFirmwareFamily, BmcEndpoint }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.board_authority { BoardAuthorityRef }
-import extdeps.standards.motherboard_mounting_location { MountingLocationId }
-import extdeps.standards.motherboard_mounting_grid { StandardMountingGrid, standard_mounting_grid_locations }
-import std.optional { Present, Absent }
 
-import extdeps.external_authority { ExternalAuthority, CitedFigureStanding, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Motherboard"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.boards.types",
       decl_name: "BaseboardPhysicalProfile",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -41,66 +22,66 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type BoardExpansionSlot {
-  designator: NonEmptyStr
-  position: Nat
+  designator: std.types.NonEmptyStr
+  position: std.nat.Nat
 }
 
 type BoardExpansionSlots {
-  slots: List<BoardExpansionSlot>
-  positions: CitedFigureStanding
-  lane_obstacles: List<SlotLaneObstacle>
+  slots: std.types.List<BoardExpansionSlot>
+  positions: extdeps.external_authority.CitedFigureStanding
+  lane_obstacles: std.types.List<SlotLaneObstacle>
 }
 
 type SlotLaneObstacle {
-  label: NonEmptyStr
-  slot: NonEmptyStr
-  depth_from_bracket_plane: Micrometer
-  half_extent: Micrometer
-  height_above_board: Micrometer
-  standing: CitedFigureStanding
+  label: std.types.NonEmptyStr
+  slot: std.types.NonEmptyStr
+  depth_from_bracket_plane: std.measure.Micrometer
+  half_extent: std.measure.Micrometer
+  height_above_board: std.measure.Micrometer
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 type HeldManualRevision {
-  title: NonEmptyStr?
-  version_label: NonEmptyStr
-  published_label: NonEmptyStr
-  page_count: Nat
-  sha256_hex: NonEmptyStr?
-  authority: ExternalAuthority
+  title: std.types.NonEmptyStr?
+  version_label: std.types.NonEmptyStr
+  published_label: std.types.NonEmptyStr
+  page_count: std.nat.Nat
+  sha256_hex: std.types.NonEmptyStr?
+  authority: extdeps.external_authority.ExternalAuthority
 }
 
 type BaseboardCatalogRow {
-  model: BoardAuthorityRef
-  model_label: NonEmptyStr
-  vendor: Vendor<Hardware>
-  bmc_firmware: BmcFirmwareFamily
+  model: extdeps.board_authority.BoardAuthorityRef
+  model_label: std.types.NonEmptyStr
+  vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  bmc_firmware: extdeps.bmc.endpoint.BmcFirmwareFamily
   onboard_ethernet_ports: OnboardEthernetPortRows
 }
 
 type ServerBaseboard {
   catalog: BaseboardCatalogRow
-  bmc: BmcEndpoint
+  bmc: extdeps.bmc.endpoint.BmcEndpoint
 }
 
 type DimmSlotRow {
-  slots: List<NonEmptyStr>
+  slots: std.types.List<std.types.NonEmptyStr>
 }
 
 type DimmPopulation {
-  board: BoardAuthorityRef
-  slots: List<NonEmptyStr>
-  authority: ExternalAuthority
+  board: extdeps.board_authority.BoardAuthorityRef
+  slots: std.types.List<std.types.NonEmptyStr>
+  authority: extdeps.external_authority.ExternalAuthority
 }
 
 type PopulationAdmission
   = PopulationSupported
-  | PopulationUnsupported { slots: List<NonEmptyStr> }
+  | PopulationUnsupported { slots: std.types.List<std.types.NonEmptyStr> }
 
-fn slot_occurrence_count(slots: List<NonEmptyStr>, slot: NonEmptyStr) -> Int {
+fn slot_occurrence_count(slots: std.types.List<std.types.NonEmptyStr>, slot: std.types.NonEmptyStr) -> Int {
   fold(slots, init: 0, f: (acc, s) => if s == slot { acc + 1 } else { acc })
 }
 
-fn population_slots_match(a: List<NonEmptyStr>, b: List<NonEmptyStr>) -> Bool {
+fn population_slots_match(a: std.types.List<std.types.NonEmptyStr>, b: std.types.List<std.types.NonEmptyStr>) -> Bool {
   count(a) == count(b)
     && fold(
       a,
@@ -110,8 +91,8 @@ fn population_slots_match(a: List<NonEmptyStr>, b: List<NonEmptyStr>) -> Bool {
 }
 
 fn admit_population(
-  candidate: List<NonEmptyStr>,
-  documented: List<DimmPopulation>,
+  candidate: std.types.List<std.types.NonEmptyStr>,
+  documented: std.types.List<DimmPopulation>,
 ) -> PopulationAdmission {
   if any(documented, p => population_slots_match(a: p.slots, b: candidate)) {
     PopulationSupported
@@ -121,41 +102,41 @@ fn admit_population(
 }
 
 type BaseboardPhysicalProfile {
-  model_label: NonEmptyStr
-  socket_count: Nat
-  max_tdp_per_socket: Watt
-  form_factor_label: NonEmptyStr
-  width: Millimeter
-  depth: Millimeter
-  dimm_slots: Nat
-  max_data_rate: MegatransfersPerSecond
-  atx_24pin_count: Nat
-  eps_8pin_count: Nat
-  onboard_10gbe_ports: Nat
-  dedicated_management_ports: Nat
-  pcie_slots: Nat
+  model_label: std.types.NonEmptyStr
+  socket_count: std.nat.Nat
+  max_tdp_per_socket: std.measure.Watt
+  form_factor_label: std.types.NonEmptyStr
+  width: std.measure.Millimeter
+  depth: std.measure.Millimeter
+  dimm_slots: std.nat.Nat
+  max_data_rate: std.measure.MegatransfersPerSecond
+  atx_24pin_count: std.nat.Nat
+  eps_8pin_count: std.nat.Nat
+  onboard_10gbe_ports: std.nat.Nat
+  dedicated_management_ports: std.nat.Nat
+  pcie_slots: std.nat.Nat
 }
 
 fn board_profile_power_headers_match(a: BaseboardPhysicalProfile, b: BaseboardPhysicalProfile) -> Bool {
   a.atx_24pin_count == b.atx_24pin_count && a.eps_8pin_count == b.eps_8pin_count
 }
 
-fn board_profile_area(p: BaseboardPhysicalProfile) -> SquareMillimeter {
-  square_millimeter(count: millimeter_count(m: p.width) * millimeter_count(m: p.depth))
+fn board_profile_area(p: BaseboardPhysicalProfile) -> std.measure.SquareMillimeter {
+  std.measure.square_millimeter(count: std.measure.millimeter_count(m: p.width) * std.measure.millimeter_count(m: p.depth))
 }
 
-fn board_profile_sockets_per_area_permille(p: BaseboardPhysicalProfile) -> Nat {
-  p.socket_count * 1000000 / square_millimeter_count(m: board_profile_area(p: p))
+fn board_profile_sockets_per_area_permille(p: BaseboardPhysicalProfile) -> std.nat.Nat {
+  p.socket_count * 1000000 / std.measure.square_millimeter_count(m: board_profile_area(p: p))
 }
 
-fn board_profile_max_socket_power(p: BaseboardPhysicalProfile) -> Watt {
-  watt(count: p.socket_count * watt_count(w: p.max_tdp_per_socket))
+fn board_profile_max_socket_power(p: BaseboardPhysicalProfile) -> std.measure.Watt {
+  std.measure.watt(count: p.socket_count * std.measure.watt_count(w: p.max_tdp_per_socket))
 }
 
 type PowerInputPopulationStanding
-  = PowerInputPopulationSpecified { required_inputs: Nat }
-  | PowerInputMinimumOneStated { available_inputs: Nat, stated_condition: NonEmptyStr }
-  | PowerInputPopulationUnresolved { available_inputs: Nat }
+  = PowerInputPopulationSpecified { required_inputs: std.nat.Nat }
+  | PowerInputMinimumOneStated { available_inputs: std.nat.Nat, stated_condition: std.types.NonEmptyStr }
+  | PowerInputPopulationUnresolved { available_inputs: std.nat.Nat }
 
 type BoardFunction
   = BmcManagementFunction
@@ -166,21 +147,21 @@ type BoardFunction
 type OnboardEthernetBmcSharing = BmcSharingStated | BmcSharingNotStated
 
 type OnboardEthernetPortRow {
-  designator: NonEmptyStr
-  controller: NonEmptyStr
+  designator: std.types.NonEmptyStr
+  controller: std.types.NonEmptyStr
   bmc_sharing: OnboardEthernetBmcSharing
   switch: BoardFunctionSwitch
-  citation: NonEmptyStr
+  citation: std.types.NonEmptyStr
 }
 
 type OnboardEthernetPortRows
-  = PortRowsStated { rows: List<OnboardEthernetPortRow> }
-  | PortRowsNotRead { obligation: NonEmptyStr }
+  = PortRowsStated { rows: std.types.List<OnboardEthernetPortRow> }
+  | PortRowsNotRead { obligation: std.types.NonEmptyStr }
 
 type BoardFunctionSwitch
-  = JumperSwitch { designator: NonEmptyStr, off_position: NonEmptyStr, citation: NonEmptyStr }
-  | FirmwareSetupSwitch { menu: NonEmptyStr, item: NonEmptyStr, off_meaning: NonEmptyStr, citation: NonEmptyStr }
-  | SwitchNotStated { coarser: NonEmptyStr? }
+  = JumperSwitch { designator: std.types.NonEmptyStr, off_position: std.types.NonEmptyStr, citation: std.types.NonEmptyStr }
+  | FirmwareSetupSwitch { menu: std.types.NonEmptyStr, item: std.types.NonEmptyStr, off_meaning: std.types.NonEmptyStr, citation: std.types.NonEmptyStr }
+  | SwitchNotStated { coarser: std.types.NonEmptyStr? }
 
 type BoardLocationStanding
   = HoleCorrespondenceInferred
@@ -210,32 +191,32 @@ fn standoff_placement(standing: BoardLocationStanding) -> StandoffPlacementDecis
 }
 
 type BoardStandardLocationCorrespondence sole_constructor {
-  location: MountingLocationId
+  location: extdeps.standards.motherboard_mounting_location.MountingLocationId
   standing: BoardLocationStanding
 }
 
 fn board_location_correspondence(
-  location: MountingLocationId,
+  location: extdeps.standards.motherboard_mounting_location.MountingLocationId,
   standing: BoardLocationStanding,
 ) -> BoardStandardLocationCorrespondence {
   BoardStandardLocationCorrespondence { location: location, standing: standing }
 }
 
 type BoardStandardLocationRoster sole_constructor {
-  grid: StandardMountingGrid
-  locations: List<BoardStandardLocationCorrespondence>
+  grid: extdeps.standards.motherboard_mounting_grid.StandardMountingGrid
+  locations: std.types.List<BoardStandardLocationCorrespondence>
 }
 
 fn board_standard_location_roster(
-  grid: StandardMountingGrid,
-  locations: List<BoardStandardLocationCorrespondence>,
+  grid: extdeps.standards.motherboard_mounting_grid.StandardMountingGrid,
+  locations: std.types.List<BoardStandardLocationCorrespondence>,
 ) -> BoardStandardLocationRoster? {
-  let population = standard_mounting_grid_locations(grid: grid)
+  let population = extdeps.standards.motherboard_mounting_grid.standard_mounting_grid_locations(grid: grid)
   if count(locations) > 0
     && all(locations, r => count(filter(population, m => m.id == r.location)) == 1)
     && all(locations, r => count(filter(locations, x => x.location == r.location)) == 1) {
-    Present { value: BoardStandardLocationRoster { grid: grid, locations: locations } }
+    std.optional.Present { value: BoardStandardLocationRoster { grid: grid, locations: locations } }
   } else {
-    Absent
+    std.optional.Absent
   }
 }

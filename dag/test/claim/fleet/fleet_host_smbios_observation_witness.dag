@@ -1,207 +1,62 @@
 module test.claim.fleet.fleet_host_smbios_observation_witness
 
-import test.claim.fleet.reach_admission_fixture { fixture_fleet_read_admission }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import std.content_hash {
-  ContentHash,
-  ContentHashEqual,
-  Sha256Digest,
-  Sha256DigestHex,
-  Sha256Hash,
-  compare_content_hash,
-}
-import std.algebra { string_contains }
-import std.list { first_where }
-import std.dissolution { BoundDissolution, DeclarationAppears, DissolutionFired, DissolutionPending }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.linux.dmi_id { DmiBoardSerial, dmi_id_attribute_path }
-import gunbc.machine_intake.subject {
-  BmcFru,
-  BoardSerialContradictory,
-  BoardSerialObservation,
-  HostSmbios,
-  PlatformExpectation,
-  UnitIdentityInputs,
-  BmcObserved,
-  ProviderResource,
-  BoardUnitKey,
-  UnitKey,
-  UnitKeyBound,
-  UnitKeyRefused,
-  MachineIntakeSubject,
-  IntakeAttemptId,
-  qualification_subject_of,
-}
-import gunbc.machine_intake.receipt { EvidenceRef }
-import gunbc.fleet.fleet_host_identity {
-  operator_host_6ce85c,
-  operator_host_mtcollins1,
-  operator_host_srv1,
-  operator_host_srv10,
-  operator_host_srv11,
-  operator_host_srv12,
-  operator_host_srv2,
-  operator_host_srv3,
-  operator_host_srv4,
-  operator_host_srv9,
-}
-import gunbc.fleet.fleet_intent { srv1_baseboard, srv2_baseboard, srv4_baseboard }
-import gunbc.fleet.fleet_enrollment { enrollment_for_host }
-import gunbc.fleet.fleet_enrollment { HostEnrollmentIntent }
-import gunbc.host.physical_machine_binding { PhysicalMachineAdmitted, PhysicalMachineEnrolledHost, PhysicalMachineRefused, physical_machine_admission }
-import gunbc.design_ruling { fleet_observation_deferral_2026_11_12 }
-import gunbc.machine_intake.mtcollins1_bmc_secure_observation { mtcollins1_assembly, mtcollins1_firmware_manifest }
-import gunbc.fleet.fleet_host_backing {
-  HostBacking,
-  HostUnitNotOwned,
-  HostUnitRefused,
-  HostUnitResolved,
-  HostUnitUnobserved,
-  OwnedMachine,
-  provisioning_over_bmc_via_virtual_media,
-  resolve_host_unit,
-}
-import gunbc.fleet.fleet_machine_unit_binding {
-  MachineUnitEvidence,
-  admit_machine_units,
-  fleet_machine_unit_admission,
-  machine_unit_admission_refusals,
-  machine_unit_standing_in,
-}
-import gunbc.fleet.fleet_host_smbios_observation {
-  BoardModelNotTheFleetRow,
-  BoardModelUnreadable,
-  BoardSerialBlank,
-  BoardSerialNotAttributedToARead,
-  BoardSerialObserved,
-  BoardSerialPathsDisagree,
-  BoardSerialReadRefused,
-  BoardSerialUnreadable,
-  HostAnsweredAsAnotherHost,
-  HostSmbiosBoardSerialStanding,
-  HostSmbiosReading,
-  KernelFactPrint,
-  SmbiosFieldBlank,
-  SmbiosFieldReading,
-  SmbiosFieldUnreadable,
-  SmbiosFieldValue,
-  SmbiosReadInvocation,
-  SmbiosTableDecode,
-  SysfsDmiAttributePrint,
-  TranscriptAgrees,
-  TranscriptBoardNameDiffers,
-  TranscriptKernelReleaseDiffers,
-  TranscriptDigestCrossFamily,
-  TranscriptDigestDiffers,
-  TranscriptPrintedDigestUnverifiable,
-  TranscriptRecordedBlank,
-  TranscriptRecordedUnreadable,
-  board_serial_observations_from_both_sources,
-  host_smbios_board_serial_observations,
-  host_smbios_board_serial_standing,
-  inband_smbios_board_parse_fork_dissolution,
-  smbios_read_is_an_identity_read,
-  BmcFruSecondSource,
-  bmc_fru_second_source_capability,
-  bmc_fru_second_source_status,
-  inband_smbios_read_procedure,
-  srv4_bmc_fru_second_source,
-  srv1_host_smbios_reading,
-  srv1_host_smbios_board_serial_standing,
-  srv1_host_smbios_unit_identity_inputs,
-  srv1_bmc_fru_second_source,
-  srv1_host_smbios_transcript_digest,
 
-  srv4_host_smbios_board_serial_standing,
-  srv4_host_smbios_reading,
-  srv4_host_smbios_transcript_digest,
-  BmcFruCaptureAgrees,
-  BmcFruCaptureDigestDiffers,
-  BmcFruCaptureNotTaken,
-  srv2_bmc_fru_capture_digest,
-  BmcFruDischarged,
-  out_of_band_arm,
-  srv4_bmc_fru_capture_standing,
-  srv1_bmc_fru_capture_standing,
-  srv2_bmc_fru_capture_standing,
-  BmcFruCaptureSerialDiffers,
-  capture_field,
-  ObservationDeferral,
-  observation_deferral_status,
-  observation_deferrals,
-  srv2_bmc_fru_second_source,
-  srv2_host_smbios_board_serial_standing,
-  srv2_host_smbios_reading,
-  srv2_host_smbios_transcript_digest,
-  srv2_host_smbios_unit_identity_inputs,
-  verify_bmc_fru_board_serial_capture,
-  verify_host_smbios_reading_transcript,
-}
 
-import gunbc.integration_concern {
-  declaration_identity,
-  ConcernDisposition,
-  Integrated,
-}
-import gunbc.integration_concern.inband_smbios_board_parse_fleet_and_arrival_lanes { inband_smbios_board_parse_fleet_and_arrival_lanes }
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data srv4_observed_serial: std.types.NonEmptyStr = "NS1NG4000900022"
 
-data srv4_observed_serial: NonEmptyStr = "NS1NG4000900022"
+fn srv4_fleet_board_row() -> std.types.NonEmptyStr { gunbc.fleet.fleet_intent.srv4_baseboard.catalog.model_label }
 
-fn srv4_fleet_board_row() -> NonEmptyStr { srv4_baseboard.catalog.model_label }
-
-fn srv4_backing() -> HostBacking {
-  OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() }
+fn srv4_backing() -> gunbc.fleet.fleet_host_backing.HostBacking {
+  gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media() }
 }
 
 test fn srv4_reading_is_recorded_and_a2_admits_it() -> Bool {
-  let standing_says_board = match srv4_host_smbios_board_serial_standing {
-    BoardSerialObserved { machine: m, observation: o, observed_at_utc: at, evidence: _ } =>
-      (m == operator_host_srv4) && (o.source == HostSmbios) && (o.serial == srv4_observed_serial) && (at == srv4_host_smbios_reading.observed_at_utc)
-    BoardSerialReadRefused { machine: _, cause: _ } => false
+  let standing_says_board = match gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_board_serial_standing {
+    gunbc.fleet.fleet_host_smbios_observation.BoardSerialObserved { machine: m, observation: o, observed_at_utc: at, evidence: _ } =>
+      (m == gunbc.fleet.fleet_host_identity.operator_host_srv4) && (o.source == gunbc.machine_intake.subject.HostSmbios) && (o.serial == srv4_observed_serial) && (at == gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.observed_at_utc)
+    gunbc.fleet.fleet_host_smbios_observation.BoardSerialReadRefused { machine: _, cause: _ } => false
   }
-  let admission_says_bound = match machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: operator_host_srv4) {
-    Present { value: UnitKeyBound { key: k } } => (k.value as String) == (srv4_observed_serial as String)
+  let admission_says_bound = match gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(admission: gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission, machine: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+    std.optional.Present { value: gunbc.machine_intake.subject.UnitKeyBound { key: k } } => (k.value as String) == (srv4_observed_serial as String)
     _ => false
   }
   standing_says_board && admission_says_bound
 }
 
 test fn adding_the_srv4_reading_leaves_no_machine_refused() -> Bool {
-  machine_unit_admission_refusals(standings: fleet_machine_unit_admission.standings).length() == 0
+  gunbc.fleet.fleet_machine_unit_binding.machine_unit_admission_refusals(standings: gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission.standings).length() == 0
 }
 
 test fn srv4_backing_row_resolves_the_unit_it_was_read_to() -> Bool {
-  match enrollment_for_host(host: operator_host_srv4) {
-    Present { value: intent } => match resolve_host_unit(backing: intent.backing, unit_standing: machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: intent.host)) {
-      HostUnitResolved { unit: u } => (u.value as String) == (srv4_observed_serial as String)
+  match gunbc.fleet.fleet_enrollment.enrollment_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+    std.optional.Present { value: intent } => match gunbc.fleet.fleet_host_backing.resolve_host_unit(backing: intent.backing, unit_standing: gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(admission: gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission, machine: intent.host)) {
+      gunbc.fleet.fleet_host_backing.HostUnitResolved { unit: u } => (u.value as String) == (srv4_observed_serial as String)
       _ => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn srv4_is_admitted_on_one_in_band_source_and_claims_no_fru_agreement() -> Bool {
-  let observations = host_smbios_board_serial_observations(standing: srv4_host_smbios_board_serial_standing)
+  let observations = gunbc.fleet.fleet_host_smbios_observation.host_smbios_board_serial_observations(standing: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_board_serial_standing)
   let one_in_band = (observations |> count) == 1
-    && (observations |> any(o => (o.source == HostSmbios) && (o.serial == srv4_observed_serial)))
+    && (observations |> any(o => (o.source == gunbc.machine_intake.subject.HostSmbios) && (o.serial == srv4_observed_serial)))
   let no_fru_arm = !(observations |> any(o => match o.source {
-    BmcFru => true
-    HostSmbios => false
+    gunbc.machine_intake.subject.BmcFru => true
+    gunbc.machine_intake.subject.HostSmbios => false
     InbandHostBoard => false
-    PlatformExpectation => false
+    gunbc.machine_intake.subject.PlatformExpectation => false
   }))
   one_in_band && no_fru_arm
 }
 
 test fn the_committed_transcript_agrees_with_the_recorded_reading() -> Bool {
-  match verify_host_smbios_reading_transcript(reading: srv4_host_smbios_reading) {
-    TranscriptAgrees { digest: d } =>
-      match compare_content_hash(left: d, right: srv4_host_smbios_transcript_digest) {
-        ContentHashEqual => true
+  match gunbc.fleet.fleet_host_smbios_observation.verify_host_smbios_reading_transcript(reading: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading) {
+    gunbc.fleet.fleet_host_smbios_observation.TranscriptAgrees { digest: d } =>
+      match std.content_hash.compare_content_hash(left: d, right: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_transcript_digest) {
+        std.content_hash.ContentHashEqual => true
         _ => false
       }
     _ => false
@@ -209,13 +64,13 @@ test fn the_committed_transcript_agrees_with_the_recorded_reading() -> Bool {
 }
 
 test fn a_digest_that_no_longer_matches_the_transcript_refuses() -> Bool {
-  let drifted = reading_citing(digest: Sha256Hash(Sha256Digest {
+  let drifted = reading_citing(digest: std.content_hash.Sha256Hash(std.content_hash.Sha256Digest {
     hex: "0000000000000000000000000000000000000000000000000000000000000000",
   }))
-  match verify_host_smbios_reading_transcript(reading: drifted) {
-    TranscriptDigestDiffers { recorded: r, printed: _ } =>
+  match gunbc.fleet.fleet_host_smbios_observation.verify_host_smbios_reading_transcript(reading: drifted) {
+    gunbc.fleet.fleet_host_smbios_observation.TranscriptDigestDiffers { recorded: r, printed: _ } =>
       match r {
-        Sha256Hash(d) => (d.hex as String)
+        std.content_hash.Sha256Hash(d) => (d.hex as String)
           == "0000000000000000000000000000000000000000000000000000000000000000"
         _ => false
       }
@@ -224,136 +79,136 @@ test fn a_digest_that_no_longer_matches_the_transcript_refuses() -> Bool {
 }
 
 test fn every_recorded_invocation_is_an_identity_read() -> Bool {
-  srv4_host_smbios_reading.invocations |> all(i => smbios_read_is_an_identity_read(invocation: i))
+  gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.invocations |> all(i => gunbc.fleet.fleet_host_smbios_observation.smbios_read_is_an_identity_read(invocation: i))
 }
 
 test fn the_serial_is_attributed_to_the_dmi_board_serial_attribute() -> Bool {
-  srv4_host_smbios_reading.invocations |> any(i => match i {
-    SysfsDmiAttributePrint { path: p, privileged: _ } => (p as String) == dmi_id_attribute_path(attribute: DmiBoardSerial)
-    SmbiosTableDecode { table: t } => t == 2
-    KernelFactPrint { fact: _ } => false
+  gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.invocations |> any(i => match i {
+    gunbc.fleet.fleet_host_smbios_observation.SysfsDmiAttributePrint { path: p, privileged: _ } => (p as String) == extdeps.linux.dmi_id.dmi_id_attribute_path(attribute: extdeps.linux.dmi_id.DmiBoardSerial)
+    gunbc.fleet.fleet_host_smbios_observation.SmbiosTableDecode { table: t } => t == 2
+    gunbc.fleet.fleet_host_smbios_observation.KernelFactPrint { fact: _ } => false
   })
 }
 
-fn reading_citing(digest: ContentHash) -> HostSmbiosReading {
-  HostSmbiosReading {
-    machine: srv4_host_smbios_reading.machine,
-    observed_at_utc: srv4_host_smbios_reading.observed_at_utc,
-    principal: srv4_host_smbios_reading.principal,
-    transport: srv4_host_smbios_reading.transport,
-    invocations: srv4_host_smbios_reading.invocations,
-    transcript: EvidenceRef { label: srv4_host_smbios_reading.transcript.label, digest: digest },
-    kernel_hostname: srv4_host_smbios_reading.kernel_hostname,
-    kernel_release_machine: srv4_host_smbios_reading.kernel_release_machine,
-    board_vendor: srv4_host_smbios_reading.board_vendor,
-    board_name: srv4_host_smbios_reading.board_name,
-    board_serial: srv4_host_smbios_reading.board_serial,
-    board_serial_from_smbios_table: srv4_host_smbios_reading.board_serial_from_smbios_table,
+fn reading_citing(digest: std.content_hash.ContentHash) -> gunbc.fleet.fleet_host_smbios_observation.HostSmbiosReading {
+  gunbc.fleet.fleet_host_smbios_observation.HostSmbiosReading {
+    machine: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.machine,
+    observed_at_utc: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.observed_at_utc,
+    principal: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.principal,
+    transport: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.transport,
+    invocations: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.invocations,
+    transcript: gunbc.machine_intake.receipt.EvidenceRef { label: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.transcript.label, digest: digest },
+    kernel_hostname: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.kernel_hostname,
+    kernel_release_machine: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.kernel_release_machine,
+    board_vendor: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.board_vendor,
+    board_name: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.board_name,
+    board_serial: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.board_serial,
+    board_serial_from_smbios_table: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.board_serial_from_smbios_table,
   }
 }
 
 fn planted_reading(
-  board_serial: SmbiosFieldReading,
-  kernel_hostname: NonEmptyStr,
-  board_name: SmbiosFieldReading,
-  invocations: List<SmbiosReadInvocation>,
-) -> HostSmbiosReading {
-  HostSmbiosReading {
-    machine: operator_host_srv4,
-    observed_at_utc: srv4_host_smbios_reading.observed_at_utc,
-    principal: srv4_host_smbios_reading.principal,
-    transport: srv4_host_smbios_reading.transport,
+  board_serial: gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldReading,
+  kernel_hostname: std.types.NonEmptyStr,
+  board_name: gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldReading,
+  invocations: std.types.List<gunbc.fleet.fleet_host_smbios_observation.SmbiosReadInvocation>,
+) -> gunbc.fleet.fleet_host_smbios_observation.HostSmbiosReading {
+  gunbc.fleet.fleet_host_smbios_observation.HostSmbiosReading {
+    machine: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+    observed_at_utc: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.observed_at_utc,
+    principal: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.principal,
+    transport: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.transport,
     invocations: invocations,
-    transcript: srv4_host_smbios_reading.transcript,
+    transcript: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.transcript,
     kernel_hostname: kernel_hostname,
-    kernel_release_machine: srv4_host_smbios_reading.kernel_release_machine,
-    board_vendor: srv4_host_smbios_reading.board_vendor,
+    kernel_release_machine: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.kernel_release_machine,
+    board_vendor: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.board_vendor,
     board_name: board_name,
     board_serial: board_serial,
-    board_serial_from_smbios_table: srv4_host_smbios_reading.board_serial_from_smbios_table,
+    board_serial_from_smbios_table: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.board_serial_from_smbios_table,
   }
 }
 
-fn srv4_reads() -> List<SmbiosReadInvocation> { srv4_host_smbios_reading.invocations }
+fn srv4_reads() -> std.types.List<gunbc.fleet.fleet_host_smbios_observation.SmbiosReadInvocation> { gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.invocations }
 
-fn board_model_read() -> SmbiosFieldReading { SmbiosFieldValue { value: "ALTRAD8UD-1L2T" } }
+fn board_model_read() -> gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldReading { gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldValue { value: "ALTRAD8UD-1L2T" } }
 
-fn cutover_stops_for(standing: HostSmbiosBoardSerialStanding) -> Bool {
-  let observations = host_smbios_board_serial_observations(standing: standing)
-  let admission = admit_machine_units(evidence: [
-    MachineUnitEvidence { machine: operator_host_srv4, inputs: BmcObserved {
-      bmc_endpoint: srv4_baseboard.bmc,
+fn cutover_stops_for(standing: gunbc.fleet.fleet_host_smbios_observation.HostSmbiosBoardSerialStanding) -> Bool {
+  let observations = gunbc.fleet.fleet_host_smbios_observation.host_smbios_board_serial_observations(standing: standing)
+  let admission = gunbc.fleet.fleet_machine_unit_binding.admit_machine_units(evidence: [
+    gunbc.fleet.fleet_machine_unit_binding.MachineUnitEvidence { machine: gunbc.fleet.fleet_host_identity.operator_host_srv4, inputs: gunbc.machine_intake.subject.BmcObserved {
+      bmc_endpoint: gunbc.fleet.fleet_intent.srv4_baseboard.bmc,
       board_serial_observations: observations,
-    }, out_of_band: OutOfBandNeverTaken { machine: operator_host_srv4 } },
+    }, out_of_band: OutOfBandNeverTaken { machine: gunbc.fleet.fleet_host_identity.operator_host_srv4 } },
   ])
-  let unit = machine_unit_standing_in(admission: admission, machine: operator_host_srv4)
-  match resolve_host_unit(backing: srv4_backing(), unit_standing: unit) {
-    HostUnitRefused { cause: _ } => (observations |> count) == 0
-    HostUnitResolved { unit: _ } => false
-    HostUnitUnobserved { trigger: _ } => false
-    HostUnitNotOwned => false
+  let unit = gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(admission: admission, machine: gunbc.fleet.fleet_host_identity.operator_host_srv4)
+  match gunbc.fleet.fleet_host_backing.resolve_host_unit(backing: srv4_backing(), unit_standing: unit) {
+    gunbc.fleet.fleet_host_backing.HostUnitRefused { cause: _ } => (observations |> count) == 0
+    gunbc.fleet.fleet_host_backing.HostUnitResolved { unit: _ } => false
+    gunbc.fleet.fleet_host_backing.HostUnitUnobserved { trigger: _ } => false
+    gunbc.fleet.fleet_host_backing.HostUnitNotOwned => false
   }
 }
 
 test fn a_machine_that_has_never_been_read_is_unobserved_not_refused() -> Bool {
-  match resolve_host_unit(backing: srv4_backing(), unit_standing: Absent) {
-    HostUnitUnobserved { trigger: t } => string_contains(s: t.capability, pattern: "board serial")
+  match gunbc.fleet.fleet_host_backing.resolve_host_unit(backing: srv4_backing(), unit_standing: std.optional.Absent) {
+    gunbc.fleet.fleet_host_backing.HostUnitUnobserved { trigger: t } => std.algebra.string_contains(s: t.capability, pattern: "board serial")
     _ => false
   }
 }
 
 test fn an_unreadable_board_serial_refuses_and_stops_the_cutover() -> Bool {
-  let standing = host_smbios_board_serial_standing(
+  let standing = gunbc.fleet.fleet_host_smbios_observation.host_smbios_board_serial_standing(
     reading: planted_reading(
-      board_serial: SmbiosFieldUnreadable { detail: "<unreadable-without-privilege>" },
-      kernel_hostname: srv4_host_smbios_reading.kernel_hostname,
+      board_serial: gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldUnreadable { detail: "<unreadable-without-privilege>" },
+      kernel_hostname: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.kernel_hostname,
       board_name: board_model_read(),
       invocations: srv4_reads(),
     ),
     fleet_board_row: srv4_fleet_board_row(),
   )
   (match standing {
-    BoardSerialReadRefused { machine: m, cause: BoardSerialUnreadable { detail: _ } } => m == operator_host_srv4
+    gunbc.fleet.fleet_host_smbios_observation.BoardSerialReadRefused { machine: m, cause: gunbc.fleet.fleet_host_smbios_observation.BoardSerialUnreadable { detail: _ } } => m == gunbc.fleet.fleet_host_identity.operator_host_srv4
     _ => false
   }) && cutover_stops_for(standing: standing)
 }
 
 test fn a_blank_board_serial_refuses_and_stops_the_cutover() -> Bool {
-  let standing = host_smbios_board_serial_standing(
+  let standing = gunbc.fleet.fleet_host_smbios_observation.host_smbios_board_serial_standing(
     reading: planted_reading(
-      board_serial: SmbiosFieldBlank,
-      kernel_hostname: srv4_host_smbios_reading.kernel_hostname,
+      board_serial: gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldBlank,
+      kernel_hostname: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.kernel_hostname,
       board_name: board_model_read(),
       invocations: srv4_reads(),
     ),
     fleet_board_row: srv4_fleet_board_row(),
   )
   (match standing {
-    BoardSerialReadRefused { machine: _, cause: BoardSerialBlank } => true
+    gunbc.fleet.fleet_host_smbios_observation.BoardSerialReadRefused { machine: _, cause: gunbc.fleet.fleet_host_smbios_observation.BoardSerialBlank } => true
     _ => false
   }) && cutover_stops_for(standing: standing)
 }
 
 test fn a_serial_not_attributed_to_a_read_refuses_and_stops_the_cutover() -> Bool {
-  let standing = host_smbios_board_serial_standing(
+  let standing = gunbc.fleet.fleet_host_smbios_observation.host_smbios_board_serial_standing(
     reading: planted_reading(
-      board_serial: SmbiosFieldValue { value: srv4_observed_serial },
-      kernel_hostname: srv4_host_smbios_reading.kernel_hostname,
+      board_serial: gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldValue { value: srv4_observed_serial },
+      kernel_hostname: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.kernel_hostname,
       board_name: board_model_read(),
-      invocations: [ KernelFactPrint { fact: "hostname" } ],
+      invocations: [ gunbc.fleet.fleet_host_smbios_observation.KernelFactPrint { fact: "hostname" } ],
     ),
     fleet_board_row: srv4_fleet_board_row(),
   )
   (match standing {
-    BoardSerialReadRefused { machine: _, cause: BoardSerialNotAttributedToARead } => true
+    gunbc.fleet.fleet_host_smbios_observation.BoardSerialReadRefused { machine: _, cause: gunbc.fleet.fleet_host_smbios_observation.BoardSerialNotAttributedToARead } => true
     _ => false
   }) && cutover_stops_for(standing: standing)
 }
 
 test fn a_host_answering_as_another_machine_refuses_and_stops_the_cutover() -> Bool {
-  let standing = host_smbios_board_serial_standing(
+  let standing = gunbc.fleet.fleet_host_smbios_observation.host_smbios_board_serial_standing(
     reading: planted_reading(
-      board_serial: SmbiosFieldValue { value: srv4_observed_serial },
+      board_serial: gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldValue { value: srv4_observed_serial },
       kernel_hostname: "srv9",
       board_name: board_model_read(),
       invocations: srv4_reads(),
@@ -361,95 +216,95 @@ test fn a_host_answering_as_another_machine_refuses_and_stops_the_cutover() -> B
     fleet_board_row: srv4_fleet_board_row(),
   )
   (match standing {
-    BoardSerialReadRefused { machine: _, cause: HostAnsweredAsAnotherHost { asked: a, answered_as: b } } =>
-      (a == srv4_host_smbios_reading.kernel_hostname) && (b == "srv9")
+    gunbc.fleet.fleet_host_smbios_observation.BoardSerialReadRefused { machine: _, cause: gunbc.fleet.fleet_host_smbios_observation.HostAnsweredAsAnotherHost { asked: a, answered_as: b } } =>
+      (a == gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.kernel_hostname) && (b == "srv9")
     _ => false
   }) && cutover_stops_for(standing: standing)
 }
 
 test fn a_board_that_is_not_the_fleets_row_for_that_machine_refuses_and_stops_the_cutover() -> Bool {
-  let standing = host_smbios_board_serial_standing(
+  let standing = gunbc.fleet.fleet_host_smbios_observation.host_smbios_board_serial_standing(
     reading: planted_reading(
-      board_serial: SmbiosFieldValue { value: srv4_observed_serial },
-      kernel_hostname: srv4_host_smbios_reading.kernel_hostname,
-      board_name: SmbiosFieldValue { value: "X11DPi-NST" },
+      board_serial: gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldValue { value: srv4_observed_serial },
+      kernel_hostname: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.kernel_hostname,
+      board_name: gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldValue { value: "X11DPi-NST" },
       invocations: srv4_reads(),
     ),
     fleet_board_row: srv4_fleet_board_row(),
   )
   (match standing {
-    BoardSerialReadRefused { machine: _, cause: BoardModelNotTheFleetRow { asked: _, board_read: b, fleet_row: _ } } =>
+    gunbc.fleet.fleet_host_smbios_observation.BoardSerialReadRefused { machine: _, cause: gunbc.fleet.fleet_host_smbios_observation.BoardModelNotTheFleetRow { asked: _, board_read: b, fleet_row: _ } } =>
       (b as String) == "X11DPi-NST"
     _ => false
   }) && cutover_stops_for(standing: standing)
 }
 
 test fn an_unreadable_board_model_refuses_and_stops_the_cutover() -> Bool {
-  let standing = host_smbios_board_serial_standing(
+  let standing = gunbc.fleet.fleet_host_smbios_observation.host_smbios_board_serial_standing(
     reading: planted_reading(
-      board_serial: SmbiosFieldValue { value: srv4_observed_serial },
-      kernel_hostname: srv4_host_smbios_reading.kernel_hostname,
-      board_name: SmbiosFieldUnreadable { detail: "<unreadable-without-privilege>" },
+      board_serial: gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldValue { value: srv4_observed_serial },
+      kernel_hostname: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.kernel_hostname,
+      board_name: gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldUnreadable { detail: "<unreadable-without-privilege>" },
       invocations: srv4_reads(),
     ),
     fleet_board_row: srv4_fleet_board_row(),
   )
   (match standing {
-    BoardSerialReadRefused { machine: _, cause: BoardModelUnreadable { detail: _ } } => true
+    gunbc.fleet.fleet_host_smbios_observation.BoardSerialReadRefused { machine: _, cause: gunbc.fleet.fleet_host_smbios_observation.BoardModelUnreadable { detail: _ } } => true
     _ => false
   }) && cutover_stops_for(standing: standing)
 }
 
 test fn a_contradictory_fru_reading_refuses_at_a2_and_binds_nothing() -> Bool {
-  let admission = admit_machine_units(evidence: [
-    MachineUnitEvidence { machine: operator_host_srv4, inputs: BmcObserved {
-      bmc_endpoint: srv4_baseboard.bmc,
+  let admission = gunbc.fleet.fleet_machine_unit_binding.admit_machine_units(evidence: [
+    gunbc.fleet.fleet_machine_unit_binding.MachineUnitEvidence { machine: gunbc.fleet.fleet_host_identity.operator_host_srv4, inputs: gunbc.machine_intake.subject.BmcObserved {
+      bmc_endpoint: gunbc.fleet.fleet_intent.srv4_baseboard.bmc,
       board_serial_observations: [
-        BoardSerialObservation { source: HostSmbios, serial: srv4_observed_serial },
-        BoardSerialObservation { source: BmcFru, serial: "SOME-OTHER-BOARD-SERIAL" },
+        gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.HostSmbios, serial: srv4_observed_serial },
+        gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.BmcFru, serial: "SOME-OTHER-BOARD-SERIAL" },
       ],
-    }, out_of_band: OutOfBandNeverTaken { machine: operator_host_srv4 } },
+    }, out_of_band: OutOfBandNeverTaken { machine: gunbc.fleet.fleet_host_identity.operator_host_srv4 } },
   ])
-  match machine_unit_standing_in(admission: admission, machine: operator_host_srv4) {
-    Present { value: UnitKeyRefused { cause: BoardSerialContradictory } } => true
+  match gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(admission: admission, machine: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+    std.optional.Present { value: gunbc.machine_intake.subject.UnitKeyRefused { cause: gunbc.machine_intake.subject.BoardSerialContradictory } } => true
     _ => false
   }
 }
 
 test fn agreeing_fru_and_smbios_readings_bind_the_one_unit() -> Bool {
-  let admission = admit_machine_units(evidence: [
-    MachineUnitEvidence { machine: operator_host_srv4, inputs: BmcObserved {
-      bmc_endpoint: srv4_baseboard.bmc,
+  let admission = gunbc.fleet.fleet_machine_unit_binding.admit_machine_units(evidence: [
+    gunbc.fleet.fleet_machine_unit_binding.MachineUnitEvidence { machine: gunbc.fleet.fleet_host_identity.operator_host_srv4, inputs: gunbc.machine_intake.subject.BmcObserved {
+      bmc_endpoint: gunbc.fleet.fleet_intent.srv4_baseboard.bmc,
       board_serial_observations: [
-        BoardSerialObservation { source: HostSmbios, serial: srv4_observed_serial },
-        BoardSerialObservation { source: BmcFru, serial: srv4_observed_serial },
+        gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.HostSmbios, serial: srv4_observed_serial },
+        gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.BmcFru, serial: srv4_observed_serial },
       ],
-    }, out_of_band: OutOfBandNeverTaken { machine: operator_host_srv4 } },
+    }, out_of_band: OutOfBandNeverTaken { machine: gunbc.fleet.fleet_host_identity.operator_host_srv4 } },
   ])
-  match machine_unit_standing_in(admission: admission, machine: operator_host_srv4) {
-    Present { value: UnitKeyBound { key: k } } => (k.value as String) == (srv4_observed_serial as String)
+  match gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(admission: admission, machine: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+    std.optional.Present { value: gunbc.machine_intake.subject.UnitKeyBound { key: k } } => (k.value as String) == (srv4_observed_serial as String)
     _ => false
   }
 }
 
 test fn the_seller_row_agrees_with_the_hardware_read() -> Bool {
-  let admission = admit_machine_units(evidence: [
-    MachineUnitEvidence { machine: operator_host_srv4, inputs: BmcObserved {
-      bmc_endpoint: srv4_baseboard.bmc,
+  let admission = gunbc.fleet.fleet_machine_unit_binding.admit_machine_units(evidence: [
+    gunbc.fleet.fleet_machine_unit_binding.MachineUnitEvidence { machine: gunbc.fleet.fleet_host_identity.operator_host_srv4, inputs: gunbc.machine_intake.subject.BmcObserved {
+      bmc_endpoint: gunbc.fleet.fleet_intent.srv4_baseboard.bmc,
       board_serial_observations: [
-        BoardSerialObservation { source: HostSmbios, serial: srv4_observed_serial },
-        BoardSerialObservation { source: PlatformExpectation, serial: srv4_observed_serial },
+        gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.HostSmbios, serial: srv4_observed_serial },
+        gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.PlatformExpectation, serial: srv4_observed_serial },
       ],
-    }, out_of_band: OutOfBandNeverTaken { machine: operator_host_srv4 } },
+    }, out_of_band: OutOfBandNeverTaken { machine: gunbc.fleet.fleet_host_identity.operator_host_srv4 } },
   ])
-  match machine_unit_standing_in(admission: admission, machine: operator_host_srv4) {
-    Present { value: UnitKeyBound { key: k } } => (k.value as String) == (srv4_observed_serial as String)
+  match gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(admission: admission, machine: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+    std.optional.Present { value: gunbc.machine_intake.subject.UnitKeyBound { key: k } } => (k.value as String) == (srv4_observed_serial as String)
     _ => false
   }
 }
 
-fn reading_with_kernel_release(reading: HostSmbiosReading, printed_release: NonEmptyStr) -> HostSmbiosReading {
-  HostSmbiosReading {
+fn reading_with_kernel_release(reading: gunbc.fleet.fleet_host_smbios_observation.HostSmbiosReading, printed_release: std.types.NonEmptyStr) -> gunbc.fleet.fleet_host_smbios_observation.HostSmbiosReading {
+  gunbc.fleet.fleet_host_smbios_observation.HostSmbiosReading {
     machine: reading.machine,
     observed_at_utc: reading.observed_at_utc,
     principal: reading.principal,
@@ -467,11 +322,11 @@ fn reading_with_kernel_release(reading: HostSmbiosReading, printed_release: NonE
 
 test fn a_kernel_release_the_transcript_does_not_print_refuses() -> Bool {
   let planted = reading_with_kernel_release(
-    reading: reading_citing(digest: srv4_host_smbios_transcript_digest),
+    reading: reading_citing(digest: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_transcript_digest),
     printed_release: "Linux 5.15.0-25-generic x86_64",
   )
-  match verify_host_smbios_reading_transcript(reading: planted) {
-    TranscriptKernelReleaseDiffers { recorded: r, printed: p } =>
+  match gunbc.fleet.fleet_host_smbios_observation.verify_host_smbios_reading_transcript(reading: planted) {
+    gunbc.fleet.fleet_host_smbios_observation.TranscriptKernelReleaseDiffers { recorded: r, printed: p } =>
       ((r as String) == "Linux 5.15.0-25-generic x86_64")
         && ((p as String) == "Linux 6.8.0-147-generic aarch64")
     _ => false
@@ -479,28 +334,28 @@ test fn a_kernel_release_the_transcript_does_not_print_refuses() -> Bool {
 }
 
 test fn both_machines_kernel_release_is_the_line_their_hosts_printed() -> Bool {
-  match verify_host_smbios_reading_transcript(reading: srv1_host_smbios_reading) {
-    TranscriptAgrees { digest: _ } =>
-      (srv1_host_smbios_reading.kernel_release_machine as String) == "Linux 7.0.0-42-generic aarch64"
-        && (srv4_host_smbios_reading.kernel_release_machine as String) == "Linux 6.8.0-147-generic aarch64"
+  match gunbc.fleet.fleet_host_smbios_observation.verify_host_smbios_reading_transcript(reading: gunbc.fleet.fleet_host_smbios_observation.srv1_host_smbios_reading) {
+    gunbc.fleet.fleet_host_smbios_observation.TranscriptAgrees { digest: _ } =>
+      (gunbc.fleet.fleet_host_smbios_observation.srv1_host_smbios_reading.kernel_release_machine as String) == "Linux 7.0.0-42-generic aarch64"
+        && (gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.kernel_release_machine as String) == "Linux 6.8.0-147-generic aarch64"
     _ => false
   }
 }
 
 test fn the_read_procedure_is_one_declaration_that_both_machines_cite() -> Bool {
   let every_arm_is_an_identity_read = all(
-    inband_smbios_read_procedure,
-    i => smbios_read_is_an_identity_read(invocation: i),
+    gunbc.fleet.fleet_host_smbios_observation.inband_smbios_read_procedure,
+    i => gunbc.fleet.fleet_host_smbios_observation.smbios_read_is_an_identity_read(invocation: i),
   )
-  let srv4_cites_the_procedure = (srv4_host_smbios_reading.invocations |> count)
-    == (inband_smbios_read_procedure |> count)
-  let srv1_cites_the_procedure = (srv1_host_smbios_reading.invocations |> count)
-    == (inband_smbios_read_procedure |> count)
+  let srv4_cites_the_procedure = (gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.invocations |> count)
+    == (gunbc.fleet.fleet_host_smbios_observation.inband_smbios_read_procedure |> count)
+  let srv1_cites_the_procedure = (gunbc.fleet.fleet_host_smbios_observation.srv1_host_smbios_reading.invocations |> count)
+    == (gunbc.fleet.fleet_host_smbios_observation.inband_smbios_read_procedure |> count)
   let the_procedure_carries_the_baseboard_read = any(
-    inband_smbios_read_procedure,
+    gunbc.fleet.fleet_host_smbios_observation.inband_smbios_read_procedure,
     i => match i {
-      SysfsDmiAttributePrint { path: p, privileged: _ } =>
-        string_contains(s: p as String, pattern: "board_serial")
+      gunbc.fleet.fleet_host_smbios_observation.SysfsDmiAttributePrint { path: p, privileged: _ } =>
+        std.algebra.string_contains(s: p as String, pattern: "board_serial")
       _ => false
     },
   )
@@ -508,57 +363,57 @@ test fn the_read_procedure_is_one_declaration_that_both_machines_cite() -> Bool 
     && srv4_cites_the_procedure
     && srv1_cites_the_procedure
     && the_procedure_carries_the_baseboard_read
-    && (inband_smbios_read_procedure |> count) == 29
+    && (gunbc.fleet.fleet_host_smbios_observation.inband_smbios_read_procedure |> count) == 29
 }
 
-data srv2_fru_capture_fixture: EvidenceRef = EvidenceRef {
+data srv2_fru_capture_fixture: gunbc.machine_intake.receipt.EvidenceRef = gunbc.machine_intake.receipt.EvidenceRef {
   label: "artifacts/host-observations/srv2-inband-smbios-2026-11-12/srv2_ipmitool_fru_print_0.txt",
-  digest: srv2_bmc_fru_capture_digest,
+  digest: gunbc.fleet.fleet_host_smbios_observation.srv2_bmc_fru_capture_digest,
 }
 
 test fn the_owed_fru_source_is_owed_and_not_already_discharged() -> Bool {
-  let nothing_read_out_of_band = match out_of_band_arm(second_source: srv4_bmc_fru_second_source) {
-    OutOfBandNeverTaken { machine: m } => m == operator_host_srv4
+  let nothing_read_out_of_band = match gunbc.fleet.fleet_host_smbios_observation.out_of_band_arm(second_source: gunbc.fleet.fleet_host_smbios_observation.srv4_bmc_fru_second_source) {
+    OutOfBandNeverTaken { machine: m } => m == gunbc.fleet.fleet_host_identity.operator_host_srv4
     _ => false
   }
   let inputs_carry_one_arm = match srv4_host_smbios_unit_identity_inputs {
-    BmcObserved { bmc_endpoint: _, board_serial_observations: obs } => (obs |> count) == 1
-    ProviderResource { provider: _, acquisition: _ } => false
+    gunbc.machine_intake.subject.BmcObserved { bmc_endpoint: _, board_serial_observations: obs } => (obs |> count) == 1
+    gunbc.machine_intake.subject.ProviderResource { provider: _, acquisition: _ } => false
   }
-  let owed_today = match bmc_fru_second_source_status(second_source: srv4_bmc_fru_second_source) {
-    DissolutionPending => true
+  let owed_today = match gunbc.fleet.fleet_host_smbios_observation.bmc_fru_second_source_status(second_source: gunbc.fleet.fleet_host_smbios_observation.srv4_bmc_fru_second_source) {
+    std.dissolution.DissolutionPending => true
     _ => false
   }
-  let a_fru_read_would_discharge_it = match bmc_fru_second_source_status(second_source: BmcFruDischarged {
-    machine: operator_host_srv4,
+  let a_fru_read_would_discharge_it = match gunbc.fleet.fleet_host_smbios_observation.bmc_fru_second_source_status(second_source: (gunbc.fleet.fleet_host_smbios_observation.BmcFruDischarged {
+    machine: gunbc.fleet.fleet_host_identity.operator_host_srv4,
     board_serial: "NS1NF9000200179",
     fru_capture: srv2_fru_capture_fixture,
-  }) {
-    DissolutionFired => true
+  })) {
+    std.dissolution.DissolutionFired => true
     _ => false
   }
-  let a_sibling_paste_does_not_discharge_it = match bmc_fru_second_source_status(second_source: BmcFruDischarged {
-    machine: operator_host_srv4,
+  let a_sibling_paste_does_not_discharge_it = match gunbc.fleet.fleet_host_smbios_observation.bmc_fru_second_source_status(second_source: (gunbc.fleet.fleet_host_smbios_observation.BmcFruDischarged {
+    machine: gunbc.fleet.fleet_host_identity.operator_host_srv4,
     board_serial: "NS1NG4000900022",
     fru_capture: srv2_fru_capture_fixture,
-  }) {
-    DissolutionPending => true
+  })) {
+    std.dissolution.DissolutionPending => true
     _ => false
   }
-  let the_debt_names_the_channel_owed = string_contains(
-    s: bmc_fru_second_source_capability(second_source: srv4_bmc_fru_second_source) as String,
+  let the_debt_names_the_channel_owed = std.algebra.string_contains(
+    s: gunbc.fleet.fleet_host_smbios_observation.bmc_fru_second_source_capability(second_source: gunbc.fleet.fleet_host_smbios_observation.srv4_bmc_fru_second_source) as String,
     pattern: "BoardSerialSource#BmcFru",
   )
-  let the_rule_answers_for_the_machine_it_is_asked_about = match bmc_fru_second_source_status(
-    second_source: srv1_bmc_fru_second_source,
+  let the_rule_answers_for_the_machine_it_is_asked_about = match gunbc.fleet.fleet_host_smbios_observation.bmc_fru_second_source_status(
+    second_source: gunbc.fleet.fleet_host_smbios_observation.srv1_bmc_fru_second_source,
   ) {
-    DissolutionPending =>
-      string_contains(
-        s: bmc_fru_second_source_capability(second_source: srv1_bmc_fru_second_source) as String,
+    std.dissolution.DissolutionPending =>
+      std.algebra.string_contains(
+        s: gunbc.fleet.fleet_host_smbios_observation.bmc_fru_second_source_capability(second_source: gunbc.fleet.fleet_host_smbios_observation.srv1_bmc_fru_second_source) as String,
         pattern: "srv1's",
       )
-        && !string_contains(
-          s: bmc_fru_second_source_capability(second_source: srv1_bmc_fru_second_source) as String,
+        && !std.algebra.string_contains(
+          s: gunbc.fleet.fleet_host_smbios_observation.bmc_fru_second_source_capability(second_source: gunbc.fleet.fleet_host_smbios_observation.srv1_bmc_fru_second_source) as String,
           pattern: "srv4",
         )
     _ => false
@@ -573,26 +428,26 @@ test fn the_owed_fru_source_is_owed_and_not_already_discharged() -> Bool {
 }
 
 test fn the_fru_discharge_would_reach_a2_when_the_read_lands() -> Bool {
-  let both = board_serial_observations_from_both_sources(
-    in_band: host_smbios_board_serial_observations(standing: srv4_host_smbios_board_serial_standing),
-    out_of_band: [BoardSerialObservation { source: BmcFru, serial: srv4_observed_serial }],
+  let both = gunbc.fleet.fleet_host_smbios_observation.board_serial_observations_from_both_sources(
+    in_band: gunbc.fleet.fleet_host_smbios_observation.host_smbios_board_serial_observations(standing: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_board_serial_standing),
+    out_of_band: [gunbc.machine_intake.subject.BoardSerialObservation { source: gunbc.machine_intake.subject.BmcFru, serial: srv4_observed_serial }],
   )
   let folded_two_arms = (both |> count) == 2
-  let a2_sees_both = match machine_unit_standing_in(admission: admit_machine_units(evidence: [
-    MachineUnitEvidence { machine: operator_host_srv4, inputs: BmcObserved {
-      bmc_endpoint: srv4_baseboard.bmc,
+  let a2_sees_both = match gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(admission: gunbc.fleet.fleet_machine_unit_binding.admit_machine_units(evidence: [
+    (gunbc.fleet.fleet_machine_unit_binding.MachineUnitEvidence { machine: gunbc.fleet.fleet_host_identity.operator_host_srv4, inputs: (gunbc.machine_intake.subject.BmcObserved {
+      bmc_endpoint: gunbc.fleet.fleet_intent.srv4_baseboard.bmc,
       board_serial_observations: both,
-    }, out_of_band: OutOfBandNeverTaken { machine: operator_host_srv4 } },
-  ]), machine: operator_host_srv4) {
-    Present { value: UnitKeyBound { key: k } } => (k.value as String) == (srv4_observed_serial as String)
+    }), out_of_band: OutOfBandNeverTaken { machine: gunbc.fleet.fleet_host_identity.operator_host_srv4 } }),
+  ]), machine: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+    std.optional.Present { value: gunbc.machine_intake.subject.UnitKeyBound { key: k } } => (k.value as String) == (srv4_observed_serial as String)
     _ => false
   }
   folded_two_arms && a2_sees_both
 }
 
 test fn the_recorded_fork_names_the_parse_it_retires_into() -> Bool {
-  match inband_smbios_board_parse_fork_dissolution {
-    BoundDissolution { trigger: DeclarationAppears { ref: r } } =>
+  match gunbc.fleet.fleet_host_smbios_observation.inband_smbios_board_parse_fork_dissolution {
+    std.dissolution.BoundDissolution { trigger: std.dissolution.DeclarationAppears { ref: r } } =>
       ((r.module_path as String) == "gunbc.machine_intake.inband_host_identity")
         && ((r.decl_name as String) == "inband_section_field")
     _ => false
@@ -600,25 +455,25 @@ test fn the_recorded_fork_names_the_parse_it_retires_into() -> Bool {
 }
 
 test fn the_recorded_fork_retired_into_the_arrival_lane_parse() -> Bool {
-  let fired = match inband_smbios_board_parse_fork_dissolution {
-    BoundDissolution { trigger: _ } => true
+  let fired = match gunbc.fleet.fleet_host_smbios_observation.inband_smbios_board_parse_fork_dissolution {
+    std.dissolution.BoundDissolution { trigger: _ } => true
     _ => false
   }
-  let closed_on_the_right_home = match inband_smbios_board_parse_fleet_and_arrival_lanes.disposition {
-    Integrated { evidence: e } =>
-      (declaration_identity(r: e.replacement.head)
+  let closed_on_the_right_home = match gunbc.integration_concern.inband_smbios_board_parse_fleet_and_arrival_lanes.inband_smbios_board_parse_fleet_and_arrival_lanes.disposition {
+    gunbc.integration_concern.Integrated { evidence: e } =>
+      (gunbc.integration_concern.declaration_identity(r: e.replacement.head)
          == "gunbc.machine_intake.inband_host_identity inband_section_field")
         && (length(e.superseded) == 1)
         && (match e.superseded.first() {
-          Present { value: h } =>
+          std.optional.Present { value: h } =>
             ((h.module_path as String) == "gunbc.fleet.fleet_host_smbios_observation")
               && ((h.decl_name as String) == "type2_base_board_serial")
-          Absent => false
+          std.optional.Absent => false
         })
     _ => false
   }
-  let still_reads_the_capture = match verify_host_smbios_reading_transcript(reading: srv4_host_smbios_reading) {
-    TranscriptAgrees { digest: _ } => true
+  let still_reads_the_capture = match gunbc.fleet.fleet_host_smbios_observation.verify_host_smbios_reading_transcript(reading: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading) {
+    gunbc.fleet.fleet_host_smbios_observation.TranscriptAgrees { digest: _ } => true
     _ => false
   }
   fired && closed_on_the_right_home && still_reads_the_capture
@@ -626,25 +481,25 @@ test fn the_recorded_fork_retired_into_the_arrival_lane_parse() -> Bool {
 
 test fn a_board_model_the_transcript_does_not_print_refuses() -> Bool {
   let planted = planted_reading(
-    board_serial: SmbiosFieldValue { value: srv4_observed_serial },
-    kernel_hostname: srv4_host_smbios_reading.kernel_hostname,
-    board_name: SmbiosFieldValue { value: "X11DPi-NST" },
+    board_serial: gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldValue { value: srv4_observed_serial },
+    kernel_hostname: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.kernel_hostname,
+    board_name: gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldValue { value: "X11DPi-NST" },
     invocations: srv4_reads(),
   )
-  match verify_host_smbios_reading_transcript(reading: planted) {
-    TranscriptBoardNameDiffers { recorded: r, printed: p } =>
+  match gunbc.fleet.fleet_host_smbios_observation.verify_host_smbios_reading_transcript(reading: planted) {
+    gunbc.fleet.fleet_host_smbios_observation.TranscriptBoardNameDiffers { recorded: r, printed: p } =>
       ((r as String) == "X11DPi-NST") && ((p as String) == "ALTRAD8UD-1L2T")
     _ => false
   }
 }
 
 test fn the_two_in_band_read_paths_must_agree_or_the_cutover_stops() -> Bool {
-  let both_agree = host_smbios_board_serial_standing(
-    reading: srv4_host_smbios_reading,
+  let both_agree = gunbc.fleet.fleet_host_smbios_observation.host_smbios_board_serial_standing(
+    reading: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading,
     fleet_board_row: srv4_fleet_board_row(),
   )
   let agreeing_binds = match both_agree {
-    BoardSerialObserved {
+    gunbc.fleet.fleet_host_smbios_observation.BoardSerialObserved {
       machine: _,
       observation: o,
       observed_at_utc: _,
@@ -652,59 +507,59 @@ test fn the_two_in_band_read_paths_must_agree_or_the_cutover_stops() -> Bool {
     } => (o.serial as String) == "NS1NG4000900022"
     _ => false
   }
-  let diverged = host_smbios_board_serial_standing(
-    reading: reading_with_second_path(table: SmbiosFieldValue { value: "NS1NG4000900023" }),
+  let diverged = gunbc.fleet.fleet_host_smbios_observation.host_smbios_board_serial_standing(
+    reading: reading_with_second_path(table: gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldValue { value: "NS1NG4000900023" }),
     fleet_board_row: srv4_fleet_board_row(),
   )
   let divergence_is_named = match diverged {
-    BoardSerialReadRefused { cause: BoardSerialPathsDisagree { sysfs: a, table: b } } =>
+    gunbc.fleet.fleet_host_smbios_observation.BoardSerialReadRefused { cause: gunbc.fleet.fleet_host_smbios_observation.BoardSerialPathsDisagree { sysfs: a, table: b } } =>
       (a as String) == "NS1NG4000900022" && (b as String) == "NS1NG4000900023"
     _ => false
   }
-  let silent_table_is_not_a_vote = host_smbios_board_serial_standing(
-    reading: reading_with_second_path(table: SmbiosFieldBlank),
+  let silent_table_is_not_a_vote = gunbc.fleet.fleet_host_smbios_observation.host_smbios_board_serial_standing(
+    reading: reading_with_second_path(table: gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldBlank),
     fleet_board_row: srv4_fleet_board_row(),
   )
   let one_path_still_admits = match silent_table_is_not_a_vote {
-    BoardSerialObserved { machine: _, observation: _, observed_at_utc: _, evidence: _ } => true
+    gunbc.fleet.fleet_host_smbios_observation.BoardSerialObserved { machine: _, observation: _, observed_at_utc: _, evidence: _ } => true
     _ => false
   }
   agreeing_binds && divergence_is_named && cutover_stops_for(standing: diverged) && one_path_still_admits
 }
 
-fn reading_with_second_path(table: SmbiosFieldReading) -> HostSmbiosReading {
-  HostSmbiosReading {
-    machine: srv4_host_smbios_reading.machine,
-    observed_at_utc: srv4_host_smbios_reading.observed_at_utc,
-    principal: srv4_host_smbios_reading.principal,
-    transport: srv4_host_smbios_reading.transport,
-    invocations: srv4_host_smbios_reading.invocations,
-    transcript: srv4_host_smbios_reading.transcript,
-    kernel_hostname: srv4_host_smbios_reading.kernel_hostname,
-    kernel_release_machine: srv4_host_smbios_reading.kernel_release_machine,
-    board_vendor: srv4_host_smbios_reading.board_vendor,
-    board_name: srv4_host_smbios_reading.board_name,
-    board_serial: srv4_host_smbios_reading.board_serial,
+fn reading_with_second_path(table: gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldReading) -> gunbc.fleet.fleet_host_smbios_observation.HostSmbiosReading {
+  gunbc.fleet.fleet_host_smbios_observation.HostSmbiosReading {
+    machine: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.machine,
+    observed_at_utc: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.observed_at_utc,
+    principal: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.principal,
+    transport: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.transport,
+    invocations: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.invocations,
+    transcript: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.transcript,
+    kernel_hostname: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.kernel_hostname,
+    kernel_release_machine: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.kernel_release_machine,
+    board_vendor: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.board_vendor,
+    board_name: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.board_name,
+    board_serial: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading.board_serial,
     board_serial_from_smbios_table: table,
   }
 }
 
 test fn the_recorded_table_path_is_checked_against_the_section_it_cites() -> Bool {
-  let honest = verify_host_smbios_reading_transcript(reading: srv4_host_smbios_reading)
+  let honest = gunbc.fleet.fleet_host_smbios_observation.verify_host_smbios_reading_transcript(reading: gunbc.fleet.fleet_host_smbios_observation.srv4_host_smbios_reading)
   let honest_agrees = match honest {
-    TranscriptAgrees { digest: _ } => true
+    gunbc.fleet.fleet_host_smbios_observation.TranscriptAgrees { digest: _ } => true
     _ => false
   }
-  let invented = verify_host_smbios_reading_transcript(
-    reading: reading_with_second_path(table: SmbiosFieldValue { value: "NS1NG4000900023" as NonEmptyStr }),
+  let invented = gunbc.fleet.fleet_host_smbios_observation.verify_host_smbios_reading_transcript(
+    reading: reading_with_second_path(table: gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldValue { value: "NS1NG4000900023" as std.types.NonEmptyStr }),
   )
   let invention_is_refused = match invented {
     TranscriptTablePathDiffers { recorded: rec, printed: prn } =>
       rec == "NS1NG4000900023" && prn == "NS1NG4000900022"
     _ => false
   }
-  let silent_about_a_loud_section = verify_host_smbios_reading_transcript(
-    reading: reading_with_second_path(table: SmbiosFieldBlank),
+  let silent_about_a_loud_section = gunbc.fleet.fleet_host_smbios_observation.verify_host_smbios_reading_transcript(
+    reading: reading_with_second_path(table: gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldBlank),
   )
   let silence_is_refused = match silent_about_a_loud_section {
     TranscriptTablePathDiffers { recorded: rec, printed: prn } => rec == "" && prn == "NS1NG4000900022"
@@ -715,56 +570,56 @@ test fn the_recorded_table_path_is_checked_against_the_section_it_cites() -> Boo
 
 test fn srv1_is_admitted_on_its_own_in_band_reading_and_its_backing_row_resolves() -> Bool {
   let srv1_serial = "NS1NF9000200201"
-  let standing_says_board = match srv1_host_smbios_board_serial_standing {
-    BoardSerialObserved { machine: m, observation: o, observed_at_utc: at, evidence: _ } =>
-      (m == operator_host_srv1) && (o.source == HostSmbios) && ((o.serial as String) == srv1_serial)
-        && (at == srv1_host_smbios_reading.observed_at_utc)
-    BoardSerialReadRefused { machine: _, cause: _ } => false
+  let standing_says_board = match gunbc.fleet.fleet_host_smbios_observation.srv1_host_smbios_board_serial_standing {
+    gunbc.fleet.fleet_host_smbios_observation.BoardSerialObserved { machine: m, observation: o, observed_at_utc: at, evidence: _ } =>
+      (m == gunbc.fleet.fleet_host_identity.operator_host_srv1) && (o.source == gunbc.machine_intake.subject.HostSmbios) && ((o.serial as String) == srv1_serial)
+        && (at == gunbc.fleet.fleet_host_smbios_observation.srv1_host_smbios_reading.observed_at_utc)
+    gunbc.fleet.fleet_host_smbios_observation.BoardSerialReadRefused { machine: _, cause: _ } => false
   }
-  let admission_says_bound = match machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: operator_host_srv1) {
-    Present { value: UnitKeyBound { key: k } } => (k.value as String) == srv1_serial
+  let admission_says_bound = match gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(admission: gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission, machine: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.optional.Present { value: gunbc.machine_intake.subject.UnitKeyBound { key: k } } => (k.value as String) == srv1_serial
     _ => false
   }
-  let admitted_by_the_whole_list = match machine_unit_standing_in(
-    admission: admit_machine_units(evidence: fleet_machine_unit_evidence),
-    machine: operator_host_srv1,
+  let admitted_by_the_whole_list = match gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(
+    admission: gunbc.fleet.fleet_machine_unit_binding.admit_machine_units(evidence: fleet_machine_unit_evidence),
+    machine: gunbc.fleet.fleet_host_identity.operator_host_srv1,
   ) {
-    Present { value: UnitKeyBound { key: k } } => (k.value as String) == srv1_serial
+    std.optional.Present { value: gunbc.machine_intake.subject.UnitKeyBound { key: k } } => (k.value as String) == srv1_serial
     _ => false
   }
-  let backing_resolves = match enrollment_for_host(host: operator_host_srv1) {
-    Present { value: intent } => match resolve_host_unit(backing: intent.backing, unit_standing: machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: intent.host)) {
-      HostUnitResolved { unit: u } => (u.value as String) == srv1_serial
+  let backing_resolves = match gunbc.fleet.fleet_enrollment.enrollment_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.optional.Present { value: intent } => match gunbc.fleet.fleet_host_backing.resolve_host_unit(backing: intent.backing, unit_standing: gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(admission: gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission, machine: intent.host)) {
+      gunbc.fleet.fleet_host_backing.HostUnitResolved { unit: u } => (u.value as String) == srv1_serial
       _ => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
-  let its_own_transcript = match verify_host_smbios_reading_transcript(reading: srv1_host_smbios_reading) {
-    TranscriptAgrees { digest: d } =>
-      match compare_content_hash(left: d, right: srv1_host_smbios_transcript_digest) {
-        ContentHashEqual => true
+  let its_own_transcript = match gunbc.fleet.fleet_host_smbios_observation.verify_host_smbios_reading_transcript(reading: gunbc.fleet.fleet_host_smbios_observation.srv1_host_smbios_reading) {
+    gunbc.fleet.fleet_host_smbios_observation.TranscriptAgrees { digest: d } =>
+      match std.content_hash.compare_content_hash(left: d, right: gunbc.fleet.fleet_host_smbios_observation.srv1_host_smbios_transcript_digest) {
+        std.content_hash.ContentHashEqual => true
         _ => false
       }
     _ => false
   }
-  let owed = match bmc_fru_second_source_status(second_source: srv1_bmc_fru_second_source) {
-    DissolutionPending => true
+  let owed = match gunbc.fleet.fleet_host_smbios_observation.bmc_fru_second_source_status(second_source: gunbc.fleet.fleet_host_smbios_observation.srv1_bmc_fru_second_source) {
+    std.dissolution.DissolutionPending => true
     _ => false
   }
-  let would_discharge = match bmc_fru_second_source_status(second_source: BmcFruDischarged {
-    machine: operator_host_srv1,
+  let would_discharge = match gunbc.fleet.fleet_host_smbios_observation.bmc_fru_second_source_status(second_source: (gunbc.fleet.fleet_host_smbios_observation.BmcFruDischarged {
+    machine: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     board_serial: "NS1NF9000200179",
     fru_capture: srv2_fru_capture_fixture,
-  }) {
-    DissolutionFired => true
+  })) {
+    std.dissolution.DissolutionFired => true
     _ => false
   }
-  let sibling_paste_does_not_discharge = match bmc_fru_second_source_status(second_source: BmcFruDischarged {
-    machine: operator_host_srv1,
+  let sibling_paste_does_not_discharge = match gunbc.fleet.fleet_host_smbios_observation.bmc_fru_second_source_status(second_source: (gunbc.fleet.fleet_host_smbios_observation.BmcFruDischarged {
+    machine: gunbc.fleet.fleet_host_identity.operator_host_srv1,
     board_serial: "NS1NF9000200201",
     fru_capture: srv2_fru_capture_fixture,
-  }) {
-    DissolutionPending => true
+  })) {
+    std.dissolution.DissolutionPending => true
     _ => false
   }
   standing_says_board
@@ -778,47 +633,47 @@ test fn srv1_is_admitted_on_its_own_in_band_reading_and_its_backing_row_resolves
 }
 
 test fn srv2_is_admitted_on_two_channels_that_agree_rather_than_two_merely_reported() -> Bool {
-  let recorded_serial = match srv2_host_smbios_reading.board_serial {
-    SmbiosFieldValue { value: v } => v as String
+  let recorded_serial = match gunbc.fleet.fleet_host_smbios_observation.srv2_host_smbios_reading.board_serial {
+    gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldValue { value: v } => v as String
     _ => ""
   }
-  let standing_says_board = match srv2_host_smbios_board_serial_standing {
-    BoardSerialObserved { machine: m, observation: o, observed_at_utc: at, evidence: _ } =>
-      (m == operator_host_srv2) && (o.source == HostSmbios) && ((o.serial as String) == recorded_serial)
-        && (at == srv2_host_smbios_reading.observed_at_utc)
-    BoardSerialReadRefused { machine: _, cause: _ } => false
+  let standing_says_board = match gunbc.fleet.fleet_host_smbios_observation.srv2_host_smbios_board_serial_standing {
+    gunbc.fleet.fleet_host_smbios_observation.BoardSerialObserved { machine: m, observation: o, observed_at_utc: at, evidence: _ } =>
+      (m == gunbc.fleet.fleet_host_identity.operator_host_srv2) && (o.source == gunbc.machine_intake.subject.HostSmbios) && ((o.serial as String) == recorded_serial)
+        && (at == gunbc.fleet.fleet_host_smbios_observation.srv2_host_smbios_reading.observed_at_utc)
+    gunbc.fleet.fleet_host_smbios_observation.BoardSerialReadRefused { machine: _, cause: _ } => false
   }
-  let srv2_in_band_obs = match srv2_host_smbios_unit_identity_inputs {
-    BmcObserved { bmc_endpoint: _, board_serial_observations: obs } => obs
-    ProviderResource { provider: _, acquisition: _ } => []
+  let srv2_in_band_obs = match gunbc.fleet.fleet_host_smbios_observation.srv2_host_smbios_unit_identity_inputs {
+    gunbc.machine_intake.subject.BmcObserved { bmc_endpoint: _, board_serial_observations: obs } => obs
+    gunbc.machine_intake.subject.ProviderResource { provider: _, acquisition: _ } => []
   }
   let in_band_channel_speaks = length(srv2_in_band_obs) == 1
     && match srv2_in_band_obs[0] {
-      Present { value: o } => o.source == HostSmbios
-      Absent => false
+      std.optional.Present { value: o } => o.source == gunbc.machine_intake.subject.HostSmbios
+      std.optional.Absent => false
     }
-  let out_of_band_channel_speaks = match out_of_band_arm(second_source: srv2_bmc_fru_second_source) {
+  let out_of_band_channel_speaks = match gunbc.fleet.fleet_host_smbios_observation.out_of_band_arm(second_source: gunbc.fleet.fleet_host_smbios_observation.srv2_bmc_fru_second_source) {
     OutOfBandVerified { machine: m, observations: os } =>
-      (m == operator_host_srv2) && ((os |> count) == 1)
-        && any(os, o => (o.source == BmcFru) && ((o.serial as String) == recorded_serial))
+      (m == gunbc.fleet.fleet_host_identity.operator_host_srv2) && ((os |> count) == 1)
+        && any(os, o => (o.source == gunbc.machine_intake.subject.BmcFru) && ((o.serial as String) == recorded_serial))
     _ => false
   }
   let nothing_disagrees =
     !(any(srv2_in_band_obs, o => (o.serial as String) != recorded_serial))
-  let bound = match machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: operator_host_srv2) {
-    Present { value: UnitKeyBound { key: k } } => (k.value as String) == recorded_serial
+  let bound = match gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(admission: gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission, machine: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+    std.optional.Present { value: gunbc.machine_intake.subject.UnitKeyBound { key: k } } => (k.value as String) == recorded_serial
     _ => false
   }
-  let backing_resolves = match enrollment_for_host(host: operator_host_srv2) {
-    Present { value: intent } => match resolve_host_unit(backing: intent.backing, unit_standing: machine_unit_standing_in(admission: fleet_machine_unit_admission, machine: intent.host)) {
-      HostUnitResolved { unit: u } => (u.value as String) == recorded_serial
+  let backing_resolves = match gunbc.fleet.fleet_enrollment.enrollment_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+    std.optional.Present { value: intent } => match gunbc.fleet.fleet_host_backing.resolve_host_unit(backing: intent.backing, unit_standing: gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(admission: gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission, machine: intent.host)) {
+      gunbc.fleet.fleet_host_backing.HostUnitResolved { unit: u } => (u.value as String) == recorded_serial
       _ => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
-  let its_own_transcript = match verify_host_smbios_reading_transcript(reading: srv2_host_smbios_reading) {
-    TranscriptAgrees { digest: d } => match compare_content_hash(left: d, right: srv2_host_smbios_transcript_digest) {
-      ContentHashEqual => true
+  let its_own_transcript = match gunbc.fleet.fleet_host_smbios_observation.verify_host_smbios_reading_transcript(reading: gunbc.fleet.fleet_host_smbios_observation.srv2_host_smbios_reading) {
+    gunbc.fleet.fleet_host_smbios_observation.TranscriptAgrees { digest: d } => match std.content_hash.compare_content_hash(left: d, right: gunbc.fleet.fleet_host_smbios_observation.srv2_host_smbios_transcript_digest) {
+      std.content_hash.ContentHashEqual => true
       _ => false
     }
     _ => false
@@ -828,36 +683,36 @@ test fn srv2_is_admitted_on_two_channels_that_agree_rather_than_two_merely_repor
 }
 
 test fn the_one_fru_rule_discharges_srv2_and_reports_the_other_two_as_never_taken() -> Bool {
-  let srv2_serial = match srv2_host_smbios_reading.board_serial {
-    SmbiosFieldValue { value: v } => v as String
+  let srv2_serial = match gunbc.fleet.fleet_host_smbios_observation.srv2_host_smbios_reading.board_serial {
+    gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldValue { value: v } => v as String
     _ => ""
   }
-  let discharged = match verify_bmc_fru_board_serial_capture(second_source: srv2_bmc_fru_second_source) {
-    BmcFruCaptureAgrees { machine: m, serial: s } =>
-      (m == operator_host_srv2) && ((s as String) == srv2_serial)
+  let discharged = match gunbc.fleet.fleet_host_smbios_observation.verify_bmc_fru_board_serial_capture(second_source: gunbc.fleet.fleet_host_smbios_observation.srv2_bmc_fru_second_source) {
+    gunbc.fleet.fleet_host_smbios_observation.BmcFruCaptureAgrees { machine: m, serial: s } =>
+      (m == gunbc.fleet.fleet_host_identity.operator_host_srv2) && ((s as String) == srv2_serial)
     _ => false
   }
-  let owed_by_omission = match verify_bmc_fru_board_serial_capture(second_source: srv4_bmc_fru_second_source) {
-    BmcFruCaptureNotTaken { machine: _ } => true
+  let owed_by_omission = match gunbc.fleet.fleet_host_smbios_observation.verify_bmc_fru_board_serial_capture(second_source: gunbc.fleet.fleet_host_smbios_observation.srv4_bmc_fru_second_source) {
+    gunbc.fleet.fleet_host_smbios_observation.BmcFruCaptureNotTaken { machine: _ } => true
     _ => false
   }
-  let owed_by_omission_too = match verify_bmc_fru_board_serial_capture(second_source: srv1_bmc_fru_second_source) {
-    BmcFruCaptureNotTaken { machine: _ } => true
+  let owed_by_omission_too = match gunbc.fleet.fleet_host_smbios_observation.verify_bmc_fru_board_serial_capture(second_source: gunbc.fleet.fleet_host_smbios_observation.srv1_bmc_fru_second_source) {
+    gunbc.fleet.fleet_host_smbios_observation.BmcFruCaptureNotTaken { machine: _ } => true
     _ => false
   }
   let status_follows_data =
-    (bmc_fru_second_source_status(second_source: srv2_bmc_fru_second_source) == DissolutionFired)
-      && (bmc_fru_second_source_status(second_source: srv1_bmc_fru_second_source) == DissolutionPending)
-      && (bmc_fru_second_source_status(second_source: srv4_bmc_fru_second_source) == DissolutionPending)
-  let route_hands_over_the_verified_arm = match out_of_band_arm(second_source: srv2_bmc_fru_second_source) {
+    (gunbc.fleet.fleet_host_smbios_observation.bmc_fru_second_source_status(second_source: gunbc.fleet.fleet_host_smbios_observation.srv2_bmc_fru_second_source) == std.dissolution.DissolutionFired)
+      && (gunbc.fleet.fleet_host_smbios_observation.bmc_fru_second_source_status(second_source: gunbc.fleet.fleet_host_smbios_observation.srv1_bmc_fru_second_source) == std.dissolution.DissolutionPending)
+      && (gunbc.fleet.fleet_host_smbios_observation.bmc_fru_second_source_status(second_source: gunbc.fleet.fleet_host_smbios_observation.srv4_bmc_fru_second_source) == std.dissolution.DissolutionPending)
+  let route_hands_over_the_verified_arm = match gunbc.fleet.fleet_host_smbios_observation.out_of_band_arm(second_source: gunbc.fleet.fleet_host_smbios_observation.srv2_bmc_fru_second_source) {
     OutOfBandVerified { machine: _, observations: os } => any(os, o => (o.serial as String) == "NS1NF9000200179")
     _ => false
   }
-  let route_hands_over_nothing_else = match out_of_band_arm(second_source: srv4_bmc_fru_second_source) {
-    OutOfBandNeverTaken { machine: m } => m == operator_host_srv4
+  let route_hands_over_nothing_else = match gunbc.fleet.fleet_host_smbios_observation.out_of_band_arm(second_source: gunbc.fleet.fleet_host_smbios_observation.srv4_bmc_fru_second_source) {
+    OutOfBandNeverTaken { machine: m } => m == gunbc.fleet.fleet_host_identity.operator_host_srv4
     _ => false
-  } && match out_of_band_arm(second_source: srv1_bmc_fru_second_source) {
-    OutOfBandNeverTaken { machine: m } => m == operator_host_srv1
+  } && match gunbc.fleet.fleet_host_smbios_observation.out_of_band_arm(second_source: gunbc.fleet.fleet_host_smbios_observation.srv1_bmc_fru_second_source) {
+    OutOfBandNeverTaken { machine: m } => m == gunbc.fleet.fleet_host_identity.operator_host_srv1
     _ => false
   }
   discharged && owed_by_omission && owed_by_omission_too && status_follows_data
@@ -865,41 +720,41 @@ test fn the_one_fru_rule_discharges_srv2_and_reports_the_other_two_as_never_take
 }
 
 test fn a_fru_capture_under_the_wrong_digest_is_refused() -> Bool {
-  let tampered = BmcFruDischarged {
-    machine: operator_host_srv2,
+  let tampered = gunbc.fleet.fleet_host_smbios_observation.BmcFruDischarged {
+    machine: gunbc.fleet.fleet_host_identity.operator_host_srv2,
     board_serial: "NS1NF9000200179",
-    fru_capture: EvidenceRef {
+    fru_capture: gunbc.machine_intake.receipt.EvidenceRef {
       label: "artifacts/host-observations/srv2-inband-smbios-2026-11-12/srv2_ipmitool_fru_print_0.txt",
-      digest: Sha256Hash(
-        Sha256Digest {
-          hex: "060f5af16d891ec7f9bf3e95bb792462967042c21f8a02c441500650af054ac8" as Sha256DigestHex,
+      digest: std.content_hash.Sha256Hash(
+        std.content_hash.Sha256Digest {
+          hex: "060f5af16d891ec7f9bf3e95bb792462967042c21f8a02c441500650af054ac8" as std.content_hash.Sha256DigestHex,
         },
       ),
     },
   }
-  let refused = match verify_bmc_fru_board_serial_capture(second_source: tampered) {
-    BmcFruCaptureDigestDiffers { recorded: _, printed: _ } => true
+  let refused = match gunbc.fleet.fleet_host_smbios_observation.verify_bmc_fru_board_serial_capture(second_source: tampered) {
+    gunbc.fleet.fleet_host_smbios_observation.BmcFruCaptureDigestDiffers { recorded: _, printed: _ } => true
     _ => false
   }
-  let standing_reaches_a2 = match out_of_band_arm(second_source: tampered) {
-    OutOfBandCaptureRefused { machine: m, standing: _ } => m == operator_host_srv2
+  let standing_reaches_a2 = match gunbc.fleet.fleet_host_smbios_observation.out_of_band_arm(second_source: tampered) {
+    OutOfBandCaptureRefused { machine: m, standing: _ } => m == gunbc.fleet.fleet_host_identity.operator_host_srv2
     _ => false
   }
   refused && standing_reaches_a2
 }
 
 test fn a_fru_capture_whose_board_serial_belongs_to_the_sibling_is_refused() -> Bool {
-  let contradicted = BmcFruDischarged {
-    machine: operator_host_srv2,
+  let contradicted = gunbc.fleet.fleet_host_smbios_observation.BmcFruDischarged {
+    machine: gunbc.fleet.fleet_host_identity.operator_host_srv2,
     board_serial: "NS1NF9000200201",
     fru_capture: srv2_fru_capture_fixture,
   }
-  let refused = match verify_bmc_fru_board_serial_capture(second_source: contradicted) {
-    BmcFruCaptureSerialDiffers { recorded: r, printed: _ } => (r as String) == "NS1NF9000200201"
+  let refused = match gunbc.fleet.fleet_host_smbios_observation.verify_bmc_fru_board_serial_capture(second_source: contradicted) {
+    gunbc.fleet.fleet_host_smbios_observation.BmcFruCaptureSerialDiffers { recorded: r, printed: _ } => (r as String) == "NS1NF9000200201"
     _ => false
   }
-  let standing_reaches_a2 = match out_of_band_arm(second_source: contradicted) {
-    OutOfBandCaptureRefused { machine: m, standing: _ } => m == operator_host_srv2
+  let standing_reaches_a2 = match gunbc.fleet.fleet_host_smbios_observation.out_of_band_arm(second_source: contradicted) {
+    OutOfBandCaptureRefused { machine: m, standing: _ } => m == gunbc.fleet.fleet_host_identity.operator_host_srv2
     _ => false
   }
   refused && standing_reaches_a2
@@ -907,81 +762,81 @@ test fn a_fru_capture_whose_board_serial_belongs_to_the_sibling_is_refused() -> 
 
 test fn the_unread_machines_are_owed_not_admitted_and_srv2_is_not_among_them() -> Bool {
   let covers_the_blocked_hosts =
-    any(observation_deferrals, d => d.machine == operator_host_srv3)
-      && any(observation_deferrals, d => d.machine == operator_host_srv9)
-      && any(observation_deferrals, d => d.machine == operator_host_srv10)
-      && any(observation_deferrals, d => d.machine == operator_host_srv11)
-      && any(observation_deferrals, d => d.machine == operator_host_srv12)
-      && any(observation_deferrals, d => d.machine == operator_host_6ce85c)
-  let read_machine_is_not_deferred = !(any(observation_deferrals, d => d.machine == operator_host_srv2))
+    any(gunbc.fleet.fleet_host_smbios_observation.observation_deferrals, d => d.machine == gunbc.fleet.fleet_host_identity.operator_host_srv3)
+      && any(gunbc.fleet.fleet_host_smbios_observation.observation_deferrals, d => d.machine == gunbc.fleet.fleet_host_identity.operator_host_5b57b9)
+      && any(gunbc.fleet.fleet_host_smbios_observation.observation_deferrals, d => d.machine == gunbc.fleet.fleet_host_identity.operator_host_6967b0)
+      && any(gunbc.fleet.fleet_host_smbios_observation.observation_deferrals, d => d.machine == gunbc.fleet.fleet_host_identity.operator_host_f1a125)
+      && any(gunbc.fleet.fleet_host_smbios_observation.observation_deferrals, d => d.machine == gunbc.fleet.fleet_host_identity.operator_host_8d4987)
+      && any(gunbc.fleet.fleet_host_smbios_observation.observation_deferrals, d => d.machine == gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
+  let read_machine_is_not_deferred = !(any(gunbc.fleet.fleet_host_smbios_observation.observation_deferrals, d => d.machine == gunbc.fleet.fleet_host_identity.operator_host_srv2))
   let none_of_them_admitted =
-    !(any(observation_deferrals, d => match machine_unit_standing_in(
-      admission: fleet_machine_unit_admission,
+    !(any(gunbc.fleet.fleet_host_smbios_observation.observation_deferrals, d => match gunbc.fleet.fleet_machine_unit_binding.machine_unit_standing_in(
+      admission: gunbc.fleet.fleet_machine_unit_binding.fleet_machine_unit_admission,
       machine: d.machine,
     ) {
-      Present { value: _ } => true
-      Absent => false
+      std.optional.Present { value: _ } => true
+      std.optional.Absent => false
     }))
   let every_one_states_a_blocker =
-    !(any(observation_deferrals, d => (d.blocker as String) == "" || (d.owed as String) == ""))
+    !(any(gunbc.fleet.fleet_host_smbios_observation.observation_deferrals, d => (d.blocker as String) == "" || (d.owed as String) == ""))
   covers_the_blocked_hosts && read_machine_is_not_deferred && none_of_them_admitted
     && every_one_states_a_blocker
 }
 
 test fn a_deferral_pends_until_its_reading_lands_and_fires_when_it_lands() -> Bool {
-  let srv3_row = first_where(
-    xs: observation_deferrals,
-    keep: d => d.machine == operator_host_srv3,
+  let srv3_row = std.list.first_where(
+    xs: gunbc.fleet.fleet_host_smbios_observation.observation_deferrals,
+    keep: d => d.machine == gunbc.fleet.fleet_host_identity.operator_host_srv3,
   )
-  let none_fired_today = first_where(
-    xs: observation_deferrals,
-    keep: d => observation_deferral_status(deferral: d, present_decls: []) != DissolutionPending,
-  ) == Absent
-  let sparks_are_recorded = match first_where(xs: observation_deferrals, keep: d => d.machine == operator_host_srv9) {
-    Present { value: _ } => true
-    Absent => false
+  let none_fired_today = std.list.first_where(
+    xs: gunbc.fleet.fleet_host_smbios_observation.observation_deferrals,
+    keep: d => gunbc.fleet.fleet_host_smbios_observation.observation_deferral_status(deferral: d, present_decls: []) != std.dissolution.DissolutionPending,
+  ) == std.optional.Absent
+  let sparks_are_recorded = match std.list.first_where(xs: gunbc.fleet.fleet_host_smbios_observation.observation_deferrals, keep: d => d.machine == gunbc.fleet.fleet_host_identity.operator_host_5b57b9) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
-  let supermicro_is_recorded = match first_where(xs: observation_deferrals, keep: d => d.machine == operator_host_6ce85c) {
-    Present { value: _ } => true
-    Absent => false
+  let supermicro_is_recorded = match std.list.first_where(xs: gunbc.fleet.fleet_host_smbios_observation.observation_deferrals, keep: d => d.machine == gunbc.fleet.fleet_host_identity.operator_host_6ce85c) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
   match srv3_row {
-    Present { value: d } => {
+    std.optional.Present { value: d } => {
       let bound_right = match d.restore_when {
-        BoundDissolution { trigger: DeclarationAppears { ref: r } } =>
+        std.dissolution.BoundDissolution { trigger: std.dissolution.DeclarationAppears { ref: r } } =>
           ((r.module_path as String) == "gunbc.fleet.fleet_host_smbios_observation")
             && ((r.decl_name as String) == "srv3_host_smbios_reading")
         _ => false
       }
-      let fires_when_read = observation_deferral_status(
+      let fires_when_read = gunbc.fleet.fleet_host_smbios_observation.observation_deferral_status(
         deferral: d,
-        present_decls: [ decl_ref(
+        present_decls: [ std.decl_ref.decl_ref(
           module_path: "gunbc.fleet.fleet_host_smbios_observation",
           decl_name: "srv3_host_smbios_reading",
         ) ],
-      ) == DissolutionFired
+      ) == std.dissolution.DissolutionFired
       none_fired_today && sparks_are_recorded && supermicro_is_recorded && bound_right && fires_when_read
     }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn srv1_and_srv2_are_distinct_captures_though_their_boards_share_a_uuid_prefix() -> Bool {
   let prefix = "cf02cb0d-c9f2-43f8-9992-"
-  let srv1_uuid = match capture_field(reading: srv1_host_smbios_reading, key: "priv.dmi.product_uuid") {
+  let srv1_uuid = match gunbc.fleet.fleet_host_smbios_observation.capture_field(reading: gunbc.fleet.fleet_host_smbios_observation.srv1_host_smbios_reading, key: "priv.dmi.product_uuid") {
     CaptureFieldValue { value: v } => v
     _ => ""
   }
-  let srv2_uuid = match capture_field(reading: srv2_host_smbios_reading, key: "priv.dmi.product_uuid") {
+  let srv2_uuid = match gunbc.fleet.fleet_host_smbios_observation.capture_field(reading: gunbc.fleet.fleet_host_smbios_observation.srv2_host_smbios_reading, key: "priv.dmi.product_uuid") {
     CaptureFieldValue { value: v } => v
     _ => ""
   }
-  let srv1_board_serial = match srv1_host_smbios_reading.board_serial {
-    SmbiosFieldValue { value: v } => v as String
+  let srv1_board_serial = match gunbc.fleet.fleet_host_smbios_observation.srv1_host_smbios_reading.board_serial {
+    gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldValue { value: v } => v as String
     _ => ""
   }
-  let srv2_board_serial = match srv2_host_smbios_reading.board_serial {
-    SmbiosFieldValue { value: v } => v as String
+  let srv2_board_serial = match gunbc.fleet.fleet_host_smbios_observation.srv2_host_smbios_reading.board_serial {
+    gunbc.fleet.fleet_host_smbios_observation.SmbiosFieldValue { value: v } => v as String
     _ => ""
   }
   let both_read = (srv1_uuid != "") && (srv2_uuid != "")
@@ -989,53 +844,53 @@ test fn srv1_and_srv2_are_distinct_captures_though_their_boards_share_a_uuid_pre
   let uuids_differ = srv1_uuid != srv2_uuid
   let serials_differ = (srv1_board_serial != "") && (srv2_board_serial != "")
     && (srv1_board_serial != srv2_board_serial)
-  let hostnames_differ = (srv1_host_smbios_reading.kernel_hostname as String)
-    != (srv2_host_smbios_reading.kernel_hostname as String)
+  let hostnames_differ = (gunbc.fleet.fleet_host_smbios_observation.srv1_host_smbios_reading.kernel_hostname as String)
+    != (gunbc.fleet.fleet_host_smbios_observation.srv2_host_smbios_reading.kernel_hostname as String)
   both_read && share_a_prefix && uuids_differ && serials_differ && hostnames_differ
 }
 
-data deferred_unit: UnitKey = UnitKey { kind: BoardUnitKey, value: "02030A800DEFERRED1" }
-data deferred_attempt: IntakeAttemptId = "attn-deferred" as IntakeAttemptId
+data deferred_unit: gunbc.machine_intake.subject.UnitKey = gunbc.machine_intake.subject.UnitKey { kind: gunbc.machine_intake.subject.BoardUnitKey, value: "02030A800DEFERRED1" }
+data deferred_attempt: gunbc.machine_intake.subject.IntakeAttemptId = "attn-deferred" as gunbc.machine_intake.subject.IntakeAttemptId
 
-fn deferred_subject(unit: UnitKey) -> MachineIntakeSubject {
-  MachineIntakeSubject {
-    subject: qualification_subject_of(unit_key: unit, assembly: mtcollins1_assembly, firmware: mtcollins1_firmware_manifest),
+fn deferred_subject(unit: gunbc.machine_intake.subject.UnitKey) -> gunbc.machine_intake.subject.MachineIntakeSubject {
+  gunbc.machine_intake.subject.MachineIntakeSubject {
+    subject: gunbc.machine_intake.subject.qualification_subject_of(unit_key: unit, assembly: gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_assembly, firmware: gunbc.machine_intake.mtcollins1_bmc_secure_observation.mtcollins1_firmware_manifest),
     attempt_id: deferred_attempt,
   }
 }
 
-fn deferred_enrollment(host: HostIdentity) -> PhysicalMachineEnrolledHost {
-  PhysicalMachineEnrolledHost {
-    enrollment: HostEnrollmentIntent {
+fn deferred_enrollment(host: HostIdentity) -> gunbc.host.physical_machine_binding.PhysicalMachineEnrolledHost {
+  gunbc.host.physical_machine_binding.PhysicalMachineEnrolledHost {
+    enrollment: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent {
       host: host,
       participation: [],
-      backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media() },
-      apply_mode: ExistingHostQuiescentReload, reach_policy: fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
+      backing: gunbc.fleet.fleet_host_backing.OwnedMachine { provisioning: gunbc.fleet.fleet_host_backing.provisioning_over_bmc_via_virtual_media() },
+      apply_mode: ExistingHostQuiescentReload, reach_policy: test.claim.fleet.reach_admission_fixture.fixture_fleet_read_admission(), run_scoped_federation: NoRunScopedFederation,
     },
-    allocated: Absent,
+    allocated: std.optional.Absent,
   }
 }
 
 fn deferred_seal(host: HostIdentity) -> Bool {
-  match physical_machine_admission(
+  match gunbc.host.physical_machine_binding.physical_machine_admission(
     host: host,
-    unit_standing: UnitKeyBound { key: deferred_unit },
-    current_subject: Present { value: deferred_subject(deferred_unit) },
-    fleet: Present { value: deferred_enrollment(host) },
-    control: Absent,
+    unit_standing: (gunbc.machine_intake.subject.UnitKeyBound { key: deferred_unit }),
+    current_subject: (std.optional.Present { value: deferred_subject(deferred_unit) }),
+    fleet: (std.optional.Present { value: deferred_enrollment(host) }),
+    control: std.optional.Absent,
   ) {
-    PhysicalMachineAdmitted { binding } =>
+    gunbc.host.physical_machine_binding.PhysicalMachineAdmitted { binding } =>
       match binding.fleet {
-        Present { value: axis } =>
+        std.optional.Present { value: axis } =>
           match axis.allocation {
-            PhysicalMachineAllocationUnobserved { trigger: t, deferral: Present { value: r } } =>
+            PhysicalMachineAllocationUnobserved { trigger: t, deferral: std.optional.Present { value: r } } =>
               (r.machine == host)
-                && (r.decided == fleet_observation_deferral_2026_11_12)
-                && (r.decided.decided == fleet_observation_deferral_2026_11_12.decided)
+                && (r.decided == gunbc.design_ruling.fleet_observation_deferral_2026_11_12)
+                && (r.decided.decided == gunbc.design_ruling.fleet_observation_deferral_2026_11_12.decided)
                 && (match r.restore_when {
-                     BoundDissolution { trigger: rt } =>
+                     std.dissolution.BoundDissolution { trigger: rt } =>
                        (match rt {
-                          DeclarationAppears { ref: d } =>
+                          std.dissolution.DeclarationAppears { ref: d } =>
                             ((d.module_path as String) == "gunbc.fleet.fleet_host_smbios_observation")
                           _ => false
                         })
@@ -1043,33 +898,33 @@ fn deferred_seal(host: HostIdentity) -> Bool {
                    })
             _ => false
           }
-        Absent => false
+        std.optional.Absent => false
       }
-    PhysicalMachineRefused { cause: _ } => false
+    gunbc.host.physical_machine_binding.PhysicalMachineRefused { cause: _ } => false
   }
 }
 
 test fn every_deferred_machine_seals_carrying_the_deferral_ruling() -> Bool {
-  all(observation_deferrals, d => deferred_seal(d.machine))
+  all(gunbc.fleet.fleet_host_smbios_observation.observation_deferrals, d => deferred_seal(d.machine))
 }
 
 test fn an_owed_machine_seals_with_no_deferral_row() -> Bool {
-  match physical_machine_admission(
-    host: operator_host_mtcollins1,
-    unit_standing: UnitKeyBound { key: deferred_unit },
-    current_subject: Present { value: deferred_subject(deferred_unit) },
-    fleet: Present { value: deferred_enrollment(operator_host_mtcollins1) },
-    control: Absent,
+  match gunbc.host.physical_machine_binding.physical_machine_admission(
+    host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+    unit_standing: (gunbc.machine_intake.subject.UnitKeyBound { key: deferred_unit }),
+    current_subject: (std.optional.Present { value: deferred_subject(deferred_unit) }),
+    fleet: (std.optional.Present { value: deferred_enrollment(gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) }),
+    control: std.optional.Absent,
   ) {
-    PhysicalMachineAdmitted { binding } =>
+    gunbc.host.physical_machine_binding.PhysicalMachineAdmitted { binding } =>
       match binding.fleet {
-        Present { value: axis } =>
+        std.optional.Present { value: axis } =>
           match axis.allocation {
-            PhysicalMachineAllocationUnobserved { trigger: _, deferral: Absent } => true
+            PhysicalMachineAllocationUnobserved { trigger: _, deferral: std.optional.Absent } => true
             _ => false
           }
-        Absent => false
+        std.optional.Absent => false
       }
-    PhysicalMachineRefused { cause: _ } => false
+    gunbc.host.physical_machine_binding.PhysicalMachineRefused { cause: _ } => false
   }
 }

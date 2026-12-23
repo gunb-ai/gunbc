@@ -269,3 +269,28 @@ fn ordinary_front_end_retains_an_authored_annotation() {
         "a reader demanding its own binding must keep the bound annotation of an authored comment"
     );
 }
+
+#[test]
+fn the_negative_arm_fixture_is_data_but_its_siblings_are_swept() {
+    use v1_compiler::cli_run::{namespace_baseline::in_sweep_scope, run_dag_parse_sweep};
+    let root = scratch_root("duplicate_arm_fixture");
+    let negative = "dag/test/fixture/unit_variant_binding/duplicate_arm_provider.dag";
+    let sibling = "dag/test/fixture/unit_variant_binding/other.dag";
+    assert!(!in_sweep_scope(negative));
+    assert!(in_sweep_scope(sibling));
+    std::fs::create_dir_all(root.join(negative).parent().unwrap()).unwrap();
+    let malformed = include_str!(
+        "../../../../dag/test/fixture/unit_variant_binding/duplicate_arm_provider.dag"
+    );
+    std::fs::write(root.join(negative), malformed).unwrap();
+    std::fs::write(
+        root.join(sibling),
+        "module test.fixture.unit_variant_binding.other\n",
+    )
+    .unwrap();
+    assert_eq!(run_dag_parse_sweep(&root, &["dag"]).unwrap().parse_clean, 1);
+    std::fs::write(root.join(sibling), malformed).unwrap();
+    let errors = run_dag_parse_sweep(&root, &["dag"]).err().unwrap();
+    assert_eq!(errors.len(), 1);
+    assert!(errors[0].contains(sibling) && errors[0].contains("duplicate variant"));
+}

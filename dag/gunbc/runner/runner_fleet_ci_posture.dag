@@ -1,18 +1,10 @@
 module gunbc.runner.runner_fleet_ci_posture
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.content_hash { as_content_hash_structural, content_hash_atom }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import product.fabric.provider_route { CompliancePostureRevision, PermittedJurisdictionsEnumerated }
-import product.fabric.provider_admission { DispositionStanding, DispositionNotEngaged }
-import gunbc.spark.dgx_procurement { OperatorAllocation }
-import gunbc.spark.first_party_serving { FirstPartySelfUsePosture, FirstPartyUseProfile, UseProgramStanding }
 
-data runner_fleet_ci_posture_disposition: ConstructionMechanism = SingleAuthority
+data runner_fleet_ci_posture_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
-data fleet_ci_use_posture: FirstPartySelfUsePosture = FirstPartySelfUsePosture {
-  assertion: OperatorAllocation {
+data fleet_ci_use_posture: gunbc.spark.first_party_serving.FirstPartySelfUsePosture = gunbc.spark.first_party_serving.FirstPartySelfUsePosture {
+  assertion: gunbc.spark.dgx_procurement.OperatorAllocation {
     decided_by: "dashboard escalation default approval (msg_657c16a8; no operator answer within the window, recommended option P confirmed as written)",
     decided_on: "2026-09-28",
     basis: "Escalation msg_657c16a8 closed APPROVED BY DEFAULT on 2026-09-28 with the sentence: 'The gunbc CI runner cells on my hosts serve only gunbc's own CI jobs, and it is fine for those jobs' logs, artifacts and runner control traffic to go to GitHub under our GitHub organization's terms.' This is an attributable default approval, not an operator utterance and not a measurement: who a CI cell serves is a fact about our intent, which no probe reads off a running runner.",
@@ -22,73 +14,73 @@ data fleet_ci_use_posture: FirstPartySelfUsePosture = FirstPartySelfUsePosture {
   hardware_custody: "operator-held. The cells run on the operator's own hosts; no hosting contract stands between us and the hardware.",
 }
 
-data fleet_ci_github_org_terms: FirstPartyUseProfile = FirstPartyUseProfile {
+data fleet_ci_github_org_terms: gunbc.spark.first_party_serving.FirstPartyUseProfile = gunbc.spark.first_party_serving.FirstPartyUseProfile {
   label: "github-organization-terms",
   basis: "The agreement governing what reaches GitHub from a fleet CI cell is our GitHub organization's terms with GitHub. The approved posture (gunbc.runner.runner_fleet_ci_posture fleet_ci_use_posture) permits logs, artifacts and runner control traffic to reach GitHub under those terms. GitHub's processing location and legal jurisdiction are NOT established by this row.",
 }
 
-data fleet_ci_customer_profile: FirstPartyUseProfile = FirstPartyUseProfile {
+data fleet_ci_customer_profile: gunbc.spark.first_party_serving.FirstPartyUseProfile = gunbc.spark.first_party_serving.FirstPartyUseProfile {
   label: "gunbc-ci-self",
   basis: "The customer is gunbc: the only jobs placed on a fleet CI cell are gunbc's own CI jobs.",
 }
 
-data fleet_ci_data_handling_profile: FirstPartyUseProfile = FirstPartyUseProfile {
+data fleet_ci_data_handling_profile: gunbc.spark.first_party_serving.FirstPartyUseProfile = gunbc.spark.first_party_serving.FirstPartyUseProfile {
   label: "own-ci-data-with-github-egress",
   basis: "gunbc's own source, build outputs and logs, on operator-held hosts, with logs, artifacts and runner control traffic egressing to GitHub under our organization's terms. No customer or third-party data.",
 }
 
-data fleet_ci_prohibited_use_not_engaged: UseProgramStanding = UseProgramStanding {
+data fleet_ci_prohibited_use_not_engaged: gunbc.spark.first_party_serving.UseProgramStanding = gunbc.spark.first_party_serving.UseProgramStanding {
   program: "prohibited use",
   engagement: "NOT ENGAGED under first-party CI self-use. No prohibited-use assessment has been performed.",
   basis: "The cells run gunbc's own CI jobs for gunbc. There is no user or customer whose use could be governed, so the program has no subject; it acquires one the moment fleet_ci_use_posture is superseded by running anyone else's jobs.",
 }
 
-data fleet_ci_sanctions_not_engaged: UseProgramStanding = UseProgramStanding {
+data fleet_ci_sanctions_not_engaged: gunbc.spark.first_party_serving.UseProgramStanding = gunbc.spark.first_party_serving.UseProgramStanding {
   program: "sanctions",
   engagement: "NOT ENGAGED under first-party CI self-use. This is NOT a sanctions determination and no screening was performed against any list.",
   basis: "No good or service is supplied to any party outside gunbc: the jobs are gunbc's, run for gunbc. The one party that receives material is GitHub, as our own service provider under our organization's terms, which is us consuming a service rather than supplying one. This row records that the program has no subject here, not that anybody was cleared.",
 }
 
-data fleet_ci_export_not_engaged: UseProgramStanding = UseProgramStanding {
+data fleet_ci_export_not_engaged: gunbc.spark.first_party_serving.UseProgramStanding = gunbc.spark.first_party_serving.UseProgramStanding {
   program: "export control",
   engagement: "NOT ENGAGED under first-party CI self-use. This is NOT an export determination, classification or licence finding.",
   basis: "The material is gunbc's own source, build outputs and logs, sent to our own service provider under our organization's terms. Whether that transfer is an export of anything this program governs is not determined here and no classification is claimed; the program is not engaged because no determination has been sought, and the row says that rather than a clearance.",
 }
 
-fn fleet_ci_prohibited_use_disposition() -> DispositionStanding {
-  DispositionNotEngaged { basis: decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_prohibited_use_not_engaged") }
+fn fleet_ci_prohibited_use_disposition() -> product.fabric.provider_admission.DispositionStanding {
+  product.fabric.provider_admission.DispositionNotEngaged { basis: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_prohibited_use_not_engaged") }
 }
 
-fn fleet_ci_sanctions_disposition() -> DispositionStanding {
-  DispositionNotEngaged { basis: decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_sanctions_not_engaged") }
+fn fleet_ci_sanctions_disposition() -> product.fabric.provider_admission.DispositionStanding {
+  product.fabric.provider_admission.DispositionNotEngaged { basis: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_sanctions_not_engaged") }
 }
 
-fn fleet_ci_export_disposition() -> DispositionStanding {
-  DispositionNotEngaged { basis: decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_export_not_engaged") }
+fn fleet_ci_export_disposition() -> product.fabric.provider_admission.DispositionStanding {
+  product.fabric.provider_admission.DispositionNotEngaged { basis: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_export_not_engaged") }
 }
 
-fn fleet_ci_posture_ref() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_use_posture")
+fn fleet_ci_posture_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_use_posture")
 }
 
-fn fleet_ci_github_terms_ref() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_github_org_terms")
+fn fleet_ci_github_terms_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_github_org_terms")
 }
 
-fn fleet_ci_customer_profile_ref() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_customer_profile")
+fn fleet_ci_customer_profile_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_customer_profile")
 }
 
-fn fleet_ci_data_handling_profile_ref() -> DeclarationRef {
-  decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_data_handling_profile")
+fn fleet_ci_data_handling_profile_ref() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_data_handling_profile")
 }
 
-data fleet_ci_posture: CompliancePostureRevision = CompliancePostureRevision {
-  authority: decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_use_posture"),
-  revision: as_content_hash_structural(structural: content_hash_atom(value: "gunbc.fleet-ci.first-party-self-use.2026-09-28" as NonEmptyStr)),
-  permitted_jurisdictions: PermittedJurisdictionsEnumerated {
-    first: decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_use_posture"),
-    further: [decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_github_org_terms")],
+data fleet_ci_posture: product.fabric.provider_route.CompliancePostureRevision = product.fabric.provider_route.CompliancePostureRevision {
+  authority: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_use_posture"),
+  revision: std.content_hash.as_content_hash_structural(structural: std.content_hash.content_hash_atom(value: "gunbc.fleet-ci.first-party-self-use.2026-09-28" as std.types.NonEmptyStr)),
+  permitted_jurisdictions: product.fabric.provider_route.PermittedJurisdictionsEnumerated {
+    first: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_use_posture"),
+    further: [std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_fleet_ci_posture", decl_name: "fleet_ci_github_org_terms")],
   },
   jurisdiction_drop_enrollments: [],
 }

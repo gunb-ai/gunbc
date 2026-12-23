@@ -1,15 +1,10 @@
 module gunbc.floor.typed_graph_exclusive_bytes
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.measure { ByteSize, byte_size, byte_size_count, MeasureSubtraction, MeasureDifference, MeasureSubtrahendExceedsMinuend, measure_sub, Memory, One }
-import std.checked_arithmetic { nat_magnitude }
-import std.dissolution { DissolutionCondition }
-import gunbc.floor.floor_demand { floor_beat_reading_primitive_boundary }
 
-data typed_graph_class_reading_primitive_boundary: DissolutionCondition = floor_beat_reading_primitive_boundary
+data typed_graph_class_reading_primitive_boundary: std.dissolution.DissolutionCondition = gunbc.floor.floor_demand.floor_beat_reading_primitive_boundary
 
 type TypedGraphClassReading {
-  class: NonEmptyStr
+  class: std.types.NonEmptyStr
   members: Int
   modules: Int
   in_use_all: Int
@@ -20,28 +15,28 @@ type TypedGraphClassReading {
 }
 
 type ClassExclusiveBytes {
-  class: NonEmptyStr
+  class: std.types.NonEmptyStr
   members: Int
   modules: Int
-  exclusive: ByteSize
-  graph_total: ByteSize
+  exclusive: std.measure.ByteSize
+  graph_total: std.measure.ByteSize
   ancestry_entries: Int
   own_entries: Int
 }
 
 type TypedGraphExclusiveReport
   = ExclusiveBytesReported {
-      classes: List<ClassExclusiveBytes>,
-      graph_total: ByteSize,
-      sum_of_exclusives: ByteSize,
-      shared_or_unlisted: MeasureSubtraction<Memory, One>,
+      classes: std.types.List<ClassExclusiveBytes>,
+      graph_total: std.measure.ByteSize,
+      sum_of_exclusives: std.measure.ByteSize,
+      shared_or_unlisted: std.measure.MeasureSubtraction<std.measure.Memory, std.measure.One>,
     }
-  | ExclusiveReadingTorn { class: NonEmptyStr, cause: String }
+  | ExclusiveReadingTorn { class: std.types.NonEmptyStr, cause: String }
   | ExclusiveReadingEmpty
 
 type ClassFold
-  = ClassFoldRunning { classes: List<ClassExclusiveBytes>, first_total: ByteSize?, sum: Int }
-  | ClassFoldTorn { class: NonEmptyStr, cause: String }
+  = ClassFoldRunning { classes: std.types.List<ClassExclusiveBytes>, first_total: std.measure.ByteSize?, sum: Int }
+  | ClassFoldTorn { class: std.types.NonEmptyStr, cause: String }
 
 fn reading_is_negative(r: TypedGraphClassReading) -> Bool {
   r.members < 1 || r.modules < 0 || r.in_use_all < 0 || r.in_use_after_class < 0 || r.in_use_end < 0
@@ -52,19 +47,19 @@ fn class_exclusive_of(r: TypedGraphClassReading) -> ClassFold {
   if reading_is_negative(r: r) {
     ClassFoldTorn { class: r.class, cause: "a negative reading or a class of no members: the allocator and the entry counts report non-negative values and every reading drops at least one class, so this read is malformed" }
   } else {
-    let all = byte_size(count: nat_magnitude(a: r.in_use_all))
-    match measure_sub(a: all, b: byte_size(count: nat_magnitude(a: r.in_use_after_class))) {
-      MeasureSubtrahendExceedsMinuend => ClassFoldTorn { class: r.class, cause: "live bytes ROSE when the class was dropped: the reading is not of a drop" }
-      MeasureDifference { value: exclusive } =>
-        match measure_sub(a: all, b: byte_size(count: nat_magnitude(a: r.in_use_end))) {
-          MeasureSubtrahendExceedsMinuend => ClassFoldTorn { class: r.class, cause: "live bytes ROSE when the graph was dropped: the reading is not of a drop" }
-          MeasureDifference { value: total } => ClassFoldRunning {
+    let all = std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: r.in_use_all))
+    match std.measure.measure_sub(a: all, b: std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: r.in_use_after_class))) {
+      std.measure.MeasureSubtrahendExceedsMinuend => ClassFoldTorn { class: r.class, cause: "live bytes ROSE when the class was dropped: the reading is not of a drop" }
+      std.measure.MeasureDifference { value: exclusive } =>
+        match std.measure.measure_sub(a: all, b: std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: r.in_use_end))) {
+          std.measure.MeasureSubtrahendExceedsMinuend => ClassFoldTorn { class: r.class, cause: "live bytes ROSE when the graph was dropped: the reading is not of a drop" }
+          std.measure.MeasureDifference { value: total } => ClassFoldRunning {
             classes: [ClassExclusiveBytes {
               class: r.class, members: r.members, modules: r.modules, exclusive: exclusive, graph_total: total,
               ancestry_entries: r.ancestry_entries, own_entries: r.own_entries,
             }],
             first_total: Present { value: total },
-            sum: byte_size_count(b: exclusive),
+            sum: std.measure.byte_size_count(b: exclusive),
           }
         }
     }
@@ -86,7 +81,7 @@ fn class_fold_step(acc: ClassFold, r: TypedGraphClassReading) -> ClassFold {
   }
 }
 
-fn typed_graph_exclusive_report(readings: List<TypedGraphClassReading>) -> TypedGraphExclusiveReport {
+fn typed_graph_exclusive_report(readings: std.types.List<TypedGraphClassReading>) -> TypedGraphExclusiveReport {
   match fold(readings, init: ClassFoldRunning { classes: [], first_total: none, sum: 0 }, f: (acc, r) => class_fold_step(acc: acc, r: r)) {
     ClassFoldTorn { class: c, cause: why } => ExclusiveReadingTorn { class: c, cause: why }
     ClassFoldRunning { classes: cs, first_total: first, sum: s } =>
@@ -95,8 +90,8 @@ fn typed_graph_exclusive_report(readings: List<TypedGraphClassReading>) -> Typed
         Present { value: total } => ExclusiveBytesReported {
           classes: cs,
           graph_total: total,
-          sum_of_exclusives: byte_size(count: nat_magnitude(a: s)),
-          shared_or_unlisted: measure_sub(a: total, b: byte_size(count: nat_magnitude(a: s))),
+          sum_of_exclusives: std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: s)),
+          shared_or_unlisted: std.measure.measure_sub(a: total, b: std.measure.byte_size(count: std.checked_arithmetic.nat_magnitude(a: s))),
         }
       }
   }

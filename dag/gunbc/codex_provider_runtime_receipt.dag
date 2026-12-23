@@ -1,47 +1,40 @@
 module gunbc.codex_provider_runtime_receipt
 
-import std.types { String, NonEmptyStr, FilePath, Bool }
-import product.host_identity { HostIdentity }
-import gunbc.host.host_layout {
-  ProviderRuntimePlacement,
-  provider_runtime_placement_for_host,
-}
-import gunbc.package_delivery { codex_runtime_version_identity_marker }
 
 type CodexProcessFingerprintStanding
-  = CodexProcessFingerprintObserved { fingerprint: NonEmptyStr }
-  | CodexProcessFingerprintUnobserved { reason: NonEmptyStr }
+  = CodexProcessFingerprintObserved { fingerprint: std.types.NonEmptyStr }
+  | CodexProcessFingerprintUnobserved { reason: std.types.NonEmptyStr }
 
-data codex_process_fingerprint_unobserved_reason: NonEmptyStr = "bundled-native pane_current_command not yet observed on this host; derive from CodexProviderRuntimeReceipt once wet observation updates process_fingerprint — never from a hand-authored literal" as NonEmptyStr
+data codex_process_fingerprint_unobserved_reason: std.types.NonEmptyStr = "bundled-native pane_current_command not yet observed on this host; derive from CodexProviderRuntimeReceipt once wet observation updates process_fingerprint — never from a hand-authored literal" as std.types.NonEmptyStr
 
 type CodexProviderRuntimeReceipt {
-  host: HostIdentity
-  placement: ProviderRuntimePlacement
-  bundled_executable: FilePath
-  version_marker: NonEmptyStr
-  bundle_receipt_identity_hex: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  placement: gunbc.host.host_layout.ProviderRuntimePlacement
+  bundled_executable: std.types.FilePath
+  version_marker: std.types.NonEmptyStr
+  bundle_receipt_identity_hex: std.types.NonEmptyStr
   process_fingerprint: CodexProcessFingerprintStanding
 }
 
 fn codex_provider_runtime_receipt_wire_path(
-  placement: ProviderRuntimePlacement,
-  host: HostIdentity,
-) -> FilePath {
+  placement: gunbc.host.host_layout.ProviderRuntimePlacement,
+  host: product.host_identity.HostIdentity,
+) -> std.types.FilePath {
   concat(
     placement.wire_evidence_root as String,
     concat(
       "/codex-provider-runtime/",
       concat(host as String, ".json"),
     ),
-  ) as FilePath
+  ) as std.types.FilePath
 }
 
 fn derive_codex_provider_runtime_receipt(
-  host: HostIdentity,
-  bundled_executable: FilePath,
-  bundle_receipt_identity_hex: NonEmptyStr,
+  host: product.host_identity.HostIdentity,
+  bundled_executable: std.types.FilePath,
+  bundle_receipt_identity_hex: std.types.NonEmptyStr,
 ) -> CodexProviderRuntimeReceipt? {
-  match provider_runtime_placement_for_host(host: host) {
+  match gunbc.host.host_layout.provider_runtime_placement_for_host(host: host) {
     Absent => none
     Present { value: placement } =>
       Present {
@@ -49,7 +42,7 @@ fn derive_codex_provider_runtime_receipt(
           host: host,
           placement: placement,
           bundled_executable: bundled_executable,
-          version_marker: codex_runtime_version_identity_marker() as NonEmptyStr,
+          version_marker: gunbc.package_delivery.codex_runtime_version_identity_marker() as std.types.NonEmptyStr,
           bundle_receipt_identity_hex: bundle_receipt_identity_hex,
           process_fingerprint: CodexProcessFingerprintUnobserved {
             reason: codex_process_fingerprint_unobserved_reason,
@@ -69,7 +62,7 @@ fn codex_provider_runtime_receipt_converges_three_roots(
 
 fn codex_provider_runtime_receipt_process_fingerprint_observed(
   receipt: CodexProviderRuntimeReceipt,
-) -> NonEmptyStr? {
+) -> std.types.NonEmptyStr? {
   match receipt.process_fingerprint {
     CodexProcessFingerprintObserved { fingerprint } => Present { value: fingerprint }
     CodexProcessFingerprintUnobserved { reason: _ } => none

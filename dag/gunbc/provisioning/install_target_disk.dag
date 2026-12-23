@@ -1,29 +1,9 @@
 module gunbc.provisioning.install_target_disk
 
-import std.types { Int, NonEmptyStr, String, EpochMs, Milliseconds }
-import std.optional { Optional, Present, Absent }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.storage.device_identification {
-  ReportedDeviceIdentity,
-  ReportedDeviceIdentityAdmitted,
-  ReportedDeviceIdentityRefused,
-  DeviceIdentificationRefusal,
-  admit_reported_device_identity,
-  reported_device_identity_serial,
-  reported_device_identity_model,
-}
-import extdeps.os.ubuntu_autoinstall {
-  AutoinstallDirectLayoutTarget,
-  AutoinstallDiskPin,
-  MatchedDisk,
-  admit_autoinstall_disk_pin,
-}
-import gunbc.fleet.fleet_host_identity { HostIdentity }
 
-data gunbc_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data gunbc_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.kernel.org/admin-guide/blockdev/serial.html"
   }
 }
@@ -32,7 +12,7 @@ type DiskIdentitySource
   = LsblkBlockReport
   | RedfishStorageDrive
 
-fn disk_identity_source_text(source: DiskIdentitySource) -> NonEmptyStr {
+fn disk_identity_source_text(source: DiskIdentitySource) -> std.types.NonEmptyStr {
   match source {
     LsblkBlockReport => "lsblk"
     RedfishStorageDrive => "redfish-storage"
@@ -41,23 +21,23 @@ fn disk_identity_source_text(source: DiskIdentitySource) -> NonEmptyStr {
 
 type TargetDiskReading
   = DiskReported {
-      host: HostIdentity,
-      device: NonEmptyStr,
-      reported_serial: Optional<NonEmptyStr>,
-      reported_model: Optional<NonEmptyStr>,
+      host: product.host_identity.HostIdentity,
+      device: std.types.NonEmptyStr,
+      reported_serial: std.optional.Optional<std.types.NonEmptyStr>,
+      reported_model: std.optional.Optional<std.types.NonEmptyStr>,
       source: DiskIdentitySource,
-      captured_in: NonEmptyStr,
-      read_at: EpochMs,
+      captured_in: std.types.NonEmptyStr,
+      read_at: std.types.EpochMs,
     }
   | NoDiskReported {
-      host: HostIdentity,
+      host: product.host_identity.HostIdentity,
       source: DiskIdentitySource,
-      captured_in: NonEmptyStr,
-      report: NonEmptyStr,
+      captured_in: std.types.NonEmptyStr,
+      report: std.types.NonEmptyStr,
     }
-  | NotRead { host: HostIdentity, why: NonEmptyStr }
+  | NotRead { host: product.host_identity.HostIdentity, why: std.types.NonEmptyStr }
 
-fn target_disk_reading_host(reading: TargetDiskReading) -> HostIdentity {
+fn target_disk_reading_host(reading: TargetDiskReading) -> product.host_identity.HostIdentity {
   match reading {
     DiskReported { host: host } => host
     NoDiskReported { host: host } => host
@@ -66,56 +46,56 @@ fn target_disk_reading_host(reading: TargetDiskReading) -> HostIdentity {
 }
 
 type InstallTargetDisk sole_constructor {
-  host: HostIdentity
-  device: NonEmptyStr
-  identity: ReportedDeviceIdentity
-  pin: AutoinstallDiskPin
+  host: product.host_identity.HostIdentity
+  device: std.types.NonEmptyStr
+  identity: extdeps.storage.device_identification.ReportedDeviceIdentity
+  pin: extdeps.os.ubuntu_autoinstall.AutoinstallDiskPin
   source: DiskIdentitySource
-  read_at: EpochMs
-  admitted_at: EpochMs
+  read_at: std.types.EpochMs
+  admitted_at: std.types.EpochMs
 }
 
-fn install_target_disk_host(disk: InstallTargetDisk) -> HostIdentity {
+fn install_target_disk_host(disk: InstallTargetDisk) -> product.host_identity.HostIdentity {
   disk.host
 }
 
-fn install_target_disk_read_at(disk: InstallTargetDisk) -> EpochMs {
+fn install_target_disk_read_at(disk: InstallTargetDisk) -> std.types.EpochMs {
   disk.read_at
 }
 
 type InstallTargetDiskWithheldCause
-  = TargetDiskNeverRead { host: HostIdentity, why: NonEmptyStr }
+  = TargetDiskNeverRead { host: product.host_identity.HostIdentity, why: std.types.NonEmptyStr }
   | NoTargetDiskReported {
-      host: HostIdentity,
+      host: product.host_identity.HostIdentity,
       source: DiskIdentitySource,
-      captured_in: NonEmptyStr,
-      report: NonEmptyStr,
+      captured_in: std.types.NonEmptyStr,
+      report: std.types.NonEmptyStr,
     }
-  | TargetDiskIdentityUnusable { host: HostIdentity, source: DiskIdentitySource, cause: DeviceIdentificationRefusal }
+  | TargetDiskIdentityUnusable { host: product.host_identity.HostIdentity, source: DiskIdentitySource, cause: extdeps.storage.device_identification.DeviceIdentificationRefusal }
   | TargetDiskSerialNotReported {
-      host: HostIdentity,
+      host: product.host_identity.HostIdentity,
       source: DiskIdentitySource,
-      reported: ReportedDeviceIdentity,
+      reported: extdeps.storage.device_identification.ReportedDeviceIdentity,
     }
-  | TargetDiskReadingFromTheFuture { host: HostIdentity, read_at: EpochMs, decided_at: EpochMs }
+  | TargetDiskReadingFromTheFuture { host: product.host_identity.HostIdentity, read_at: std.types.EpochMs, decided_at: std.types.EpochMs }
   | TargetDiskReadingStale {
-      host: HostIdentity,
-      read_at: EpochMs,
-      decided_at: EpochMs,
-      deadline: EpochMs,
+      host: product.host_identity.HostIdentity,
+      read_at: std.types.EpochMs,
+      decided_at: std.types.EpochMs,
+      deadline: std.types.EpochMs,
     }
 
 type InstallTargetDiskAdmission
   = InstallTargetDiskAdmitted { target: InstallTargetDisk }
-  | InstallTargetDiskWithheld { host: HostIdentity, cause: InstallTargetDiskWithheldCause }
+  | InstallTargetDiskWithheld { host: product.host_identity.HostIdentity, cause: InstallTargetDiskWithheldCause }
 
-fn install_target_disk_pinned_match(identity: ReportedDeviceIdentity) -> Optional<AutoinstallDiskPin> {
-  match reported_device_identity_serial(identity: identity) {
-    Absent => Absent
-    Present { value: serial } => Present {
-      value: admit_autoinstall_disk_pin(
+fn install_target_disk_pinned_match(identity: extdeps.storage.device_identification.ReportedDeviceIdentity) -> std.optional.Optional<extdeps.os.ubuntu_autoinstall.AutoinstallDiskPin> {
+  match extdeps.storage.device_identification.reported_device_identity_serial(identity: identity) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: serial } => std.optional.Present {
+      value: extdeps.os.ubuntu_autoinstall.admit_autoinstall_disk_pin(
         serial: serial,
-        model: reported_device_identity_model(identity: identity),
+        model: extdeps.storage.device_identification.reported_device_identity_model(identity: identity),
       ),
     }
   }
@@ -123,8 +103,8 @@ fn install_target_disk_pinned_match(identity: ReportedDeviceIdentity) -> Optiona
 
 fn admit_install_target_disk(
   reading: TargetDiskReading,
-  decided_at: EpochMs,
-  window: Milliseconds,
+  decided_at: std.types.EpochMs,
+  window: std.types.Milliseconds,
 ) -> InstallTargetDiskAdmission {
   let host = target_disk_reading_host(reading: reading)
   match reading {
@@ -145,29 +125,29 @@ fn admit_install_target_disk(
       source: source,
       captured_in: _,
       read_at: read_at,
-    } => match admit_reported_device_identity(
+    } => match extdeps.storage.device_identification.admit_reported_device_identity(
       serial: match reported_serial {
-        Absent => Absent
-        Present { value: text } => Present { value: text as String }
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: text } => (std.optional.Present { value: text as String })
       },
       model: match reported_model {
-        Absent => Absent
-        Present { value: text } => Present { value: text as String }
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: text } => (std.optional.Present { value: text as String })
       },
     ) {
-      ReportedDeviceIdentityRefused { cause: cause } => InstallTargetDiskWithheld {
+      extdeps.storage.device_identification.ReportedDeviceIdentityRefused { cause: cause } => InstallTargetDiskWithheld {
         host: host,
         cause: TargetDiskIdentityUnusable { host: host, source: source, cause: cause },
       }
-      ReportedDeviceIdentityAdmitted { identity: admitted_identity } =>
+      extdeps.storage.device_identification.ReportedDeviceIdentityAdmitted { identity: admitted_identity } =>
         match install_target_disk_pinned_match(identity: admitted_identity) {
-          Absent => InstallTargetDiskWithheld {
+          std.optional.Absent => InstallTargetDiskWithheld {
             host: host,
             cause: TargetDiskSerialNotReported {
               host: host, source: source, reported: admitted_identity,
             },
           }
-          Present { value: pin } => install_target_disk_admit_time(
+          std.optional.Present { value: pin } => install_target_disk_admit_time(
             host: host,
             device: device,
             identity: admitted_identity,
@@ -183,14 +163,14 @@ fn admit_install_target_disk(
 }
 
 fn install_target_disk_admit_time(
-  host: HostIdentity,
-  device: NonEmptyStr,
-  identity: ReportedDeviceIdentity,
-  pin: AutoinstallDiskPin,
+  host: product.host_identity.HostIdentity,
+  device: std.types.NonEmptyStr,
+  identity: extdeps.storage.device_identification.ReportedDeviceIdentity,
+  pin: extdeps.os.ubuntu_autoinstall.AutoinstallDiskPin,
   source: DiskIdentitySource,
-  read_at: EpochMs,
-  decided_at: EpochMs,
-  window: Milliseconds,
+  read_at: std.types.EpochMs,
+  decided_at: std.types.EpochMs,
+  window: std.types.Milliseconds,
 ) -> InstallTargetDiskAdmission {
   if decided_at < read_at {
     InstallTargetDiskWithheld {
@@ -219,10 +199,10 @@ fn install_target_disk_admit_time(
   }
 }
 
-fn install_target_disk_pin(disk: InstallTargetDisk) -> AutoinstallDiskPin {
+fn install_target_disk_pin(disk: InstallTargetDisk) -> extdeps.os.ubuntu_autoinstall.AutoinstallDiskPin {
   disk.pin
 }
 
-fn install_target_disk_direct_layout_target(disk: InstallTargetDisk) -> AutoinstallDirectLayoutTarget {
-  MatchedDisk { pin: install_target_disk_pin(disk: disk) }
+fn install_target_disk_direct_layout_target(disk: InstallTargetDisk) -> extdeps.os.ubuntu_autoinstall.AutoinstallDirectLayoutTarget {
+  extdeps.os.ubuntu_autoinstall.MatchedDisk { pin: install_target_disk_pin(disk: disk) }
 }

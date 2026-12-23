@@ -1,92 +1,47 @@
 module std.occurrence_binding_candidates
 
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-import std.types { String, Int, Bool, List, NonEmptyStr, CommitSha, FilePath }
-import std.algebra { FreeMonoid, Empty, Cons }
-import std.occurrence_binding {
-  OccurrenceBound,
-  OccurrenceUnbound,
-  OccurrenceAmbiguous,
-}
-import std.occurrence_identity {
-  OccurrenceId,
-  OccurrenceIndexEntry,
-  OccurrenceIndex,
-  OccurrenceProjection,
-  OccurrenceTransport,
-  OccurrenceTransportRefusal,
-  OccurrenceTransportValidated,
-  OccurrenceTransportRefused,
-  UnknownOccurrenceIdentity,
-  DeclarationOccurrence,
-  ReferenceOccurrence,
-  OccurrenceCategory,
-  TypeOccurrence,
-  occurrence_category_clause_e_dependency_inducing_verdict,
-  OccurrenceCategoryClauseEDependencyInducing,
-  OccurrenceCategoryClauseEDependencyNotInducing,
-  OccurrenceContainmentPath,
-  occurrence_containment_path_is_prefix_of,
-  ValidatedOccurrenceTransport,
-  occurrence_transport_validate,
-  AuthoredTokenOrdinal,
-  authored_token_ordinal_before,
-  authored_token_ordinal_eq,
-  OccurrenceIdAllocator,
-  OccurrenceIdAllocResult,
-  alloc_occurrence_id,
-  occurrence_id_allocator_initial,
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.roster_frontier { declaration_ref_eq }
-import std.occurrence_binding_resolve {
-  resolve_reference_occurrence_binding_validated,
-  OccurrenceReferenceBindingOutcome,
-  OccurrenceReferenceBindingDecided,
-  OccurrenceReferenceBindingTransportRefused,
-}
 
 data occurrence_binding_candidates_roadmap_anchor: String = "gunbc.roadmap.roadmap_authority namespace-reference-derived-closure"
 
 data occurrence_module_path_convergence_note: String = "Convergence, not fork: OccurrenceModulePathRow.module_path matches std.decl_ref.DeclarationRef.module_path (NonEmptyStr) — the single declaration-identity authority's existing representation, not a weaker String parallel and not a premature v2.std.qualified_name import (zero dag/std→v2 imports exist today). module_path becomes v2.std.qualified_name.QualifiedName when the namespace and module-identity lanes land those carriers (same trigger as std.observation observation_segment_grounding_note). Until then the representation is std's existing one, so there is nothing new to migrate."
 
 type DeclarationExposure
-  = LexicalExposure { exposing_scope: OccurrenceContainmentPath }
-  | ModuleExposure { module: NonEmptyStr }
+  = LexicalExposure { exposing_scope: std.occurrence_identity.OccurrenceContainmentPath }
+  | ModuleExposure { module: std.types.NonEmptyStr }
   | RootExposure
 
 type DeclarationExposureRow {
-  occurrence: OccurrenceId
+  occurrence: std.occurrence_identity.OccurrenceId
   exposure: DeclarationExposure
 }
 
 type AuthoredOrderRow {
-  occurrence: OccurrenceId
-  ordinal: AuthoredTokenOrdinal
+  occurrence: std.occurrence_identity.OccurrenceId
+  ordinal: std.occurrence_identity.AuthoredTokenOrdinal
 }
 
 type OccurrenceBindingCandidateInputs {
-  module_paths: List<OccurrenceModulePathRow>
-  exposure_rows: List<DeclarationExposureRow>
-  authored_order_rows: List<AuthoredOrderRow>
+  module_paths: std.types.List<OccurrenceModulePathRow>
+  exposure_rows: std.types.List<DeclarationExposureRow>
+  authored_order_rows: std.types.List<AuthoredOrderRow>
 }
 
 type OccurrenceModulePathRow {
-  occurrence: OccurrenceId
-  module_path: NonEmptyStr
+  occurrence: std.occurrence_identity.OccurrenceId
+  module_path: std.types.NonEmptyStr
 }
 
 type OccurrenceModulePathIndexRefusal
   = DuplicateOccurrenceModulePathRow {
-      occurrence: OccurrenceId,
-      first_module_path: NonEmptyStr,
-      conflicting_module_path: NonEmptyStr,
+      occurrence: std.occurrence_identity.OccurrenceId,
+      first_module_path: std.types.NonEmptyStr,
+      conflicting_module_path: std.types.NonEmptyStr,
     }
-  | MissingOccurrenceModulePathRow { occurrence: OccurrenceId }
+  | MissingOccurrenceModulePathRow { occurrence: std.occurrence_identity.OccurrenceId }
 
 type OccurrenceModulePathIndexBuild {
-  module_by_occurrence: Map<Int, NonEmptyStr>
+  module_by_occurrence: Map<Int, std.types.NonEmptyStr>
   refusal: OccurrenceModulePathIndexRefusal?
 }
 
@@ -127,7 +82,7 @@ fn module_by_occurrence_fold_step(
 }
 
 fn module_by_occurrence_build(
-  rows: List<OccurrenceModulePathRow>
+  rows: std.types.List<OccurrenceModulePathRow>
 ) -> OccurrenceModulePathIndexBuild {
   fold(
     rows,
@@ -141,10 +96,10 @@ fn module_by_occurrence_build(
 
 type DeclarationExposureIndexRefusal
   = MissingDeclarationExposure {
-      occurrence: OccurrenceId,
+      occurrence: std.occurrence_identity.OccurrenceId,
     }
   | ConflictingDeclarationExposure {
-      occurrence: OccurrenceId,
+      occurrence: std.occurrence_identity.OccurrenceId,
       first_exposure: DeclarationExposure,
       conflicting_exposure: DeclarationExposure,
     }
@@ -162,13 +117,13 @@ type DeclarationExposureGrounding
   | CrossFileProviderExportedExposure
 
 fn occurrence_containment_parent_scope(
-  ancestors: FreeMonoid<OccurrenceId>
-) -> OccurrenceContainmentPath? {
+  ancestors: std.algebra.FreeMonoid<std.occurrence_identity.OccurrenceId>
+) -> std.occurrence_identity.OccurrenceContainmentPath? {
   match reverse(ancestors) {
-    Empty => none
-    Cons { head: parent_terminal, tail: parent_ancestors_reversed } =>
+    std.algebra.Empty => none
+    std.algebra.Cons { head: parent_terminal, tail: parent_ancestors_reversed } =>
       Present {
-        value: OccurrenceContainmentPath {
+        value: std.occurrence_identity.OccurrenceContainmentPath {
           ancestors: reverse(parent_ancestors_reversed),
           terminal: parent_terminal,
         },
@@ -177,8 +132,8 @@ fn occurrence_containment_parent_scope(
 }
 
 fn declaration_exposure_module_local_member(
-  module_path: NonEmptyStr,
-  containment: OccurrenceContainmentPath,
+  module_path: std.types.NonEmptyStr,
+  containment: std.occurrence_identity.OccurrenceContainmentPath,
   binder_body_scope: Bool
 ) -> DeclarationExposure {
   match occurrence_containment_parent_scope(ancestors: containment.ancestors) {
@@ -186,12 +141,12 @@ fn declaration_exposure_module_local_member(
       ModuleExposure { module: module_path }
     Present { value: exposing_scope } =>
       match exposing_scope.ancestors {
-        Empty =>
+        std.algebra.Empty =>
           ModuleExposure { module: module_path }
-        Cons { head: _, tail: _ } =>
+        std.algebra.Cons { head: _, tail: _ } =>
           if binder_body_scope {
             LexicalExposure {
-              exposing_scope: OccurrenceContainmentPath {
+              exposing_scope: std.occurrence_identity.OccurrenceContainmentPath {
                 ancestors: std.algebra.list_push(xs: containment.ancestors, item: containment.terminal),
                 terminal: containment.terminal
               }
@@ -204,8 +159,8 @@ fn declaration_exposure_module_local_member(
 }
 
 fn declaration_exposure_namespace_structural_root(
-  module_path: NonEmptyStr,
-  containment: OccurrenceContainmentPath,
+  module_path: std.types.NonEmptyStr,
+  containment: std.occurrence_identity.OccurrenceContainmentPath,
 ) -> DeclarationExposure {
   match occurrence_containment_parent_scope(
     ancestors: containment.ancestors,
@@ -215,10 +170,10 @@ fn declaration_exposure_namespace_structural_root(
 
     Present { value: exposing_scope } =>
       match exposing_scope.ancestors {
-        Empty =>
+        std.algebra.Empty =>
           ModuleExposure { module: module_path }
 
-        Cons { head: _, tail: _ } =>
+        std.algebra.Cons { head: _, tail: _ } =>
           LexicalExposure { exposing_scope: exposing_scope }
       }
   }
@@ -236,8 +191,8 @@ fn binder_body_scope_answers(
 }
 
 fn declaration_exposure_from_containment(
-  module_path: NonEmptyStr,
-  containment: OccurrenceContainmentPath,
+  module_path: std.types.NonEmptyStr,
+  containment: std.occurrence_identity.OccurrenceContainmentPath,
   grounding: DeclarationExposureGrounding,
   bind_slot: std.optional.Optional<std.occurrence_identity.BindSlot>
 ) -> DeclarationExposure {
@@ -304,7 +259,7 @@ fn declaration_exposure_fold_step(
 }
 
 fn exposure_by_occurrence_build(
-  rows: List<DeclarationExposureRow>
+  rows: std.types.List<DeclarationExposureRow>
 ) -> DeclarationExposureIndexBuild {
   fold(
     rows,
@@ -318,16 +273,16 @@ fn exposure_by_occurrence_build(
 
 type AuthoredOrderIndexRefusal
   = MissingAuthoredOrderRow {
-      occurrence: OccurrenceId,
+      occurrence: std.occurrence_identity.OccurrenceId,
     }
   | ConflictingAuthoredOrderRow {
-      occurrence: OccurrenceId,
-      first_ordinal: AuthoredTokenOrdinal,
-      conflicting_ordinal: AuthoredTokenOrdinal,
+      occurrence: std.occurrence_identity.OccurrenceId,
+      first_ordinal: std.occurrence_identity.AuthoredTokenOrdinal,
+      conflicting_ordinal: std.occurrence_identity.AuthoredTokenOrdinal,
     }
 
 type AuthoredOrderIndexBuild {
-  order_by_occurrence: Map<Int, AuthoredTokenOrdinal>
+  order_by_occurrence: Map<Int, std.occurrence_identity.AuthoredTokenOrdinal>
   refusal: AuthoredOrderIndexRefusal?
 }
 
@@ -340,7 +295,7 @@ fn authored_order_fold_step(
     Absent =>
       match map_get(build.order_by_occurrence, row.occurrence.value) {
         Present { value: existing } =>
-          if authored_token_ordinal_eq(left: existing, right: row.ordinal) {
+          if std.occurrence_identity.authored_token_ordinal_eq(left: existing, right: row.ordinal) {
             build
           } else {
             AuthoredOrderIndexBuild {
@@ -368,7 +323,7 @@ fn authored_order_fold_step(
 }
 
 fn authored_order_by_occurrence_build(
-  rows: List<AuthoredOrderRow>
+  rows: std.types.List<AuthoredOrderRow>
 ) -> AuthoredOrderIndexBuild {
   fold(
     rows,
@@ -381,23 +336,23 @@ fn authored_order_by_occurrence_build(
 }
 
 fn ordinal_of_occurrence(
-  order_by_occurrence: Map<Int, AuthoredTokenOrdinal>,
-  occurrence: OccurrenceId
-) -> AuthoredTokenOrdinal? {
+  order_by_occurrence: Map<Int, std.occurrence_identity.AuthoredTokenOrdinal>,
+  occurrence: std.occurrence_identity.OccurrenceId
+) -> std.occurrence_identity.AuthoredTokenOrdinal? {
   map_get(order_by_occurrence, occurrence.value)
 }
 
 fn exposure_of_occurrence(
   exposure_by_occurrence: Map<Int, DeclarationExposure>,
-  occurrence: OccurrenceId
+  occurrence: std.occurrence_identity.OccurrenceId
 ) -> DeclarationExposure? {
   map_get(exposure_by_occurrence, occurrence.value)
 }
 
 fn module_exposure_declaration_missing_path_refusal(
-  module_by_occurrence: Map<Int, NonEmptyStr>,
+  module_by_occurrence: Map<Int, std.types.NonEmptyStr>,
   exposure_by_occurrence: Map<Int, DeclarationExposure>,
-  declaration: DeclarationOccurrence
+  declaration: std.occurrence_identity.DeclarationOccurrence
 ) -> OccurrenceModulePathIndexRefusal? {
   match map_get(exposure_by_occurrence, declaration.occurrence.value) {
     Absent => none
@@ -420,8 +375,8 @@ fn module_exposure_declaration_missing_path_refusal(
 }
 
 fn reference_missing_module_path_refusal(
-  module_by_occurrence: Map<Int, NonEmptyStr>,
-  reference: ReferenceOccurrence
+  module_by_occurrence: Map<Int, std.types.NonEmptyStr>,
+  reference: std.occurrence_identity.ReferenceOccurrence
 ) -> OccurrenceModulePathIndexRefusal? {
   match map_get(module_by_occurrence, reference.occurrence.value) {
     Absent =>
@@ -435,8 +390,8 @@ fn reference_missing_module_path_refusal(
 }
 
 fn module_paths_validate_transport(
-  transport: ValidatedOccurrenceTransport,
-  module_by_occurrence: Map<Int, NonEmptyStr>,
+  transport: std.occurrence_identity.ValidatedOccurrenceTransport,
+  module_by_occurrence: Map<Int, std.types.NonEmptyStr>,
   exposure_by_occurrence: Map<Int, DeclarationExposure>
 ) -> OccurrenceModulePathIndexRefusal? {
   let declaration_refusal = fold(
@@ -473,14 +428,14 @@ fn module_paths_validate_transport(
 }
 
 fn module_of_occurrence(
-  module_by_occurrence: Map<Int, NonEmptyStr>,
-  occurrence: OccurrenceId
-) -> NonEmptyStr? {
+  module_by_occurrence: Map<Int, std.types.NonEmptyStr>,
+  occurrence: std.occurrence_identity.OccurrenceId
+) -> std.types.NonEmptyStr? {
   map_get(module_by_occurrence, occurrence.value)
 }
 
 fn exposure_validate_transport_declarations(
-  declarations: List<DeclarationOccurrence>,
+  declarations: std.types.List<std.occurrence_identity.DeclarationOccurrence>,
   exposure_by_occurrence: Map<Int, DeclarationExposure>
 ) -> DeclarationExposureIndexRefusal? {
   fold(
@@ -504,8 +459,8 @@ fn exposure_validate_transport_declarations(
 }
 
 fn authored_order_validate_transport_occurrence(
-  order_by_occurrence: Map<Int, AuthoredTokenOrdinal>,
-  occurrence: OccurrenceId
+  order_by_occurrence: Map<Int, std.occurrence_identity.AuthoredTokenOrdinal>,
+  occurrence: std.occurrence_identity.OccurrenceId
 ) -> AuthoredOrderIndexRefusal? {
   match map_get(order_by_occurrence, occurrence.value) {
     Present { value: _ } => none
@@ -519,8 +474,8 @@ fn authored_order_validate_transport_occurrence(
 }
 
 fn authored_order_validate_transport(
-  transport: ValidatedOccurrenceTransport,
-  order_by_occurrence: Map<Int, AuthoredTokenOrdinal>
+  transport: std.occurrence_identity.ValidatedOccurrenceTransport,
+  order_by_occurrence: Map<Int, std.occurrence_identity.AuthoredTokenOrdinal>
 ) -> AuthoredOrderIndexRefusal? {
   let declaration_refusal = fold(
     transport.declarations,
@@ -555,21 +510,21 @@ fn authored_order_validate_transport(
 }
 
 fn declaration_lexically_exposed(
-  exposing_scope: OccurrenceContainmentPath,
-  reference: ReferenceOccurrence
+  exposing_scope: std.occurrence_identity.OccurrenceContainmentPath,
+  reference: std.occurrence_identity.ReferenceOccurrence
 ) -> Bool {
-  occurrence_containment_path_is_prefix_of(
+  std.occurrence_identity.occurrence_containment_path_is_prefix_of(
     prefix: exposing_scope,
     path: reference.containment,
   )
 }
 
 fn declaration_module_sibling_exposed(
-  declaration: DeclarationOccurrence,
-  reference: ReferenceOccurrence,
-  exposure_module: NonEmptyStr,
-  module_by_occurrence: Map<Int, NonEmptyStr>,
-  order_by_occurrence: Map<Int, AuthoredTokenOrdinal>
+  declaration: std.occurrence_identity.DeclarationOccurrence,
+  reference: std.occurrence_identity.ReferenceOccurrence,
+  exposure_module: std.types.NonEmptyStr,
+  module_by_occurrence: Map<Int, std.types.NonEmptyStr>,
+  order_by_occurrence: Map<Int, std.occurrence_identity.AuthoredTokenOrdinal>
 ) -> Bool {
   match ordinal_of_occurrence(
     order_by_occurrence: order_by_occurrence,
@@ -583,7 +538,7 @@ fn declaration_module_sibling_exposed(
       ) {
         Absent => false
         Present { value: reference_ordinal } =>
-          authored_token_ordinal_before(
+          std.occurrence_identity.authored_token_ordinal_before(
             earlier: declaration_ordinal,
             later: reference_ordinal,
           ) && match module_of_occurrence(
@@ -599,11 +554,11 @@ fn declaration_module_sibling_exposed(
 }
 
 fn declaration_exposed_on_reference_chain(
-  declaration: DeclarationOccurrence,
-  reference: ReferenceOccurrence,
-  module_by_occurrence: Map<Int, NonEmptyStr>,
+  declaration: std.occurrence_identity.DeclarationOccurrence,
+  reference: std.occurrence_identity.ReferenceOccurrence,
+  module_by_occurrence: Map<Int, std.types.NonEmptyStr>,
   exposure_by_occurrence: Map<Int, DeclarationExposure>,
-  order_by_occurrence: Map<Int, AuthoredTokenOrdinal>
+  order_by_occurrence: Map<Int, std.occurrence_identity.AuthoredTokenOrdinal>
 ) -> Bool {
   match exposure_of_occurrence(
     exposure_by_occurrence: exposure_by_occurrence,
@@ -631,18 +586,18 @@ fn declaration_exposed_on_reference_chain(
 }
 
 type OccurrenceCandidateIndex {
-  validated: ValidatedOccurrenceTransport
-  declarations_by_name: Map<String, List<DeclarationOccurrence>>
-  module_by_occurrence: Map<Int, NonEmptyStr>
+  validated: std.occurrence_identity.ValidatedOccurrenceTransport
+  declarations_by_name: Map<String, std.types.List<std.occurrence_identity.DeclarationOccurrence>>
+  module_by_occurrence: Map<Int, std.types.NonEmptyStr>
   exposure_by_occurrence: Map<Int, DeclarationExposure>
-  order_by_occurrence: Map<Int, AuthoredTokenOrdinal>
+  order_by_occurrence: Map<Int, std.occurrence_identity.AuthoredTokenOrdinal>
 }
 
 fn declarations_by_name_insert(
-  acc: Map<String, List<DeclarationOccurrence>>,
+  acc: Map<String, std.types.List<std.occurrence_identity.DeclarationOccurrence>>,
   name: String,
-  declaration: DeclarationOccurrence
-) -> Map<String, List<DeclarationOccurrence>> {
+  declaration: std.occurrence_identity.DeclarationOccurrence
+) -> Map<String, std.types.List<std.occurrence_identity.DeclarationOccurrence>> {
   match map_get(acc, name) {
     Absent => map_insert(acc, name, [declaration])
     Present { value: existing } =>
@@ -652,23 +607,23 @@ fn declarations_by_name_insert(
 
 type DeclarationsByNameBuild
   = DeclarationsByNameReady {
-      by_name: Map<String, List<DeclarationOccurrence>>,
+      by_name: Map<String, std.types.List<std.occurrence_identity.DeclarationOccurrence>>,
     }
   | DeclarationsByNameMissingIndexEntry {
-      occurrence: OccurrenceId,
+      occurrence: std.occurrence_identity.OccurrenceId,
     }
 
 type DeclarationsByNameFold
   = DeclarationsByNameFoldReady {
-      by_name: Map<String, List<DeclarationOccurrence>>,
+      by_name: Map<String, std.types.List<std.occurrence_identity.DeclarationOccurrence>>,
     }
   | DeclarationsByNameFoldMissing {
-      occurrence: OccurrenceId,
+      occurrence: std.occurrence_identity.OccurrenceId,
     }
 
 fn declarations_by_name_build(
-  entries_by_id: Map<Int, OccurrenceIndexEntry>,
-  declarations: List<DeclarationOccurrence>
+  entries_by_id: Map<Int, std.occurrence_identity.OccurrenceIndexEntry>,
+  declarations: std.types.List<std.occurrence_identity.DeclarationOccurrence>
 ) -> DeclarationsByNameBuild {
   let fold_result = fold(
     declarations,
@@ -703,20 +658,20 @@ fn declarations_by_name_build(
 
 type OccurrenceCandidateIndexBuild
   = OccurrenceCandidateIndexReady { index: OccurrenceCandidateIndex }
-  | OccurrenceCandidateIndexTransportRefused { refusal: OccurrenceTransportRefusal }
+  | OccurrenceCandidateIndexTransportRefused { refusal: std.occurrence_identity.OccurrenceTransportRefusal }
   | OccurrenceCandidateIndexModulePathRefused { refusal: OccurrenceModulePathIndexRefusal }
   | OccurrenceCandidateIndexExposureRefused { refusal: DeclarationExposureIndexRefusal }
   | OccurrenceCandidateIndexAuthoredOrderRefused { refusal: AuthoredOrderIndexRefusal }
-  | OccurrenceCandidateIndexDeclarationBucketRefused { occurrence: OccurrenceId }
+  | OccurrenceCandidateIndexDeclarationBucketRefused { occurrence: std.occurrence_identity.OccurrenceId }
 
 fn occurrence_candidate_index_build(
-  transport: OccurrenceTransport,
+  transport: std.occurrence_identity.OccurrenceTransport,
   inputs: OccurrenceBindingCandidateInputs
 ) -> OccurrenceCandidateIndexBuild {
-  match occurrence_transport_validate(transport: transport) {
-    OccurrenceTransportRefused { refusal: refusal } =>
+  match std.occurrence_identity.occurrence_transport_validate(transport: transport) {
+    std.occurrence_identity.OccurrenceTransportRefused { refusal: refusal } =>
       OccurrenceCandidateIndexTransportRefused { refusal: refusal }
-    OccurrenceTransportValidated { transport: validated } =>
+    std.occurrence_identity.OccurrenceTransportValidated { transport: validated } =>
       let module_path_build = module_by_occurrence_build(rows: inputs.module_paths)
       let exposure_build = exposure_by_occurrence_build(rows: inputs.exposure_rows)
       let order_build = authored_order_by_occurrence_build(rows: inputs.authored_order_rows)
@@ -786,37 +741,38 @@ fn occurrence_candidate_index_build(
 
 fn candidate_occurrence_ids_for_reference(
   index: OccurrenceCandidateIndex,
-  reference: ReferenceOccurrence
-) -> List<OccurrenceId> {
+  reference: std.occurrence_identity.ReferenceOccurrence
+) -> std.types.List<std.occurrence_identity.OccurrenceId> {
   match map_get(index.validated.entries_by_id, reference.occurrence.value) {
     Absent => []
     Present { value: entry } =>
       match map_get(index.declarations_by_name, entry.projection.authored_name) {
         Absent => []
         Present { value: same_spelling } =>
-          reverse(same_spelling)
-            |> filter(declaration => declaration_exposed_on_reference_chain(
-              declaration: declaration,
-              reference: reference,
-              module_by_occurrence: index.module_by_occurrence,
-              exposure_by_occurrence: index.exposure_by_occurrence,
-              order_by_occurrence: index.order_by_occurrence,
-            ))
-            |> map(declaration => declaration.occurrence)
+          let visible: std.types.List<std.occurrence_identity.DeclarationOccurrence> =
+            reverse(same_spelling)
+              |> filter(declaration => declaration_exposed_on_reference_chain(
+                declaration: declaration,
+                reference: reference,
+                module_by_occurrence: index.module_by_occurrence,
+                exposure_by_occurrence: index.exposure_by_occurrence,
+                order_by_occurrence: index.order_by_occurrence,
+              ))
+          visible |> map(declaration => declaration.occurrence)
       }
   }
 }
 
 type BoundReferenceProvider {
-  reference_occurrence: OccurrenceId
-  declaration_occurrence: OccurrenceId
-  consumer_module: NonEmptyStr
-  provider_module: NonEmptyStr
+  reference_occurrence: std.occurrence_identity.OccurrenceId
+  declaration_occurrence: std.occurrence_identity.OccurrenceId
+  consumer_module: std.types.NonEmptyStr
+  provider_module: std.types.NonEmptyStr
 }
 
 type DirectModuleDependency {
-  consumer_module: NonEmptyStr
-  provider_module: NonEmptyStr
+  consumer_module: std.types.NonEmptyStr
+  provider_module: std.types.NonEmptyStr
 }
 
 fn direct_module_dependency_from_provider(
@@ -829,8 +785,8 @@ fn direct_module_dependency_from_provider(
 }
 
 type DirectModuleDependencyDedupBuild {
-  providers_by_consumer: Map<NonEmptyStr, Set<String>>
-  edges_first_seen: List<DirectModuleDependency>
+  providers_by_consumer: Map<std.types.NonEmptyStr, Set<String>>
+  edges_first_seen: std.types.List<DirectModuleDependency>
 }
 
 fn direct_module_dependency_dedup_step(
@@ -869,8 +825,8 @@ fn direct_module_dependency_dedup_step(
 }
 
 fn direct_module_dependencies_from_providers(
-  providers: List<BoundReferenceProvider>
-) -> List<DirectModuleDependency> {
+  providers: std.types.List<BoundReferenceProvider>
+) -> std.types.List<DirectModuleDependency> {
   reverse(
     fold(
       providers,
@@ -884,16 +840,16 @@ fn direct_module_dependencies_from_providers(
 }
 
 type BoundReferencePopulation
-  = AllReferencesBound { providers: List<BoundReferenceProvider> }
+  = AllReferencesBound { providers: std.types.List<BoundReferenceProvider> }
   | ReferencePopulationRefused {
       first_failure: ReferenceBindingProjection
-      more_failures: List<ReferenceBindingProjection>
+      more_failures: std.types.List<ReferenceBindingProjection>
     }
 
 type BoundReferencePopulationBuild {
-  providers_reversed: List<BoundReferenceProvider>
+  providers_reversed: std.types.List<BoundReferenceProvider>
   first_failure: ReferenceBindingProjection?
-  more_failures_reversed: List<ReferenceBindingProjection>
+  more_failures_reversed: std.types.List<ReferenceBindingProjection>
 }
 
 fn bound_reference_population_fold_step(
@@ -1046,7 +1002,7 @@ fn bound_reference_population_fold_step(
 }
 
 fn bound_reference_population_from_projections(
-  projections: List<ReferenceBindingProjection>
+  projections: std.types.List<ReferenceBindingProjection>
 ) -> BoundReferencePopulation {
   let build = fold(
     projections,
@@ -1071,7 +1027,7 @@ fn bound_reference_population_from_projections(
 }
 
 type DirectModuleDependencyBuild
-  = DirectModuleDependencyListReady { edges: List<DirectModuleDependency> }
+  = DirectModuleDependencyListReady { edges: std.types.List<DirectModuleDependency> }
   | DirectModuleDependencyPopulationRefused {
       population: BoundReferencePopulation
     }
@@ -1091,28 +1047,28 @@ fn direct_module_dependencies_from_bound_population(
   }
 }
 
-data module_path_file_row_dissolve_on: DissolutionCondition = unbound_dissolution(description: "Dissolve-on: cross-file binding production consumes ModuleStorageBinding rows from v2.compiler.source_authority (module_storage_binding_module_dotted × module_storage_binding_file_path) on OrdinaryLoadedCompilationClosure; ModulePathFileRow, ModulePathFileIndex, and this note delete in the completing change. Until then parser-walk supplies rows with ParsedFromSource provenance only.")
+data module_path_file_row_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "Dissolve-on: cross-file binding production consumes ModuleStorageBinding rows from v2.compiler.source_authority (module_storage_binding_module_dotted × module_storage_binding_file_path) on OrdinaryLoadedCompilationClosure; ModulePathFileRow, ModulePathFileIndex, and this note delete in the completing change. Until then parser-walk supplies rows with ParsedFromSource provenance only.")
 
 type ModulePathFileRow {
-  module_path: NonEmptyStr
-  file_path: FilePath
+  module_path: std.types.NonEmptyStr
+  file_path: std.types.FilePath
 }
 
 type ModulePathFileIndexRefusal
-  = ModulePathFileDuplicateSame { module_path: NonEmptyStr, file_path: FilePath }
+  = ModulePathFileDuplicateSame { module_path: std.types.NonEmptyStr, file_path: std.types.FilePath }
   | ModulePathFileConflict {
-      module_path: NonEmptyStr,
-      first_file: FilePath,
-      second_file: FilePath,
+      module_path: std.types.NonEmptyStr,
+      first_file: std.types.FilePath,
+      second_file: std.types.FilePath,
     }
 
 type ModulePathFileIndexBuild {
-  entries: Map<String, FilePath>
+  entries: Map<String, std.types.FilePath>
   refusal: ModulePathFileIndexRefusal?
 }
 
 type ModulePathFileIndex
-  = ModulePathFileIndexReady { entries: Map<String, FilePath> }
+  = ModulePathFileIndexReady { entries: Map<String, std.types.FilePath> }
   | ModulePathFileIndexRefused { refusal: ModulePathFileIndexRefusal }
 
 fn module_path_file_index_fold_step(
@@ -1156,7 +1112,7 @@ fn module_path_file_index_fold_step(
   }
 }
 
-fn module_path_file_index_from_rows(rows: List<ModulePathFileRow>) -> ModulePathFileIndex {
+fn module_path_file_index_from_rows(rows: std.types.List<ModulePathFileRow>) -> ModulePathFileIndex {
   let build = fold(
     rows,
     init: ModulePathFileIndexBuild {
@@ -1177,7 +1133,7 @@ data structural_binding_walk_refusal_note: String = "StructuralBindingWalkRefuse
 
 type StructuralBindingIndexRefusal
   = StructuralBindingTransportRefusal {
-      refusal: OccurrenceTransportRefusal,
+      refusal: std.occurrence_identity.OccurrenceTransportRefusal,
     }
   | StructuralBindingModulePathRefusal {
       refusal: OccurrenceModulePathIndexRefusal,
@@ -1189,7 +1145,7 @@ type StructuralBindingIndexRefusal
       refusal: AuthoredOrderIndexRefusal,
     }
   | StructuralBindingDeclarationBucketRefusal {
-      occurrence: OccurrenceId,
+      occurrence: std.occurrence_identity.OccurrenceId,
     }
 
 type StructuralBindingWalk
@@ -1197,22 +1153,22 @@ type StructuralBindingWalk
   | StructuralBindingWalkRefused { refusal: StructuralBindingIndexRefusal }
 
 type CrossFileBindingProvenance {
-  reference_occurrence: OccurrenceId
-  declaration_occurrence: OccurrenceId
-  consumer_file: FilePath
-  provider_file: FilePath
+  reference_occurrence: std.occurrence_identity.OccurrenceId
+  declaration_occurrence: std.occurrence_identity.OccurrenceId
+  consumer_file: std.types.FilePath
+  provider_file: std.types.FilePath
 }
 
 fn file_for_module_path(
-  module_files: Map<String, FilePath>,
-  module_path: NonEmptyStr
-) -> FilePath? {
+  module_files: Map<String, std.types.FilePath>,
+  module_path: std.types.NonEmptyStr
+) -> std.types.FilePath? {
   map_get(module_files, module_path as String)
 }
 
 fn cross_file_binding_provenance_from_provider(
   provider: BoundReferenceProvider,
-  module_files: Map<String, FilePath>
+  module_files: Map<String, std.types.FilePath>
 ) -> CrossFileBindingProvenanceProjection {
   match file_for_module_path(module_files: module_files, module_path: provider.consumer_module) {
     Absent =>
@@ -1240,21 +1196,21 @@ fn cross_file_binding_provenance_from_provider(
 
 type CrossFileBindingProvenanceProjection
   = CrossFileBindingProvenanceProjectionBound { provenance: CrossFileBindingProvenance }
-  | CrossFileBindingProvenanceProjectionFilePathMissing { module_path: NonEmptyStr }
+  | CrossFileBindingProvenanceProjectionFilePathMissing { module_path: std.types.NonEmptyStr }
 
 type CrossFileBindingProvenancePopulation
-  = AllCrossFileBindingsBound { provenances: List<CrossFileBindingProvenance> }
+  = AllCrossFileBindingsBound { provenances: std.types.List<CrossFileBindingProvenance> }
   | CrossFileBindingPopulationBindingRefused { population: BoundReferencePopulation }
   | CrossFileBindingPopulationRefused {
       first_failure: CrossFileBindingProvenanceProjection
-      more_failures: List<CrossFileBindingProvenanceProjection>
+      more_failures: std.types.List<CrossFileBindingProvenanceProjection>
     }
 
 type CrossFileBindingProvenanceBuild {
-  module_files: Map<String, FilePath>
-  provenances_reversed: List<CrossFileBindingProvenance>
+  module_files: Map<String, std.types.FilePath>
+  provenances_reversed: std.types.List<CrossFileBindingProvenance>
   first_failure: CrossFileBindingProvenanceProjection?
-  more_failures_reversed: List<CrossFileBindingProvenanceProjection>
+  more_failures_reversed: std.types.List<CrossFileBindingProvenanceProjection>
 }
 
 fn cross_file_binding_provenance_fold_step(
@@ -1292,7 +1248,7 @@ fn cross_file_binding_provenance_fold_step(
 
 fn cross_file_binding_provenance_from_bound_population(
   population: BoundReferencePopulation,
-  module_files: Map<String, FilePath>
+  module_files: Map<String, std.types.FilePath>
 ) -> CrossFileBindingProvenancePopulation {
   match population {
     ReferencePopulationRefused { first_failure: _, more_failures: _ } =>
@@ -1323,13 +1279,13 @@ fn cross_file_binding_provenance_from_bound_population(
 }
 
 type DirectFileDependency {
-  consumer_file: FilePath
-  provider_file: FilePath
+  consumer_file: std.types.FilePath
+  provider_file: std.types.FilePath
 }
 
 type DirectFileDependencyDedupBuild {
-  providers_by_consumer: Map<FilePath, Set<String>>
-  edges_first_seen: List<DirectFileDependency>
+  providers_by_consumer: Map<std.types.FilePath, Set<String>>
+  edges_first_seen: std.types.List<DirectFileDependency>
 }
 
 fn direct_file_dependency_from_provenance(
@@ -1377,9 +1333,9 @@ fn direct_file_dependency_dedup_step(
 }
 
 fn provider_files_for_consumer_file(
-  provenances: List<CrossFileBindingProvenance>,
-  consumer_file: FilePath
-) -> List<FilePath> {
+  provenances: std.types.List<CrossFileBindingProvenance>,
+  consumer_file: std.types.FilePath
+) -> std.types.List<std.types.FilePath> {
   reverse(
     fold(
       provenances,
@@ -1398,8 +1354,8 @@ fn provider_files_for_consumer_file(
 }
 
 fn direct_file_dependencies_from_provenances(
-  provenances: List<CrossFileBindingProvenance>
-) -> List<DirectFileDependency> {
+  provenances: std.types.List<CrossFileBindingProvenance>
+) -> std.types.List<DirectFileDependency> {
   reverse(
     fold(
       provenances,
@@ -1413,7 +1369,7 @@ fn direct_file_dependencies_from_provenances(
 }
 
 type DirectFileDependencyBuild
-  = DirectFileDependencyListReady { dependencies: List<DirectFileDependency> }
+  = DirectFileDependencyListReady { dependencies: std.types.List<DirectFileDependency> }
   | DirectFileDependencyPopulationRefused {
       population: CrossFileBindingProvenancePopulation
     }
@@ -1439,8 +1395,8 @@ fn direct_file_dependencies_from_cross_file_population(
 
 fn reference_derived_provider_files_for_consumer(
   population: BoundReferencePopulation,
-  module_files: Map<String, FilePath>,
-  consumer_file: FilePath
+  module_files: Map<String, std.types.FilePath>,
+  consumer_file: std.types.FilePath
 ) -> ReferenceDerivedProviderFileProjection {
   match cross_file_binding_provenance_from_bound_population(
     population: population,
@@ -1464,28 +1420,28 @@ fn reference_derived_provider_files_for_consumer(
 }
 
 type ReferenceDerivedProviderFileProjection
-  = ReferenceDerivedProviderFileProjectionReady { provider_files: List<FilePath> }
+  = ReferenceDerivedProviderFileProjectionReady { provider_files: std.types.List<std.types.FilePath> }
   | ReferenceDerivedProviderFileProjectionBindingRefused { population: BoundReferencePopulation }
   | ReferenceDerivedProviderFileProjectionFileRefused {
       first_failure: CrossFileBindingProvenanceProjection
-      more_failures: List<CrossFileBindingProvenanceProjection>
+      more_failures: std.types.List<CrossFileBindingProvenanceProjection>
     }
 
 type ReferenceDerivedDependencyProjection
   = ReferenceDerivedDependencyProjectionReady {
-      binding_provenance: List<CrossFileBindingProvenance>,
-      file_dependencies: List<DirectFileDependency>,
+      binding_provenance: std.types.List<CrossFileBindingProvenance>,
+      file_dependencies: std.types.List<DirectFileDependency>,
       bound_population: BoundReferencePopulation,
     }
   | ReferenceDerivedDependencyProjectionBindingRefused { population: BoundReferencePopulation }
   | ReferenceDerivedDependencyProjectionFileRefused {
       first_failure: CrossFileBindingProvenanceProjection
-      more_failures: List<CrossFileBindingProvenanceProjection>
+      more_failures: std.types.List<CrossFileBindingProvenanceProjection>
     }
 
 fn reference_derived_dependency_projection(
   population: BoundReferencePopulation,
-  module_files: Map<String, FilePath>
+  module_files: Map<String, std.types.FilePath>
 ) -> ReferenceDerivedDependencyProjection {
   match cross_file_binding_provenance_from_bound_population(
     population: population,
@@ -1508,33 +1464,33 @@ fn reference_derived_dependency_projection(
 }
 
 fn reference_derived_dependency_binding_references(
-  references: List<ReferenceOccurrence>
-) -> List<ReferenceOccurrence> {
+  references: std.types.List<std.occurrence_identity.ReferenceOccurrence>
+) -> std.types.List<std.occurrence_identity.ReferenceOccurrence> {
   let build = fold(
     references,
     init: ReferenceDerivedDependencyBindingReferenceBuild { references_reversed: [] },
     f: (acc, reference) =>
-      match occurrence_category_clause_e_dependency_inducing_verdict(
+      match std.occurrence_identity.occurrence_category_clause_e_dependency_inducing_verdict(
         category: reference.category,
       ) {
-        OccurrenceCategoryClauseEDependencyInducing =>
+        std.occurrence_identity.OccurrenceCategoryClauseEDependencyInducing =>
           ReferenceDerivedDependencyBindingReferenceBuild {
             references_reversed: concat([reference], acc.references_reversed),
           }
-        OccurrenceCategoryClauseEDependencyNotInducing { category: _ } => acc
+        std.occurrence_identity.OccurrenceCategoryClauseEDependencyNotInducing { category: _ } => acc
       },
   )
   reverse(build.references_reversed)
 }
 
 type ReferenceDerivedDependencyBindingReferenceBuild {
-  references_reversed: List<ReferenceOccurrence>
+  references_reversed: std.types.List<std.occurrence_identity.ReferenceOccurrence>
 }
 
 fn structural_binding_walk_selected_references(
-  transport: OccurrenceTransport,
+  transport: std.occurrence_identity.OccurrenceTransport,
   inputs: OccurrenceBindingCandidateInputs,
-  references: List<ReferenceOccurrence>
+  references: std.types.List<std.occurrence_identity.ReferenceOccurrence>
 ) -> StructuralBindingWalk {
   match occurrence_candidate_index_build(transport: transport, inputs: inputs) {
     OccurrenceCandidateIndexTransportRefused { refusal: refusal } =>
@@ -1572,7 +1528,7 @@ fn structural_binding_walk_selected_references(
 }
 
 fn structural_binding_walk(
-  transport: OccurrenceTransport,
+  transport: std.occurrence_identity.OccurrenceTransport,
   inputs: OccurrenceBindingCandidateInputs
 ) -> StructuralBindingWalk {
   structural_binding_walk_selected_references(
@@ -1583,12 +1539,12 @@ fn structural_binding_walk(
 }
 
 type OccurrenceIdRemapState {
-  allocator: OccurrenceIdAllocator
-  remap: Map<Int, OccurrenceId>
+  allocator: std.occurrence_identity.OccurrenceIdAllocator
+  remap: Map<Int, std.occurrence_identity.OccurrenceId>
 }
 
 fn occurrence_id_remap_state_with_fresh_map(
-  allocator: OccurrenceIdAllocator
+  allocator: std.occurrence_identity.OccurrenceIdAllocator
 ) -> OccurrenceIdRemapState {
   OccurrenceIdRemapState {
     allocator: allocator,
@@ -1597,19 +1553,19 @@ fn occurrence_id_remap_state_with_fresh_map(
 }
 
 type OccurrenceIdRemapResult {
-  id: OccurrenceId
+  id: std.occurrence_identity.OccurrenceId
   state: OccurrenceIdRemapState
 }
 
 fn remap_occurrence_id(
-  id: OccurrenceId,
+  id: std.occurrence_identity.OccurrenceId,
   state: OccurrenceIdRemapState
 ) -> OccurrenceIdRemapResult {
   match map_get(state.remap, id.value) {
     Present { value: remapped } =>
       OccurrenceIdRemapResult { id: remapped, state: state }
     Absent =>
-      let allocated = alloc_occurrence_id(alloc: state.allocator)
+      let allocated = std.occurrence_identity.alloc_occurrence_id(alloc: state.allocator)
       OccurrenceIdRemapResult {
         id: allocated.id,
         state: OccurrenceIdRemapState {
@@ -1621,29 +1577,29 @@ fn remap_occurrence_id(
 }
 
 type OccurrenceContainmentRemapResult {
-  path: OccurrenceContainmentPath
+  path: std.occurrence_identity.OccurrenceContainmentPath
   state: OccurrenceIdRemapState
 }
 
 type OccurrenceAncestorRemapBuild {
-  ancestors: FreeMonoid<OccurrenceId>
+  ancestors: std.algebra.FreeMonoid<std.occurrence_identity.OccurrenceId>
   state: OccurrenceIdRemapState
 }
 
 fn remap_containment_path(
-  path: OccurrenceContainmentPath,
+  path: std.occurrence_identity.OccurrenceContainmentPath,
   state: OccurrenceIdRemapState
 ) -> OccurrenceContainmentRemapResult {
   let ancestors_build = fold(
     path.ancestors,
     init: OccurrenceAncestorRemapBuild {
-      ancestors: Empty,
+      ancestors: std.algebra.Empty,
       state: state,
     },
     f: (acc, ancestor) => {
       let remapped = remap_occurrence_id(id: ancestor, state: acc.state)
       OccurrenceAncestorRemapBuild {
-        ancestors: Cons { head: remapped.id, tail: acc.ancestors },
+        ancestors: std.algebra.Cons { head: remapped.id, tail: acc.ancestors },
         state: remapped.state,
       }
     },
@@ -1653,7 +1609,7 @@ fn remap_containment_path(
     state: ancestors_build.state,
   )
   OccurrenceContainmentRemapResult {
-    path: OccurrenceContainmentPath {
+    path: std.occurrence_identity.OccurrenceContainmentPath {
       ancestors: reverse(ancestors_build.ancestors),
       terminal: terminal_remapped.id,
     },
@@ -1662,27 +1618,27 @@ fn remap_containment_path(
 }
 
 type OccurrenceTransportRekeyResult {
-  transport: OccurrenceTransport
+  transport: std.occurrence_identity.OccurrenceTransport
   state: OccurrenceIdRemapState
 }
 
 type OccurrenceIndexRekeyBuild {
-  entries_reversed: List<OccurrenceIndexEntry>
+  entries_reversed: std.types.List<std.occurrence_identity.OccurrenceIndexEntry>
   state: OccurrenceIdRemapState
 }
 
 type OccurrenceDeclarationRekeyBuild {
-  declarations_reversed: List<DeclarationOccurrence>
+  declarations_reversed: std.types.List<std.occurrence_identity.DeclarationOccurrence>
   state: OccurrenceIdRemapState
 }
 
 type OccurrenceReferenceRekeyBuild {
-  references_reversed: List<ReferenceOccurrence>
+  references_reversed: std.types.List<std.occurrence_identity.ReferenceOccurrence>
   state: OccurrenceIdRemapState
 }
 
 fn rekey_occurrence_transport(
-  transport: OccurrenceTransport,
+  transport: std.occurrence_identity.OccurrenceTransport,
   state: OccurrenceIdRemapState
 ) -> OccurrenceTransportRekeyResult {
   let index_build = fold(
@@ -1699,8 +1655,8 @@ fn rekey_occurrence_transport(
       )
       OccurrenceIndexRekeyBuild {
         entries_reversed: concat([
-          OccurrenceIndexEntry {
-            projection: OccurrenceProjection {
+          std.occurrence_identity.OccurrenceIndexEntry {
+            projection: std.occurrence_identity.OccurrenceProjection {
               occurrence: remapped_occ.id,
               authored_name: entry.projection.authored_name,
               diagnostic_span: entry.projection.diagnostic_span,
@@ -1729,7 +1685,7 @@ fn rekey_occurrence_transport(
       )
       OccurrenceDeclarationRekeyBuild {
         declarations_reversed: concat([
-          DeclarationOccurrence {
+          std.occurrence_identity.DeclarationOccurrence {
             occurrence: remapped_occ.id,
             containment: remapped_containment.path,
             category: declaration.category,
@@ -1758,7 +1714,7 @@ fn rekey_occurrence_transport(
       )
       OccurrenceReferenceRekeyBuild {
         references_reversed: concat([
-          ReferenceOccurrence {
+          std.occurrence_identity.ReferenceOccurrence {
             occurrence: remapped_occ.id,
             containment: remapped_containment.path,
             category: reference.category,
@@ -1770,8 +1726,8 @@ fn rekey_occurrence_transport(
     },
   )
   OccurrenceTransportRekeyResult {
-    transport: OccurrenceTransport {
-      index: OccurrenceIndex { entries: reverse(index_build.entries_reversed) },
+    transport: std.occurrence_identity.OccurrenceTransport {
+      index: std.occurrence_identity.OccurrenceIndex { entries: reverse(index_build.entries_reversed) },
       declarations: reverse(declarations_build.declarations_reversed),
       references: reverse(references_build.references_reversed),
     },
@@ -1785,17 +1741,17 @@ type OccurrenceBindingInputsRekeyResult {
 }
 
 type OccurrenceModulePathRekeyBuild {
-  rows_reversed: List<OccurrenceModulePathRow>
+  rows_reversed: std.types.List<OccurrenceModulePathRow>
   state: OccurrenceIdRemapState
 }
 
 type OccurrenceExposureRekeyBuild {
-  rows_reversed: List<DeclarationExposureRow>
+  rows_reversed: std.types.List<DeclarationExposureRow>
   state: OccurrenceIdRemapState
 }
 
 type OccurrenceOrderRekeyBuild {
-  rows_reversed: List<AuthoredOrderRow>
+  rows_reversed: std.types.List<AuthoredOrderRow>
   state: OccurrenceIdRemapState
 }
 
@@ -1896,11 +1852,11 @@ fn rekey_occurrence_binding_inputs(
 }
 
 fn merge_occurrence_transports(
-  left: OccurrenceTransport,
-  right: OccurrenceTransport
-) -> OccurrenceTransport {
-  OccurrenceTransport {
-    index: OccurrenceIndex {
+  left: std.occurrence_identity.OccurrenceTransport,
+  right: std.occurrence_identity.OccurrenceTransport
+) -> std.occurrence_identity.OccurrenceTransport {
+  std.occurrence_identity.OccurrenceTransport {
+    index: std.occurrence_identity.OccurrenceIndex {
       entries: concat(left.index.entries, right.index.entries),
     },
     declarations: concat(left.declarations, right.declarations),
@@ -1909,10 +1865,10 @@ fn merge_occurrence_transports(
 }
 
 fn cross_file_binding_closure_row(
-  transport: OccurrenceTransport,
+  transport: std.occurrence_identity.OccurrenceTransport,
   inputs: OccurrenceBindingCandidateInputs,
-  module_path: NonEmptyStr,
-  file_path: FilePath
+  module_path: std.types.NonEmptyStr,
+  file_path: std.types.FilePath
 ) -> CrossFileBindingClosureRow {
   CrossFileBindingClosureRow {
     transport: transport,
@@ -1923,10 +1879,10 @@ fn cross_file_binding_closure_row(
 }
 
 type CrossFileBindingClosureRow {
-  transport: OccurrenceTransport
+  transport: std.occurrence_identity.OccurrenceTransport
   inputs: OccurrenceBindingCandidateInputs
-  module_path: NonEmptyStr
-  file_path: FilePath
+  module_path: std.types.NonEmptyStr
+  file_path: std.types.FilePath
 }
 
 type AssembledCrossFileBindingClosureRefusal
@@ -1936,32 +1892,32 @@ type AssembledCrossFileBindingClosureRefusal
 
 type AssembledCrossFileBindingClosure
   = AssembledCrossFileBindingClosureReady {
-      transport: OccurrenceTransport,
+      transport: std.occurrence_identity.OccurrenceTransport,
       inputs: OccurrenceBindingCandidateInputs,
-      module_files: List<ModulePathFileRow>,
-      consumer_file: FilePath,
+      module_files: std.types.List<ModulePathFileRow>,
+      consumer_file: std.types.FilePath,
     }
   | AssembledCrossFileBindingClosureRefused {
       refusal: AssembledCrossFileBindingClosureRefusal,
     }
 
 type AssembledCrossFileFold {
-  entries_reversed: List<OccurrenceIndexEntry>
-  declarations_reversed: List<DeclarationOccurrence>
-  references_reversed: List<ReferenceOccurrence>
-  module_paths_reversed: List<OccurrenceModulePathRow>
-  exposure_rows_reversed: List<DeclarationExposureRow>
-  order_rows_reversed: List<AuthoredOrderRow>
-  module_files_reversed: List<ModulePathFileRow>
+  entries_reversed: std.types.List<std.occurrence_identity.OccurrenceIndexEntry>
+  declarations_reversed: std.types.List<std.occurrence_identity.DeclarationOccurrence>
+  references_reversed: std.types.List<std.occurrence_identity.ReferenceOccurrence>
+  module_paths_reversed: std.types.List<OccurrenceModulePathRow>
+  exposure_rows_reversed: std.types.List<DeclarationExposureRow>
+  order_rows_reversed: std.types.List<AuthoredOrderRow>
+  module_files_reversed: std.types.List<ModulePathFileRow>
   remap_state: OccurrenceIdRemapState
 }
 
 fn assemble_cross_file_binding_closure(
   consumer: CrossFileBindingClosureRow,
-  providers: List<CrossFileBindingClosureRow>
+  providers: std.types.List<CrossFileBindingClosureRow>
 ) -> AssembledCrossFileBindingClosure {
   let consumer_state = occurrence_id_remap_state_with_fresh_map(
-    allocator: occurrence_id_allocator_initial(),
+    allocator: std.occurrence_identity.occurrence_id_allocator_initial(),
   )
   let consumer_transport_rekey = rekey_occurrence_transport(
     transport: consumer.transport,
@@ -2046,8 +2002,8 @@ fn assemble_cross_file_binding_closure(
       }
     ModulePathFileIndexReady { entries: _ } =>
       AssembledCrossFileBindingClosureReady {
-        transport: OccurrenceTransport {
-          index: OccurrenceIndex { entries: reverse(assembled.entries_reversed) },
+        transport: std.occurrence_identity.OccurrenceTransport {
+          index: std.occurrence_identity.OccurrenceIndex { entries: reverse(assembled.entries_reversed) },
           declarations: reverse(assembled.declarations_reversed),
           references: reverse(assembled.references_reversed),
         },
@@ -2074,7 +2030,7 @@ type AssembledClosureDependencyProjectionRefusal
     }
   | AssembledClosureDependencyProjectionFileRefused {
       first_failure: CrossFileBindingProvenanceProjection,
-      more_failures: List<CrossFileBindingProvenanceProjection>,
+      more_failures: std.types.List<CrossFileBindingProvenanceProjection>,
     }
 
 type AssembledClosureDependencyProjection
@@ -2165,7 +2121,7 @@ fn reference_derived_dependency_projection_for_assembled_closure(
 }
 
 type ReferenceDerivedProviderFilesForAssembledClosure
-  = ReferenceDerivedProviderFilesForAssembledClosureReady { provider_files: List<FilePath> }
+  = ReferenceDerivedProviderFilesForAssembledClosureReady { provider_files: std.types.List<std.types.FilePath> }
   | ReferenceDerivedProviderFilesForAssembledClosureRefused {
       refusal: AssembledClosureDependencyProjectionRefusal,
     }
@@ -2212,16 +2168,16 @@ type ReferenceDerivedClauseEProductionRefusal
       refusal: AssembledCrossFileBindingClosureRefusal,
     }
   | ReferenceDerivedClauseEProductionConsumerParseRefused {
-      file: FilePath,
+      file: std.types.FilePath,
     }
   | ReferenceDerivedClauseEProductionProviderParseRefused {
-      file: FilePath,
+      file: std.types.FilePath,
     }
 
 type ReferenceDerivedClauseEProduction
   = ReferenceDerivedClauseEProductionReady {
       projection: ReferenceDerivedDependencyProjection,
-      consumer_file: FilePath,
+      consumer_file: std.types.FilePath,
     }
   | ReferenceDerivedClauseEProductionRefused {
       refusal: ReferenceDerivedClauseEProductionRefusal,
@@ -2290,26 +2246,26 @@ fn reference_derived_clause_e_production_from_assembled_closure(
 
 type ReferenceBindingProjection
   = ReferenceBindingProjectionBound { provider: BoundReferenceProvider }
-  | ReferenceBindingProjectionUnbound { occurrence: OccurrenceId }
-  | ReferenceBindingProjectionAmbiguous { occurrence: OccurrenceId }
-  | ReferenceBindingProjectionTransportRefused { refusal: OccurrenceTransportRefusal }
+  | ReferenceBindingProjectionUnbound { occurrence: std.occurrence_identity.OccurrenceId }
+  | ReferenceBindingProjectionAmbiguous { occurrence: std.occurrence_identity.OccurrenceId }
+  | ReferenceBindingProjectionTransportRefused { refusal: std.occurrence_identity.OccurrenceTransportRefusal }
   | ReferenceBindingProjectionModulePathRefused { refusal: OccurrenceModulePathIndexRefusal }
   | ReferenceBindingProjectionExposureRefused { refusal: DeclarationExposureIndexRefusal }
   | ReferenceBindingProjectionAuthoredOrderRefused { refusal: AuthoredOrderIndexRefusal }
-  | ReferenceBindingProjectionDeclarationBucketRefused { occurrence: OccurrenceId }
-  | ReferenceBindingProjectionModulePathMissing { occurrence: OccurrenceId }
+  | ReferenceBindingProjectionDeclarationBucketRefused { occurrence: std.occurrence_identity.OccurrenceId }
+  | ReferenceBindingProjectionModulePathMissing { occurrence: std.occurrence_identity.OccurrenceId }
   | ReferenceBindingProjectionWrongCategory {
-      occurrence: OccurrenceId,
-      observed: OccurrenceCategory,
+      occurrence: std.occurrence_identity.OccurrenceId,
+      observed: std.occurrence_identity.OccurrenceCategory,
     }
 
 fn resolve_type_reference_containment_binding(
-  transport: OccurrenceTransport,
+  transport: std.occurrence_identity.OccurrenceTransport,
   inputs: OccurrenceBindingCandidateInputs,
-  reference: ReferenceOccurrence
+  reference: std.occurrence_identity.ReferenceOccurrence
 ) -> ReferenceBindingProjection {
   match reference.category {
-    TypeOccurrence =>
+    std.occurrence_identity.TypeOccurrence =>
       resolve_reference_binding_via_structural_candidates(
         transport: transport,
         inputs: inputs,
@@ -2326,26 +2282,26 @@ fn resolve_type_reference_containment_binding(
 
 fn resolve_reference_via_structural_candidates(
   index: OccurrenceCandidateIndex,
-  reference: ReferenceOccurrence
+  reference: std.occurrence_identity.ReferenceOccurrence
 ) -> ReferenceBindingProjection {
   let candidates = candidate_occurrence_ids_for_reference(
     index: index,
     reference: reference,
   )
-  match resolve_reference_occurrence_binding_validated(
+  match std.occurrence_binding_resolve.resolve_reference_occurrence_binding_validated(
     validated: index.validated,
     occurrence: reference.occurrence,
     supplied_candidates: candidates,
   ) {
-    OccurrenceReferenceBindingTransportRefused { refusal: refusal } =>
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingTransportRefused { refusal: refusal } =>
       ReferenceBindingProjectionTransportRefused { refusal: refusal }
-    OccurrenceReferenceBindingDecided { result: result } =>
+    std.occurrence_binding_resolve.OccurrenceReferenceBindingDecided { result: result } =>
       match result {
-        OccurrenceUnbound { occurrence: _ } =>
+        std.occurrence_binding.OccurrenceUnbound { occurrence: _ } =>
           ReferenceBindingProjectionUnbound { occurrence: reference.occurrence }
-        OccurrenceAmbiguous { occurrence: _, candidates: _ } =>
+        std.occurrence_binding.OccurrenceAmbiguous { occurrence: _, candidates: _ } =>
           ReferenceBindingProjectionAmbiguous { occurrence: reference.occurrence }
-        OccurrenceBound { binding: binding } =>
+        std.occurrence_binding.OccurrenceBound { binding: binding } =>
           let declaration_occurrence = binding.candidate.containment.terminal
           match module_of_occurrence(
             module_by_occurrence: index.module_by_occurrence,
@@ -2380,9 +2336,9 @@ fn resolve_reference_via_structural_candidates(
 }
 
 fn resolve_reference_binding_via_structural_candidates(
-  transport: OccurrenceTransport,
+  transport: std.occurrence_identity.OccurrenceTransport,
   inputs: OccurrenceBindingCandidateInputs,
-  reference: ReferenceOccurrence
+  reference: std.occurrence_identity.ReferenceOccurrence
 ) -> ReferenceBindingProjection {
   match occurrence_candidate_index_build(transport: transport, inputs: inputs) {
     OccurrenceCandidateIndexTransportRefused { refusal: refusal } =>
@@ -2405,8 +2361,8 @@ fn resolve_reference_binding_via_structural_candidates(
 
 fn resolve_all_references_via_structural_candidates(
   index: OccurrenceCandidateIndex,
-  references: List<ReferenceOccurrence>
-) -> List<ReferenceBindingProjection> {
+  references: std.types.List<std.occurrence_identity.ReferenceOccurrence>
+) -> std.types.List<ReferenceBindingProjection> {
   references |> map(reference => resolve_reference_via_structural_candidates(
     index: index,
     reference: reference,
@@ -2425,14 +2381,14 @@ type Section13PopulationLawId
 
 type Section13ExactHeadExecutionObservation {
   head: std.types.CommitSha
-  declaration: DeclarationRef
+  declaration: std.decl_ref.DeclarationRef
   passed: Bool
 }
 
 type Section13PopulationLawEvidence
-  = Section13PopulationLawExecuting { receipt: DeclarationRef }
+  = Section13PopulationLawExecuting { receipt: std.decl_ref.DeclarationRef }
   | Section13PopulationLawDeferredProductionOccurrenceCollectorMissing {
-      dissolve_on: DeclarationRef?,
+      dissolve_on: std.decl_ref.DeclarationRef?,
     }
 
 type Section13PopulationLawRosterRow {
@@ -2449,46 +2405,46 @@ type Section13PopulationLawRosterVerdict
       law: Section13PopulationLawId,
     }
   | Section13PopulationLawRosterRefusedPositionalModulePath {
-      receipt: DeclarationRef,
+      receipt: std.decl_ref.DeclarationRef,
     }
   | Section13PopulationLawRosterRefusedMissingObservation {
-      receipt: DeclarationRef,
+      receipt: std.decl_ref.DeclarationRef,
     }
   | Section13PopulationLawRosterRefusedFailedOrStaleObservation {
-      receipt: DeclarationRef,
+      receipt: std.decl_ref.DeclarationRef,
     }
   | Section13PopulationLawRosterRefusedDeferredMissingTrigger
 
 fn section13_executing_receipt(
-  module_path: NonEmptyStr,
-  decl_name: NonEmptyStr
-) -> DeclarationRef {
-  DeclarationRef {
+  module_path: std.types.NonEmptyStr,
+  decl_name: std.types.NonEmptyStr
+) -> std.decl_ref.DeclarationRef {
+  std.decl_ref.DeclarationRef {
     module_path: module_path,
     decl_name: decl_name,
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-fn section13_collector_dedup_dissolve_on() -> DeclarationRef {
-  DeclarationRef {
-    module_path: "std.occurrence_binding_candidates" as NonEmptyStr,
-    decl_name: "occurrence_safe_collector_dedup_receipt" as NonEmptyStr,
-    field: WholeDeclaration,
+fn section13_collector_dedup_dissolve_on() -> std.decl_ref.DeclarationRef {
+  std.decl_ref.DeclarationRef {
+    module_path: "std.occurrence_binding_candidates" as std.types.NonEmptyStr,
+    decl_name: "occurrence_safe_collector_dedup_receipt" as std.types.NonEmptyStr,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-fn section13_witness_module_path() -> NonEmptyStr {
-  "test.claim.occurrence_binding_candidates_witness" as NonEmptyStr
+fn section13_witness_module_path() -> std.types.NonEmptyStr {
+  "test.claim.occurrence_binding_candidates_witness" as std.types.NonEmptyStr
 }
 
-data section13_population_law_roster: List<Section13PopulationLawRosterRow> = [
+data section13_population_law_roster: std.types.List<Section13PopulationLawRosterRow> = [
   Section13PopulationLawRosterRow {
     law: Section13StructuralVisibility,
     evidence: Section13PopulationLawExecuting {
       receipt: section13_executing_receipt(
         module_path: section13_witness_module_path(),
-        decl_name: "module_scope_sibling_is_visible_holds" as NonEmptyStr,
+        decl_name: "module_scope_sibling_is_visible_holds" as std.types.NonEmptyStr,
       ),
     },
   },
@@ -2497,7 +2453,7 @@ data section13_population_law_roster: List<Section13PopulationLawRosterRow> = [
     evidence: Section13PopulationLawExecuting {
       receipt: section13_executing_receipt(
         module_path: section13_witness_module_path(),
-        decl_name: "sibling_match_arm_not_visible_holds" as NonEmptyStr,
+        decl_name: "sibling_match_arm_not_visible_holds" as std.types.NonEmptyStr,
       ),
     },
   },
@@ -2506,7 +2462,7 @@ data section13_population_law_roster: List<Section13PopulationLawRosterRow> = [
     evidence: Section13PopulationLawExecuting {
       receipt: section13_executing_receipt(
         module_path: section13_witness_module_path(),
-        decl_name: "nested_lexical_only_inside_scope_holds" as NonEmptyStr,
+        decl_name: "nested_lexical_only_inside_scope_holds" as std.types.NonEmptyStr,
       ),
     },
   },
@@ -2515,7 +2471,7 @@ data section13_population_law_roster: List<Section13PopulationLawRosterRow> = [
     evidence: Section13PopulationLawExecuting {
       receipt: section13_executing_receipt(
         module_path: section13_witness_module_path(),
-        decl_name: "declaration_below_occurrence_not_visible_holds" as NonEmptyStr,
+        decl_name: "declaration_below_occurrence_not_visible_holds" as std.types.NonEmptyStr,
       ),
     },
   },
@@ -2524,7 +2480,7 @@ data section13_population_law_roster: List<Section13PopulationLawRosterRow> = [
     evidence: Section13PopulationLawExecuting {
       receipt: section13_executing_receipt(
         module_path: section13_witness_module_path(),
-        decl_name: "same_text_distinct_identities_is_ambiguous_holds" as NonEmptyStr,
+        decl_name: "same_text_distinct_identities_is_ambiguous_holds" as std.types.NonEmptyStr,
       ),
     },
   },
@@ -2538,20 +2494,20 @@ data section13_population_law_roster: List<Section13PopulationLawRosterRow> = [
   },
 ]
 
-fn section13_module_path_is_symbolic(module_path: NonEmptyStr) -> Bool {
+fn section13_module_path_is_symbolic(module_path: std.types.NonEmptyStr) -> Bool {
   let path = module_path as String
   !string_contains(s: path, pattern: "/")
     && !string_contains(s: path, pattern: ".dag")
 }
 
 fn section13_roster_has_law(
-  rows: List<Section13PopulationLawRosterRow>,
+  rows: std.types.List<Section13PopulationLawRosterRow>,
   law: Section13PopulationLawId
 ) -> Bool {
   rows |> any(row => row.law == law)
 }
 
-fn section13_roster_covers_all_laws(rows: List<Section13PopulationLawRosterRow>) -> Bool {
+fn section13_roster_covers_all_laws(rows: std.types.List<Section13PopulationLawRosterRow>) -> Bool {
   section13_roster_has_law(rows: rows, law: Section13StructuralVisibility)
     && section13_roster_has_law(rows: rows, law: Section13SiblingArmExclusion)
     && section13_roster_has_law(rows: rows, law: Section13LexicalEnclosure)
@@ -2563,7 +2519,7 @@ fn section13_roster_covers_all_laws(rows: List<Section13PopulationLawRosterRow>)
     )
 }
 
-fn section13_roster_has_duplicate_law(rows: List<Section13PopulationLawRosterRow>) -> Bool {
+fn section13_roster_has_duplicate_law(rows: std.types.List<Section13PopulationLawRosterRow>) -> Bool {
   fold(
     rows,
     init: false,
@@ -2585,7 +2541,7 @@ fn section13_roster_has_duplicate_law(rows: List<Section13PopulationLawRosterRow
 }
 
 fn section13_first_duplicate_law(
-  rows: List<Section13PopulationLawRosterRow>
+  rows: std.types.List<Section13PopulationLawRosterRow>
 ) -> Section13PopulationLawId? {
   fold(
     rows,
@@ -2612,7 +2568,7 @@ fn section13_first_duplicate_law(
 }
 
 fn section13_first_uncovered_law(
-  rows: List<Section13PopulationLawRosterRow>
+  rows: std.types.List<Section13PopulationLawRosterRow>
 ) -> Section13PopulationLawId? {
   if !section13_roster_has_law(rows: rows, law: Section13StructuralVisibility) {
     Present { value: Section13StructuralVisibility }
@@ -2635,9 +2591,9 @@ fn section13_first_uncovered_law(
 }
 
 fn section13_observation_joins_receipt(
-  receipt: DeclarationRef,
-  observations: List<Section13ExactHeadExecutionObservation>,
-  required_head: CommitSha
+  receipt: std.decl_ref.DeclarationRef,
+  observations: std.types.List<Section13ExactHeadExecutionObservation>,
+  required_head: std.types.CommitSha
 ) -> Bool? {
   fold(
     observations,
@@ -2646,7 +2602,7 @@ fn section13_observation_joins_receipt(
       match found {
         Present { value: _ } => found
         Absent =>
-          if declaration_ref_eq(
+          if std.decl_ref.declaration_ref_eq(
             a: observation.declaration,
             b: receipt,
           ) && observation.head == required_head {
@@ -2660,8 +2616,8 @@ fn section13_observation_joins_receipt(
 
 fn section13_adjudicate_row(
   row: Section13PopulationLawRosterRow,
-  observations: List<Section13ExactHeadExecutionObservation>,
-  required_head: CommitSha
+  observations: std.types.List<Section13ExactHeadExecutionObservation>,
+  required_head: std.types.CommitSha
 ) -> Section13PopulationLawRosterVerdict {
   match row.evidence {
     Section13PopulationLawExecuting { receipt: receipt } =>
@@ -2696,8 +2652,8 @@ fn section13_adjudicate_row(
 }
 
 fn section13_population_law_roster_adjudicate(
-  observations: List<Section13ExactHeadExecutionObservation>,
-  required_head: CommitSha
+  observations: std.types.List<Section13ExactHeadExecutionObservation>,
+  required_head: std.types.CommitSha
 ) -> Section13PopulationLawRosterVerdict {
   let rows = section13_population_law_roster
   match section13_first_duplicate_law(rows: rows) {
@@ -2732,8 +2688,8 @@ fn section13_population_law_roster_adjudicate(
 }
 
 fn section13_population_law_roster_denominator_holds(
-  observations: List<Section13ExactHeadExecutionObservation>,
-  required_head: CommitSha
+  observations: std.types.List<Section13ExactHeadExecutionObservation>,
+  required_head: std.types.CommitSha
 ) -> Bool {
   match section13_population_law_roster_adjudicate(
     observations: observations,
@@ -2749,4 +2705,4 @@ fn section13_population_law_roster_denominator_holds(
   }
 }
 
-data section13_module_path_is_symbolic_dissolve_on: DissolutionCondition = unbound_dissolution(description: "feature:module-path-qualified-name — DISSOLVE-ON: DeclarationRef.module_path / OccurrenceModulePathRow.module_path become v2.std.qualified_name.QualifiedName (same trigger as occurrence_module_path_convergence_note / std.observation observation_segment_grounding_note); then positional file-path inhabitance is unwritable, this string-grep oracle deletes, and section13_adjudicate_row stops calling i")
+data section13_module_path_is_symbolic_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "feature:module-path-qualified-name — DISSOLVE-ON: DeclarationRef.module_path / OccurrenceModulePathRow.module_path become v2.std.qualified_name.QualifiedName (same trigger as occurrence_module_path_convergence_note / std.observation observation_segment_grounding_note); then positional file-path inhabitance is unwritable, this string-grep oracle deletes, and section13_adjudicate_row stops calling i")

@@ -1,0 +1,14 @@
+module test.claim.compute.remote_work_isolation_bar_witness
+
+
+test fn the_doors_admitted_profile_is_below_the_remote_work_bar_by_a_dedicated_kernel() -> Bool {
+  let missing = product.fabric.isolation.unsatisfied_isolation_guarantees(required: gunbc.compute.remote_build.remote_work_isolation_bar, provided: gunbc.compute.remote_build.remote_build_shared_os_isolation)
+  map(missing, g => product.fabric.isolation.isolation_guarantee_label(g: g)) == ["dedicated-kernel"]
+    && product.fabric.isolation.isolation_profile_satisfies(required: gunbc.compute.remote_build.remote_work_isolation_bar, provided: product.fabric.isolation.dedicated_kernel_sandbox_profile())
+    && !product.fabric.isolation.isolation_profile_satisfies(required: gunbc.compute.remote_build.remote_work_isolation_bar, provided: product.fabric.isolation.shared_kernel_sandbox_profile())
+}
+
+test fn the_wire_has_no_word_for_the_bar_so_the_client_refuses_before_sending() -> Bool {
+  (match gunbc.compute.remote_build.remote_build_isolation_word(profile: gunbc.compute.remote_build.remote_work_isolation_bar) { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+    && (match gunbc.compute.remote_build.remote_build_isolation_word(profile: gunbc.compute.remote_build.remote_build_shared_os_isolation) { std.optional.Present { value: w } => (w as String) == "shared-os"  std.optional.Absent => false })
+}

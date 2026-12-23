@@ -1,223 +1,123 @@
 module gunbc.runner.runner_microvm_lifecycle_realize
 
-import extdeps.systemd.journalctl
-import gunbc.runner.runner_microvm_network_sanitation_observe { observe_slot_network_readings }
-import extdeps.virtualization.firecracker { FirecrackerVmConfig, firecracker_vm_config_document }
 
-import std.types { String, NonEmptyStr, Bool, List, Int }
-import std.optional { Present, Absent }
-import std.nat { Nat }
-import std.checked_arithmetic { checked_int_magnitude, CheckedNatReady, CheckedNatOverflow }
-import extdeps.clock { clock_unix_millis_read, epoch_secs_of_millis, ClockUnixMillisObserved, ClockUnixMillisRefused }
-import extdeps.tools.gnu_coreutils { timeout_command }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.resources { Filesystem }
-import std.measure { Second, second, second_count, ByteSize, byte_size }
-import std.algebra { trim }
-import extdeps.exec.command { ArgvCommand, LocalExec, argv_words }
-import extdeps.tools.gnu_coreutils { rm_force_command, rm_recursive_force_one_file_system_command }
-import extdeps.tools.util_linux_umount { umount_command }
-import extdeps.linux.procfs { procfs_path_literal, ProcSelfMountinfo }
-import extdeps.linux.proc_mountinfo { mountinfo_mount_points, MountPointsRead, MountPointsUndecodable }
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.posix.test_utility {
-  test_exists_command,
-  PathExistenceReading, PathPresent, PathAbsentOrUnstattable, PathExistenceUnreadable,
-  path_existence_reading, ContainedExistence, ContainedAbsent, ContainedPresent, ContainedUnreadable,
-  contained_existence,
-}
-import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
-import extdeps.linux.cgroup_v2 {
-  cgroup_v2_mount_point, cgroup_v2_child_path, cgroup_v2_events_path,
-  cgroup_v2_kill_path, cgroup_v2_kill_trigger_value, cgroup_v2_procs_interface_file, decode_cgroup_procs,
-  decode_cgroup_events_populated, CgroupEventsDecoded, CgroupEventsUnparseable,
-}
-import extdeps.systemd { systemd_unit_property_wire, InvocationIDProperty,
-  SystemdUnitProperty, EnvironmentProperty, ExecMainStatus,
-  SystemdSliceCgroupPath, SliceCgroupPath, SliceNameNotASlice, systemd_slice_cgroup_path,
-}
-import gunbc.command_runner { run_shell_command_capture, process_outcome_admitted }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity, runner_slot_storage_key }
-import gunbc.fabric.fabric_cell_converge { fabric_cell_slice_name }
-import gunbc.runner.runner_microvm_attempt {
-  MicroVmAttempt, runner_microvm_attempt_unit_name, runner_microvm_attempt_dir,
-  runner_microvm_attempt_jail_base, runner_microvm_attempt_slice_property,
-  runner_microvm_attempt_part_of_property,
-}
-import gunbc.runner.runner_attempt_launch {
-  InputDriveStaging,
-  AttemptGround, GroundClear, GroundOccupied,
-  AttemptLaunchPlan, LaunchAuthorized,
-  AttemptStagingVerdict, StagingAdmitsJailer, StagingRefusedVmConfiguration, AttemptStagingReceipt, jail_config_path,
-  JailMaterialStaging, jail_kernel_destination, jail_rootfs_destination,
-  WorkspaceReadback, WorkspaceSuperblockRead, WorkspaceReadbackFailed, WorkspaceStagingObservation,
-  launch_payload_device, attempt_staging_verdict, workspace_readback_command, stage_bootstrap_device,
-}
-import gunbc.runner.runner_microvm_attempt_bounds {
-  runner_attempt_vmm_deadline, attempt_stop_grace, attempt_force_stop_bound,
-}
-import gunbc.runner.runner_microvm_cell_readiness {
-  CellBoundAttempt, CellIncarnationAdmission, cell_incarnation_admission,
-  CellReadinessWrite, in_flight_attempt_unit,
-}
-import gunbc.runner.runner_microvm_cell_readiness_store {
-  read_cell_readiness_store, persist_cell_readiness_write,
-  CellReadinessStorePersist, StorePersisted,
-}
-import gunbc.runner.runner_microvm_network {
-  BoundSlotNetworkReadback, slot_network_readback,
-  SlotNetworkSanitationSubject, SlotNetworkReadings,
-  TapReading, TapIpv6Reading, SlotResidueReading, HostResidueReading, RulesetReading,
-  TapHoldersUnreadable, TapIpv6Unread, ResidueUnreadable, RulesetUnreadable,
-  RunnerSlotNetwork, runner_slot_network, runner_slot_teardown_flush_commands,
-}
-import product.fabric.sanitation { CellId }
-import extdeps.tools.e2fsprogs {
-  decode_dumpe2fs_superblock, Ext2SuperblockRead, Ext2SuperblockUnreadable, ext2_superblock_magic,
-}
-import extdeps.systemd.journalctl
-import extdeps.exec.command { argv_words }
-import extdeps.systemd.systemd_run {
-  SystemdRunProperty, NamedUnitSetting, SystemdRunCommandReady, SystemdRunCommandRefused,
-  systemd_run_transient_unit_command, systemd_run_transient_retained_unit_command, systemd_run_command_argument_words,
-  systemd_run_option_words_refused_cause_detail,
-}
-import gunbc.runner.runner_microvm_lifecycle {
-  CgroupSubtreeReadback, CgroupSubtreeEmpty, CgroupSubtreePopulated, CgroupSubtreeReadFailed,
-  ResourceReadback, ResourceAbsent, ResourcePresent, ResourceUnreadable,
-  TeardownStop, StoppedGracefully, StoppedByForce, ForceStopBoundExceeded, ForceStopOutcomeUnobservable,
-  StopFoundAlreadyQuiescent, ForceNotAsked,
-  AttemptIdentity, CellBoundIdentity, CellBinding,
-  ControllerStart, StartAttempt, StartRecovery, StartQuarantineUnattributedResidue,
-  StartRefused, StartBindingRefused, controller_start,
-  TerminalTrigger, VmmExited, DeadlineReached, StopRequested,
-  GuestBringUpReading, GuestConsoleUnreadable, GuestConsoleUnbound, GuestConsoleNotStarted, guest_bring_up_from_console,
-  UnitExitStatusReading, ExitStatusRead, ExitStatusUnread,
-  ObservedStop, ObservedCgroup, ObservedPath, ObservedTeardown,
-  AttemptTeardownReadback,
-  TeardownReadbackBinding, TeardownReadbackBound, TeardownReadbackForeignSubject,
-  TeardownReadbackSubjectUnobservable,
-  UnitAttemptBindingReading, UnitAttemptBindingRead, UnitAttemptBindingUnread,
-  attempt_teardown_readback, settle_teardown, TeardownSettlement,
-}
 
-data runner_microvm_lifecycle_realize_disposition: ConstructionMechanism = SingleAuthority
+data runner_microvm_lifecycle_realize_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 data cgroup_walk_depth_bound: Int = 8
 
-type CgroupWalkNode { path: NonEmptyStr, pids: List<Int> }
+type CgroupWalkNode { path: std.types.NonEmptyStr, pids: std.types.List<Int> }
 
-type CgroupWalk { nodes: List<CgroupWalkNode> }
+type CgroupWalk { nodes: std.types.List<CgroupWalkNode> }
 
-type CgroupWalkPending { path: NonEmptyStr, depth: Int }
+type CgroupWalkPending { path: std.types.NonEmptyStr, depth: Int }
 
-fn cgroup_procs_path(cgroup_path: NonEmptyStr) -> NonEmptyStr {
-  cgroup_v2_child_path(parent: cgroup_path, child: cgroup_v2_procs_interface_file)
+fn cgroup_procs_path(cgroup_path: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  extdeps.linux.cgroup_v2.cgroup_v2_child_path(parent: cgroup_path, child: extdeps.linux.cgroup_v2.cgroup_v2_procs_interface_file)
 }
 
-fn cgroup_procs_pids(cgroup_path: NonEmptyStr) -> List<Int>
+fn cgroup_procs_pids(cgroup_path: std.types.NonEmptyStr) -> std.types.List<Int>
 {
-  let read = linux.CgroupV2.ReadInterfaceFile(file_path: cgroup_procs_path(cgroup_path: cgroup_path))
+  let read = extdeps.linux.cgroup_v2.linux.CgroupV2.ReadInterfaceFile(file_path: cgroup_procs_path(cgroup_path: cgroup_path))
   if read.success == false {
     no_pids()
   } else {
-    decode_cgroup_procs(body: read.value)
+    extdeps.linux.cgroup_v2.decode_cgroup_procs(body: read.value)
   }
 }
 
-fn no_pids() -> List<Int> {
-  [] as List<Int>
+fn no_pids() -> std.types.List<Int> {
+  [] as std.types.List<Int>
 }
 
-fn cgroup_child_names(cgroup_path: NonEmptyStr) -> List<String>
+fn cgroup_child_names(cgroup_path: std.types.NonEmptyStr) -> std.types.List<String>
 {
-  let listed = linux.CgroupV2.ListChildCgroups(cgroup_path: cgroup_path)
+  let listed = extdeps.linux.cgroup_v2.linux.CgroupV2.ListChildCgroups(cgroup_path: cgroup_path)
   if listed.success == false {
     []
   } else {
-    filter(split(s: listed.value, delimiter: "\n"), n => trim(s: n) != "")
+    filter(split(s: listed.value, delimiter: "\n"), n => std.algebra.trim(s: n) != "")
   }
 }
 
-fn walk_cgroup(cgroup_path: NonEmptyStr, depth: Int) -> CgroupWalk
+fn walk_cgroup(cgroup_path: std.types.NonEmptyStr, depth: Int) -> CgroupWalk
 {
   walk_cgroup_pending(pending: [CgroupWalkPending { path: cgroup_path, depth: depth }], nodes: [])
 }
 
-fn walk_cgroup_pending(pending: List<CgroupWalkPending>, nodes: List<CgroupWalkNode>) -> CgroupWalk
+fn walk_cgroup_pending(pending: std.types.List<CgroupWalkPending>, nodes: std.types.List<CgroupWalkNode>) -> CgroupWalk
 {
   match pending.first() {
-    Absent => CgroupWalk { nodes: nodes }
-    Present { value: next } => {
+    std.optional.Absent => CgroupWalk { nodes: nodes }
+    std.optional.Present { value: next } => {
       let here = CgroupWalkNode { path: next.path, pids: cgroup_procs_pids(cgroup_path: next.path) }
       let children = if next.depth <= 0 {
         []
       } else {
         map(cgroup_child_names(cgroup_path: next.path), name =>
-          CgroupWalkPending { path: cgroup_v2_child_path(parent: next.path, child: trim(s: name) as NonEmptyStr), depth: next.depth - 1 })
+          CgroupWalkPending { path: extdeps.linux.cgroup_v2.cgroup_v2_child_path(parent: next.path, child: std.algebra.trim(s: name) as std.types.NonEmptyStr), depth: next.depth - 1 })
       }
       walk_cgroup_pending(pending: concat(children, pending.skip(n: 1)), nodes: concat(nodes, [here]))
     }
   }
 }
 
-fn walk_pids(walk: CgroupWalk) -> List<Int> {
+fn walk_pids(walk: CgroupWalk) -> std.types.List<Int> {
   fold(walk.nodes, init: [], f: (acc, n) => concat(acc, n.pids))
 }
 
-fn walk_populated_cgroups(walk: CgroupWalk) -> List<NonEmptyStr> {
+fn walk_populated_cgroups(walk: CgroupWalk) -> std.types.List<std.types.NonEmptyStr> {
   map(filter(walk.nodes, n => (n.pids |> count) > 0), n => n.path)
 }
 
 fn cgroup_hierarchy_is_live() -> Bool
 {
-  linux.CgroupV2.ReadInterfaceFile(
-    file_path: cgroup_v2_child_path(parent: cgroup_v2_mount_point, child: "cgroup.controllers" as NonEmptyStr),
+  extdeps.linux.cgroup_v2.linux.CgroupV2.ReadInterfaceFile(
+    file_path: extdeps.linux.cgroup_v2.cgroup_v2_child_path(parent: extdeps.linux.cgroup_v2.cgroup_v2_mount_point, child: "cgroup.controllers" as std.types.NonEmptyStr),
   ).success
 }
 
-fn observe_cgroup_subtree(slice: NonEmptyStr) -> CgroupSubtreeReadback
+fn observe_cgroup_subtree(slice: std.types.NonEmptyStr) -> gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeReadback
 {
   if !cgroup_hierarchy_is_live() {
-    CgroupSubtreeReadFailed {
-      reason: join([cgroup_v2_mount_point as String, " does not answer as a cgroup v2 hierarchy, so an absent cell cgroup says nothing about the cell"], "") as NonEmptyStr,
+    gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeReadFailed {
+      reason: join([extdeps.linux.cgroup_v2.cgroup_v2_mount_point as String, " does not answer as a cgroup v2 hierarchy, so an absent cell cgroup says nothing about the cell"], "") as std.types.NonEmptyStr,
     }
   } else {
     observe_slice_subtree(slice: slice)
   }
 }
 
-fn observe_slice_subtree(slice: NonEmptyStr) -> CgroupSubtreeReadback
+fn observe_slice_subtree(slice: std.types.NonEmptyStr) -> gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeReadback
 {
-  match systemd_slice_cgroup_path(mount_point: cgroup_v2_mount_point, slice: slice) {
-    SliceNameNotASlice { spelling: sp } =>
-      CgroupSubtreeReadFailed {
-        reason: join([sp, " is not a slice unit name, so it addresses no cgroup"], "") as NonEmptyStr,
+  match extdeps.systemd.systemd_slice_cgroup_path(mount_point: extdeps.linux.cgroup_v2.cgroup_v2_mount_point, slice: slice) {
+    extdeps.systemd.SliceNameNotASlice { spelling: sp } =>
+      gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeReadFailed {
+        reason: join([sp, " is not a slice unit name, so it addresses no cgroup"], "") as std.types.NonEmptyStr,
       }
-    SliceCgroupPath { path: p } => observe_cgroup_at(path: p)
+    extdeps.systemd.SliceCgroupPath { path: p } => observe_cgroup_at(path: p)
   }
 }
 
-fn observe_cgroup_at(path: NonEmptyStr) -> CgroupSubtreeReadback
+fn observe_cgroup_at(path: std.types.NonEmptyStr) -> gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeReadback
 {
-  if linux.CgroupV2.PathIsDirectory(path: path).success == false {
-    CgroupSubtreeEmpty
+  if extdeps.linux.cgroup_v2.linux.CgroupV2.PathIsDirectory(path: path).success == false {
+    gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty
   } else {
-    let events = linux.CgroupV2.ReadEvents(events_path: cgroup_v2_events_path(cgroup_path: path))
+    let events = extdeps.linux.cgroup_v2.linux.CgroupV2.ReadEvents(events_path: extdeps.linux.cgroup_v2.cgroup_v2_events_path(cgroup_path: path))
     if events.success == false {
-      CgroupSubtreeReadFailed {
-        reason: join(["cgroup.events under ", path as String, " could not be read"], "") as NonEmptyStr,
+      gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeReadFailed {
+        reason: join(["cgroup.events under ", path as String, " could not be read"], "") as std.types.NonEmptyStr,
       }
     } else {
-      match decode_cgroup_events_populated(body: events.value) {
-        CgroupEventsUnparseable { cause: c } =>
-          CgroupSubtreeReadFailed {
-            reason: join(["cgroup.events under ", path as String, " did not decode: ", c], "") as NonEmptyStr,
+      match extdeps.linux.cgroup_v2.decode_cgroup_events_populated(body: events.value) {
+        extdeps.linux.cgroup_v2.CgroupEventsUnparseable { cause: c } =>
+          gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeReadFailed {
+            reason: join(["cgroup.events under ", path as String, " did not decode: ", c], "") as std.types.NonEmptyStr,
           }
-        CgroupEventsDecoded { populated: p } =>
+        extdeps.linux.cgroup_v2.CgroupEventsDecoded { populated: p } =>
           if p == false {
-            CgroupSubtreeEmpty
+            gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty
           } else {
             populated_readback(path: path)
           }
@@ -226,28 +126,28 @@ fn observe_cgroup_at(path: NonEmptyStr) -> CgroupSubtreeReadback
   }
 }
 
-fn populated_readback(path: NonEmptyStr) -> CgroupSubtreeReadback
+fn populated_readback(path: std.types.NonEmptyStr) -> gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeReadback
 {
   let walk = walk_cgroup(cgroup_path: path, depth: cgroup_walk_depth_bound)
   let pids = walk_pids(walk: walk)
   let holders = walk_populated_cgroups(walk: walk)
-  CgroupSubtreePopulated {
+  gunbc.runner.runner_microvm_lifecycle.CgroupSubtreePopulated {
     pids: pids,
     cgroups: if (holders |> count) == 0 { [path] } else { holders },
   }
 }
 
-fn observe_resource_absence(path: String) -> ResourceReadback
+fn observe_resource_absence(path: String) -> gunbc.runner.runner_microvm_lifecycle.ResourceReadback
 {
   if path == "" {
-    ResourceUnreadable { reason: "the resource to prove absent has no path, so nothing was read" as NonEmptyStr }
+    gunbc.runner.runner_microvm_lifecycle.ResourceUnreadable { reason: "the resource to prove absent has no path, so nothing was read" as std.types.NonEmptyStr }
   } else {
     let parent_reading = observe_path_exists(path: parent_directory_of(path: path))
     let child_reading = observe_path_exists(path: path)
     absence_of_containment(
       path: path,
       parent: parent_directory_of(path: path),
-      contained: contained_existence(
+      contained: extdeps.posix.test_utility.contained_existence(
         path: path,
         parent: parent_directory_of(path: path),
         parent_reading: parent_reading,
@@ -266,63 +166,63 @@ fn parent_directory_of(path: String) -> String {
   }
 }
 
-fn absence_of_containment(path: String, parent: String, contained: ContainedExistence) -> ResourceReadback {
+fn absence_of_containment(path: String, parent: String, contained: extdeps.posix.test_utility.ContainedExistence) -> gunbc.runner.runner_microvm_lifecycle.ResourceReadback {
   match contained {
-    ContainedAbsent => ResourceAbsent
-    ContainedPresent => ResourcePresent { detail: path as NonEmptyStr }
-    ContainedUnreadable { reason: r } => ResourceUnreadable { reason: r }
+    extdeps.posix.test_utility.ContainedAbsent => gunbc.runner.runner_microvm_lifecycle.ResourceAbsent
+    extdeps.posix.test_utility.ContainedPresent => gunbc.runner.runner_microvm_lifecycle.ResourcePresent { detail: path as std.types.NonEmptyStr }
+    extdeps.posix.test_utility.ContainedUnreadable { reason: r } => gunbc.runner.runner_microvm_lifecycle.ResourceUnreadable { reason: r }
   }
 }
 
-fn observe_path_exists(path: String) -> PathExistenceReading
+fn observe_path_exists(path: String) -> extdeps.posix.test_utility.PathExistenceReading
 {
-  path_existence_reading(
+  extdeps.posix.test_utility.path_existence_reading(
     path: path,
-    outcome: run_shell_command_capture(command: test_exists_command(path: path), transport: LocalExec),
+    outcome: gunbc.command_runner.run_shell_command_capture(command: extdeps.posix.test_utility.test_exists_command(path: path), transport: extdeps.exec.command.LocalExec),
   )
 }
 
-fn observe_attempt_ground(attempt: MicroVmAttempt) -> AttemptGround
+fn observe_attempt_ground(attempt: gunbc.runner.runner_microvm_attempt_identity.MicroVmAttempt) -> gunbc.runner.runner_attempt_launch.AttemptGround
 {
   let readings = [
-    observe_resource_absence(path: runner_microvm_attempt_jail_base(attempt: attempt)),
-    observe_resource_absence(path: runner_microvm_attempt_dir(attempt: attempt)),
+    observe_resource_absence(path: gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_jail_base(attempt: attempt)),
+    observe_resource_absence(path: gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_dir(attempt: attempt)),
   ]
   match filter(readings, r => resource_is_absent(r: r) == false).first() {
-    Present { value: _ } => GroundOccupied
-    Absent => GroundClear
+    std.optional.Present { value: _ } => gunbc.runner.runner_attempt_launch.GroundOccupied
+    std.optional.Absent => gunbc.runner.runner_attempt_launch.GroundClear
   }
 }
 
-fn resource_is_absent(r: ResourceReadback) -> Bool {
+fn resource_is_absent(r: gunbc.runner.runner_microvm_lifecycle.ResourceReadback) -> Bool {
   match r {
-    ResourceAbsent => true
-    ResourcePresent { detail: _ } => false
-    ResourceUnreadable { reason: _ } => false
+    gunbc.runner.runner_microvm_lifecycle.ResourceAbsent => true
+    gunbc.runner.runner_microvm_lifecycle.ResourcePresent { detail: _ } => false
+    gunbc.runner.runner_microvm_lifecycle.ResourceUnreadable { reason: _ } => false
   }
 }
 
-data attempt_stop_poll_interval: Second = second(count: 1)
+data attempt_stop_poll_interval: std.measure.Second = std.measure.second(count: 1)
 
 type StopQuiescence
   = CgroupQuiet
   | CgroupStillHolding { holding: CgroupNotQuiet }
 
 type CgroupNotQuiet
-  = CgroupHoldsTasks { pids: List<Int>, cgroups: List<NonEmptyStr> }
-  | CgroupHoldReadFailed { reason: NonEmptyStr }
+  = CgroupHoldsTasks { pids: std.types.List<Int>, cgroups: std.types.List<std.types.NonEmptyStr> }
+  | CgroupHoldReadFailed { reason: std.types.NonEmptyStr }
 
-fn cgroup_quiescence(slice: NonEmptyStr) -> StopQuiescence
+fn cgroup_quiescence(slice: std.types.NonEmptyStr) -> StopQuiescence
 {
   let r = observe_cgroup_subtree(slice: slice)
   match r {
-    CgroupSubtreeEmpty => CgroupQuiet
-    CgroupSubtreePopulated { pids: p, cgroups: c } => CgroupStillHolding { holding: CgroupHoldsTasks { pids: p, cgroups: c } }
-    CgroupSubtreeReadFailed { reason: reason } => CgroupStillHolding { holding: CgroupHoldReadFailed { reason: reason } }
+    gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeEmpty => CgroupQuiet
+    gunbc.runner.runner_microvm_lifecycle.CgroupSubtreePopulated { pids: p, cgroups: c } => CgroupStillHolding { holding: CgroupHoldsTasks { pids: p, cgroups: c } }
+    gunbc.runner.runner_microvm_lifecycle.CgroupSubtreeReadFailed { reason: reason } => CgroupStillHolding { holding: CgroupHoldReadFailed { reason: reason } }
   }
 }
 
-fn poll_until_quiet(slice: NonEmptyStr, polls_remaining: Int) -> StopQuiescence
+fn poll_until_quiet(slice: std.types.NonEmptyStr, polls_remaining: Int) -> StopQuiescence
 {
   match cgroup_quiescence(slice: slice) {
     CgroupQuiet => CgroupQuiet
@@ -330,31 +230,31 @@ fn poll_until_quiet(slice: NonEmptyStr, polls_remaining: Int) -> StopQuiescence
       if polls_remaining <= 0 {
         CgroupStillHolding { holding: h }
       } else {
-        let _slept = sleep_delay_seconds_second_carrier_projection(duration: attempt_stop_poll_interval)
+        let _slept = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: attempt_stop_poll_interval)
         poll_until_quiet(slice: slice, polls_remaining: polls_remaining - 1)
       }
   }
 }
 
-fn polls_for(bound: Second) -> Int {
-  second_count(s: bound) / second_count(s: attempt_stop_poll_interval)
+fn polls_for(bound: std.measure.Second) -> Int {
+  std.measure.second_count(s: bound) / std.measure.second_count(s: attempt_stop_poll_interval)
 }
 
-fn stop_attempt(unit: NonEmptyStr, slice: NonEmptyStr) -> TeardownStop
+fn stop_attempt(unit: std.types.NonEmptyStr, slice: std.types.NonEmptyStr) -> gunbc.runner.runner_microvm_lifecycle.TeardownStop
 {
   match cgroup_quiescence(slice: slice) {
-    CgroupQuiet => StopFoundAlreadyQuiescent
+    CgroupQuiet => gunbc.runner.runner_microvm_lifecycle.StopFoundAlreadyQuiescent
     CgroupStillHolding { holding: _ } => stop_a_running_cell(unit: unit, slice: slice)
   }
 }
 
-fn stop_a_running_cell(unit: NonEmptyStr, slice: NonEmptyStr) -> TeardownStop
+fn stop_a_running_cell(unit: std.types.NonEmptyStr, slice: std.types.NonEmptyStr) -> gunbc.runner.runner_microvm_lifecycle.TeardownStop
 {
   let asked = systemd.Systemctl.KillUnitTerm(unit: unit).success
-  match poll_until_quiet(slice: slice, polls_remaining: polls_for(bound: attempt_stop_grace)) {
+  match poll_until_quiet(slice: slice, polls_remaining: polls_for(bound: gunbc.runner.runner_microvm_attempt_bounds.attempt_stop_grace)) {
     CgroupQuiet =>
       if asked {
-        StoppedGracefully
+        gunbc.runner.runner_microvm_lifecycle.StoppedGracefully
       } else {
         force_stop_attempt(unit: unit, slice: slice)
       }
@@ -362,83 +262,83 @@ fn stop_a_running_cell(unit: NonEmptyStr, slice: NonEmptyStr) -> TeardownStop
   }
 }
 
-fn force_stop_attempt(unit: NonEmptyStr, slice: NonEmptyStr) -> TeardownStop
+fn force_stop_attempt(unit: std.types.NonEmptyStr, slice: std.types.NonEmptyStr) -> gunbc.runner.runner_microvm_lifecycle.TeardownStop
 {
-  match systemd_slice_cgroup_path(mount_point: cgroup_v2_mount_point, slice: slice) {
-    SliceNameNotASlice { spelling: sp } =>
-      ForceStopOutcomeUnobservable {
-        reason: join([sp, " is not a slice unit name, so the cell's cgroup could not be addressed to force-stop it"], "") as NonEmptyStr,
+  match extdeps.systemd.systemd_slice_cgroup_path(mount_point: extdeps.linux.cgroup_v2.cgroup_v2_mount_point, slice: slice) {
+    extdeps.systemd.SliceNameNotASlice { spelling: sp } =>
+      gunbc.runner.runner_microvm_lifecycle.ForceStopOutcomeUnobservable {
+        reason: join([sp, " is not a slice unit name, so the cell's cgroup could not be addressed to force-stop it"], "") as std.types.NonEmptyStr,
       }
-    SliceCgroupPath { path: p } => force_stop_subtree(path: p, slice: slice)
+    extdeps.systemd.SliceCgroupPath { path: p } => force_stop_subtree(path: p, slice: slice)
   }
 }
 
-fn force_stop_subtree(path: NonEmptyStr, slice: NonEmptyStr) -> TeardownStop
+fn force_stop_subtree(path: std.types.NonEmptyStr, slice: std.types.NonEmptyStr) -> gunbc.runner.runner_microvm_lifecycle.TeardownStop
 {
-  let kill_path = cgroup_v2_kill_path(cgroup_path: path) as String
-  let killed = Filesystem.Write(path: kill_path, content: cgroup_v2_kill_trigger_value)
+  let kill_path = extdeps.linux.cgroup_v2.cgroup_v2_kill_path(cgroup_path: path) as String
+  let killed = std.resources.Filesystem.Write(path: kill_path, content: extdeps.linux.cgroup_v2.cgroup_v2_kill_trigger_value)
   force_stop_outcome_after_ask(
     asked: killed.success,
     ask_detail: join(["writing ", kill_path, " failed: ", killed.error], ""),
-    q: poll_until_quiet(slice: slice, polls_remaining: polls_for(bound: attempt_force_stop_bound)),
+    q: poll_until_quiet(slice: slice, polls_remaining: polls_for(bound: gunbc.runner.runner_microvm_attempt_bounds.attempt_force_stop_bound)),
   )
 }
 
-fn force_stop_outcome_after_ask(asked: Bool, ask_detail: String, q: StopQuiescence) -> TeardownStop {
+fn force_stop_outcome_after_ask(asked: Bool, ask_detail: String, q: StopQuiescence) -> gunbc.runner.runner_microvm_lifecycle.TeardownStop {
   match q {
     CgroupQuiet =>
       if asked {
-        StoppedByForce
+        gunbc.runner.runner_microvm_lifecycle.StoppedByForce
       } else {
-        ForceNotAsked { reason: join(["the cell's subtree kill could not be asked for: ", ask_detail], "") as NonEmptyStr }
+        gunbc.runner.runner_microvm_lifecycle.ForceNotAsked { reason: join(["the cell's subtree kill could not be asked for: ", ask_detail], "") as std.types.NonEmptyStr }
       }
     CgroupStillHolding { holding: h } => force_stop_outcome_of_holding(asked: asked, ask_detail: ask_detail, h: h)
   }
 }
 
-fn force_stop_outcome_of_holding(asked: Bool, ask_detail: String, h: CgroupNotQuiet) -> TeardownStop {
+fn force_stop_outcome_of_holding(asked: Bool, ask_detail: String, h: CgroupNotQuiet) -> gunbc.runner.runner_microvm_lifecycle.TeardownStop {
   match h {
     CgroupHoldsTasks { pids: p, cgroups: _ } =>
       if asked {
-        ForceStopBoundExceeded { survivors: p }
+        gunbc.runner.runner_microvm_lifecycle.ForceStopBoundExceeded { survivors: p }
       } else {
-        ForceNotAsked { reason: join(["the cell's subtree kill could not be asked for: ", ask_detail], "") as NonEmptyStr }
+        gunbc.runner.runner_microvm_lifecycle.ForceNotAsked { reason: join(["the cell's subtree kill could not be asked for: ", ask_detail], "") as std.types.NonEmptyStr }
       }
     CgroupHoldReadFailed { reason: reason } =>
-      ForceStopOutcomeUnobservable {
-        reason: join(["the cell's cgroup subtree could not be read after the bounded force-stop: ", reason as String], "") as NonEmptyStr,
+      gunbc.runner.runner_microvm_lifecycle.ForceStopOutcomeUnobservable {
+        reason: join(["the cell's cgroup subtree could not be read after the bounded force-stop: ", reason as String], "") as std.types.NonEmptyStr,
       }
   }
 }
 
-data workflow_effect_sequencing_frontier: DissolutionCondition = unbound_dissolution(
-  description: "DECLARED FRONTIER (gunbc.design_argument::consumption, gunbc.design_argument::guarantee_ladder). std carries NO effect-sequencing authority: whether a function's let-chain lowers to a Bind continuation -- which would order these effects structurally -- or whether source position is only a seed-realization property, is undecided and has no home module. The two lawful constructions gunbc.recurring_failure_mode readback_ordered_only_by_statement_position names are the effect's Bind continuation and an explicit after: receipt; statement position is neither. TRIGGER, at capability grain: an effect-sequencing authority in std that says whether a let-chain orders its effects, sufficient to decide whether this read is ordered against the stop by construction. SUFFICIENT FOR deleting this row and stating the ordering as a guarantee. NOT satisfied by this comment, by the seed continuing to evaluate in source order, or by a witness that happens to observe the read first." as NonEmptyStr,
+data workflow_effect_sequencing_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "DECLARED FRONTIER (gunbc.design_argument::consumption, gunbc.design_argument::guarantee_ladder). std carries NO effect-sequencing authority: whether a function's let-chain lowers to a Bind continuation -- which would order these effects structurally -- or whether source position is only a seed-realization property, is undecided and has no home module. The two lawful constructions gunbc.recurring_failure_mode readback_ordered_only_by_statement_position names are the effect's Bind continuation and an explicit after: receipt; statement position is neither. TRIGGER, at capability grain: an effect-sequencing authority in std that says whether a let-chain orders its effects, sufficient to decide whether this read is ordered against the stop by construction. SUFFICIENT FOR deleting this row and stating the ordering as a guarantee. NOT satisfied by this comment, by the seed continuing to evaluate in source order, or by a witness that happens to observe the read first." as std.types.NonEmptyStr,
 )
 data attempt_binding_env_key: String = "GUNBC_ATTEMPT_TOKEN"
 
-fn attempt_binding_env_setting(attempt_token: NonEmptyStr) -> SystemdRunProperty {
-  NamedUnitSetting {
-    property: EnvironmentProperty,
-    value: join([attempt_binding_env_key, "=", attempt_token as String], "") as NonEmptyStr,
+fn attempt_binding_env_setting(attempt_token: std.types.NonEmptyStr) -> extdeps.systemd.systemd_run.SystemdRunProperty {
+  extdeps.systemd.systemd_run.NamedUnitSetting {
+    property: extdeps.systemd.EnvironmentProperty,
+    value: join([attempt_binding_env_key, "=", attempt_token as String], "") as std.types.NonEmptyStr,
   }
 }
 
-fn observe_unit_attempt_binding(unit: NonEmptyStr) -> UnitAttemptBindingReading
+fn observe_unit_attempt_binding(unit: std.types.NonEmptyStr) -> gunbc.runner.runner_microvm_lifecycle.UnitAttemptBindingReading
 {
   let shown = systemd.Systemctl.ShowProperty(
     unit: unit,
-    property: systemd_unit_property_wire(property: EnvironmentProperty),
+    property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.EnvironmentProperty),
   )
   if shown.success == false {
-    UnitAttemptBindingUnread {
-      reason: join(["the unit's Environment could not be read, so the attempt it was started for is unknown: ", unit as String], "") as NonEmptyStr,
+    gunbc.runner.runner_microvm_lifecycle.UnitAttemptBindingUnread {
+      reason: join(["the unit's Environment could not be read, so the attempt it was started for is unknown: ", unit as String], "") as std.types.NonEmptyStr,
     }
   } else {
-    attempt_binding_of_environment(unit: unit, environment: trim(s: shown.value))
+    attempt_binding_of_environment(unit: unit, environment: std.algebra.trim(s: shown.value))
   }
 }
 
-fn attempt_binding_of_environment(unit: NonEmptyStr, environment: String) -> UnitAttemptBindingReading {
+fn attempt_binding_of_environment(unit: std.types.NonEmptyStr, environment: String) -> gunbc.runner.runner_microvm_lifecycle.UnitAttemptBindingReading {
   let found = fold(split(s: environment, delimiter: " "), init: "", f: (acc, word) =>
     if starts_with(s: word, prefix: join([attempt_binding_env_key, "="], "")) {
       substring(s: word, start: string_length(s: attempt_binding_env_key) + 1, end: string_length(s: word))
@@ -446,32 +346,32 @@ fn attempt_binding_of_environment(unit: NonEmptyStr, environment: String) -> Uni
       acc
     })
   if found == "" {
-    UnitAttemptBindingUnread {
-      reason: join(["the unit carries no ", attempt_binding_env_key, " assignment, so it names no attempt: ", unit as String], "") as NonEmptyStr,
+    gunbc.runner.runner_microvm_lifecycle.UnitAttemptBindingUnread {
+      reason: join(["the unit carries no ", attempt_binding_env_key, " assignment, so it names no attempt: ", unit as String], "") as std.types.NonEmptyStr,
     }
   } else {
-    UnitAttemptBindingRead { attempt_token: found as NonEmptyStr }
+    gunbc.runner.runner_microvm_lifecycle.UnitAttemptBindingRead { attempt_token: found as std.types.NonEmptyStr }
   }
 }
 
 type AttemptCleanupStep {
   command: String
-  outcome: ProcessOutcome
+  outcome: extdeps.shell.exec.ProcessOutcome
 }
 
 type AttemptCleanupRun
   = CleanupSkippedStopNotQuiescent
   | CleanupSkippedMountTableUnreadable { detail: String }
-  | CleanupPerformed { unmounted: List<String>, steps: List<AttemptCleanupStep> }
+  | CleanupPerformed { unmounted: std.types.List<String>, steps: std.types.List<AttemptCleanupStep> }
 
-fn stop_admits_cleanup(stop: TeardownStop) -> Bool {
+fn stop_admits_cleanup(stop: gunbc.runner.runner_microvm_lifecycle.TeardownStop) -> Bool {
   match stop {
-    StoppedGracefully => true
-    StoppedByForce => true
-    StopFoundAlreadyQuiescent => true
-    ForceStopBoundExceeded { survivors: _ } => false
-    ForceNotAsked { reason: _ } => false
-    ForceStopOutcomeUnobservable { reason: _ } => false
+    gunbc.runner.runner_microvm_lifecycle.StoppedGracefully => true
+    gunbc.runner.runner_microvm_lifecycle.StoppedByForce => true
+    gunbc.runner.runner_microvm_lifecycle.StopFoundAlreadyQuiescent => true
+    gunbc.runner.runner_microvm_lifecycle.ForceStopBoundExceeded { survivors: _ } => false
+    gunbc.runner.runner_microvm_lifecycle.ForceNotAsked { reason: _ } => false
+    gunbc.runner.runner_microvm_lifecycle.ForceStopOutcomeUnobservable { reason: _ } => false
   }
 }
 
@@ -479,45 +379,45 @@ fn mount_point_is_within(mount_point: String, root: String) -> Bool {
   mount_point == root || starts_with(s: mount_point, prefix: join([root, "/"], ""))
 }
 
-fn attempt_mounts_deepest_first(mount_points: List<String>, jail: String) -> List<String> {
+fn attempt_mounts_deepest_first(mount_points: std.types.List<String>, jail: String) -> std.types.List<String> {
   fold(filter(mount_points, m => mount_point_is_within(mount_point: m, root: jail)), init: [], f: (acc, m) => concat([m], acc))
 }
 
-fn run_cleanup_step(command: ArgvCommand) -> AttemptCleanupStep
+fn run_cleanup_step(command: extdeps.exec.command.ArgvCommand) -> AttemptCleanupStep
 {
   AttemptCleanupStep {
-    command: join(argv_words(command: command), " "),
-    outcome: run_shell_command_capture(command: command, transport: LocalExec),
+    command: join(extdeps.exec.command.argv_words(command: command), " "),
+    outcome: gunbc.command_runner.run_shell_command_capture(command: command, transport: extdeps.exec.command.LocalExec),
   }
 }
 
 fn clean_attempt_resources(
-  stop: TeardownStop,
+  stop: gunbc.runner.runner_microvm_lifecycle.TeardownStop,
   jail: String,
   attempt_dir: String,
   credential_device: String,
-  network: RunnerSlotNetwork,
+  network: gunbc.runner.runner_microvm_network.RunnerSlotNetwork,
 ) -> AttemptCleanupRun
 {
   if !stop_admits_cleanup(stop: stop) {
     CleanupSkippedStopNotQuiescent
   } else {
-    let table = Filesystem.Read(path: procfs_path_literal(p: ProcSelfMountinfo) as String)
+    let table = std.resources.Filesystem.Read(path: extdeps.linux.procfs.procfs_path_literal(p: extdeps.linux.procfs.ProcSelfMountinfo) as String)
     if !table.success {
       CleanupSkippedMountTableUnreadable { detail: table.error }
     } else {
-      match mountinfo_mount_points(content: table.content) {
-        MountPointsUndecodable { line: l, cause: c } =>
+      match extdeps.linux.proc_mountinfo.mountinfo_mount_points(content: table.content) {
+        extdeps.linux.proc_mountinfo.MountPointsUndecodable { line: l, cause: c } =>
           CleanupSkippedMountTableUnreadable { detail: join([c as String, ": ", l], "") }
-        MountPointsRead { mount_points: points } => {
+        extdeps.linux.proc_mountinfo.MountPointsRead { mount_points: points } => {
           let mounts = attempt_mounts_deepest_first(mount_points: points, jail: jail)
-          let unmounts = map(mounts, m => run_cleanup_step(command: umount_command(mount_point: m)))
+          let unmounts = map(mounts, m => run_cleanup_step(command: extdeps.tools.util_linux_umount.umount_command(mount_point: m)))
           let deletes = [
-            run_cleanup_step(command: rm_force_command(path: credential_device)),
-            run_cleanup_step(command: rm_recursive_force_one_file_system_command(path: jail)),
-            run_cleanup_step(command: rm_recursive_force_one_file_system_command(path: attempt_dir)),
+            run_cleanup_step(command: extdeps.tools.gnu_coreutils.rm_force_command(path: credential_device)),
+            run_cleanup_step(command: extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: jail)),
+            run_cleanup_step(command: extdeps.tools.gnu_coreutils.rm_recursive_force_one_file_system_command(path: attempt_dir)),
           ]
-          let flushes = map(runner_slot_teardown_flush_commands(net: network), c => run_cleanup_step(command: c))
+          let flushes = map(gunbc.runner.runner_microvm_network.runner_slot_teardown_flush_commands(net: network), c => run_cleanup_step(command: c))
           CleanupPerformed { unmounted: mounts, steps: concat(concat(unmounts, deletes), flushes) }
         }
       }
@@ -526,7 +426,7 @@ fn clean_attempt_resources(
 }
 
 type TeardownPerformance {
-  observed: ObservedTeardown
+  observed: gunbc.runner.runner_microvm_lifecycle.ObservedTeardown
   cleanup: AttemptCleanupRun
 }
 
@@ -536,7 +436,7 @@ fn attempt_cleanup_text(c: AttemptCleanupRun) -> String {
     CleanupSkippedMountTableUnreadable { detail: d } => join(["cleanup=skipped-mount-table-unreadable (", d, ")"], "")
     CleanupPerformed { unmounted: m, steps: st } =>
       join(["cleanup=performed unmounted=", to_string(length(m)), " steps=", to_string(length(st)),
-            " refused_steps=", to_string(length(filter(st, x => !process_outcome_admitted(outcome: x.outcome))))], "")
+            " refused_steps=", to_string(length(filter(st, x => !gunbc.command_runner.process_outcome_admitted(outcome: x.outcome))))], "")
   }
 }
 
@@ -548,123 +448,123 @@ fn teardown_cleanup_text(t: TeardownRun) -> String {
 }
 
 fn perform_teardown_and_observe(
-  bound: CellBoundAttempt,
-  subject: SlotNetworkSanitationSubject,
+  bound: gunbc.runner.runner_microvm_cell_readiness.CellBoundAttempt,
+  subject: gunbc.runner.runner_microvm_network.SlotNetworkSanitationSubject,
 ) -> TeardownPerformance
 {
   let attempt = bound.attempt.attempt
-  let unit = in_flight_attempt_unit(attempt: bound.attempt)
-  let slice = fabric_cell_slice_name(slot: attempt.slot) as NonEmptyStr
+  let unit = gunbc.runner.runner_microvm_cell_readiness.in_flight_attempt_unit(attempt: bound.attempt)
+  let slice = gunbc.fabric.fabric_cell_converge.fabric_cell_slice_name(slot: attempt.slot) as std.types.NonEmptyStr
   let invocation = observe_unit_attempt_binding(unit: unit)
   let outcome = stop_attempt(unit: unit, slice: slice)
-  let jail = runner_microvm_attempt_jail_base(attempt: attempt)
-  let dir = runner_microvm_attempt_dir(attempt: attempt)
+  let jail = gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_jail_base(attempt: attempt)
+  let dir = gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_dir(attempt: attempt)
   let drive = bound.attempt.credential_device_path
   let cleanup = clean_attempt_resources(
     stop: outcome,
     jail: jail,
     attempt_dir: dir,
     credential_device: drive,
-    network: runner_slot_network(slot: attempt.slot),
+    network: gunbc.runner.runner_microvm_network.runner_slot_network(slot: attempt.slot),
   )
   TeardownPerformance {
-    observed: ObservedTeardown {
+    observed: gunbc.runner.runner_microvm_lifecycle.ObservedTeardown {
       host: attempt.slot.host as String,
       generation: bound.generation,
-      stop: ObservedStop { unit: unit, attempt_binding: invocation, outcome: outcome },
-      cgroup: ObservedCgroup { root: slice, readback: observe_cgroup_subtree(slice: slice) },
-      mounts: ObservedPath { path: jail, readback: observe_resource_absence(path: jail) },
-      attempt_storage: ObservedPath { path: dir, readback: observe_resource_absence(path: dir) },
-      credential_disk: ObservedPath { path: drive, readback: observe_resource_absence(path: drive) },
+      stop: gunbc.runner.runner_microvm_lifecycle.ObservedStop { unit: unit, attempt_binding: invocation, outcome: outcome },
+      cgroup: gunbc.runner.runner_microvm_lifecycle.ObservedCgroup { root: slice, readback: observe_cgroup_subtree(slice: slice) },
+      mounts: gunbc.runner.runner_microvm_lifecycle.ObservedPath { path: jail, readback: observe_resource_absence(path: jail) },
+      attempt_storage: gunbc.runner.runner_microvm_lifecycle.ObservedPath { path: dir, readback: observe_resource_absence(path: dir) },
+      credential_disk: gunbc.runner.runner_microvm_lifecycle.ObservedPath { path: drive, readback: observe_resource_absence(path: drive) },
       network: observe_slot_network_after_stop(subject: subject, after: outcome, after_cleanup: cleanup),
     },
     cleanup: cleanup,
   }
 }
 
-fn observe_slot_network_after_stop(subject: SlotNetworkSanitationSubject, after: TeardownStop, after_cleanup: AttemptCleanupRun) -> BoundSlotNetworkReadback {
+fn observe_slot_network_after_stop(subject: gunbc.runner.runner_microvm_network.SlotNetworkSanitationSubject, after: gunbc.runner.runner_microvm_lifecycle.TeardownStop, after_cleanup: AttemptCleanupRun) -> gunbc.runner.runner_microvm_network.BoundSlotNetworkReadback {
   match after_cleanup {
     CleanupPerformed { unmounted: _, steps: _ } => {
   if stop_admits_cleanup(stop: after) {
-    slot_network_readback(s: subject, readings: observe_slot_network_readings(subject: subject))
+    gunbc.runner.runner_microvm_network.slot_network_readback(s: subject, readings: gunbc.runner.runner_microvm_network_sanitation_observe.observe_slot_network_readings(subject: subject))
   } else {
-    slot_network_readback(s: subject, readings: unreadable_slot_network_readings(s: subject, after: after))
+    gunbc.runner.runner_microvm_network.slot_network_readback(s: subject, readings: unreadable_slot_network_readings(s: subject, after: after))
   }
     }
-    other => slot_network_readback(s: subject, readings: unreadable_slot_network_readings(s: subject, after: after))
+    other => gunbc.runner.runner_microvm_network.slot_network_readback(s: subject, readings: unreadable_slot_network_readings(s: subject, after: after))
   }
 }
 
-data slot_network_readings_producer_frontier: DissolutionCondition = unbound_dissolution(
-  description: "NAMED CONSUMER: gunbc.runner.runner_microvm_lifecycle_realize observe_slot_network_after_stop, which builds the teardown's BoundSlotNetworkReadback after the stop. TRIGGER: the slot-network converge running on a host so conntrack and the gunbc-microvm nft ruleset exist to be read, plus a readings producer in gunbc.runner.runner_microvm_network that reads them. SUFFICIENT FOR deleting this row. NOT satisfied by a witness supplying SlotNetworkReadings, nor by this consumer returning anything other than what it read." as NonEmptyStr,
+data slot_network_readings_producer_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "NAMED CONSUMER: gunbc.runner.runner_microvm_lifecycle_realize observe_slot_network_after_stop, which builds the teardown's BoundSlotNetworkReadback after the stop. TRIGGER: the slot-network converge running on a host so conntrack and the gunbc-microvm nft ruleset exist to be read, plus a readings producer in gunbc.runner.runner_microvm_network that reads them. SUFFICIENT FOR deleting this row. NOT satisfied by a witness supplying SlotNetworkReadings, nor by this consumer returning anything other than what it read." as std.types.NonEmptyStr,
 )
 
-fn unreadable_slot_network_readings(s: SlotNetworkSanitationSubject, after: TeardownStop) -> SlotNetworkReadings {
+fn unreadable_slot_network_readings(s: gunbc.runner.runner_microvm_network.SlotNetworkSanitationSubject, after: gunbc.runner.runner_microvm_lifecycle.TeardownStop) -> gunbc.runner.runner_microvm_network.SlotNetworkReadings {
   let why = join([
     "slot network observation withheld because stop is not quiescent (stop outcome: ",
     teardown_stop_label(stop: after),
     ")",
-  ], "") as NonEmptyStr
-  SlotNetworkReadings {
-    tap: TapReading { subject: s.subject, observation: TapHoldersUnreadable { reason: why } },
-    tap_ipv6: TapIpv6Reading { subject: s.subject, observation: TapIpv6Unread { reason: why } },
-    guest_originated_conntrack: SlotResidueReading { subject: s.subject, observation: ResidueUnreadable { reason: why } },
-    guest_destined_conntrack: SlotResidueReading { subject: s.subject, observation: ResidueUnreadable { reason: why } },
-    guest_neighbour: SlotResidueReading { subject: s.subject, observation: ResidueUnreadable { reason: why } },
-    expectations: HostResidueReading { host: s.converged.host, generation: s.converged.generation, observation: ResidueUnreadable { reason: why } },
-    ruleset: RulesetReading { host: s.converged.host, generation: s.converged.generation, observation: RulesetUnreadable { reason: why } },
+  ], "") as std.types.NonEmptyStr
+  gunbc.runner.runner_microvm_network.SlotNetworkReadings {
+    tap: gunbc.runner.runner_microvm_network.TapReading { subject: s.subject, observation: gunbc.runner.runner_microvm_network.TapHoldersUnreadable { reason: why } },
+    tap_ipv6: gunbc.runner.runner_microvm_network.TapIpv6Reading { subject: s.subject, observation: gunbc.runner.runner_microvm_network.TapIpv6Unread { reason: why } },
+    guest_originated_conntrack: gunbc.runner.runner_microvm_network.SlotResidueReading { subject: s.subject, observation: gunbc.runner.runner_microvm_network.ResidueUnreadable { reason: why } },
+    guest_destined_conntrack: gunbc.runner.runner_microvm_network.SlotResidueReading { subject: s.subject, observation: gunbc.runner.runner_microvm_network.ResidueUnreadable { reason: why } },
+    guest_neighbour: gunbc.runner.runner_microvm_network.SlotResidueReading { subject: s.subject, observation: gunbc.runner.runner_microvm_network.ResidueUnreadable { reason: why } },
+    expectations: gunbc.runner.runner_microvm_network.HostResidueReading { host: s.converged.host, generation: s.converged.generation, observation: gunbc.runner.runner_microvm_network.ResidueUnreadable { reason: why } },
+    ruleset: gunbc.runner.runner_microvm_network.RulesetReading { host: s.converged.host, generation: s.converged.generation, observation: gunbc.runner.runner_microvm_network.RulesetUnreadable { reason: why } },
   }
 }
 
-fn teardown_stop_label(stop: TeardownStop) -> String {
+fn teardown_stop_label(stop: gunbc.runner.runner_microvm_lifecycle.TeardownStop) -> String {
   match stop {
-    StoppedGracefully => "stopped-gracefully"
-    StoppedByForce => "stopped-by-force"
-    StopFoundAlreadyQuiescent => "already-quiescent"
-    ForceStopBoundExceeded { survivors: _ } => "force-bound-exceeded"
-    ForceNotAsked { reason: _ } => "force-not-asked"
-    ForceStopOutcomeUnobservable { reason: _ } => "force-outcome-unobservable"
+    gunbc.runner.runner_microvm_lifecycle.StoppedGracefully => "stopped-gracefully"
+    gunbc.runner.runner_microvm_lifecycle.StoppedByForce => "stopped-by-force"
+    gunbc.runner.runner_microvm_lifecycle.StopFoundAlreadyQuiescent => "already-quiescent"
+    gunbc.runner.runner_microvm_lifecycle.ForceStopBoundExceeded { survivors: _ } => "force-bound-exceeded"
+    gunbc.runner.runner_microvm_lifecycle.ForceNotAsked { reason: _ } => "force-not-asked"
+    gunbc.runner.runner_microvm_lifecycle.ForceStopOutcomeUnobservable { reason: _ } => "force-outcome-unobservable"
   }
 }
 
-fn release_retained_unit(after: AttemptTeardownReadback) -> Bool
+fn release_retained_unit(after: gunbc.runner.runner_microvm_lifecycle.AttemptTeardownReadback) -> Bool
 {
   systemd.Systemctl.ResetFailedUnit(unit: after.observed.stop.unit).success
 }
 
-fn release_after_persist(readback: AttemptTeardownReadback, persisted: CellReadinessStorePersist) -> Bool
+fn release_after_persist(readback: gunbc.runner.runner_microvm_lifecycle.AttemptTeardownReadback, persisted: gunbc.runner.runner_microvm_cell_readiness_store.CellReadinessStorePersist) -> Bool
 {
   match persisted {
-    StorePersisted { record: _ } => release_retained_unit(after: readback)
+    gunbc.runner.runner_microvm_cell_readiness_store.StorePersisted { record: _ } => release_retained_unit(after: readback)
     refused => false
   }
 }
 
 type TeardownRun
-  = TeardownSettled { cleanup: AttemptCleanupRun, settlement: TeardownSettlement, persisted: CellReadinessStorePersist, unit_released: Bool }
-  | TeardownSubjectRefused { cleanup: AttemptCleanupRun, binding: TeardownReadbackBinding }
+  = TeardownSettled { cleanup: AttemptCleanupRun, settlement: gunbc.runner.runner_microvm_lifecycle.TeardownSettlement, persisted: gunbc.runner.runner_microvm_cell_readiness_store.CellReadinessStorePersist, unit_released: Bool }
+  | TeardownSubjectRefused { cleanup: AttemptCleanupRun, binding: gunbc.runner.runner_microvm_lifecycle.TeardownReadbackBinding }
 
 fn run_teardown(
-  bound: CellBoundAttempt,
-  subject: SlotNetworkSanitationSubject,
-  trigger: TerminalTrigger,
+  bound: gunbc.runner.runner_microvm_cell_readiness.CellBoundAttempt,
+  subject: gunbc.runner.runner_microvm_network.SlotNetworkSanitationSubject,
+  trigger: gunbc.runner.runner_microvm_lifecycle.TerminalTrigger,
 ) -> TeardownRun
 {
   let performed = perform_teardown_and_observe(bound: bound, subject: subject)
-  match attempt_teardown_readback(bound: bound, observed: performed.observed) {
-    TeardownReadbackForeignSubject { subject: s, expected: e, observed: o } =>
+  match gunbc.runner.runner_microvm_lifecycle.attempt_teardown_readback(bound: bound, observed: performed.observed) {
+    gunbc.runner.runner_microvm_lifecycle.TeardownReadbackForeignSubject { subject: s, expected: e, observed: o } =>
       TeardownSubjectRefused {
         cleanup: performed.cleanup,
-        binding: TeardownReadbackForeignSubject { subject: s, expected: e, observed: o },
+        binding: gunbc.runner.runner_microvm_lifecycle.TeardownReadbackForeignSubject { subject: s, expected: e, observed: o },
       }
-    TeardownReadbackSubjectUnobservable { subject: s, reason: r } =>
+    gunbc.runner.runner_microvm_lifecycle.TeardownReadbackSubjectUnobservable { subject: s, reason: r } =>
       TeardownSubjectRefused {
         cleanup: performed.cleanup,
-        binding: TeardownReadbackSubjectUnobservable { subject: s, reason: r },
+        binding: gunbc.runner.runner_microvm_lifecycle.TeardownReadbackSubjectUnobservable { subject: s, reason: r },
       }
-    TeardownReadbackBound { readback: rb } => {
-      let settlement = settle_teardown(readback: rb, trigger: trigger)
-      let persisted = persist_cell_readiness_write(write: settlement.record)
+    gunbc.runner.runner_microvm_lifecycle.TeardownReadbackBound { readback: rb } => {
+      let settlement = gunbc.runner.runner_microvm_lifecycle.settle_teardown(readback: rb, trigger: trigger)
+      let persisted = gunbc.runner.runner_microvm_cell_readiness_store.persist_cell_readiness_write(write: settlement.record)
       TeardownSettled {
         cleanup: performed.cleanup,
         settlement: settlement,
@@ -675,64 +575,64 @@ fn run_teardown(
   }
 }
 
-fn run_staged_after(after: ProcessOutcome, command: ArgvCommand) -> ProcessOutcome
+fn run_staged_after(after: extdeps.shell.exec.ProcessOutcome, command: extdeps.exec.command.ArgvCommand) -> extdeps.shell.exec.ProcessOutcome
 {
-  run_shell_command_capture(command: command, transport: LocalExec)
+  gunbc.command_runner.run_shell_command_capture(command: command, transport: extdeps.exec.command.LocalExec)
 }
 
-fn command_exit_code(outcome: ProcessOutcome) -> Int {
+fn command_exit_code(outcome: extdeps.shell.exec.ProcessOutcome) -> Int {
   match outcome {
-    ProcessOutputPresent { text: _ } => 0
-    ProcessOutputAbsent => 0
-    ProcessRefused { exit_code: c, stderr: _ } => c
+    extdeps.shell.exec.ProcessOutputPresent { text: _ } => 0
+    extdeps.shell.exec.ProcessOutputAbsent => 0
+    extdeps.shell.exec.ProcessRefused { exit_code: c, stderr: _ } => c
   }
 }
 
-fn read_workspace_superblock(workspace_path: String) -> WorkspaceReadback
+fn read_workspace_superblock(workspace_path: String) -> gunbc.runner.runner_attempt_launch.WorkspaceReadback
 {
-  match run_shell_command_capture(command: workspace_readback_command(workspace_path: workspace_path), transport: LocalExec) {
-    ProcessRefused { exit_code: c, stderr: e } =>
-      WorkspaceReadbackFailed {
-        reason: join(["dumpe2fs on ", workspace_path, " exited ", to_string(c), ": ", trim(s: e)], "") as NonEmptyStr,
+  match gunbc.command_runner.run_shell_command_capture(command: gunbc.runner.runner_attempt_launch.workspace_readback_command(workspace_path: workspace_path), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRefused { exit_code: c, stderr: e } =>
+      gunbc.runner.runner_attempt_launch.WorkspaceReadbackFailed {
+        reason: join(["dumpe2fs on ", workspace_path, " exited ", to_string(c), ": ", std.algebra.trim(s: e)], "") as std.types.NonEmptyStr,
       }
-    ProcessOutputAbsent =>
-      WorkspaceReadbackFailed { reason: join(["dumpe2fs on ", workspace_path, " printed no superblock"], "") as NonEmptyStr }
-    ProcessOutputPresent { text: t } =>
-      match decode_dumpe2fs_superblock(body: t) {
-        Ext2SuperblockUnreadable { cause: c } =>
-          WorkspaceReadbackFailed { reason: join([workspace_path, ": ", c], "") as NonEmptyStr }
-        Ext2SuperblockRead { magic: m, block_count: bc, block_size: bs } =>
-          WorkspaceSuperblockRead {
+    extdeps.shell.exec.ProcessOutputAbsent =>
+      gunbc.runner.runner_attempt_launch.WorkspaceReadbackFailed { reason: join(["dumpe2fs on ", workspace_path, " printed no superblock"], "") as std.types.NonEmptyStr }
+    extdeps.shell.exec.ProcessOutputPresent { text: t } =>
+      match extdeps.tools.e2fsprogs.decode_dumpe2fs_superblock(body: t) {
+        extdeps.tools.e2fsprogs.Ext2SuperblockUnreadable { cause: c } =>
+          gunbc.runner.runner_attempt_launch.WorkspaceReadbackFailed { reason: join([workspace_path, ": ", c], "") as std.types.NonEmptyStr }
+        extdeps.tools.e2fsprogs.Ext2SuperblockRead { magic: m, block_count: bc, block_size: bs } =>
+          gunbc.runner.runner_attempt_launch.WorkspaceSuperblockRead {
             image_path: workspace_path,
-            ext_magic: m == ext2_superblock_magic,
-            bytes: byte_size(count: bc * bs),
+            ext_magic: m == extdeps.tools.e2fsprogs.ext2_superblock_magic,
+            bytes: std.measure.byte_size(count: bc * bs),
           }
       }
   }
 }
 
 type AttemptStaging
-  = AttemptStaged { verdict: AttemptStagingVerdict }
-  | AttemptStagingNotPlanned { plan: AttemptLaunchPlan }
+  = AttemptStaged { verdict: gunbc.runner.runner_attempt_launch.AttemptStagingVerdict }
+  | AttemptStagingNotPlanned { plan: gunbc.runner.runner_attempt_launch.AttemptLaunchPlan }
 
-fn stage_attempt_configuration(jail_root: String, config: FirecrackerVmConfig) -> String? {
-  let path = concat(jail_root, jail_config_path)
-  let document = firecracker_vm_config_document(config: config)
-  let wrote = Filesystem.Write(path: path, content: document)
+fn stage_attempt_configuration(jail_root: String, config: extdeps.virtualization.firecracker.FirecrackerVmConfig) -> String? {
+  let path = concat(jail_root, gunbc.runner.runner_attempt_launch.jail_config_path)
+  let document = extdeps.virtualization.firecracker.firecracker_vm_config_document(config: config)
+  let wrote = std.resources.Filesystem.Write(path: path, content: document)
   if wrote.success == false {
-    Present { value: concat("could not write VM configuration: ", path) }
+    std.optional.Present { value: concat("could not write VM configuration: ", path) }
   } else {
-    let read = Filesystem.Read(path: path)
+    let read = std.resources.Filesystem.Read(path: path)
     if read.success == false || read.content != document {
-      Present { value: concat("VM configuration readback differs: ", path) }
+      std.optional.Present { value: concat("VM configuration readback differs: ", path) }
     } else { none }
   }
 }
 
-fn stage_attempt(plan: AttemptLaunchPlan) -> AttemptStaging
+fn stage_attempt(plan: gunbc.runner.runner_attempt_launch.AttemptLaunchPlan) -> AttemptStaging
 {
   match plan {
-    LaunchAuthorized {
+    gunbc.runner.runner_attempt_launch.LaunchAuthorized {
       authorization: _,
       payload: payload,
       workspace_grant: _,
@@ -753,24 +653,24 @@ fn stage_attempt(plan: AttemptLaunchPlan) -> AttemptStaging
       vm_config: config,
       jailer: _,
     } => {
-      let root_outcome = run_shell_command_capture(command: stage_root, transport: LocalExec)
+      let root_outcome = gunbc.command_runner.run_shell_command_capture(command: stage_root, transport: extdeps.exec.command.LocalExec)
       let kernel_outcome = run_staged_after(after: root_outcome, command: stage_kernel)
       let rootfs_outcome = run_staged_after(after: kernel_outcome, command: stage_rootfs)
-      let input_outcomes = map(inputs, d => InputDriveStaging {
+      let input_outcomes = map(inputs, d => gunbc.runner.runner_attempt_launch.InputDriveStaging {
         jail_path: d.jail_path,
         exit: command_exit_code(outcome: run_staged_after(after: rootfs_outcome, command: d.stage)),
         present: observe_path_exists(path: join([jail_root, d.jail_path], "")),
       })
       let create_outcome = run_staged_after(after: rootfs_outcome, command: create)
       let format_outcome = run_staged_after(after: create_outcome, command: format)
-      let kernel_present = observe_path_exists(path: jail_kernel_destination(jail_root: jail_root))
-      let rootfs_present = observe_path_exists(path: jail_rootfs_destination(jail_root: jail_root))
+      let kernel_present = observe_path_exists(path: gunbc.runner.runner_attempt_launch.jail_kernel_destination(jail_root: jail_root))
+      let rootfs_present = observe_path_exists(path: gunbc.runner.runner_attempt_launch.jail_rootfs_destination(jail_root: jail_root))
       match stage_attempt_configuration(jail_root: jail_root, config: config) {
-        Present { value: detail } => AttemptStaged { verdict: StagingRefusedVmConfiguration { detail: detail } }
-        Absent => AttemptStaged {
-        verdict: attempt_staging_verdict(
+        std.optional.Present { value: detail } => AttemptStaged { verdict: gunbc.runner.runner_attempt_launch.StagingRefusedVmConfiguration { detail: detail } }
+        std.optional.Absent => AttemptStaged {
+        verdict: gunbc.runner.runner_attempt_launch.attempt_staging_verdict(
           plan: plan,
-          jail: JailMaterialStaging {
+          jail: gunbc.runner.runner_attempt_launch.JailMaterialStaging {
             jail_root_exit: command_exit_code(outcome: root_outcome),
             kernel_exit: command_exit_code(outcome: kernel_outcome),
             rootfs_exit: command_exit_code(outcome: rootfs_outcome),
@@ -778,8 +678,8 @@ fn stage_attempt(plan: AttemptLaunchPlan) -> AttemptStaging
             rootfs: rootfs_present,
             inputs: input_outcomes,
           },
-          jit: stage_bootstrap_device(device: launch_payload_device(payload: payload)),
-          workspace: WorkspaceStagingObservation {
+          jit: gunbc.runner.runner_attempt_launch.stage_bootstrap_device(device: gunbc.runner.runner_attempt_launch.launch_payload_device(payload: payload)),
+          workspace: gunbc.runner.runner_attempt_launch.WorkspaceStagingObservation {
             create_exit: command_exit_code(outcome: create_outcome),
             format_exit: command_exit_code(outcome: format_outcome),
             readback: read_workspace_superblock(workspace_path: workspace_path),
@@ -793,109 +693,109 @@ fn stage_attempt(plan: AttemptLaunchPlan) -> AttemptStaging
 }
 
 type AttemptLaunch
-  = VmmStarted { unit: NonEmptyStr, receipt: AttemptStagingReceipt }
-  | VmmRefusedStaging { verdict: AttemptStagingVerdict }
-  | VmmNotPlanned { plan: AttemptLaunchPlan }
-  | VmmStartFailed { unit: NonEmptyStr, detail: String }
+  = VmmStarted { unit: std.types.NonEmptyStr, receipt: gunbc.runner.runner_attempt_launch.AttemptStagingReceipt }
+  | VmmRefusedStaging { verdict: gunbc.runner.runner_attempt_launch.AttemptStagingVerdict }
+  | VmmNotPlanned { plan: gunbc.runner.runner_attempt_launch.AttemptLaunchPlan }
+  | VmmStartFailed { unit: std.types.NonEmptyStr, detail: String }
 
-fn launch_attempt(attempt: MicroVmAttempt, invocation_id: NonEmptyStr, plan: AttemptLaunchPlan) -> AttemptLaunch
+fn launch_attempt(attempt: gunbc.runner.runner_microvm_attempt_identity.MicroVmAttempt, invocation_id: std.types.NonEmptyStr, plan: gunbc.runner.runner_attempt_launch.AttemptLaunchPlan) -> AttemptLaunch
 {
   match stage_attempt(plan: plan) {
     AttemptStagingNotPlanned { plan: p } => VmmNotPlanned { plan: p }
     AttemptStaged { verdict: v } =>
       match v {
-        StagingAdmitsJailer { receipt: r } => run_jailer_in_cell(attempt: attempt, invocation_id: invocation_id, receipt: r)
+        gunbc.runner.runner_attempt_launch.StagingAdmitsJailer { receipt: r } => run_jailer_in_cell(attempt: attempt, invocation_id: invocation_id, receipt: r)
         refused => VmmRefusedStaging { verdict: refused }
       }
   }
 }
 
-fn attempt_jailer_at_launch(receipt: AttemptStagingReceipt) -> ArgvCommand? {
+fn attempt_jailer_at_launch(receipt: gunbc.runner.runner_attempt_launch.AttemptStagingReceipt) -> extdeps.exec.command.ArgvCommand? {
   match receipt.lease_expires_unix {
-    Absent => Present { value: receipt.jailer }
-    Present { value: expiry } => match clock_unix_millis_read() {
-      ClockUnixMillisObserved { millis: now } => {
-        let remaining = expiry - epoch_secs_of_millis(millis: now)
-        if remaining <= 0 { none } else { match checked_int_magnitude(a: remaining) {
-          CheckedNatReady { value: duration } => Present { value: timeout_command(duration: second(count: duration), kill_after: second(count: 5), command: receipt.jailer) }
-          CheckedNatOverflow { cause: _ } => none
+    std.optional.Absent => std.optional.Present { value: receipt.jailer }
+    std.optional.Present { value: expiry } => match extdeps.clock.clock_unix_millis_read() {
+      extdeps.clock.ClockUnixMillisObserved { millis: now } => {
+        let remaining = expiry - extdeps.clock.epoch_secs_of_millis(millis: now)
+        if remaining <= 0 { none } else { match std.checked_arithmetic.checked_int_magnitude(a: remaining) {
+          std.checked_arithmetic.CheckedNatReady { value: duration } => std.optional.Present { value: extdeps.tools.gnu_coreutils.timeout_command(duration: std.measure.second(count: duration), kill_after: std.measure.second(count: 5), command: receipt.jailer) }
+          std.checked_arithmetic.CheckedNatOverflow { cause: _ } => none
         } }
       }
-      ClockUnixMillisRefused { detail: _ } => none
+      extdeps.clock.ClockUnixMillisRefused { detail: _ } => none
     }
   }
 }
 
-fn run_jailer_in_cell(attempt: MicroVmAttempt, invocation_id: NonEmptyStr, receipt: AttemptStagingReceipt) -> AttemptLaunch {
-  let unit = runner_microvm_attempt_unit_name(attempt: attempt)
+fn run_jailer_in_cell(attempt: gunbc.runner.runner_microvm_attempt_identity.MicroVmAttempt, invocation_id: std.types.NonEmptyStr, receipt: gunbc.runner.runner_attempt_launch.AttemptStagingReceipt) -> AttemptLaunch {
+  let unit = gunbc.runner.runner_microvm_attempt_identity.runner_microvm_attempt_unit_name(attempt: attempt)
   match attempt_jailer_at_launch(receipt: receipt) {
-    Absent => VmmStartFailed { unit: unit, detail: "lease expired during staging or launch clock is unreadable" }
-    Present { value: jailer } =>
-      match systemd_run_transient_retained_unit_command(
+    std.optional.Absent => VmmStartFailed { unit: unit, detail: "lease expired during staging or launch clock is unreadable" }
+    std.optional.Present { value: jailer } =>
+      match extdeps.systemd.systemd_run.systemd_run_transient_retained_unit_command(
         unit: unit,
         properties: concat([
-          runner_microvm_attempt_slice_property(attempt: attempt),
-          runner_microvm_attempt_part_of_property(attempt: attempt),
+          gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_slice_property(attempt: attempt),
+          gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_part_of_property(attempt: attempt),
           attempt_binding_env_setting(attempt_token: invocation_id),
         ], receipt.runtime_properties),
-        command_argv: argv_words(command: jailer),
+        command_argv: extdeps.exec.command.argv_words(command: jailer),
       ) {
-        SystemdRunCommandRefused { cause: why } => VmmStartFailed { unit: unit, detail: systemd_run_option_words_refused_cause_detail(cause: why) }
-        SystemdRunCommandReady { command: command } => {
-          let started = systemd.SystemdRun.RunTransient(command_argv: systemd_run_command_argument_words(command: command))
+        extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: why } => VmmStartFailed { unit: unit, detail: extdeps.systemd.systemd_run.systemd_run_option_words_refused_cause_detail(cause: why) }
+        extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } => {
+          let started = extdeps.systemd.systemd_run.systemd.SystemdRun.RunTransient(command_argv: extdeps.systemd.systemd_run.systemd_run_command_argument_words(command: command))
           if started.success { VmmStarted { unit: unit, receipt: receipt } }
-          else { VmmStartFailed { unit: unit, detail: trim(s: started.stderr) } }
+          else { VmmStartFailed { unit: unit, detail: std.algebra.trim(s: started.stderr) } }
         }
       }
   }
 }
 
-fn observe_unit_exit_status(unit: NonEmptyStr) -> UnitExitStatusReading
+fn observe_unit_exit_status(unit: std.types.NonEmptyStr) -> gunbc.runner.runner_microvm_lifecycle.UnitExitStatusReading
 {
   let shown = systemd.Systemctl.ShowProperty(
     unit: unit,
-    property: systemd_unit_property_wire(property: ExecMainStatus),
+    property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.ExecMainStatus),
   )
   if shown.success == false {
-    ExitStatusUnread {
-      reason: join(["ExecMainStatus could not be read for ", unit as String, ", so the VMM's exit status is unknown"], "") as NonEmptyStr,
+    gunbc.runner.runner_microvm_lifecycle.ExitStatusUnread {
+      reason: join(["ExecMainStatus could not be read for ", unit as String, ", so the VMM's exit status is unknown"], "") as std.types.NonEmptyStr,
     }
   } else {
-    match parse_int(s: trim(s: shown.value)) {
-      Present { value: n } => ExitStatusRead { exit_code: n }
-      Absent =>
-        ExitStatusUnread {
-          reason: join(["ExecMainStatus for ", unit as String, " read as `", trim(s: shown.value), "`, which is not an exit status"], "") as NonEmptyStr,
+    match parse_int(s: std.algebra.trim(s: shown.value)) {
+      std.optional.Present { value: n } => gunbc.runner.runner_microvm_lifecycle.ExitStatusRead { exit_code: n }
+      std.optional.Absent =>
+        gunbc.runner.runner_microvm_lifecycle.ExitStatusUnread {
+          reason: join(["ExecMainStatus for ", unit as String, " read as `", std.algebra.trim(s: shown.value), "`, which is not an exit status"], "") as std.types.NonEmptyStr,
         }
     }
   }
 }
 
-fn await_terminal(unit: NonEmptyStr, polls_remaining: Int) -> TerminalTrigger
+fn await_terminal(unit: std.types.NonEmptyStr, polls_remaining: Int) -> gunbc.runner.runner_microvm_lifecycle.TerminalTrigger
 {
   if systemd.Systemctl.IsActive(unit: unit).active == false {
-    VmmExited { status: observe_unit_exit_status(unit: unit) }
+    gunbc.runner.runner_microvm_lifecycle.VmmExited { status: observe_unit_exit_status(unit: unit) }
   } else if polls_remaining <= 0 {
-    DeadlineReached
+    gunbc.runner.runner_microvm_lifecycle.DeadlineReached
   } else {
-    let _slept = sleep_delay_seconds_second_carrier_projection(duration: attempt_stop_poll_interval)
+    let _slept = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: attempt_stop_poll_interval)
     await_terminal(unit: unit, polls_remaining: polls_remaining - 1)
   }
 }
 
 type ControllerOutcome
-  = ControllerRefusedAdmission { admission: CellIncarnationAdmission }
-  | ControllerRefusedBinding { binding: CellBinding }
-  | ControllerQuarantinedUnattributedResidue { persisted: CellReadinessStorePersist }
-  | ControllerStartNotRecorded { persisted: CellReadinessStorePersist }
+  = ControllerRefusedAdmission { admission: gunbc.runner.runner_microvm_cell_readiness.CellIncarnationAdmission }
+  | ControllerRefusedBinding { binding: gunbc.runner.runner_microvm_lifecycle.CellBinding }
+  | ControllerQuarantinedUnattributedResidue { persisted: gunbc.runner.runner_microvm_cell_readiness_store.CellReadinessStorePersist }
+  | ControllerStartNotRecorded { persisted: gunbc.runner.runner_microvm_cell_readiness_store.CellReadinessStorePersist }
   | ControllerRecovered { teardown: TeardownRun }
-  | ControllerRanAttempt { launch: AttemptLaunch, trigger: TerminalTrigger, bring_up: GuestBringUpReading, teardown: TeardownRun }
+  | ControllerRanAttempt { launch: AttemptLaunch, trigger: gunbc.runner.runner_microvm_lifecycle.TerminalTrigger, bring_up: gunbc.runner.runner_microvm_lifecycle.GuestBringUpReading, teardown: TeardownRun }
 
 fn run_controller(
-  identity: AttemptIdentity,
+  identity: gunbc.runner.runner_microvm_lifecycle.AttemptIdentity,
   allocation_generation: Int,
-  plan: AttemptLaunchPlan,
-  subject: SlotNetworkSanitationSubject,
+  plan: gunbc.runner.runner_attempt_launch.AttemptLaunchPlan,
+  subject: gunbc.runner.runner_microvm_network.SlotNetworkSanitationSubject,
 ) -> ControllerOutcome {
   run_controller_with_wait(
     identity: identity, allocation_generation: allocation_generation, plan: plan, subject: subject,
@@ -904,51 +804,51 @@ fn run_controller(
 }
 
 fn run_controller_with_wait(
-  identity: AttemptIdentity,
+  identity: gunbc.runner.runner_microvm_lifecycle.AttemptIdentity,
   allocation_generation: Int,
-  plan: AttemptLaunchPlan,
-  subject: SlotNetworkSanitationSubject,
-  await_workload: fn(AttemptIdentity, AttemptLaunch) -> TerminalTrigger,
+  plan: gunbc.runner.runner_attempt_launch.AttemptLaunchPlan,
+  subject: gunbc.runner.runner_microvm_network.SlotNetworkSanitationSubject,
+  await_workload: fn(gunbc.runner.runner_microvm_lifecycle.AttemptIdentity, AttemptLaunch) -> gunbc.runner.runner_microvm_lifecycle.TerminalTrigger,
 ) -> ControllerOutcome
 {
-  let cell = runner_slot_storage_key(slot: identity.attempt.slot) as CellId
-  let admission = cell_incarnation_admission(
-    store: read_cell_readiness_store(),
+  let cell = gunbc.build_cache.build_cache_instance.runner_slot_storage_key(slot: identity.attempt.slot) as product.fabric.sanitation.CellId
+  let admission = gunbc.runner.runner_microvm_cell_readiness.cell_incarnation_admission(
+    store: gunbc.runner.runner_microvm_cell_readiness_store.read_cell_readiness_store(),
     cell: cell,
     allocation_generation: allocation_generation,
   )
-  match controller_start(admission: admission, ground: observe_attempt_ground(attempt: identity.attempt), identity: identity) {
-    StartRefused { admission: a } => ControllerRefusedAdmission { admission: a }
-    StartBindingRefused { binding: b } => ControllerRefusedBinding { binding: b }
-    StartQuarantineUnattributedResidue { trigger: _, record: r } =>
-      ControllerQuarantinedUnattributedResidue { persisted: persist_cell_readiness_write(write: r) }
-    StartRecovery { bound: b, trigger: t } => ControllerRecovered { teardown: run_teardown(bound: b, subject: subject, trigger: t) }
-    StartAttempt { bound: b, record: r } => run_started_attempt(identity: identity, bound: b, record: r, plan: plan, subject: subject, await_workload: await_workload)
+  match gunbc.runner.runner_microvm_lifecycle.controller_start(admission: admission, ground: observe_attempt_ground(attempt: identity.attempt), identity: identity) {
+    gunbc.runner.runner_microvm_lifecycle.StartRefused { admission: a } => ControllerRefusedAdmission { admission: a }
+    gunbc.runner.runner_microvm_lifecycle.StartBindingRefused { binding: b } => ControllerRefusedBinding { binding: b }
+    gunbc.runner.runner_microvm_lifecycle.StartQuarantineUnattributedResidue { trigger: _, record: r } =>
+      ControllerQuarantinedUnattributedResidue { persisted: gunbc.runner.runner_microvm_cell_readiness_store.persist_cell_readiness_write(write: r) }
+    gunbc.runner.runner_microvm_lifecycle.StartRecovery { bound: b, trigger: t } => ControllerRecovered { teardown: run_teardown(bound: b, subject: subject, trigger: t) }
+    gunbc.runner.runner_microvm_lifecycle.StartAttempt { bound: b, record: r } => run_started_attempt(identity: identity, bound: b, record: r, plan: plan, subject: subject, await_workload: await_workload)
   }
 }
 
 fn run_started_attempt(
-  identity: AttemptIdentity,
-  bound: CellBoundIdentity,
-  record: CellReadinessWrite,
-  plan: AttemptLaunchPlan,
-  subject: SlotNetworkSanitationSubject,
-  await_workload: fn(AttemptIdentity, AttemptLaunch) -> TerminalTrigger,
+  identity: gunbc.runner.runner_microvm_lifecycle.AttemptIdentity,
+  bound: gunbc.runner.runner_microvm_lifecycle.CellBoundIdentity,
+  record: gunbc.runner.runner_microvm_cell_readiness.CellReadinessWrite,
+  plan: gunbc.runner.runner_attempt_launch.AttemptLaunchPlan,
+  subject: gunbc.runner.runner_microvm_network.SlotNetworkSanitationSubject,
+  await_workload: fn(gunbc.runner.runner_microvm_lifecycle.AttemptIdentity, AttemptLaunch) -> gunbc.runner.runner_microvm_lifecycle.TerminalTrigger,
 ) -> ControllerOutcome
 {
-  let persisted = persist_cell_readiness_write(write: record)
+  let persisted = gunbc.runner.runner_microvm_cell_readiness_store.persist_cell_readiness_write(write: record)
   match persisted {
-    StorePersisted { record: _ } => run_launched_attempt(identity: identity, bound: bound, plan: plan, subject: subject, await_workload: await_workload)
+    gunbc.runner.runner_microvm_cell_readiness_store.StorePersisted { record: _ } => run_launched_attempt(identity: identity, bound: bound, plan: plan, subject: subject, await_workload: await_workload)
     refused => ControllerStartNotRecorded { persisted: refused }
   }
 }
 
 fn run_launched_attempt(
-  identity: AttemptIdentity,
-  bound: CellBoundIdentity,
-  plan: AttemptLaunchPlan,
-  subject: SlotNetworkSanitationSubject,
-  await_workload: fn(AttemptIdentity, AttemptLaunch) -> TerminalTrigger,
+  identity: gunbc.runner.runner_microvm_lifecycle.AttemptIdentity,
+  bound: gunbc.runner.runner_microvm_lifecycle.CellBoundIdentity,
+  plan: gunbc.runner.runner_attempt_launch.AttemptLaunchPlan,
+  subject: gunbc.runner.runner_microvm_network.SlotNetworkSanitationSubject,
+  await_workload: fn(gunbc.runner.runner_microvm_lifecycle.AttemptIdentity, AttemptLaunch) -> gunbc.runner.runner_microvm_lifecycle.TerminalTrigger,
 ) -> ControllerOutcome
 {
   let launch = launch_attempt(
@@ -968,19 +868,19 @@ fn run_launched_attempt(
 }
 
 type AttemptConsoleBinding
-  = AttemptConsoleBound { unit: NonEmptyStr, systemd_invocation: NonEmptyStr }
+  = AttemptConsoleBound { unit: std.types.NonEmptyStr, systemd_invocation: std.types.NonEmptyStr }
   | AttemptConsoleUnbound { reason: String }
   | AttemptConsoleNotStarted
 
-fn bind_attempt_console(identity: AttemptIdentity, launch: AttemptLaunch) -> AttemptConsoleBinding {
+fn bind_attempt_console(identity: gunbc.runner.runner_microvm_lifecycle.AttemptIdentity, launch: AttemptLaunch) -> AttemptConsoleBinding {
   match launch {
     VmmStarted { unit: u, receipt: _ } => {
-      let shown = systemd.Systemctl.ShowProperty(unit: u, property: systemd_unit_property_wire(property: InvocationIDProperty))
+      let shown = systemd.Systemctl.ShowProperty(unit: u, property: extdeps.systemd.systemd_unit_property_wire(property: extdeps.systemd.InvocationIDProperty))
       attempt_console_binding_of(
         identity: identity,
         unit: u,
         environment: observe_unit_attempt_binding(unit: u),
-        systemd_invocation: if shown.success { trim(s: shown.value) } else { "" },
+        systemd_invocation: if shown.success { std.algebra.trim(s: shown.value) } else { "" },
       )
     }
     VmmRefusedStaging { verdict: _ } => AttemptConsoleNotStarted
@@ -990,50 +890,50 @@ fn bind_attempt_console(identity: AttemptIdentity, launch: AttemptLaunch) -> Att
 }
 
 fn attempt_console_binding_of(
-  identity: AttemptIdentity,
-  unit: NonEmptyStr,
-  environment: UnitAttemptBindingReading,
+  identity: gunbc.runner.runner_microvm_lifecycle.AttemptIdentity,
+  unit: std.types.NonEmptyStr,
+  environment: gunbc.runner.runner_microvm_lifecycle.UnitAttemptBindingReading,
   systemd_invocation: String,
 ) -> AttemptConsoleBinding {
   match environment {
-    UnitAttemptBindingUnread { reason: r } => AttemptConsoleUnbound { reason: r as String }
-    UnitAttemptBindingRead { attempt_token: i } =>
+    gunbc.runner.runner_microvm_lifecycle.UnitAttemptBindingUnread { reason: r } => AttemptConsoleUnbound { reason: r as String }
+    gunbc.runner.runner_microvm_lifecycle.UnitAttemptBindingRead { attempt_token: i } =>
       if (i as String) != (identity.invocation_id as String) {
         AttemptConsoleUnbound { reason: join(["the unit's environment names attempt invocation ", i as String, ", not this attempt's ", identity.invocation_id as String], "") }
       } else if systemd_invocation == "" {
         AttemptConsoleUnbound { reason: join(["the unit's systemd InvocationID could not be read while it ran: ", unit as String], "") }
       } else {
-        AttemptConsoleBound { unit: unit, systemd_invocation: systemd_invocation as NonEmptyStr }
+        AttemptConsoleBound { unit: unit, systemd_invocation: systemd_invocation as std.types.NonEmptyStr }
       }
   }
 }
 
-data slot_serving_live_readiness_frontier: DissolutionCondition = unbound_dissolution(
-  description: "NAMED CONSUMER: a slot scheduler that hands a live, SERVING slot to queued work (the warm pool this lane defers). TRIGGER: that consumer exists and reads the attempt's invocation-bound console WHILE the attempt runs, advancing through SlotServing on the listener's readiness under the controller's own identity. SUFFICIENT FOR deleting this row. NOT satisfied by the post-terminal attribution reading, which is what exists." as NonEmptyStr,
+data slot_serving_live_readiness_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "NAMED CONSUMER: a slot scheduler that hands a live, SERVING slot to queued work (the warm pool this lane defers). TRIGGER: that consumer exists and reads the attempt's invocation-bound console WHILE the attempt runs, advancing through SlotServing on the listener's readiness under the controller's own identity. SUFFICIENT FOR deleting this row. NOT satisfied by the post-terminal attribution reading, which is what exists." as std.types.NonEmptyStr,
 )
 
-fn observe_guest_bring_up(identity: AttemptIdentity, console: AttemptConsoleBinding) -> GuestBringUpReading {
+fn observe_guest_bring_up(identity: gunbc.runner.runner_microvm_lifecycle.AttemptIdentity, console: AttemptConsoleBinding) -> gunbc.runner.runner_microvm_lifecycle.GuestBringUpReading {
   match console {
-    AttemptConsoleNotStarted => GuestConsoleNotStarted
-    AttemptConsoleUnbound { reason: r } => GuestConsoleUnbound { reason: r }
+    AttemptConsoleNotStarted => gunbc.runner.runner_microvm_lifecycle.GuestConsoleNotStarted
+    AttemptConsoleUnbound { reason: r } => gunbc.runner.runner_microvm_lifecycle.GuestConsoleUnbound { reason: r }
     AttemptConsoleBound { unit: u, systemd_invocation: inv } => {
-      let log = systemd.Journalctl.UnitInvocationLog(unit: u, invocation_id: inv)
+      let log = extdeps.systemd.journalctl.systemd.Journalctl.UnitInvocationLog(unit: u, invocation_id: inv)
       if !log.success {
-        GuestConsoleUnreadable { unit: u, detail: "journalctl could not read the attempt invocation's journal" }
+        gunbc.runner.runner_microvm_lifecycle.GuestConsoleUnreadable { unit: u, detail: "journalctl could not read the attempt invocation's journal" }
       } else {
-        guest_bring_up_from_console(identity: identity, console: log.stdout)
+        gunbc.runner.runner_microvm_lifecycle.guest_bring_up_from_console(identity: identity, console: log.stdout)
       }
     }
   }
 }
 
 
-fn terminal_trigger_of_launch(launch: AttemptLaunch) -> TerminalTrigger
+fn terminal_trigger_of_launch(launch: AttemptLaunch) -> gunbc.runner.runner_microvm_lifecycle.TerminalTrigger
 {
   match launch {
-    VmmStarted { unit: u, receipt: _ } => await_terminal(unit: u, polls_remaining: polls_for(bound: runner_attempt_vmm_deadline))
-    VmmRefusedStaging { verdict: _ } => StopRequested
-    VmmNotPlanned { plan: _ } => StopRequested
-    VmmStartFailed { unit: _, detail: _ } => StopRequested
+    VmmStarted { unit: u, receipt: _ } => await_terminal(unit: u, polls_remaining: polls_for(bound: gunbc.runner.runner_microvm_attempt_bounds.runner_attempt_vmm_deadline))
+    VmmRefusedStaging { verdict: _ } => gunbc.runner.runner_microvm_lifecycle.StopRequested
+    VmmNotPlanned { plan: _ } => gunbc.runner.runner_microvm_lifecycle.StopRequested
+    VmmStartFailed { unit: _, detail: _ } => gunbc.runner.runner_microvm_lifecycle.StopRequested
   }
 }

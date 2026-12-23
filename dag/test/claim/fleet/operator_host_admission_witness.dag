@@ -1,99 +1,75 @@
 module test.claim.fleet.operator_host_admission_witness
 
-import test.fixture.machine_identity { fixture_handle, SyntheticA, SyntheticB, SyntheticC }
-import std.types { Bool, List, String }
-import std.optional { Absent, Present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.process { ExitSuccess, ExitFailure }
-import product.host_identity { HostIdentity }
-import extdeps.dns.domain_name { DnsLabel }
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable, CliWireUnprintable }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv9 }
-import gunbc.hostname_allocation {
-  HostnameAllocation,
-  LegacyHostname,
-  HostSelectorResolution,
-  HostSelectorResolved,
-  HostSelectorAmbiguous,
-  HostSelectorUnknown,
-  HostSelectorRegistryRefused,
-  canonical_hostname_for_fleet_slot,
-  operator_hosts,
-  resolve_host_selector,
-  resolve_host_selector_in,
-}
-import gunbc.fleet.board_function_converge { board_function_converge_cli_over }
-import gunbc.fleet.gpu_power_cap_converge { gpu_power_cap_converge_cli_over }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn row(slot: HostIdentity, hostname: String, next: String) -> HostnameAllocation {
-  HostnameAllocation {
+fn row(slot: product.host_identity.HostIdentity, hostname: String, next: String) -> gunbc.hostname_allocation.HostnameAllocation {
+  gunbc.hostname_allocation.HostnameAllocation {
     fleet_slot: slot,
-    name: LegacyHostname { label: hostname as DnsLabel },
-    next_name: if next == "" { Absent } else { Present { value: LegacyHostname { label: next as DnsLabel } } },
+    name: gunbc.hostname_allocation.LegacyHostname { label: hostname as extdeps.dns.domain_name.DnsLabel },
+    next_name: if next == "" { std.optional.Absent } else { std.optional.Present { value: gunbc.hostname_allocation.LegacyHostname { label: next as extdeps.dns.domain_name.DnsLabel } } },
   }
 }
 
-data colliding_registry: List<HostnameAllocation> = [row(slot: fixture_handle(key: SyntheticA), hostname: "fox", next: ""), row(slot: fixture_handle(key: SyntheticB), hostname: "b1", next: "fox"), row(slot: fixture_handle(key: SyntheticC), hostname: "c1", next: "")]
+data colliding_registry: std.types.List<gunbc.hostname_allocation.HostnameAllocation> = [row(slot: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticA), hostname: "fox", next: ""), row(slot: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticB), hostname: "b1", next: "fox"), row(slot: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticC), hostname: "c1", next: "")]
 
-fn refused_naming_the_registry(r: CliWireResponse, entry: String) -> Bool {
+fn refused_naming_the_registry(r: gunbc.cli_wire.CliWireResponse, entry: String) -> Bool {
   match r {
-    CliWirePrintable { bytes: _, exit: x } => match x {
-      ExitFailure { code: _, reason: why } =>
+    gunbc.cli_wire.CliWirePrintable { bytes: _, exit: x } => match x {
+      std.process.ExitFailure { code: _, reason: why } =>
         string_contains(s: why, pattern: entry) && string_contains(s: why, pattern: "registry is refused (fox is claimed twice)")
-      ExitSuccess => false
+      std.process.ExitSuccess => false
     }
-    CliWireUnprintable { cause: _ } => false
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => false
   }
 }
 
 test fn a_refused_registry_admits_no_machine() -> Bool {
-  match resolve_host_selector_in(allocations: colliding_registry, selector: "c") {
-    HostSelectorRegistryRefused { key: k } => k == "fox"
-    HostSelectorResolved { host: _ } => false
-    HostSelectorAmbiguous { selector: _, candidates: _ } => false
-    HostSelectorUnknown { selector: _ } => false
+  match gunbc.hostname_allocation.resolve_host_selector_in(allocations: colliding_registry, selector: "c") {
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: k } => k == "fox"
+    gunbc.hostname_allocation.HostSelectorResolved { host: _ } => false
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => false
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } => false
   }
 }
 
 test fn the_board_function_entry_refuses_a_refused_registry() -> Bool {
-  refused_naming_the_registry(r: board_function_converge_cli_over(resolution: resolve_host_selector_in(allocations: colliding_registry, selector: "c")), entry: "board-function converge: ")
+  refused_naming_the_registry(r: gunbc.fleet.board_function_converge.board_function_converge_cli_over(resolution: gunbc.hostname_allocation.resolve_host_selector_in(allocations: colliding_registry, selector: "c")), entry: "board-function converge: ")
 }
 
 test fn the_gpu_power_cap_entry_refuses_a_refused_registry() -> Bool {
-  refused_naming_the_registry(r: gpu_power_cap_converge_cli_over(resolution: resolve_host_selector_in(allocations: colliding_registry, selector: "c")), entry: "gpu power-cap converge: ")
+  refused_naming_the_registry(r: gunbc.fleet.gpu_power_cap_converge.gpu_power_cap_converge_cli_over(resolution: gunbc.hostname_allocation.resolve_host_selector_in(allocations: colliding_registry, selector: "c")), entry: "gpu power-cap converge: ")
 }
 
 test fn the_production_registry_admits_its_machines() -> Bool {
-  let found = match resolve_host_selector(selector: operator_host_srv1 as String) {
-    HostSelectorResolved { host: h } => (h as String) == (operator_host_srv1 as String)
-    HostSelectorAmbiguous { selector: _, candidates: _ } => false
-    HostSelectorUnknown { selector: _ } => false
-    HostSelectorRegistryRefused { key: _ } => false
+  let found = match gunbc.hostname_allocation.resolve_host_selector(selector: gunbc.fleet.fleet_host_identity.operator_host_srv1 as String) {
+    gunbc.hostname_allocation.HostSelectorResolved { host: h } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as String)
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => false
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } => false
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => false
   }
-  found && operator_hosts.length() > 0
+  found && gunbc.hostname_allocation.operator_hosts.length() > 0
 }
 
 test fn an_unknown_spelling_refuses_with_the_selectors_typed_cause() -> Bool {
-  match resolve_host_selector(selector: "fixture-unregistered") {
-    HostSelectorUnknown { selector: s } => s == "fixture-unregistered"
-    HostSelectorResolved { host: _ } => false
-    HostSelectorAmbiguous { selector: _, candidates: _ } => false
-    HostSelectorRegistryRefused { key: _ } => false
+  match gunbc.hostname_allocation.resolve_host_selector(selector: "fixture-unregistered") {
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: s } => s == "fixture-unregistered"
+    gunbc.hostname_allocation.HostSelectorResolved { host: _ } => false
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => false
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => false
   }
 }
 
 test fn a_hostname_differing_from_its_identity_resolves() -> Bool {
-  match canonical_hostname_for_fleet_slot(fleet_slot: operator_host_srv9) {
-    Present { value: answered } =>
-      (answered as String) != (operator_host_srv9 as String)
-        && match resolve_host_selector(selector: answered as String) {
-             HostSelectorResolved { host: h } => (h as String) == (operator_host_srv9 as String)
-             HostSelectorAmbiguous { selector: _, candidates: _ } => false
-             HostSelectorUnknown { selector: _ } => false
-             HostSelectorRegistryRefused { key: _ } => false
+  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_5b57b9) {
+    std.optional.Present { value: answered } =>
+      (answered as String) != (gunbc.fleet.fleet_host_identity.operator_host_5b57b9 as String)
+        && match gunbc.hostname_allocation.resolve_host_selector(selector: answered as String) {
+             gunbc.hostname_allocation.HostSelectorResolved { host: h } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_5b57b9 as String)
+             gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => false
+             gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } => false
+             gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => false
            }
-    Absent => false
+    std.optional.Absent => false
   }
 }

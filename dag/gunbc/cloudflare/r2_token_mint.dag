@@ -1,96 +1,64 @@
 module gunbc.cloudflare.r2_token_mint
 
-import std.types { String, NonEmptyStr, Timestamp, List }
-import std.roster_frontier { FrontierRow }
-import std.human_intervention {
-  HumanIntervention,
-  HumanInterventionIdentity,
-  ProvisioningHumanBurden,
-  FleetOnce,
-  NoDischargeSiteModeled,
-}
-import extdeps.cloudflare.account_api_tokens {
-  CloudflareAccountTokenShape,
-  AccountOwnedApiToken,
-  AccountApiTokensWrite,
-  HumanDashboardAcquired,
-  CreatedViaAccountTokensApi,
-  NoExpiryUntilRevoked,
-  OptionalTokenExpiry,
-  AccountApiTokensSurface,
-  admit_account_token_api_mint,
-  AccountTokenApiMintStanding,
-  account_api_tokens_write_permission_name
-}
-import extdeps.cloudflare.r2 {
-  R2Jurisdiction,
-  r2_object_read_create_request,
-  r2_object_read_grant,
-  r2_object_write_create_request,
-  r2_object_write_grant,
-  r2_account_storage_grant,
-  r2_account_storage_create_request
-}
-import gunbc.cloudflare.r2_permission_group_observe { r2_bucket_item_write_permission_group, r2_storage_write_permission_group }
 
-data cloudflare_r2_token_mint_frontier_rows: List<FrontierRow> = []
+data cloudflare_r2_token_mint_frontier_rows: std.types.List<std.roster_frontier.FrontierRow> = []
 
-data cloudflare_bootstrap_token_expires_on: Timestamp = "2027-09-10T23:59:59Z"
+data cloudflare_bootstrap_token_expires_on: std.types.Timestamp = "2027-09-10T23:59:59Z"
 
-fn cloudflare_bootstrap_token_shape() -> CloudflareAccountTokenShape {
-  CloudflareAccountTokenShape {
-    kind: AccountOwnedApiToken,
-    grants: [AccountApiTokensWrite],
-    acquisition: HumanDashboardAcquired,
-    lifetime: OptionalTokenExpiry { expires_on: cloudflare_bootstrap_token_expires_on },
-    revocation: AccountApiTokensSurface
+fn cloudflare_bootstrap_token_shape() -> extdeps.cloudflare.account_api_tokens.CloudflareAccountTokenShape {
+  extdeps.cloudflare.account_api_tokens.CloudflareAccountTokenShape {
+    kind: extdeps.cloudflare.account_api_tokens.AccountOwnedApiToken,
+    grants: [extdeps.cloudflare.account_api_tokens.AccountApiTokensWrite],
+    acquisition: extdeps.cloudflare.account_api_tokens.HumanDashboardAcquired,
+    lifetime: extdeps.cloudflare.account_api_tokens.OptionalTokenExpiry { expires_on: cloudflare_bootstrap_token_expires_on },
+    revocation: extdeps.cloudflare.account_api_tokens.AccountApiTokensSurface
   }
 }
 
-fn cloudflare_r2_object_read_token_shape() -> CloudflareAccountTokenShape {
-  CloudflareAccountTokenShape {
-    kind: AccountOwnedApiToken,
-    grants: [r2_object_read_grant()],
-    acquisition: CreatedViaAccountTokensApi,
-    lifetime: NoExpiryUntilRevoked,
-    revocation: AccountApiTokensSurface
+fn cloudflare_r2_object_read_token_shape() -> extdeps.cloudflare.account_api_tokens.CloudflareAccountTokenShape {
+  extdeps.cloudflare.account_api_tokens.CloudflareAccountTokenShape {
+    kind: extdeps.cloudflare.account_api_tokens.AccountOwnedApiToken,
+    grants: [extdeps.cloudflare.r2.r2_object_read_grant()],
+    acquisition: extdeps.cloudflare.account_api_tokens.CreatedViaAccountTokensApi,
+    lifetime: extdeps.cloudflare.account_api_tokens.NoExpiryUntilRevoked,
+    revocation: extdeps.cloudflare.account_api_tokens.AccountApiTokensSurface
   }
 }
 
-fn cloudflare_r2_object_write_token_shape() -> CloudflareAccountTokenShape {
-  CloudflareAccountTokenShape {
-    kind: AccountOwnedApiToken,
-    grants: [r2_object_write_grant(write_group: r2_bucket_item_write_permission_group())],
-    acquisition: CreatedViaAccountTokensApi,
-    lifetime: NoExpiryUntilRevoked,
-    revocation: AccountApiTokensSurface
+fn cloudflare_r2_object_write_token_shape() -> extdeps.cloudflare.account_api_tokens.CloudflareAccountTokenShape {
+  extdeps.cloudflare.account_api_tokens.CloudflareAccountTokenShape {
+    kind: extdeps.cloudflare.account_api_tokens.AccountOwnedApiToken,
+    grants: [extdeps.cloudflare.r2.r2_object_write_grant(write_group: gunbc.cloudflare.r2_permission_group_observe.r2_bucket_item_write_permission_group())],
+    acquisition: extdeps.cloudflare.account_api_tokens.CreatedViaAccountTokensApi,
+    lifetime: extdeps.cloudflare.account_api_tokens.NoExpiryUntilRevoked,
+    revocation: extdeps.cloudflare.account_api_tokens.AccountApiTokensSurface
   }
 }
 
 data cloudflare_account_token_bootstrap_intervention_identity: String = "cloudflare-account-token-bootstrap"
 
-fn cloudflare_account_token_bootstrap_intervention() -> HumanIntervention {
-  HumanIntervention {
-    identity: cloudflare_account_token_bootstrap_intervention_identity as HumanInterventionIdentity,
-    frequency: FleetOnce,
+fn cloudflare_account_token_bootstrap_intervention() -> std.human_intervention.HumanIntervention {
+  std.human_intervention.HumanIntervention {
+    identity: cloudflare_account_token_bootstrap_intervention_identity as std.human_intervention.HumanInterventionIdentity,
+    frequency: std.human_intervention.FleetOnce,
     subject: join(
-      ["Cloudflare account API token with ", account_api_tokens_write_permission_name as String],
+      ["Cloudflare account API token with ", extdeps.cloudflare.account_api_tokens.account_api_tokens_write_permission_name as String],
       ""
-    ) as NonEmptyStr,
+    ) as std.types.NonEmptyStr,
     instruction: join(
       [
         "As Super Administrator, create one account-owned API token in the Cloudflare dashboard (Manage Account > Account API Tokens) with ",
-        account_api_tokens_write_permission_name as String,
+        extdeps.cloudflare.account_api_tokens.account_api_tokens_write_permission_name as String,
         ", then place the value in the existing secret-custody path. The value is shown once. Do not put it in argv, a worktree file, a receipt, or chat. Every later account token is minted by POST /accounts/<account_id>/tokens using this bootstrap token."
       ],
       ""
-    ) as NonEmptyStr,
-    completion_evidence: NoDischargeSiteModeled
+    ) as std.types.NonEmptyStr,
+    completion_evidence: std.human_intervention.NoDischargeSiteModeled
   }
 }
 
-fn cloudflare_r2_token_human_burden() -> ProvisioningHumanBurden {
-  ProvisioningHumanBurden {
+fn cloudflare_r2_token_human_burden() -> std.human_intervention.ProvisioningHumanBurden {
+  std.human_intervention.ProvisioningHumanBurden {
     interventions: [cloudflare_account_token_bootstrap_intervention()]
   }
 }
@@ -98,12 +66,12 @@ fn cloudflare_r2_token_human_burden() -> ProvisioningHumanBurden {
 fn admit_r2_object_read_api_mint(
   name: String,
   account_id: String,
-  jurisdiction: R2Jurisdiction,
+  jurisdiction: extdeps.cloudflare.r2.R2Jurisdiction,
   bucket_name: String
-) -> AccountTokenApiMintStanding {
-  admit_account_token_api_mint(
+) -> extdeps.cloudflare.account_api_tokens.AccountTokenApiMintStanding {
+  extdeps.cloudflare.account_api_tokens.admit_account_token_api_mint(
     shape: cloudflare_r2_object_read_token_shape(),
-    request: r2_object_read_create_request(
+    request: extdeps.cloudflare.r2.r2_object_read_create_request(
       name: name,
       account_id: account_id,
       jurisdiction: jurisdiction,
@@ -115,14 +83,14 @@ fn admit_r2_object_read_api_mint(
 fn admit_r2_object_write_api_mint(
   name: String,
   account_id: String,
-  jurisdiction: R2Jurisdiction,
+  jurisdiction: extdeps.cloudflare.r2.R2Jurisdiction,
   bucket_name: String
-) -> AccountTokenApiMintStanding {
-  admit_account_token_api_mint(
+) -> extdeps.cloudflare.account_api_tokens.AccountTokenApiMintStanding {
+  extdeps.cloudflare.account_api_tokens.admit_account_token_api_mint(
     shape: cloudflare_r2_object_write_token_shape(),
-    request: r2_object_write_create_request(
+    request: extdeps.cloudflare.r2.r2_object_write_create_request(
       name: name,
-      write_group: r2_bucket_item_write_permission_group(),
+      write_group: gunbc.cloudflare.r2_permission_group_observe.r2_bucket_item_write_permission_group(),
       account_id: account_id,
       jurisdiction: jurisdiction,
       bucket_name: bucket_name
@@ -130,22 +98,22 @@ fn admit_r2_object_write_api_mint(
   )
 }
 
-fn cloudflare_r2_bucket_admin_token_shape() -> CloudflareAccountTokenShape {
-  CloudflareAccountTokenShape {
-    kind: AccountOwnedApiToken,
-    grants: [r2_account_storage_grant(storage_group: r2_storage_write_permission_group())],
-    acquisition: CreatedViaAccountTokensApi,
-    lifetime: NoExpiryUntilRevoked,
-    revocation: AccountApiTokensSurface
+fn cloudflare_r2_bucket_admin_token_shape() -> extdeps.cloudflare.account_api_tokens.CloudflareAccountTokenShape {
+  extdeps.cloudflare.account_api_tokens.CloudflareAccountTokenShape {
+    kind: extdeps.cloudflare.account_api_tokens.AccountOwnedApiToken,
+    grants: [extdeps.cloudflare.r2.r2_account_storage_grant(storage_group: gunbc.cloudflare.r2_permission_group_observe.r2_storage_write_permission_group())],
+    acquisition: extdeps.cloudflare.account_api_tokens.CreatedViaAccountTokensApi,
+    lifetime: extdeps.cloudflare.account_api_tokens.NoExpiryUntilRevoked,
+    revocation: extdeps.cloudflare.account_api_tokens.AccountApiTokensSurface
   }
 }
 
-fn admit_r2_bucket_admin_api_mint(name: String, account_id: String) -> AccountTokenApiMintStanding {
-  admit_account_token_api_mint(
+fn admit_r2_bucket_admin_api_mint(name: String, account_id: String) -> extdeps.cloudflare.account_api_tokens.AccountTokenApiMintStanding {
+  extdeps.cloudflare.account_api_tokens.admit_account_token_api_mint(
     shape: cloudflare_r2_bucket_admin_token_shape(),
-    request: r2_account_storage_create_request(
+    request: extdeps.cloudflare.r2.r2_account_storage_create_request(
       name: name,
-      storage_group: r2_storage_write_permission_group(),
+      storage_group: gunbc.cloudflare.r2_permission_group_observe.r2_storage_write_permission_group(),
       account_id: account_id
     )
   )

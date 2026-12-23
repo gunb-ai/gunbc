@@ -1,97 +1,69 @@
 module test.probe.service_slot_mint_forged_probe
 
-import gunbc.host.host_boot_id { HostBootId }
 
-import gunbc.runner.runner_unit_file { RunnerJobUserUidReading }
-import gunbc.runner.runner_jit_mint_binding { JitMintBinding, JitBoundMint, jit_mint_binding, mint_for_binding, mint_under_observed_group }
-import gunbc.runner.jit_registration_subject { host_unit_registration_subject, JitRegistrationSubjectStanding }
-import gunbc.auth.github_apps { GitHubAppControlPlaneState }
-import gunbc.runner.runner_microvm_slot_controller { attempt_mint_binding, mint_attempt_credential, slot_controller_launch_admitted, LocusBinaries, GuestImageSources, SlotControllerOutcome }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.fabric.fabric_required_build_cell { RequiredBuildCellSnapshot }
-import std.resources { Filesystem, Network }
-import gunbc.runner.runner_microvm_attempt { MicroVmCellBinding, bind_owned_attempt, MicroVmAttempt }
-import gunbc.github_effect_perform { JitMintPerformance }
-import std.types { Int, List, String, NonEmptyStr }
-import extdeps.auth.jws { JwsSigningKeyRef }
-import extdeps.github.actions_jit_runner { EncodedJitConfig }
-import product.host_identity { HostIdentity }
-import gunbc.host.host_control_route { HostControlStanding }
-import gunbc.runner.runner_host_unit_slot { HostUnitSlotBound, HostUnitSlot, CurrentServicePopulation, CurrentServicePopulationStanding }
-import gunbc.fleet.host_credential_custody_roster {
-  HostCredentialCustodyRow
-}
-import gunbc.fleet.host_credential_custody_converge {
-  CustodyPathMetadata
-}
-import gunbc.runner.runner_service_slot_controller {
-  ServiceSlotMintAdmission, ServiceSlotKeyHeld, ServiceSlotListenerIsolated, ServiceSlotPass, ServiceSlotAdmission, ServiceSlotKeyStanding, ServiceSlotIsolation,
-  ServiceSlotRebuild, ListenerRun, ServiceSlotPassId, ServiceSlotPassIdReading, service_slot_mint_binding, service_slot_pass_over, service_slot_pass_id_of,
-  service_slot_pass, service_slot_admit, service_slot_key_standing_of, service_slot_isolate_listener_as, run_listener_with,
+
+fn forged_admission(slot: gunbc.runner.runner_host_unit_slot.HostUnitSlot, boot: gunbc.host.host_boot_id.HostBootId, population: gunbc.runner.runner_host_unit_slot.CurrentServicePopulation) -> gunbc.runner.runner_service_slot_controller.ServiceSlotMintAdmission {
+  gunbc.runner.runner_service_slot_controller.ServiceSlotMintAdmission { slot: slot, boot: boot, population: population }
 }
 
-fn forged_admission(slot: HostUnitSlot, boot: HostBootId, population: CurrentServicePopulation) -> ServiceSlotMintAdmission {
-  ServiceSlotMintAdmission { slot: slot, boot: boot, population: population }
+fn forged_key(signer: extdeps.auth.jws.JwsSigningKeyRef) -> gunbc.runner.runner_service_slot_controller.ServiceSlotKeyHeld {
+  gunbc.runner.runner_service_slot_controller.ServiceSlotKeyHeld { signer: signer }
 }
 
-fn forged_key(signer: JwsSigningKeyRef) -> ServiceSlotKeyHeld {
-  ServiceSlotKeyHeld { signer: signer }
+fn forged_isolation(user: std.types.NonEmptyStr) -> gunbc.runner.runner_service_slot_controller.ServiceSlotListenerIsolated {
+  gunbc.runner.runner_service_slot_controller.ServiceSlotListenerIsolated { user: user }
 }
 
-fn forged_isolation(user: NonEmptyStr) -> ServiceSlotListenerIsolated {
-  ServiceSlotListenerIsolated { user: user }
+fn outside_pass(a: gunbc.runner.runner_service_slot_controller.ServiceSlotMintAdmission, k: gunbc.runner.runner_service_slot_controller.ServiceSlotKeyHeld, i: gunbc.runner.runner_service_slot_controller.ServiceSlotListenerIsolated, p: gunbc.runner.runner_service_slot_controller.ServiceSlotPassId) -> gunbc.runner.runner_service_slot_controller.ServiceSlotPass {
+  gunbc.runner.runner_service_slot_controller.service_slot_pass(admission: a, key: k, isolated: i, pass: p)
 }
 
-fn outside_pass(a: ServiceSlotMintAdmission, k: ServiceSlotKeyHeld, i: ServiceSlotListenerIsolated, p: ServiceSlotPassId) -> ServiceSlotPass {
-  service_slot_pass(admission: a, key: k, isolated: i, pass: p)
+fn outside_admit(boot: gunbc.host.host_boot_id.HostBootId, population: gunbc.runner.runner_host_unit_slot.CurrentServicePopulationStanding, rebuilt: gunbc.runner.runner_service_slot_controller.ServiceSlotRebuild) -> gunbc.runner.runner_service_slot_controller.ServiceSlotAdmission {
+  gunbc.runner.runner_service_slot_controller.service_slot_admit(current_boot: boot, population: population, rebuilt: rebuilt, unit: "x")
 }
 
-fn outside_admit(boot: HostBootId, population: CurrentServicePopulationStanding, rebuilt: ServiceSlotRebuild) -> ServiceSlotAdmission {
-  service_slot_admit(current_boot: boot, population: population, rebuilt: rebuilt, unit: "x")
+fn outside_key(row: gunbc.fleet.host_credential_custody_roster.HostCredentialCustodyRow, f: gunbc.fleet.host_credential_custody_converge.CustodyPathMetadata, d: gunbc.fleet.host_credential_custody_converge.CustodyPathMetadata) -> gunbc.runner.runner_service_slot_controller.ServiceSlotKeyStanding {
+  gunbc.runner.runner_service_slot_controller.service_slot_key_standing_of(row: row, file: f, dir: d)
 }
 
-fn outside_key(row: HostCredentialCustodyRow, f: CustodyPathMetadata, d: CustodyPathMetadata) -> ServiceSlotKeyStanding {
-  service_slot_key_standing_of(row: row, file: f, dir: d)
+fn outside_isolation(row: gunbc.fleet.host_credential_custody_roster.HostCredentialCustodyRow, user: std.types.NonEmptyStr, r: gunbc.runner.runner_unit_file.RunnerJobUserUidReading) -> gunbc.runner.runner_service_slot_controller.ServiceSlotIsolation {
+  gunbc.runner.runner_service_slot_controller.service_slot_isolate_listener_as(row: row, user: user, listener: r, file_owner: r, dir_owner: r)
 }
 
-fn outside_isolation(row: HostCredentialCustodyRow, user: NonEmptyStr, r: RunnerJobUserUidReading) -> ServiceSlotIsolation {
-  service_slot_isolate_listener_as(row: row, user: user, listener: r, file_owner: r, dir_owner: r)
+fn outside_run(slot: gunbc.runner.runner_host_unit_slot.HostUnitSlot, i: gunbc.runner.runner_service_slot_controller.ServiceSlotListenerIsolated, p: gunbc.runner.runner_service_slot_controller.ServiceSlotPassId, c: extdeps.github.actions_jit_runner.EncodedJitConfig) -> gunbc.runner.runner_service_slot_controller.ListenerRun {
+  gunbc.runner.runner_service_slot_controller.run_listener_with(slot: slot, isolated: i, pass: p, credential: c)
 }
 
-fn outside_run(slot: HostUnitSlot, i: ServiceSlotListenerIsolated, p: ServiceSlotPassId, c: EncodedJitConfig) -> ListenerRun {
-  run_listener_with(slot: slot, isolated: i, pass: p, credential: c)
+fn forged_pass_id(invocation: std.types.NonEmptyStr) -> gunbc.runner.runner_service_slot_controller.ServiceSlotPassId {
+  gunbc.runner.runner_service_slot_controller.ServiceSlotPassId { invocation: invocation }
 }
 
-fn forged_pass_id(invocation: NonEmptyStr) -> ServiceSlotPassId {
-  ServiceSlotPassId { invocation: invocation }
+fn outside_pass_id(raw: String?) -> gunbc.runner.runner_service_slot_controller.ServiceSlotPassIdReading {
+  gunbc.runner.runner_service_slot_controller.service_slot_pass_id_of(raw: raw)
 }
 
-fn outside_pass_id(raw: String?) -> ServiceSlotPassIdReading {
-  service_slot_pass_id_of(raw: raw)
+fn outside_binding(slot: gunbc.runner.runner_host_unit_slot.HostUnitSlot, group: std.types.NonEmptyStr, workflow: std.types.NonEmptyStr, signer: extdeps.auth.jws.JwsSigningKeyRef) -> gunbc.runner.runner_jit_mint_binding.JitMintBinding {
+  gunbc.runner.runner_jit_mint_binding.jit_mint_binding(subject: gunbc.runner.jit_registration_subject.host_unit_registration_subject(standing: gunbc.runner.runner_host_unit_slot.HostUnitSlotBound { slot: slot }), runner_group_name: group, selected_workflow: workflow, signer: signer)
 }
 
-fn outside_binding(slot: HostUnitSlot, group: NonEmptyStr, workflow: NonEmptyStr, signer: JwsSigningKeyRef) -> JitMintBinding {
-  jit_mint_binding(subject: host_unit_registration_subject(standing: HostUnitSlotBound { slot: slot }), runner_group_name: group, selected_workflow: workflow, signer: signer)
+fn outside_service_binding(a: gunbc.runner.runner_service_slot_controller.ServiceSlotMintAdmission, k: gunbc.runner.runner_service_slot_controller.ServiceSlotKeyHeld) -> gunbc.runner.runner_jit_mint_binding.JitMintBinding {
+  gunbc.runner.runner_service_slot_controller.service_slot_mint_binding(admission: a, key: k)
 }
 
-fn outside_service_binding(a: ServiceSlotMintAdmission, k: ServiceSlotKeyHeld) -> JitMintBinding {
-  service_slot_mint_binding(admission: a, key: k)
+fn forged_binding(subject: gunbc.runner.jit_registration_subject.JitRegistrationSubjectStanding, group: std.types.NonEmptyStr, workflow: std.types.NonEmptyStr, signer: extdeps.auth.jws.JwsSigningKeyRef) -> gunbc.runner.runner_jit_mint_binding.JitMintBinding {
+  gunbc.runner.runner_jit_mint_binding.JitMintBinding { subject: subject, runner_group_name: group, selected_workflow: workflow, signer: signer }
 }
 
-fn forged_binding(subject: JitRegistrationSubjectStanding, group: NonEmptyStr, workflow: NonEmptyStr, signer: JwsSigningKeyRef) -> JitMintBinding {
-  JitMintBinding { subject: subject, runner_group_name: group, selected_workflow: workflow, signer: signer }
+fn outside_attempt_binding(attempt: gunbc.runner.runner_microvm_attempt_identity.MicroVmAttempt) -> gunbc.runner.runner_jit_mint_binding.JitMintBinding {
+  gunbc.runner.runner_microvm_slot_controller.attempt_mint_binding(binding: gunbc.runner.runner_microvm_attempt.bind_owned_attempt(attempt: attempt, owned: true))
 }
 
-fn outside_attempt_binding(attempt: MicroVmAttempt) -> JitMintBinding {
-  attempt_mint_binding(binding: bind_owned_attempt(attempt: attempt, owned: true))
+fn outside_attempt_mint(binding: gunbc.runner.runner_microvm_attempt.MicroVmCellBinding, state: gunbc.auth.github_apps.GitHubAppControlPlaneState) -> gunbc.github_effect_perform.JitMintPerformance {
+  gunbc.runner.runner_microvm_slot_controller.mint_attempt_credential(binding: binding, state: state)
 }
 
-fn outside_attempt_mint(binding: MicroVmCellBinding, state: GitHubAppControlPlaneState) -> JitMintPerformance {
-  mint_attempt_credential(binding: binding, state: state)
-}
-
-fn outside_launch(slot: RunnerSlotIdentity, snapshot: RequiredBuildCellSnapshot, bins: LocusBinaries, image: GuestImageSources, invocation_id: NonEmptyStr) -> SlotControllerOutcome
+fn outside_launch(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, snapshot: gunbc.fabric.fabric_required_build_cell.RequiredBuildCellSnapshot, bins: gunbc.runner.runner_microvm_slot_controller.LocusBinaries, image: gunbc.runner.runner_microvm_slot_controller.GuestImageSources, invocation_id: std.types.NonEmptyStr) -> gunbc.runner.runner_microvm_slot_controller.SlotControllerOutcome
   uses net: Network, fs: Filesystem
 {
-  slot_controller_launch_admitted(slot: slot, snapshot: snapshot, bins: bins, image: image, invocation_id: invocation_id)
+  gunbc.runner.runner_microvm_slot_controller.slot_controller_launch_admitted(slot: slot, snapshot: snapshot, bins: bins, image: image, invocation_id: invocation_id)
 }

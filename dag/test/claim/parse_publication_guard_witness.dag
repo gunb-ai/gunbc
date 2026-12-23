@@ -1,128 +1,103 @@
 module test.claim.parse_publication_guard_witness
 
-import std.types { Bool, String }
-import std.optional { Present, Absent }
-import std.algebra { string_contains, list_head, list_at_optional, list_append, length, fold_list }
-import std.integer { int_to_decimal_string }
-import extdeps.github.actions { RunStep, UsesStep, github_event_name_schedule }
-import extdeps.github.expressions {
-  Expression, LogicalAnd, GithubPathValue, GithubPathUnmodeled,
-  ExpressionValue, ExpressionEvaluationRefused, evaluate_expression_with_steps,
-}
-import v2.std.node { Node, node_equal_ignoring_provenance }
-import v2.extdeps.languages.bash_build {
-  bash_build_command_from_lits, bash_build_and_then, bash_build_test_bracket,
-  bash_build_word_lit, bash_build_word_var, BracketQuoted,
-}
-import gunbc.instrument_targets { v2_native_cli_source_roots }
-import gunbc.parse_verdict_restore { parse_verdict_all_roots_present_condition }
-import gunbc.parse_verdict_publish {
-  parse_verdict_publish_save_step_guarded, parse_verdict_publish_walk_step_guarded,
-  parse_verdict_publish_save_guard_if, parse_verdict_publish_save_guard_expression,
-  materialization_audit_publish_guard, materialization_audit_publish_if,
-  parse_verdict_walk_step_id, parse_verdict_digest_step_id,
-  parse_verdict_digest_trusted_output, parse_verdict_digest_trusted_value,
-  parse_verdict_walk_succeeded, parse_verdict_digest_outcome_succeeded, parse_verdict_digest_trusted,
-  materialization_default_branch_ref,
-}
 
 fn save_step_if_text() -> String {
-  match parse_verdict_publish_save_step_guarded(scope: materialization_audit_publish_guard()) {
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
-      match c { Present { value: v } => v, Absent => "" }
-    RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
-      match c { Present { value: v } => v, Absent => "" }
+  match gunbc.parse_verdict_publish.parse_verdict_publish_save_step_guarded(scope: gunbc.parse_verdict_publish.materialization_audit_publish_guard()) {
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
+      match c { std.optional.Present { value: v } => v, std.optional.Absent => "" }
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
+      match c { std.optional.Present { value: v } => v, std.optional.Absent => "" }
   }
 }
 
 fn walk_step_id_text() -> String {
-  match parse_verdict_publish_walk_step_guarded(if_value: materialization_audit_publish_if()) {
-    RunStep { name: _, id: i, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-      match i { Present { value: v } => v, Absent => "" }
-    UsesStep { name: _, id: i, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-      match i { Present { value: v } => v, Absent => "" }
+  match gunbc.parse_verdict_publish.parse_verdict_publish_walk_step_guarded(if_value: gunbc.parse_verdict_publish.materialization_audit_publish_if()) {
+    extdeps.github.actions.RunStep { name: _, id: i, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match i { std.optional.Present { value: v } => v, std.optional.Absent => "" }
+    extdeps.github.actions.UsesStep { name: _, id: i, uses: _, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      match i { std.optional.Present { value: v } => v, std.optional.Absent => "" }
   }
 }
 
 test fn the_save_guard_states_the_walk_outcome_digest_outcome_and_digest_trust() -> Bool {
-  let gate = parse_verdict_publish_save_guard_if(scope: materialization_audit_publish_guard())
+  let gate = gunbc.parse_verdict_publish.parse_verdict_publish_save_guard_if(scope: gunbc.parse_verdict_publish.materialization_audit_publish_guard())
   (save_step_if_text() == gate)
-    && (walk_step_id_text() == parse_verdict_walk_step_id)
-    && (gate != materialization_audit_publish_if())
-    && string_contains(s: gate, pattern: "github.event_name == 'schedule'")
-    && string_contains(s: gate, pattern: "refs/heads/main")
-    && string_contains(s: gate, pattern: join(["steps.", parse_verdict_walk_step_id, ".outcome == 'success'"], ""))
-    && string_contains(s: gate, pattern: join(["steps.", parse_verdict_digest_step_id, ".outcome == 'success'"], ""))
-    && string_contains(s: gate, pattern: parse_verdict_digest_trusted_output)
-    && string_contains(s: gate, pattern: join(["== '", parse_verdict_digest_trusted_value, "'"], ""))
+    && (walk_step_id_text() == gunbc.parse_verdict_publish.parse_verdict_walk_step_id)
+    && (gate != gunbc.parse_verdict_publish.materialization_audit_publish_if())
+    && std.algebra.string_contains(s: gate, pattern: "github.event_name == 'schedule'")
+    && std.algebra.string_contains(s: gate, pattern: "refs/heads/main")
+    && std.algebra.string_contains(s: gate, pattern: join(["steps.", gunbc.parse_verdict_publish.parse_verdict_walk_step_id, ".outcome == 'success'"], ""))
+    && std.algebra.string_contains(s: gate, pattern: join(["steps.", gunbc.parse_verdict_publish.parse_verdict_digest_step_id, ".outcome == 'success'"], ""))
+    && std.algebra.string_contains(s: gate, pattern: gunbc.parse_verdict_publish.parse_verdict_digest_trusted_output)
+    && std.algebra.string_contains(s: gate, pattern: join(["== '", gunbc.parse_verdict_publish.parse_verdict_digest_trusted_value, "'"], ""))
 }
 
 fn resolve_steps(path: List<String>, walk: String, digest_outcome: String, digest_trusted: String) -> GithubPathResolution {
-  match list_at_optional(xs: path, index: 0) {
-    Absent => GithubPathUnmodeled
-    Present { value: sid } =>
-      match list_at_optional(xs: path, index: 1) {
-        Absent => GithubPathUnmodeled
-        Present { value: seg } =>
+  match std.algebra.list_at_optional(xs: path, index: 0) {
+    std.optional.Absent => extdeps.github.expressions.GithubPathUnmodeled
+    std.optional.Present { value: sid } =>
+      match std.algebra.list_at_optional(xs: path, index: 1) {
+        std.optional.Absent => extdeps.github.expressions.GithubPathUnmodeled
+        std.optional.Present { value: seg } =>
           if seg == "outcome" {
-            match list_at_optional(xs: path, index: 2) {
-              Present { value: _ } => GithubPathUnmodeled
-              Absent =>
-                if sid == parse_verdict_walk_step_id { GithubPathValue { value: walk } }
-                else { if sid == parse_verdict_digest_step_id { GithubPathValue { value: digest_outcome } } else { GithubPathUnmodeled } }
+            match std.algebra.list_at_optional(xs: path, index: 2) {
+              std.optional.Present { value: _ } => extdeps.github.expressions.GithubPathUnmodeled
+              std.optional.Absent =>
+                if sid == gunbc.parse_verdict_publish.parse_verdict_walk_step_id { extdeps.github.expressions.GithubPathValue { value: walk } }
+                else { if sid == gunbc.parse_verdict_publish.parse_verdict_digest_step_id { extdeps.github.expressions.GithubPathValue { value: digest_outcome } } else { extdeps.github.expressions.GithubPathUnmodeled } }
             }
           } else {
             if seg == "outputs" {
-              match list_at_optional(xs: path, index: 2) {
-                Present { value: oname } =>
-                  if oname == parse_verdict_digest_trusted_output && sid == parse_verdict_digest_step_id {
-                    GithubPathValue { value: digest_trusted }
+              match std.algebra.list_at_optional(xs: path, index: 2) {
+                std.optional.Present { value: oname } =>
+                  if oname == gunbc.parse_verdict_publish.parse_verdict_digest_trusted_output && sid == gunbc.parse_verdict_publish.parse_verdict_digest_step_id {
+                    extdeps.github.expressions.GithubPathValue { value: digest_trusted }
                   } else {
-                    GithubPathUnmodeled
+                    extdeps.github.expressions.GithubPathUnmodeled
                   }
-                Absent => GithubPathUnmodeled
+                std.optional.Absent => extdeps.github.expressions.GithubPathUnmodeled
               }
             } else {
-              GithubPathUnmodeled
+              extdeps.github.expressions.GithubPathUnmodeled
             }
           }
       }
   }
 }
 
-fn guard_value(expr: Expression, walk: String, digest_outcome: String, digest_trusted: String) -> String {
-  match evaluate_expression_with_steps(
+fn guard_value(expr: extdeps.github.expressions.Expression, walk: String, digest_outcome: String, digest_trusted: String) -> String {
+  match extdeps.github.expressions.evaluate_expression_with_steps(
     expression: expr,
     github_path: fn(path) {
-      match list_head(xs: path) {
-        Present { value: h } =>
-          if h == "event_name" { GithubPathValue { value: github_event_name_schedule } }
-          else { if h == "ref" { GithubPathValue { value: materialization_default_branch_ref } } else { GithubPathUnmodeled } }
-        Absent => GithubPathUnmodeled
+      match std.algebra.list_head(xs: path) {
+        std.optional.Present { value: h } =>
+          if h == "event_name" { (extdeps.github.expressions.GithubPathValue { value: extdeps.github.actions.github_event_name_schedule }) }
+          else { if h == "ref" { (extdeps.github.expressions.GithubPathValue { value: gunbc.parse_verdict_publish.materialization_default_branch_ref }) } else { extdeps.github.expressions.GithubPathUnmodeled } }
+        std.optional.Absent => extdeps.github.expressions.GithubPathUnmodeled
       }
     },
     steps_path: fn(path) { resolve_steps(path: path, walk: walk, digest_outcome: digest_outcome, digest_trusted: digest_trusted) }
   ) {
-    ExpressionValue { value: v } => v
-    ExpressionEvaluationRefused { cause: _ } => "__guard_evaluation_refused__"
+    extdeps.github.expressions.ExpressionValue { value: v } => v
+    extdeps.github.expressions.ExpressionEvaluationRefused { cause: _ } => "__guard_evaluation_refused__"
   }
 }
 
-fn shipped_guard_expr() -> Expression {
-  parse_verdict_publish_save_guard_expression(scope: materialization_audit_publish_guard())
+fn shipped_guard_expr() -> extdeps.github.expressions.Expression {
+  gunbc.parse_verdict_publish.parse_verdict_publish_save_guard_expression(scope: gunbc.parse_verdict_publish.materialization_audit_publish_guard())
 }
 
-fn plant_drops_walk_clause() -> Expression {
-  LogicalAnd {
-    left: materialization_audit_publish_guard(),
-    right: LogicalAnd { left: parse_verdict_digest_outcome_succeeded(), right: parse_verdict_digest_trusted() }
+fn plant_drops_walk_clause() -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.LogicalAnd {
+    left: gunbc.parse_verdict_publish.materialization_audit_publish_guard(),
+    right: extdeps.github.expressions.LogicalAnd { left: gunbc.parse_verdict_publish.parse_verdict_digest_outcome_succeeded(), right: gunbc.parse_verdict_publish.parse_verdict_digest_trusted() }
   }
 }
 
-fn plant_drops_digest_trust_clause() -> Expression {
-  LogicalAnd {
-    left: materialization_audit_publish_guard(),
-    right: LogicalAnd { left: parse_verdict_walk_succeeded(), right: parse_verdict_digest_outcome_succeeded() }
+fn plant_drops_digest_trust_clause() -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.LogicalAnd {
+    left: gunbc.parse_verdict_publish.materialization_audit_publish_guard(),
+    right: extdeps.github.expressions.LogicalAnd { left: gunbc.parse_verdict_publish.parse_verdict_walk_succeeded(), right: gunbc.parse_verdict_publish.parse_verdict_digest_outcome_succeeded() }
   }
 }
 
@@ -153,36 +128,36 @@ test fn w_RED_a_plant_that_drops_the_walk_clause_saves_on_a_skipped_walk() -> Bo
   )
 }
 
-fn expected_digest_trust_condition(roots: List<String>) -> Node {
-  let tests = fold_list(
+fn expected_digest_trust_condition(roots: List<String>) -> v2.std.node.Node {
+  let tests = std.algebra.fold_list(
     xs: roots,
     empty: [],
     cons: fn(acc, root) {
-      list_append(
+      std.algebra.list_append(
         left: acc,
         right: [
-          bash_build_test_bracket(
+          v2.extdeps.languages.bash_build.bash_build_test_bracket(
             words: [
-              bash_build_word_lit(text: "-n"),
-              bash_build_word_var(name: join(["PARSE_VERDICT_ROOT_", int_to_decimal_string(value: length(xs: acc))], ""))
+              v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-n"),
+              v2.extdeps.languages.bash_build.bash_build_word_var(name: join(["PARSE_VERDICT_ROOT_", std.integer.int_to_decimal_string(value: std.algebra.length(xs: acc))], ""))
             ],
-            spelling: BracketQuoted
+            spelling: v2.extdeps.languages.bash_build.BracketQuoted
           )
         ]
       )
     }
   )
-  fold_list(
+  std.algebra.fold_list(
     xs: tests,
-    empty: bash_build_command_from_lits(lits: ["true"]),
-    cons: fn(acc, t) { bash_build_and_then(left: acc, right: t) }
+    empty: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["true"]),
+    cons: fn(acc, t) { v2.extdeps.languages.bash_build.bash_build_and_then(left: acc, right: t) }
   )
 }
 
 test fn the_digest_trust_condition_tests_every_declared_root() -> Bool {
-  let roots = v2_native_cli_source_roots()
-  node_equal_ignoring_provenance(
-    a: parse_verdict_all_roots_present_condition(roots: roots),
+  let roots = gunbc.instrument_targets.v2_native_cli_source_roots()
+  v2.std.node.node_equal_ignoring_provenance(
+    a: gunbc.parse_verdict_restore.parse_verdict_all_roots_present_condition(roots: roots),
     b: expected_digest_trust_condition(roots: roots)
   )
 }

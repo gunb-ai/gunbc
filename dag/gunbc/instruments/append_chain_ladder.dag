@@ -1,53 +1,47 @@
 module gunbc.instruments.append_chain_ladder
 
-import std.types { Bool, Int, List, String }
-import std.algebra { Cons, Empty, FreeSemigroup, non_empty_append, non_empty_to_list, list_append, list_snoc_item, fold_list, list_head }
-import std.optional { Absent, Present }
-import std.measure { Nanosecond, nanosecond_count }
-import std.compiler_entry { NativeClaimTerminal, NativeClaimHeld, NativeClaimNotHeld, NativeClaimNoObservation }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
 
-fn ladder_piece() -> List<Int> { [1, 2, 3, 4, 5, 6, 7, 8] }
+fn ladder_piece() -> std.types.List<Int> { [1, 2, 3, 4, 5, 6, 7, 8] }
 
-fn ladder_verdict(n: Int, length: Int) -> ProcessExit {
-  if length == 8 * n { ExitSuccess }
-  else { ExitFailure { code: 1, reason: concat("append_chain_ladder: expected ", to_string(value: 8 * n), " elements, saw ", to_string(value: length)) } }
+fn ladder_verdict(n: Int, length: Int) -> std.process.ProcessExit {
+  if length == 8 * n { std.process.ExitSuccess }
+  else { std.process.ExitFailure { code: 1, reason: concat("append_chain_ladder: expected ", to_string(value: 8 * n), " elements, saw ", to_string(value: length)) } }
 }
 
-fn push_steps(i: Int, n: Int, acc: List<Int>) -> List<Int> {
+fn push_steps(i: Int, n: Int, acc: std.types.List<Int>) -> std.types.List<Int> {
   if i >= n { acc }
-  else { push_steps(i: i + 1, n: n, acc: list_snoc_item(xs: list_snoc_item(xs: list_snoc_item(xs: list_snoc_item(xs: list_snoc_item(xs: list_snoc_item(xs: list_snoc_item(xs: list_snoc_item(xs: acc, item: 1), item: 2), item: 3), item: 4), item: 5), item: 6), item: 7), item: 8)) }
+  else { push_steps(i: i + 1, n: n, acc: std.algebra.list_snoc_item(xs: std.algebra.list_snoc_item(xs: std.algebra.list_snoc_item(xs: std.algebra.list_snoc_item(xs: std.algebra.list_snoc_item(xs: std.algebra.list_snoc_item(xs: std.algebra.list_snoc_item(xs: std.algebra.list_snoc_item(xs: acc, item: 1), item: 2), item: 3), item: 4), item: 5), item: 6), item: 7), item: 8)) }
 }
 
-fn push_chain(n: Int) -> ProcessExit { ladder_verdict(n: n, length: push_steps(i: 0, n: n, acc: []) |> count) }
+fn push_chain(n: Int) -> std.process.ProcessExit { ladder_verdict(n: n, length: push_steps(i: 0, n: n, acc: []) |> count) }
 
-fn concat_steps(i: Int, n: Int, acc: List<Int>, piece: List<Int>) -> List<Int> {
-  if i >= n { acc } else { concat_steps(i: i + 1, n: n, acc: list_append(left: acc, right: piece), piece: piece) }
+fn concat_steps(i: Int, n: Int, acc: std.types.List<Int>, piece: std.types.List<Int>) -> std.types.List<Int> {
+  if i >= n { acc } else { concat_steps(i: i + 1, n: n, acc: std.algebra.list_append(left: acc, right: piece), piece: piece) }
 }
 
-fn concat_chain(n: Int) -> ProcessExit { ladder_verdict(n: n, length: concat_steps(i: 0, n: n, acc: [], piece: ladder_piece()) |> count) }
+fn concat_chain(n: Int) -> std.process.ProcessExit { ladder_verdict(n: n, length: concat_steps(i: 0, n: n, acc: [], piece: ladder_piece()) |> count) }
 
-fn elementwise_steps(i: Int, n: Int, acc: List<Int>, piece: List<Int>) -> List<Int> {
+fn elementwise_steps(i: Int, n: Int, acc: std.types.List<Int>, piece: std.types.List<Int>) -> std.types.List<Int> {
   if i >= n { acc }
-  else { elementwise_steps(i: i + 1, n: n, acc: fold_list(xs: piece, empty: acc, cons: (a, x) => list_snoc_item(xs: a, item: x)), piece: piece) }
+  else { elementwise_steps(i: i + 1, n: n, acc: std.algebra.fold_list(xs: piece, empty: acc, cons: (a, x) => std.algebra.list_snoc_item(xs: a, item: x)), piece: piece) }
 }
 
-fn elementwise_chain(n: Int) -> ProcessExit { ladder_verdict(n: n, length: elementwise_steps(i: 0, n: n, acc: [], piece: ladder_piece()) |> count) }
+fn elementwise_chain(n: Int) -> std.process.ProcessExit { ladder_verdict(n: n, length: elementwise_steps(i: 0, n: n, acc: [], piece: ladder_piece()) |> count) }
 
-fn non_empty_piece() -> FreeSemigroup<Int> { FreeSemigroup { head: 1, tail: [2, 3, 4, 5, 6, 7, 8] } }
+fn non_empty_piece() -> std.algebra.FreeSemigroup<Int> { std.algebra.FreeSemigroup { head: 1, tail: [2, 3, 4, 5, 6, 7, 8] } }
 
-fn non_empty_steps(i: Int, n: Int, acc: FreeSemigroup<Int>, piece: FreeSemigroup<Int>) -> FreeSemigroup<Int> {
-  if i >= n { acc } else { non_empty_steps(i: i + 1, n: n, acc: non_empty_append(left: acc, right: piece), piece: piece) }
+fn non_empty_steps(i: Int, n: Int, acc: std.algebra.FreeSemigroup<Int>, piece: std.algebra.FreeSemigroup<Int>) -> std.algebra.FreeSemigroup<Int> {
+  if i >= n { acc } else { non_empty_steps(i: i + 1, n: n, acc: std.algebra.non_empty_append(left: acc, right: piece), piece: piece) }
 }
 
-fn non_empty_append_chain(n: Int) -> ProcessExit {
-  ladder_verdict(n: n + 1, length: non_empty_to_list(xs: non_empty_steps(i: 0, n: n, acc: non_empty_piece(), piece: non_empty_piece())) |> count)
+fn non_empty_append_chain(n: Int) -> std.process.ProcessExit {
+  ladder_verdict(n: n + 1, length: std.algebra.non_empty_to_list(xs: non_empty_steps(i: 0, n: n, acc: non_empty_piece(), piece: non_empty_piece())) |> count)
 }
 
 type LadderTiming {
   arm: String
   n: Int
-  best: Nanosecond
+  best: std.measure.Nanosecond
 }
 
 type LadderLinearity
@@ -58,8 +52,8 @@ type LadderLinearity
 fn ladder_linear_band_x100() -> Int { 250 }
 
 fn ladder_doubling_verdict(prev: LadderTiming, next: LadderTiming) -> LadderLinearity {
-  let p = nanosecond_count(n: prev.best)
-  let q = nanosecond_count(n: next.best)
+  let p = std.measure.nanosecond_count(n: prev.best)
+  let q = std.measure.nanosecond_count(n: next.best)
   if (p == 0) || (q == 0) {
     LadderUnobserved { arm: prev.arm, cause: "a timing row read zero nanoseconds" }
   } else if next.n != 2 * prev.n {
@@ -71,14 +65,14 @@ fn ladder_doubling_verdict(prev: LadderTiming, next: LadderTiming) -> LadderLine
   }
 }
 
-fn ladder_arm_rows(rows: List<LadderTiming>, arm: String) -> List<LadderTiming> {
+fn ladder_arm_rows(rows: std.types.List<LadderTiming>, arm: String) -> std.types.List<LadderTiming> {
   rows |> filter(r => r.arm == arm)
 }
 
-fn ladder_arm_linearity_from(prev: LadderTiming, rest: List<LadderTiming>) -> LadderLinearity {
+fn ladder_arm_linearity_from(prev: LadderTiming, rest: std.types.List<LadderTiming>) -> LadderLinearity {
   match rest {
-    Empty => LadderLinear
-    Cons { head: next, tail: more } =>
+    std.algebra.Empty => LadderLinear
+    std.algebra.Cons { head: next, tail: more } =>
       match ladder_doubling_verdict(prev: prev, next: next) {
         LadderLinear => ladder_arm_linearity_from(prev: next, rest: more)
         LadderSuperlinear { arm: a, from_n: n, ratio_x100: r } => LadderSuperlinear { arm: a, from_n: n, ratio_x100: r }
@@ -87,13 +81,13 @@ fn ladder_arm_linearity_from(prev: LadderTiming, rest: List<LadderTiming>) -> La
   }
 }
 
-fn ladder_arm_linearity(rows: List<LadderTiming>, arm: String) -> LadderLinearity {
+fn ladder_arm_linearity(rows: std.types.List<LadderTiming>, arm: String) -> LadderLinearity {
   match ladder_arm_rows(rows: rows, arm: arm) {
-    Empty => LadderUnobserved { arm: arm, cause: "fewer than two timing rows" }
-    Cons { head: first, tail: rest } =>
+    std.algebra.Empty => LadderUnobserved { arm: arm, cause: "fewer than two timing rows" }
+    std.algebra.Cons { head: first, tail: rest } =>
       match rest {
-        Empty => LadderUnobserved { arm: arm, cause: "fewer than two timing rows" }
-        Cons { head: _, tail: _ } => ladder_arm_linearity_from(prev: first, rest: rest)
+        std.algebra.Empty => LadderUnobserved { arm: arm, cause: "fewer than two timing rows" }
+        std.algebra.Cons { head: _, tail: _ } => ladder_arm_linearity_from(prev: first, rest: rest)
       }
   }
 }
@@ -114,22 +108,22 @@ fn ladder_is_superlinear(v: LadderLinearity) -> Bool {
   }
 }
 
-fn ladder_linearity(rows: List<LadderTiming>, arms: List<String>) -> LadderLinearity {
+fn ladder_linearity(rows: std.types.List<LadderTiming>, arms: std.types.List<String>) -> LadderLinearity {
   let verdicts = arms |> map(a => ladder_arm_linearity(rows: rows, arm: a))
-  match list_head(xs: verdicts |> filter(v => ladder_is_unobserved(v: v))) {
-    Present { value: u } => u
-    Absent =>
-      match list_head(xs: verdicts |> filter(v => ladder_is_superlinear(v: v))) {
-        Present { value: s } => s
-        Absent => LadderLinear
+  match std.algebra.list_head(xs: verdicts |> filter(v => ladder_is_unobserved(v: v))) {
+    std.optional.Present { value: u } => u
+    std.optional.Absent =>
+      match std.algebra.list_head(xs: verdicts |> filter(v => ladder_is_superlinear(v: v))) {
+        std.optional.Present { value: s } => s
+        std.optional.Absent => LadderLinear
       }
   }
 }
 
-fn ladder_linearity_terminal(v: LadderLinearity, sizes_not_held: Int) -> NativeClaimTerminal {
+fn ladder_linearity_terminal(v: LadderLinearity, sizes_not_held: Int) -> std.compiler_entry.NativeClaimTerminal {
   match v {
-    LadderUnobserved { arm: a, cause: c } => NativeClaimNoObservation { reason: concat("no curve for ", a, ": ", c) }
-    LadderSuperlinear { arm: a, from_n: n, ratio_x100: r } => NativeClaimNotHeld { reason: concat(a, " grew ", to_string(value: r), "/100 per doubling from n=", to_string(value: n)) }
-    LadderLinear => if sizes_not_held > 0 { NativeClaimNotHeld { reason: concat(to_string(value: sizes_not_held), " size row(s) built the wrong element count") } } else { NativeClaimHeld }
+    LadderUnobserved { arm: a, cause: c } => std.compiler_entry.NativeClaimNoObservation { reason: concat("no curve for ", a, ": ", c) }
+    LadderSuperlinear { arm: a, from_n: n, ratio_x100: r } => std.compiler_entry.NativeClaimNotHeld { reason: concat(a, " grew ", to_string(value: r), "/100 per doubling from n=", to_string(value: n)) }
+    LadderLinear => if sizes_not_held > 0 { std.compiler_entry.NativeClaimNotHeld { reason: concat(to_string(value: sizes_not_held), " size row(s) built the wrong element count") } } else { std.compiler_entry.NativeClaimHeld }
   }
 }

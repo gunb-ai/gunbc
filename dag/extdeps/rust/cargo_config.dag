@@ -1,18 +1,9 @@
 module extdeps.rust.cargo_config
 
-import std.types { Bool, String, List, Int, NonEmptyStr }
-import std.unicode.scalar { ascii_uppercase }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.languages.toml.types {
-  TomlValue, TomlKeyValue, TomlEntry, TomlTable, TomlDocument,
-  TomlString, TomlInteger, TomlBool, TomlInlineTable,
-  toml_strings
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "doc.rust-lang.org/cargo/reference/config.html"
   }
 }
@@ -32,62 +23,62 @@ type CargoConfigEnvVar {
 
 type CargoAnnotatedEnvVar {
   var: CargoConfigEnvVar
-  leading_comments: List<String>
+  leading_comments: std.types.List<String>
   trailing_comment: String?
 }
 
 type CargoBuildConfig {
   jobs: Int?
-  rustflags: List<String>
+  rustflags: std.types.List<String>
 }
 
 type CargoBuildAnnotations {
   jobs_comment: String?
-  rustflags_comments: List<String>
+  rustflags_comments: std.types.List<String>
 }
 
-fn cargo_config_env_value(var: CargoConfigEnvVar) -> TomlValue {
-  TomlInlineTable {
+fn cargo_config_env_value(var: CargoConfigEnvVar) -> extdeps.languages.toml.types.TomlValue {
+  extdeps.languages.toml.types.TomlInlineTable {
     entries: [
-      TomlKeyValue { key: cargo_config_env_value_key, value: TomlString { value: var.value } },
-      TomlKeyValue { key: cargo_config_env_force_key, value: TomlBool { value: var.force } }
+      extdeps.languages.toml.types.TomlKeyValue { key: cargo_config_env_value_key, value: extdeps.languages.toml.types.TomlString { value: var.value } },
+      extdeps.languages.toml.types.TomlKeyValue { key: cargo_config_env_force_key, value: extdeps.languages.toml.types.TomlBool { value: var.force } }
     ]
   }
 }
 
-fn cargo_config_env_entry(row: CargoAnnotatedEnvVar) -> TomlEntry {
-  TomlEntry {
+fn cargo_config_env_entry(row: CargoAnnotatedEnvVar) -> extdeps.languages.toml.types.TomlEntry {
+  extdeps.languages.toml.types.TomlEntry {
     leading_comments: row.leading_comments,
-    pair: TomlKeyValue { key: row.var.name, value: cargo_config_env_value(var: row.var) },
+    pair: extdeps.languages.toml.types.TomlKeyValue { key: row.var.name, value: cargo_config_env_value(var: row.var) },
     trailing_comment: row.trailing_comment
   }
 }
 
-fn cargo_config_jobs_entries(jobs: Int?, comment: String?) -> List<TomlEntry> {
+fn cargo_config_jobs_entries(jobs: Int?, comment: String?) -> std.types.List<extdeps.languages.toml.types.TomlEntry> {
   match jobs {
     Absent => []
-    Present { value: count } => [TomlEntry {
+    Present { value: count } => [extdeps.languages.toml.types.TomlEntry {
       leading_comments: [],
-      pair: TomlKeyValue { key: cargo_config_jobs_key, value: TomlInteger { value: count } },
+      pair: extdeps.languages.toml.types.TomlKeyValue { key: cargo_config_jobs_key, value: extdeps.languages.toml.types.TomlInteger { value: count } },
       trailing_comment: comment
     }]
   }
 }
 
-fn cargo_config_rustflags_entries(flags: List<String>, comments: List<String>) -> List<TomlEntry> {
+fn cargo_config_rustflags_entries(flags: std.types.List<String>, comments: std.types.List<String>) -> std.types.List<extdeps.languages.toml.types.TomlEntry> {
   if (flags |> count) == 0 {
     []
   } else {
-    [TomlEntry {
+    [extdeps.languages.toml.types.TomlEntry {
       leading_comments: comments,
-      pair: TomlKeyValue { key: cargo_config_rustflags_key, value: toml_strings(values: flags) },
+      pair: extdeps.languages.toml.types.TomlKeyValue { key: cargo_config_rustflags_key, value: extdeps.languages.toml.types.toml_strings(values: flags) },
       trailing_comment: none
     }]
   }
 }
 
-fn cargo_config_build_section(build: CargoBuildConfig, annotations: CargoBuildAnnotations) -> TomlTable {
-  TomlTable {
+fn cargo_config_build_section(build: CargoBuildConfig, annotations: CargoBuildAnnotations) -> extdeps.languages.toml.types.TomlTable {
+  extdeps.languages.toml.types.TomlTable {
     name: Present { value: cargo_config_build_table },
     leading_comments: [],
     entries: concat(
@@ -97,8 +88,8 @@ fn cargo_config_build_section(build: CargoBuildConfig, annotations: CargoBuildAn
   }
 }
 
-fn cargo_config_env_section(rows: List<CargoAnnotatedEnvVar>) -> TomlTable {
-  TomlTable {
+fn cargo_config_env_section(rows: std.types.List<CargoAnnotatedEnvVar>) -> extdeps.languages.toml.types.TomlTable {
+  extdeps.languages.toml.types.TomlTable {
     name: Present { value: cargo_config_env_table },
     leading_comments: [],
     entries: rows |> map(cargo_config_env_entry)
@@ -106,12 +97,12 @@ fn cargo_config_env_section(rows: List<CargoAnnotatedEnvVar>) -> TomlTable {
 }
 
 fn cargo_config_document(
-  preamble_comments: List<String>,
+  preamble_comments: std.types.List<String>,
   build: CargoBuildConfig,
   build_annotations: CargoBuildAnnotations,
-  env: List<CargoAnnotatedEnvVar>
-) -> TomlDocument {
-  TomlDocument {
+  env: std.types.List<CargoAnnotatedEnvVar>
+) -> extdeps.languages.toml.types.TomlDocument {
+  extdeps.languages.toml.types.TomlDocument {
     preamble_comments: preamble_comments,
     tables: concat(
       [cargo_config_build_section(build: build, annotations: build_annotations)],
@@ -120,10 +111,10 @@ fn cargo_config_document(
   }
 }
 
-fn cargo_config_target_linker_env_name(rust_target: NonEmptyStr) -> NonEmptyStr {
-  join(["CARGO_TARGET_", ascii_uppercase(s: (rust_target as String).replace(from: "-", to: "_").replace(from: ".", to: "_")), "_LINKER"], "") as NonEmptyStr
+fn cargo_config_target_linker_env_name(rust_target: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["CARGO_TARGET_", std.unicode.scalar.ascii_uppercase(s: (rust_target as String).replace(from: "-", to: "_").replace(from: ".", to: "_")), "_LINKER"], "") as std.types.NonEmptyStr
 }
 
-fn cargo_config_vendored_source_replacement_text(directory: NonEmptyStr) -> NonEmptyStr {
-  join(["[source.crates-io]\nreplace-with = \"vendored\"\n\n[source.vendored]\ndirectory = \"", directory as String, "\"\n"], "") as NonEmptyStr
+fn cargo_config_vendored_source_replacement_text(directory: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join(["[source.crates-io]\nreplace-with = \"vendored\"\n\n[source.vendored]\ndirectory = \"", directory as String, "\"\n"], "") as std.types.NonEmptyStr
 }

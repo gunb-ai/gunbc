@@ -1,69 +1,45 @@
 module v2.test.claim.complexity.accumulator_copy_corpus_path
 
-import std.types { List }
-import std.algebra { Cons, Empty }
-import v2.lens.complexity_accumulator_copy.corpus_gate {
-  CorpusFileNotEstablished,
-  CorpusFileRow,
-  CorpusFileScanned,
-  CorpusGateDisposition,
-  CorpusNoSuspectsObserved,
-  CorpusNotEstablishedObserved,
-  CorpusCoverageIncomplete,
-  CorpusCoverageSurplus,
-  CorpusPopulationBelowFloor,
-  CorpusSuspectObserved,
-  NewlyRedAfterSurplus,
-  NewlyRedBeforeSurplus,
-  NewlyRedComplete,
-  NewlyRedPathMismatch,
-  corpus_gate_disposition_over,
-  corpus_rows_for_paths,
-  newly_red_difference
-}
-import v2.lens.common.source_analysis_standing { SourceUnreadable }
-import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn fixture_rows() -> List<CorpusFileRow> {
-  corpus_rows_for_paths(paths: [
+fn fixture_rows() -> std.types.List<v2.lens.complexity_accumulator_copy.corpus_gate.CorpusFileRow> {
+  v2.lens.complexity_accumulator_copy.corpus_gate.corpus_rows_for_paths(paths: [
     "test/fixture_roots/complexity_accumulator_copy/planted_copy.dag",
     "test/fixture_roots/complexity_accumulator_copy/clean_linear.dag"
   ])
 }
 
-fn row_has_suspect(row: CorpusFileRow) -> Bool {
+fn row_has_suspect(row: v2.lens.complexity_accumulator_copy.corpus_gate.CorpusFileRow) -> Bool {
   match row.standing {
-    CorpusFileScanned { suspects: s, refusals: _, causes: _ } => s > 0
-    CorpusFileNotEstablished { cause: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusFileScanned { suspects: s, refusals: _, causes: _ } => s > 0
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusFileNotEstablished { cause: _ } => false
   }
 }
 
-fn row_scanned_without_suspect(row: CorpusFileRow) -> Bool {
+fn row_scanned_without_suspect(row: v2.lens.complexity_accumulator_copy.corpus_gate.CorpusFileRow) -> Bool {
   match row.standing {
-    CorpusFileScanned { suspects: s, refusals: _, causes: _ } => s == 0
-    CorpusFileNotEstablished { cause: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusFileScanned { suspects: s, refusals: _, causes: _ } => s == 0
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusFileNotEstablished { cause: _ } => false
   }
 }
 
 fn a_planted_copied_accumulator_is_caught_through_the_corpus_path() -> Bool {
   match fixture_rows() {
-    Cons { head: planted, tail: _ } => row_has_suspect(row: planted)
-    Empty => false
+    std.algebra.Cons { head: planted, tail: _ } => row_has_suspect(row: planted)
+    std.algebra.Empty => false
   }
 }
 
 fn a_clean_accumulating_fold_stays_clean_through_the_corpus_path() -> Bool {
   match fixture_rows() {
-    Cons { head: _, tail: Cons { head: clean, tail: _ } } => row_scanned_without_suspect(row: clean)
+    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: clean, tail: _ } } => row_scanned_without_suspect(row: clean)
     _ => false
   }
 }
 
-fn arrow_fixture_rows() -> List<CorpusFileRow> {
-  corpus_rows_for_paths(paths: [
+fn arrow_fixture_rows() -> std.types.List<v2.lens.complexity_accumulator_copy.corpus_gate.CorpusFileRow> {
+  v2.lens.complexity_accumulator_copy.corpus_gate.corpus_rows_for_paths(paths: [
     "test/fixture_roots/complexity_accumulator_copy/planted_copy_arrow.dag",
     "test/fixture_roots/complexity_accumulator_copy/clean_linear_arrow.dag"
   ])
@@ -71,35 +47,35 @@ fn arrow_fixture_rows() -> List<CorpusFileRow> {
 
 fn a_planted_copied_accumulator_spelled_with_an_arrow_lambda_is_caught() -> Bool {
   match arrow_fixture_rows() {
-    Cons { head: planted, tail: _ } => row_has_suspect(row: planted)
-    Empty => false
+    std.algebra.Cons { head: planted, tail: _ } => row_has_suspect(row: planted)
+    std.algebra.Empty => false
   }
 }
 
 fn a_clean_accumulating_fold_spelled_with_an_arrow_lambda_stays_clean() -> Bool {
   match arrow_fixture_rows() {
-    Cons { head: _, tail: Cons { head: clean, tail: _ } } => row_scanned_without_suspect(row: clean)
+    std.algebra.Cons { head: _, tail: std.algebra.Cons { head: clean, tail: _ } } => row_scanned_without_suspect(row: clean)
     _ => false
   }
 }
 
 fn a_step_nested_inside_an_arrow_step_body_is_not_mistaken_for_the_step() -> Bool {
-  match corpus_rows_for_paths(paths: [
+  match v2.lens.complexity_accumulator_copy.corpus_gate.corpus_rows_for_paths(paths: [
     "test/fixture_roots/complexity_accumulator_copy/planted_copy_nested_arrow.dag"
   ]) {
-    Cons { head: nested, tail: _ } => row_has_suspect(row: nested)
-    Empty => false
+    std.algebra.Cons { head: nested, tail: _ } => row_has_suspect(row: nested)
+    std.algebra.Empty => false
   }
 }
 
 test fn an_empty_population_is_below_floor_rather_than_clean() -> Bool {
-  match corpus_gate_disposition_over(discovered: Empty, rows: Empty, population_floor: 1) {
-    CorpusPopulationBelowFloor { files: _, floor: _ } => true
-    CorpusNoSuspectsObserved { files: _, refusal_sites: _, refusal_causes: _ } => false
-    CorpusSuspectObserved { paths: _, sites: _ } => false
-    CorpusNotEstablishedObserved { rows: _ } => false
-    CorpusCoverageIncomplete { discovered: _, reported: _, missing: _ } => false
-    CorpusCoverageSurplus { discovered: _, reported: _, extra: _ } => false
+  match v2.lens.complexity_accumulator_copy.corpus_gate.corpus_gate_disposition_over(discovered: std.algebra.Empty, rows: std.algebra.Empty, population_floor: 1) {
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusPopulationBelowFloor { files: _, floor: _ } => true
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusNoSuspectsObserved { files: _, refusal_sites: _, refusal_causes: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusSuspectObserved { paths: _, sites: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusNotEstablishedObserved { rows: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusCoverageIncomplete { discovered: _, reported: _, missing: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusCoverageSurplus { discovered: _, reported: _, extra: _ } => false
   }
 }
 
@@ -107,36 +83,36 @@ data planted_path: String = "test/fixture_roots/complexity_accumulator_copy/plan
 
 data clean_path: String = "test/fixture_roots/complexity_accumulator_copy/clean_linear.dag"
 
-fn scanned_row(path: String, suspects: Int) -> CorpusFileRow {
-  CorpusFileRow {
+fn scanned_row(path: String, suspects: Int) -> v2.lens.complexity_accumulator_copy.corpus_gate.CorpusFileRow {
+  v2.lens.complexity_accumulator_copy.corpus_gate.CorpusFileRow {
     path: path,
-    standing: CorpusFileScanned { suspects: suspects, refusals: 0, causes: Empty }
+    standing: v2.lens.complexity_accumulator_copy.corpus_gate.CorpusFileScanned { suspects: suspects, refusals: 0, causes: std.algebra.Empty }
   }
 }
 
-fn disposition_over(discovered: List<String>, rows: List<CorpusFileRow>) -> CorpusGateDisposition {
-  corpus_gate_disposition_over(discovered: discovered, rows: rows, population_floor: 1)
+fn disposition_over(discovered: std.types.List<String>, rows: std.types.List<v2.lens.complexity_accumulator_copy.corpus_gate.CorpusFileRow>) -> v2.lens.complexity_accumulator_copy.corpus_gate.CorpusGateDisposition {
+  v2.lens.complexity_accumulator_copy.corpus_gate.corpus_gate_disposition_over(discovered: discovered, rows: rows, population_floor: 1)
 }
 
-fn is_coverage_incomplete(d: CorpusGateDisposition) -> Bool {
+fn is_coverage_incomplete(d: v2.lens.complexity_accumulator_copy.corpus_gate.CorpusGateDisposition) -> Bool {
   match d {
-    CorpusCoverageIncomplete { discovered: _, reported: _, missing: _ } => true
-    CorpusCoverageSurplus { discovered: _, reported: _, extra: _ } => false
-    CorpusPopulationBelowFloor { files: _, floor: _ } => false
-    CorpusNoSuspectsObserved { files: _, refusal_sites: _, refusal_causes: _ } => false
-    CorpusSuspectObserved { paths: _, sites: _ } => false
-    CorpusNotEstablishedObserved { rows: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusCoverageIncomplete { discovered: _, reported: _, missing: _ } => true
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusCoverageSurplus { discovered: _, reported: _, extra: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusPopulationBelowFloor { files: _, floor: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusNoSuspectsObserved { files: _, refusal_sites: _, refusal_causes: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusSuspectObserved { paths: _, sites: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusNotEstablishedObserved { rows: _ } => false
   }
 }
 
-fn is_coverage_surplus(d: CorpusGateDisposition) -> Bool {
+fn is_coverage_surplus(d: v2.lens.complexity_accumulator_copy.corpus_gate.CorpusGateDisposition) -> Bool {
   match d {
-    CorpusCoverageSurplus { discovered: _, reported: _, extra: _ } => true
-    CorpusCoverageIncomplete { discovered: _, reported: _, missing: _ } => false
-    CorpusPopulationBelowFloor { files: _, floor: _ } => false
-    CorpusNoSuspectsObserved { files: _, refusal_sites: _, refusal_causes: _ } => false
-    CorpusSuspectObserved { paths: _, sites: _ } => false
-    CorpusNotEstablishedObserved { rows: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusCoverageSurplus { discovered: _, reported: _, extra: _ } => true
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusCoverageIncomplete { discovered: _, reported: _, missing: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusPopulationBelowFloor { files: _, floor: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusNoSuspectsObserved { files: _, refusal_sites: _, refusal_causes: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusSuspectObserved { paths: _, sites: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusNotEstablishedObserved { rows: _ } => false
   }
 }
 
@@ -155,7 +131,7 @@ test fn a_report_carrying_subjects_the_population_does_not_contain_refuses() -> 
 test fn an_empty_population_with_a_reported_row_refuses_rather_than_reading_clean() -> Bool {
   is_coverage_surplus(
     d: disposition_over(
-      discovered: Empty,
+      discovered: std.algebra.Empty,
       rows: [scanned_row(path: clean_path, suspects: 0)]
     )
   )
@@ -190,72 +166,72 @@ test fn a_complete_report_over_the_same_population_reaches_its_ordinary_verdict(
       scanned_row(path: clean_path, suspects: 0)
     ]
   ) {
-    CorpusSuspectObserved { paths: _, sites: _ } => true
-    CorpusCoverageIncomplete { discovered: _, reported: _, missing: _ } => false
-    CorpusCoverageSurplus { discovered: _, reported: _, extra: _ } => false
-    CorpusPopulationBelowFloor { files: _, floor: _ } => false
-    CorpusNoSuspectsObserved { files: _, refusal_sites: _, refusal_causes: _ } => false
-    CorpusNotEstablishedObserved { rows: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusSuspectObserved { paths: _, sites: _ } => true
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusCoverageIncomplete { discovered: _, reported: _, missing: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusCoverageSurplus { discovered: _, reported: _, extra: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusPopulationBelowFloor { files: _, floor: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusNoSuspectsObserved { files: _, refusal_sites: _, refusal_causes: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.CorpusNotEstablishedObserved { rows: _ } => false
   }
 }
 
-fn unmeasured_row(path: String) -> CorpusFileRow {
-  CorpusFileRow {
+fn unmeasured_row(path: String) -> v2.lens.complexity_accumulator_copy.corpus_gate.CorpusFileRow {
+  v2.lens.complexity_accumulator_copy.corpus_gate.CorpusFileRow {
     path: path,
-    standing: CorpusFileNotEstablished { cause: SourceUnreadable }
+    standing: v2.lens.complexity_accumulator_copy.corpus_gate.CorpusFileNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceUnreadable }
   }
 }
 
 test fn a_file_red_only_after_the_repair_is_newly_red() -> Bool {
-  match newly_red_difference(
+  match v2.lens.complexity_accumulator_copy.corpus_gate.newly_red_difference(
     before: [scanned_row(path: planted_path, suspects: 0)],
     after: [scanned_row(path: planted_path, suspects: 1)]
   ) {
-    NewlyRedComplete { newly_red: Cons { head: p, tail: Empty }, unmeasured: Empty } =>
+    v2.lens.complexity_accumulator_copy.corpus_gate.NewlyRedComplete { newly_red: std.algebra.Cons { head: p, tail: std.algebra.Empty }, unmeasured: std.algebra.Empty } =>
       p == planted_path
-    NewlyRedComplete { newly_red: _, unmeasured: _ } => false
-    NewlyRedPathMismatch { before_path: _, after_path: _ } => false
-    NewlyRedBeforeSurplus { path: _ } => false
-    NewlyRedAfterSurplus { path: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.NewlyRedComplete { newly_red: _, unmeasured: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.NewlyRedPathMismatch { before_path: _, after_path: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.NewlyRedBeforeSurplus { path: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.NewlyRedAfterSurplus { path: _ } => false
   }
 }
 
 test fn a_file_already_red_on_main_is_not_newly_red() -> Bool {
-  match newly_red_difference(
+  match v2.lens.complexity_accumulator_copy.corpus_gate.newly_red_difference(
     before: [scanned_row(path: planted_path, suspects: 1)],
     after: [scanned_row(path: planted_path, suspects: 3)]
   ) {
-    NewlyRedComplete { newly_red: Empty, unmeasured: Empty } => true
-    NewlyRedComplete { newly_red: _, unmeasured: _ } => false
-    NewlyRedPathMismatch { before_path: _, after_path: _ } => false
-    NewlyRedBeforeSurplus { path: _ } => false
-    NewlyRedAfterSurplus { path: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.NewlyRedComplete { newly_red: std.algebra.Empty, unmeasured: std.algebra.Empty } => true
+    v2.lens.complexity_accumulator_copy.corpus_gate.NewlyRedComplete { newly_red: _, unmeasured: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.NewlyRedPathMismatch { before_path: _, after_path: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.NewlyRedBeforeSurplus { path: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.NewlyRedAfterSurplus { path: _ } => false
   }
 }
 
 test fn an_unmeasured_before_arm_is_not_newly_red() -> Bool {
-  match newly_red_difference(
+  match v2.lens.complexity_accumulator_copy.corpus_gate.newly_red_difference(
     before: [unmeasured_row(path: planted_path)],
     after: [scanned_row(path: planted_path, suspects: 1)]
   ) {
-    NewlyRedComplete { newly_red: Empty, unmeasured: Cons { head: p, tail: Empty } } =>
+    v2.lens.complexity_accumulator_copy.corpus_gate.NewlyRedComplete { newly_red: std.algebra.Empty, unmeasured: std.algebra.Cons { head: p, tail: std.algebra.Empty } } =>
       p == planted_path
-    NewlyRedComplete { newly_red: _, unmeasured: _ } => false
-    NewlyRedPathMismatch { before_path: _, after_path: _ } => false
-    NewlyRedBeforeSurplus { path: _ } => false
-    NewlyRedAfterSurplus { path: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.NewlyRedComplete { newly_red: _, unmeasured: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.NewlyRedPathMismatch { before_path: _, after_path: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.NewlyRedBeforeSurplus { path: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.NewlyRedAfterSurplus { path: _ } => false
   }
 }
 
 test fn a_path_identity_mismatch_refuses_rather_than_joining_by_position() -> Bool {
-  match newly_red_difference(
+  match v2.lens.complexity_accumulator_copy.corpus_gate.newly_red_difference(
     before: [scanned_row(path: planted_path, suspects: 0)],
     after: [scanned_row(path: clean_path, suspects: 1)]
   ) {
-    NewlyRedPathMismatch { before_path: b, after_path: a } =>
+    v2.lens.complexity_accumulator_copy.corpus_gate.NewlyRedPathMismatch { before_path: b, after_path: a } =>
       (b == planted_path) && (a == clean_path)
-    NewlyRedComplete { newly_red: _, unmeasured: _ } => false
-    NewlyRedBeforeSurplus { path: _ } => false
-    NewlyRedAfterSurplus { path: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.NewlyRedComplete { newly_red: _, unmeasured: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.NewlyRedBeforeSurplus { path: _ } => false
+    v2.lens.complexity_accumulator_copy.corpus_gate.NewlyRedAfterSurplus { path: _ } => false
   }
 }

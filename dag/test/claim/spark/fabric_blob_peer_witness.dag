@@ -1,38 +1,26 @@
 module test.claim.spark.fabric_blob_peer_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import product.host_identity { HostIdentity }
-import extdeps.tools.rsync { rsyncd_conf_text, rsync_daemon_foreground_argv, rsync_exit_status_is_unreachable }
-import extdeps.tools.curl { curl_exit_status_is_unreachable }
-import gunbc.artifact_acquisition { AcquisitionSource, SourceArgv, SourceUrl, ContentDigestSha256, UpstreamRevision }
-import gunbc.spark.fabric_reach { ReachFabricRail, spark_reach_endpoint }
-import gunbc.spark.spark_file_blob { spark_file_blob_status_is_unreachable }
-import gunbc.spark.fabric_blob_peer {
-  FabricBlobHolder, fabric_blob_rsync_module, fabric_blob_root, fabric_blob_path, fabric_blob_staging_path,
-  fabric_blob_peer_source, fabric_blob_subject, fabric_blob_rsyncd_conf_path,
-}
 
-data fixture_hex: NonEmptyStr = "ea39410ed01d396caad86339d877c1adb181a983baadffd22c722069109ea664" as NonEmptyStr
+data fixture_hex: std.types.NonEmptyStr = "ea39410ed01d396caad86339d877c1adb181a983baadffd22c722069109ea664" as std.types.NonEmptyStr
 
-fn fixture_holder() -> FabricBlobHolder {
-  FabricBlobHolder { holder: "srv8" as HostIdentity, rail_address: "192.168.110.12" as NonEmptyStr }
+fn fixture_holder() -> gunbc.spark.fabric_blob_peer.FabricBlobHolder {
+  gunbc.spark.fabric_blob_peer.FabricBlobHolder { holder: "srv8" as product.host_identity.HostIdentity, rail_address: "192.168.110.12" as std.types.NonEmptyStr }
 }
 
 test fn the_daemon_exports_the_blob_root_read_only() -> Bool {
-  let conf = rsyncd_conf_text(module: fabric_blob_rsync_module)
+  let conf = extdeps.tools.rsync.rsyncd_conf_text(module: gunbc.spark.fabric_blob_peer.fabric_blob_rsync_module)
   string_contains(s: conf, pattern: "[blobs]\n")
-    && string_contains(s: conf, pattern: join(["path = ", fabric_blob_root as String, "\n"], ""))
+    && string_contains(s: conf, pattern: join(["path = ", gunbc.spark.fabric_blob_peer.fabric_blob_root as String, "\n"], ""))
     && string_contains(s: conf, pattern: "read only = yes\n")
     && string_contains(s: conf, pattern: "list = no\n")
     && !string_contains(s: conf, pattern: "read only = no")
 }
 
 test fn the_daemon_binds_the_rail_address_in_the_foreground() -> Bool {
-  let argv = rsync_daemon_foreground_argv(address: "192.168.110.12" as NonEmptyStr, port: 873, config_path: fabric_blob_rsyncd_conf_path)
+  let argv = extdeps.tools.rsync.rsync_daemon_foreground_argv(address: "192.168.110.12" as std.types.NonEmptyStr, port: 873, config_path: gunbc.spark.fabric_blob_peer.fabric_blob_rsyncd_conf_path)
   match argv.first() {
-    Present { value: a } => a == "rsync"
-    Absent => false
+    std.optional.Present { value: a } => a == "rsync"
+    std.optional.Absent => false
   }
     && any(argv, w => w == "--daemon")
     && any(argv, w => w == "--no-detach")
@@ -42,59 +30,59 @@ test fn the_daemon_binds_the_rail_address_in_the_foreground() -> Bool {
 }
 
 test fn the_daemon_configuration_is_outside_the_export() -> Bool {
-  !string_contains(s: fabric_blob_rsyncd_conf_path as String, pattern: join([fabric_blob_root as String, "/"], ""))
+  !string_contains(s: gunbc.spark.fabric_blob_peer.fabric_blob_rsyncd_conf_path as String, pattern: join([gunbc.spark.fabric_blob_peer.fabric_blob_root as String, "/"], ""))
 }
 
 test fn the_peer_source_pulls_the_digest_from_the_rail_into_staging() -> Bool {
-  let src = fabric_blob_peer_source(serving: fixture_holder(), hex: fixture_hex)
+  let src = gunbc.spark.fabric_blob_peer.fabric_blob_peer_source(serving: fixture_holder(), hex: fixture_hex)
   match src.locator {
-    SourceUrl { url: _ } => false
-    SourceArgv { argv: a } =>
+    gunbc.artifact_acquisition.SourceUrl { url: _ } => false
+    gunbc.artifact_acquisition.SourceArgv { argv: a } =>
       match a.first() {
-        Present { value: x } => x == "rsync"
-        Absent => false
+        std.optional.Present { value: x } => x == "rsync"
+        std.optional.Absent => false
       }
         && any(a, w => w == "--partial")
         && any(a, w => w == join(["rsync://192.168.110.12:873/blobs/", fixture_hex as String], ""))
-        && any(a, w => w == (fabric_blob_staging_path(hex: fixture_hex) as String))
-        && !any(a, w => w == (fabric_blob_path(hex: fixture_hex) as String))
+        && any(a, w => w == (gunbc.spark.fabric_blob_peer.fabric_blob_staging_path(hex: fixture_hex) as String))
+        && !any(a, w => w == (gunbc.spark.fabric_blob_peer.fabric_blob_path(hex: fixture_hex) as String))
         && (src.identity as String) == "fabric-peer:srv8"
   }
 }
 
 test fn the_blob_subject_is_sha256_keyed_with_one_source_per_holder() -> Bool {
-  let s = fabric_blob_subject(identity: "image-tar fixture" as NonEmptyStr, hex: fixture_hex, holders: [fixture_holder(), FabricBlobHolder { holder: "srv5" as HostIdentity, rail_address: "192.168.110.11" as NonEmptyStr }])
+  let s = gunbc.spark.fabric_blob_peer.fabric_blob_subject(identity: "image-tar fixture" as std.types.NonEmptyStr, hex: fixture_hex, holders: [fixture_holder(), gunbc.spark.fabric_blob_peer.FabricBlobHolder { holder: "srv5" as product.host_identity.HostIdentity, rail_address: "192.168.110.11" as std.types.NonEmptyStr }])
   let keyed = match s.key {
-    ContentDigestSha256 { hex: h } => (h as String) == (fixture_hex as String)
-    UpstreamRevision { revision: _ } => false
+    gunbc.artifact_acquisition.ContentDigestSha256 { hex: h } => (h as String) == (fixture_hex as String)
+    gunbc.artifact_acquisition.UpstreamRevision { revision: _ } => false
   }
   keyed
-    && (s.install_path as String) == join([fabric_blob_root as String, "/", fixture_hex as String], "")
+    && (s.install_path as String) == join([gunbc.spark.fabric_blob_peer.fabric_blob_root as String, "/", fixture_hex as String], "")
     && s.sources.length() == 2
     && match s.sources.first() {
-      Absent => false
-      Present { value: first } => (first.identity as String) == "fabric-peer:srv8"
+      std.optional.Absent => false
+      std.optional.Present { value: first } => (first.identity as String) == "fabric-peer:srv8"
     }
 }
 
 test fn a_group_a_holder_resolves_to_a_rail_address() -> Bool {
-  match spark_reach_endpoint(host: "srv8" as HostIdentity, path: ReachFabricRail) {
-    Absent => false
-    Present { value: a } => string_contains(s: a, pattern: "192.168.110.")
+  match gunbc.spark.fabric_reach.spark_reach_endpoint(host: "srv8" as product.host_identity.HostIdentity, path: gunbc.spark.fabric_reach.ReachFabricRail) {
+    std.optional.Absent => false
+    std.optional.Present { value: a } => string_contains(s: a, pattern: "192.168.110.")
   }
 }
 
 test fn exit_statuses_are_classified_by_the_program_that_ran() -> Bool {
-  let rsync_src = fabric_blob_peer_source(serving: fixture_holder(), hex: fixture_hex)
-  let curl_src = AcquisitionSource { identity: "hub" as NonEmptyStr, locator: SourceArgv { argv: ["curl", "--fail", "https://example.invalid/x"] } }
-  let other_src = AcquisitionSource { identity: "cp" as NonEmptyStr, locator: SourceArgv { argv: ["cp", "a", "b"] } }
-  spark_file_blob_status_is_unreachable(origin: rsync_src, status: "30")
-    && spark_file_blob_status_is_unreachable(origin: rsync_src, status: "10")
-    && !spark_file_blob_status_is_unreachable(origin: rsync_src, status: "23")
-    && spark_file_blob_status_is_unreachable(origin: curl_src, status: "7")
-    && !spark_file_blob_status_is_unreachable(origin: curl_src, status: "22")
-    && !spark_file_blob_status_is_unreachable(origin: curl_src, status: "10")
-    && !spark_file_blob_status_is_unreachable(origin: other_src, status: "7")
-    && rsync_exit_status_is_unreachable(status: "35")
-    && curl_exit_status_is_unreachable(status: "35")
+  let rsync_src = gunbc.spark.fabric_blob_peer.fabric_blob_peer_source(serving: fixture_holder(), hex: fixture_hex)
+  let curl_src = gunbc.artifact_acquisition.AcquisitionSource { identity: "hub" as std.types.NonEmptyStr, locator: gunbc.artifact_acquisition.SourceArgv { argv: ["curl", "--fail", "https://example.invalid/x"] } }
+  let other_src = gunbc.artifact_acquisition.AcquisitionSource { identity: "cp" as std.types.NonEmptyStr, locator: gunbc.artifact_acquisition.SourceArgv { argv: ["cp", "a", "b"] } }
+  gunbc.spark.spark_file_blob.spark_file_blob_status_is_unreachable(origin: rsync_src, status: "30")
+    && gunbc.spark.spark_file_blob.spark_file_blob_status_is_unreachable(origin: rsync_src, status: "10")
+    && !gunbc.spark.spark_file_blob.spark_file_blob_status_is_unreachable(origin: rsync_src, status: "23")
+    && gunbc.spark.spark_file_blob.spark_file_blob_status_is_unreachable(origin: curl_src, status: "7")
+    && !gunbc.spark.spark_file_blob.spark_file_blob_status_is_unreachable(origin: curl_src, status: "22")
+    && !gunbc.spark.spark_file_blob.spark_file_blob_status_is_unreachable(origin: curl_src, status: "10")
+    && !gunbc.spark.spark_file_blob.spark_file_blob_status_is_unreachable(origin: other_src, status: "7")
+    && extdeps.tools.rsync.rsync_exit_status_is_unreachable(status: "35")
+    && extdeps.tools.curl.curl_exit_status_is_unreachable(status: "35")
 }

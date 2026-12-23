@@ -1,95 +1,36 @@
 module product.compute_board.device_binding
 
-import std.types { String, NonEmptyStr, List }
-import std.nat { Nat }
-import product.compute_board.admission {
-  AdmittedBoardPowerInterfaceArticle,
-  admitted_article,
-}
-import product.compute_board.article { BoardArticleIdentity }
-import product.compute_board.digital_control {
-  conditioned_good_signal,
-  fault_signal,
-  power_permit_signal,
-  reset_release_signal,
-  DigitalControlIntent,
-  DigitalSignal,
-  SignalName,
-  signal_names_equal,
-  intent_declares_signal,
-}
-import product.compute_board.verilog_projection { VerilogBinding }
-import product.compute_board.contact_population {
-  ConfigurationContacts,
-  ContactPopulation,
-  PlaceableLogicPins,
-  PopulationComparison,
-  PopulationsAgree,
-  PopulationsDisagree,
-  PopulationsNotComparable,
-  VendorGeneralPurposeIo,
-  compare_populations,
-  placeable_from_vendor_categories,
-  project_population,
-}
-import extdeps.programmable_logic.ice40.subject {
-  Ice40BankPopulation,
-  Ice40Device,
-  Ice40Package,
-  bank_population_general_purpose,
-  bank_population_total,
-  ice40_hx1k,
-  ice40_hx1k_tq144_banks,
-  ice40_tq144_package,
-}
-import extdeps.toolchain.icestorm.subject {
-  IcestormPackagePinRoster,
-  icestorm_hx1k_tq144_roster,
-  roster_admits_pin,
-  roster_pin_count,
-}
-import v2.extdeps.formats.icestorm_pcf {
-  PcfConstraints,
-  PcfEmission,
-  PcfEmitted,
-  PcfEmissionRefused,
-  PcfPin,
-  PcfPortName,
-  PcfStatement,
-  SetIo,
-  pcf_emit,
-}
 
 type DevicePinAssignment {
-  signal: SignalName
-  pin: NonEmptyStr
+  signal: product.compute_board.digital_control.SignalName
+  pin: std.types.NonEmptyStr
 }
 
 type ProgrammableDeviceRealization {
-  device: Ice40Device
-  package_carrier: Ice40Package
-  banks: Ice40BankPopulation
-  roster: IcestormPackagePinRoster
+  device: extdeps.programmable_logic.ice40.subject.Ice40Device
+  package_carrier: extdeps.programmable_logic.ice40.subject.Ice40Package
+  banks: extdeps.programmable_logic.ice40.subject.Ice40BankPopulation
+  roster: extdeps.toolchain.icestorm.subject.IcestormPackagePinRoster
 }
 
 type PinChainRefusal
-  = PinNotOnPackage { signal: NonEmptyStr, pin: NonEmptyStr }
-  | PinAssignedToSeveralSignals { pin: NonEmptyStr }
-  | SignalAssignedToSeveralPins { signal: NonEmptyStr }
-  | AssignedSignalNotDeclared { signal: NonEmptyStr }
-  | DeclaredSignalHasNoPin { signal: NonEmptyStr }
-  | SignalHasNoTargetSpelling { signal: NonEmptyStr }
-  | ConstraintNotEmittable { reason: NonEmptyStr }
+  = PinNotOnPackage { signal: std.types.NonEmptyStr, pin: std.types.NonEmptyStr }
+  | PinAssignedToSeveralSignals { pin: std.types.NonEmptyStr }
+  | SignalAssignedToSeveralPins { signal: std.types.NonEmptyStr }
+  | AssignedSignalNotDeclared { signal: std.types.NonEmptyStr }
+  | DeclaredSignalHasNoPin { signal: std.types.NonEmptyStr }
+  | SignalHasNoTargetSpelling { signal: std.types.NonEmptyStr }
+  | ConstraintNotEmittable { reason: std.types.NonEmptyStr }
 
 type PinChainRefusalSet {
   first: PinChainRefusal
-  rest: List<PinChainRefusal>
+  rest: std.types.List<PinChainRefusal>
 }
 
 type PinConstraintReceipt {
-  source_article: BoardArticleIdentity
-  device: NonEmptyStr
-  package_designator: NonEmptyStr
+  source_article: product.compute_board.article.BoardArticleIdentity
+  device: std.types.NonEmptyStr
+  package_designator: std.types.NonEmptyStr
   source: String
 }
 
@@ -97,77 +38,77 @@ type PinConstraintProjection
   = PinConstraintsEmitted { receipt: PinConstraintReceipt }
   | PinConstraintsRefused { causes: PinChainRefusalSet }
 
-fn assignment_count_for_signal(assignments: List<DevicePinAssignment>, name: SignalName) -> Nat {
+fn assignment_count_for_signal(assignments: std.types.List<DevicePinAssignment>, name: product.compute_board.digital_control.SignalName) -> std.nat.Nat {
   fold(assignments, init: 0, f: fn(acc, a) {
-    if signal_names_equal(a: a.signal, b: name) { acc + 1 } else { acc }
+    if product.compute_board.digital_control.signal_names_equal(a: a.signal, b: name) { acc + 1 } else { acc }
   })
 }
 
-fn assignment_count_for_pin(assignments: List<DevicePinAssignment>, pin: NonEmptyStr) -> Nat {
+fn assignment_count_for_pin(assignments: std.types.List<DevicePinAssignment>, pin: std.types.NonEmptyStr) -> std.nat.Nat {
   fold(assignments, init: 0, f: fn(acc, a) {
     if (a.pin as String) == (pin as String) { acc + 1 } else { acc }
   })
 }
 
-fn pin_for_signal(assignments: List<DevicePinAssignment>, name: SignalName) -> NonEmptyStr? {
+fn pin_for_signal(assignments: std.types.List<DevicePinAssignment>, name: product.compute_board.digital_control.SignalName) -> std.types.NonEmptyStr? {
   fold(assignments, init: none, f: fn(acc, a) {
     match acc {
       Present { value: v } => Present { value: v }
-      Absent => if signal_names_equal(a: a.signal, b: name) { Present { value: a.pin } } else { none }
+      Absent => if product.compute_board.digital_control.signal_names_equal(a: a.signal, b: name) { Present { value: a.pin } } else { none }
     }
   })
 }
 
-fn target_spelling_for(bindings: List<VerilogBinding>, name: SignalName) -> String? {
+fn target_spelling_for(bindings: std.types.List<product.compute_board.verilog_projection.VerilogBinding>, name: product.compute_board.digital_control.SignalName) -> String? {
   fold(bindings, init: none, f: fn(acc, b) {
     match acc {
       Present { value: v } => Present { value: v }
-      Absent => if signal_names_equal(a: b.signal, b: name) { Present { value: b.spelling } } else { none }
+      Absent => if product.compute_board.digital_control.signal_names_equal(a: b.signal, b: name) { Present { value: b.spelling } } else { none }
     }
   })
 }
 
 fn assignment_refusals(
   realization: ProgrammableDeviceRealization,
-  control: DigitalControlIntent,
-  bindings: List<VerilogBinding>,
-  assignments: List<DevicePinAssignment>
-) -> List<PinChainRefusal> {
+  control: product.compute_board.digital_control.DigitalControlIntent,
+  bindings: std.types.List<product.compute_board.verilog_projection.VerilogBinding>,
+  assignments: std.types.List<DevicePinAssignment>
+) -> std.types.List<PinChainRefusal> {
   fold(assignments, init: [], f: fn(acc, a) {
-    let on_package = if roster_admits_pin(r: realization.roster, pin: a.pin) {
+    let on_package = if extdeps.toolchain.icestorm.subject.roster_admits_pin(r: realization.roster, pin: a.pin) {
       []
     } else {
-      [PinNotOnPackage { signal: a.signal as NonEmptyStr, pin: a.pin }]
+      [PinNotOnPackage { signal: a.signal as std.types.NonEmptyStr, pin: a.pin }]
     }
-    let declared = if intent_declares_signal(intent: control, name: a.signal) {
+    let declared = if product.compute_board.digital_control.intent_declares_signal(intent: control, name: a.signal) {
       []
     } else {
-      [AssignedSignalNotDeclared { signal: a.signal as NonEmptyStr }]
+      [AssignedSignalNotDeclared { signal: a.signal as std.types.NonEmptyStr }]
     }
     let spelled = match target_spelling_for(bindings: bindings, name: a.signal) {
       Present { value: _ } => []
-      Absent => [SignalHasNoTargetSpelling { signal: a.signal as NonEmptyStr }]
+      Absent => [SignalHasNoTargetSpelling { signal: a.signal as std.types.NonEmptyStr }]
     }
     concat(acc, concat(on_package, concat(declared, spelled)))
   })
 }
 
 type CollisionScan {
-  seen_pins: List<NonEmptyStr>
-  seen_signals: List<NonEmptyStr>
-  out: List<PinChainRefusal>
+  seen_pins: std.types.List<std.types.NonEmptyStr>
+  seen_signals: std.types.List<std.types.NonEmptyStr>
+  out: std.types.List<PinChainRefusal>
 }
 
-fn scan_has_seen(xs: List<NonEmptyStr>, key: NonEmptyStr) -> Bool {
+fn scan_has_seen(xs: std.types.List<std.types.NonEmptyStr>, key: std.types.NonEmptyStr) -> Bool {
   fold(xs, init: false, f: fn(acc, k) { acc || (k as String) == (key as String) })
 }
 
-fn collision_refusals(assignments: List<DevicePinAssignment>) -> List<PinChainRefusal> {
+fn collision_refusals(assignments: std.types.List<DevicePinAssignment>) -> std.types.List<PinChainRefusal> {
   let scanned = fold(
     assignments,
     init: CollisionScan { seen_pins: [], seen_signals: [], out: [] },
     f: fn(acc, a) {
-      let signal_key = a.signal as NonEmptyStr
+      let signal_key = a.signal as std.types.NonEmptyStr
       let pin_first = assignment_count_for_pin(assignments: assignments, pin: a.pin) > 1 && !scan_has_seen(xs: acc.seen_pins, key: a.pin)
       let signal_first = assignment_count_for_signal(assignments: assignments, name: a.signal) > 1 && !scan_has_seen(xs: acc.seen_signals, key: signal_key)
       let pin_cause = if pin_first { [PinAssignedToSeveralSignals { pin: a.pin }] } else { [] }
@@ -183,12 +124,12 @@ fn collision_refusals(assignments: List<DevicePinAssignment>) -> List<PinChainRe
 }
 
 fn unassigned_signal_refusals(
-  control: DigitalControlIntent,
-  assignments: List<DevicePinAssignment>
-) -> List<PinChainRefusal> {
+  control: product.compute_board.digital_control.DigitalControlIntent,
+  assignments: std.types.List<DevicePinAssignment>
+) -> std.types.List<PinChainRefusal> {
   fold(control.signals, init: [], f: fn(acc, s) {
     if assignment_count_for_signal(assignments: assignments, name: s.name) == 0 {
-      concat(acc, [DeclaredSignalHasNoPin { signal: s.name as NonEmptyStr }])
+      concat(acc, [DeclaredSignalHasNoPin { signal: s.name as std.types.NonEmptyStr }])
     } else {
       acc
     }
@@ -197,10 +138,10 @@ fn unassigned_signal_refusals(
 
 fn pin_chain_refusals(
   realization: ProgrammableDeviceRealization,
-  control: DigitalControlIntent,
-  bindings: List<VerilogBinding>,
-  assignments: List<DevicePinAssignment>
-) -> List<PinChainRefusal> {
+  control: product.compute_board.digital_control.DigitalControlIntent,
+  bindings: std.types.List<product.compute_board.verilog_projection.VerilogBinding>,
+  assignments: std.types.List<DevicePinAssignment>
+) -> std.types.List<PinChainRefusal> {
   concat(
     concat(
       assignment_refusals(realization: realization, control: control, bindings: bindings, assignments: assignments),
@@ -217,15 +158,15 @@ fn push_pin_refusal(acc: PinChainRefusalSet?, r: PinChainRefusal) -> PinChainRef
   }
 }
 
-fn pin_refusal_set_count(s: PinChainRefusalSet) -> Nat {
+fn pin_refusal_set_count(s: PinChainRefusalSet) -> std.nat.Nat {
   1 + fold(s.rest, init: 0, f: fn(acc, _r) { acc + 1 })
 }
 
 fn constraint_statements(
-  control: DigitalControlIntent,
-  bindings: List<VerilogBinding>,
-  assignments: List<DevicePinAssignment>
-) -> List<PcfStatement> {
+  control: product.compute_board.digital_control.DigitalControlIntent,
+  bindings: std.types.List<product.compute_board.verilog_projection.VerilogBinding>,
+  assignments: std.types.List<DevicePinAssignment>
+) -> std.types.List<v2.extdeps.formats.icestorm_pcf.PcfStatement> {
   fold(control.signals, init: [], f: fn(acc, s) {
     match target_spelling_for(bindings: bindings, name: s.name) {
       Absent => acc
@@ -233,19 +174,19 @@ fn constraint_statements(
         match pin_for_signal(assignments: assignments, name: s.name) {
           Absent => acc
           Present { value: p } =>
-            concat(acc, [SetIo { port: sp as PcfPortName, pin: (p as String) as PcfPin }])
+            concat(acc, [v2.extdeps.formats.icestorm_pcf.SetIo { port: sp as v2.extdeps.formats.icestorm_pcf.PcfPortName, pin: (p as String) as v2.extdeps.formats.icestorm_pcf.PcfPin }])
         }
     }
   })
 }
 
 fn project_article_to_pin_constraints(
-  admitted: AdmittedBoardPowerInterfaceArticle,
+  admitted: product.compute_board.admission.AdmittedBoardPowerInterfaceArticle,
   realization: ProgrammableDeviceRealization,
-  bindings: List<VerilogBinding>,
-  assignments: List<DevicePinAssignment>
+  bindings: std.types.List<product.compute_board.verilog_projection.VerilogBinding>,
+  assignments: std.types.List<DevicePinAssignment>
 ) -> PinConstraintProjection {
-  let article = admitted_article(a: admitted)
+  let article = product.compute_board.admission.admitted_article(a: admitted)
   let control = article.digital_control
   match fold(
     pin_chain_refusals(realization: realization, control: control, bindings: bindings, assignments: assignments),
@@ -254,10 +195,10 @@ fn project_article_to_pin_constraints(
   ) {
     Present { value: s } => PinConstraintsRefused { causes: s }
     Absent =>
-      match pcf_emit(c: PcfConstraints {
+      match v2.extdeps.formats.icestorm_pcf.pcf_emit(c: (v2.extdeps.formats.icestorm_pcf.PcfConstraints {
         statements: constraint_statements(control: control, bindings: bindings, assignments: assignments),
-      }) {
-        PcfEmitted { source: src } =>
+      })) {
+        v2.extdeps.formats.icestorm_pcf.PcfEmitted { source: src } =>
           PinConstraintsEmitted {
             receipt: PinConstraintReceipt {
               source_article: article.identity,
@@ -266,68 +207,68 @@ fn project_article_to_pin_constraints(
               source: src,
             },
           }
-        PcfEmissionRefused { reason: why } =>
+        v2.extdeps.formats.icestorm_pcf.PcfEmissionRefused { reason: why } =>
           PinConstraintsRefused {
-            causes: PinChainRefusalSet { first: ConstraintNotEmittable { reason: why as NonEmptyStr }, rest: [] },
+            causes: PinChainRefusalSet { first: ConstraintNotEmittable { reason: why as std.types.NonEmptyStr }, rest: [] },
           }
       }
   }
 }
 
-fn vendor_general_purpose_population(realization: ProgrammableDeviceRealization) -> ContactPopulation {
-  ContactPopulation {
-    kind: VendorGeneralPurposeIo,
-    count: bank_population_general_purpose(p: realization.banks),
+fn vendor_general_purpose_population(realization: ProgrammableDeviceRealization) -> product.compute_board.contact_population.ContactPopulation {
+  product.compute_board.contact_population.ContactPopulation {
+    kind: product.compute_board.contact_population.VendorGeneralPurposeIo,
+    count: extdeps.programmable_logic.ice40.subject.bank_population_general_purpose(p: realization.banks),
     authority: "iCE40 LP/HX family data sheet per-bank I/O table",
   }
 }
 
-fn configuration_population(realization: ProgrammableDeviceRealization) -> ContactPopulation {
-  ContactPopulation {
-    kind: ConfigurationContacts,
+fn configuration_population(realization: ProgrammableDeviceRealization) -> product.compute_board.contact_population.ContactPopulation {
+  product.compute_board.contact_population.ContactPopulation {
+    kind: product.compute_board.contact_population.ConfigurationContacts,
     count: realization.banks.configuration,
     authority: "iCE40 LP/HX family data sheet per-bank I/O table",
   }
 }
 
-fn toolchain_placeable_population(realization: ProgrammableDeviceRealization) -> ContactPopulation {
-  ContactPopulation {
-    kind: PlaceableLogicPins,
-    count: roster_pin_count(r: realization.roster),
+fn toolchain_placeable_population(realization: ProgrammableDeviceRealization) -> product.compute_board.contact_population.ContactPopulation {
+  product.compute_board.contact_population.ContactPopulation {
+    kind: product.compute_board.contact_population.PlaceableLogicPins,
+    count: extdeps.toolchain.icestorm.subject.roster_pin_count(r: realization.roster),
     authority: "Project IceStorm package pin roster",
   }
 }
 
-fn realization_population_comparison(realization: ProgrammableDeviceRealization) -> PopulationComparison {
-  match project_population(
-    p: placeable_from_vendor_categories,
+fn realization_population_comparison(realization: ProgrammableDeviceRealization) -> product.compute_board.contact_population.PopulationComparison {
+  match product.compute_board.contact_population.project_population(
+    p: product.compute_board.contact_population.placeable_from_vendor_categories,
     parts: [vendor_general_purpose_population(realization: realization), configuration_population(realization: realization)]
   ) {
     Absent =>
-      PopulationsNotComparable { left: VendorGeneralPurposeIo, right: PlaceableLogicPins }
+      product.compute_board.contact_population.PopulationsNotComparable { left: product.compute_board.contact_population.VendorGeneralPurposeIo, right: product.compute_board.contact_population.PlaceableLogicPins }
     Present { value: projected } =>
-      compare_populations(a: projected, b: toolchain_placeable_population(realization: realization))
+      product.compute_board.contact_population.compare_populations(a: projected, b: toolchain_placeable_population(realization: realization))
   }
 }
 
 fn realization_populations_agree(realization: ProgrammableDeviceRealization) -> Bool {
   match realization_population_comparison(realization: realization) {
-    PopulationsAgree { kind: _, count: _ } => true
-    PopulationsDisagree { kind: _, left: _, right: _ } => false
-    PopulationsNotComparable { left: _, right: _ } => false
+    product.compute_board.contact_population.PopulationsAgree { kind: _, count: _ } => true
+    product.compute_board.contact_population.PopulationsDisagree { kind: _, left: _, right: _ } => false
+    product.compute_board.contact_population.PopulationsNotComparable { left: _, right: _ } => false
   }
 }
 
 data interlock_device_realization: ProgrammableDeviceRealization = ProgrammableDeviceRealization {
-  device: ice40_hx1k,
-  package_carrier: ice40_tq144_package,
-  banks: ice40_hx1k_tq144_banks,
-  roster: icestorm_hx1k_tq144_roster,
+  device: extdeps.programmable_logic.ice40.subject.ice40_hx1k,
+  package_carrier: extdeps.programmable_logic.ice40.subject.ice40_tq144_package,
+  banks: extdeps.programmable_logic.ice40.subject.ice40_hx1k_tq144_banks,
+  roster: extdeps.toolchain.icestorm.subject.icestorm_hx1k_tq144_roster,
 }
 
-data interlock_pin_assignments: List<DevicePinAssignment> = [
-  DevicePinAssignment { signal: conditioned_good_signal, pin: "1" },
-  DevicePinAssignment { signal: fault_signal, pin: "2" },
-  DevicePinAssignment { signal: power_permit_signal, pin: "3" },
-  DevicePinAssignment { signal: reset_release_signal, pin: "4" },
+data interlock_pin_assignments: std.types.List<DevicePinAssignment> = [
+  DevicePinAssignment { signal: product.compute_board.digital_control.conditioned_good_signal, pin: "1" },
+  DevicePinAssignment { signal: product.compute_board.digital_control.fault_signal, pin: "2" },
+  DevicePinAssignment { signal: product.compute_board.digital_control.power_permit_signal, pin: "3" },
+  DevicePinAssignment { signal: product.compute_board.digital_control.reset_release_signal, pin: "4" },
 ]

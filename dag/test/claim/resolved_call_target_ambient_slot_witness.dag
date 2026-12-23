@@ -1,14 +1,7 @@
 module test.claim.resolved_call_target_ambient_slot_witness
 
-import std.types { String, Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, RunnerFixtureManifest, RunnerFixtureModule,
-  inline_fixture_module_at, manifest_fixture, row_count, row_completed_emission,
-  rows_all,
-  row_module_count, selector_classes, severity_either, cmp_at_least, cmp_eq, measure_occurrences }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data rc_home_source: String = "module probe.rc_home\n\nfn resolved_target_homonym() -> Int { 1 }\n"
 
@@ -20,34 +13,34 @@ data rc_ambiguous_caller_source: String =
 data rc_qualified_caller_source: String =
   "module probe.rc_caller\n\nimport probe.rc_home\nimport probe.rc_rival\n\nfn pick() -> Int { probe.rc_home.resolved_target_homonym() }\n"
 
-fn homonym_pair_and(caller: String) -> RunnerFixtureManifest {
-  manifest_fixture(
+fn homonym_pair_and(caller: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     [
-      inline_fixture_module_at("probe/rc_home.dag", rc_home_source),
-      inline_fixture_module_at("probe/rc_rival.dag", rc_rival_source),
-      inline_fixture_module_at("probe/rc_caller.dag", caller),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("probe/rc_home.dag", rc_home_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("probe/rc_rival.dag", rc_rival_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("probe/rc_caller.dag", caller),
     ],
     "probe/rc_caller.dag"
   )
 }
 
-test fn an_ambiguous_bare_head_refuses_at_the_compile_seam() -> CompileFixtureRow {
-  row_count(
+test fn an_ambiguous_bare_head_refuses_at_the_compile_seam() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: homonym_pair_and(rc_ambiguous_caller_source),
-    selector: selector_classes(["AmbiguousReference"], severity_either()),
-    cmp: cmp_at_least(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["AmbiguousReference"], gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn the_qualified_head_from_the_same_closure_compiles_clean() -> CompileFixtureRow {
-  row_completed_emission(homonym_pair_and(rc_qualified_caller_source))
+test fn the_qualified_head_from_the_same_closure_compiles_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(homonym_pair_and(rc_qualified_caller_source))
 }
 
-test fn all_three_fixture_modules_reach_the_resolved_graph() -> CompileFixtureRow {
+test fn all_three_fixture_modules_reach_the_resolved_graph() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let fx = homonym_pair_and(rc_qualified_caller_source)
-  rows_all([
-    row_completed_emission(fx),
-    row_module_count(fx, cmp_eq(), 3)
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fx),
+    gunbc.instruments.multi_module_compile_fixture.row_module_count(fx, gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 3)
   ])
 }

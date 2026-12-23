@@ -1,137 +1,89 @@
 module gunbc.runner.runner_fleet_job_timeout_census
 
-import std.types { Bool, Int, String, List }
-import std.algebra { list_flat_map }
-import std.measure { Second, second, second_count, Minute, minute, minute_count }
-import std.optional { Absent, Present }
-import extdeps.github.actions {
-  Workflow,
-  Job,
-  RunnerSpec,
-  WorkflowTrigger,
-  Push,
-  PullRequest,
-  Schedule,
-  MergeGroup,
-  WorkflowCall,
-  WorkflowRunTriggered,
-  WorkflowDispatch,
-  default_job_timeout_minutes,
-}
-import gunbc.generated_artifact {
-  GeneratedArtifact,
-  CommitRequired,
-  GithubActionsWorkflow,
-  artifact_commit_policy,
-  artifact_eq,
-  WitnessFloorYamlArtifact,
-  FleetConvergeYamlArtifact,
-  MicrovmShakedownYamlArtifact,
-  InstrumentDispatchYamlArtifact,
-  HealWorkflowYamlArtifact,
-  DriftWatchWorkflowYamlArtifact,
-  GunbAiPagesWorkflowYamlArtifact,
-  BranchRunGrantBrokerWorkflowYamlArtifact,
-  ReleaseBinsConsumerCheckScriptArtifact,
-}
-import gunbc.generated_artifact_registry { committed_generated_artifacts }
-import gunbc.witness.compiler_gate_workflow { compiler_gate_workflow }
-import gunbc.site.gunb_ai_pages_workflow { gunb_ai_pages_workflow }
-import gunbc.heal_workflow { heal_workflow_of }
-import gunbc.drift_watch_workflow { drift_watch_workflow_of }
-import gunbc.instruments.instrument_dispatch_workflow { instrument_dispatch_workflow_triggers }
-import gunbc.runner.runner_microvm_shakedown_workflow { microvm_shakedown_workflow_triggers }
-import gunbc.fleet.branch_run_grant_broker_workflow { branch_run_grant_broker_workflow_of }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
-import gunbc.ci.ci_fleet { gunbc_ci_fleet_offer }
-import gunbc.ci.repository_ci_profile {
-  gunbc_heal_job, gunbc_drift_watch_job
-}
-import gunbc.runner.runner_spec_from_offer { runner_spec_from_offer }
 
-fn fleet_pool_runner_spec() -> RunnerSpec {
-  runner_spec_from_offer(offer: gunbc_ci_fleet_offer)
+fn fleet_pool_runner_spec() -> extdeps.github.actions.RunnerSpec {
+  gunbc.runner.runner_spec_from_offer.runner_spec_from_offer(offer: gunbc.ci.ci_fleet.gunbc_ci_fleet_offer)
 }
 
-fn job_selects_fleet_pool(j: Job) -> Bool {
+fn job_selects_fleet_pool(j: extdeps.github.actions.Job) -> Bool {
   j.runner == fleet_pool_runner_spec()
 }
 
-fn workflow_trigger_is_autonomous(t: WorkflowTrigger) -> Bool {
+fn workflow_trigger_is_autonomous(t: extdeps.github.actions.WorkflowTrigger) -> Bool {
   match t {
-    Push { branches: _, paths: _ } => true
-    PullRequest { branches: _, types: _, paths: _ } => true
-    Schedule { cron: _ } => true
-    MergeGroup => true
-    WorkflowCall { inputs: _ } => true
-    WorkflowRunTriggered { workflows: _, branches: _, activity: _ } => true
-    WorkflowDispatch { inputs: _ } => false
+    extdeps.github.actions.Push { branches: _, paths: _ } => true
+    extdeps.github.actions.PullRequest { branches: _, types: _, paths: _ } => true
+    extdeps.github.actions.Schedule { cron: _ } => true
+    extdeps.github.actions.MergeGroup => true
+    extdeps.github.actions.WorkflowCall { inputs: _ } => true
+    extdeps.github.actions.WorkflowRunTriggered { workflows: _, branches: _, activity: _ } => true
+    extdeps.github.actions.WorkflowDispatch { inputs: _ } => false
   }
 }
 
-fn workflow_has_autonomous_trigger(w: Workflow) -> Bool {
+fn workflow_has_autonomous_trigger(w: extdeps.github.actions.Workflow) -> Bool {
   any(w.on, t => workflow_trigger_is_autonomous(t: t))
 }
 
-fn job_declared_timeout_minutes(j: Job) -> Int {
+fn job_declared_timeout_minutes(j: extdeps.github.actions.Job) -> Int {
   match j.timeout_minutes {
-    Present { value: m } => m
-    Absent => default_job_timeout_minutes
+    std.optional.Present { value: m } => m
+    std.optional.Absent => extdeps.github.actions.default_job_timeout_minutes
   }
 }
 
 type FleetWorkflowCensusRow {
-  artifact: GeneratedArtifact
-  workflow: Workflow
+  artifact: gunbc.generated_artifact.GeneratedArtifact
+  workflow: extdeps.github.actions.Workflow
 }
 
 type FleetWorkflowCensusOmission {
-  artifact: GeneratedArtifact
+  artifact: gunbc.generated_artifact.GeneratedArtifact
   reason: String
 }
 
 type FleetCensusEmission
-  = Emitted { artifact: GeneratedArtifact, workflow: Workflow }
-  | Refused { artifact: GeneratedArtifact, reason: String }
+  = Emitted { artifact: gunbc.generated_artifact.GeneratedArtifact, workflow: extdeps.github.actions.Workflow }
+  | Refused { artifact: gunbc.generated_artifact.GeneratedArtifact, reason: String }
 
-fn fleet_census_emissions() -> List<FleetCensusEmission> {
+fn fleet_census_emissions() -> std.types.List<FleetCensusEmission> {
   concat(
-    match gunbc_heal_job() {
-      Present { value: job } => match heal_workflow_of(job: job) {
-        Accepted { value: wf } => [Emitted { artifact: HealWorkflowYamlArtifact, workflow: wf }]
-        Rejected { diagnostics: d } => [Refused { artifact: HealWorkflowYamlArtifact, reason: concat("the committed heal workflow's run-step emission was refused: ", diagnostics_reason_lexemes(diagnostics: d)) }]
+    match gunbc.ci.repository_ci_profile.gunbc_heal_job() {
+      std.optional.Present { value: job } => match gunbc.heal_workflow.heal_workflow_of(job: job) {
+        v2.std.diagnostic.Accepted { value: wf } => [Emitted { artifact: gunbc.generated_artifact.HealWorkflowYamlArtifact, workflow: wf }]
+        v2.std.diagnostic.Rejected { diagnostics: d } => [Refused { artifact: gunbc.generated_artifact.HealWorkflowYamlArtifact, reason: concat("the committed heal workflow's run-step emission was refused: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }]
       }
-      Absent => []
+      std.optional.Absent => []
     },
     concat(
-      match gunbc_drift_watch_job() {
-        Present { value: row } => match row.cron {
-          Present { value: cron } => match drift_watch_workflow_of(row: row, cron: cron) {
-            Accepted { value: wf } => [Emitted { artifact: DriftWatchWorkflowYamlArtifact, workflow: wf }]
-            Rejected { diagnostics: d } => [Refused { artifact: DriftWatchWorkflowYamlArtifact, reason: concat("the committed drift-watch workflow's run-step emission was refused: ", diagnostics_reason_lexemes(diagnostics: d)) }]
+      match gunbc.ci.repository_ci_profile.gunbc_drift_watch_job() {
+        std.optional.Present { value: row } => match row.cron {
+          std.optional.Present { value: cron } => match gunbc.drift_watch_workflow.drift_watch_workflow_of(row: row, cron: cron) {
+            v2.std.diagnostic.Accepted { value: wf } => [Emitted { artifact: gunbc.generated_artifact.DriftWatchWorkflowYamlArtifact, workflow: wf }]
+            v2.std.diagnostic.Rejected { diagnostics: d } => [Refused { artifact: gunbc.generated_artifact.DriftWatchWorkflowYamlArtifact, reason: concat("the committed drift-watch workflow's run-step emission was refused: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }]
           }
-          Absent => []
+          std.optional.Absent => []
         }
-        Absent => []
+        std.optional.Absent => []
       },
-      match branch_run_grant_broker_workflow_of() {
-        Accepted { value: wf } => [Emitted { artifact: BranchRunGrantBrokerWorkflowYamlArtifact, workflow: wf }]
-        Rejected { diagnostics: d } => [Refused { artifact: BranchRunGrantBrokerWorkflowYamlArtifact, reason: concat("the committed branch-run-grant-broker workflow's run-step emission was refused: ", diagnostics_reason_lexemes(diagnostics: d)) }]
+      match gunbc.fleet.branch_run_grant_broker_workflow.branch_run_grant_broker_workflow_of() {
+        v2.std.diagnostic.Accepted { value: wf } => [Emitted { artifact: gunbc.generated_artifact.BranchRunGrantBrokerWorkflowYamlArtifact, workflow: wf }]
+        v2.std.diagnostic.Rejected { diagnostics: d } => [Refused { artifact: gunbc.generated_artifact.BranchRunGrantBrokerWorkflowYamlArtifact, reason: concat("the committed branch-run-grant-broker workflow's run-step emission was refused: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }]
       },
-      match gunb_ai_pages_workflow() {
-        Accepted { value: wf } => [Emitted { artifact: GunbAiPagesWorkflowYamlArtifact, workflow: wf }]
-        Rejected { diagnostics: d } => [Refused { artifact: GunbAiPagesWorkflowYamlArtifact, reason: concat("the committed gunb.ai pages workflow's run-step emission was refused: ", diagnostics_reason_lexemes(diagnostics: d)) }]
+      match gunbc.site.gunb_ai_pages_workflow.gunb_ai_pages_workflow() {
+        v2.std.diagnostic.Accepted { value: wf } => [Emitted { artifact: gunbc.generated_artifact.GunbAiPagesWorkflowYamlArtifact, workflow: wf }]
+        v2.std.diagnostic.Rejected { diagnostics: d } => [Refused { artifact: gunbc.generated_artifact.GunbAiPagesWorkflowYamlArtifact, reason: concat("the committed gunb.ai pages workflow's run-step emission was refused: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }]
       },
-      match compiler_gate_workflow {
-        Accepted { value: wf } => [Emitted { artifact: WitnessFloorYamlArtifact, workflow: wf }]
-        Rejected { diagnostics: d } => [Refused { artifact: WitnessFloorYamlArtifact, reason: concat("the committed witness-floor compiler-gate workflow's run-step emission was refused: ", diagnostics_reason_lexemes(diagnostics: d)) }]
+      match gunbc.witness.compiler_gate_workflow.compiler_gate_workflow {
+        v2.std.diagnostic.Accepted { value: wf } => [Emitted { artifact: gunbc.generated_artifact.WitnessFloorYamlArtifact, workflow: wf }]
+        v2.std.diagnostic.Rejected { diagnostics: d } => [Refused { artifact: gunbc.generated_artifact.WitnessFloorYamlArtifact, reason: concat("the committed witness-floor compiler-gate workflow's run-step emission was refused: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)) }]
       }
     )
   )
 }
 
-fn fleet_workflow_census_rows() -> List<FleetWorkflowCensusRow> {
-  list_flat_map(
+fn fleet_workflow_census_rows() -> std.types.List<FleetWorkflowCensusRow> {
+  std.algebra.list_flat_map(
     xs: fleet_census_emissions(),
     f: fn(e) {
       match e {
@@ -142,8 +94,8 @@ fn fleet_workflow_census_rows() -> List<FleetWorkflowCensusRow> {
   )
 }
 
-fn fleet_workflow_census_refusals() -> List<FleetWorkflowCensusOmission> {
-  list_flat_map(
+fn fleet_workflow_census_refusals() -> std.types.List<FleetWorkflowCensusOmission> {
+  std.algebra.list_flat_map(
     xs: fleet_census_emissions(),
     f: fn(e) {
       match e {
@@ -154,46 +106,46 @@ fn fleet_workflow_census_refusals() -> List<FleetWorkflowCensusOmission> {
   )
 }
 
-fn fleet_workflow_census_omissions() -> List<FleetWorkflowCensusOmission> {
+fn fleet_workflow_census_omissions() -> std.types.List<FleetWorkflowCensusOmission> {
   [
     FleetWorkflowCensusOmission {
-      artifact: FleetConvergeYamlArtifact,
+      artifact: gunbc.generated_artifact.FleetConvergeYamlArtifact,
       reason: "gunbc.fleet.fleet_converge_workflow imports gunbc.runner.runner_host_cap_bracket, so importing it from a module the bracket imports would cycle the corpus. Its workflow is NOT dispatch-only: the daily schedule starts plan-revision and build on the fleet pool (gunbc.design_ruling::lab_release_pack_built_daily_2026_11_23). Those two jobs enter the fold as fleet_converge_autonomous_job_rows, declared here because they cannot be read here (gunbc.rung_drop.fleet_converge_autonomous_jobs_declared_beside_their_authority); test.claim.runner.runner_fleet_job_timeout_bound_witness, which can import the workflow, holds the rows equal to its autonomous fleet-pool jobs by id and declared timeout. Every other fleet-converge job is dispatch-only and falls under the declared dispatch residual, and its bracket-enclosing budgets fold over the policy through gunbc.fleet.fleet_converge_workflow fleet_converge_host_cap_job_floor_minutes.",
     },
     FleetWorkflowCensusOmission {
-      artifact: InstrumentDispatchYamlArtifact,
+      artifact: gunbc.generated_artifact.InstrumentDispatchYamlArtifact,
       reason: "the Workflow value is a function of the dispatch inputs (instrument_dispatch_workflow(seed, guard, script)); its trigger set is the module constant instrument_dispatch_workflow_triggers (input independence by construction), which carries only WorkflowDispatch — fleet_workflow_omissions_are_discharged proves the constant is autonomous-free, so the autonomous predicate excludes it regardless.",
     },
     FleetWorkflowCensusOmission {
-      artifact: MicrovmShakedownYamlArtifact,
+      artifact: gunbc.generated_artifact.MicrovmShakedownYamlArtifact,
       reason: "the Workflow value is a function of the dispatch input (microvm_shakedown_workflow(script), gunbc.runner.runner_microvm_shakedown_workflow); its trigger set is the module constant microvm_shakedown_workflow_triggers (input independence by construction), which carries only WorkflowDispatch — fleet_workflow_omissions_are_discharged proves the constant is autonomous-free, so the autonomous predicate excludes it regardless; its 10-minute job timeout is under the bound either way.",
     },
     FleetWorkflowCensusOmission {
-      artifact: ReleaseBinsConsumerCheckScriptArtifact,
+      artifact: gunbc.generated_artifact.ReleaseBinsConsumerCheckScriptArtifact,
       reason: "not a workflow: a bash script (#16426) that fleet-converge's release-bins consumer step runs (bash -e on its committed path). Its commit policy names GithubActionsWorkflow as its CONSUMER, which is why it is in this domain, but it declares no jobs and no trigger, so it holds nothing GitHub assigns to a runner slot; the time it runs is inside the fleet-converge step that runs it, and that step's job is in fleet-converge's own accounting.",
     },
   ]
 }
 
 fn fleet_workflow_omissions_are_discharged() -> Bool {
-  length(instrument_dispatch_workflow_triggers()) > 0
-    && !any(instrument_dispatch_workflow_triggers(), t => workflow_trigger_is_autonomous(t: t))
-    && length(microvm_shakedown_workflow_triggers()) > 0
-    && !any(microvm_shakedown_workflow_triggers(), t => workflow_trigger_is_autonomous(t: t))
+  length(gunbc.instruments.instrument_dispatch_workflow.instrument_dispatch_workflow_triggers()) > 0
+    && !any(gunbc.instruments.instrument_dispatch_workflow.instrument_dispatch_workflow_triggers(), t => workflow_trigger_is_autonomous(t: t))
+    && length(gunbc.runner.runner_microvm_shakedown_workflow.microvm_shakedown_workflow_triggers()) > 0
+    && !any(gunbc.runner.runner_microvm_shakedown_workflow.microvm_shakedown_workflow_triggers(), t => workflow_trigger_is_autonomous(t: t))
 }
 
-fn fleet_census_workflow_artifact_is_explained(a: GeneratedArtifact) -> Bool {
-  any(fleet_workflow_census_rows(), r => artifact_eq(a: r.artifact, b: a))
-    || any(fleet_workflow_census_omissions(), o => artifact_eq(a: o.artifact, b: a))
+fn fleet_census_workflow_artifact_is_explained(a: gunbc.generated_artifact.GeneratedArtifact) -> Bool {
+  any(fleet_workflow_census_rows(), r => gunbc.generated_artifact.artifact_eq(a: r.artifact, b: a))
+    || any(fleet_workflow_census_omissions(), o => gunbc.generated_artifact.artifact_eq(a: o.artifact, b: a))
 }
 
 fn fleet_census_domain_is_explained() -> Bool {
   all(
     filter(
-      xs: committed_generated_artifacts(),
+      xs: gunbc.generated_artifact_registry.committed_generated_artifacts(),
       predicate: fn(a) {
-        match artifact_commit_policy(a: a) {
-          CommitRequired { consumer: GithubActionsWorkflow } => true
+        match gunbc.generated_artifact.artifact_commit_policy(a: a) {
+          gunbc.generated_artifact.CommitRequired { consumer: gunbc.generated_artifact.GithubActionsWorkflow } => true
           _ => false
         }
       }
@@ -205,20 +157,20 @@ fn fleet_census_domain_is_explained() -> Bool {
 
 type FleetConvergeAutonomousJobRow {
   job_id: String
-  timeout: Minute
+  timeout: std.measure.Minute
 }
 
-data fleet_converge_autonomous_job_rows: List<FleetConvergeAutonomousJobRow> = [
-  FleetConvergeAutonomousJobRow { job_id: "plan-revision", timeout: minute(count: 70) },
-  FleetConvergeAutonomousJobRow { job_id: "build", timeout: minute(count: 100) },
+data fleet_converge_autonomous_job_rows: std.types.List<FleetConvergeAutonomousJobRow> = [
+  FleetConvergeAutonomousJobRow { job_id: "plan-revision", timeout: std.measure.minute(count: 70) },
+  FleetConvergeAutonomousJobRow { job_id: "build", timeout: std.measure.minute(count: 100) },
 ]
 
-fn fleet_job_belongs_to_population(w: Workflow, j: Job) -> Bool {
+fn fleet_job_belongs_to_population(w: extdeps.github.actions.Workflow, j: extdeps.github.actions.Job) -> Bool {
   workflow_has_autonomous_trigger(w: w) && job_selects_fleet_pool(j: j)
 }
 
-fn fleet_targeted_autonomous_jobs() -> List<Job> {
-  list_flat_map(
+fn fleet_targeted_autonomous_jobs() -> std.types.List<extdeps.github.actions.Job> {
+  std.algebra.list_flat_map(
     xs: fleet_workflow_census_rows(),
     f: fn(row) {
       filter(xs: row.workflow.jobs, predicate: j => fleet_job_belongs_to_population(w: row.workflow, j: j))
@@ -238,25 +190,25 @@ fn fleet_targeted_declared_timeout_minutes() -> Int {
       }
     ),
     f: fn(acc, r) {
-      let m = minute_count(m: r.timeout) as Int
+      let m = std.measure.minute_count(m: r.timeout) as Int
       if m > acc { m } else { acc }
     }
   )
 }
 
-fn fleet_targeted_wait_bound(policy_poll_interval: Second) -> Second {
-  second(count: fleet_targeted_declared_timeout_minutes() * 60 + (second_count(s: policy_poll_interval) as Int))
+fn fleet_targeted_wait_bound(policy_poll_interval: std.measure.Second) -> std.measure.Second {
+  std.measure.second(count: fleet_targeted_declared_timeout_minutes() * 60 + (std.measure.second_count(s: policy_poll_interval) as Int))
 }
 
-fn fleet_bound_covers_declared_minutes(bound: Second, minutes: Int) -> Bool {
-  minutes >= 0 && minutes * 60 <= (second_count(s: bound) as Int)
+fn fleet_bound_covers_declared_minutes(bound: std.measure.Second, minutes: Int) -> Bool {
+  minutes >= 0 && minutes * 60 <= (std.measure.second_count(s: bound) as Int)
 }
 
-fn fleet_bound_covers_population(bound: Second, jobs: List<Job>) -> Bool {
+fn fleet_bound_covers_population(bound: std.measure.Second, jobs: std.types.List<extdeps.github.actions.Job>) -> Bool {
   all(jobs, j => fleet_bound_covers_declared_minutes(bound: bound, minutes: job_declared_timeout_minutes(j: j)))
 }
 
-fn fleet_drain_bound_is_sound(bound: Second) -> Bool {
+fn fleet_drain_bound_is_sound(bound: std.measure.Second) -> Bool {
   fleet_bound_covers_population(bound: bound, jobs: fleet_targeted_autonomous_jobs())
-    && all(fleet_converge_autonomous_job_rows, r => fleet_bound_covers_declared_minutes(bound: bound, minutes: minute_count(m: r.timeout) as Int))
+    && all(fleet_converge_autonomous_job_rows, r => fleet_bound_covers_declared_minutes(bound: bound, minutes: std.measure.minute_count(m: r.timeout) as Int))
 }

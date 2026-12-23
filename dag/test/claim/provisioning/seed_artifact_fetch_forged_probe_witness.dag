@@ -1,26 +1,20 @@
 module test.claim.provisioning.seed_artifact_fetch_forged_probe_witness
 
-import std.types { String, Bool, Int, List }
-import extdeps.filesystem.filesystem_io
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn census_of(source: String) -> CompileDiagnosticCensus {
+fn census_of(source: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
   compile_dag_diagnostic_census(source)
 }
 
-fn probe() -> CompileDiagnosticCensus {
+fn probe() -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
   census_of(source: filesystem_read(path: "dag/test/probe/seed_artifact_fetch_forged_probe.dag").content)
 }
 
-fn blocking(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
+fn blocking(c: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
   match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => -1
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
       rows
         |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
         |> fold(init: 0, f: (acc, r) => acc + r.count)
@@ -29,9 +23,9 @@ fn blocking(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int 
 
 data control_source: String = "module probe_seed_artifact_fetch_harness_control\nimport std.types { Bool, String }\nimport extdeps.provisioning.ubuntu_seeded_install_media { AdmittedSeedArtifact }\nimport extdeps.provisioning.ubuntu_seeded_install_media_remaster { install_media_remaster_write_nocloud_seed }\nfn named(a: AdmittedSeedArtifact) -> String { a.basename.value as String }\n"
 
-data sealed_helpers: List<String> = ["install_media_remaster_fetch_artifact", "install_media_remaster_fetch_artifacts"]
+data sealed_helpers: std.types.List<String> = ["install_media_remaster_fetch_artifact", "install_media_remaster_fetch_artifacts"]
 
-data sealed_records: List<String> = ["SeedArtifactBasename", "AdmittedSeedArtifact"]
+data sealed_records: std.types.List<String> = ["SeedArtifactBasename", "AdmittedSeedArtifact"]
 
 test fn a_source_that_only_names_the_remaster_rebinds_nothing() -> Bool {
   let c = census_of(source: control_source)

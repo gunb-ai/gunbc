@@ -1,26 +1,11 @@
 module v2.test.claim.execution.emit_host_shell_exec_run_equals_eval
 
-import v2.compiler.emit_host { emit_host_octets_byte_string, run_emit_host_cached_with_run_args }
-import v2.compiler.eval { inputs_root_only }
-import v2.compiler.target_carriers { source_medium }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.extdeps.languages.dag { dag_meet_eval_subgraph_fixture }
-import v2.extdeps.languages.rust_fixtures {
-  rust_shell_exec_run_family_target_model_staging,
-  rust_family_member_run_args
-}
-import v2.std.compilers.target_model { TargetModel }
-import v2.std.diagnostic { Accepted, None, Outcome, Rejected }
-import v2.std.host_run { HostLogicalRun }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.operation_argv { operation_argv_tokens_or_refusal_label, shell_materialize_operation_argv }
-import std.optional { Present, Absent }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 fn shell_exec_run_witness_argv() -> List<String> {
-  operation_argv_tokens_or_refusal_label(
-    m: shell_materialize_operation_argv(
+  std.operation_argv.operation_argv_tokens_or_refusal_label(
+    m: std.operation_argv.shell_materialize_operation_argv(
       "dag/extdeps/shell/exec.dag",
       "shell.Exec",
       "Run",
@@ -34,41 +19,41 @@ data shell_exec_run_witness_workspace: String = "/tmp/gunbc_emit_on_demand_shell
 fn shell_exec_run_eval_expected_octet() -> Int {
   if length(xs: shell_exec_run_witness_argv()) == 2
     && (match shell_exec_run_witness_argv().skip(n: 0).first() {
-        Present { value: v } => v == "bash"
-        Absent => false
+        std.optional.Present { value: v } => v == "bash"
+        std.optional.Absent => false
       })
     && (match shell_exec_run_witness_argv().skip(n: 1).first() {
-        Present { value: v } => v == "-s"
-        Absent => false
+        std.optional.Present { value: v } => v == "-s"
+        std.optional.Absent => false
       }) { 1 } else { 0 }
 }
 
-fn shell_exec_run_native_source() -> Medium<String> {
-  source_medium(text: "", fidelity: Lossless)
+fn shell_exec_run_native_source() -> extdeps.communication.medium.Medium<String> {
+  v2.compiler.target_carriers.source_medium(text: "", fidelity: extdeps.communication.medium.Lossless)
 }
 
-fn shell_exec_run_native_target() -> TargetModel {
-  rust_shell_exec_run_family_target_model_staging()
+fn shell_exec_run_native_target() -> v2.std.compilers.target_model.TargetModel {
+  v2.extdeps.languages.rust_fixtures.rust_shell_exec_run_family_target_model_staging()
 }
 
 fn shell_exec_run_native_run(expected_octet: Int) -> Bool {
-  match run_emit_host_cached_with_run_args(
+  match v2.compiler.emit_host.run_emit_host_cached_with_run_args(
     workspace_dir: shell_exec_run_witness_workspace,
     target: shell_exec_run_native_target(),
     source: shell_exec_run_native_source(),
-    fixture_inputs: inputs_root_only(root: dag_meet_eval_subgraph_fixture),
-    run_args: rust_family_member_run_args(member_id: "echo_native_shell_ok")
+    fixture_inputs: v2.compiler.eval.inputs_root_only(root: v2.extdeps.languages.dag.dag_meet_eval_subgraph_fixture),
+    run_args: v2.extdeps.languages.rust_fixtures.rust_family_member_run_args(member_id: "echo_native_shell_ok")
   ) {
-    Accepted { value: receipt, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: receipt, diagnostics: _ } =>
       match receipt.logical_run {
-        Accepted {
-          value: HostLogicalRun { stdout: stdout },
-          diagnostics: None
+        v2.std.diagnostic.Accepted {
+          value: v2.std.host_run.HostLogicalRun { stdout: stdout },
+          diagnostics: v2.std.diagnostic.None
         } =>
-          stdout.bytes == emit_host_octets_byte_string(octets: [0, expected_octet, 0, 0, 0])
+          stdout.bytes == v2.compiler.emit_host.emit_host_octets_byte_string(octets: [0, expected_octet, 0, 0, 0])
         _ => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 

@@ -1,70 +1,50 @@
 module test.claim.nvidia_driver_supported_chips_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.pci.identity { PciDeviceId }
-import extdeps.uri { Uri, Https }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.gpu.types { GpuBoardAdmission, gpu_board_admission_facts }
-import extdeps.nvidia.linux_driver_supported_chips {
-  NvidiaSupportedChipsAppendix,
-  NvidiaSupportedChipTable,
-  NvidiaSupportedChipRow,
-  CurrentUnifiedDriver,
-  LegacyDriverBranch,
-  nvidia_linux_driver_580_95_05_supported_chips,
-  nvidia_supported_chips_complete,
-  nvidia_supported_chip_rows_for_device,
-  nvidia_supported_chip_rows_named,
-}
-import extdeps.gpu.nvidia_t10 { nvidia_t10_driver_appendix_rows }
-import gunbc.gpu_market.catalog_boards { gpu_catalog_board_admissions }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_the_pinned_appendix_is_complete() -> Bool {
-  nvidia_supported_chips_complete(appendix: nvidia_linux_driver_580_95_05_supported_chips)
+  extdeps.nvidia.linux_driver_supported_chips.nvidia_supported_chips_complete(appendix: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_580_95_05_supported_chips)
 }
 
-data fixture_source: ExternalAuthority = ExternalAuthority { uri: Uri { scheme: Https, locator: "example.invalid/README/supportedchips.html" } }
+data fixture_source: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "example.invalid/README/supportedchips.html" } }
 
-fn fixture_row(ordinal: Nat) -> NvidiaSupportedChipRow {
-  NvidiaSupportedChipRow { ordinal: ordinal, name: "Fixture GPU", device_id: "0000" as PciDeviceId, subsystem_vendor_id: none, subsystem_device_id: none, vdpau_features: "-" }
+fn fixture_row(ordinal: Nat) -> extdeps.nvidia.linux_driver_supported_chips.NvidiaSupportedChipRow {
+  extdeps.nvidia.linux_driver_supported_chips.NvidiaSupportedChipRow { ordinal: ordinal, name: "Fixture GPU", device_id: "0000" as extdeps.pci.identity.PciDeviceId, subsystem_vendor_id: none, subsystem_device_id: none, vdpau_features: "-" }
 }
 
-fn fixture_appendix(rows: List<NvidiaSupportedChipRow>) -> NvidiaSupportedChipsAppendix {
-  NvidiaSupportedChipsAppendix {
+fn fixture_appendix(rows: std.types.List<extdeps.nvidia.linux_driver_supported_chips.NvidiaSupportedChipRow>) -> extdeps.nvidia.linux_driver_supported_chips.NvidiaSupportedChipsAppendix {
+  extdeps.nvidia.linux_driver_supported_chips.NvidiaSupportedChipsAppendix {
     driver_release: "0.0", source: fixture_source, html_sha256: "fixture", table_count: 1,
-    tables: [NvidiaSupportedChipTable { ordinal: 0, branch: CurrentUnifiedDriver, row_count: 3, rows: rows }],
+    tables: [extdeps.nvidia.linux_driver_supported_chips.NvidiaSupportedChipTable { ordinal: 0, branch: extdeps.nvidia.linux_driver_supported_chips.CurrentUnifiedDriver, row_count: 3, rows: rows }],
   }
 }
 
 test fn w_control_a_complete_fixture_appendix_is_complete() -> Bool {
-  nvidia_supported_chips_complete(appendix: fixture_appendix(rows: [fixture_row(ordinal: 0), fixture_row(ordinal: 1), fixture_row(ordinal: 2)]))
+  extdeps.nvidia.linux_driver_supported_chips.nvidia_supported_chips_complete(appendix: fixture_appendix(rows: [fixture_row(ordinal: 0), fixture_row(ordinal: 1), fixture_row(ordinal: 2)]))
 }
 
 test fn w_red_an_appendix_missing_or_repeating_a_row_is_not_complete() -> Bool {
-  !nvidia_supported_chips_complete(appendix: fixture_appendix(rows: [fixture_row(ordinal: 0), fixture_row(ordinal: 2)]))
-    && !nvidia_supported_chips_complete(appendix: fixture_appendix(rows: [fixture_row(ordinal: 0), fixture_row(ordinal: 1), fixture_row(ordinal: 1)]))
+  !extdeps.nvidia.linux_driver_supported_chips.nvidia_supported_chips_complete(appendix: fixture_appendix(rows: [fixture_row(ordinal: 0), fixture_row(ordinal: 2)]))
+    && !extdeps.nvidia.linux_driver_supported_chips.nvidia_supported_chips_complete(appendix: fixture_appendix(rows: [fixture_row(ordinal: 0), fixture_row(ordinal: 1), fixture_row(ordinal: 1)]))
 }
 
 test fn w_the_turing_t10_is_not_listed_and_the_lookup_can_find() -> Bool {
-  let appendix = nvidia_linux_driver_580_95_05_supported_chips
-  count(nvidia_t10_driver_appendix_rows) == 0
-    && count(nvidia_supported_chip_rows_for_device(appendix: appendix, device_id: "1eb8" as PciDeviceId)) > 0
-    && nvidia_supported_chip_rows_for_device(appendix: appendix, device_id: "05e7" as PciDeviceId)
+  let appendix = extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_580_95_05_supported_chips
+  count(extdeps.gpu.nvidia_t10.nvidia_t10_driver_appendix_rows) == 0
+    && count(extdeps.nvidia.linux_driver_supported_chips.nvidia_supported_chip_rows_for_device(appendix: appendix, device_id: "1eb8" as extdeps.pci.identity.PciDeviceId)) > 0
+    && extdeps.nvidia.linux_driver_supported_chips.nvidia_supported_chip_rows_for_device(appendix: appendix, device_id: "05e7" as extdeps.pci.identity.PciDeviceId)
       |> filter(r => (r.name as String) == "Tesla T10 Processor") |> count > 0
     && appendix.tables |> all(t => match t.branch {
-      CurrentUnifiedDriver => t.rows |> all(r => (r.name as String) != "Tesla T10 Processor")
-      LegacyDriverBranch { branch: _ } => true
+      extdeps.nvidia.linux_driver_supported_chips.CurrentUnifiedDriver => t.rows |> all(r => (r.name as String) != "Tesla T10 Processor")
+      extdeps.nvidia.linux_driver_supported_chips.LegacyDriverBranch { branch: _ } => true
     })
 }
 
 test fn w_every_catalog_driver_name_is_listed() -> Bool {
-  let names = gpu_catalog_board_admissions |> flat_map(b => match gpu_board_admission_facts(admission: b).driver_listed_name {
-    Present { value: n } => [n]
-    Absent => []
+  let names = gunbc.gpu_market.catalog_boards.gpu_catalog_board_admissions |> flat_map(b => match extdeps.gpu.types.gpu_board_admission_facts(admission: b).driver_listed_name {
+    std.optional.Present { value: n } => [n]
+    std.optional.Absent => []
   })
-  count(names) > 0 && names |> all(n => count(nvidia_supported_chip_rows_named(appendix: nvidia_linux_driver_580_95_05_supported_chips, name: n)) > 0)
+  count(names) > 0 && names |> all(n => count(extdeps.nvidia.linux_driver_supported_chips.nvidia_supported_chip_rows_named(appendix: extdeps.nvidia.linux_driver_supported_chips.nvidia_linux_driver_580_95_05_supported_chips, name: n)) > 0)
 }

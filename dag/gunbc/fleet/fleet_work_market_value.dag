@@ -1,93 +1,78 @@
 module gunbc.fleet.fleet_work_market_value
 
-import std.types { List, NonEmptyStr }
-import std.nat { Nat, NatDivisionByZero, NatQuotientRemainder, nat_div_rem }
-import std.optional { Absent, Present }
-import std.measure { HardwareThreadCount, MoneyPerHour, hardware_thread_count_value, money_amount_micro, money_per_hour_micros }
-import extdeps.currency.currency { Usd }
-import extdeps.pricing.gcp_compute_engine {
-  GcpSpotMachinePrice,
-  gcp_g4_standard_48_spot_us_central1_2026_12_08,
-  gcp_t2a_standard_1_spot_us_central1_2026_12_08,
-}
-import product.host_identity { HostIdentity, host_identity_eq }
-import product.placement_supply { PhysicalAssetIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14 }
-import gunbc.fleet.fleet_asset_identity { gpu_board_01, gpu_board_04 }
-import gunbc.fleet.fleet_cpu_heat_rejection { HostProcessorBinding, ProcessorKnown, ProcessorUnread, fleet_cpu_cooling_subjects }
 
 type HostGpuComparable {
-  asset: PhysicalAssetIdentity
-  comparable: GcpSpotMachinePrice
+  asset: product.placement_supply.PhysicalAssetIdentity
+  comparable: extdeps.pricing.gcp_compute_engine.GcpSpotMachinePrice
 }
 
 type HostMarketComparable {
-  host: HostIdentity
-  per_vcpu: GcpSpotMachinePrice
-  gpus: List<HostGpuComparable>
+  host: product.host_identity.HostIdentity
+  per_vcpu: extdeps.pricing.gcp_compute_engine.GcpSpotMachinePrice
+  gpus: std.types.List<HostGpuComparable>
 }
 
-fn cpu_only(host: HostIdentity) -> HostMarketComparable {
-  HostMarketComparable { host: host, per_vcpu: gcp_t2a_standard_1_spot_us_central1_2026_12_08, gpus: [] }
+fn cpu_only(host: product.host_identity.HostIdentity) -> HostMarketComparable {
+  HostMarketComparable { host: host, per_vcpu: extdeps.pricing.gcp_compute_engine.gcp_t2a_standard_1_spot_us_central1_2026_12_08, gpus: [] }
 }
 
-data altrad8ud_market_comparables: List<HostMarketComparable> = [
+data altrad8ud_market_comparables: std.types.List<HostMarketComparable> = [
   HostMarketComparable {
-    host: operator_host_srv1,
-    per_vcpu: gcp_t2a_standard_1_spot_us_central1_2026_12_08,
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    per_vcpu: extdeps.pricing.gcp_compute_engine.gcp_t2a_standard_1_spot_us_central1_2026_12_08,
     gpus: [
-      HostGpuComparable { asset: gpu_board_01, comparable: gcp_g4_standard_48_spot_us_central1_2026_12_08 },
-      HostGpuComparable { asset: gpu_board_04, comparable: gcp_g4_standard_48_spot_us_central1_2026_12_08 },
+      HostGpuComparable { asset: gunbc.fleet.fleet_asset_identity.gpu_board_01, comparable: extdeps.pricing.gcp_compute_engine.gcp_g4_standard_48_spot_us_central1_2026_12_08 },
+      HostGpuComparable { asset: gunbc.fleet.fleet_asset_identity.gpu_board_04, comparable: extdeps.pricing.gcp_compute_engine.gcp_g4_standard_48_spot_us_central1_2026_12_08 },
     ],
   },
-  cpu_only(host: operator_host_srv2),
-  cpu_only(host: operator_host_srv3),
-  cpu_only(host: operator_host_srv4),
-  cpu_only(host: operator_host_srv14),
+  cpu_only(host: gunbc.fleet.fleet_host_identity.operator_host_srv2),
+  cpu_only(host: gunbc.fleet.fleet_host_identity.operator_host_srv3),
+  cpu_only(host: gunbc.fleet.fleet_host_identity.operator_host_srv4),
+  cpu_only(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa),
 ]
 
 type HostMarketValue
   = HostMarketValued {
-      host: HostIdentity,
-      hardware_threads: HardwareThreadCount,
-      cpu_hourly: MoneyPerHour,
-      gpu_bundle_upper_bound: MoneyPerHour,
+      host: product.host_identity.HostIdentity,
+      hardware_threads: std.measure.HardwareThreadCount,
+      cpu_hourly: std.measure.MoneyPerHour,
+      gpu_bundle_upper_bound: std.measure.MoneyPerHour,
     }
-  | HostMarketValueRefused { host: HostIdentity, cause: NonEmptyStr }
+  | HostMarketValueRefused { host: product.host_identity.HostIdentity, cause: std.types.NonEmptyStr }
 
-fn usd_per_hour(micros: Nat) -> MoneyPerHour {
-  MoneyPerHour { amount: money_amount_micro(count: micros), currency: Usd }
+fn usd_per_hour(micros: std.nat.Nat) -> std.measure.MoneyPerHour {
+  std.measure.MoneyPerHour { amount: std.measure.money_amount_micro(count: micros), currency: extdeps.currency.currency.Usd }
 }
 
 type PerVcpuRate
-  = PerVcpuMicros { micros: Nat }
-  | PerVcpuRefused { cause: NonEmptyStr }
+  = PerVcpuMicros { micros: std.nat.Nat }
+  | PerVcpuRefused { cause: std.types.NonEmptyStr }
 
-fn per_vcpu_micros(row: GcpSpotMachinePrice) -> PerVcpuRate {
-  match nat_div_rem(a: money_per_hour_micros(q: row.spot_hourly), b: hardware_thread_count_value(t: row.vcpus)) {
-    NatDivisionByZero => PerVcpuRefused { cause: concat("the comparable ", row.machine_type as String, " has no vCPUs to price per vCPU") as NonEmptyStr }
-    NatQuotientRemainder { quotient: q, remainder: r } =>
+fn per_vcpu_micros(row: extdeps.pricing.gcp_compute_engine.GcpSpotMachinePrice) -> PerVcpuRate {
+  match std.nat.nat_div_rem(a: std.measure.money_per_hour_micros(q: row.spot_hourly), b: std.measure.hardware_thread_count_value(t: row.vcpus)) {
+    std.nat.NatDivisionByZero => PerVcpuRefused { cause: concat("the comparable ", row.machine_type as String, " has no vCPUs to price per vCPU") as std.types.NonEmptyStr }
+    std.nat.NatQuotientRemainder { quotient: q, remainder: r } =>
       if r == 0 { PerVcpuMicros { micros: q } }
-      else { PerVcpuRefused { cause: concat("the comparable ", row.machine_type as String, "'s price does not divide exactly by its vCPUs") as NonEmptyStr } }
+      else { PerVcpuRefused { cause: concat("the comparable ", row.machine_type as String, "'s price does not divide exactly by its vCPUs") as std.types.NonEmptyStr } }
   }
 }
 
-fn gpu_bundle_micros(gpus: List<HostGpuComparable>) -> Nat {
-  fold(gpus, init: 0, f: (acc, g) => acc + money_per_hour_micros(q: g.comparable.spot_hourly))
+fn gpu_bundle_micros(gpus: std.types.List<HostGpuComparable>) -> std.nat.Nat {
+  fold(gpus, init: 0, f: (acc, g) => acc + std.measure.money_per_hour_micros(q: g.comparable.spot_hourly))
 }
 
-fn host_market_value(comparable: HostMarketComparable, processor: HostProcessorBinding) -> HostMarketValue {
+fn host_market_value(comparable: HostMarketComparable, processor: gunbc.fleet.fleet_cpu_heat_rejection.HostProcessorBinding) -> HostMarketValue {
   match processor {
-    ProcessorUnread { read_obligation: o } =>
-      HostMarketValueRefused { host: comparable.host, cause: concat("the processor is unread, so the host's vCPU count is unknown: ", o as String) as NonEmptyStr }
-    ProcessorKnown { cpu } =>
+    gunbc.fleet.fleet_cpu_heat_rejection.ProcessorUnread { read_obligation: o } =>
+      HostMarketValueRefused { host: comparable.host, cause: concat("the processor is unread, so the host's vCPU count is unknown: ", o as String) as std.types.NonEmptyStr }
+    gunbc.fleet.fleet_cpu_heat_rejection.ProcessorKnown { cpu } =>
       match per_vcpu_micros(row: comparable.per_vcpu) {
         PerVcpuRefused { cause: c } => HostMarketValueRefused { host: comparable.host, cause: c }
         PerVcpuMicros { micros: m } =>
           HostMarketValued {
             host: comparable.host,
             hardware_threads: cpu.threads,
-            cpu_hourly: usd_per_hour(micros: hardware_thread_count_value(t: cpu.threads) * m),
+            cpu_hourly: usd_per_hour(micros: std.measure.hardware_thread_count_value(t: cpu.threads) * m),
             gpu_bundle_upper_bound: usd_per_hour(micros: gpu_bundle_micros(gpus: comparable.gpus)),
           }
       }
@@ -95,12 +80,12 @@ fn host_market_value(comparable: HostMarketComparable, processor: HostProcessorB
 }
 
 fn altrad8ud_host_market_value(comparable: HostMarketComparable) -> HostMarketValue {
-  match filter(fleet_cpu_cooling_subjects, s => host_identity_eq(a: s.host, b: comparable.host)).first() {
-    Absent => HostMarketValueRefused { host: comparable.host, cause: "no processor is bound for this host in gunbc.fleet.fleet_cpu_heat_rejection fleet_cpu_cooling_subjects" }
-    Present { value: s } => host_market_value(comparable: comparable, processor: s.processor)
+  match filter(gunbc.fleet.fleet_cpu_heat_rejection.fleet_cpu_cooling_subjects, s => product.host_identity.host_identity_eq(a: s.host, b: comparable.host)).first() {
+    std.optional.Absent => HostMarketValueRefused { host: comparable.host, cause: "no processor is bound for this host in gunbc.fleet.fleet_cpu_heat_rejection fleet_cpu_cooling_subjects" }
+    std.optional.Present { value: s } => host_market_value(comparable: comparable, processor: s.processor)
   }
 }
 
-fn altrad8ud_host_market_values() -> List<HostMarketValue> {
+fn altrad8ud_host_market_values() -> std.types.List<HostMarketValue> {
   altrad8ud_market_comparables |> map(c => altrad8ud_host_market_value(comparable: c))
 }

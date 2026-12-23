@@ -1,11 +1,7 @@
 module test.claim.runner.tree_hash_sort_equivalence
 
-import std.algebra { list_sort_by_key, list_map, FreeMonoid, TotalOrder, Ordering, Less, Greater, Equal }
-import std.content_hash { sha256_hex_of_text }
-import std.optional { Present, Absent }
-import gunbc.host.host_effect_realize { tree_path_compare, tree_metadata_merge_disagreement }
 
-data entry: FreeMonoid<Entry> = [
+data entry: std.algebra.FreeMonoid<Entry> = [
   Entry { hex: "01", path: "a/b" },
   Entry { hex: "02", path: "a.b" },
   Entry { hex: "03", path: "foo" },
@@ -26,37 +22,37 @@ data entry: FreeMonoid<Entry> = [
 
 type Entry { hex: String, path: String }
 
-data reversed_order: TotalOrder<String> = { compare: reversed_compare }
-fn reversed_compare(a: String, b: String) -> Ordering {
-  if a < b { Greater } else { if a > b { Less } else { Equal } }
+data reversed_order: std.algebra.TotalOrder<String> = { compare: reversed_compare }
+fn reversed_compare(a: String, b: String) -> std.algebra.Ordering {
+  if a < b { std.algebra.Greater } else { if a > b { std.algebra.Less } else { std.algebra.Equal } }
 }
-fn to_lines(xs: FreeMonoid<Entry>) -> String {
-  join(list_map(xs: xs, f: e => join([e.hex, "  ", e.path, "\n"], "")), "")
+fn to_lines(xs: std.algebra.FreeMonoid<Entry>) -> String {
+  join(std.algebra.list_map(xs: xs, f: e => join([e.hex, "  ", e.path, "\n"], "")), "")
 }
-fn native_sorted() -> FreeMonoid<Entry> { entry |> sort_by(e => e.path) }
-fn modeled_sorted() -> FreeMonoid<Entry> {
-  list_sort_by_key(xs: entry, key: fn(e) { e.path }, order: { compare: tree_path_compare })
+fn native_sorted() -> std.algebra.FreeMonoid<Entry> { entry |> sort_by(e => e.path) }
+fn modeled_sorted() -> std.algebra.FreeMonoid<Entry> {
+  std.algebra.list_sort_by_key(xs: entry, key: fn(e) { e.path }, order: { compare: gunbc.host.host_effect_realize.tree_path_compare })
 }
-fn reversed_sorted() -> FreeMonoid<Entry> {
-  list_sort_by_key(xs: entry, key: fn(e) { e.path }, order: reversed_order)
+fn reversed_sorted() -> std.algebra.FreeMonoid<Entry> {
+  std.algebra.list_sort_by_key(xs: entry, key: fn(e) { e.path }, order: reversed_order)
 }
 
 test fn native_and_modeled_lists_agree() -> Bool { to_lines(native_sorted()) == to_lines(modeled_sorted()) }
 test fn native_and_modeled_hashes_agree() -> Bool {
-  sha256_hex_of_text(text: to_lines(native_sorted())) == sha256_hex_of_text(text: to_lines(modeled_sorted()))
+  std.content_hash.sha256_hex_of_text(text: to_lines(native_sorted())) == std.content_hash.sha256_hex_of_text(text: to_lines(modeled_sorted()))
 }
 test fn order_matches_imported_comparator() -> Bool {
-  tree_path_compare(a: "a/b", b: "a.b") == Greater
-    && tree_path_compare(a: "/root", b: "z") == Less
+  gunbc.host.host_effect_realize.tree_path_compare(a: "a/b", b: "a.b") == std.algebra.Greater
+    && gunbc.host.host_effect_realize.tree_path_compare(a: "/root", b: "z") == std.algebra.Less
     && starts_with(s: to_lines(native_sorted()), prefix: "10  /root")
     && ends_with(s: to_lines(native_sorted()), suffix: "14  é\n")
 }
 test fn red_differing_order_detected() -> Bool { to_lines(native_sorted()) != to_lines(reversed_sorted()) }
 
 fn merge_msg(expected: List<String>, observed: List<String>) -> String {
-  match tree_metadata_merge_disagreement(expected: expected, observed: observed) {
-    Present { value: m } => m
-    Absent => ""
+  match gunbc.host.host_effect_realize.tree_metadata_merge_disagreement(expected: expected, observed: observed) {
+    std.optional.Present { value: m } => m
+    std.optional.Absent => ""
   }
 }
 test fn merge_reports_first_mismatch_exact_message() -> Bool {

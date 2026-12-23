@@ -1,147 +1,109 @@
 module test.claim.parse_verdict_restore_witness
 
-import std.types { Bool, String }
-import std.algebra { fold_list, length }
-import std.integer { int_to_decimal_string }
-import extdeps.languages.yaml.types { YamlString }
-import std.optional { Absent, Present }
-import extdeps.github.actions { Step, RunStep, UsesStep }
-import gunbc.action_use_admission { cache_restore_action, cache_save_action }
-import extdeps.github.action_release { action_release_uses_text }
-import gunbc.parse_verdict_publish { materialization_publish_if }
-import gunbc.parse_verdict_restore {
-  parse_verdict_reuse_walk_step,
-  parse_verdict_locate_script,
-  parse_verdict_ancestor_sha_expr,
-  parse_verdict_receipts_restore_step,
-  parse_verdict_receipts_restore_id,
-  parse_verdict_restore_if,
-  parse_verdict_restore_receipts_key,
-  parse_verdict_reuse_command,
-  parse_verdict_record_script,
-  parse_verdict_restored_publication_expression,
-  parse_verdict_population_digest_script,
-}
-import gunbc.parse_verdict_publish {
-  parse_verdict_identity_blob_file,
-  parse_verdict_receipts_file,
-  parse_verdict_unit_path,
-  parse_verdict_publish_cache_key,
-  parse_verdict_compiler_expr,
-  parse_verdict_population_digest_expr,
-  parse_verdict_digest_unemittable_marker,
-}
-import gunbc.parse_verdict_schema { parse_verdict_restore_ancestor_ordinals, parse_verdict_restore_cache_key_basename }
-import gunbc.witness.compiler_gate_workflow {
-  compiler_gate_emit_build_tail_bound_steps,
-  compiler_gate_parse_verdict_audit_bound_steps,
-  compiler_gate_parse_verdict_restore_bound_steps,
-}
-import extdeps.github.expressions { serialize_expression }
 
-fn step_with_value(step: Step, wanted: String) -> String {
+fn step_with_value(step: extdeps.github.actions.Step, wanted: String) -> String {
   match step {
-    UsesStep { name: _, id: _, uses: _, with: w, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: w, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
       match w {
-        Present { value: kvs } =>
+        std.optional.Present { value: kvs } =>
           fold(kvs, init: "", f: fn(acc, e) {
             if e.key == wanted {
-              match e.value { YamlString { value: t } => t  _ => acc }
+              match e.value { extdeps.languages.yaml.types.YamlString { value: t } => t  _ => acc }
             } else { acc }
           })
-        Absent => ""
+        std.optional.Absent => ""
       }
-    RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => ""
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => ""
   }
 }
 
-fn step_uses_text(step: Step) -> String {
+fn step_uses_text(step: extdeps.github.actions.Step) -> String {
   match step {
-    UsesStep { name: _, id: _, uses: u, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-      action_release_uses_text(action_release: u)
-    RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => ""
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: u, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      extdeps.github.action_release.action_release_uses_text(action_release: u)
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } => ""
   }
 }
 
-fn step_condition(step: Step) -> String {
+fn step_condition(step: extdeps.github.actions.Step) -> String {
   match step {
-    UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
-      match c { Present { value: v } => v  Absent => "" }
-    RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
-      match c { Present { value: v } => v  Absent => "" }
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: _, with: _, env: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
+      match c { std.optional.Present { value: v } => v  std.optional.Absent => "" }
+    extdeps.github.actions.RunStep { name: _, id: _, run: _, shell: _, env: _, working_directory: _, if_condition: c, continue_on_error: _, timeout_minutes: _ } =>
+      match c { std.optional.Present { value: v } => v  std.optional.Absent => "" }
   }
 }
 
-fn step_cache_path(step: Step) -> String {
+fn step_cache_path(step: extdeps.github.actions.Step) -> String {
   step_with_value(step: step, wanted: "path")
 }
 
 test fn the_parse_unit_is_restored_by_content_under_the_compiler_prefix() -> Bool {
-  let step = parse_verdict_receipts_restore_step()
+  let step = gunbc.parse_verdict_restore.parse_verdict_receipts_restore_step()
   let key = step_with_value(step: step, wanted: "key")
   let keys = step_with_value(step: step, wanted: "restore-keys")
-  (step_uses_text(step: step) == action_release_uses_text(action_release: cache_restore_action))
-    && (step_uses_text(step: step) != action_release_uses_text(action_release: cache_save_action))
-    && (match step_condition(step: step) { v => string_contains(s: v, pattern: parse_verdict_restore_if()) })
-    && (step_cache_path(step: step) == parse_verdict_unit_path())
+  (step_uses_text(step: step) == extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.cache_restore_action))
+    && (step_uses_text(step: step) != extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.cache_save_action))
+    && (match step_condition(step: step) { v => string_contains(s: v, pattern: gunbc.parse_verdict_restore.parse_verdict_restore_if()) })
+    && (step_cache_path(step: step) == gunbc.parse_verdict_publish.parse_verdict_unit_path())
     && key_carries_both_content_halves(text: key)
-    && string_contains(s: keys, pattern: parse_verdict_compiler_expr())
-    && (string_contains(s: keys, pattern: parse_verdict_population_digest_expr()) == false)
+    && string_contains(s: keys, pattern: gunbc.parse_verdict_publish.parse_verdict_compiler_expr())
+    && (string_contains(s: keys, pattern: gunbc.parse_verdict_publish.parse_verdict_population_digest_expr()) == false)
     && (string_contains(s: key, pattern: "github.sha") == false)
     && (string_contains(s: keys, pattern: "github.sha") == false)
     && (string_contains(s: key, pattern: "steps.parse_ancestors.outputs.") == false)
     && (string_contains(s: keys, pattern: "steps.parse_ancestors.outputs.") == false)
-    && (parse_verdict_restore_if() != materialization_publish_if())
+    && (gunbc.parse_verdict_restore.parse_verdict_restore_if() != gunbc.parse_verdict_publish.materialization_publish_if())
 }
 
 test fn the_parse_restore_chains_on_no_ancestor_and_consults_no_locator() -> Bool {
-  let step = parse_verdict_receipts_restore_step()
+  let step = gunbc.parse_verdict_restore.parse_verdict_receipts_restore_step()
   let condition = step_condition(step: step)
   (string_contains(s: condition, pattern: "steps.parse_receipts_") == false)
     && (string_contains(s: condition, pattern: "cache-hit") == false)
     && (string_contains(s: step_with_value(step: step, wanted: "key"), pattern: "steps.parse_ancestors.") == false)
-    && (string_contains(s: parse_verdict_reuse_command(), pattern: "--reuse-from ")
-        && (string_contains(s: parse_verdict_reuse_command(), pattern: "--ancestor") == false))
+    && (string_contains(s: gunbc.parse_verdict_restore.parse_verdict_reuse_command(), pattern: "--reuse-from ")
+        && (string_contains(s: gunbc.parse_verdict_restore.parse_verdict_reuse_command(), pattern: "--ancestor") == false))
 }
 
 test fn the_pull_request_walk_reuses_and_does_not_publish() -> Bool {
-  let walk = parse_verdict_reuse_walk_step()
-  (string_contains(s: parse_verdict_reuse_command(), pattern: " --reuse-from "))
-    && (string_contains(s: parse_verdict_reuse_command(), pattern: "--receipts") == false)
-    && (string_contains(s: parse_verdict_reuse_command(), pattern: "--write-identity") == false)
+  let walk = gunbc.parse_verdict_restore.parse_verdict_reuse_walk_step()
+  (string_contains(s: gunbc.parse_verdict_restore.parse_verdict_reuse_command(), pattern: " --reuse-from "))
+    && (string_contains(s: gunbc.parse_verdict_restore.parse_verdict_reuse_command(), pattern: "--receipts") == false)
+    && (string_contains(s: gunbc.parse_verdict_restore.parse_verdict_reuse_command(), pattern: "--write-identity") == false)
     && match walk {
-      RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-        string_contains(s: r, pattern: parse_verdict_reuse_command())
+      extdeps.github.actions.RunStep { name: _, id: _, run: r, shell: _, env: _, working_directory: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+        string_contains(s: r, pattern: gunbc.parse_verdict_restore.parse_verdict_reuse_command())
       _ => false
     }
 }
 
 test fn the_locator_walks_first_parent_ancestors_of_the_base_exactly() -> Bool {
-  let script = parse_verdict_locate_script()
-  let deepest = fold_list(
-    xs: parse_verdict_restore_ancestor_ordinals,
+  let script = gunbc.parse_verdict_restore.parse_verdict_locate_script()
+  let deepest = std.algebra.fold_list(
+    xs: gunbc.parse_verdict_schema.parse_verdict_restore_ancestor_ordinals,
     empty: 0,
     cons: fn(acc, ordinal) { if ordinal > acc { ordinal } else { acc } }
   )
   string_contains(s: script, pattern: "--first-parent")
     && string_contains(s: script, pattern: "--skip=0")
-    && string_contains(s: script, pattern: join(["--skip=", int_to_decimal_string(value: deepest)], ""))
-    && (string_contains(s: script, pattern: join(["--skip=", int_to_decimal_string(value: deepest + 1)], "")) == false)
-    && string_contains(s: parse_verdict_ancestor_sha_expr(ordinal: 3), pattern: "steps.parse_ancestors.outputs.a3")
+    && string_contains(s: script, pattern: join(["--skip=", std.integer.int_to_decimal_string(value: deepest)], ""))
+    && (string_contains(s: script, pattern: join(["--skip=", std.integer.int_to_decimal_string(value: deepest + 1)], "")) == false)
+    && string_contains(s: gunbc.parse_verdict_restore.parse_verdict_ancestor_sha_expr(ordinal: 3), pattern: "steps.parse_ancestors.outputs.a3")
 }
 
 test fn the_publisher_and_the_pull_request_key_the_same_publication() -> Bool {
-  let published = parse_verdict_publish_cache_key()
-  let restored = parse_verdict_restore_receipts_key()
+  let published = gunbc.parse_verdict_publish.parse_verdict_publish_cache_key()
+  let restored = gunbc.parse_verdict_restore.parse_verdict_restore_receipts_key()
   (published == restored) && key_carries_both_content_halves(text: published)
 }
 
 test fn the_digest_step_is_emittable_at_all() -> Bool {
-  parse_verdict_population_digest_script() != parse_verdict_digest_unemittable_marker
+  gunbc.parse_verdict_restore.parse_verdict_population_digest_script() != gunbc.parse_verdict_publish.parse_verdict_digest_unemittable_marker
 }
 
 test fn the_digest_step_digests_the_walked_roots_without_a_history_walk() -> Bool {
-  let script = parse_verdict_population_digest_script()
+  let script = gunbc.parse_verdict_restore.parse_verdict_population_digest_script()
   string_contains(s: script, pattern: "HEAD:dag")
     && string_contains(s: script, pattern: "HEAD:src/v2")
     && string_contains(s: script, pattern: "population-digest=")
@@ -151,33 +113,33 @@ test fn the_digest_step_digests_the_walked_roots_without_a_history_walk() -> Boo
 }
 
 test fn publisher_and_restore_share_one_runner_independent_path() -> Bool {
-  (step_cache_path(step: parse_verdict_receipts_restore_step()) == parse_verdict_unit_path())
-    && (string_contains(s: parse_verdict_identity_blob_file(), pattern: "runner") == false)
-    && (string_contains(s: parse_verdict_receipts_file(), pattern: "/") == false)
+  (step_cache_path(step: gunbc.parse_verdict_restore.parse_verdict_receipts_restore_step()) == gunbc.parse_verdict_publish.parse_verdict_unit_path())
+    && (string_contains(s: gunbc.parse_verdict_publish.parse_verdict_identity_blob_file(), pattern: "runner") == false)
+    && (string_contains(s: gunbc.parse_verdict_publish.parse_verdict_receipts_file(), pattern: "/") == false)
 }
 
 test fn the_record_step_names_the_matched_publication_through_env() -> Bool {
-  let e = serialize_expression(expression: parse_verdict_restored_publication_expression())
-  string_contains(s: e, pattern: join(["steps.", parse_verdict_receipts_restore_id(), ".outputs['cache-matched-key']"], ""))
-    && string_contains(s: parse_verdict_record_script(), pattern: "RESTORED_PUBLICATION")
-    && string_contains(s: parse_verdict_record_script(), pattern: parse_verdict_restore_cache_key_basename)
-    && (string_contains(s: parse_verdict_record_script(), pattern: "steps.") == false)
-    && (string_contains(s: parse_verdict_record_script(), pattern: "gunbc-parse-ancestor") == false)
+  let e = extdeps.github.expressions.serialize_expression(expression: gunbc.parse_verdict_restore.parse_verdict_restored_publication_expression())
+  string_contains(s: e, pattern: join(["steps.", gunbc.parse_verdict_restore.parse_verdict_receipts_restore_id(), ".outputs['cache-matched-key']"], ""))
+    && string_contains(s: gunbc.parse_verdict_restore.parse_verdict_record_script(), pattern: "RESTORED_PUBLICATION")
+    && string_contains(s: gunbc.parse_verdict_restore.parse_verdict_record_script(), pattern: gunbc.parse_verdict_schema.parse_verdict_restore_cache_key_basename)
+    && (string_contains(s: gunbc.parse_verdict_restore.parse_verdict_record_script(), pattern: "steps.") == false)
+    && (string_contains(s: gunbc.parse_verdict_restore.parse_verdict_record_script(), pattern: "gunbc-parse-ancestor") == false)
 }
 
 fn key_carries_both_content_halves(text: String) -> Bool {
-  string_contains(s: text, pattern: parse_verdict_compiler_expr())
-    && string_contains(s: text, pattern: parse_verdict_population_digest_expr())
+  string_contains(s: text, pattern: gunbc.parse_verdict_publish.parse_verdict_compiler_expr())
+    && string_contains(s: text, pattern: gunbc.parse_verdict_publish.parse_verdict_population_digest_expr())
 }
 
 test fn the_bound_step_families_this_pr_edited_assemble() -> Bool {
-  let tail = compiler_gate_emit_build_tail_bound_steps()
-  let restore_family = compiler_gate_parse_verdict_restore_bound_steps()
-  match compiler_gate_parse_verdict_audit_bound_steps() {
+  let tail = gunbc.witness.compiler_gate_workflow.compiler_gate_emit_build_tail_bound_steps()
+  let restore_family = gunbc.witness.compiler_gate_workflow.compiler_gate_parse_verdict_restore_bound_steps()
+  match gunbc.witness.compiler_gate_workflow.compiler_gate_parse_verdict_audit_bound_steps() {
     Accepted { value: audit, diagnostics: _ } =>
-      length(xs: tail) >= 2
-        && length(xs: restore_family) == 2
-        && length(xs: audit) >= 2
+      std.algebra.length(xs: tail) >= 2
+        && std.algebra.length(xs: restore_family) == 2
+        && std.algebra.length(xs: audit) >= 2
     Rejected { diagnostics: _ } => false
   }
 }

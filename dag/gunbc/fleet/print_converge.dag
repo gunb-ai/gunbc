@@ -1,135 +1,73 @@
 module gunbc.fleet.print_converge
-import std.types { String, NonEmptyStr, Bool, FilePath, List, Secret }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import std.algebra { trim }
-import std.content_hash { Sha256Digest, sha256_hex_digest }
-import extdeps.shell
-import extdeps.tools.hostname
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.crypto.hash { sha256_digest }
-import extdeps.cloud.gcp.secret_manager { sm_resolved_version_id, SmVersionIdProjected, SmVersionIdNotAVersionResource }
-import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, serialize_json }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_field_string, FieldRead, FieldAbsent, FieldMalformed }
-import gunbc.secret_provision { secret_ref_pin_version }
-import gunbc.auth.secret_ref_credential {
-  fetch_secret_ref_credential_with_token, SecretCredentialReady, SecretCredentialAccessUpsertRequired,
-  SecretCredentialWireDecodeRefused, SecretCredentialFetchRefused, SecretCredentialResolvedVersionMismatch,
-}
-import gunbc.fleet.fleet_asset_identity { PhysicalAssetIdentity }
-import gunbc.fleet.printer_federation { printer_lan_host_identity }
-import gunbc.host_state_root { HostStateTree }
-import gunbc.fleet.printer_workflow_artifact { print_run_directory, printer_state_group }
-import gunbc.fleet.printer_state_parent_reown_host { printer_state_parent_identity_leg_on_host }
-import gunbc.fleet.printer_state_layout { printer_state_directories }
-import gunbc.fleet.print_record_stores {
-  print_request_store, PrintRequestStoreReady, PrintRequestStoreUnready, PrintRequestStore, print_request_read, print_request_record,
-  print_completion_store, PrintCompletionStoreReady, PrintCompletionStoreUnready, PrintCompletionStore, print_completion_presence,
-  CompletionListed, CompletionNotListed, CompletionPresenceUnreadable, print_completion_standing, CompletionMatchesRequest,
-  CompletionDoesNotMatchRequest, CompletionUnreadable, print_completion_record, CompletionWritten, CompletionWriteRefused,
-  RecordRead, RecordAbsent, RecordPresent, RecordRefused,
-}
-import gunbc.runner.runner_host_deploy { srv1_runner_host_spec }
-import gunbc.owned_directory { owned_directory_outcome_converged, owned_directory_outcome_detail }
-import gunbc.host.host_effect { LocalShell }
-import gunbc.host.host_effect_realize { live_deploy_apply_ensure_directory_on_host, run_argv_over_host_effect_transport, run_argv_transport_succeeded }
-import gunbc.executor_privileged_operation { EnsureSupplementaryGroupMembership, executor_privileged_operation_elevated_command }
-import gunbc.fleet.fleet_printer_access {
-  read_existing_printer_session, PrinterSessionReady, PrinterSessionRefused,
-  printer_access_code_locus, PrinterAccessCodeDesiredLocusFound, PrinterAccessCodeLocusUnknown, PrinterAccessCodeLocusConflict,
-}
-import gunbc.fleet.printer_report { report_using_session }
-import gunbc.fleet.printer_job_monitor { observe_job }
-import gunbc.fleet.printer_project_delivery { remote_name_for_attempt }
-import gunbc.fleet.printer_actuation {
-  attempt_claim_key, report_allows_start, report_readiness_reading, PrinterStartClaims, printer_start_claims, PrinterStartClaimsReady, PrinterStartClaimsUnready,
-  printer_start_claim_listed, printer_start_claim_version,
-}
-import gunbc.fleet.printer_operator_approval { approve_and_print }
-import product.printing.print_recipe { print_recipe_from_wire }
-import gunbc.fleet.printer_ams_loading { select_ams_tray, AmsTraySelected, AmsTrayRefused }
-import product.printed_chassis.manufacturing_manifest { owned_printer_inventory }
-import gunbc.fleet.printer_plate_cycler { plate_cycler_readings, pair_recipe_with_printer, PlateCyclerPaired, PlateCyclerMismatch }
-import gunbc.fleet.printer_start_evidence_store { start_evidence_store, StartEvidenceStoreReady, StartEvidenceStoreUnready }
-import gunbc.fleet.printer_receipt { write_receipt }
-import gunbc.fleet.printer_credential_source { PrinterCredentialSource, HostCustodyCredentialSource, SecretManagerCredentialSource, MintAtUseCredentialSource, GooglePrinterCredentialSource, PrinterGoogleTokenSource, PrinterGoogleMintAtUse }
-import gunbc.fleet.printer_mint_at_use { resolve_printer_google_token, MintAtUseTokenPresent, MintAtUseTokenRefused }
-import gunbc.fleet.printer_credential_source { read_printer_custody_version, PrinterCustodyVersionPresent, PrinterCustodyVersionRefused }
-import gunbc.fleet.print_request { completion_text, plate_plan_files,
-  PrintRequest, PrintRequestRecord, print_attempt_id, request_record_name,
-  PrintEvidence, NoRequestRecord, RecordedNotClaimed, ClaimedObserved, CompletionRecorded, CompletionRecordMismatched,
-  PrinterBusy, print_standing, print_standing_name, print_action, Prepare, RequestBedClearThenStart, RecordCompletion, ObserveOnly, Stop,
-}
-import product.printed_chassis.print_workflow { prepare_request_plates, RequestPlatePrepared, RequestPlateRefused }
-import extdeps.tools.sha256sum { sha256sum_file_digest_via_shell, Sha256FileDigest, Sha256FileDigestUnavailable }
 
-fn ensure_printer_state_directories(tree: HostStateTree) -> String? {
-  if !run_argv_transport_succeeded(outcome: run_argv_over_host_effect_transport(command: executor_privileged_operation_elevated_command(op: EnsureSupplementaryGroupMembership { login: srv1_runner_host_spec.job_user, group: printer_state_group() }), transport: LocalShell)) { return Present { value: concat("the job user could not be ensured in group ", printer_state_group() as String) } }
-  match printer_state_parent_identity_leg_on_host(tree: tree, transport: LocalShell) {
+fn ensure_printer_state_directories(tree: gunbc.host_state_root.HostStateTree) -> String? {
+  if !gunbc.host.host_effect_realize.run_argv_transport_succeeded(outcome: gunbc.host.host_effect_realize.run_argv_over_host_effect_transport(command: gunbc.executor_privileged_operation.executor_privileged_operation_elevated_command(op: (gunbc.executor_privileged_operation.EnsureSupplementaryGroupMembership { login: gunbc.runner.runner_host_deploy.srv1_runner_host_spec.job_user, group: gunbc.fleet.printer_workflow_artifact.printer_state_group() })), transport: gunbc.host.host_effect.LocalShell)) { return Present { value: concat("the job user could not be ensured in group ", gunbc.fleet.printer_workflow_artifact.printer_state_group() as String) } }
+  match gunbc.fleet.printer_state_parent_reown_host.printer_state_parent_identity_leg_on_host(tree: tree, transport: gunbc.host.host_effect.LocalShell) {
     Present { value: reason } => return Present { value: reason }
     Absent => {}
   }
-  fold(printer_state_directories(tree: tree), init: none, f: (refused, d) => match refused {
+  fold(gunbc.fleet.printer_state_layout.printer_state_directories(tree: tree), init: none, f: (refused, d) => match refused {
     Present { value: r } => Present { value: r }
     Absent => {
-      let outcome = live_deploy_apply_ensure_directory_on_host(target: d, transport: LocalShell)
-      if owned_directory_outcome_converged(o: outcome) { none } else { Present { value: owned_directory_outcome_detail(o: outcome) } }
+      let outcome = gunbc.host.host_effect_realize.live_deploy_apply_ensure_directory_on_host(target: d, transport: gunbc.host.host_effect.LocalShell)
+      if gunbc.owned_directory.owned_directory_outcome_converged(o: outcome) { none } else { Present { value: gunbc.owned_directory.owned_directory_outcome_detail(o: outcome) } }
     }
   })
 }
 
-fn prepare_and_record(tree: HostStateTree, requests: PrintRequestStore, request: PrintRequest, source_revision: NonEmptyStr, run_id: String) -> RecordRead {
-  let output = join([print_run_directory(tree: tree) as String, "/", request_record_name(request_id: request.request_id), "-", run_id], "")
-  let plates = match plate_plan_files(request: request) {
+fn prepare_and_record(tree: gunbc.host_state_root.HostStateTree, requests: gunbc.fleet.print_record_stores.PrintRequestStore, request: gunbc.fleet.print_request.PrintRequest, source_revision: std.types.NonEmptyStr, run_id: String) -> gunbc.fleet.print_record_stores.RecordRead {
+  let output = join([gunbc.fleet.printer_workflow_artifact.print_run_directory(tree: tree) as String, "/", gunbc.fleet.print_request.request_record_name(request_id: request.request_id), "-", run_id], "")
+  let plates = match gunbc.fleet.print_request.plate_plan_files(request: request) {
     Present { value: p } => p
-    Absent => return RecordRefused { cause: "Plate name must be lowercase letters, digits and hyphens, beginning with a letter or digit" }
+    Absent => return gunbc.fleet.print_record_stores.RecordRefused { cause: "Plate name must be lowercase letters, digits and hyphens, beginning with a letter or digit" }
   }
-  match print_recipe_from_wire(s: request.recipe as String) {
-    Absent => return RecordRefused { cause: "Unknown print recipe" }
-    Present { value: r } => match pair_recipe_with_printer(readings: plate_cycler_readings, inventory: owned_printer_inventory, recipe: r, printer: request.printer) {
-      PlateCyclerMismatch { cause: c } => return RecordRefused { cause: c as String }
-      PlateCyclerPaired => {}
+  match product.printing.print_recipe.print_recipe_from_wire(s: request.recipe as String) {
+    Absent => return gunbc.fleet.print_record_stores.RecordRefused { cause: "Unknown print recipe" }
+    Present { value: r } => match gunbc.fleet.printer_plate_cycler.pair_recipe_with_printer(readings: gunbc.fleet.printer_plate_cycler.plate_cycler_readings, inventory: product.printed_chassis.manufacturing_manifest.owned_printer_inventory, recipe: r, printer: request.printer) {
+      gunbc.fleet.printer_plate_cycler.PlateCyclerMismatch { cause: c } => return gunbc.fleet.print_record_stores.RecordRefused { cause: c as String }
+      gunbc.fleet.printer_plate_cycler.PlateCyclerPaired => {}
     }
   }
-  match prepare_request_plates(plates: plates, output: output, recipe: request.recipe as String, source_revision: source_revision as String, root: request.root as String) {
-    RequestPlateRefused { cause: c } => RecordRefused { cause: concat("Preparation refused: ", c) }
-    RequestPlatePrepared { artifact: a, path: located } => {
-      let record = PrintRequestRecord { request: request, source_revision: source_revision, artifact_sha256: a, artifact_location: located as NonEmptyStr, attempt_id: print_attempt_id(request: request, artifact_sha256: a) }
-      print_request_record(store: requests, record: record)
+  match product.printed_chassis.print_workflow.prepare_request_plates(plates: plates, output: output, recipe: request.recipe as String, source_revision: source_revision as String, root: request.root as String) {
+    product.printed_chassis.print_workflow.RequestPlateRefused { cause: c } => gunbc.fleet.print_record_stores.RecordRefused { cause: concat("Preparation refused: ", c) }
+    product.printed_chassis.print_workflow.RequestPlatePrepared { artifact: a, path: located } => {
+      let record = gunbc.fleet.print_request.PrintRequestRecord { request: request, source_revision: source_revision, artifact_sha256: a, artifact_location: located as std.types.NonEmptyStr, attempt_id: gunbc.fleet.print_request.print_attempt_id(request: request, artifact_sha256: a) }
+      gunbc.fleet.print_record_stores.print_request_record(store: requests, record: record)
     }
   }
 }
 
 type CredentialVersionResolution
-  = CredentialVersionResolved { resolved_version: NonEmptyStr }
+  = CredentialVersionResolved { resolved_version: std.types.NonEmptyStr }
   | CredentialVersionUnresolved { cause: String }
 
-fn resolve_credential_version(printer: PhysicalAssetIdentity, credential_source: PrinterCredentialSource) -> CredentialVersionResolution {
+fn resolve_credential_version(printer: product.placement_supply.PhysicalAssetIdentity, credential_source: gunbc.fleet.printer_credential_source.PrinterCredentialSource) -> CredentialVersionResolution {
   match credential_source {
-    HostCustodyCredentialSource { run_id: _ } => match read_printer_custody_version(printer: printer) {
-      PrinterCustodyVersionPresent { version: v, record: _ } => CredentialVersionResolved { resolved_version: v }
-      PrinterCustodyVersionRefused { cause: c } => CredentialVersionUnresolved { cause: c }
+    gunbc.fleet.printer_credential_source.HostCustodyCredentialSource { run_id: _ } => match gunbc.fleet.printer_credential_source.read_printer_custody_version(printer: printer) {
+      gunbc.fleet.printer_credential_source.PrinterCustodyVersionPresent { version: v, record: _ } => CredentialVersionResolved { resolved_version: v }
+      gunbc.fleet.printer_credential_source.PrinterCustodyVersionRefused { cause: c } => CredentialVersionUnresolved { cause: c }
     }
-    SecretManagerCredentialSource { token_source } =>
-      resolve_credential_version_from_google_source(printer: printer, source: PrinterGoogleTokenSource { token_source: token_source })
-    MintAtUseCredentialSource { mint } =>
-      resolve_credential_version_from_google_source(printer: printer, source: PrinterGoogleMintAtUse { mint: mint })
+    gunbc.fleet.printer_credential_source.SecretManagerCredentialSource { token_source } =>
+      resolve_credential_version_from_google_source(printer: printer, source: gunbc.fleet.printer_credential_source.PrinterGoogleTokenSource { token_source: token_source })
+    gunbc.fleet.printer_credential_source.MintAtUseCredentialSource { mint } =>
+      resolve_credential_version_from_google_source(printer: printer, source: gunbc.fleet.printer_credential_source.PrinterGoogleMintAtUse { mint: mint })
   }
 }
 
-fn resolve_credential_version_from_google_source(printer: PhysicalAssetIdentity, source: GooglePrinterCredentialSource) -> CredentialVersionResolution {
-  match resolve_printer_google_token(source: source) {
-    MintAtUseTokenPresent { token: token } =>
+fn resolve_credential_version_from_google_source(printer: product.placement_supply.PhysicalAssetIdentity, source: gunbc.fleet.printer_credential_source.GooglePrinterCredentialSource) -> CredentialVersionResolution {
+  match gunbc.fleet.printer_mint_at_use.resolve_printer_google_token(source: source) {
+    gunbc.fleet.printer_mint_at_use.MintAtUseTokenPresent { token: token } =>
       match resolve_secret_manager_credential_version(printer: printer, token: token) {
         Present { value: v } => CredentialVersionResolved { resolved_version: v }
         Absent => CredentialVersionUnresolved { cause: "Printer credential version could not be resolved from the registry" }
       }
-    MintAtUseTokenRefused { cause: c } => CredentialVersionUnresolved { cause: c }
+    gunbc.fleet.printer_mint_at_use.MintAtUseTokenRefused { cause: c } => CredentialVersionUnresolved { cause: c }
   }
 }
 
-fn pass_credential_version(claimed: Bool, claims: PrinterStartClaims, claim_key: NonEmptyStr, printer: PhysicalAssetIdentity, credential_source: PrinterCredentialSource) -> CredentialVersionResolution {
+fn pass_credential_version(claimed: Bool, claims: gunbc.fleet.printer_actuation.PrinterStartClaims, claim_key: std.types.NonEmptyStr, printer: product.placement_supply.PhysicalAssetIdentity, credential_source: gunbc.fleet.printer_credential_source.PrinterCredentialSource) -> CredentialVersionResolution {
   if claimed {
-    match printer_start_claim_version(claims: claims, key: claim_key) {
+    match gunbc.fleet.printer_actuation.printer_start_claim_version(claims: claims, key: claim_key) {
       Present { value: v } => CredentialVersionResolved { resolved_version: v }
       Absent => CredentialVersionUnresolved { cause: "The attempt's claim does not carry a readable credential version; inspect it" }
     }
@@ -138,48 +76,48 @@ fn pass_credential_version(claimed: Bool, claims: PrinterStartClaims, claim_key:
   }
 }
 
-fn resolve_secret_manager_credential_version(printer: PhysicalAssetIdentity, token: Secret) -> NonEmptyStr? {
-  match printer_access_code_locus(printer: printer) {
-    PrinterAccessCodeLocusUnknown { printer: _ } => none
-    PrinterAccessCodeLocusConflict { printer: _, matches: _ } => none
-    PrinterAccessCodeDesiredLocusFound { locus: locus } =>
-      match fetch_secret_ref_credential_with_token(secret_ref: secret_ref_pin_version(ref: locus.secret, version: "latest"), access_token: token) {
-        SecretCredentialReady { credential: c, resolved_version: version } => if (c as String) == "" { none } else {
-          match sm_resolved_version_id(identity: version) { SmVersionIdProjected { version: v } => Present { value: v as NonEmptyStr } SmVersionIdNotAVersionResource { supplied: _ } => none }
+fn resolve_secret_manager_credential_version(printer: product.placement_supply.PhysicalAssetIdentity, token: Secret) -> std.types.NonEmptyStr? {
+  match gunbc.fleet.fleet_printer_access.printer_access_code_locus(printer: printer) {
+    gunbc.fleet.fleet_printer_access.PrinterAccessCodeLocusUnknown { printer: _ } => none
+    gunbc.fleet.fleet_printer_access.PrinterAccessCodeLocusConflict { printer: _, matches: _ } => none
+    gunbc.fleet.fleet_printer_access.PrinterAccessCodeDesiredLocusFound { locus: locus } =>
+      match gunbc.auth.secret_ref_credential.fetch_secret_ref_credential_with_token(secret_ref: gunbc.secret_provision.secret_ref_pin_version(ref: locus.secret, version: "latest"), access_token: token) {
+        gunbc.auth.secret_ref_credential.SecretCredentialReady { credential: c, resolved_version: version } => if (c as String) == "" { none } else {
+          match extdeps.cloud.gcp.secret_manager.sm_resolved_version_id(identity: version) { extdeps.cloud.gcp.secret_manager.SmVersionIdProjected { version: v } => Present { value: v as std.types.NonEmptyStr } extdeps.cloud.gcp.secret_manager.SmVersionIdNotAVersionResource { supplied: _ } => none }
         }
-        SecretCredentialAccessUpsertRequired { plan: _ } => none
-        SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } => none
-        SecretCredentialFetchRefused { reason: _ } => none
-        SecretCredentialResolvedVersionMismatch { requested: _, resolved: _ } => none
+        gunbc.auth.secret_ref_credential.SecretCredentialAccessUpsertRequired { plan: _ } => none
+        gunbc.auth.secret_ref_credential.SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } => none
+        gunbc.auth.secret_ref_credential.SecretCredentialFetchRefused { reason: _ } => none
+        gunbc.auth.secret_ref_credential.SecretCredentialResolvedVersionMismatch { requested: _, resolved: _ } => none
       }
   }
 }
 
-fn copy_verified(record: PrintRequestRecord, path: String) -> Bool {
-  shell.Copy.File(source: record.artifact_location as FilePath, destination: path as FilePath).success &&
-  (match sha256sum_file_digest_via_shell(path: path as NonEmptyStr) {
-    Sha256FileDigest { digest: d } => (d.hex as String) == (record.artifact_sha256.hex as String)
-    Sha256FileDigestUnavailable { path: _, reason: _ } => false
+fn copy_verified(record: gunbc.fleet.print_request.PrintRequestRecord, path: String) -> Bool {
+  extdeps.shell.shell.Copy.File(source: record.artifact_location as std.types.FilePath, destination: path as std.types.FilePath).success &&
+  (match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: path as std.types.NonEmptyStr) {
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: d } => (d.hex as String) == (record.artifact_sha256.hex as String)
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => false
   })
 }
 
-fn session_report(printer: PhysicalAssetIdentity, version: NonEmptyStr, credential_source: PrinterCredentialSource) -> String? {
-  match read_existing_printer_session(printer: printer, version: version, credential_source: credential_source) {
-    PrinterSessionRefused { cause: _ } => none
-    PrinterSessionReady { session: s } => match report_using_session(session: s) { ProcessOutputPresent { text: t } => Present { value: t } ProcessOutputAbsent => none ProcessRefused { exit_code: _, stderr: _ } => none }
+fn session_report(printer: product.placement_supply.PhysicalAssetIdentity, version: std.types.NonEmptyStr, credential_source: gunbc.fleet.printer_credential_source.PrinterCredentialSource) -> String? {
+  match gunbc.fleet.fleet_printer_access.read_existing_printer_session(printer: printer, version: version, credential_source: credential_source) {
+    gunbc.fleet.fleet_printer_access.PrinterSessionRefused { cause: _ } => none
+    gunbc.fleet.fleet_printer_access.PrinterSessionReady { session: s } => match gunbc.fleet.printer_report.report_using_session(session: s) { extdeps.shell.exec.ProcessOutputPresent { text: t } => Present { value: t } extdeps.shell.exec.ProcessOutputAbsent => none extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => none }
   }
 }
 
 type PrintPassRoute
   = PrintPassPrepare
-  | PrintPassStartRecorded { record: PrintRequestRecord }
+  | PrintPassStartRecorded { record: gunbc.fleet.print_request.PrintRequestRecord }
   | PrintPassRecordRefused { cause: String }
 
-fn print_pass_route(record: RecordRead) -> PrintPassRoute {
+fn print_pass_route(record: gunbc.fleet.print_record_stores.RecordRead) -> PrintPassRoute {
   match record {
-    RecordRefused { cause: c } => PrintPassRecordRefused { cause: c }
-    RecordAbsent => PrintPassPrepare
-    RecordPresent { record: r } => PrintPassStartRecorded { record: r }
+    gunbc.fleet.print_record_stores.RecordRefused { cause: c } => PrintPassRecordRefused { cause: c }
+    gunbc.fleet.print_record_stores.RecordAbsent => PrintPassPrepare
+    gunbc.fleet.print_record_stores.RecordPresent { record: r } => PrintPassStartRecorded { record: r }
   }
 }
 
@@ -191,79 +129,79 @@ fn print_pass_refusal_text(route: PrintPassRoute) -> String {
   }
 }
 
-fn converge_print(tree: HostStateTree, request: PrintRequest, source_revision: NonEmptyStr, run_id: String, credential_source: PrinterCredentialSource) -> ProcessExit {
-  let host = os.Hostname.ReadShort()
-  if !host.success || trim(s: host.value) != (printer_lan_host_identity() as String) { return exit_failure(reason: "Print convergence runs on the modeled printer LAN host") }
-  match ensure_printer_state_directories(tree: tree) { Present { value: r } => return exit_failure(reason: concat("Printer state directory not converged: ", r)) Absent => {} }
-  let requests = match print_request_store(tree: tree) { PrintRequestStoreReady { store: x } => x PrintRequestStoreUnready { detail: d } => return exit_failure(reason: concat("Print request records unavailable: ", d)) }
-  let completions = match print_completion_store(tree: tree) { PrintCompletionStoreReady { store: x } => x PrintCompletionStoreUnready { detail: d } => return exit_failure(reason: concat("Print completion records unavailable: ", d)) }
-  let claims = match printer_start_claims(tree: tree) { PrinterStartClaimsReady { store: x } => x PrinterStartClaimsUnready { detail: d } => return exit_failure(reason: concat("Printer start claims unavailable: ", d)) }
-  let start_evidence = match start_evidence_store(tree: tree) { StartEvidenceStoreReady { store: x } => x StartEvidenceStoreUnready { detail: d } => return exit_failure(reason: concat("Printer start evidence unavailable: ", d)) }
-  let route = print_pass_route(record: print_request_read(store: requests, request: request))
+fn converge_print(tree: gunbc.host_state_root.HostStateTree, request: gunbc.fleet.print_request.PrintRequest, source_revision: std.types.NonEmptyStr, run_id: String, credential_source: gunbc.fleet.printer_credential_source.PrinterCredentialSource) -> std.process.ProcessExit {
+  let host = extdeps.tools.hostname.os.Hostname.ReadShort()
+  if !host.success || std.algebra.trim(s: host.value) != (gunbc.fleet.printer_federation.printer_lan_host_identity() as String) { return std.process.exit_failure(reason: "Print convergence runs on the modeled printer LAN host") }
+  match ensure_printer_state_directories(tree: tree) { Present { value: r } => return std.process.exit_failure(reason: concat("Printer state directory not converged: ", r)) Absent => {} }
+  let requests = match gunbc.fleet.print_record_stores.print_request_store(tree: tree) { gunbc.fleet.print_record_stores.PrintRequestStoreReady { store: x } => x gunbc.fleet.print_record_stores.PrintRequestStoreUnready { detail: d } => return std.process.exit_failure(reason: concat("Print request records unavailable: ", d)) }
+  let completions = match gunbc.fleet.print_record_stores.print_completion_store(tree: tree) { gunbc.fleet.print_record_stores.PrintCompletionStoreReady { store: x } => x gunbc.fleet.print_record_stores.PrintCompletionStoreUnready { detail: d } => return std.process.exit_failure(reason: concat("Print completion records unavailable: ", d)) }
+  let claims = match gunbc.fleet.printer_actuation.printer_start_claims(tree: tree) { gunbc.fleet.printer_actuation.PrinterStartClaimsReady { store: x } => x gunbc.fleet.printer_actuation.PrinterStartClaimsUnready { detail: d } => return std.process.exit_failure(reason: concat("Printer start claims unavailable: ", d)) }
+  let start_evidence = match gunbc.fleet.printer_start_evidence_store.start_evidence_store(tree: tree) { gunbc.fleet.printer_start_evidence_store.StartEvidenceStoreReady { store: x } => x gunbc.fleet.printer_start_evidence_store.StartEvidenceStoreUnready { detail: d } => return std.process.exit_failure(reason: concat("Printer start evidence unavailable: ", d)) }
+  let route = print_pass_route(record: gunbc.fleet.print_record_stores.print_request_read(store: requests, request: request))
   let record = match route {
-    PrintPassRecordRefused { cause: _ } => return exit_failure(reason: print_pass_refusal_text(route: route))
+    PrintPassRecordRefused { cause: _ } => return std.process.exit_failure(reason: print_pass_refusal_text(route: route))
     PrintPassStartRecorded { record: r } => r
-    PrintPassPrepare => match print_action(s: print_standing(evidence: NoRequestRecord)) {
-      Prepare => match prepare_and_record(tree: tree, requests: requests, request: request, source_revision: source_revision, run_id: run_id) {
-        RecordPresent { record: r } => return write_receipt(printer: r.request.printer, standing: "prepared", version: "", remote: "", digest: r.artifact_sha256.hex as String, credential_source: credential_source)
-        RecordRefused { cause: c } => return exit_failure(reason: c)
-        RecordAbsent => return exit_failure(reason: "Preparation produced no record")
+    PrintPassPrepare => match gunbc.fleet.print_request.print_action(s: gunbc.fleet.print_request.print_standing(evidence: gunbc.fleet.print_request.NoRequestRecord)) {
+      gunbc.fleet.print_request.Prepare => match prepare_and_record(tree: tree, requests: requests, request: request, source_revision: source_revision, run_id: run_id) {
+        gunbc.fleet.print_record_stores.RecordPresent { record: r } => return gunbc.fleet.printer_receipt.write_receipt(printer: r.request.printer, standing: "prepared", version: "", remote: "", digest: r.artifact_sha256.hex as String, credential_source: credential_source)
+        gunbc.fleet.print_record_stores.RecordRefused { cause: c } => return std.process.exit_failure(reason: c)
+        gunbc.fleet.print_record_stores.RecordAbsent => return std.process.exit_failure(reason: "Preparation produced no record")
       }
-      _ => return exit_failure(reason: "An unrecorded request admits only preparation")
+      _ => return std.process.exit_failure(reason: "An unrecorded request admits only preparation")
     }
   }
-  let claim_key = attempt_claim_key(attempt: record.attempt_id as String)
-  let remote = remote_name_for_attempt(content: sha256_digest(hex: record.artifact_sha256.hex as NonEmptyStr), attempt: record.attempt_id)
-  let completed = match print_completion_presence(store: completions, claim_key: claim_key) { CompletionListed => true CompletionNotListed => false CompletionPresenceUnreadable { cause: _ } => return exit_failure(reason: "Print completion records unreadable; standing cannot be derived") }
-  let claimed = match printer_start_claim_listed(claims: claims, key: claim_key) { Present { value: b } => b Absent => return exit_failure(reason: "Start claims unreadable; standing cannot be derived") }
+  let claim_key = gunbc.fleet.printer_actuation.attempt_claim_key(attempt: record.attempt_id as String)
+  let remote = gunbc.fleet.printer_project_delivery.remote_name_for_attempt(content: extdeps.crypto.hash.sha256_digest(hex: record.artifact_sha256.hex as std.types.NonEmptyStr), attempt: record.attempt_id)
+  let completed = match gunbc.fleet.print_record_stores.print_completion_presence(store: completions, claim_key: claim_key) { gunbc.fleet.print_record_stores.CompletionListed => true gunbc.fleet.print_record_stores.CompletionNotListed => false gunbc.fleet.print_record_stores.CompletionPresenceUnreadable { cause: _ } => return std.process.exit_failure(reason: "Print completion records unreadable; standing cannot be derived") }
+  let claimed = match gunbc.fleet.printer_actuation.printer_start_claim_listed(claims: claims, key: claim_key) { Present { value: b } => b Absent => return std.process.exit_failure(reason: "Start claims unreadable; standing cannot be derived") }
   let version = match pass_credential_version(claimed: claimed, claims: claims, claim_key: claim_key, printer: record.request.printer, credential_source: credential_source) {
     CredentialVersionResolved { resolved_version: v } => v
-    CredentialVersionUnresolved { cause: c } => return exit_failure(reason: c)
+    CredentialVersionUnresolved { cause: c } => return std.process.exit_failure(reason: c)
   }
   let observed = if completed { none } else {
-    match session_report(printer: record.request.printer, version: version, credential_source: credential_source) { Present { value: t } => Present { value: t } Absent => return exit_failure(reason: "Printer observation unavailable; standing cannot be derived and nothing was sent") }
+    match session_report(printer: record.request.printer, version: version, credential_source: credential_source) { Present { value: t } => Present { value: t } Absent => return std.process.exit_failure(reason: "Printer observation unavailable; standing cannot be derived and nothing was sent") }
   }
   let evidence = match observed {
-    Absent => match print_completion_standing(store: completions, claim_key: claim_key, record: record, remote: remote) {
-      CompletionMatchesRequest => CompletionRecorded
-      CompletionDoesNotMatchRequest => CompletionRecordMismatched
-      CompletionUnreadable { cause: c } => return exit_failure(reason: concat("Completion record unreadable, standing cannot be derived: ", c))
+    Absent => match gunbc.fleet.print_record_stores.print_completion_standing(store: completions, claim_key: claim_key, record: record, remote: remote) {
+      gunbc.fleet.print_record_stores.CompletionMatchesRequest => gunbc.fleet.print_request.CompletionRecorded
+      gunbc.fleet.print_record_stores.CompletionDoesNotMatchRequest => gunbc.fleet.print_request.CompletionRecordMismatched
+      gunbc.fleet.print_record_stores.CompletionUnreadable { cause: c } => return std.process.exit_failure(reason: concat("Completion record unreadable, standing cannot be derived: ", c))
     }
-    Present { value: report } => if claimed { ClaimedObserved { job: observe_job(text: report, remote: remote as String) } } else { RecordedNotClaimed { printer_ready: report_allows_start(text: report) } }
+    Present { value: report } => if claimed { gunbc.fleet.print_request.ClaimedObserved { job: gunbc.fleet.printer_job_monitor.observe_job(text: report, remote: remote as String) } } else { gunbc.fleet.print_request.RecordedNotClaimed { printer_ready: gunbc.fleet.printer_actuation.report_allows_start(text: report) } }
   }
-  let standing = print_standing(evidence: evidence)
+  let standing = gunbc.fleet.print_request.print_standing(evidence: evidence)
   let name = match standing {
-    PrinterBusy => match observed { Present { value: t } => join([print_standing_name(s: standing), "; printer reports ", report_readiness_reading(text: t)], "") Absent => print_standing_name(s: standing) }
-    _ => print_standing_name(s: standing)
+    gunbc.fleet.print_request.PrinterBusy => match observed { Present { value: t } => join([gunbc.fleet.print_request.print_standing_name(s: standing), "; printer reports ", gunbc.fleet.printer_actuation.report_readiness_reading(text: t)], "") Absent => gunbc.fleet.print_request.print_standing_name(s: standing) }
+    _ => gunbc.fleet.print_request.print_standing_name(s: standing)
   }
-  match print_action(s: standing) {
-    Prepare => exit_failure(reason: "A recorded request cannot need preparation")
-    ObserveOnly => write_receipt(printer: record.request.printer, standing: name, version: version as String, remote: remote as String, digest: record.artifact_sha256.hex as String, credential_source: credential_source)
-    Stop => match write_receipt(printer: record.request.printer, standing: name, version: version as String, remote: remote as String, digest: record.artifact_sha256.hex as String, credential_source: credential_source) {
-      _ => exit_failure(reason: concat(name, ": a person must inspect the printer and the attempt's records; this request will not start again"))
+  match gunbc.fleet.print_request.print_action(s: standing) {
+    gunbc.fleet.print_request.Prepare => std.process.exit_failure(reason: "A recorded request cannot need preparation")
+    gunbc.fleet.print_request.ObserveOnly => gunbc.fleet.printer_receipt.write_receipt(printer: record.request.printer, standing: name, version: version as String, remote: remote as String, digest: record.artifact_sha256.hex as String, credential_source: credential_source)
+    gunbc.fleet.print_request.Stop => match gunbc.fleet.printer_receipt.write_receipt(printer: record.request.printer, standing: name, version: version as String, remote: remote as String, digest: record.artifact_sha256.hex as String, credential_source: credential_source) {
+      _ => std.process.exit_failure(reason: concat(name, ": a person must inspect the printer and the attempt's records; this request will not start again"))
     }
-    RecordCompletion => {
-      let report = match observed { Present { value: t } => t Absent => return exit_failure(reason: "Completion standing without the observation that derived it") }
-      match print_completion_record(store: completions, claim_key: claim_key, text: completion_text(record: record, remote: remote, run_id: run_id, report: report)) {
-        CompletionWriteRefused { cause: c } => return exit_failure(reason: concat("Completion observed but its record cannot be written: ", c))
-        CompletionWritten => {}
+    gunbc.fleet.print_request.RecordCompletion => {
+      let report = match observed { Present { value: t } => t Absent => return std.process.exit_failure(reason: "Completion standing without the observation that derived it") }
+      match gunbc.fleet.print_record_stores.print_completion_record(store: completions, claim_key: claim_key, text: gunbc.fleet.print_request.completion_text(record: record, remote: remote, run_id: run_id, report: report)) {
+        gunbc.fleet.print_record_stores.CompletionWriteRefused { cause: c } => return std.process.exit_failure(reason: concat("Completion observed but its record cannot be written: ", c))
+        gunbc.fleet.print_record_stores.CompletionWritten => {}
       }
-      write_receipt(printer: record.request.printer, standing: "completed", version: version as String, remote: remote as String, digest: record.artifact_sha256.hex as String, credential_source: credential_source)
+      gunbc.fleet.printer_receipt.write_receipt(printer: record.request.printer, standing: "completed", version: version as String, remote: remote as String, digest: record.artifact_sha256.hex as String, credential_source: credential_source)
     }
-    RequestBedClearThenStart => {
-      let path = join([print_run_directory(tree: tree) as String, "/", record.attempt_id as String, "-", run_id, ".3mf"], "")
-      let tray = match print_recipe_from_wire(s: record.request.recipe as String) {
-        Absent => return exit_failure(reason: "The recorded recipe is not a declared print recipe; nothing requested or sent")
-        Present { value: recipe } => match pair_recipe_with_printer(readings: plate_cycler_readings, inventory: owned_printer_inventory, recipe: recipe, printer: record.request.printer) {
-          PlateCyclerMismatch { cause: c } => return exit_failure(reason: concat(c as String, "; nothing requested or sent"))
-          PlateCyclerPaired => match select_ams_tray(printer: record.request.printer, material: recipe.material) {
-          AmsTrayRefused { cause: c } => return exit_failure(reason: concat("AmsTrayRefused: ", c as String))
-          AmsTraySelected { tray: t, slot: _ } => t
+    gunbc.fleet.print_request.RequestBedClearThenStart => {
+      let path = join([gunbc.fleet.printer_workflow_artifact.print_run_directory(tree: tree) as String, "/", record.attempt_id as String, "-", run_id, ".3mf"], "")
+      let tray = match product.printing.print_recipe.print_recipe_from_wire(s: record.request.recipe as String) {
+        Absent => return std.process.exit_failure(reason: "The recorded recipe is not a declared print recipe; nothing requested or sent")
+        Present { value: recipe } => match gunbc.fleet.printer_plate_cycler.pair_recipe_with_printer(readings: gunbc.fleet.printer_plate_cycler.plate_cycler_readings, inventory: product.printed_chassis.manufacturing_manifest.owned_printer_inventory, recipe: recipe, printer: record.request.printer) {
+          gunbc.fleet.printer_plate_cycler.PlateCyclerMismatch { cause: c } => return std.process.exit_failure(reason: concat(c as String, "; nothing requested or sent"))
+          gunbc.fleet.printer_plate_cycler.PlateCyclerPaired => match gunbc.fleet.printer_ams_loading.select_ams_tray(printer: record.request.printer, material: recipe.material) {
+          gunbc.fleet.printer_ams_loading.AmsTrayRefused { cause: c } => return std.process.exit_failure(reason: concat("AmsTrayRefused: ", c as String))
+          gunbc.fleet.printer_ams_loading.AmsTraySelected { tray: t, slot: _ } => t
           }
         }
       }
-      if !copy_verified(record: record, path: path) { return exit_failure(reason: "The recorded artifact is missing or no longer hashes to its recorded digest; prepare under a new request id") }
-      approve_and_print(printer: record.request.printer as String, claims: claims, evidence: start_evidence, path: path, digest: record.artifact_sha256.hex as String, version: version as String, attempt: record.attempt_id as String, credential_source: credential_source, ams_tray: tray)
+      if !copy_verified(record: record, path: path) { return std.process.exit_failure(reason: "The recorded artifact is missing or no longer hashes to its recorded digest; prepare under a new request id") }
+      gunbc.fleet.printer_operator_approval.approve_and_print(printer: record.request.printer as String, claims: claims, evidence: start_evidence, path: path, digest: record.artifact_sha256.hex as String, version: version as String, attempt: record.attempt_id as String, credential_source: credential_source, ams_tray: tray)
     }
   }
 }
