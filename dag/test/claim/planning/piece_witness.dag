@@ -37,6 +37,53 @@ fn seed_checks_only(work: gunbc.planning.piece.Piece) -> Bool {
   })
 }
 
+fn checker_needs_both_uses(checker: gunbc.planning.piece.Piece, patterns: gunbc.planning.piece.Piece, calls: gunbc.planning.piece.Piece, declarations: gunbc.planning.piece.Piece) -> Bool {
+  gunbc.planning.piece.id_in(ids: patterns.needs, id: declarations.id)
+    && gunbc.planning.piece.id_in(ids: calls.needs, id: declarations.id)
+    && gunbc.planning.piece.id_in(ids: checker.needs, id: patterns.id)
+    && gunbc.planning.piece.id_in(ids: checker.needs, id: calls.id)
+}
+
+test fn each_checker_consumes_patterns_and_applications_of_its_own_declarations() -> Bool {
+  checker_needs_both_uses(checker: gunbc.planning.piece.v1_one_type_checker.v1_one_type_checker, patterns: gunbc.planning.piece.v1_checked_patterns.v1_checked_patterns, calls: gunbc.planning.piece.v1_checked_applications.v1_checked_applications, declarations: gunbc.planning.piece.v1_checked_declarations.v1_checked_declarations)
+    && checker_needs_both_uses(checker: gunbc.planning.piece.v2_shared_type_check.v2_shared_type_check, patterns: gunbc.planning.piece.v2_checked_patterns.v2_checked_patterns, calls: gunbc.planning.piece.v2_checked_applications.v2_checked_applications, declarations: gunbc.planning.piece.v2_checked_declarations.v2_checked_declarations)
+    && gunbc.planning.piece.id_in(ids: gunbc.planning.piece.v2_shared_type_check.v2_shared_type_check.needs, id: gunbc.planning.piece.v2_inferred_tree_completeness.v2_inferred_tree_completeness.id)
+}
+
+test fn seed_consumption_needs_effects_and_typing_without_waiting_for_native_recovery() -> Bool {
+  let work = gunbc.planning.result.deliverers(plan: gunbc.planning.plan.plan, result: gunbc.planning.result.v1_checked_meaning_preserved.v1_checked_meaning_preserved.id)
+  let reached = gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan), piece: gunbc.planning.piece.v1_consume_checked_uses.v1_consume_checked_uses.id)
+  set_contains(reached, gunbc.planning.piece.v1_one_type_checker.v1_one_type_checker.id)
+    && set_contains(reached, gunbc.planning.piece.effect_analysis_covers_resources_and_callable_values.effect_analysis_covers_resources_and_callable_values.id)
+    && all(filter(gunbc.planning.plan.plan.pieces, p => set_contains(reached, p.id)), p => seed_checks_only(work: p))
+    && any(work, p => (p.id as String) == (gunbc.planning.piece.v1_consume_checked_uses.v1_consume_checked_uses.id as String)
+      && checks_subject(work: p, subject: gunbc.planning.result.v1_checked_meaning_preserved.v1_consume_checked_uses_witness_module))
+}
+
+test fn native_typing_alone_cannot_close_checked_consumption() -> Bool {
+  let work = gunbc.planning.result.deliverers(plan: gunbc.planning.plan.plan, result: gunbc.planning.result.v2_checked_meaning_preserved.v2_checked_meaning_preserved.id)
+  let reached = gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan), piece: gunbc.planning.piece.v2_consume_checked_uses.v2_consume_checked_uses.id)
+  set_contains(reached, gunbc.planning.piece.v2_shared_type_check.v2_shared_type_check.id)
+    && set_contains(reached, gunbc.planning.piece.demand_d13_dependency_demand.demand_d13_dependency_demand.id)
+    && set_contains(reached, gunbc.planning.piece.v2_target_realization_gate.v2_target_realization_gate.id)
+    && !set_contains(reached, gunbc.planning.piece.v1_one_type_checker.v1_one_type_checker.id)
+    && any(work, p => (p.id as String) == (gunbc.planning.piece.v2_consume_checked_uses.v2_consume_checked_uses.id as String)
+      && any(p.checks, c => match c {
+        gunbc.planning.piece.Tests { route: gunbc.planning.piece.NativeTyped, subject: gunbc.planning.piece.TestsOwed { module_path } } => module_path == gunbc.planning.result.v2_checked_meaning_preserved.v2_consume_checked_uses_witness_module.path
+        _ => false
+      })
+      && any(p.checks, c => match c {
+        gunbc.planning.piece.Tests { route: gunbc.planning.piece.SeedClaims, subject: gunbc.planning.piece.TestsOwed { module_path } } => module_path == gunbc.planning.result.v2_checked_meaning_preserved.v2_checked_projection_witness_module.path
+        _ => false
+      }))
+}
+
+test fn namespace_completion_and_phase_sealing_require_their_consumers() -> Bool {
+  gunbc.planning.piece.id_in(ids: gunbc.planning.piece.names_without_imports.names_without_imports.needs, id: gunbc.planning.piece.v1_consume_checked_uses.v1_consume_checked_uses.id)
+    && gunbc.planning.piece.id_in(ids: gunbc.planning.piece.names_without_imports.names_without_imports.needs, id: gunbc.planning.piece.v2_consume_checked_uses.v2_consume_checked_uses.id)
+    && gunbc.planning.piece.id_in(ids: gunbc.planning.piece.sealed_phases_and_the_checked_carrier.sealed_phases_and_the_checked_carrier.needs, id: gunbc.planning.piece.v2_consume_checked_uses.v2_consume_checked_uses.id)
+}
+
 test fn repository_cutover_requires_seed_evidence_and_leaves_native_recovery_to_the_compilers() -> Bool {
   let index = gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan)
   let rollout = gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.repository_source_cutover.repository_source_cutover.id)
