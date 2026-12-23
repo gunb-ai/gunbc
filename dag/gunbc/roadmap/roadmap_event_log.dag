@@ -550,7 +550,7 @@ fn roadmap_acceptance_receipt_members(r: gunbc.roadmap.roadmap_model.RoadmapAcce
   }
   [
     extdeps.languages.json.emit.json_kv(key: roadmap_event_identity_member, value: extdeps.languages.json.emit.json_string(s: r.identity as String)),
-    extdeps.languages.json.emit.json_kv(key: "criteria_digest", value: extdeps.languages.json.emit.json_string(s: std.content_hash.serialize_content_hash(hash: std.content_hash.Fnv1a64(r.criteria_digest)) as String)),
+    extdeps.languages.json.emit.json_kv(key: "criteria_digest", value: extdeps.languages.json.emit.json_string(s: std.content_hash.serialize_content_hash(hash: std.content_hash.as_content_hash_structural(structural: r.criteria_digest)) as String)),
     extdeps.languages.json.emit.json_kv(key: "red_control", value: extdeps.languages.json.emit.json_object(members: red_members)),
     extdeps.languages.json.emit.json_kv(key: "handback", value: extdeps.languages.json.emit.json_object(members: handback_members)),
     extdeps.languages.json.emit.json_kv(key: "accepted_by", value: extdeps.languages.json.emit.json_string(s: r.accepted_by)),
@@ -1790,7 +1790,7 @@ fn roadmap_history_unordered_reason(envs: std.types.List<RoadmapEventEnvelope>) 
 
 fn roadmap_acceptance_receipt_is_the_same(a: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt, b: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> Bool {
   a.identity == b.identity
-    && std.content_hash.serialize_content_hash(hash: std.content_hash.Fnv1a64(a.criteria_digest)) == std.content_hash.serialize_content_hash(hash: std.content_hash.Fnv1a64(b.criteria_digest))
+    && std.content_hash.serialize_content_hash(hash: std.content_hash.as_content_hash_structural(structural: a.criteria_digest)) == std.content_hash.serialize_content_hash(hash: std.content_hash.as_content_hash_structural(structural: b.criteria_digest))
 }
 
 fn roadmap_event_causal_chain(envs: std.types.List<RoadmapEventEnvelope>) -> std.types.List<RoadmapEventEnvelope>? {
