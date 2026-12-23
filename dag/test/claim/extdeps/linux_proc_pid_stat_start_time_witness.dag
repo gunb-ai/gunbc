@@ -1,0 +1,19 @@
+module test.claim.extdeps.linux_proc_pid_stat_start_time_witness
+
+fn stat_line_with_starttime(starttime: String) -> String {
+  join(["1337 (gunbc) R 1 1 1 1 0 0 0 0 0 0 0 10 20 0 0 0 0 2", starttime], " ")
+}
+
+test fn the_starttime_field_reads_as_a_natural_tick_count() -> Bool {
+  match extdeps.linux.proc_pid_stat.proc_pid_stat_start_time(content: stat_line_with_starttime(starttime: "12345")) {
+    extdeps.linux.proc_pid_stat.StartTimeObserved { ticks_since_boot: t } => t == 12345
+    _ => false
+  }
+}
+
+test fn a_negative_starttime_text_is_refused_as_unparseable() -> Bool {
+  match extdeps.linux.proc_pid_stat.proc_pid_stat_start_time(content: stat_line_with_starttime(starttime: "-1")) {
+    extdeps.linux.proc_pid_stat.StartTimeUnparseable { field: f } => f == "-1"
+    _ => false
+  }
+}
