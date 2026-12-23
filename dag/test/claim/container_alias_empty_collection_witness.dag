@@ -58,7 +58,7 @@ data well_typed_map_source: String = "module ca_well_typed\nimport std.types { B
 test data the_well_typed_map_call_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   blocking_total_row(source: well_typed_map_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
-data record_at_empty_map_source: String = "module ca_record\nimport std.types { Bool, String, Int, Map }\nimport std.algebra { empty_map }\ntype LocalPoint = { x: String, y: Int }\nfn use_point(p: LocalPoint) -> Bool { true }\nfn probe() -> Bool { use_point(p: empty_map()) }\n"
+data record_at_empty_map_source: String = "module ca_record\nimport std.types { Bool, String, Int, Map }\nimport std.algebra { empty_map }\ntype LocalPoint = { x: String, y: Int }\nfn use_point(p: LocalPoint) -> Bool { true }\nfn probe() -> Bool { use_point(p: { x: "k", y: 1 }) }\n"
 
 test data a_record_at_empty_map_is_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   located_row(source: record_at_empty_map_source, diagnostic_class: "DeclaredTypeNotInhabited", subject_name: "direct call argument for parameter 'p'", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
