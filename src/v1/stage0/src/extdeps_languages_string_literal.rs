@@ -44,7 +44,7 @@ pub fn escape_cooked_string_literal_body(s: String) -> String {
                 "\r".to_string(),
                 "\\r".to_string(),
             ),
-            "\t".to_string(),
+            "	".to_string(),
             "\\t".to_string(),
         ),
         "\x00".to_string(),
