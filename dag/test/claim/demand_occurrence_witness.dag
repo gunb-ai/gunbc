@@ -1,0 +1,162 @@
+module test.claim.demand_occurrence_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn arm(choice: String, taken: String, others: std.types.List<String>) -> std.demand_occurrence.ActivationStep {
+  std.demand_occurrence.TakesArm { choice: choice, arm: taken, other_arms: others }
+}
+
+data present_arm: std.demand_occurrence.ActivationStep = arm(choice: "outer", taken: "present", others: ["absent"])
+data absent_arm: std.demand_occurrence.ActivationStep = arm(choice: "outer", taken: "absent", others: ["present"])
+
+fn call(site: String, key: String, activation: std.types.List<std.demand_occurrence.ActivationStep>, uses: std.types.List<std.types.List<std.demand_occurrence.ActivationStep>>) -> std.demand_occurrence.DemandOccurrence<String> {
+  std.demand_occurrence.DemandOccurrence {
+    site: site,
+    activation: activation,
+    key: std.demand_occurrence.KeyEstablished { key: key },
+    purity: std.demand_occurrence.PurityProved,
+    uses: std.demand_occurrence.UsesEstablished { activations: uses }
+  }
+}
+
+fn used_call(site: String, key: String, activation: std.types.List<std.demand_occurrence.ActivationStep>) -> std.demand_occurrence.DemandOccurrence<String> {
+  call(site: site, key: key, activation: activation, uses: [[]])
+}
+
+fn with_purity(o: std.demand_occurrence.DemandOccurrence<String>, purity: std.demand_occurrence.PurityEvidence) -> std.demand_occurrence.DemandOccurrence<String> {
+  std.demand_occurrence.DemandOccurrence { site: o.site, activation: o.activation, key: o.key, purity: purity, uses: o.uses }
+}
+
+fn repeat_line(f: std.demand_occurrence.RepeatFinding<String>) -> String {
+  match f {
+    std.demand_occurrence.Repeated { first: a, again: b, key: k, reach: r } => match r {
+      std.demand_occurrence.SameRegion => join([k, " ", a, "=", b], "")
+      std.demand_occurrence.OnSomePathsAfterFirst => join([k, " ", a, "~", b], "")
+    }
+    std.demand_occurrence.RepeatUndecided { site: s, cause: c } => join([s, " undecided: ", c], "")
+  }
+}
+
+fn use_line(f: std.demand_occurrence.UseFinding<String>) -> String {
+  match f {
+    std.demand_occurrence.NeverUsed { site: s } => join([s, " never used"], "")
+    std.demand_occurrence.UnusedOnSomePaths { site: s } => join([s, " unused on some paths"], "")
+    std.demand_occurrence.UseUndecided { site: s, cause: c } => join([s, " undecided: ", c], "")
+  }
+}
+
+fn repeats(os: std.types.List<std.demand_occurrence.DemandOccurrence<String>>) -> String {
+  join(std.demand_occurrence.judge_demand_occurrences(in_evaluation_order: os).repeats |> map(f => repeat_line(f: f)), "; ")
+}
+
+fn uses(os: std.types.List<std.demand_occurrence.DemandOccurrence<String>>) -> String {
+  join(std.demand_occurrence.judge_demand_occurrences(in_evaluation_order: os).uses |> map(f => use_line(f: f)), "; ")
+}
+
+test fn alias_rhs_asked_twice_in_one_body_repeats() -> Bool {
+  repeats(os: [
+    used_call(site: "reader", key: "transparent_alias_rhs(item)", activation: []),
+    used_call(site: "rhs", key: "transparent_alias_rhs(item)", activation: []),
+  ]) == "transparent_alias_rhs(item) reader=rhs"
+}
+
+test fn status_label_asked_twice_in_one_arm_repeats() -> Bool {
+  repeats(os: [
+    used_call(site: "tone", key: "issue_status_label(view)", activation: [present_arm]),
+    used_call(site: "text", key: "issue_status_label(view)", activation: [present_arm]),
+  ]) == "issue_status_label(view) tone=text"
+}
+
+test fn a_call_with_no_arguments_repeats_like_any_other() -> Bool {
+  repeats(os: [
+    used_call(site: "a", key: "fleet_plan()", activation: []),
+    used_call(site: "b", key: "fleet_plan()", activation: []),
+    used_call(site: "c", key: "fleet_plan()", activation: []),
+  ]) == "fleet_plan() a=b; fleet_plan() a=c"
+}
+
+test fn one_binding_read_twice_is_one_producer() -> Bool {
+  let bound = [call(site: "let", key: "f(x)", activation: [], uses: [[], []])]
+  (repeats(os: bound) == "") && (uses(os: bound) == "")
+}
+
+test fn different_inputs_do_not_repeat() -> Bool {
+  repeats(os: [used_call(site: "a", key: "f(1)", activation: []), used_call(site: "b", key: "f(2)", activation: [])]) == ""
+}
+
+test fn equal_calls_in_opposite_arms_do_not_repeat() -> Bool {
+  repeats(os: [used_call(site: "a", key: "f(x)", activation: [present_arm]), used_call(site: "b", key: "f(x)", activation: [absent_arm])]) == ""
+}
+
+test fn a_later_call_on_some_paths_is_reported_apart() -> Bool {
+  repeats(os: [
+    used_call(site: "compare", key: "catalog(budgets)", activation: []),
+    used_call(site: "offered", key: "catalog(budgets)", activation: [present_arm]),
+  ]) == "catalog(budgets) compare~offered"
+}
+
+test fn nested_misses_repeat_against_the_first_lookup() -> Bool {
+  let second = arm(choice: "inner", taken: "absent", others: ["present"])
+  repeats(os: [
+    used_call(site: "chain", key: "spool_declaration(kind)", activation: []),
+    used_call(site: "terminals", key: "spool_declaration(kind)", activation: [absent_arm]),
+    used_call(site: "parked", key: "spool_declaration(kind)", activation: [absent_arm, second]),
+  ]) == "spool_declaration(kind) chain~terminals; spool_declaration(kind) chain~parked"
+}
+
+test fn an_earlier_call_that_may_not_have_run_is_undecided() -> Bool {
+  repeats(os: [used_call(site: "a", key: "f(x)", activation: [present_arm]), used_call(site: "b", key: "f(x)", activation: [])])
+    == "b undecided: an equal earlier call runs on some of the paths that reach this one"
+}
+
+test fn separate_choices_are_not_opposite_arms() -> Bool {
+  repeats(os: [
+    used_call(site: "a", key: "f(x)", activation: [present_arm]),
+    used_call(site: "b", key: "f(x)", activation: [arm(choice: "other", taken: "absent", others: ["present"])]),
+  ]) == "b undecided: an equal earlier call runs on some of the paths that reach this one"
+}
+
+test fn unknown_purity_or_key_is_undecided_and_an_effect_is_not_a_repeat() -> Bool {
+  let a = used_call(site: "a", key: "score(xs)", activation: [])
+  let b = used_call(site: "b", key: "score(xs)", activation: [])
+  let unknown = std.demand_occurrence.PurityUndetermined { cause: "unresolved callback" }
+  let unkeyed = std.demand_occurrence.DemandOccurrence { site: "k", activation: b.activation, key: std.demand_occurrence.KeyUndetermined { cause: "a computed argument" }, purity: b.purity, uses: b.uses }
+  (repeats(os: [with_purity(o: a, purity: unknown), with_purity(o: b, purity: unknown)]) == "b undecided: unresolved callback")
+    && (repeats(os: [with_purity(o: a, purity: std.demand_occurrence.EffectProved), with_purity(o: b, purity: std.demand_occurrence.EffectProved)]) == "")
+    && (repeats(os: [a, unkeyed]) == "k undecided: a computed argument")
+}
+
+test fn a_use_of_the_second_call_does_not_keep_the_first_alive() -> Bool {
+  let discarded = [
+    call(site: "discarded", key: "f(x)", activation: [], uses: []),
+    used_call(site: "result", key: "f(x)", activation: []),
+  ]
+  (uses(os: discarded) == "discarded never used") && (repeats(os: discarded) == "")
+}
+
+test fn three_calls_with_one_unused_still_repeat() -> Bool {
+  let three = [
+    call(site: "discarded", key: "f(x)", activation: [], uses: []),
+    used_call(site: "b", key: "f(x)", activation: []),
+    used_call(site: "c", key: "f(x)", activation: []),
+  ]
+  (uses(os: three) == "discarded never used") && (repeats(os: three) == "f(x) b=c")
+}
+
+test fn a_value_read_in_every_arm_or_only_one() -> Bool {
+  let inner_yes = arm(choice: "inner", taken: "yes", others: ["no"])
+  let inner_no = arm(choice: "inner", taken: "no", others: ["yes"])
+  (uses(os: [call(site: "edges", key: "e(m)", activation: [], uses: [[present_arm], [absent_arm]])]) == "")
+    && (uses(os: [call(site: "edges", key: "e(m)", activation: [], uses: [[present_arm, inner_yes], [present_arm, inner_no], [absent_arm]])]) == "")
+    && (uses(os: [call(site: "edges", key: "e(m)", activation: [], uses: [[present_arm]])]) == "edges unused on some paths")
+    && (uses(os: [call(site: "edges", key: "e(m)", activation: [], uses: [[present_arm, inner_yes], [absent_arm]])]) == "edges unused on some paths")
+}
+
+test fn an_unused_value_needs_proof_and_an_effect_is_its_own_use() -> Bool {
+  let unused = call(site: "u", key: "f(x)", activation: [], uses: [])
+  let unknown_use = std.demand_occurrence.DemandOccurrence { site: "u", activation: unused.activation, key: unused.key, purity: unused.purity, uses: std.demand_occurrence.UsesUndetermined { cause: "passed to a helper" } }
+  (uses(os: [with_purity(o: unused, purity: std.demand_occurrence.PurityUndetermined { cause: "unresolved callback" })]) == "u undecided: unresolved callback")
+    && (uses(os: [with_purity(o: unused, purity: std.demand_occurrence.EffectProved)]) == "")
+    && (uses(os: [unknown_use]) == "u undecided: passed to a helper")
+}

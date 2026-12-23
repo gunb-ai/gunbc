@@ -1,0 +1,200 @@
+module std.demand_occurrence
+
+
+type ActivationStep
+  = TakesArm { choice: String, arm: String, other_arms: std.types.List<String> }
+  | EntersRepeatedBody { body: String }
+
+type KeyEvidence
+  = KeyEstablished { key: String }
+  | KeyUndetermined { cause: String }
+
+type PurityEvidence
+  = PurityProved
+  | EffectProved
+  | PurityUndetermined { cause: String }
+
+type UseEvidence
+  = UsesEstablished { activations: std.types.List<std.types.List<ActivationStep>> }
+  | UsesUndetermined { cause: String }
+
+type DemandOccurrence<Site> {
+  site: Site
+  activation: std.types.List<ActivationStep>
+  key: KeyEvidence
+  purity: PurityEvidence
+  uses: UseEvidence
+}
+
+type RepeatReach
+  = SameRegion
+  | OnSomePathsAfterFirst
+
+type UseFinding<Site>
+  = NeverUsed { site: Site }
+  | UnusedOnSomePaths { site: Site }
+  | UseUndecided { site: Site, cause: String }
+
+type RepeatFinding<Site>
+  = Repeated { first: Site, again: Site, key: String, reach: RepeatReach }
+  | RepeatUndecided { site: Site, cause: String }
+
+type DemandJudgment<Site> {
+  uses: std.types.List<UseFinding<Site>>
+  repeats: std.types.List<RepeatFinding<Site>>
+}
+
+fn activation_step_eq(a: ActivationStep, b: ActivationStep) -> Bool {
+  match a {
+    TakesArm { choice: ca, arm: aa, other_arms: _ } => match b {
+      TakesArm { choice: cb, arm: ab, other_arms: _ } => (ca == cb) && (aa == ab)
+      EntersRepeatedBody { body: _ } => false
+    }
+    EntersRepeatedBody { body: ba } => match b {
+      TakesArm { choice: _, arm: _, other_arms: _ } => false
+      EntersRepeatedBody { body: bb } => ba == bb
+    }
+  }
+}
+
+fn activation_covers(first: std.types.List<ActivationStep>, again: std.types.List<ActivationStep>) -> Bool {
+  std.algebra.is_prefix_of(prefix: first, xs: again, eq: fn(a, b) { activation_step_eq(a: a, b: b) })
+}
+
+fn steps_are_exclusive(a: ActivationStep, b: ActivationStep) -> Bool {
+  match a {
+    TakesArm { choice: ca, arm: aa, other_arms: _ } => match b {
+      TakesArm { choice: cb, arm: ab, other_arms: _ } => (ca == cb) && (aa != ab)
+      EntersRepeatedBody { body: _ } => false
+    }
+    EntersRepeatedBody { body: _ } => false
+  }
+}
+
+fn activations_are_exclusive(a: std.types.List<ActivationStep>, b: std.types.List<ActivationStep>) -> Bool {
+  match a.first() {
+    std.optional.Absent => false
+    std.optional.Present { value: ah } => match b.first() {
+      std.optional.Absent => false
+      std.optional.Present { value: bh } =>
+        if activation_step_eq(a: ah, b: bh) {
+          activations_are_exclusive(a: a.skip(n: 1), b: b.skip(n: 1))
+        } else {
+          steps_are_exclusive(a: ah, b: bh)
+        }
+    }
+  }
+}
+
+fn activations_through_arm(
+  activations: std.types.List<std.types.List<ActivationStep>>,
+  choice: String,
+  arm: String
+) -> std.types.List<std.types.List<ActivationStep>> {
+  activations
+    |> filter(steps => match steps.first() {
+      std.optional.Absent => false
+      std.optional.Present { value: head } => match head {
+        TakesArm { choice: c, arm: a, other_arms: _ } => (c == choice) && (a == arm)
+        EntersRepeatedBody { body: _ } => false
+      }
+    })
+    |> map(steps => steps.skip(n: 1))
+}
+
+fn activations_cover_every_path(activations: std.types.List<std.types.List<ActivationStep>>) -> Bool {
+  activations |> fold(init: false, f: (covered, steps) => covered || (match steps.first() {
+    std.optional.Absent => true
+    std.optional.Present { value: head } => match head {
+      EntersRepeatedBody { body: _ } => true
+      TakesArm { choice: choice, arm: arm, other_arms: others } =>
+        concat([arm], others) |> fold(init: true, f: (every, each_arm) =>
+          every && activations_cover_every_path(activations: activations_through_arm(activations: activations, choice: choice, arm: each_arm)))
+    }
+  }))
+}
+
+fn use_findings_of<Site>(o: DemandOccurrence<Site>) -> std.types.List<UseFinding<Site>> {
+  match o.uses {
+    UsesUndetermined { cause: c } => [UseUndecided { site: o.site, cause: c }]
+    UsesEstablished { activations: activations } =>
+      if activations_cover_every_path(activations: activations) {
+        []
+      } else {
+        match o.purity {
+          EffectProved => []
+          PurityUndetermined { cause: c } => [UseUndecided { site: o.site, cause: c }]
+          PurityProved => if activations.count() == 0 { [NeverUsed { site: o.site }] } else { [UnusedOnSomePaths { site: o.site }] }
+        }
+      }
+  }
+}
+
+fn occurrence_is_never_used<Site>(o: DemandOccurrence<Site>) -> Bool {
+  match o.purity {
+    PurityProved => match o.uses {
+      UsesEstablished { activations: activations } => activations.count() == 0
+      UsesUndetermined { cause: _ } => false
+    }
+    EffectProved => false
+    PurityUndetermined { cause: _ } => false
+  }
+}
+
+fn key_is_established_as(evidence: KeyEvidence, key: String) -> Bool {
+  match evidence {
+    KeyEstablished { key: k } => k == key
+    KeyUndetermined { cause: _ } => false
+  }
+}
+
+fn repeat_reach(first: std.types.List<ActivationStep>, again: std.types.List<ActivationStep>) -> RepeatReach {
+  if first.count() == again.count() { SameRegion } else { OnSomePathsAfterFirst }
+}
+
+fn repeat_findings_of<Site>(earlier: std.types.List<DemandOccurrence<Site>>, o: DemandOccurrence<Site>) -> std.types.List<RepeatFinding<Site>> {
+  match o.key {
+    KeyUndetermined { cause: c } => match o.purity {
+      EffectProved => []
+      PurityProved => [RepeatUndecided { site: o.site, cause: c }]
+      PurityUndetermined { cause: _ } => [RepeatUndecided { site: o.site, cause: c }]
+    }
+    KeyEstablished { key: key } => {
+      let equal = earlier |> filter(e =>
+        key_is_established_as(evidence: e.key, key: key) && !activations_are_exclusive(a: e.activation, b: o.activation))
+      match equal.first() {
+        std.optional.Absent => []
+        std.optional.Present { value: _ } => match o.purity {
+          EffectProved => []
+          PurityUndetermined { cause: c } => [RepeatUndecided { site: o.site, cause: c }]
+          PurityProved => match (equal |> filter(e => activation_covers(first: e.activation, again: o.activation))).first() {
+            std.optional.Present { value: e } =>
+              [Repeated { first: e.site, again: o.site, key: key, reach: repeat_reach(first: e.activation, again: o.activation) }]
+            std.optional.Absent => [RepeatUndecided { site: o.site, cause: "an equal earlier call runs on some of the paths that reach this one" }]
+          }
+        }
+      }
+    }
+  }
+}
+
+type RepeatWalk<Site> {
+  earlier: std.types.List<DemandOccurrence<Site>>
+  findings: std.types.List<RepeatFinding<Site>>
+}
+
+fn repeat_findings<Site>(in_evaluation_order: std.types.List<DemandOccurrence<Site>>) -> std.types.List<RepeatFinding<Site>> {
+  let start: RepeatWalk<Site> = RepeatWalk { earlier: [], findings: [] }
+  (in_evaluation_order |> fold(init: start, f: (walk, o) =>
+    RepeatWalk {
+      earlier: concat(walk.earlier, [o]),
+      findings: concat(walk.findings, repeat_findings_of(earlier: walk.earlier, o: o))
+    })).findings
+}
+
+fn judge_demand_occurrences<Site>(in_evaluation_order: std.types.List<DemandOccurrence<Site>>) -> DemandJudgment<Site> {
+  DemandJudgment {
+    uses: in_evaluation_order |> fold(init: [], f: (acc, o) => concat(acc, use_findings_of(o: o))),
+    repeats: repeat_findings(in_evaluation_order: in_evaluation_order |> filter(o => !occurrence_is_never_used(o: o)))
+  }
+}
