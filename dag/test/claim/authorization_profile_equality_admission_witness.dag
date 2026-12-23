@@ -35,6 +35,10 @@ data case_unbounded_type_parameter_source: String = "module eq_probe_unbounded_t
 
 data case_distinct_element_types_source: String = "module eq_probe_distinct_element_types\ntype Slug {\n  spelling: std.types.NonEmptyStr\n}\nfn slugs_agree(slugs: std.types.Set<Slug>, spellings: std.types.Set<std.types.NonEmptyStr>) -> Bool {\n  slugs == spellings\n}\n"
 
+data case_pass_through_function_member_source: String = "module eq_probe_pass_through_function_member\ntype AudienceSet<P>\n  = UniversalAudience\n  | EnumeratedAudience { members: std.types.Set<P> }\nfn audience_same<P>(left: AudienceSet<P>, right: AudienceSet<P>) -> Bool {\n  match left {\n    UniversalAudience => false\n    EnumeratedAudience { members: members } => match right {\n      UniversalAudience => false\n      EnumeratedAudience { members: right_members } => members == right_members\n    }\n  }\n}\nfn call_with_handlers(left: AudienceSet<fn(Int) -> Int>, right: AudienceSet<fn(Int) -> Int>) -> Bool {\n  audience_same(left: left, right: right)\n}\n"
+
+data case_unresolvable_element_source: String = "module eq_probe_unresolvable_element\ntype Registry {\n  held: std.types.Set<UnresolvedElement>\n}\nfn registry_same(left: Registry, right: Registry) -> Bool {\n  left.held == right.held\n}\n"
+
 fn admits_rows(name: String, source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
     gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(fixture: eq_fixture(source), paths: [join(["src/", name, ".rs"], "")]),
@@ -49,12 +53,27 @@ fn refuses_rows(source: String) -> gunbc.instruments.multi_module_compile_fixtur
   ])
 }
 
-test fn a_bound_set_field_compared_through_set_union_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  admits_rows(name: "eq_probe_bound_set_union", source: case_bound_set_field_union_source)
+fn blind_generic_rows(name: String, source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_paths(fixture: eq_fixture(source), paths: [join(["src/", name, ".rs"], "")]),
+    gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_classes(["EqualityInstantiationBlindGenericSite"], gunbc.instruments.multi_module_compile_fixture.severity_advisory()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  ])
 }
 
-test fn a_bound_set_field_compared_directly_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  admits_rows(name: "eq_probe_bound_set_direct", source: case_bound_set_field_direct_source)
+fn blocks_without_blind_generic_advisory_rows(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()),
+    gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_classes(["EqualityInstantiationBlindGenericSite"], gunbc.instruments.multi_module_compile_fixture.severity_advisory()), gunbc.instruments.multi_module_compile_fixture.cmp_eq(), 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  ])
+}
+
+test fn a_bound_set_field_compared_through_set_union_admits_with_blind_generic_advisory() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  blind_generic_rows(name: "eq_probe_bound_set_union", source: case_bound_set_field_union_source)
+}
+
+test fn a_bound_set_field_compared_directly_admits_with_blind_generic_advisory() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  blind_generic_rows(name: "eq_probe_bound_set_direct", source: case_bound_set_field_direct_source)
 }
 
 test fn a_concrete_set_field_compared_through_set_union_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -97,10 +116,18 @@ test fn a_foreign_type_spelled_set_with_a_function_member_refuses() -> gunbc.ins
   refuses_rows(source: case_foreign_set_spelling_source)
 }
 
-test fn a_comparison_over_an_unbounded_type_parameter_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  refuses_rows(source: case_unbounded_type_parameter_source)
+test fn a_comparison_over_an_unbounded_type_parameter_admits_with_blind_generic_advisory() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  blind_generic_rows(name: "eq_probe_unbounded_type_parameter", source: case_unbounded_type_parameter_source)
 }
 
 test fn two_sets_of_distinct_element_types_are_not_silently_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   refuses_rows(source: case_distinct_element_types_source)
+}
+
+test fn a_generic_set_comparison_called_with_function_members_admits_with_blind_generic_advisory() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  blind_generic_rows(name: "eq_probe_pass_through_function_member", source: case_pass_through_function_member_source)
+}
+
+test fn an_unresolvable_set_element_refuses_without_the_blind_generic_advisory() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  blocks_without_blind_generic_advisory_rows(source: case_unresolvable_element_source)
 }
