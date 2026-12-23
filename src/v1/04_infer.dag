@@ -738,7 +738,8 @@ fn expected_variant_owner_instantiation(expected: Node?, name: String, scope: In
   }
 }
 
-fn variant_reference_inferred_node(expected: Node?, name: String, owner_name: String, scope: InferScope, fallback: Node) -> Node {
+fn variant_reference_inferred_node(expected: Node?, name: String, owner_name: String, scope: InferScope, fallback: Node, texpr: Node) -> Node {
+  let fresh_fallback = ctor_owner_fresh_fallback(owner: lookup_type_by_name(env: scope.type_env, name: owner_name), texpr: texpr, fallback: fallback, source_indices: scope.type_env.source_indices)
   match expected {
     Present { value: exp } =>
       if exp.return_cardinality == Required
@@ -748,12 +749,12 @@ fn variant_reference_inferred_node(expected: Node?, name: String, owner_name: St
             if authored_name_at(source_indices: scope.type_env.source_indices, node: exp_enum) == owner_name {
               exp
             } else {
-              fallback
+              fresh_fallback
             }
-          Absent => fallback
+          Absent => fresh_fallback
         }
-      } else { fallback }
-    Absent => fallback
+      } else { fresh_fallback }
+    Absent => fresh_fallback
   }
 }
 
@@ -796,7 +797,7 @@ fn expected_decided_variant_value(texpr: Node, name: String, decided: Node, expe
       name: name,
       expr_data: ExprVar { binding_kind: Present { value: VariantValueBinding { parent_enum: decided_name, parent_identity: variant_parent_identity_of(owner: Present { value: decided }, scope: scope) } } },
       children: [],
-      inferred: Present { value: Resolved { node: expected_decided_variant_type(name: name, decided: decided, decided_name: decided_name, expected: expected, scope: scope) } },
+      inferred: Present { value: Resolved { node: expected_decided_variant_type(name: name, decided: decided, decided_name: decided_name, expected: expected, scope: scope, texpr: texpr) } },
       span: texpr.span,
       name_span: texpr.span
     ),
@@ -804,15 +805,15 @@ fn expected_decided_variant_value(texpr: Node, name: String, decided: Node, expe
   }
 }
 
-fn expected_decided_variant_type(name: String, decided: Node, decided_name: String, expected: Node?, scope: InferScope) -> Node {
+fn expected_decided_variant_type(name: String, decided: Node, decided_name: String, expected: Node?, scope: InferScope, texpr: Node) -> Node {
   match expected {
     Present { value: exp } =>
       if exp.return_cardinality == CardOptional && optional_nullary_arm_of(owner: decided, name: name, scope: scope) {
         exp
       } else {
-        variant_reference_inferred_node(expected: expected, name: name, owner_name: decided_name, scope: scope, fallback: decided)
+        variant_reference_inferred_node(expected: expected, name: name, owner_name: decided_name, scope: scope, fallback: decided, texpr: texpr)
       }
-    Absent => variant_reference_inferred_node(expected: expected, name: name, owner_name: decided_name, scope: scope, fallback: decided)
+    Absent => variant_reference_inferred_node(expected: expected, name: name, owner_name: decided_name, scope: scope, fallback: decided, texpr: texpr)
   }
 }
 
@@ -2686,13 +2687,18 @@ fn stamped_variant_arm_admission(texpr: Node, name: String, expected: Node?, sco
                   if declaration_ref_of_declaration_node(decl: exp_enum, source_indices: scope.type_env.source_indices, env: scope.type_env) == Present { value: d } { exp_enum } else { owner }
                 Absent => owner
               }
+              let is_ctx_owner = match expected_variant_owner_instantiation(expected: expected, name: name, scope: scope) {
+                Present { value: exp_enum } => declaration_ref_of_declaration_node(decl: exp_enum, source_indices: scope.type_env.source_indices, env: scope.type_env) == Present { value: d }
+                Absent => false
+              }
+              let owner_value = if is_ctx_owner { declared_owner } else { ctor_owner_fresh_fallback(owner: Present { value: owner }, texpr: texpr, fallback: owner, source_indices: scope.type_env.source_indices) }
               Present { value: InferResult {
                 typed: make_named_expr_node(
                   occurrence_identity: texpr.occurrence_identity,
                   name: name,
                   expr_data: ExprVar { binding_kind: Present { value: VariantValueBinding { parent_enum: authored_name_at(source_indices: scope.type_env.source_indices, node: declared_owner), parent_identity: VariantParentIdentified { key: VariantParentDeclaration { declaration: d } } } } },
                   children: [],
-                  inferred: Present { value: Resolved { node: declared_owner } },
+                  inferred: Present { value: Resolved { node: owner_value } },
                   span: texpr.span,
                   name_span: texpr.span
                 ),
@@ -8654,7 +8660,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                   name: name,
                   expr_data: ExprVar { binding_kind: Present { value: VariantValueBinding { parent_enum: scope_enum, parent_identity: variant_parent_identity_of(owner: variant_owner_node(scope: scope, name: name), scope: scope) } } },
                   children: [],
-                  inferred: Present { value: Resolved { node: variant_reference_inferred_node(expected: expected, name: name, owner_name: scope_enum, scope: scope, fallback: binding.resolved) } },
+                  inferred: Present { value: Resolved { node: variant_reference_inferred_node(expected: expected, name: name, owner_name: scope_enum, scope: scope, fallback: binding.resolved, texpr: texpr) } },
                   span: span,
                   name_span: span
                 ),
@@ -8729,7 +8735,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                           name: name,
                           expr_data: ExprVar { binding_kind: Present { value: VariantValueBinding { parent_enum: scope_enum, parent_identity: variant_parent_identity_of(owner: variant_owner_node(scope: scope, name: name), scope: scope) } } },
                           children: [],
-                          inferred: Present { value: Resolved { node: variant_reference_inferred_node(expected: expected, name: name, owner_name: scope_enum, scope: scope, fallback: gbinding.resolved) } },
+                          inferred: Present { value: Resolved { node: variant_reference_inferred_node(expected: expected, name: name, owner_name: scope_enum, scope: scope, fallback: gbinding.resolved, texpr: texpr) } },
                           span: span,
                           name_span: span
                         ),
@@ -20643,6 +20649,23 @@ fn instantiate_identity_key(node: Node) -> String? {
   match authored_occurrence_of(identity: node.occurrence_identity) {
     Present { value: oid } => Present { value: concat("a", to_string(value: oid.value)) }
     Absent => Absent
+  }
+}
+
+fn ctor_owner_fresh_fallback(owner: Node?, texpr: Node, fallback: Node, source_indices: Map<String, NewlineIndex>) -> Node {
+  match owner {
+    Present { value: o } =>
+      let owner_param_names = o.params |> map(p => authored_name_at(source_indices: source_indices, node: p))
+      if (owner_param_names |> count) == 0 {
+        fallback
+      } else {
+        match instantiate_identity_key(node: texpr) {
+          Present { value: ikey } =>
+            substitute_generics(n: o, subst: instantiate_subst(generic_names: owner_param_names, identity_key: ikey), source_indices: source_indices)
+          Absent => fallback
+        }
+      }
+    Absent => fallback
   }
 }
 
