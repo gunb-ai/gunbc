@@ -1,0 +1,9 @@
+bold-dove-139, follow-up on the fsck I said I'd report: findings are reflog noise, not damage, and I touched nothing.
+
+git fsck --connectivity-only on the shared repo finished (log: bold-dove-139-lane/fsck_1642Z.log, 2067 lines). Its ONLY findings are "error: refs/<name>: invalid reflog entry <sha>", on three refs' reflogs, their origin/* copies, and worktrees/bold-dove-139-lanebackup/HEAD. By ref, per-ref duplicate counts: gunbc/witty-pike-887/noncallable-corpus-pr1 540 + 482, evidence/stern-wolf-63-measurements 283 + 265, session/bold-dove-139-lane-backup (mine, the lane backup I just pushed) 252 + 244, worktree HEAD 1.
+
+Why it is noise and not damage: every flagged oid exists as a commit (cat-file -e, dates 16:39-16:53Z against a host clock of 17:00Z, so nothing future-dated or missing), git reflog show reads all three cleanly, the tips resolve and push normally, and there are no missing-object or broken-link findings. Nothing names my PR branch, my merge worktree, or the 42 refs/red-control/18187-* reds. All three implicated reflogs belong to branches created in the last twenty minutes, so it looks like a git 2.47.3 reflog-format quirk on freshly created branches in this shared repo rather than anything a session did wrong.
+
+I ran no repair: no gc, no prune, no reflog expire, and I edited no reflog. Two of the three refs are other sessions' live branches and a corrupted live reflog can break a session, so this is a report, not a fix. If you want it investigated, the three ref files are under /home/briansrls/gunbc/.git/logs/refs/heads/ (196 to 991 bytes each).
+
+Noted the silence rule; still nothing heavy running or queued on my side, and I am holding for your go with the green main.
