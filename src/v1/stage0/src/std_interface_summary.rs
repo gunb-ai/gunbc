@@ -3,17 +3,12 @@
 
 use self::ExportKind::*;
 use self::InterfaceContract::*;
-use crate::std_content_hash::ContentHash::*;
-pub use crate::std_content_hash::{
-    as_content_hash_structural, content_hash_atom, content_hash_combine_structural,
-    content_hash_tagged, content_hash_tagged_structural, ContentHash, Fnv1a64Structural,
-};
-use crate::std_decl_ref::DeclField::WholeDeclaration;
-pub use crate::std_decl_ref::{DeclField, DeclarationRef};
-use crate::std_disposition::ConstructionMechanism::SingleAuthority;
-use crate::std_disposition::Disposition::Scaffold;
+pub use crate::std_content_hash::Fnv1a64Structural;
+pub use crate::std_decl_ref::DeclField;
+use crate::std_decl_ref::DeclField::*;
+use crate::std_disposition::ConstructionMechanism::*;
+use crate::std_disposition::Disposition::*;
 pub use crate::std_disposition::{ConstructionMechanism, Disposition};
-pub use crate::std_types::{brand, List, NonEmptyStr};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -59,14 +54,14 @@ pub enum ExportKind {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ExportEntry {
-    pub name: NonEmptyStr,
+    pub name: crate::std_types::NonEmptyStr,
     pub kind: ExportKind,
     pub contract: Rc<InterfaceContract>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct InterfaceSummary {
-    pub module_path: NonEmptyStr,
+    pub module_path: crate::std_types::NonEmptyStr,
     pub exports: Rc<Vec<Rc<ExportEntry>>>,
     pub interface_hash: InterfaceHash,
 }
@@ -76,7 +71,7 @@ pub fn interface_summary_v0_dissolution_trigger() -> Rc<Disposition> {
             static CACHED: Rc<Disposition> = {
                 Rc::new(Disposition::Scaffold {
         dissolves_to: ConstructionMechanism::SingleAuthority,
-        bind: Rc::new(DeclarationRef {
+        bind: Rc::new(crate::std_decl_ref::DeclarationRef {
         module_path: "std.interface_summary".to_string(),
         decl_name: "export_entry_fingerprint".to_string(),
         field: Rc::new(DeclField::WholeDeclaration),
@@ -136,7 +131,7 @@ pub fn export_entry_fingerprint(entry: Rc<ExportEntry>) -> Rc<Fnv1a64Structural>
 pub fn interface_summary_rollup(exports: Rc<Vec<Rc<ExportEntry>>>) -> Rc<Fnv1a64Structural> {
     exports.iter().cloned().fold(
         crate::std_content_hash::content_hash_atom("interface-summary-v0".to_string()),
-        |acc: Rc<Fnv1a64Structural>, entry: Rc<ExportEntry>| {
+        |acc: Rc<crate::std_content_hash::Fnv1a64Structural>, entry: Rc<ExportEntry>| {
             crate::std_content_hash::content_hash_combine_structural(
                 acc,
                 export_entry_fingerprint(entry.clone()),
@@ -154,7 +149,8 @@ pub fn module_key(
             "module-key-source".to_string(),
             source_hash,
         ),
-        |acc: Rc<Fnv1a64Structural>, import_hash: Rc<Fnv1a64Structural>| {
+        |acc: Rc<crate::std_content_hash::Fnv1a64Structural>,
+         import_hash: Rc<Fnv1a64Structural>| {
             crate::std_content_hash::content_hash_tagged_structural(
                 "module-key-import".to_string(),
                 crate::std_content_hash::content_hash_combine_structural(acc, import_hash.clone()),
@@ -163,14 +159,14 @@ pub fn module_key(
     )
 }
 
-pub fn typed_module_key_note() -> NonEmptyStr {
+pub fn typed_module_key_note() -> crate::std_types::NonEmptyStr {
     thread_local! {
-        static CACHED: NonEmptyStr = {
+        static CACHED: crate::std_types::NonEmptyStr = {
             serde_json::from_str("\"A typed module's content-key = its interface module_key (source hash + direct-import interface hashes) + the compiler's own identity. The compiler is itself an input to the typed result (a seed regen changes inference), so a memo keyed on module_key alone would serve a stale typed module across a rebuild. compiler_identity is consumed here, not authored here — its derivation is the store realization's concern. This is the pure key for the cross-entry typed-module memo (docs/plans/cross-entry-typed-module-memo-sketch.md); the store, eviction, and ComputationIdentity wrapping land downstream.\"")
                 .expect("valid data definition")
         };
     }
-    CACHED.with(|c: &NonEmptyStr| c.clone())
+    CACHED.with(|c: &crate::std_types::NonEmptyStr| c.clone())
 }
 
 pub fn typed_module_key(

@@ -55,7 +55,8 @@ fn closure_parse_loop(
 ) -> ClosureParse {
   match rest {
     std.algebra.Empty => ClosureParsed { files: std.algebra.list_reverse(xs: files), alloc: alloc, spans: spans }
-    std.algebra.Cons { head: read, tail: remaining } =>
+    std.algebra.Cons { head: next_read, tail: remaining } =>
+      let read: v2.compiler.source_authority.DagSourceReadWitness = next_read
       match v2.std.diagnostic.bind_outcome(
         o: v2.compiler.program_assembly.program_assembly_phase_tokenize(read: read, lex: lex),
         f: fn(tokens) {

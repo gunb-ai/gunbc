@@ -2326,8 +2326,9 @@ mod import_binding_authority_tests {
     #[test]
     fn declared_candidate_rivals_the_builtin_discriminates_by_row_fidelity() {
         use crate::v1_compiler_infer_lookup::declared_candidate_rivals_the_builtin;
+        use crate::v1_compiler_infer_sigs::CallableCandidate;
         use crate::v1_compiler_infer_sigs::CallableIdentity::{BuiltinCallable, DeclaredCallable};
-        use crate::v1_compiler_infer_sigs::{CallableCandidate, DeclaredCallableIdentity};
+        use crate::v1_std_core::DeclaredCallableIdentity;
 
         let candidate_for = |owner: &str, decl: &str| {
             Rc::new(CallableCandidate {
