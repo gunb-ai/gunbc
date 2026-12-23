@@ -154,7 +154,10 @@ fn restricted_unit_memory_peak(memory: RestrictedUnitMemoryReading, body: String
     RestrictedUnitMemoryUnread { reason } =>
       match restricted_compile_largest_single_record_rss(reports: extdeps.tools.gnu_time.gnu_time_verbose_reports(text: body)) {
         std.optional.Present { value: r } => match r.max_rss_kib {
-          std.optional.Present { value: rss } => gunbc.compute.work_request.UnitMemoryPeakAtLeast { lower: std.measure.kibibyte(count: rss), source: gunbc.compute.work_request.CommandMaxResidentSet { command: r.command_line } }
+          std.optional.Present { value: rss } => match std.checked_arithmetic.checked_int_to_nat(n: rss) {
+            std.optional.Present { value: kib } => gunbc.compute.work_request.UnitMemoryPeakAtLeast { lower: std.measure.kibibyte(count: kib), source: gunbc.compute.work_request.CommandMaxResidentSet { command: r.command_line } }
+            std.optional.Absent => gunbc.compute.work_request.UnitMemoryPeakUnread { reason: concat(reason, "; and GNU time's largest single record of a resident set is negative") }
+          }
           std.optional.Absent => gunbc.compute.work_request.UnitMemoryPeakUnread { reason: reason }
         }
         std.optional.Absent => gunbc.compute.work_request.UnitMemoryPeakUnread { reason: concat(reason, "; and GNU time kept no command's single record of a resident set") }
