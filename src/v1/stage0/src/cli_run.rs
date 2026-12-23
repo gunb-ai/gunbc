@@ -20820,23 +20820,37 @@ mod output_policy_decode_tests {
     fn the_launcher_policy_is_the_authoritys_own_value_and_decodes_to_its_reader_channels() {
         use crate::gunbc_output_policy::{
             installed_output_decision, installed_output_policy_value, output_channels,
-            AdvisoryDiagnostic, ClaimResult, Diagnostic, Instrumentation, OutputChannel,
-            OutputDecision, Progress, ShellTrace,
+            OutputChannel, OutputDecision,
         };
         use std::rc::Rc;
-        let value = installed_output_policy_value(Rc::new(im::vector![Diagnostic, ClaimResult]));
+        let value = installed_output_policy_value(Rc::new(im::vector![
+            OutputChannel::Diagnostic,
+            OutputChannel::ClaimResult
+        ]));
         assert_eq!(value, REMOTE_ANSWER_POLICY);
         let at = |c: OutputChannel| installed_output_decision(value.clone(), c);
-        assert!(matches!(at(Diagnostic), Some(OutputDecision::Full)));
-        assert!(matches!(at(ClaimResult), Some(OutputDecision::Full)));
         assert!(matches!(
-            at(AdvisoryDiagnostic),
+            at(OutputChannel::Diagnostic),
+            Some(OutputDecision::Full)
+        ));
+        assert!(matches!(
+            at(OutputChannel::ClaimResult),
+            Some(OutputDecision::Full)
+        ));
+        assert!(matches!(
+            at(OutputChannel::AdvisoryDiagnostic),
             Some(OutputDecision::Suppressed)
         ));
-        assert!(matches!(at(Progress), Some(OutputDecision::Suppressed)));
-        assert!(matches!(at(ShellTrace), Some(OutputDecision::Suppressed)));
         assert!(matches!(
-            at(Instrumentation),
+            at(OutputChannel::Progress),
+            Some(OutputDecision::Suppressed)
+        ));
+        assert!(matches!(
+            at(OutputChannel::ShellTrace),
+            Some(OutputDecision::Suppressed)
+        ));
+        assert!(matches!(
+            at(OutputChannel::Instrumentation),
             Some(OutputDecision::Suppressed)
         ));
         for channel in output_channels().iter() {
