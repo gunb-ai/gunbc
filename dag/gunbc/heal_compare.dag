@@ -522,6 +522,12 @@ fn heal_rebuild_compiler() -> HealRun {
   heal_run(command: cargo_build_release_bin_offline_into_command(package: "v1-compiler", bin: "gunbc", target_dir: cargo_default_target_relative_segment))
 }
 
+data heal_repair_recheck_writes_last: String = "this line is not the verdict: the repair spawns a fresh process of the rebuilt compiler, and the report that stands is the one that process writes in its own run directory, which is the newest one"
+
+fn heal_repair_progress_report(generation: Int, report: String) -> String {
+  concat(concat(concat(concat(concat("heal-repair: generation ", to_string(generation)), " is repairing these findings; "), heal_repair_recheck_writes_last), "\n"), report)
+}
+
 fn heal_repair_act(action: HealRepairAction, emitted_src: String) -> String {
   match action {
     WriteSeedBuildArtifacts =>
@@ -564,11 +570,12 @@ fn heal_repair_verdict(outcome: HealCheckOutcome, generation: Int) -> ProcessExi
         RepairOutOfGenerations => exit_failure(reason: concat(concat("heal-repair: no fixed point after ", to_string(heal_repair_max_generations)), concat(" generations; still drifting:\n", report)))
         RepairApply { actions: acts } => {
           let emitted_src = heal_join_path(dir: heal_join_path(dir: w, name: "emitted"), name: "src")
+          let written = heal_report_written(work: w, report: heal_repair_progress_report(generation: generation, report: report))
           let err = fold(acts, init: "", f: fn(e, a) { if e != "" { e } else { heal_repair_act(action: a, emitted_src: emitted_src) } })
           if err != "" {
             exit_failure(reason: concat(concat(concat("heal-repair: generation ", to_string(generation)), ": "), err))
           } else {
-            heal_report_written(work: w, report: concat(concat(concat("heal-repair: generation ", to_string(generation)), " repaired these findings and rebuilt; a fresh process of the rebuilt compiler reached the fixed point and wrote its own report\n"), report))
+            written
           }
         }
       }
