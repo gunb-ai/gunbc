@@ -2,13 +2,13 @@ module v2.cli.layout_verbs
 
 type TreeFiles
   = TreeFilesListed { files: std.types.List<v2.compiler.source_authority.ModuleFileRef> }
-  | TreeFilesRefused { path: v2.std.text.String, kind: v2.std.text.String, cause: v2.std.text.String }
+  | TreeFilesRefused { path: String, kind: String, cause: String }
 
 type LayoutHeaders
   = LayoutGathered { view: v2.cli.shared_input_view.SharedInputView, headers: std.types.List<v2.compiler.source_authority.LayoutFileHeader> }
-  | LayoutHeadersRefused { cause: v2.std.text.String }
+  | LayoutHeadersRefused { cause: String }
 
-fn tree_relative_path(directory: v2.std.text.String, path: v2.std.text.String) -> v2.std.text.String {
+fn tree_relative_path(directory: String, path: String) -> String {
   substring(s: path, start: string_length(s: gunbc.source_root_read.source_root_child_path(directory: directory, name: "")), end: string_length(s: path))
 }
 
@@ -28,7 +28,7 @@ fn tree_files(binding: v2.compiler.module_acquisition.SourceRootBinding) -> Tree
   }
 }
 
-fn layout_headers_go(view: v2.cli.shared_input_view.SharedInputView, env: v2.compiler.module_acquisition.AcquisitionEnv, host_directory: v2.std.text.String, pending: std.types.List<v2.compiler.source_authority.ModuleFileRef>, acc: std.types.List<v2.compiler.source_authority.LayoutFileHeader>) -> LayoutHeaders {
+fn layout_headers_go(view: v2.cli.shared_input_view.SharedInputView, env: v2.compiler.module_acquisition.AcquisitionEnv, host_directory: String, pending: std.types.List<v2.compiler.source_authority.ModuleFileRef>, acc: std.types.List<v2.compiler.source_authority.LayoutFileHeader>) -> LayoutHeaders {
   match std.algebra.list_head(xs: pending) {
     std.optional.Absent => LayoutGathered { view: view, headers: acc }
     std.optional.Present { value: file } =>
@@ -67,7 +67,7 @@ fn layout_bindings_headers(view: v2.cli.shared_input_view.SharedInputView, env: 
   }
 }
 
-fn layout_verdict_detail(verdict: v2.compiler.source_authority.LayoutVerdict) -> v2.std.text.String {
+fn layout_verdict_detail(verdict: v2.compiler.source_authority.LayoutVerdict) -> String {
   match verdict {
     v2.compiler.source_authority.LayoutHolds => "the layout holds"
     v2.compiler.source_authority.LayoutRefused { refusals: refusals } =>

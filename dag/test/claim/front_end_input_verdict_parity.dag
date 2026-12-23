@@ -1,6 +1,6 @@
 module test.claim.front_end_input_verdict_parity
 
-data fixture_sample: List<String> = ["v2.std.machine"]
+data fixture_sample: std.types.List<String> = ["v2.std.machine"]
 
 data fixture_compiler: String = "front-end-input-parity-compiler"
 
@@ -38,7 +38,7 @@ fn file_of(name: String) -> std.optional.Optional<v2.compiler.source_authority.M
   }
 }
 
-fn sample_files() -> List<v2.compiler.source_authority.ModuleFileRef> {
+fn sample_files() -> std.types.List<v2.compiler.source_authority.ModuleFileRef> {
   std.algebra.fold_list(xs: fixture_sample, empty: [], cons: fn(acc, name) {
     match file_of(name: name) {
       std.optional.Present { value: file } => std.algebra.Cons { head: file, tail: acc }
@@ -47,7 +47,7 @@ fn sample_files() -> List<v2.compiler.source_authority.ModuleFileRef> {
   })
 }
 
-fn content_of(bindings: List<v2.compiler.module_acquisition.SourceRootBinding>, name: String) -> String {
+fn content_of(bindings: std.types.List<v2.compiler.module_acquisition.SourceRootBinding>, name: String) -> String {
   match v2.compiler.module_acquisition.population_member(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: bindings, name: name) {
     v2.compiler.module_acquisition.PopulationMemberRead { member: member } => member.content
     v2.compiler.module_acquisition.PopulationMemberRefused { cause: _ } => ""
@@ -62,7 +62,7 @@ fn headers_agree(a: v2.compiler.module_header.ModuleHeaderRead, b: v2.compiler.m
   }
 }
 
-fn consumer_header_of(headers: List<v2.compiler.source_authority.LayoutFileHeader>, name: String) -> v2.compiler.module_header.ModuleHeaderRead {
+fn consumer_header_of(headers: std.types.List<v2.compiler.source_authority.LayoutFileHeader>, name: String) -> v2.compiler.module_header.ModuleHeaderRead {
   match std.algebra.list_head(xs: headers) {
     std.optional.Absent => v2.compiler.module_header.ModuleHeaderAbsent
     std.optional.Present { value: header } =>
