@@ -3455,36 +3455,106 @@ fn infer_arm_pattern_replaced_edges(edges: std.types.List<v2.std.node.Edge>, pat
   })
 }
 
+fn infer_variant_reference_for_pending(coproduct: InferMatchCoproduct, arm: v2.std.node.Node, authored: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match infer_scrutinee_variant_path(coproduct: coproduct, authored: authored) {
+    std.optional.Absent => v2.std.diagnostic.outcome_rejected(infer_pending_owner_not_a_variant_diagnostic(arm: arm, authored: authored))
+    std.optional.Present { value: path } => v2.std.diagnostic.outcome_accepted(value: v2.std.qualified_name.declaration_reference_node(qn: path, occurrence_id: std.occurrence_identity.OccurrenceSynthetic))
+  }
+}
+
+fn infer_pattern_edges_with_tag_replaced(edges: std.types.List<v2.std.node.Edge>, reference: v2.std.node.Node) -> std.types.List<v2.std.node.Edge> {
+  fold(edges, init: std.algebra.Empty, f: fn(acc, e) {
+    std.algebra.list_snoc_item(
+      xs: acc,
+      item: if v2.std.node.edge_is_core(e: e, marker: v2.std.node.ConstructTagEdge) {
+        v2.std.node.Edge { label: e.label, target: reference, declaration: e.declaration }
+      } else {
+        e
+      }
+    )
+  })
+}
+
+fn infer_pattern_construct_tag_pending(pat: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match fold(pat.children, init: std.optional.Absent, f: fn(acc, e) {
+    match acc {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
+        if v2.std.node.edge_is_core(e: e, marker: v2.std.node.ConstructTagEdge) {
+          std.optional.optional_present(value: e.target)
+        } else {
+          std.optional.Absent
+        }
+    }
+  }) {
+    std.optional.Present { value: tag_target } =>
+      if v2.std.node.pending_owner_reference_optional(node: tag_target) {
+        std.optional.optional_present(value: tag_target)
+      } else {
+        std.optional.optional_absent()
+      }
+    std.optional.Absent => std.optional.optional_absent()
+  }
+}
+
+fn infer_pattern_children_rewritten(children: std.types.List<v2.std.node.Edge>, coproduct: InferMatchCoproduct, arm: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Edge>> {
+  fold(children, init: v2.std.diagnostic.outcome_accepted(value: std.algebra.Empty), f: fn(acc, e) {
+    match acc {
+      v2.std.diagnostic.Rejected { diagnostics: r } => (v2.std.diagnostic.Rejected { diagnostics: r })
+      v2.std.diagnostic.Accepted { value: xs, diagnostics: d } =>
+        match infer_rewrite_pending_pattern_node(pat: e.target, coproduct: coproduct, arm: arm) {
+          v2.std.diagnostic.Rejected { diagnostics: r } => (v2.std.diagnostic.Rejected { diagnostics: r })
+          v2.std.diagnostic.Accepted { value: rewritten, diagnostics: _ } =>
+            (v2.std.diagnostic.Accepted { value: std.algebra.list_snoc_item(xs: xs, item: v2.std.node.Edge { label: e.label, target: rewritten, declaration: e.declaration }), diagnostics: d })
+        }
+    }
+  })
+}
+
+fn infer_rewrite_pending_pattern_node(pat: v2.std.node.Node, coproduct: InferMatchCoproduct, arm: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  if v2.std.node.pending_owner_reference_optional(node: pat) {
+    match v2.std.node.pending_owner_reference_authored(node: pat) {
+      std.optional.Absent => v2.std.diagnostic.outcome_rejected(infer_pending_owner_undecided_diagnostic(arm: arm))
+      std.optional.Present { value: authored } => infer_variant_reference_for_pending(coproduct: coproduct, arm: arm, authored: authored)
+    }
+  } else {
+    match infer_pattern_construct_tag_pending(pat: pat) {
+      std.optional.Present { value: tag_pending } =>
+        match v2.std.node.pending_owner_reference_authored(node: tag_pending) {
+          std.optional.Absent => v2.std.diagnostic.outcome_rejected(infer_pending_owner_undecided_diagnostic(arm: arm))
+          std.optional.Present { value: authored } =>
+            match infer_variant_reference_for_pending(coproduct: coproduct, arm: arm, authored: authored) {
+              v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+              v2.std.diagnostic.Accepted { value: reference, diagnostics: _ } =>
+                v2.std.diagnostic.Accepted { value: v2.std.node.node_rebuild(n: pat, children: infer_pattern_edges_with_tag_replaced(edges: pat.children, reference: reference)), diagnostics: v2.std.diagnostic.None }
+            }
+        }
+      std.optional.Absent =>
+        match infer_pattern_children_rewritten(children: pat.children, coproduct: coproduct, arm: arm) {
+          v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+          v2.std.diagnostic.Accepted { value: children, diagnostics: _ } =>
+            v2.std.diagnostic.Accepted { value: v2.std.node.node_rebuild(n: pat, children: children), diagnostics: v2.std.diagnostic.None }
+        }
+    }
+  }
+}
+
 fn infer_admit_pending_owner_arm(arm: v2.std.node.Node, coproduct: InferMatchCoproduct) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   match v2.std.node_query.find_core_child(root: arm, marker: v2.std.node.MatchArmPatternEdge) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => v2.std.diagnostic.outcome_accepted(value: arm)
     v2.std.diagnostic.Accepted { value: pat, diagnostics: _ } =>
-      if !v2.std.node.pending_owner_reference_optional(node: pat) {
-        v2.std.diagnostic.outcome_accepted(value: arm)
-      } else {
-        match v2.std.node.pending_owner_reference_site_optional(node: pat) {
-          std.optional.Present { value: v2.std.node.NestedConstructorSite } =>
-            v2.std.diagnostic.outcome_rejected(infer_pending_owner_undecided_diagnostic(arm: arm))
-          std.optional.Present { value: v2.std.node.ArmNameSite } =>
-            match v2.std.node.pending_owner_reference_authored(node: pat) {
-              std.optional.Absent => v2.std.diagnostic.outcome_rejected(infer_pending_owner_undecided_diagnostic(arm: arm))
-              std.optional.Present { value: authored } =>
-                match infer_scrutinee_variant_path(coproduct: coproduct, authored: authored) {
-                  std.optional.Absent => v2.std.diagnostic.outcome_rejected(infer_pending_owner_not_a_variant_diagnostic(arm: arm, authored: authored))
-                  std.optional.Present { value: path } =>
-                    v2.std.diagnostic.outcome_accepted(
-                      value: v2.std.node.node_rebuild(
-                        n: arm,
-                        children: infer_arm_pattern_replaced_edges(
-                          edges: arm.children,
-                          pat: v2.std.qualified_name.declaration_reference_node(qn: path, occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
-                        )
-                      )
-                    )
-                }
-            }
-          std.optional.Absent => v2.std.diagnostic.outcome_rejected(infer_pending_owner_undecided_diagnostic(arm: arm))
-        }
+      match infer_rewrite_pending_pattern_node(pat: pat, coproduct: coproduct, arm: arm) {
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: rewritten, diagnostics: _ } =>
+          v2.std.diagnostic.outcome_accepted(
+            value: v2.std.node.node_rebuild(
+              n: arm,
+              children: infer_arm_pattern_replaced_edges(
+                edges: arm.children,
+                pat: rewritten
+              )
+            )
+          )
       }
   }
 }
@@ -3495,9 +3565,9 @@ fn infer_admit_pending_owner_arms(arms: std.types.List<v2.std.node.Node>, coprod
       v2.std.diagnostic.Rejected { diagnostics: r } => (v2.std.diagnostic.Rejected { diagnostics: r })
       v2.std.diagnostic.Accepted { value: xs, diagnostics: d } =>
         match infer_admit_pending_owner_arm(arm: arm, coproduct: coproduct) {
-          v2.std.diagnostic.Rejected { diagnostics: r } => (v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.diagnostics_merge(outer: d, inner: r) })
-          v2.std.diagnostic.Accepted { value: admitted, diagnostics: ad } =>
-            (v2.std.diagnostic.Accepted { value: std.algebra.list_snoc_item(xs: xs, item: admitted), diagnostics: v2.std.diagnostic.diagnostics_merge(outer: d, inner: ad) })
+          v2.std.diagnostic.Rejected { diagnostics: r } => (v2.std.diagnostic.Rejected { diagnostics: r })
+          v2.std.diagnostic.Accepted { value: admitted, diagnostics: _ } =>
+            (v2.std.diagnostic.Accepted { value: std.algebra.list_snoc_item(xs: xs, item: admitted), diagnostics: d })
         }
     }
   })
