@@ -1038,3 +1038,47 @@ only said so and exited with the build's rc). Added a post-build `git status --p
 the tree the leg refuses with 45 and prints the paths, because the tree I built is then not the tree I am citing.
 Helper tested against five fake binaries: full sha pass, 9-char sha pass, `-dirty` refuse, wrong-sha refuse,
 `--version` failure refuse. `t3_remote.sh` and `t4_join.sh` already gate on the same clean-build-of-HEAD condition.
+
+## 45. The (c) patch, pinned to verified bytes (audited 17:2xZ against #18368 head 972a019851e and my 83f2a6b970f)
+
+Verified on the real commits, not from memory:
+
+- `canonical_under_workspace` has the SAME signature on both sides -- `pub(crate) fn
+  canonical_under_workspace(anchored_at: &Path, path: &Path) -> std::path::PathBuf` (mine in
+  `demand_acquire.rs`, #18368's in the same file). Its body there is
+  `let anchored = workspace_anchored(anchored_at, path); std::fs::canonicalize(&anchored).unwrap_or(anchored)`.
+  So deleting mine and keeping theirs changes no call shape, and after the merge BOTH the byte cache and my
+  count maps resolve through THEIR one authority. The fix cannot fork an authority.
+- `read_set_record_acquired(out: Option<String>, kind: &str, path: &str, listing: Option<&str>)` is
+  byte-identical in signature on both sides -> no conflict there, and it stays keyed on the spelled path.
+- `workspace_root()` is `pub fn workspace_root() -> PathBuf` in `cli_run.rs`, and `demand_acquire.rs` already
+  calls it 37 times, so the helper needs NO new import.
+- The defect, verbatim from my head: `acquire_row_bytes` keys the byte cache on
+  `canonical_under_workspace(&workspace_root(), path)` while `read_set_note_acquisition` uses
+  `let key = (kind.to_string(), path.to_string())` and `read_set_note_disk_observation` uses
+  `let key = ("file".to_string(), path.to_string())` -- the path AS THE CALLER SPELLS IT. Same file, two
+  spellings (relative vs absolute, or through a symlink) => the byte cache hits while the count map counts 2.
+- Delete-list currency: all 12 machinery/fixture dependencies (`canonical_under_workspace`,
+  `workspace_anchored`, `source_root_identity`, `enter_nested_cwd`, `NestedCwd`, `RootIdFixtures`,
+  `ScopeFixtures`, `GovernedRootAlias`, `one_provider_admitted_under_one_authority`, `run_nested_leg`,
+  `spawn_nested_leg`, `NESTED_LEG_MARKER`) and all three store-scope controls are PRESENT at #18368's current
+  head, so section 2 still orphans nothing. Re-run this audit after the rework; the answer is only valid for
+  the head it was run against.
+- Name freedom: none of my five post-merge control names exists at #18368's head, so the renames cannot collide.
+
+The patch, once a private helper and two key expressions:
+
+    fn acquisition_route(path: &str) -> String {
+        canonical_under_workspace(&workspace_root(), Path::new(path))
+            .to_string_lossy()
+            .into_owned()
+    }
+
+  `read_set_note_acquisition`:      let key = (kind.to_string(), acquisition_route(path));
+  `read_set_note_disk_observation`: let key = ("file".to_string(), acquisition_route(path));
+  `read_set_record_acquired`:       UNCHANGED (it records what was asked for, not the route to it).
+
+Accept the cost knowingly: `canonicalize` is a syscall, so the note functions now pay one per observation
+where they paid none. That is the point of the piece -- the count must describe the same route the cache does
+-- and `acquire_row_bytes` already pays it per acquisition on the same path. Keep the `"file"` literal in the
+disk-observation key: the controls read that map by it.
