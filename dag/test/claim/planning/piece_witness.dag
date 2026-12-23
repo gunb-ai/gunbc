@@ -139,6 +139,13 @@ test fn the_interpreter_is_not_deleted_before_the_native_route_runs_tests_and_se
     && !set_contains(gunbc.planning.piece.reached_from(index: gunbc.planning.piece.plan_index(given: without), piece: gunbc.planning.piece.v1_interpreter_delete.v1_interpreter_delete.id), gunbc.planning.piece.native_gunbc_runs_tests_and_serves.native_gunbc_runs_tests_and_serves.id)
 }
 
+test fn the_old_compilers_deletion_does_not_wait_for_embedded_rust() -> Bool {
+  let index = gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan)
+  !set_contains(gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.v1_deletion_program.v1_deletion_program.id), gunbc.planning.piece.embedded_rust_is_modeled.embedded_rust_is_modeled.id)
+    && set_contains(gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.no_hand_written_rust_program.no_hand_written_rust_program.id), gunbc.planning.piece.embedded_rust_is_modeled.embedded_rust_is_modeled.id)
+    && set_contains(gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.no_hand_written_rust_program.no_hand_written_rust_program.id), gunbc.planning.piece.v1_zero_hand_maintained_rust.v1_zero_hand_maintained_rust.id)
+}
+
 test fn a_done_piece_is_not_left_and_frees_what_waited_on_it() -> Bool {
   let plan = gunbc.planning.piece.Plan { pieces: [small(id: "a", name: "A", needs: ["b"]), small(id: "b", name: "B", needs: [])] }
   count(gunbc.planning.piece.pieces_left(plan: plan, piece: gunbc.planning.piece.pid(s: "a"), done: [])) == 2
