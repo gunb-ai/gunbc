@@ -140,7 +140,7 @@ fn push_callee_edge_unique(acc: CalleeAccum, edge: CalleeEdge) -> CalleeAccum {
   match callee_edge_dedup_key(edge: edge) {
     NotTracked => acc
     Tracked { key: key } =>
-      if v1.compiler.infer_types.emit_map_has(m: acc.seen, key: key) { acc }
+      if emit_map_has(m: acc.seen, key: key) { acc }
       else { CalleeAccum { seen: map_insert(acc.seen, key, true), result: list_push(acc.result, edge) } }
   }
 }
@@ -156,7 +156,7 @@ type AuthorityFindingAccum {
   result: List<EffectIncompleteness>
 }
 
-fn admitted_key_authority_findings(derived: Map<String, List<CalleeEdge>>, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> List<EffectIncompleteness> {
+fn admitted_key_authority_findings(derived: Map<String, List<CalleeEdge>>, registry: Map<String, ItemInfo>) -> List<EffectIncompleteness> {
   let callers = map_keys(derived)
   let seeded = AuthorityFindingAccum { seen: empty_map(), result: [] }
   let walked = fold(callers, init: seeded, f: (acc, caller) =>
@@ -165,8 +165,8 @@ fn admitted_key_authority_findings(derived: Map<String, List<CalleeEdge>>, regis
       Present { value: edges } => fold(edges, init: acc, f: (a, edge) =>
         match edge {
           ResolvedCallee { identity: authority, call_site: call_site } =>
-            let key = v1.std.core.callable_identity(id: authority)
-            if v1.compiler.infer_types.emit_map_has(m: a.seen, key: key) { a }
+            let key = callable_identity(id: authority)
+            if emit_map_has(m: a.seen, key: key) { a }
             else {
               let found = match map_get(registry, key: key) {
                 Present { value: _ } =>
@@ -184,7 +184,7 @@ fn admitted_key_authority_findings(derived: Map<String, List<CalleeEdge>>, regis
   walked.result
 }
 
-fn admitted_key_authority_purity_findings(derived: Map<String, List<CalleeEdge>>, registry: Map<String, v1.compiler.infer_items.ItemInfo>) -> List<EffectIncompleteness> {
+fn admitted_key_authority_purity_findings(derived: Map<String, List<CalleeEdge>>, registry: Map<String, ItemInfo>) -> List<EffectIncompleteness> {
   let callers = map_keys(derived)
   let seeded = AuthorityFindingAccum { seen: empty_map(), result: [] }
   let walked = fold(callers, init: seeded, f: (acc, caller) =>
@@ -193,8 +193,8 @@ fn admitted_key_authority_purity_findings(derived: Map<String, List<CalleeEdge>>
       Present { value: edges } => fold(edges, init: acc, f: (a, edge) =>
         match edge {
           ResolvedCallee { identity: authority, call_site: call_site } =>
-            let key = v1.std.core.callable_identity(id: authority)
-            if v1.compiler.infer_types.emit_map_has(m: a.seen, key: key) { a }
+            let key = callable_identity(id: authority)
+            if emit_map_has(m: a.seen, key: key) { a }
             else {
               let found = match map_get(registry, key: key) {
                 Present { value: info } =>

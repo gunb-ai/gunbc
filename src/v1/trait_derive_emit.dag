@@ -919,23 +919,13 @@ fn v1_emit_struct_derives(
   }
 }
 
-fn v1_key_realization_filter(traits: List<extdeps.languages.rust.capabilities.RustCapability>, delegated: Bool) -> List<extdeps.languages.rust.capabilities.RustCapability> {
+fn v1_key_realization_filter(traits: List<RustCapability>, delegated: Bool) -> List<RustCapability> {
   if !delegated {
     traits
   } else {
     traits |> filter(t => !(key_realization_hand_written_traits() |> any(h => h == t)))
   }
 }
-    }
-  } else {
-    if declared_shared {
-      extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(v1_with_map_key_requirement(base: v1_record_derive_traits_heap_for_construction(deserialize_forbidden: deserialize_forbidden), map_key_required: map_key_required))
-    } else {
-      extdeps.languages.rust.emit.rust_trait_derive_attr_from_traits(v1_with_map_key_requirement(base: v1_record_derive_traits_copy_for_construction(deserialize_forbidden: deserialize_forbidden), map_key_required: map_key_required))
-    }
-  }
-}
-
 fn v1_emit_enum_derives(
   children: List<v1.std.core.Node>,
   has_fn_fields: Bool,
@@ -2880,6 +2870,6 @@ fn v1_shared_codec_impls_source(
   )
 }
 
-fn key_realization_hand_written_traits() -> List<extdeps.languages.rust.capabilities.RustCapability> {
-  Cons { head: extdeps.languages.rust.capabilities.RustPartialEq, tail: Cons { head: extdeps.languages.rust.capabilities.RustEq, tail: Cons { head: extdeps.languages.rust.capabilities.RustHash, tail: Empty } } }
+fn key_realization_hand_written_traits() -> List<RustCapability> {
+  Cons { head: RustPartialEq, tail: Cons { head: RustEq, tail: Cons { head: RustHash, tail: Empty } } }
 }
