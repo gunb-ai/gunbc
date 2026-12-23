@@ -1,109 +1,91 @@
 module v2.test.claim.declaration_survives_rebuild
 
-import std.algebra { fold_list, list_snoc_item, string_contains }
-import std.integer { int_to_decimal_string }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceMinted, OccurrencePending, OccurrenceProjected, OccurrenceSynthetic }
-import std.process { ExitFailure, ExitSuccess, ProcessExit }
-import std.types { List }
-import v2.compiler.infer { infer }
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { parse_module }
-import v2.compiler.refinement_discharge { discharge_refinement_obligations }
-import v2.compiler.resolve { resolve }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.diagnostic { Accepted, Rejected, bind_outcome, outcome_accepted }
-import std.occurrence_identity { OccurrenceId }
-import v2.std.node { node_same_occurrence, Atom, Authored, Conj, DeclaresAt, Edge, Node, NotADeclaration, Positional, StructuralLabel, TypeNode, canonicalize_node_strip_provenance, content_hash, node_equal_ignoring_provenance, symbol_lexeme }
-import v2.std.exact_structural_equality_zip_fold_predicate { exact_structural_equality_zip_fold }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data subject_source: String = "module v2.test.subject\nfn alpha(beta: Int) -> Int { let gamma = 1  gamma }\n"
 
-fn identity_text(identity: NodeOccurrenceIdentity) -> String {
+fn identity_text(identity: std.occurrence_identity.NodeOccurrenceIdentity) -> String {
   match identity {
-    OccurrenceMinted { id: i } => "minted#" + int_to_decimal_string(value: i.value)
-    OccurrenceProjected { id: i, caused_by: c } => "projected#" + int_to_decimal_string(value: i.value) + "<-" + int_to_decimal_string(value: c.occurrence.value)
-    OccurrencePending { caused_by: c } => "pending<-" + int_to_decimal_string(value: c.value)
-    OccurrenceSynthetic => "synthetic"
+    std.occurrence_identity.OccurrenceMinted { id: i } => "minted#" + std.integer.int_to_decimal_string(value: i.value)
+    std.occurrence_identity.OccurrenceProjected { id: i, caused_by: c } => "projected#" + std.integer.int_to_decimal_string(value: i.value) + "<-" + std.integer.int_to_decimal_string(value: c.occurrence.value)
+    std.occurrence_identity.OccurrencePending { caused_by: c } => "pending<-" + std.integer.int_to_decimal_string(value: c.value)
+    std.occurrence_identity.OccurrenceSynthetic => "synthetic"
   }
 }
 
-fn declaration_row(edge: Edge) -> List<String> {
+fn declaration_row(edge: v2.std.node.Edge) -> std.types.List<String> {
   match edge.declaration {
-    NotADeclaration => []
-    DeclaresAt { occurrence: occ } =>
+    v2.std.node.NotADeclaration => []
+    v2.std.node.DeclaresAt { occurrence: occ } =>
       match edge.label {
-        Authored { name: n } => ["[" + symbol_lexeme(sym: n) + "=" + identity_text(identity: occ) + "]"]
-        StructuralLabel { label: _ } => []
-        Positional => []
+        v2.std.node.Authored { name: n } => ["[" + v2.std.node.symbol_lexeme(sym: n) + "=" + identity_text(identity: occ) + "]"]
+        v2.std.node.StructuralLabel { label: _ } => []
+        v2.std.node.Positional => []
       }
   }
 }
 
-fn declaration_rows(acc: List<String>, node: Node) -> List<String> {
+fn declaration_rows(acc: std.types.List<String>, node: v2.std.node.Node) -> std.types.List<String> {
   fold(node.children, init: acc, f: fn(inner, edge) {
-    declaration_rows(acc: fold_list(xs: declaration_row(edge: edge), empty: inner, cons: fn(a, x) { list_snoc_item(xs: a, item: x) }), node: edge.target)
+    declaration_rows(acc: std.algebra.fold_list(xs: declaration_row(edge: edge), empty: inner, cons: fn(a, x) { std.algebra.list_snoc_item(xs: a, item: x) }), node: edge.target)
   })
 }
 
-fn joined(xs: List<String>) -> String {
-  fold_list(xs: xs, empty: "", cons: fn(acc, x) { acc + x })
+fn joined(xs: std.types.List<String>) -> String {
+  std.algebra.fold_list(xs: xs, empty: "", cons: fn(acc, x) { acc + x })
 }
 
-fn all_present(wanted: List<String>, in_text: String) -> Bool {
-  fold_list(xs: wanted, empty: true, cons: fn(acc, x) { acc && string_contains(s: in_text, pattern: x) })
+fn all_present(wanted: std.types.List<String>, in_text: String) -> Bool {
+  std.algebra.fold_list(xs: wanted, empty: true, cons: fn(acc, x) { acc && std.algebra.string_contains(s: in_text, pattern: x) })
 }
 
-fn stage_verdict(stage: String, base: List<String>, root: Node) -> ProcessExit {
+fn stage_verdict(stage: String, base: std.types.List<String>, root: v2.std.node.Node) -> std.process.ProcessExit {
   let rows = declaration_rows(acc: [], node: root)
   if all_present(wanted: base, in_text: joined(xs: rows)) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    ExitFailure { code: 1, reason: stage + " lost a declaration: normalize " + joined(xs: base) + " vs " + joined(xs: rows) }
+    std.process.ExitFailure { code: 1, reason: stage + " lost a declaration: normalize " + joined(xs: base) + " vs " + joined(xs: rows) }
   }
 }
 
-fn three_declared(base: List<String>) -> Bool {
+fn three_declared(base: std.types.List<String>) -> Bool {
   all_present(wanted: ["[alpha=", "[beta="], in_text: joined(xs: base))
 }
 
-fn verdict_of(base: List<String>, resolved_root: Node, inferred_root: Node) -> ProcessExit {
+fn verdict_of(base: std.types.List<String>, resolved_root: v2.std.node.Node, inferred_root: v2.std.node.Node) -> std.process.ProcessExit {
   if three_declared(base: base) {
     match stage_verdict(stage: "resolve", base: base, root: resolved_root) {
-      ExitSuccess => stage_verdict(stage: "infer", base: base, root: inferred_root)
+      std.process.ExitSuccess => stage_verdict(stage: "infer", base: base, root: inferred_root)
       failed => failed
     }
   } else {
-    ExitFailure { code: 1, reason: "normalize did not carry alpha and beta declarations: " + joined(xs: base) }
+    std.process.ExitFailure { code: 1, reason: "normalize did not carry alpha and beta declarations: " + joined(xs: base) }
   }
 }
 
-test fn declaration_survives_resolve_and_infer() -> ProcessExit {
-  let lm = dag_language_model()
-  match bind_outcome(
-    o: tokenize(text: subject_source, file: ^subject, rules: lm.lex),
+test fn declaration_survives_resolve_and_infer() -> std.process.ProcessExit {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.tokenize.tokenize(text: subject_source, file: ^subject, rules: lm.lex),
     f: fn(tokens) {
-      bind_outcome(
-        o: parse_module(tokens: tokens, grammar: lm.grammar),
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.parse.parse_module(tokens: tokens, grammar: lm.grammar),
         f: fn(artifact) {
-          bind_outcome(
-            o: normalize(parse_tree: artifact.tree),
+          v2.std.diagnostic.bind_outcome(
+            o: v2.compiler.normalize.normalize(parse_tree: artifact.tree),
             f: fn(normalized) {
-              bind_outcome(
-                o: resolve(tree: normalized, lm: lm),
+              v2.std.diagnostic.bind_outcome(
+                o: v2.compiler.resolve.resolve(tree: normalized, lm: lm),
                 f: fn(resolved) {
-                  bind_outcome(
-                    o: infer(tree: resolved),
+                  v2.std.diagnostic.bind_outcome(
+                    o: v2.compiler.infer.infer(tree: resolved),
                     f: fn(obligated) {
-                      bind_outcome(
-                        o: discharge_refinement_obligations(t: obligated),
+                      v2.std.diagnostic.bind_outcome(
+                        o: v2.compiler.refinement_discharge.discharge_refinement_obligations(t: obligated),
                         f: fn(inferred) {
                           let base = declaration_rows(acc: [], node: normalized.root)
-                          outcome_accepted(value: verdict_of(base: base, resolved_root: resolved.root, inferred_root: inferred.root))
+                          v2.std.diagnostic.outcome_accepted(value: verdict_of(base: base, resolved_root: resolved.root, inferred_root: inferred.root))
                         }
                       )
                     }
@@ -116,50 +98,50 @@ test fn declaration_survives_resolve_and_infer() -> ProcessExit {
       )
     }
   ) {
-    Accepted { value: verdict, diagnostics: _ } => verdict
-    Rejected { diagnostics: _ } => ExitFailure { code: 2, reason: "pipeline refused the subject module" }
+    v2.std.diagnostic.Accepted { value: verdict, diagnostics: _ } => verdict
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.ExitFailure { code: 2, reason: "pipeline refused the subject module" }
   }
 }
 
-fn declared_pair_leaf() -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: ^leaf } }, children: [], occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 1 } } }
+fn declared_pair_leaf() -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^leaf } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 1 } } }
 }
 
-fn declared_pair(occurrence: Int) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: [Edge { label: Authored { name: ^alpha }, target: declared_pair_leaf(), declaration: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: occurrence } } } }],
-    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 2 } }
+fn declared_pair(occurrence: Int) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^alpha }, target: declared_pair_leaf(), declaration: v2.std.node.DeclaresAt { occurrence: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: occurrence } } } }],
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 2 } }
   }
 }
 
-fn undeclared_pair() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: [Edge { label: Authored { name: ^alpha }, target: declared_pair_leaf(), declaration: NotADeclaration }],
-    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 2 } }
+fn undeclared_pair() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^alpha }, target: declared_pair_leaf(), declaration: v2.std.node.NotADeclaration }],
+    occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 2 } }
   }
 }
 
-fn exit_of(held: Bool, reason: String) -> ProcessExit {
-  if held { ExitSuccess } else { ExitFailure { code: 1, reason: reason } }
+fn exit_of(held: Bool, reason: String) -> std.process.ProcessExit {
+  if held { std.process.ExitSuccess } else { std.process.ExitFailure { code: 1, reason: reason } }
 }
 
-test fn declaration_is_outside_hash_and_erasure() -> ProcessExit {
+test fn declaration_is_outside_hash_and_erasure() -> std.process.ProcessExit {
   exit_of(held: declaration_outside_hash_and_erasure(), reason: "hash or an erasure route saw Edge.declaration")
 }
 
 fn declaration_outside_hash_and_erasure() -> Bool {
-  content_hash(n: declared_pair(occurrence: 7)) == content_hash(n: declared_pair(occurrence: 9))
-    && content_hash(n: declared_pair(occurrence: 7)) == content_hash(n: undeclared_pair())
-    && node_equal_ignoring_provenance(a: canonicalize_node_strip_provenance(n: declared_pair(occurrence: 7)), b: canonicalize_node_strip_provenance(n: undeclared_pair()))
-    && exact_structural_equality_zip_fold(source_facts: declared_pair(occurrence: 7), candidate: declared_pair(occurrence: 9))
+  v2.std.node.content_hash(n: declared_pair(occurrence: 7)) == v2.std.node.content_hash(n: declared_pair(occurrence: 9))
+    && v2.std.node.content_hash(n: declared_pair(occurrence: 7)) == v2.std.node.content_hash(n: undeclared_pair())
+    && v2.std.node.node_equal_ignoring_provenance(a: v2.std.node.canonicalize_node_strip_provenance(n: declared_pair(occurrence: 7)), b: v2.std.node.canonicalize_node_strip_provenance(n: undeclared_pair()))
+    && v2.std.exact_structural_equality_zip_fold_predicate.exact_structural_equality_zip_fold(source_facts: declared_pair(occurrence: 7), candidate: declared_pair(occurrence: 9))
 }
 
-test fn derived_equality_sees_the_declaration() -> ProcessExit {
+test fn derived_equality_sees_the_declaration() -> std.process.ProcessExit {
   exit_of(held: derived_equality_differs(), reason: "derived == did not see Edge.declaration")
 }
 
 fn derived_equality_differs() -> Bool {
-  !node_same_occurrence(a: declared_pair(occurrence: 7), b: declared_pair(occurrence: 9)) && !node_same_occurrence(a: declared_pair(occurrence: 7), b: undeclared_pair())
+  !v2.std.node.node_same_occurrence(a: declared_pair(occurrence: 7), b: declared_pair(occurrence: 9)) && !v2.std.node.node_same_occurrence(a: declared_pair(occurrence: 7), b: undeclared_pair())
 }

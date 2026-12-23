@@ -1,19 +1,5 @@
 module v2.test.claim.long.caller_admission_native_wall_red
 
-import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty, fold_list }
-import v2.compiler.infer { infer }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.diagnostic { Accepted, Diagnostic, Outcome, Rejected, diagnostics_fatal_reason }
-import v2.std.logic { Bool }
-import v2.std.node { Symbol }
-import v2.std.text { String }
 
 fn wall_red_peer_text() -> String {
   "module aca\n\nfn sealed_mint(n: Int) -> Int\n  admit_callers: [decl_ref(module_path: \"bcb\", decl_name: \"listed_caller\")]\n  = n + 1\n"
@@ -23,45 +9,45 @@ fn wall_red_subject_text() -> String {
   "module bcb\n\nimport aca { sealed_mint }\n\nfn listed_caller(n: Int) -> Int = sealed_mint(n: n)\n\nfn unlisted_caller(n: Int) -> Int = sealed_mint(n: n)\n\nfn second_unlisted_caller(n: Int) -> Int = sealed_mint(n: n)\n"
 }
 
-data wall_red_subject_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data wall_red_subject_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^wall_red_subject_artifact,
   file_path: "src/v2/pilot/caller_admission_wall_red_subject.dag"
 }
 
-data wall_red_peer_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data wall_red_peer_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^wall_red_peer_artifact,
   file_path: "src/v2/pilot/caller_admission_wall_red_peer.dag"
 }
 
-fn wall_red_source(src: String, artifact: Artifact, cu: Symbol) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: src, fidelity: Lossless },
+fn wall_red_source(src: String, artifact: v2.std.artifact.Artifact, cu: v2.std.node.Symbol) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
     artifact: artifact,
     compilation_unit: cu,
-    source_root: V2Tree
+    source_root: v2.std.cross_tree.import_model.V2Tree
   }
 }
 
-fn wall_red_assembled(subject_src: String, peer_src: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
+fn wall_red_assembled(subject_src: String, peer_src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
       head: wall_red_source(src: subject_src, artifact: wall_red_subject_artifact, cu: ^wall_red_subject_cu),
       tail: [
         wall_red_source(src: peer_src, artifact: wall_red_peer_artifact, cu: ^wall_red_peer_cu)
       ]
     },
-    admission: Admission {
-      subject: ResolutionSubject { name: Cons { head: ^bcb, tail: Empty } },
-      imports: Empty
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^bcb, tail: std.algebra.Empty } },
+      imports: std.algebra.Empty
     },
-    lm: dag_language_model()
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn wall_red_refusal_count(head: Diagnostic, tail: List<Diagnostic>) -> Int {
-  fold_list(
+fn wall_red_refusal_count(head: v2.std.diagnostic.Diagnostic, tail: List<v2.std.diagnostic.Diagnostic>) -> Int {
+  std.algebra.fold_list(
     xs: tail,
     empty: if head.reason == ^infer_reason_caller_admission_refused { 1 } else { 0 },
     cons: fn(n, d) { if d.reason == ^infer_reason_caller_admission_refused { n + 1 } else { n } }
@@ -70,11 +56,11 @@ fn wall_red_refusal_count(head: Diagnostic, tail: List<Diagnostic>) -> Int {
 
 test fn the_native_route_refuses_exactly_the_outside_cross_module_calls_holds() -> Bool {
   match wall_red_assembled(subject_src: wall_red_subject_text(), peer_src: wall_red_peer_text()) {
-    Rejected { diagnostics: d } => wall_red_refusal_count(head: d.head, tail: d.tail) == 2
-    Accepted { value: rt, diagnostics: _ } =>
-      match infer(tree: rt) {
-        Rejected { diagnostics: d } => wall_red_refusal_count(head: d.head, tail: d.tail) == 2
-        Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => wall_red_refusal_count(head: d.head, tail: d.tail) == 2
+    v2.std.diagnostic.Accepted { value: rt, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: rt) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => wall_red_refusal_count(head: d.head, tail: d.tail) == 2
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
       }
   }
 }

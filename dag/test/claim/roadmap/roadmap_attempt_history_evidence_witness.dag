@@ -1,36 +1,21 @@
 module test.claim.roadmap.roadmap_attempt_history_evidence_witness
 
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import gunbc.roadmap.roadmap_attempt_state_store {
-  AttemptEnvironmentAdmission, AttemptSpawnFailure, AttemptWorkerEvents,
-  attempt_state_current_text, attempt_log_current_text,
-  attempt_state_text, attempt_log_member_text, attempt_state_entry_name, attempt_state_slots,
-}
-import std.types { Bool, String, NonEmptyStr, FilePath }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision,
-}
 
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn instance() -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "attempt-history-witness" as NonEmptyStr),
-    instance_id: "attempt-history-witness" as NonEmptyStr,
-    stage: Dev,
-    layout: srv1_host_layout(),
-    root: "/instance" as FilePath,
-    serve_function: "attempt_history_witness_serve" as NonEmptyStr,
+fn instance() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "attempt-history-witness" as std.types.NonEmptyStr),
+    instance_id: "attempt-history-witness" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: "/instance" as std.types.FilePath,
+    serve_function: "attempt_history_witness_serve" as std.types.NonEmptyStr,
     listen_port: 18097,
-    source_anchor_ref: "refs/remotes/origin/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/remotes/origin/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
@@ -41,28 +26,28 @@ data k1: String = "1111111111111111"
 data k2: String = "2222222222222222"
 
 fn admission_path(attempt_key: String) -> String {
-  attempt_state_text(
-    instance: instance(), node_id: node as MintedIdentity, attempt_key: attempt_key,
-    member: AttemptEnvironmentAdmission,
+  gunbc.roadmap.roadmap_attempt_state_store.attempt_state_text(
+    instance: instance(), node_id: node as gunbc.planning.piece.MintedIdentity, attempt_key: attempt_key,
+    member: gunbc.roadmap.roadmap_attempt_state_store.AttemptEnvironmentAdmission,
   )
 }
 
 fn events_path(attempt_key: String) -> String {
-  attempt_log_member_text(
-    instance: instance(), node_id: node as MintedIdentity, attempt_key: attempt_key,
-    member: AttemptWorkerEvents,
+  gunbc.roadmap.roadmap_attempt_state_store.attempt_log_member_text(
+    instance: instance(), node_id: node as gunbc.planning.piece.MintedIdentity, attempt_key: attempt_key,
+    member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents,
   )
 }
 
 fn spawn_failure_path(attempt_key: String) -> String {
-  attempt_state_text(
-    instance: instance(), node_id: node as MintedIdentity, attempt_key: attempt_key,
-    member: AttemptSpawnFailure,
+  gunbc.roadmap.roadmap_attempt_state_store.attempt_state_text(
+    instance: instance(), node_id: node as gunbc.planning.piece.MintedIdentity, attempt_key: attempt_key,
+    member: gunbc.roadmap.roadmap_attempt_state_store.AttemptSpawnFailure,
   )
 }
 
 test fn a_historical_attempts_records_name_its_own_directory() -> Bool {
-  let entry = attempt_state_entry_name(node: node, attempt_key: k1)
+  let entry = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_entry_name(node: node, attempt_key: k1)
   let dir = join(["/", entry, "/"], "")
   admission_path(attempt_key: k1).contains(dir) && events_path(attempt_key: k1).contains(dir)
     && spawn_failure_path(attempt_key: k1).contains(dir)
@@ -74,9 +59,9 @@ test fn two_attempts_of_one_node_never_share_a_record_path() -> Bool {
 }
 
 test fn a_historical_attempt_never_reads_through_the_current_projection() -> Bool {
-  let nid = node as RoadmapNodeId
-  admission_path(attempt_key: k1) != attempt_state_current_text(instance: instance(), node_id: nid, member: AttemptEnvironmentAdmission)
-    && events_path(attempt_key: k1) != attempt_log_current_text(instance: instance(), node_id: nid, member: AttemptWorkerEvents)
-    && spawn_failure_path(attempt_key: k1) != attempt_state_current_text(instance: instance(), node_id: nid, member: AttemptSpawnFailure)
-    && !admission_path(attempt_key: k1).contains(attempt_state_slots.current_suffix)
+  let nid = node as gunbc.roadmap.roadmap_model.RoadmapNodeId
+  admission_path(attempt_key: k1) != gunbc.roadmap.roadmap_attempt_state_store.attempt_state_current_text(instance: instance(), node_id: nid, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptEnvironmentAdmission)
+    && events_path(attempt_key: k1) != gunbc.roadmap.roadmap_attempt_state_store.attempt_log_current_text(instance: instance(), node_id: nid, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents)
+    && spawn_failure_path(attempt_key: k1) != gunbc.roadmap.roadmap_attempt_state_store.attempt_state_current_text(instance: instance(), node_id: nid, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptSpawnFailure)
+    && !admission_path(attempt_key: k1).contains(gunbc.roadmap.roadmap_attempt_state_store.attempt_state_slots.current_suffix)
 }

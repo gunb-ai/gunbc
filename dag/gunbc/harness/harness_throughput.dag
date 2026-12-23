@@ -1,21 +1,9 @@
 module gunbc.harness.harness_throughput
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.algebra { trim, length }
-import extdeps.languages.json.emit { JsonValue, JsonString }
-import extdeps.languages.json.parse {
-  JsonDocumentParse, JsonDocumentParsed, JsonDocumentUnreadable,
-  JsonMemberLookup, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-  parse_json_document, json_object_unique_member,
-}
-import gunbc.harness.harness_wire {
-  HarnessIntRead, IntRead, IntAbsent, IntDuplicated, IntNotAnObject, IntNotANumber, IntNotAnInteger,
-  harness_member_int, harness_int_read_gap,
-}
 
 type HarnessThroughput
   = ThroughputObserved { output_tokens: Int, elapsed_ms: Int, rounds: Int }
-  | ThroughputUnobserved { reason: NonEmptyStr }
+  | ThroughputUnobserved { reason: std.types.NonEmptyStr }
 
 type RoundObservation {
   step: Int
@@ -27,18 +15,18 @@ type RoundObservation {
 }
 
 type HarnessRoundLedger
-  = RoundsObserved { rounds: List<RoundObservation> }
-  | RoundsUnobserved { reason: NonEmptyStr }
+  = RoundsObserved { rounds: std.types.List<RoundObservation> }
+  | RoundsUnobserved { reason: std.types.NonEmptyStr }
 
-fn throughput_optional_int(doc: JsonValue, key: String) -> OptionalIntRead {
-  match harness_member_int(doc: doc, key: key) {
-    IntRead { value: n } => OptionalIntRead { value: Present { value: n } }
-    IntAbsent => OptionalIntRead { value: none }
-    IntDuplicated => OptionalIntUnreadable { cause: throughput_gap_text(key: key, read: IntDuplicated) }
-    IntNotAnObject => OptionalIntUnreadable { cause: throughput_gap_text(key: key, read: IntNotAnObject) }
-    IntNotANumber => OptionalIntUnreadable { cause: throughput_gap_text(key: key, read: IntNotANumber) }
-    IntNotAnInteger { lexeme: lx } =>
-      OptionalIntUnreadable { cause: throughput_gap_text(key: key, read: IntNotAnInteger { lexeme: lx }) }
+fn throughput_optional_int(doc: extdeps.languages.json.emit.JsonValue, key: String) -> OptionalIntRead {
+  match gunbc.harness.harness_wire.harness_member_int(doc: doc, key: key) {
+    gunbc.harness.harness_wire.IntRead { value: n } => OptionalIntRead { value: Present { value: n } }
+    gunbc.harness.harness_wire.IntAbsent => OptionalIntRead { value: none }
+    gunbc.harness.harness_wire.IntDuplicated => OptionalIntUnreadable { cause: throughput_gap_text(key: key, read: gunbc.harness.harness_wire.IntDuplicated) }
+    gunbc.harness.harness_wire.IntNotAnObject => OptionalIntUnreadable { cause: throughput_gap_text(key: key, read: gunbc.harness.harness_wire.IntNotAnObject) }
+    gunbc.harness.harness_wire.IntNotANumber => OptionalIntUnreadable { cause: throughput_gap_text(key: key, read: gunbc.harness.harness_wire.IntNotANumber) }
+    gunbc.harness.harness_wire.IntNotAnInteger { lexeme: lx } =>
+      OptionalIntUnreadable { cause: throughput_gap_text(key: key, read: gunbc.harness.harness_wire.IntNotAnInteger { lexeme: lx }) }
   }
 }
 
@@ -46,8 +34,8 @@ type OptionalIntRead
   = OptionalIntRead { value: Int? }
   | OptionalIntUnreadable { cause: String }
 
-fn throughput_gap_text(key: String, read: HarnessIntRead) -> String {
-  join(["a round.usage row ", harness_int_read_gap(key: key, read: read)], "")
+fn throughput_gap_text(key: String, read: gunbc.harness.harness_wire.HarnessIntRead) -> String {
+  join(["a round.usage row ", gunbc.harness.harness_wire.harness_int_read_gap(key: key, read: read)], "")
 }
 
 type RoundRead
@@ -66,22 +54,22 @@ fn throughput_type_not_a_string() -> UsageRowRead {
   }
 }
 
-fn throughput_is_usage_row(doc: JsonValue) -> UsageRowRead {
-  match json_object_unique_member(v: doc, key: "type") {
-    JsonMemberFound { value: v } =>
+fn throughput_is_usage_row(doc: extdeps.languages.json.emit.JsonValue) -> UsageRowRead {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "type") {
+    extdeps.languages.json.parse.JsonMemberFound { value: v } =>
       match v {
-        JsonString { value: s } => if s == "round.usage" { UsageRowIsOurs } else { UsageRowIsAnotherEvent }
+        extdeps.languages.json.emit.JsonString { value: s } => if s == "round.usage" { UsageRowIsOurs } else { UsageRowIsAnotherEvent }
         JsonNull => throughput_type_not_a_string()
         JsonBool { value: _ } => throughput_type_not_a_string()
         JsonNumber { lexeme: _ } => throughput_type_not_a_string()
         JsonArray { elements: _ } => throughput_type_not_a_string()
         JsonObject { members: _ } => throughput_type_not_a_string()
       }
-    JsonMemberAbsent => UsageRowIsAnotherEvent
-    JsonMemberDuplicated => UsageRowUnreadable {
+    extdeps.languages.json.parse.JsonMemberAbsent => UsageRowIsAnotherEvent
+    extdeps.languages.json.parse.JsonMemberDuplicated => UsageRowUnreadable {
       cause: "an event line carries 'type' more than once; whether it is a round.usage row is unknowable",
     }
-    JsonMemberNotAnObject => UsageRowUnreadable {
+    extdeps.languages.json.parse.JsonMemberNotAnObject => UsageRowUnreadable {
       cause: "an event line is not a JSON object, so its 'type' could not be read",
     }
   }
@@ -92,19 +80,19 @@ fn harness_throughput_from_events(body: String) -> HarnessThroughput {
 }
 
 
-fn round_observation_of(doc: JsonValue) -> RoundRead {
-  match harness_member_int(doc: doc, key: "epoch_ms") {
-    IntAbsent => RoundReadUnclocked
-    IntRead { value: ms } => round_observation_clocked(doc: doc, ms: ms)
-    IntDuplicated => RoundReadGap { cause: throughput_gap_text(key: "epoch_ms", read: IntDuplicated) }
-    IntNotAnObject => RoundReadGap { cause: throughput_gap_text(key: "epoch_ms", read: IntNotAnObject) }
-    IntNotANumber => RoundReadGap { cause: throughput_gap_text(key: "epoch_ms", read: IntNotANumber) }
-    IntNotAnInteger { lexeme: lx } =>
-      RoundReadGap { cause: throughput_gap_text(key: "epoch_ms", read: IntNotAnInteger { lexeme: lx }) }
+fn round_observation_of(doc: extdeps.languages.json.emit.JsonValue) -> RoundRead {
+  match gunbc.harness.harness_wire.harness_member_int(doc: doc, key: "epoch_ms") {
+    gunbc.harness.harness_wire.IntAbsent => RoundReadUnclocked
+    gunbc.harness.harness_wire.IntRead { value: ms } => round_observation_clocked(doc: doc, ms: ms)
+    gunbc.harness.harness_wire.IntDuplicated => RoundReadGap { cause: throughput_gap_text(key: "epoch_ms", read: gunbc.harness.harness_wire.IntDuplicated) }
+    gunbc.harness.harness_wire.IntNotAnObject => RoundReadGap { cause: throughput_gap_text(key: "epoch_ms", read: gunbc.harness.harness_wire.IntNotAnObject) }
+    gunbc.harness.harness_wire.IntNotANumber => RoundReadGap { cause: throughput_gap_text(key: "epoch_ms", read: gunbc.harness.harness_wire.IntNotANumber) }
+    gunbc.harness.harness_wire.IntNotAnInteger { lexeme: lx } =>
+      RoundReadGap { cause: throughput_gap_text(key: "epoch_ms", read: gunbc.harness.harness_wire.IntNotAnInteger { lexeme: lx }) }
   }
 }
 
-fn round_observation_clocked(doc: JsonValue, ms: Int) -> RoundRead {
+fn round_observation_clocked(doc: extdeps.languages.json.emit.JsonValue, ms: Int) -> RoundRead {
   match round_required_int(doc: doc, key: "step") {
     RequiredIntGap { cause: c } => RoundReadGap { cause: c }
     RequiredIntRead { value: step } =>
@@ -139,15 +127,15 @@ type RequiredIntRead
   = RequiredIntRead { value: Int }
   | RequiredIntGap { cause: String }
 
-fn round_required_int(doc: JsonValue, key: String) -> RequiredIntRead {
-  match harness_member_int(doc: doc, key: key) {
-    IntRead { value: n } => RequiredIntRead { value: n }
-    IntAbsent => RequiredIntGap { cause: throughput_gap_text(key: key, read: IntAbsent) }
-    IntDuplicated => RequiredIntGap { cause: throughput_gap_text(key: key, read: IntDuplicated) }
-    IntNotAnObject => RequiredIntGap { cause: throughput_gap_text(key: key, read: IntNotAnObject) }
-    IntNotANumber => RequiredIntGap { cause: throughput_gap_text(key: key, read: IntNotANumber) }
-    IntNotAnInteger { lexeme: lx } =>
-      RequiredIntGap { cause: throughput_gap_text(key: key, read: IntNotAnInteger { lexeme: lx }) }
+fn round_required_int(doc: extdeps.languages.json.emit.JsonValue, key: String) -> RequiredIntRead {
+  match gunbc.harness.harness_wire.harness_member_int(doc: doc, key: key) {
+    gunbc.harness.harness_wire.IntRead { value: n } => RequiredIntRead { value: n }
+    gunbc.harness.harness_wire.IntAbsent => RequiredIntGap { cause: throughput_gap_text(key: key, read: gunbc.harness.harness_wire.IntAbsent) }
+    gunbc.harness.harness_wire.IntDuplicated => RequiredIntGap { cause: throughput_gap_text(key: key, read: gunbc.harness.harness_wire.IntDuplicated) }
+    gunbc.harness.harness_wire.IntNotAnObject => RequiredIntGap { cause: throughput_gap_text(key: key, read: gunbc.harness.harness_wire.IntNotAnObject) }
+    gunbc.harness.harness_wire.IntNotANumber => RequiredIntGap { cause: throughput_gap_text(key: key, read: gunbc.harness.harness_wire.IntNotANumber) }
+    gunbc.harness.harness_wire.IntNotAnInteger { lexeme: lx } =>
+      RequiredIntGap { cause: throughput_gap_text(key: key, read: gunbc.harness.harness_wire.IntNotAnInteger { lexeme: lx }) }
   }
 }
 
@@ -157,12 +145,12 @@ type LineRead
   | LineIsGap { cause: String }
 
 fn ledger_read_line(line: String) -> LineRead {
-  if trim(line) == "" {
+  if std.algebra.trim(line) == "" {
     LineIsNotOurs
   } else {
-    match parse_json_document(s: line) {
-      JsonDocumentUnreadable { gap: _ } => LineIsNotOurs
-      JsonDocumentParsed { value: doc } =>
+    match extdeps.languages.json.parse.parse_json_document(s: line) {
+      extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => LineIsNotOurs
+      extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
         match throughput_is_usage_row(doc: doc) {
           UsageRowIsAnotherEvent => LineIsNotOurs
           UsageRowUnreadable { cause: c } => LineIsGap { cause: c }
@@ -192,7 +180,7 @@ fn harness_round_ledger_from_events(body: String) -> HarnessRoundLedger {
                LineIsNotOurs => none
              }
          }) {
-    Present { value: c } => RoundsUnobserved { reason: c as NonEmptyStr }
+    Present { value: c } => RoundsUnobserved { reason: c as std.types.NonEmptyStr }
     Absent => {
       let rows = flat_map(reads, r =>
         match r {
@@ -209,26 +197,26 @@ fn harness_throughput_from_ledger(ledger: HarnessRoundLedger) -> HarnessThroughp
   match ledger {
     RoundsUnobserved { reason: r } => ThroughputUnobserved { reason: r }
     RoundsObserved { rounds: rs } =>
-      if length(xs: rs) == 0 {
-        ThroughputUnobserved { reason: "no clocked round yet" as NonEmptyStr }
-      } else if length(xs: rs) < 2 {
-        ThroughputUnobserved { reason: "one clocked round so far; an interval needs two" as NonEmptyStr }
+      if std.algebra.length(xs: rs) == 0 {
+        ThroughputUnobserved { reason: "no clocked round yet" as std.types.NonEmptyStr }
+      } else if std.algebra.length(xs: rs) < 2 {
+        ThroughputUnobserved { reason: "one clocked round so far; an interval needs two" as std.types.NonEmptyStr }
       } else {
         let first = rs.first()
         let last = rs.last()
         match first {
-          Absent => ThroughputUnobserved { reason: "ledger reported rounds but yielded none" as NonEmptyStr }
+          Absent => ThroughputUnobserved { reason: "ledger reported rounds but yielded none" as std.types.NonEmptyStr }
           Present { value: f } =>
             match last {
-              Absent => ThroughputUnobserved { reason: "ledger reported rounds but yielded none" as NonEmptyStr }
+              Absent => ThroughputUnobserved { reason: "ledger reported rounds but yielded none" as std.types.NonEmptyStr }
               Present { value: l } =>
                 if l.epoch_ms <= f.epoch_ms {
-                  ThroughputUnobserved { reason: "clock did not advance between the first and last round" as NonEmptyStr }
+                  ThroughputUnobserved { reason: "clock did not advance between the first and last round" as std.types.NonEmptyStr }
                 } else {
                   ThroughputObserved {
                     output_tokens: fold(rs.skip(n: 1), init: 0, f: (a, r) => a + r.output_tokens),
                     elapsed_ms: l.epoch_ms - f.epoch_ms,
-                    rounds: length(xs: rs),
+                    rounds: std.algebra.length(xs: rs),
                   }
                 }
             }
@@ -250,7 +238,7 @@ type RoundSegment {
 type SegmentFold {
   previous: RoundObservation?
   last_measured: Int?
-  segments: List<RoundSegment>
+  segments: std.types.List<RoundSegment>
 }
 
 fn round_changed_path_count_rise(now: Int?, last_measured: Int?) -> Int? {
@@ -303,8 +291,8 @@ fn round_remaining_flex(ledger: HarnessRoundLedger, budget_steps: Int) -> Int {
     RoundsUnobserved { reason: _ } => 0
     RoundsObserved { rounds } => {
       let segs = round_segments(ledger: ledger)
-      let n = length(xs: segs)
-      let spent_rounds = length(xs: rounds)
+      let n = std.algebra.length(xs: segs)
+      let spent_rounds = std.algebra.length(xs: rounds)
       let remaining_rounds = if spent_rounds >= budget_steps { 0 } else { budget_steps - spent_rounds }
       if n == 0 || remaining_rounds == 0 {
         0
@@ -325,12 +313,12 @@ type RoundPlayback {
 
 type PlaybackFold {
   elapsed: Int
-  out: List<RoundPlayback>
+  out: std.types.List<RoundPlayback>
 }
 
 data round_playback_floor_ms: Int = 120
 
-fn round_playback_total(segs: List<RoundSegment>) -> Int {
+fn round_playback_total(segs: std.types.List<RoundSegment>) -> Int {
   let total = fold(segs, init: 0, f: (acc, s) => acc + s.duration_ms)
   if total < 1 { 1 } else { total }
 }
@@ -344,12 +332,12 @@ fn round_playback_step(acc: PlaybackFold, seg: RoundSegment, total: Int, playbac
   }
 }
 
-fn round_playback(segs: List<RoundSegment>, playback_ms: Int) -> List<RoundPlayback> {
+fn round_playback(segs: std.types.List<RoundSegment>, playback_ms: Int) -> std.types.List<RoundPlayback> {
   let total = round_playback_total(segs: segs)
   (fold(segs, init: PlaybackFold { elapsed: 0, out: [] }, f: (a, s) => round_playback_step(acc: a, seg: s, total: total, playback_ms: playback_ms))).out
 }
 
-fn round_segments(ledger: HarnessRoundLedger) -> List<RoundSegment> {
+fn round_segments(ledger: HarnessRoundLedger) -> std.types.List<RoundSegment> {
   match ledger {
     RoundsUnobserved { reason: _ } => []
     RoundsObserved { rounds: rs } =>

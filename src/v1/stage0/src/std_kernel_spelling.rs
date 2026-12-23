@@ -3,10 +3,7 @@
 
 use self::KernelDeclarationHome::*;
 use self::KernelSpellingForeignDeclaration::*;
-pub use crate::std_algebra::{length, FreeMonoid};
-pub use crate::std_decl_ref::{decl_ref, DeclarationRef};
-pub use crate::std_optional::{optional_absent, optional_present, Optional};
-pub use crate::std_types::{Bool, List};
+pub use crate::std_decl_ref::DeclarationRef;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -35,7 +32,7 @@ pub fn kernel_name_declaration_exemptions() -> Rc<Vec<Rc<DeclarationRef>>> {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct KernelSpelling {
     pub spelling: String,
-    pub declarations: Rc<Vec<Rc<DeclarationRef>>>,
+    pub declarations: Rc<Vec<Rc<crate::std_decl_ref::DeclarationRef>>>,
     pub foreign_declaration: KernelSpellingForeignDeclaration,
 }
 
@@ -44,7 +41,7 @@ pub fn kernel_spelling_int() -> Rc<KernelSpelling> {
             static CACHED: Rc<KernelSpelling> = {
                 Rc::new(KernelSpelling {
         spelling: "Int".to_string(),
-        declarations: Rc::new(vec![crate::std_decl_ref::decl_ref("std.integer".to_string(), "Int".to_string())]),
+        declarations: Rc::new(vec![crate::std_decl_ref::decl_ref("v2.std.integer".to_string(), "Int".to_string()), crate::std_decl_ref::decl_ref("std.integer".to_string(), "Int".to_string())]),
         foreign_declaration: KernelSpellingForeignDeclaration::ForeignDeclarationRefuses,
     })
             };
@@ -165,7 +162,7 @@ pub fn kernel_spelling_rows() -> Rc<Vec<Rc<KernelSpelling>>> {
 pub enum KernelDeclarationHome {
     KernelDeclarationHomeDeclared {
         spelling: String,
-        declaration: Rc<DeclarationRef>,
+        declaration: Rc<crate::std_decl_ref::DeclarationRef>,
     },
     KernelDeclarationHomeUnlisted {
         spelling: String,

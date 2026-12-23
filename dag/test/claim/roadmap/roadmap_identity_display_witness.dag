@@ -1,37 +1,13 @@
 module test.claim.roadmap.roadmap_identity_display_witness
 
-import gunbc.planning.piece { MintedIdentity }
-import std.types { Bool, String, List }
-import std.optional { Present }
-import std.algebra { string_contains }
-import extdeps.languages.json.emit { serialize_json }
-import extdeps.languages.html { serialize_html_source }
-import extdeps.languages.typescript.program { serialize_ts_stmts_indented }
-import test.fixture.markup_render { render_html }
-import gunbc.site.markup { el_attrs }
-import gunbc.site.element.build_meter { build_meter }
-import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptProgress }
-import gunbc.roadmap.roadmap_presentation { WorkRowView, SchedulingReady, NoActiveWork }
-import gunbc.roadmap.roadmap_page { node_li_attributes }
-import gunbc.roadmap.roadmap_component { workflow_mark_attempt_paint_stmts, attempts_mark_stmts, sessions_mark_live_stmts }
-import gunbc.roadmap.roadmap_build_meter { compact_work_summary_of, attempt_view_revision }
-import gunbc.roadmap.roadmap_belt_actuate {
-  belt_workflow_attempt_presentation_json, belt_item_named, belt_items_by_identity_of,
-  BeltItemsIndexed,
-}
-import gunbc.roadmap.roadmap_model { RoadmapNode }
-import gunbc.roadmap.roadmap_authority { roadmap_node }
-import gunbc.roadmap.roadmap_status { AuthoredLine }
-import test.claim.roadmap.roadmap_workflow_progress_witness { legacy_attempt_progress }
-import test.claim.roadmap.roadmap_presentation_witness { fx_visibility_row }
 
 data identity_display_item: String = "display-item"
 data identity_display_identity: String = "rnfx_display-item"
 
-fn identity_display_attempt() -> WorkflowAttemptProgress {
-  let base = legacy_attempt_progress()
-  WorkflowAttemptProgress {
-    node_id: identity_display_identity as MintedIdentity,
+fn identity_display_attempt() -> gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress {
+  let base = test.claim.roadmap.roadmap_workflow_progress_witness.legacy_attempt_progress()
+  gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress {
+    node_id: identity_display_identity as gunbc.planning.piece.MintedIdentity,
     attempt_key: base.attempt_key,
     branch: base.branch,
     admission_receipt: base.admission_receipt,
@@ -45,54 +21,54 @@ fn identity_display_attempt() -> WorkflowAttemptProgress {
   }
 }
 
-fn identity_display_node() -> RoadmapNode {
-  roadmap_node(identity: identity_display_identity, id: identity_display_item, owner: "", carriers: [], line: AuthoredLine { content: "Display item" })
+fn identity_display_node() -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_authority.roadmap_node(identity: identity_display_identity, id: identity_display_item, owner: "", carriers: [], line: gunbc.roadmap.roadmap_status.AuthoredLine { content: "Display item" })
 }
 
-fn identity_display_row() -> WorkRowView {
-  fx_visibility_row(scheduling: SchedulingReady, activity: NoActiveWork, node_id: identity_display_item)
+fn identity_display_row() -> gunbc.roadmap.roadmap_presentation.WorkRowView {
+  test.claim.roadmap.roadmap_presentation_witness.fx_visibility_row(scheduling: gunbc.roadmap.roadmap_presentation.SchedulingReady, activity: gunbc.roadmap.roadmap_presentation.NoActiveWork, node_id: identity_display_item)
 }
 
-fn identity_display_wire(attempt: WorkflowAttemptProgress) -> String {
-  serialize_json(v: belt_workflow_attempt_presentation_json(
+fn identity_display_wire(attempt: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress) -> String {
+  extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.roadmap_belt_actuate.belt_workflow_attempt_presentation_json(
     progress: attempt,
-    item: belt_item_named(items: BeltItemsIndexed { by_identity: belt_items_by_identity_of(nodes: [ identity_display_node() ]) }, node_id: attempt.node_id)))
+    item: gunbc.roadmap.roadmap_belt_actuate.belt_item_named(items: gunbc.roadmap.roadmap_belt_actuate.BeltItemsIndexed { by_identity: gunbc.roadmap.roadmap_belt_actuate.belt_items_by_identity_of(nodes: [ identity_display_node() ]) }, node_id: attempt.node_id)))
 }
 
 test fn live_attempt_and_session_state_join_the_row_by_identity() -> Bool {
-  let li = render_html(serialize_html_source(node: el_attrs("li", node_li_attributes(view: identity_display_row()), [])))
+  let li = test.fixture.markup_render.render_html(extdeps.languages.html.serialize_html_source(node: gunbc.site.markup.el_attrs("li", gunbc.roadmap.roadmap_page.node_li_attributes(view: identity_display_row()), [])))
   let wire = identity_display_wire(attempt: identity_display_attempt())
-  let paint = serialize_ts_stmts_indented(stmts: workflow_mark_attempt_paint_stmts(), indent: "")
-  let marks = serialize_ts_stmts_indented(stmts: attempts_mark_stmts(), indent: "")
-  let sessions = serialize_ts_stmts_indented(stmts: sessions_mark_live_stmts(), indent: "")
-  string_contains(s: li, pattern: "data-node=\"display-item\"")
-    && string_contains(s: li, pattern: "data-identity=\"rnfx_display-item\"")
-    && string_contains(s: wire, pattern: "\"node_id\": \"rnfx_display-item\"")
-    && string_contains(s: paint, pattern: "li[data-identity=\"' + attempt.node_id")
-    && string_contains(s: marks, pattern: "li[data-identity=\"' + att.node_id")
-    && string_contains(s: sessions, pattern: "li[data-identity=\"' + sess.node_id")
-    && !string_contains(s: paint, pattern: "li[data-node=")
-    && !string_contains(s: marks, pattern: "li[data-node=")
-    && !string_contains(s: sessions, pattern: "li[data-node=")
+  let paint = extdeps.languages.typescript.program.serialize_ts_stmts_indented(stmts: gunbc.roadmap.roadmap_component.workflow_mark_attempt_paint_stmts(), indent: "")
+  let marks = extdeps.languages.typescript.program.serialize_ts_stmts_indented(stmts: gunbc.roadmap.roadmap_component.attempts_mark_stmts(), indent: "")
+  let sessions = extdeps.languages.typescript.program.serialize_ts_stmts_indented(stmts: gunbc.roadmap.roadmap_component.sessions_mark_live_stmts(), indent: "")
+  std.algebra.string_contains(s: li, pattern: "data-node=\"display-item\"")
+    && std.algebra.string_contains(s: li, pattern: "data-identity=\"rnfx_display-item\"")
+    && std.algebra.string_contains(s: wire, pattern: "\"node_id\": \"rnfx_display-item\"")
+    && std.algebra.string_contains(s: paint, pattern: "li[data-identity=\"' + attempt.node_id")
+    && std.algebra.string_contains(s: marks, pattern: "li[data-identity=\"' + att.node_id")
+    && std.algebra.string_contains(s: sessions, pattern: "li[data-identity=\"' + sess.node_id")
+    && !std.algebra.string_contains(s: paint, pattern: "li[data-node=")
+    && !std.algebra.string_contains(s: marks, pattern: "li[data-node=")
+    && !std.algebra.string_contains(s: sessions, pattern: "li[data-node=")
 }
 
 test fn the_meter_links_the_item_name_and_its_revision_agrees_with_the_identity_keyed_wire() -> Bool {
   let attempt = identity_display_attempt()
-  let meter = render_html(serialize_html_source(node: build_meter(summary: compact_work_summary_of(item: identity_display_row().node_id, progress: attempt, stale: false), link_attributes: [])))
-  let revision = attempt_view_revision(item: identity_display_item, progress: attempt, stale: false)
+  let meter = test.fixture.markup_render.render_html(extdeps.languages.html.serialize_html_source(node: gunbc.site.element.build_meter.build_meter(summary: gunbc.roadmap.roadmap_build_meter.compact_work_summary_of(item: identity_display_row().node_id, progress: attempt, stale: false), link_attributes: [])))
+  let revision = gunbc.roadmap.roadmap_build_meter.attempt_view_revision(item: identity_display_item, progress: attempt, stale: false)
   let wire = identity_display_wire(attempt: attempt)
-  string_contains(s: meter, pattern: "href=\"/issue/display-item#work")
-    && !string_contains(s: meter, pattern: "/issue/rnfx_")
-    && string_contains(s: meter, pattern: "data-build-meter=\"rnfx_display-item\"")
-    && string_contains(s: meter, pattern: join(["data-attempt-view-revision=\"", revision, "\""], ""))
-    && string_contains(s: wire, pattern: join(["\"attempt_view_revision\": \"", revision, "\""], ""))
-    && revision != attempt_view_revision(item: identity_display_identity, progress: attempt, stale: false)
+  std.algebra.string_contains(s: meter, pattern: "href=\"/issue/display-item#work")
+    && !std.algebra.string_contains(s: meter, pattern: "/issue/rnfx_")
+    && std.algebra.string_contains(s: meter, pattern: "data-build-meter=\"rnfx_display-item\"")
+    && std.algebra.string_contains(s: meter, pattern: join(["data-attempt-view-revision=\"", revision, "\""], ""))
+    && std.algebra.string_contains(s: wire, pattern: join(["\"attempt_view_revision\": \"", revision, "\""], ""))
+    && revision != gunbc.roadmap.roadmap_build_meter.attempt_view_revision(item: identity_display_identity, progress: attempt, stale: false)
 }
 
 test fn the_wire_withholds_the_meter_revision_for_an_identity_no_item_names() -> Bool {
   let base = identity_display_attempt()
-  let stray = WorkflowAttemptProgress {
-    node_id: "rnfx_unplanned" as MintedIdentity,
+  let stray = gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress {
+    node_id: "rnfx_unplanned" as gunbc.planning.piece.MintedIdentity,
     attempt_key: base.attempt_key,
     branch: base.branch,
     admission_receipt: base.admission_receipt,
@@ -105,6 +81,6 @@ test fn the_wire_withholds_the_meter_revision_for_an_identity_no_item_names() ->
     handoff: base.handoff,
   }
   let wire = identity_display_wire(attempt: stray)
-  !string_contains(s: wire, pattern: "\"attempt_view_revision\":")
-    && string_contains(s: wire, pattern: "\"attempt_view_revision_refused\": \"no declared item carries the attempt's identity rnfx_unplanned\"")
+  !std.algebra.string_contains(s: wire, pattern: "\"attempt_view_revision\":")
+    && std.algebra.string_contains(s: wire, pattern: "\"attempt_view_revision_refused\": \"no declared item carries the attempt's identity rnfx_unplanned\"")
 }

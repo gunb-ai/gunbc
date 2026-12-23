@@ -1,8 +1,5 @@
 module gunbc.serving.lil_serving_defects
 
-import std.types { Bool, List, NonEmptyStr }
-import std.list { first_where }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 type LilServeComponent
   = B12xPcieAllReduce
@@ -12,68 +9,68 @@ type LilServeComponent
   | LilReplicaProxy
 
 type LilServingDefect {
-  identity: NonEmptyStr
+  identity: std.types.NonEmptyStr
   component: LilServeComponent
-  affected_config: NonEmptyStr
-  exact_error: NonEmptyStr
-  source_line: NonEmptyStr
-  on_image: NonEmptyStr
-  upstream_repo: NonEmptyStr
-  upstream_ask: NonEmptyStr
-  receipt: NonEmptyStr
+  affected_config: std.types.NonEmptyStr
+  exact_error: std.types.NonEmptyStr
+  source_line: std.types.NonEmptyStr
+  on_image: std.types.NonEmptyStr
+  upstream_repo: std.types.NonEmptyStr
+  upstream_ask: std.types.NonEmptyStr
+  receipt: std.types.NonEmptyStr
 }
 
-data srv1_lil_defect_receipt: NonEmptyStr = "srv1 (nvjet1), 2026-11-08: read from ~/lil/serve/serve.log and from /opt/lil/runtime/*.py inside the running lil-flash-next container, image docker.iot-bots.li:5555/local-inference-lab:2026-11-03-19-54-02 (vLLM 0.1.dev22105+g5009fa56b), two RTX PRO 6000 Blackwell SM120 with no GPU P2P" as NonEmptyStr
+data srv1_lil_defect_receipt: std.types.NonEmptyStr = "srv1 (nvjet1), 2026-11-08: read from ~/lil/serve/serve.log and from /opt/lil/runtime/*.py inside the running lil-flash-next container, image docker.iot-bots.li:5555/local-inference-lab:2026-11-03-19-54-02 (vLLM 0.1.dev22105+g5009fa56b), two RTX PRO 6000 Blackwell SM120 with no GPU P2P" as std.types.NonEmptyStr
 
 data srv1_f24_b12x_tp2_hang_defect: LilServingDefect = LilServingDefect {
-      identity: "srv1-f24-b12x-pcie-allreduce-tp2-hang" as NonEmptyStr,
+      identity: "srv1-f24-b12x-pcie-allreduce-tp2-hang" as std.types.NonEmptyStr,
       component: B12xPcieAllReduce,
-      affected_config: "tensor_parallel_size=2 on two RTX PRO 6000 (SM120) over PCIe with no GPU P2P" as NonEmptyStr,
-      exact_error: "B12X PCIe all-reduce initialization failed on rank 0: failed to exchange CUDA IPC import-open status; CUDA IPC ownership was retained" as NonEmptyStr,
-      source_line: "b12x/integration/vllm/b12x_pcie_all_reduce.py:298; hang in b12x/comm/pcie/pcie_oneshot.py:653 (_exchange_setup_failures -> _broadcast_gather_object), Watchdog caught collective operation timeout OpType=BROADCAST NumelIn=1 NumelOut=1 Timeout(ms)=600000 ran for 600017 milliseconds" as NonEmptyStr,
-      on_image: "local-inference-lab:2026-11-03-19-54-02 (vLLM 0.1.dev22105+g5009fa56b)" as NonEmptyStr,
-      upstream_repo: "b12x (the image's b12x_pcie_all_reduce / comm.pcie owner); secondary: local-inference-lab launcher profile rtx-pro-6000-pcie" as NonEmptyStr,
-      upstream_ask: "When the B12X PCIe all-reduce init fails (CUDA IPC import-open cannot be exchanged and ownership is retained), abort cleanly and let NCCL take the collective immediately instead of entering _exchange_setup_failures, where the rank that retained CUDA IPC ownership never posts and the peer blocks on a one-element broadcast to the watchdog. Separately, the lil rtx-pro-6000-pcie hardware profile should derive VLLM_ENABLE_PCIE_ALLREDUCE=0 when P2P is absent (the launcher sets it to 0 only when --disable-custom-all-reduce is passed) rather than relying on the operator to pass the flag." as NonEmptyStr,
+      affected_config: "tensor_parallel_size=2 on two RTX PRO 6000 (SM120) over PCIe with no GPU P2P" as std.types.NonEmptyStr,
+      exact_error: "B12X PCIe all-reduce initialization failed on rank 0: failed to exchange CUDA IPC import-open status; CUDA IPC ownership was retained" as std.types.NonEmptyStr,
+      source_line: "b12x/integration/vllm/b12x_pcie_all_reduce.py:298; hang in b12x/comm/pcie/pcie_oneshot.py:653 (_exchange_setup_failures -> _broadcast_gather_object), Watchdog caught collective operation timeout OpType=BROADCAST NumelIn=1 NumelOut=1 Timeout(ms)=600000 ran for 600017 milliseconds" as std.types.NonEmptyStr,
+      on_image: "local-inference-lab:2026-11-03-19-54-02 (vLLM 0.1.dev22105+g5009fa56b)" as std.types.NonEmptyStr,
+      upstream_repo: "b12x (the image's b12x_pcie_all_reduce / comm.pcie owner); secondary: local-inference-lab launcher profile rtx-pro-6000-pcie" as std.types.NonEmptyStr,
+      upstream_ask: "When the B12X PCIe all-reduce init fails (CUDA IPC import-open cannot be exchanged and ownership is retained), abort cleanly and let NCCL take the collective immediately instead of entering _exchange_setup_failures, where the rank that retained CUDA IPC ownership never posts and the peer blocks on a one-element broadcast to the watchdog. Separately, the lil rtx-pro-6000-pcie hardware profile should derive VLLM_ENABLE_PCIE_ALLREDUCE=0 when P2P is absent (the launcher sets it to 0 only when --disable-custom-all-reduce is passed) rather than relying on the operator to pass the flag." as std.types.NonEmptyStr,
       receipt: srv1_lil_defect_receipt,
 }
 
 data srv1_f25_nvfp4_kv_defect: LilServingDefect = LilServingDefect {
-      identity: "srv1-f25-nvfp4-main-kv-unsupported" as NonEmptyStr,
+      identity: "srv1-f25-nvfp4-main-kv-unsupported" as std.types.NonEmptyStr,
       component: LilLauncher,
-      affected_config: "kv_cache_dtype=nvfp4 on qwen38-flash-next (profile qwen38-flash-next, hardware rtx-pro-6000-pcie)" as NonEmptyStr,
-      exact_error: "NotImplementedError: QSA requires BF16 or FP8 E4M3 main KV cache" as NonEmptyStr,
-      source_line: "runtime/launcher.py:2011 (supported_kv = {\"fp8\", \"fp8_e4m3\"}) and launcher.py:2019 (\"<model> supports target KV settings ['fp8', 'fp8_e4m3']; other precisions require separate qualification\"); engine refusal raised through vllm/v1/executor/multiproc_executor.py:1073" as NonEmptyStr,
-      on_image: "local-inference-lab:2026-11-03-19-54-02 (vLLM 0.1.dev22105+g5009fa56b)" as NonEmptyStr,
-      upstream_repo: "local-inference-lab (launcher allow-list); secondary: vLLM QSA main-KV builder" as NonEmptyStr,
-      upstream_ask: "Either qualify an NVFP4 main KV cache for the QSA path (the engine currently builds only BF16 or FP8 E4M3, raising NotImplementedError) or document FP8 E4M3 as the FP floor in the launcher's supported-KV allow-list so a request for nvfp4 KV fails at the profile with the reason instead of surfacing a raw NotImplementedError from the engine core." as NonEmptyStr,
+      affected_config: "kv_cache_dtype=nvfp4 on qwen38-flash-next (profile qwen38-flash-next, hardware rtx-pro-6000-pcie)" as std.types.NonEmptyStr,
+      exact_error: "NotImplementedError: QSA requires BF16 or FP8 E4M3 main KV cache" as std.types.NonEmptyStr,
+      source_line: "runtime/launcher.py:2011 (supported_kv = {\"fp8\", \"fp8_e4m3\"}) and launcher.py:2019 (\"<model> supports target KV settings ['fp8', 'fp8_e4m3']; other precisions require separate qualification\"); engine refusal raised through vllm/v1/executor/multiproc_executor.py:1073" as std.types.NonEmptyStr,
+      on_image: "local-inference-lab:2026-11-03-19-54-02 (vLLM 0.1.dev22105+g5009fa56b)" as std.types.NonEmptyStr,
+      upstream_repo: "local-inference-lab (launcher allow-list); secondary: vLLM QSA main-KV builder" as std.types.NonEmptyStr,
+      upstream_ask: "Either qualify an NVFP4 main KV cache for the QSA path (the engine currently builds only BF16 or FP8 E4M3, raising NotImplementedError) or document FP8 E4M3 as the FP floor in the launcher's supported-KV allow-list so a request for nvfp4 KV fails at the profile with the reason instead of surfacing a raw NotImplementedError from the engine core." as std.types.NonEmptyStr,
       receipt: srv1_lil_defect_receipt,
 }
 
 data srv1_f26a_lmcache_replica_crash_defect: LilServingDefect = LilServingDefect {
-      identity: "srv1-f26a-lmcache-replica-checkpoint-dma-crash" as NonEmptyStr,
+      identity: "srv1-f26a-lmcache-replica-checkpoint-dma-crash" as std.types.NonEmptyStr,
       component: LmCacheRecurrentConnector,
-      affected_config: "lil-serve replicas=2 (two single-GPU replica servers behind one proxy), LMCache ram-disk, recurrent checkpoint connector on" as NonEmptyStr,
-      exact_error: "RuntimeError: Checkpoint DMA requires a registered SHM mapping" as NonEmptyStr,
-      source_line: "lmcache/integration/vllm/recurrent_checkpoint_connector.py:253 (bind_boundary_checkpoint_state) -> lmcache/integration/vllm/checkpoint_copy.py:59 -> lmcache/v1/multiprocess/transfer_context/shm.py:227" as NonEmptyStr,
-      on_image: "local-inference-lab:2026-11-03-19-54-02 (vLLM 0.1.dev22105+g5009fa56b)" as NonEmptyStr,
-      upstream_repo: "LMCache (recurrent checkpoint connector / multiprocess transfer context); secondary: local-inference-lab replica bring-up ordering" as NonEmptyStr,
-      upstream_ask: "In replicas>1 bring-up the second replica's engine core reaches bind_boundary_checkpoint_state before its shared-memory checkpoint region is registered, so checkpoint_slot_views raises 'Checkpoint DMA requires a registered SHM mapping' and the replica dies at engine-core init. Either register the SHM mapping per replica before binding checkpoint state, or have the connector fall back to a copy path (or disable checkpoint DMA) when no mapping is registered, instead of raising and taking the whole replica down." as NonEmptyStr,
+      affected_config: "lil-serve replicas=2 (two single-GPU replica servers behind one proxy), LMCache ram-disk, recurrent checkpoint connector on" as std.types.NonEmptyStr,
+      exact_error: "RuntimeError: Checkpoint DMA requires a registered SHM mapping" as std.types.NonEmptyStr,
+      source_line: "lmcache/integration/vllm/recurrent_checkpoint_connector.py:253 (bind_boundary_checkpoint_state) -> lmcache/integration/vllm/checkpoint_copy.py:59 -> lmcache/v1/multiprocess/transfer_context/shm.py:227" as std.types.NonEmptyStr,
+      on_image: "local-inference-lab:2026-11-03-19-54-02 (vLLM 0.1.dev22105+g5009fa56b)" as std.types.NonEmptyStr,
+      upstream_repo: "LMCache (recurrent checkpoint connector / multiprocess transfer context); secondary: local-inference-lab replica bring-up ordering" as std.types.NonEmptyStr,
+      upstream_ask: "In replicas>1 bring-up the second replica's engine core reaches bind_boundary_checkpoint_state before its shared-memory checkpoint region is registered, so checkpoint_slot_views raises 'Checkpoint DMA requires a registered SHM mapping' and the replica dies at engine-core init. Either register the SHM mapping per replica before binding checkpoint state, or have the connector fall back to a copy path (or disable checkpoint DMA) when no mapping is registered, instead of raising and taking the whole replica down." as std.types.NonEmptyStr,
       receipt: srv1_lil_defect_receipt,
 }
 
 data srv1_f26b_replica_proxy_tls_defect: LilServingDefect = LilServingDefect {
-      identity: "srv1-f26b-replica-proxy-plain-http-to-tls-replicas" as NonEmptyStr,
+      identity: "srv1-f26b-replica-proxy-plain-http-to-tls-replicas" as std.types.NonEmptyStr,
       component: LilReplicaProxy,
-      affected_config: "lil-serve replicas=2 behind the replica proxy, replicas launched with --ssl-keyfile/--ssl-certfile" as NonEmptyStr,
-      exact_error: "replica 0 unavailable: Server disconnected without sending a response." as NonEmptyStr,
-      source_line: "runtime/replica_proxy.py:297 (bases = [f\"http://<upstream>\" for upstream in upstreams]); runtime/replica_proxy.py main() accepts only --host/--port/--replica and has no TLS argument; runtime/replicas.py:122 launches the proxy with 127.0.0.1:<port> replicas and passes no TLS to it" as NonEmptyStr,
-      on_image: "local-inference-lab:2026-11-03-19-54-02 (vLLM 0.1.dev22105+g5009fa56b)" as NonEmptyStr,
-      upstream_repo: "local-inference-lab (runtime/replica_proxy.py + runtime/replicas.py)" as NonEmptyStr,
-      upstream_ask: "The replica proxy hard-codes http:// for every upstream and its argument surface carries no TLS material, so a deployment that serves replicas over HTTPS (replicas inherit --ssl-keyfile/--ssl-certfile) breaks every request: the proxy's plaintext call to a TLS listener surfaces as the 502 'replica N unavailable: Server disconnected'. Derive the upstream scheme from whether the replicas were given TLS (thread --ssl-keyfile/--ssl-certfile, or a --replica-scheme/--replica-tls flag, from replicas.py into replica_proxy.py), or serve replicas on the loopback without TLS while keeping the public proxy TLS." as NonEmptyStr,
+      affected_config: "lil-serve replicas=2 behind the replica proxy, replicas launched with --ssl-keyfile/--ssl-certfile" as std.types.NonEmptyStr,
+      exact_error: "replica 0 unavailable: Server disconnected without sending a response." as std.types.NonEmptyStr,
+      source_line: "runtime/replica_proxy.py:297 (bases = [f\"http://<upstream>\" for upstream in upstreams]); runtime/replica_proxy.py main() accepts only --host/--port/--replica and has no TLS argument; runtime/replicas.py:122 launches the proxy with 127.0.0.1:<port> replicas and passes no TLS to it" as std.types.NonEmptyStr,
+      on_image: "local-inference-lab:2026-11-03-19-54-02 (vLLM 0.1.dev22105+g5009fa56b)" as std.types.NonEmptyStr,
+      upstream_repo: "local-inference-lab (runtime/replica_proxy.py + runtime/replicas.py)" as std.types.NonEmptyStr,
+      upstream_ask: "The replica proxy hard-codes http:// for every upstream and its argument surface carries no TLS material, so a deployment that serves replicas over HTTPS (replicas inherit --ssl-keyfile/--ssl-certfile) breaks every request: the proxy's plaintext call to a TLS listener surfaces as the 502 'replica N unavailable: Server disconnected'. Derive the upstream scheme from whether the replicas were given TLS (thread --ssl-keyfile/--ssl-certfile, or a --replica-scheme/--replica-tls flag, from replicas.py into replica_proxy.py), or serve replicas on the loopback without TLS while keeping the public proxy TLS." as std.types.NonEmptyStr,
       receipt: srv1_lil_defect_receipt,
 }
 
-fn srv1_lil_serving_defect_rows() -> List<LilServingDefect> {
+fn srv1_lil_serving_defect_rows() -> std.types.List<LilServingDefect> {
   [
     srv1_f24_b12x_tp2_hang_defect,
     srv1_f25_nvfp4_kv_defect,
@@ -92,13 +89,13 @@ fn defect_component_eq(a: LilServeComponent, b: LilServeComponent) -> Bool {
   }
 }
 
-fn defect_by_identity(rows: List<LilServingDefect>, identity: NonEmptyStr) -> LilServingDefect? {
-  first_where(xs: rows, keep: fn(r) {
+fn defect_by_identity(rows: std.types.List<LilServingDefect>, identity: std.types.NonEmptyStr) -> LilServingDefect? {
+  std.list.first_where(xs: rows, keep: fn(r) {
     r.identity == identity
   })
 }
 
 
-data lil_serving_defects_frontier: DissolutionCondition = unbound_dissolution(
-  description: "gunbc.design_argument::consumption: the named defect rows are bound BY NAME to the srv1 launch admission guard srv1_launch_admission in gunbc.serving.srv1_serving_replica_layout (each refusal cites the declaration srv1_f24_b12x_tp2_hang_defect / srv1_f25_nvfp4_kv_defect / srv1_f26a_lmcache_replica_crash_defect, so a rename or deletion is a compile error at the guard, not a missed string lookup); srv1_lil_serving_defect_rows + defect_by_identity are consumed by test.claim.serving.lil_serving_defects_witness, which ties the enumeration and the verbatim receipts to the same named rows; srv1_launch_admission is itself consumed over an executing route by apply_legs' boot enablement (gunbc.live_deploy.srv1_serving_engine_unit srv1_replica_boot_unit_names arms the lil-replica@ instances only for an admitted launch configuration and reports ApplyPlanRefused with the defect identity on refusal), so a standing defect has a real consequence on the boot plan, not a witness-only one. The discriminating refusals are asserted by test.claim.serving.srv1_serving_replica_layout_witness and the boot-gate route by test.claim.live_deploy.srv1_serving_engine_unit_witness. The F24-F26 upstream filing drafts cite these receipts. Declared frontier, trigger: when a newer lil image build is run at srv1, re-read the launcher and replica_proxy source and the container log; a row whose exact_error no longer appears on the new build is retired to history by a DELIBERATE EDIT — delete the row AND its consuming check together (the compiler refuses a dangling reference, so retirement can never be a silent identity miss) — and its upstream issue, once opened by the operator, is linked rather than restated." as NonEmptyStr
+data lil_serving_defects_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "gunbc.design_argument::consumption: the named defect rows are bound BY NAME to the srv1 launch admission guard srv1_launch_admission in gunbc.serving.srv1_serving_replica_layout (each refusal cites the declaration srv1_f24_b12x_tp2_hang_defect / srv1_f25_nvfp4_kv_defect / srv1_f26a_lmcache_replica_crash_defect, so a rename or deletion is a compile error at the guard, not a missed string lookup); srv1_lil_serving_defect_rows + defect_by_identity are consumed by test.claim.serving.lil_serving_defects_witness, which ties the enumeration and the verbatim receipts to the same named rows; srv1_launch_admission is itself consumed over an executing route by apply_legs' boot enablement (gunbc.live_deploy.srv1_serving_engine_unit srv1_replica_boot_unit_names arms the lil-replica@ instances only for an admitted launch configuration and reports ApplyPlanRefused with the defect identity on refusal), so a standing defect has a real consequence on the boot plan, not a witness-only one. The discriminating refusals are asserted by test.claim.serving.srv1_serving_replica_layout_witness and the boot-gate route by test.claim.live_deploy.srv1_serving_engine_unit_witness. The F24-F26 upstream filing drafts cite these receipts. Declared frontier, trigger: when a newer lil image build is run at srv1, re-read the launcher and replica_proxy source and the container log; a row whose exact_error no longer appears on the new build is retired to history by a DELIBERATE EDIT — delete the row AND its consuming check together (the compiler refuses a dangling reference, so retirement can never be a silent identity miss) — and its upstream issue, once opened by the operator, is linked rather than restated." as std.types.NonEmptyStr
 )

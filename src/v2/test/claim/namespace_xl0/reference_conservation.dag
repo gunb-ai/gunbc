@@ -1,82 +1,44 @@
 module v2.test.claim.namespace_xl0.reference_conservation
 
-import v2.compiler.parse { parse_artifact_span_index }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.reference_conservation {
-  AuthoredAtom,
-  ReferenceConservationReport,
-  ReferenceConservationSubject,
-  authored_atom_population,
-  dag_declared_token_classes,
-  reference_conservation_accepted,
-  reference_conservation_admitted,
-  reference_conservation_holds,
-  reference_conservation_of_subject,
-  reference_conservation_subject_of_read,
-  reference_conservation_of_subject_admitted,
-  reference_conservation_report_lines,
-  report_with_advisories,
-  OccurrenceRoleTableUnadmitted,
-  occurrence_spelling_conserved
-}
-import std.occurrence_identity { authored_occurrence_of }
-import std.algebra { Cons, Empty, fold_list, length, list_map }
-import std.optional { Absent, Optional, Present }
-import std.occurrence_identity { OccurrenceId }
-import v2.compiler.normalized_tree { admit_normalized_tree }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.compiler.occurrence_role { NameProductionTableAdmission, NameProductionTableRefused, NameRoleNotYetRead, dag_name_production_rows, name_production_table_admission, name_row }
-import v2.extdeps.languages.dag { dag_grammar_root }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic { Accepted, ByteRange, Diagnostic, Rejected, Some, Textual, Unavailable, UserInputBoundary, WholeFile, diagnostics_singleton, invariant_port_locus }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node_query { pattern_wildcard_name }
-import v2.std.anonymous_binder { anonymous_param_label }
-import v2.std.node { Edge, Node, Symbol, node_rebuild, symbol_intern_lexeme, NotADeclaration, DeclaresAt, Authored }
-import v2.std.text { String }
-import std.integer { int_to_decimal_string }
-import extdeps.communication.medium { Lossless, Medium }
-import std.process { ProcessExit, exit_failure }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn conservation_fixture_read(id_tail: String, source: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact {
-      kind: SourceFile,
-      id: symbol_intern_lexeme(lexeme: "reference_conservation_fixture_" + id_tail),
+fn conservation_fixture_read(id_tail: String, source: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact {
+      kind: v2.std.artifact.SourceFile,
+      id: v2.std.node.symbol_intern_lexeme(lexeme: "reference_conservation_fixture_" + id_tail),
       file_path: "src/v2/test/fixture/reference_conservation/" + id_tail + ".dag"
     },
-    compilation_unit: symbol_intern_lexeme(lexeme: "reference_conservation_cu_" + id_tail),
-    source_root: DagTree
+    compilation_unit: v2.std.node.symbol_intern_lexeme(lexeme: "reference_conservation_cu_" + id_tail),
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-fn conservation_subject(id_tail: String, source: String) -> ReferenceConservationSubject {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } =>
-      reference_conservation_subject_of_read(
+fn conservation_subject(id_tail: String, source: String) -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.compiler.reference_conservation.reference_conservation_subject_of_read(
         read: conservation_fixture_read(id_tail: id_tail, source: source),
         lex: prepare_lex_rules(rules: dag_language_model().lex),
         prepared: prepared
       )
-    Rejected { diagnostics: d } =>
-      ReferenceConservationSubject { path: "grammar-unprepared", parsed: Rejected { diagnostics: d }, normalized: Rejected { diagnostics: d } }
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.compiler.reference_conservation.ReferenceConservationSubject { path: "grammar-unprepared", parsed: v2.std.diagnostic.Rejected { diagnostics: d }, normalized: v2.std.diagnostic.Rejected { diagnostics: d } }
   }
 }
 
-fn conservation_report_of(subject: ReferenceConservationSubject) -> ReferenceConservationReport {
-  reference_conservation_of_subject(subject: subject, token_classes: dag_declared_token_classes())
+fn conservation_report_of(subject: v2.compiler.reference_conservation.ReferenceConservationSubject) -> v2.compiler.reference_conservation.ReferenceConservationReport {
+  v2.compiler.reference_conservation.reference_conservation_of_subject(subject: subject, token_classes: v2.compiler.reference_conservation.dag_declared_token_classes())
 }
 
-fn report_drops_identity(report: ReferenceConservationReport, wanted: Symbol) -> Bool {
+fn report_drops_identity(report: v2.compiler.reference_conservation.ReferenceConservationReport, wanted: v2.std.node.Symbol) -> Bool {
   report_drop_count(report: report, wanted: wanted) > 0
 }
 
-fn report_drop_count(report: ReferenceConservationReport, wanted: Symbol) -> Int {
-  fold_list(
+fn report_drop_count(report: v2.compiler.reference_conservation.ReferenceConservationReport, wanted: v2.std.node.Symbol) -> Int {
+  std.algebra.fold_list(
     xs: report.dropped,
     empty: 0,
     cons: fn(acc, row) { if row.atom.identity == wanted { acc + 1 } else { acc } }
@@ -85,21 +47,21 @@ fn report_drop_count(report: ReferenceConservationReport, wanted: Symbol) -> Int
 
 data clean_control_source: String = "module v2.test.reference_conservation_clean\n\nimport std.types { Bool }\n\nfn rc_callee(probe: Bool) -> Bool { probe }\n\nfn rc_body(a: Bool, b: Bool) -> Bool { rc_callee(a) }\n\nfn rc_bare(c: Bool) -> Bool { c }\n\ndata rc_row: Int = 7\n\ntest fn rc_marked_holds() -> Bool { rc_bare(true) }\n"
 
-fn clean_control_subject() -> ReferenceConservationSubject {
+fn clean_control_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   conservation_subject(id_tail: "clean", source: clean_control_source)
 }
 
-fn clean_control_report() -> ReferenceConservationReport {
+fn clean_control_report() -> v2.compiler.reference_conservation.ReferenceConservationReport {
   conservation_report_of(subject: clean_control_subject())
 }
 
 test fn the_clean_control_conserves_every_authored_atom_holds() -> Bool {
-  reference_conservation_admitted(report: clean_control_report())
+  v2.compiler.reference_conservation.reference_conservation_admitted(report: clean_control_report())
 }
 
 test fn the_clean_control_accounts_for_its_population_in_three_separate_numbers_holds() -> Bool {
   let r = clean_control_report()
-  r.conserved > 0 && r.locus_erased == 0 && r.header_channel > 0 && length(xs: r.dropped) == 0
+  r.conserved > 0 && r.locus_erased == 0 && r.header_channel > 0 && std.algebra.length(xs: r.dropped) == 0
     && conservation_accounts_for_every_atom(r: r)
 }
 
@@ -113,100 +75,100 @@ test fn the_clean_control_routes_imports_to_the_import_channel_holds() -> Bool {
 
 data block_second_statement_source: String = "module v2.test.reference_conservation_block\n\nfn rc_block() -> Int { 1 \n 2 }\n"
 
-fn block_second_statement_subject() -> ReferenceConservationSubject {
+fn block_second_statement_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   conservation_subject(id_tail: "block_second_statement", source: block_second_statement_source)
 }
 
-fn block_second_statement_report() -> ReferenceConservationReport {
+fn block_second_statement_report() -> v2.compiler.reference_conservation.ReferenceConservationReport {
   conservation_report_of(subject: block_second_statement_subject())
 }
 
 test fn a_block_with_a_second_statement_is_refused_not_accepted_holds() -> Bool {
   let r = block_second_statement_report()
   (r.refused > 0)
-    && !reference_conservation_accepted(report: r)
-    && !reference_conservation_admitted(report: r)
+    && !v2.compiler.reference_conservation.reference_conservation_accepted(report: r)
+    && !v2.compiler.reference_conservation.reference_conservation_admitted(report: r)
 }
 
-fn block_second_statement_numbers() -> ProcessExit {
+fn block_second_statement_numbers() -> std.process.ProcessExit {
   let r = block_second_statement_report()
-  exit_failure(reason: "authored=" + int_to_decimal_string(value: r.authored) + " conserved=" + int_to_decimal_string(value: r.conserved) + " locus_erased=" + int_to_decimal_string(value: r.locus_erased) + " refused=" + int_to_decimal_string(value: r.refused) + " dropped=" + int_to_decimal_string(value: length(xs: r.dropped)))
+  std.process.exit_failure(reason: "authored=" + std.integer.int_to_decimal_string(value: r.authored) + " conserved=" + std.integer.int_to_decimal_string(value: r.conserved) + " locus_erased=" + std.integer.int_to_decimal_string(value: r.locus_erased) + " refused=" + std.integer.int_to_decimal_string(value: r.refused) + " dropped=" + std.integer.int_to_decimal_string(value: std.algebra.length(xs: r.dropped)))
 }
 
 data if_arm_call_argument_source: String = "module v2.test.reference_conservation_if_arm\n\nimport std.types { Bool }\n\nfn rc_callee(probe: Bool) -> Bool { probe }\n\ndata rc_arm_arg: Bool = true\n\nfn rc_if_arm(c: Bool) -> Bool { if c { rc_callee(rc_arm_arg) } else { c } }\n"
 
-fn if_arm_call_argument_subject() -> ReferenceConservationSubject {
+fn if_arm_call_argument_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   conservation_subject(id_tail: "if_arm_call_argument", source: if_arm_call_argument_source)
 }
 
-fn if_arm_call_argument_report() -> ReferenceConservationReport {
+fn if_arm_call_argument_report() -> v2.compiler.reference_conservation.ReferenceConservationReport {
   conservation_report_of(subject: if_arm_call_argument_subject())
 }
 
 test fn the_if_arm_call_argument_is_conserved_holds() -> Bool {
   let r = if_arm_call_argument_report()
-  reference_conservation_admitted(report: r) && report_drop_count(report: r, wanted: ^rc_arm_arg) == 0
+  v2.compiler.reference_conservation.reference_conservation_admitted(report: r) && report_drop_count(report: r, wanted: ^rc_arm_arg) == 0
 }
 
 data infix_right_operand_source: String = "module v2.test.reference_conservation_infix\n\nimport std.types { Bool }\n\ndata rc_lhs: Int = 1\n\ndata rc_rhs: Int = 2\n\nfn rc_compare() -> Bool { rc_lhs == rc_rhs }\n"
 
-fn infix_right_operand_subject() -> ReferenceConservationSubject {
+fn infix_right_operand_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   conservation_subject(id_tail: "infix_right_operand", source: infix_right_operand_source)
 }
 
-fn infix_right_operand_report() -> ReferenceConservationReport {
+fn infix_right_operand_report() -> v2.compiler.reference_conservation.ReferenceConservationReport {
   conservation_report_of(subject: infix_right_operand_subject())
 }
 
 test fn the_infix_right_operand_is_conserved_holds() -> Bool {
   let r = infix_right_operand_report()
-  reference_conservation_admitted(report: r) && report_drop_count(report: r, wanted: ^rc_rhs) == 0
+  v2.compiler.reference_conservation.reference_conservation_admitted(report: r) && report_drop_count(report: r, wanted: ^rc_rhs) == 0
 }
 
 data caret_symbol_payload_source: String = "module v2.test.reference_conservation_caret\n\nimport std.types { Bool }\n\nfn rc_caret(id: Symbol) -> Bool { if id == ^rc_sym_less { true } else { id == ^rc_sym_less_or_equal } }\n"
 
-fn caret_symbol_payload_subject() -> ReferenceConservationSubject {
+fn caret_symbol_payload_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   conservation_subject(id_tail: "caret_symbol_payload", source: caret_symbol_payload_source)
 }
 
 test fn caret_symbol_payloads_are_conserved_holds() -> Bool {
   let r = conservation_report_of(subject: caret_symbol_payload_subject())
-  reference_conservation_admitted(report: r)
+  v2.compiler.reference_conservation.reference_conservation_admitted(report: r)
     && report_drop_count(report: r, wanted: ^rc_sym_less) == 0
     && report_drop_count(report: r, wanted: ^rc_sym_less_or_equal) == 0
 }
 
 data named_argument_label_source: String = "module v2.test.reference_conservation_label\n\nimport std.types { Bool }\n\nfn rc_callee(rc_label: Bool) -> Bool { rc_label }\n\nfn rc_labelled(c: Bool) -> Bool { rc_callee(rc_label: c) }\n"
 
-fn named_argument_label_subject() -> ReferenceConservationSubject {
+fn named_argument_label_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   conservation_subject(id_tail: "named_argument_label", source: named_argument_label_source)
 }
 
-fn named_argument_label_report() -> ReferenceConservationReport {
+fn named_argument_label_report() -> v2.compiler.reference_conservation.ReferenceConservationReport {
   conservation_report_of(subject: named_argument_label_subject())
 }
 
 test fn a_named_argument_label_is_conserved_holds() -> Bool {
   let r = named_argument_label_report()
-  reference_conservation_admitted(report: r)
+  v2.compiler.reference_conservation.reference_conservation_admitted(report: r)
     && report_drop_count(report: r, wanted: ^rc_label) == 0
     && report_drop_count(report: r, wanted: ^rc_callee) == 0
-    && length(xs: r.dropped) == 0
+    && std.algebra.length(xs: r.dropped) == 0
 }
 
 data list_literal_argument_source: String = "module v2.test.reference_conservation_list_arg\n\nfn rc_list_callee(xs: List<Int>) -> Int { 1 }\n\ndata rc_elsewhere: Int = 3\n\ndata rc_list_second: Int = 4\n\nfn rc_list_caller() -> Int { rc_list_callee([rc_elsewhere, rc_list_second]) }\n"
 
-fn list_literal_argument_subject() -> ReferenceConservationSubject {
+fn list_literal_argument_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   conservation_subject(id_tail: "list_literal_argument", source: list_literal_argument_source)
 }
 
-fn list_literal_argument_report() -> ReferenceConservationReport {
+fn list_literal_argument_report() -> v2.compiler.reference_conservation.ReferenceConservationReport {
   conservation_report_of(subject: list_literal_argument_subject())
 }
 
 test fn a_list_literal_call_argument_conserves_every_element_holds() -> Bool {
   let r = list_literal_argument_report()
-  reference_conservation_admitted(report: r)
+  v2.compiler.reference_conservation.reference_conservation_admitted(report: r)
     && report_drop_count(report: r, wanted: ^rc_elsewhere) == 0
     && report_drop_count(report: r, wanted: ^rc_list_second) == 0
     && report_drop_count(report: r, wanted: ^rc_list_callee) == 0
@@ -214,31 +176,31 @@ test fn a_list_literal_call_argument_conserves_every_element_holds() -> Bool {
 
 data repeated_spelling_source: String = "module v2.test.reference_conservation_repeat\n\nfn rc_repeat(rc_rep: Int) -> Int {\n  let rc_rep = rc_rep\n  rc_rep\n}\n"
 
-fn repeated_spelling_subject() -> ReferenceConservationSubject {
+fn repeated_spelling_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   conservation_subject(id_tail: "repeated_spelling", source: repeated_spelling_source)
 }
 
-fn repeated_spelling_report() -> ReferenceConservationReport {
+fn repeated_spelling_report() -> v2.compiler.reference_conservation.ReferenceConservationReport {
   conservation_report_of(subject: repeated_spelling_subject())
 }
 
 test fn a_repeated_spelling_is_conserved_with_no_row_holds() -> Bool {
   let r = repeated_spelling_report()
-  reference_conservation_accepted(report: r) && report_drop_count(report: r, wanted: ^rc_rep) == 0 && length(xs: r.dropped) == 0 && r.conserved > 0
+  v2.compiler.reference_conservation.reference_conservation_accepted(report: r) && report_drop_count(report: r, wanted: ^rc_rep) == 0 && std.algebra.length(xs: r.dropped) == 0 && r.conserved > 0
 }
 
-fn node_without_occurrence(node: Node, occurrence: OccurrenceId) -> Node {
-  node_rebuild(
+fn node_without_occurrence(node: v2.std.node.Node, occurrence: std.occurrence_identity.OccurrenceId) -> v2.std.node.Node {
+  v2.std.node.node_rebuild(
     n: node,
     children: fold(node.children, init: [], f: fn(acc, e) {
-      match authored_occurrence_of(identity: e.target.occurrence_id) {
-        Present { value: o } =>
+      match std.occurrence_identity.authored_occurrence_of(identity: e.target.occurrence_id) {
+        std.optional.Present { value: o } =>
           if o.value == occurrence.value {
             acc
           } else {
-            concat(acc, [Edge { label: e.label, target: node_without_occurrence(node: e.target, occurrence: occurrence), declaration: e.declaration }])
+            concat(acc, [v2.std.node.Edge { label: e.label, target: node_without_occurrence(node: e.target, occurrence: occurrence), declaration: e.declaration }])
           }
-        Absent => concat(acc, [Edge { label: e.label, target: node_without_occurrence(node: e.target, occurrence: occurrence), declaration: e.declaration }])
+        std.optional.Absent => concat(acc, [v2.std.node.Edge { label: e.label, target: node_without_occurrence(node: e.target, occurrence: occurrence), declaration: e.declaration }])
       }
     })
   )
@@ -246,19 +208,19 @@ fn node_without_occurrence(node: Node, occurrence: OccurrenceId) -> Node {
 
 type AtomPick {
   seen: Int
-  found: Optional<AuthoredAtom>
+  found: std.optional.Optional<v2.compiler.reference_conservation.AuthoredAtom>
 }
 
-fn nth_authored_atom(subject: ReferenceConservationSubject, identity: Symbol, n: Int) -> Optional<AuthoredAtom> {
+fn nth_authored_atom(subject: v2.compiler.reference_conservation.ReferenceConservationSubject, identity: v2.std.node.Symbol, n: Int) -> std.optional.Optional<v2.compiler.reference_conservation.AuthoredAtom> {
   match subject.parsed {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: artifact, diagnostics: _ } =>
-      fold_list(
-        xs: authored_atom_population(artifact: artifact, span_index: parse_artifact_span_index(artifact: artifact), token_classes: dag_declared_token_classes()).atoms,
-        empty: AtomPick { seen: 0, found: Absent },
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+      std.algebra.fold_list(
+        xs: v2.compiler.reference_conservation.authored_atom_population(artifact: artifact, span_index: v2.compiler.parse.parse_artifact_span_index(artifact: artifact), token_classes: v2.compiler.reference_conservation.dag_declared_token_classes()).atoms,
+        empty: AtomPick { seen: 0, found: std.optional.Absent },
         cons: fn(acc, atom) {
           if atom.identity == identity {
-            if acc.seen == n { AtomPick { seen: acc.seen + 1, found: Present { value: atom } } } else { AtomPick { seen: acc.seen + 1, found: acc.found } }
+            if acc.seen == n { AtomPick { seen: acc.seen + 1, found: std.optional.Present { value: atom } } } else { AtomPick { seen: acc.seen + 1, found: acc.found } }
           } else {
             acc
           }
@@ -267,17 +229,17 @@ fn nth_authored_atom(subject: ReferenceConservationSubject, identity: Symbol, n:
   }
 }
 
-fn subject_without_atom(subject: ReferenceConservationSubject, atom: Optional<AuthoredAtom>) -> ReferenceConservationSubject {
+fn subject_without_atom(subject: v2.compiler.reference_conservation.ReferenceConservationSubject, atom: std.optional.Optional<v2.compiler.reference_conservation.AuthoredAtom>) -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   match subject.normalized {
-    Rejected { diagnostics: _ } => subject
-    Accepted { value: tree, diagnostics: residue } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => subject
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: residue } =>
       match atom {
-        Absent => subject
-        Present { value: a } =>
-          ReferenceConservationSubject {
+        std.optional.Absent => subject
+        std.optional.Present { value: a } =>
+          v2.compiler.reference_conservation.ReferenceConservationSubject {
             path: subject.path,
             parsed: subject.parsed,
-            normalized: admit_normalized_tree(
+            normalized: v2.compiler.normalized_tree.admit_normalized_tree(
               root: node_without_occurrence(node: tree.root, occurrence: a.occurrence),
               test_markers: tree.test_markers,
               import_bindings: tree.import_bindings,
@@ -291,7 +253,7 @@ fn subject_without_atom(subject: ReferenceConservationSubject, atom: Optional<Au
   }
 }
 
-fn let_binder_removed_subject() -> ReferenceConservationSubject {
+fn let_binder_removed_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   subject_without_atom(
     subject: statement_let_binder_subject(),
     atom: nth_authored_atom(subject: statement_let_binder_subject(), identity: ^rc_bound, n: 0)
@@ -300,11 +262,11 @@ fn let_binder_removed_subject() -> ReferenceConservationSubject {
 
 data repeated_binders_source: String = "module v2.test.reference_conservation_repeat2\n\nfn rc_repeat(rc_rep: Int) -> Int {\n  let rc_rep = rc_rep\n  let rc_rep = rc_rep\n  rc_rep\n}\n"
 
-fn repeated_binders_subject() -> ReferenceConservationSubject {
+fn repeated_binders_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   conservation_subject(id_tail: "repeated_binders", source: repeated_binders_source)
 }
 
-fn repeated_binders_both_removed_subject() -> ReferenceConservationSubject {
+fn repeated_binders_both_removed_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   let original = repeated_binders_subject()
   subject_without_atom(
     subject: subject_without_atom(subject: original, atom: nth_authored_atom(subject: original, identity: ^rc_rep, n: 1)),
@@ -314,58 +276,58 @@ fn repeated_binders_both_removed_subject() -> ReferenceConservationSubject {
 
 test fn two_removed_let_binders_beside_one_parameter_label_are_exactly_one_drop_holds() -> Bool {
   let r = conservation_report_of(subject: repeated_binders_both_removed_subject())
-  report_drop_count(report: r, wanted: ^rc_rep) == 1 && length(xs: r.dropped) == 1 && reference_conservation_holds(report: r) == false
+  report_drop_count(report: r, wanted: ^rc_rep) == 1 && std.algebra.length(xs: r.dropped) == 1 && v2.compiler.reference_conservation.reference_conservation_holds(report: r) == false
 }
 
 data where_refinement_predicate_source: String = "module v2.test.reference_conservation_where\n\ntype RcTight = Int where rc_pred(min: 1, max: 5), rc_other\n"
 
-fn where_refinement_predicate_subject() -> ReferenceConservationSubject {
+fn where_refinement_predicate_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   conservation_subject(id_tail: "where_refinement_predicate", source: where_refinement_predicate_source)
 }
 
 test fn the_where_refinement_predicates_are_conserved_holds() -> Bool {
   let r = conservation_report_of(subject: where_refinement_predicate_subject())
-  reference_conservation_admitted(report: r)
+  v2.compiler.reference_conservation.reference_conservation_admitted(report: r)
 }
 
 data match_later_arm_source: String = "module v2.test.reference_conservation_match\n\ntype RcT = RcA | RcB | RcC\n\ndata rc_first: Int = 1\n\ndata rc_second: Int = 2\n\ndata rc_third: Int = 3\n\nfn rc_match(t: RcT) -> Int {\n  match t {\n    RcA => rc_first\n    RcB => rc_second\n    RcC => rc_third\n  }\n}\n"
 
 test fn the_third_match_arm_is_conserved_holds() -> Bool {
   let r = conservation_report_of(subject: match_later_arm_subject())
-  reference_conservation_accepted(report: r) && (report_drops_identity(report: r, wanted: ^rc_third) == false)
+  v2.compiler.reference_conservation.reference_conservation_accepted(report: r) && (report_drops_identity(report: r, wanted: ^rc_third) == false)
 }
 
 data statement_let_binder_source: String = "module v2.test.reference_conservation_let\n\nfn rc_let() -> Int {\n  let rc_bound = 1\n  rc_bound\n}\n"
 
 test fn a_statement_let_binder_is_conserved_holds() -> Bool {
   let r = conservation_report_of(subject: statement_let_binder_subject())
-  reference_conservation_accepted(report: r) && report_drop_count(report: r, wanted: ^rc_bound) == 0 && length(xs: r.dropped) == 0
+  v2.compiler.reference_conservation.reference_conservation_accepted(report: r) && report_drop_count(report: r, wanted: ^rc_bound) == 0 && std.algebra.length(xs: r.dropped) == 0
 }
 
-fn match_later_arm_subject() -> ReferenceConservationSubject {
+fn match_later_arm_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   conservation_subject(id_tail: "match_later_arm", source: match_later_arm_source)
 }
 
-fn statement_let_binder_subject() -> ReferenceConservationSubject {
+fn statement_let_binder_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   conservation_subject(id_tail: "statement_let_binder", source: statement_let_binder_source)
 }
 
 data construct_tags_source: String = "module v2.test.reference_conservation_construct_tags\n\ntype RcRow {\n  v: Int\n}\n\nfn rc_make(n: Int) -> RcRow { RcRow { v: n } }\n\nfn rc_read(r: RcRow) -> Int {\n  match r {\n    RcRow { v: x } => x\n  }\n}\n"
 
-fn construct_tags_subject() -> ReferenceConservationSubject {
+fn construct_tags_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   conservation_subject(id_tail: "construct_tags", source: construct_tags_source)
 }
 
 test fn constructor_tags_keep_their_own_occurrence_holds() -> Bool {
   let r = conservation_report_of(subject: construct_tags_subject())
-  conservation_accounts_for_every_atom(r: r) && r.locus_erased == 0 && length(xs: r.dropped) == 0 && r.refused == 0
+  conservation_accounts_for_every_atom(r: r) && r.locus_erased == 0 && std.algebra.length(xs: r.dropped) == 0 && r.refused == 0
 }
 
-fn conservation_accounts_for_every_atom(r: ReferenceConservationReport) -> Bool {
-  r.authored > 0 && r.conserved + r.locus_erased + r.role_excluded + r.header_channel == r.authored && length(xs: r.unmeasured) == 0
+fn conservation_accounts_for_every_atom(r: v2.compiler.reference_conservation.ReferenceConservationReport) -> Bool {
+  r.authored > 0 && r.conserved + r.locus_erased + r.role_excluded + r.header_channel == r.authored && std.algebra.length(xs: r.unmeasured) == 0
 }
 
-fn construct_tag_removed_subject() -> ReferenceConservationSubject {
+fn construct_tag_removed_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   subject_without_atom(
     subject: construct_tags_subject(),
     atom: nth_authored_atom(subject: construct_tags_subject(), identity: ^RcRow, n: 2)
@@ -374,52 +336,52 @@ fn construct_tag_removed_subject() -> ReferenceConservationSubject {
 
 test fn a_removed_constructor_tag_is_exactly_one_drop_holds() -> Bool {
   let r = conservation_report_of(subject: construct_tag_removed_subject())
-  report_drop_count(report: r, wanted: ^RcRow) == 1 && length(xs: r.dropped) == 1 && reference_conservation_holds(report: r) == false
+  report_drop_count(report: r, wanted: ^RcRow) == 1 && std.algebra.length(xs: r.dropped) == 1 && v2.compiler.reference_conservation.reference_conservation_holds(report: r) == false
 }
 
 test fn binders_and_labels_are_role_excluded_not_locus_erased_holds() -> Bool {
   let r = conservation_report_of(subject: construct_tags_subject())
-  conservation_accounts_for_every_atom(r: r) && r.role_excluded > 0 && r.header_channel > 0 && r.locus_erased == 0 && r.role_not_yet_read == 0 && r.role_reader_refused == 0 && length(xs: r.dropped) == 0
+  conservation_accounts_for_every_atom(r: r) && r.role_excluded > 0 && r.header_channel > 0 && r.locus_erased == 0 && r.role_not_yet_read == 0 && r.role_reader_refused == 0 && std.algebra.length(xs: r.dropped) == 0
 }
 
 data dotted_spine_source: String = "module v2.test.reference_conservation_spine\n\ntype RcRow {\n  v: Int\n}\n\nfn rc_dotted(r: RcRow) -> Int { r.v }\n\ndata rc_typed: std.integer.Int = 1\n"
 
-fn dotted_spine_subject() -> ReferenceConservationSubject {
+fn dotted_spine_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   conservation_subject(id_tail: "spine", source: dotted_spine_source)
 }
 
 test fn dotted_spine_segments_keep_their_own_occurrence_holds() -> Bool {
   let r = conservation_report_of(subject: dotted_spine_subject())
-  conservation_accounts_for_every_atom(r: r) && r.locus_erased == 0 && length(xs: r.dropped) == 0 && r.refused == 0
+  conservation_accounts_for_every_atom(r: r) && r.locus_erased == 0 && std.algebra.length(xs: r.dropped) == 0 && r.refused == 0
 }
 
 data anonymous_slots_source: String = "module v2.test.reference_conservation_anonymous\n\nfn rc_anon(_: Int, _: Bool) -> Int { 1 }\n"
 
-fn anonymous_slots_subject() -> ReferenceConservationSubject {
+fn anonymous_slots_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   conservation_subject(id_tail: "anonymous_slots", source: anonymous_slots_source)
 }
 
 test fn two_anonymous_parameter_slots_are_conserved_by_minted_identity_holds() -> Bool {
   let r = conservation_report_of(subject: anonymous_slots_subject())
-  reference_conservation_admitted(report: r)
-    && report_drop_count(report: r, wanted: symbol_intern_lexeme(lexeme: "_")) == 0
+  v2.compiler.reference_conservation.reference_conservation_admitted(report: r)
+    && report_drop_count(report: r, wanted: v2.std.node.symbol_intern_lexeme(lexeme: "_")) == 0
     && r.authored > 0
 }
 
-fn node_relabel_declaration_at(node: Node, occurrence: OccurrenceId, label: Symbol) -> Node {
-  node_rebuild(
+fn node_relabel_declaration_at(node: v2.std.node.Node, occurrence: std.occurrence_identity.OccurrenceId, label: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_rebuild(
     n: node,
     children: fold(node.children, init: [], f: fn(acc, e) {
       let hit = match e.declaration {
-        DeclaresAt { occurrence: d } =>
-          match authored_occurrence_of(identity: d) {
-            Present { value: o } => o.value == occurrence.value
-            Absent => false
+        v2.std.node.DeclaresAt { occurrence: d } =>
+          match std.occurrence_identity.authored_occurrence_of(identity: d) {
+            std.optional.Present { value: o } => o.value == occurrence.value
+            std.optional.Absent => false
           }
-        NotADeclaration => false
+        v2.std.node.NotADeclaration => false
       }
-      concat(acc, [Edge {
-        label: if hit { Authored { name: label } } else { e.label },
+      concat(acc, [v2.std.node.Edge {
+        label: if hit { v2.std.node.Authored { name: label } } else { e.label },
         target: node_relabel_declaration_at(node: e.target, occurrence: occurrence, label: label),
         declaration: e.declaration
       }])
@@ -427,19 +389,19 @@ fn node_relabel_declaration_at(node: Node, occurrence: OccurrenceId, label: Symb
   )
 }
 
-fn anonymous_slot_relabelled_subject() -> ReferenceConservationSubject {
+fn anonymous_slot_relabelled_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   let subject = anonymous_slots_subject()
   match subject.normalized {
-    Rejected { diagnostics: _ } => subject
-    Accepted { value: tree, diagnostics: residue } =>
-      match nth_authored_atom(subject: subject, identity: symbol_intern_lexeme(lexeme: "_"), n: 0) {
-        Absent => subject
-        Present { value: a } =>
-          ReferenceConservationSubject {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => subject
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: residue } =>
+      match nth_authored_atom(subject: subject, identity: v2.std.node.symbol_intern_lexeme(lexeme: "_"), n: 0) {
+        std.optional.Absent => subject
+        std.optional.Present { value: a } =>
+          v2.compiler.reference_conservation.ReferenceConservationSubject {
             path: subject.path,
             parsed: subject.parsed,
-            normalized: admit_normalized_tree(
-              root: node_relabel_declaration_at(node: tree.root, occurrence: a.occurrence, label: symbol_intern_lexeme(lexeme: "x")),
+            normalized: v2.compiler.normalized_tree.admit_normalized_tree(
+              root: node_relabel_declaration_at(node: tree.root, occurrence: a.occurrence, label: v2.std.node.symbol_intern_lexeme(lexeme: "x")),
               test_markers: tree.test_markers,
               import_bindings: tree.import_bindings,
               imported_modules: tree.imported_modules,
@@ -454,63 +416,63 @@ fn anonymous_slot_relabelled_subject() -> ReferenceConservationSubject {
 
 test fn a_underscore_parameter_relabelled_to_a_plain_name_is_exactly_one_drop_holds() -> Bool {
   let r = conservation_report_of(subject: anonymous_slot_relabelled_subject())
-  report_drop_count(report: r, wanted: symbol_intern_lexeme(lexeme: "_")) == 1 && length(xs: r.dropped) == 1
+  report_drop_count(report: r, wanted: v2.std.node.symbol_intern_lexeme(lexeme: "_")) == 1 && std.algebra.length(xs: r.dropped) == 1
 }
 
 test fn a_minted_slot_label_conserves_only_the_underscore_atom_holds() -> Bool {
-  occurrence_spelling_conserved(found: anonymous_param_label(slot: 1), identity: pattern_wildcard_name())
-    && occurrence_spelling_conserved(found: anonymous_param_label(slot: 1), identity: symbol_intern_lexeme(lexeme: "Int")) == false
+  v2.compiler.reference_conservation.occurrence_spelling_conserved(found: v2.std.anonymous_binder.anonymous_param_label(slot: 1), identity: v2.std.node_query.pattern_wildcard_name())
+    && v2.compiler.reference_conservation.occurrence_spelling_conserved(found: v2.std.anonymous_binder.anonymous_param_label(slot: 1), identity: v2.std.node.symbol_intern_lexeme(lexeme: "Int")) == false
 }
 
 data normalization_refused_source: String = "module v2.test.reference_conservation_refused\n\nservice rc.Svc {\n  operation RcOp {\n    transport shell { argv: [] }\n  }\n}\n\nfn rc_plain(n: Int) -> Int { n }\n"
 
-fn planted_param_list_unread_admission() -> NameProductionTableAdmission {
-  name_production_table_admission(
-    root: dag_grammar_root(),
-    rows: list_map(xs: dag_name_production_rows(), f: fn(row) {
-      if row.production == ^dag_production_param_list { name_row(production: row.production, disposition: NameRoleNotYetRead) } else { row }
+fn planted_param_list_unread_admission() -> v2.compiler.occurrence_role.NameProductionTableAdmission {
+  v2.compiler.occurrence_role.name_production_table_admission(
+    root: v2.extdeps.languages.dag.dag_grammar_root(),
+    rows: std.algebra.list_map(xs: v2.compiler.occurrence_role.dag_name_production_rows(), f: fn(row) {
+      if row.production == ^dag_production_param_list { v2.compiler.occurrence_role.name_row(production: row.production, disposition: v2.compiler.occurrence_role.NameRoleNotYetRead) } else { row }
     })
   )
 }
 
-fn normalization_refused_subject() -> ReferenceConservationSubject {
+fn normalization_refused_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   conservation_subject(id_tail: "normalization_refused", source: normalization_refused_source)
 }
 
 test fn the_refused_normalization_fixture_refuses_for_the_service_realization_reason_holds() -> Bool {
   match normalization_refused_subject().normalized {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: ne } =>
-      fold_list(xs: ne.tail, empty: ne.head.reason == ^service_realization_argv_refused, cons: fn(found, d) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: ne } =>
+      std.algebra.fold_list(xs: ne.tail, empty: ne.head.reason == ^service_realization_argv_refused, cons: fn(found, d) {
         found || d.reason == ^service_realization_argv_refused
       })
   }
 }
 
-fn refusal_accounts_for_population(r: ReferenceConservationReport) -> Bool {
-  r.authored > 0 && r.refused + length(xs: r.dropped) == r.authored
+fn refusal_accounts_for_population(r: v2.compiler.reference_conservation.ReferenceConservationReport) -> Bool {
+  r.authored > 0 && r.refused + std.algebra.length(xs: r.dropped) == r.authored
 }
 
-fn refused_normalization_report() -> ReferenceConservationReport {
-  reference_conservation_of_subject_admitted(subject: normalization_refused_subject(), token_classes: dag_declared_token_classes(), admission: planted_param_list_unread_admission())
+fn refused_normalization_report() -> v2.compiler.reference_conservation.ReferenceConservationReport {
+  v2.compiler.reference_conservation.reference_conservation_of_subject_admitted(subject: normalization_refused_subject(), token_classes: v2.compiler.reference_conservation.dag_declared_token_classes(), admission: planted_param_list_unread_admission())
 }
 
 test fn a_refused_normalization_still_reports_observed_role_gaps_holds() -> Bool {
   let r = refused_normalization_report()
-  refusal_accounts_for_population(r: r) && r.role_not_yet_read == 1 && r.role_reader_refused == 0 && length(xs: r.unmeasured) == 0
+  refusal_accounts_for_population(r: r) && r.role_not_yet_read == 1 && r.role_reader_refused == 0 && std.algebra.length(xs: r.unmeasured) == 0
 }
 
-fn conservation_summary_line(report: ReferenceConservationReport) -> String {
-  match reference_conservation_report_lines(report: report) {
-    Cons { head: line, tail: _ } => line
-    Empty => ""
+fn conservation_summary_line(report: v2.compiler.reference_conservation.ReferenceConservationReport) -> String {
+  match v2.compiler.reference_conservation.reference_conservation_report_lines(report: report) {
+    std.algebra.Cons { head: line, tail: _ } => line
+    std.algebra.Empty => ""
   }
 }
 
 test fn a_refused_normalization_carries_its_fatal_reason_located_in_text_holds() -> Bool {
   match refused_normalization_report().normalize_refusal {
-    Absent => false
-    Present { value: refusal } =>
+    std.optional.Absent => false
+    std.optional.Present { value: refusal } =>
       refusal.fatal.reason == ^service_realization_argv_refused
         && string_contains(s: refusal.located, pattern: " bytes 111..112")
   }
@@ -527,16 +489,16 @@ test fn an_accepted_module_prints_no_refusal_on_the_summary_line_holds() -> Bool
   string_contains(s: line, pattern: " refusal=none") && !string_contains(s: line, pattern: "refusal=normalize")
 }
 
-fn planted_refused_admission() -> NameProductionTableAdmission {
-  NameProductionTableRefused { unlisted: [^reference_conservation_planted_unlisted], unknown: [], unkeyed: [] }
+fn planted_refused_admission() -> v2.compiler.occurrence_role.NameProductionTableAdmission {
+  v2.compiler.occurrence_role.NameProductionTableRefused { unlisted: [^reference_conservation_planted_unlisted], unknown: [], unkeyed: [] }
 }
 
 test fn an_unadmitted_role_table_surfaces_beside_a_normalization_refusal_holds() -> Bool {
-  let r = reference_conservation_of_subject_admitted(subject: normalization_refused_subject(), token_classes: dag_declared_token_classes(), admission: planted_refused_admission())
+  let r = v2.compiler.reference_conservation.reference_conservation_of_subject_admitted(subject: normalization_refused_subject(), token_classes: v2.compiler.reference_conservation.dag_declared_token_classes(), admission: planted_refused_admission())
   refusal_accounts_for_population(r: r)
-    && fold_list(xs: r.unmeasured, empty: false, cons: fn(acc, u) {
+    && std.algebra.fold_list(xs: r.unmeasured, empty: false, cons: fn(acc, u) {
       acc || match u {
-        OccurrenceRoleTableUnadmitted { unlisted: l, unknown: _, unkeyed: _ } => l == [^reference_conservation_planted_unlisted]
+        v2.compiler.reference_conservation.OccurrenceRoleTableUnadmitted { unlisted: l, unknown: _, unkeyed: _ } => l == [^reference_conservation_planted_unlisted]
         _ => false
       }
     })
@@ -544,29 +506,29 @@ test fn an_unadmitted_role_table_surfaces_beside_a_normalization_refusal_holds()
 
 data string_literal_value_source: String = "module v2.test.reference_conservation_string\n\nimport std.types { Bool }\n\ndata rc_greeting: String = \"hello\"\n\nfn rc_quoted() -> String { \"a\\\"b\" }\n"
 
-fn string_literal_value_subject() -> ReferenceConservationSubject {
+fn string_literal_value_subject() -> v2.compiler.reference_conservation.ReferenceConservationSubject {
   conservation_subject(id_tail: "string_literal_value", source: string_literal_value_source)
 }
 
 test fn a_string_literal_is_conserved_by_its_value_holds() -> Bool {
   let r = conservation_report_of(subject: string_literal_value_subject())
-  reference_conservation_admitted(report: r)
-    && report_drop_count(report: r, wanted: symbol_intern_lexeme(lexeme: "hello")) == 0
-    && report_drop_count(report: r, wanted: symbol_intern_lexeme(lexeme: "a\"b")) == 0
+  v2.compiler.reference_conservation.reference_conservation_admitted(report: r)
+    && report_drop_count(report: r, wanted: v2.std.node.symbol_intern_lexeme(lexeme: "hello")) == 0
+    && report_drop_count(report: r, wanted: v2.std.node.symbol_intern_lexeme(lexeme: "a\"b")) == 0
 }
 
 test fn a_supplied_accepted_advisory_is_rendered_by_identity_holds() -> Bool {
-  let report = report_with_advisories(
+  let report = v2.compiler.reference_conservation.report_with_advisories(
     report: clean_control_report(),
-    advisories: Some {
-      diagnostics: diagnostics_singleton(d: Diagnostic {
+    advisories: v2.std.diagnostic.Some {
+      diagnostics: v2.std.diagnostic.diagnostics_singleton(d: v2.std.diagnostic.Diagnostic {
         reason: ^body_lowering_reason_postfix_suffix_carried,
-        at: invariant_port_locus(port: ^body_lowering_locus_port, invariant: ^body_lowering_reason_postfix_suffix_carried),
-        correction: Unavailable { reason: UserInputBoundary }
+        at: v2.std.diagnostic.invariant_port_locus(port: ^body_lowering_locus_port, invariant: ^body_lowering_reason_postfix_suffix_carried),
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
       })
     }
   )
-  let lines = reference_conservation_report_lines(report: report)
+  let lines = v2.compiler.reference_conservation.reference_conservation_report_lines(report: report)
   any(xs: lines, predicate: fn(line) { line == "advisory " + report.path + " body_lowering_reason_postfix_suffix_carried" })
     && !any(xs: lines, predicate: fn(line) { line == "advisory " + report.path + " parse_grammar_choice_overlap_residue" })
 }

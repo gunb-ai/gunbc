@@ -1,98 +1,39 @@
 module v2.compiler.program_assembly
 
-import v2.compiler.normalized_tree { NormalizedTree }
-import v2.extdeps.languages.dag { dag_grammar, dag_lex, qualified_name_from_module_node }
-import v2.compiler.source_authority {
-  DagSourceReadWitness,
-  SourceRefListDigestBuild,
-  SourceRefListDigestNonStructuralRefused,
-  SourceRefListDigestOk,
-  SourceRootIngest,
-  source_authority_diagnostic,
-  source_ref_for_storage_path,
-  source_ref_list_digest_build,
-  source_root_set_from_ingest
-}
-import std.content_hash { Fnv1a64Structural }
-import std.occurrence_identity { scoped_occurrence_allocator }
-import v2.compiler.tokenize { PreparedLexRules, prepare_lex_rules, tokenize, tokenize_prepared }
-import v2.compiler.parse { parse_artifact_span_index,
-  ParseArtifact,
-  parse_module_prepared_seeded,
-  PreparedGrammar,
-  prepare_grammar
-}
-import v2.std.compilers.lexing { TokenStream, token_stream_remaining_count }
-import v2.compiler.normalize { normalize_scoped }
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.name_resolve {
-  Admission,
-  resolve_with_admission,
-  resolve_with_admission_grounded,
-  validate_module_roots
-}
-import v2.std.artifact { SourceFile, CorePackage, GeneratedSource, ProjectionArtifact, Stage0Candidate, TestClaimArtifact, WitnessBundle }
-import v2.std.language_model { LanguageModel }
-import v2.std.cross_tree.resolution {
-  SourceRootIndex,
-  source_root_index_empty,
-  source_root_index_insert
-}
-import std.algebra { Empty, FreeMonoid, list_snoc_item, fold_list, list_map }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostics,
-  NonEmptyDiagnostics,
-  None,
-  Outcome,
-  Rejected,
-  Some,
-  bind_outcome,
-  bind_outcome_accepted,
-  diagnostics_singleton,
-  rejected_with_pending,
-  outcome_accepted,
-  outcome_with_diagnostics,
-  outcome_rejected
-}
-import v2.std.node { Node }
-import v2.std.provenance { SpanIndex, span_index_empty, span_index_in_scope, span_index_merge }
-import std.occurrence_identity { OccurrenceIdAllocator, occurrence_id_allocator_initial }
-import v2.std.text { String }
 
 type ProgramAssemblyFoldState
   = ProgramAssemblyFoldOk {
-      roots: FreeMonoid<NormalizedTree>,
-      index: SourceRootIndex
+      roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>,
+      index: v2.std.cross_tree.resolution.SourceRootIndex
     }
   | ProgramAssemblyFoldFailed {
-      diagnostics: NonEmptyDiagnostics
+      diagnostics: v2.std.diagnostic.NonEmptyDiagnostics
     }
 
 type LocatedNormalizedTree {
   path: String,
-  tree: NormalizedTree
+  tree: v2.compiler.normalized_tree.NormalizedTree
 }
 
 type ProgramAssemblyLocatedFoldState
   = ProgramAssemblyLocatedFoldOk {
-      located: FreeMonoid<LocatedNormalizedTree>,
-      index: SourceRootIndex,
-      alloc: OccurrenceIdAllocator,
-      spans: SpanIndex,
-      advisories: Diagnostics
+      located: std.algebra.FreeMonoid<LocatedNormalizedTree>,
+      index: v2.std.cross_tree.resolution.SourceRootIndex,
+      alloc: std.occurrence_identity.OccurrenceIdAllocator,
+      spans: v2.std.provenance.SpanIndex,
+      advisories: v2.std.diagnostic.Diagnostics
     }
   | ProgramAssemblyLocatedFoldFailed {
-      diagnostics: NonEmptyDiagnostics,
-      spans: SpanIndex
+      diagnostics: v2.std.diagnostic.NonEmptyDiagnostics,
+      spans: v2.std.provenance.SpanIndex
     }
 
-fn program_assembly_empty_roots() -> FreeMonoid<NormalizedTree> {
-  Empty
+fn program_assembly_empty_roots() -> std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree> {
+  std.algebra.Empty
 }
 
-fn program_assembly_empty_located_roots() -> FreeMonoid<LocatedNormalizedTree> {
-  Empty
+fn program_assembly_empty_located_roots() -> std.algebra.FreeMonoid<LocatedNormalizedTree> {
+  std.algebra.Empty
 }
 
 fn program_assembly_fold_state_from_located(
@@ -103,43 +44,43 @@ fn program_assembly_fold_state_from_located(
       ProgramAssemblyFoldFailed { diagnostics: d }
     ProgramAssemblyLocatedFoldOk { located: located, index: idx, alloc: _, spans: _, advisories: _ } =>
       ProgramAssemblyFoldOk {
-        roots: list_map(xs: located, f: fn(item) { item.tree }),
+        roots: std.algebra.list_map(xs: located, f: fn(item) { item.tree }),
         index: idx
       }
   }
 }
 
 fn program_assembly_phase_tokenize(
-  read: DagSourceReadWitness,
-  lex: PreparedLexRules
-) -> Outcome<TokenStream> {
+  read: v2.compiler.source_authority.DagSourceReadWitness,
+  lex: v2.compiler.tokenize.PreparedLexRules
+) -> v2.std.diagnostic.Outcome<v2.std.compilers.lexing.TokenStream> {
   match read.artifact.kind {
-    SourceFile =>
-      tokenize_prepared(
+    v2.std.artifact.SourceFile =>
+      v2.compiler.tokenize.tokenize_prepared(
         text: read.source.carried,
         file: read.compilation_unit,
         prepared: lex
       )
-    GeneratedSource => outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
-    TestClaimArtifact => outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
-    ProjectionArtifact => outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
-    Stage0Candidate => outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
-    CorePackage => outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
-    WitnessBundle => outcome_rejected(d: source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
+    v2.std.artifact.GeneratedSource => v2.std.diagnostic.outcome_rejected(d: v2.compiler.source_authority.source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
+    v2.std.artifact.TestClaimArtifact => v2.std.diagnostic.outcome_rejected(d: v2.compiler.source_authority.source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
+    v2.std.artifact.ProjectionArtifact => v2.std.diagnostic.outcome_rejected(d: v2.compiler.source_authority.source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
+    v2.std.artifact.Stage0Candidate => v2.std.diagnostic.outcome_rejected(d: v2.compiler.source_authority.source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
+    v2.std.artifact.CorePackage => v2.std.diagnostic.outcome_rejected(d: v2.compiler.source_authority.source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
+    v2.std.artifact.WitnessBundle => v2.std.diagnostic.outcome_rejected(d: v2.compiler.source_authority.source_authority_diagnostic(reason: ^source_authority_read_artifact_not_source_file))
   }
 }
 
 fn program_assembly_phase_parse_seeded(
-  tokens: Outcome<TokenStream>,
-  prepared: PreparedGrammar,
-  seed: OccurrenceIdAllocator
-) -> Outcome<ParseArtifact> {
+  tokens: v2.std.diagnostic.Outcome<v2.std.compilers.lexing.TokenStream>,
+  prepared: v2.compiler.parse.PreparedGrammar,
+  seed: std.occurrence_identity.OccurrenceIdAllocator
+) -> v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact> {
   match tokens {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: token_stream, diagnostics: od } =>
-      bind_outcome_accepted(
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: token_stream, diagnostics: od } =>
+      v2.std.diagnostic.bind_outcome_accepted(
         od: od,
-        inner: parse_module_prepared_seeded(
+        inner: v2.compiler.parse.parse_module_prepared_seeded(
           tokens: token_stream,
           prepared: prepared,
           seed: seed
@@ -148,141 +89,141 @@ fn program_assembly_phase_parse_seeded(
   }
 }
 
-fn program_assembly_allocator_next(alloc: OccurrenceIdAllocator) -> Int {
+fn program_assembly_allocator_next(alloc: std.occurrence_identity.OccurrenceIdAllocator) -> Int {
   alloc.next_id
 }
 
 fn program_assembly_parsed_alloc(
-  parsed: Outcome<ParseArtifact>,
-  seed: OccurrenceIdAllocator
-) -> OccurrenceIdAllocator {
+  parsed: v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact>,
+  seed: std.occurrence_identity.OccurrenceIdAllocator
+) -> std.occurrence_identity.OccurrenceIdAllocator {
   match parsed {
-    Rejected { diagnostics: _ } => seed
-    Accepted { value: artifact, diagnostics: _ } => artifact.alloc
+    v2.std.diagnostic.Rejected { diagnostics: _ } => seed
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => artifact.alloc
   }
 }
 
 type ProgramAssemblyNormalizedPhase {
-  outcome: Outcome<NormalizedTree>
-  alloc: OccurrenceIdAllocator
-  spans: SpanIndex
+  outcome: v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree>
+  alloc: std.occurrence_identity.OccurrenceIdAllocator
+  spans: v2.std.provenance.SpanIndex
 }
 
 fn program_assembly_phase_normalize_seeded(
-  parsed: Outcome<ParseArtifact>,
-  seed: OccurrenceIdAllocator,
-  scope: Fnv1a64Structural
+  parsed: v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact>,
+  seed: std.occurrence_identity.OccurrenceIdAllocator,
+  scope: std.content_hash.Fnv1a64Structural
 ) -> ProgramAssemblyNormalizedPhase {
   match parsed {
-    Rejected { diagnostics: d } => ProgramAssemblyNormalizedPhase { outcome: Rejected { diagnostics: d }, alloc: seed, spans: span_index_empty() }
-    Accepted { value: artifact, diagnostics: od } =>
-      let parsed_spans = parse_artifact_span_index(artifact: artifact)
-      match normalize_scoped(parse_tree: artifact.tree, allocator: scoped_occurrence_allocator(alloc: seed, scope: scope), spans: parsed_spans) {
-        Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Rejected { diagnostics: d } => ProgramAssemblyNormalizedPhase { outcome: v2.std.diagnostic.Rejected { diagnostics: d }, alloc: seed, spans: v2.std.provenance.span_index_empty() }
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: od } =>
+      let parsed_spans = v2.compiler.parse.parse_artifact_span_index(artifact: artifact)
+      match v2.compiler.normalize.normalize_scoped(parse_tree: artifact.tree, allocator: std.occurrence_identity.scoped_occurrence_allocator(alloc: seed, scope: scope), spans: parsed_spans) {
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
           ProgramAssemblyNormalizedPhase {
-            outcome: bind_outcome_accepted(od: od, inner: Rejected { diagnostics: d }),
+            outcome: v2.std.diagnostic.bind_outcome_accepted(od: od, inner: v2.std.diagnostic.Rejected { diagnostics: d }),
             alloc: seed,
-            spans: span_index_in_scope(index: parsed_spans, scope: scope)
+            spans: v2.std.provenance.span_index_in_scope(index: parsed_spans, scope: scope)
           }
-        Accepted { value: scoped, diagnostics: nd } =>
+        v2.std.diagnostic.Accepted { value: scoped, diagnostics: nd } =>
           ProgramAssemblyNormalizedPhase {
-            outcome: bind_outcome_accepted(od: od, inner: Accepted { value: scoped.tree, diagnostics: nd }),
+            outcome: v2.std.diagnostic.bind_outcome_accepted(od: od, inner: v2.std.diagnostic.Accepted { value: scoped.tree, diagnostics: nd }),
             alloc: scoped.allocator.alloc,
-            spans: span_index_in_scope(index: parsed_spans, scope: scope)
+            spans: v2.std.provenance.span_index_in_scope(index: parsed_spans, scope: scope)
           }
       }
   }
 }
 
-fn program_assembly_normalized_outcome(phase: ProgramAssemblyNormalizedPhase) -> Outcome<NormalizedTree> {
+fn program_assembly_normalized_outcome(phase: ProgramAssemblyNormalizedPhase) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
   phase.outcome
 }
 
-fn program_assembly_normalized_alloc(phase: ProgramAssemblyNormalizedPhase) -> OccurrenceIdAllocator {
+fn program_assembly_normalized_alloc(phase: ProgramAssemblyNormalizedPhase) -> std.occurrence_identity.OccurrenceIdAllocator {
   phase.alloc
 }
 
-fn program_assembly_normalized_spans(phase: ProgramAssemblyNormalizedPhase) -> SpanIndex {
+fn program_assembly_normalized_spans(phase: ProgramAssemblyNormalizedPhase) -> v2.std.provenance.SpanIndex {
   phase.spans
 }
 
-fn program_assembly_ingest_scope_outcome(ingest: SourceRootIngest) -> Outcome<Fnv1a64Structural> {
+fn program_assembly_ingest_scope_outcome(ingest: v2.compiler.source_authority.SourceRootIngest) -> v2.std.diagnostic.Outcome<std.content_hash.Fnv1a64Structural> {
   match program_assembly_ingest_scope(ingest: ingest) {
-    SourceRefListDigestOk { digest: d } => outcome_accepted(value: d)
-    SourceRefListDigestNonStructuralRefused { path: _ } =>
-      outcome_rejected(d: source_authority_diagnostic(reason: ^program_assembly_ingest_scope_non_structural))
+    v2.compiler.source_authority.SourceRefListDigestOk { digest: d } => v2.std.diagnostic.outcome_accepted(value: d)
+    v2.compiler.source_authority.SourceRefListDigestNonStructuralRefused { path: _ } =>
+      v2.std.diagnostic.outcome_rejected(d: v2.compiler.source_authority.source_authority_diagnostic(reason: ^program_assembly_ingest_scope_non_structural))
   }
 }
 
-fn program_assembly_phase_token_count(tokens: Outcome<TokenStream>) -> Int {
+fn program_assembly_phase_token_count(tokens: v2.std.diagnostic.Outcome<v2.std.compilers.lexing.TokenStream>) -> Int {
   match tokens {
-    Rejected { diagnostics: _ } => 0
-    Accepted { value: stream, diagnostics: _ } => token_stream_remaining_count(stream: stream)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => 0
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } => v2.std.compilers.lexing.token_stream_remaining_count(stream: stream)
   }
 }
 
 type ProgramAssemblySeededReadResult {
-  alloc: OccurrenceIdAllocator,
-  spans: SpanIndex,
-  produced: Outcome<NormalizedTree>
+  alloc: std.occurrence_identity.OccurrenceIdAllocator,
+  spans: v2.std.provenance.SpanIndex,
+  produced: v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree>
 }
 
 fn program_assembly_read_to_normalized_root_seeded(
-  read: DagSourceReadWitness,
-  lex: PreparedLexRules,
-  prepared: PreparedGrammar,
-  seed: OccurrenceIdAllocator,
-  scope: Fnv1a64Structural
+  read: v2.compiler.source_authority.DagSourceReadWitness,
+  lex: v2.compiler.tokenize.PreparedLexRules,
+  prepared: v2.compiler.parse.PreparedGrammar,
+  seed: std.occurrence_identity.OccurrenceIdAllocator,
+  scope: std.content_hash.Fnv1a64Structural
 ) -> ProgramAssemblySeededReadResult {
-  match bind_outcome(
+  match v2.std.diagnostic.bind_outcome(
     o: program_assembly_phase_tokenize(read: read, lex: lex),
     f: fn(token_stream) {
-      parse_module_prepared_seeded(
+      v2.compiler.parse.parse_module_prepared_seeded(
         tokens: token_stream,
         prepared: prepared,
         seed: seed
       )
     }
   ) {
-    Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       ProgramAssemblySeededReadResult {
         alloc: seed,
-        spans: span_index_empty(),
-        produced: Rejected { diagnostics: d }
+        spans: v2.std.provenance.span_index_empty(),
+        produced: v2.std.diagnostic.Rejected { diagnostics: d }
       }
-    Accepted { value: artifact, diagnostics: od } =>
-      let parsed_spans = parse_artifact_span_index(artifact: artifact)
-      match normalize_scoped(parse_tree: artifact.tree, allocator: scoped_occurrence_allocator(alloc: artifact.alloc, scope: scope), spans: parsed_spans) {
-        Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: od } =>
+      let parsed_spans = v2.compiler.parse.parse_artifact_span_index(artifact: artifact)
+      match v2.compiler.normalize.normalize_scoped(parse_tree: artifact.tree, allocator: std.occurrence_identity.scoped_occurrence_allocator(alloc: artifact.alloc, scope: scope), spans: parsed_spans) {
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
           ProgramAssemblySeededReadResult {
             alloc: artifact.alloc,
-            spans: span_index_in_scope(index: parsed_spans, scope: scope),
-            produced: bind_outcome_accepted(od: od, inner: Rejected { diagnostics: d })
+            spans: v2.std.provenance.span_index_in_scope(index: parsed_spans, scope: scope),
+            produced: v2.std.diagnostic.bind_outcome_accepted(od: od, inner: v2.std.diagnostic.Rejected { diagnostics: d })
           }
-        Accepted { value: scoped, diagnostics: nd } =>
+        v2.std.diagnostic.Accepted { value: scoped, diagnostics: nd } =>
           ProgramAssemblySeededReadResult {
             alloc: scoped.allocator.alloc,
-            spans: span_index_in_scope(index: parsed_spans, scope: scope),
-            produced: bind_outcome_accepted(od: od, inner: Accepted { value: scoped.tree, diagnostics: nd })
+            spans: v2.std.provenance.span_index_in_scope(index: parsed_spans, scope: scope),
+            produced: v2.std.diagnostic.bind_outcome_accepted(od: od, inner: v2.std.diagnostic.Accepted { value: scoped.tree, diagnostics: nd })
           }
       }
   }
 }
 
-fn program_assembly_advisories_extend(acc: Diagnostics, more: Diagnostics) -> Diagnostics {
+fn program_assembly_advisories_extend(acc: v2.std.diagnostic.Diagnostics, more: v2.std.diagnostic.Diagnostics) -> v2.std.diagnostic.Diagnostics {
   match more {
-    None => acc
-    Some { diagnostics: m } =>
+    v2.std.diagnostic.None => acc
+    v2.std.diagnostic.Some { diagnostics: m } =>
       match acc {
-        None => more
-        Some { diagnostics: a } =>
-          Some {
-            diagnostics: NonEmptyDiagnostics {
+        v2.std.diagnostic.None => more
+        v2.std.diagnostic.Some { diagnostics: a } =>
+          v2.std.diagnostic.Some {
+            diagnostics: v2.std.diagnostic.NonEmptyDiagnostics {
               head: a.head,
-              tail: fold_list(
+              tail: std.algebra.fold_list(
                 xs: m.tail,
-                empty: list_snoc_item(xs: a.tail, item: m.head),
-                cons: fn(t, x) { list_snoc_item(xs: t, item: x) }
+                empty: std.algebra.list_snoc_item(xs: a.tail, item: m.head),
+                cons: fn(t, x) { std.algebra.list_snoc_item(xs: t, item: x) }
               )
             }
           }
@@ -290,19 +231,19 @@ fn program_assembly_advisories_extend(acc: Diagnostics, more: Diagnostics) -> Di
   }
 }
 
-fn program_assembly_fold_failed(pending: Diagnostics, refused: NonEmptyDiagnostics, spans: SpanIndex) -> ProgramAssemblyLocatedFoldState {
+fn program_assembly_fold_failed(pending: v2.std.diagnostic.Diagnostics, refused: v2.std.diagnostic.NonEmptyDiagnostics, spans: v2.std.provenance.SpanIndex) -> ProgramAssemblyLocatedFoldState {
   ProgramAssemblyLocatedFoldFailed {
-    diagnostics: rejected_with_pending(pending: pending, rejected: refused),
+    diagnostics: v2.std.diagnostic.rejected_with_pending(pending: pending, rejected: refused),
     spans: spans
   }
 }
 
 fn program_assembly_fold_step(
   state: ProgramAssemblyLocatedFoldState,
-  read: DagSourceReadWitness,
-  lex: PreparedLexRules,
-  prepared: PreparedGrammar,
-  scope: Fnv1a64Structural
+  read: v2.compiler.source_authority.DagSourceReadWitness,
+  lex: v2.compiler.tokenize.PreparedLexRules,
+  prepared: v2.compiler.parse.PreparedGrammar,
+  scope: std.content_hash.Fnv1a64Structural
 ) -> ProgramAssemblyLocatedFoldState {
   match state {
     ProgramAssemblyLocatedFoldFailed { diagnostics: d, spans: spans } =>
@@ -315,79 +256,79 @@ fn program_assembly_fold_step(
         seed: seed,
         scope: scope
       )
-      let carried = span_index_merge(base: spans, incoming: result.spans)
+      let carried = v2.std.provenance.span_index_merge(base: spans, incoming: result.spans)
       match result.produced {
-        Accepted { value: tree, diagnostics: file_advisories } =>
-          match qualified_name_from_module_node(root: tree.root) {
-            Accepted { value: qn, diagnostics: _ } =>
+        v2.std.diagnostic.Accepted { value: tree, diagnostics: file_advisories } =>
+          match v2.extdeps.languages.dag.qualified_name_from_module_node(root: tree.root) {
+            v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } =>
               ProgramAssemblyLocatedFoldOk {
-                located: list_snoc_item(
+                located: std.algebra.list_snoc_item(
                   xs: acc,
                   item: LocatedNormalizedTree { path: read.artifact.file_path, tree: tree }
                 ),
-                index: source_root_index_insert(index: idx, module: qn, root: read.source_root),
+                index: v2.std.cross_tree.resolution.source_root_index_insert(index: idx, module: qn, root: read.source_root),
                 alloc: result.alloc,
                 spans: carried,
                 advisories: program_assembly_advisories_extend(acc: advised, more: file_advisories)
               }
-            Rejected { diagnostics: d } =>
+            v2.std.diagnostic.Rejected { diagnostics: d } =>
               program_assembly_fold_failed(
                 pending: program_assembly_advisories_extend(acc: advised, more: file_advisories),
                 refused: d,
                 spans: carried
               )
           }
-        Rejected { diagnostics: d } =>
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
           program_assembly_fold_failed(pending: advised, refused: d, spans: carried)
       }
   }
 }
 
-fn dag_prepared_grammar() -> Outcome<PreparedGrammar> {
-  prepare_grammar(grammar: dag_grammar())
+fn dag_prepared_grammar() -> v2.std.diagnostic.Outcome<v2.compiler.parse.PreparedGrammar> {
+  v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_grammar())
 }
 
-fn dag_prepared_lex() -> PreparedLexRules {
-  prepare_lex_rules(rules: dag_lex())
+fn dag_prepared_lex() -> v2.compiler.tokenize.PreparedLexRules {
+  v2.compiler.tokenize.prepare_lex_rules(rules: v2.extdeps.languages.dag.dag_lex())
 }
 
-fn program_assembly_ingest_scope(ingest: SourceRootIngest) -> SourceRefListDigestBuild {
-  source_ref_list_digest_build(refs: fold_list(
+fn program_assembly_ingest_scope(ingest: v2.compiler.source_authority.SourceRootIngest) -> v2.compiler.source_authority.SourceRefListDigestBuild {
+  v2.compiler.source_authority.source_ref_list_digest_build(refs: std.algebra.fold_list(
     xs: ingest,
-    empty: Empty,
-    cons: fn(acc, read) { list_snoc_item(xs: acc, item: source_ref_for_storage_path(path: read.artifact.file_path, source_root: read.source_root)) }
+    empty: std.algebra.Empty,
+    cons: fn(acc, read) { std.algebra.list_snoc_item(xs: acc, item: v2.compiler.source_authority.source_ref_for_storage_path(path: read.artifact.file_path, source_root: read.source_root)) }
   ))
 }
 
 type PreparedLanguage {
-  model: LanguageModel,
-  grammar: PreparedGrammar,
-  lex: PreparedLexRules
+  model: v2.std.language_model.LanguageModel,
+  grammar: v2.compiler.parse.PreparedGrammar,
+  lex: v2.compiler.tokenize.PreparedLexRules
 }
 
-fn prepare_language(lm: LanguageModel) -> Outcome<PreparedLanguage> {
-  match prepare_grammar(grammar: lm.grammar) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: prepared, diagnostics: dg } =>
-      Accepted {
-        value: PreparedLanguage { model: lm, grammar: prepared, lex: prepare_lex_rules(rules: lm.lex) },
+fn prepare_language(lm: v2.std.language_model.LanguageModel) -> v2.std.diagnostic.Outcome<PreparedLanguage> {
+  match v2.compiler.parse.prepare_grammar(grammar: lm.grammar) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: dg } =>
+      v2.std.diagnostic.Accepted {
+        value: PreparedLanguage { model: lm, grammar: prepared, lex: v2.compiler.tokenize.prepare_lex_rules(rules: lm.lex) },
         diagnostics: dg
       }
   }
 }
 
 fn program_assembly_fold_ingest_located(
-  ingest: SourceRootIngest,
-  lm: LanguageModel
+  ingest: v2.compiler.source_authority.SourceRootIngest,
+  lm: v2.std.language_model.LanguageModel
 ) -> ProgramAssemblyLocatedFoldState {
   match ingest {
-    Empty =>
+    std.algebra.Empty =>
       program_assembly_fold_ingest_prepared_empty()
     _ =>
       match prepare_language(lm: lm) {
-        Rejected { diagnostics: d } =>
-          ProgramAssemblyLocatedFoldFailed { diagnostics: d, spans: span_index_empty() }
-        Accepted { value: prep, diagnostics: _ } =>
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
+          ProgramAssemblyLocatedFoldFailed { diagnostics: d, spans: v2.std.provenance.span_index_empty() }
+        v2.std.diagnostic.Accepted { value: prep, diagnostics: _ } =>
           program_assembly_fold_ingest_prepared(ingest: ingest, prep: prep)
       }
   }
@@ -396,25 +337,25 @@ fn program_assembly_fold_ingest_located(
 fn program_assembly_fold_ingest_prepared_empty() -> ProgramAssemblyLocatedFoldState {
   ProgramAssemblyLocatedFoldOk {
     located: program_assembly_empty_located_roots(),
-    index: source_root_index_empty(),
-    alloc: occurrence_id_allocator_initial(),
-    spans: span_index_empty(),
-    advisories: None
+    index: v2.std.cross_tree.resolution.source_root_index_empty(),
+    alloc: std.occurrence_identity.occurrence_id_allocator_initial(),
+    spans: v2.std.provenance.span_index_empty(),
+    advisories: v2.std.diagnostic.None
   }
 }
 
 fn program_assembly_fold_ingest_prepared(
-  ingest: SourceRootIngest,
+  ingest: v2.compiler.source_authority.SourceRootIngest,
   prep: PreparedLanguage
 ) -> ProgramAssemblyLocatedFoldState {
   match program_assembly_ingest_scope(ingest: ingest) {
-    SourceRefListDigestNonStructuralRefused { path: _ } =>
+    v2.compiler.source_authority.SourceRefListDigestNonStructuralRefused { path: _ } =>
       ProgramAssemblyLocatedFoldFailed {
-        diagnostics: diagnostics_singleton(d: source_authority_diagnostic(reason: ^program_assembly_ingest_scope_non_structural)),
-        spans: span_index_empty()
+        diagnostics: v2.std.diagnostic.diagnostics_singleton(d: v2.compiler.source_authority.source_authority_diagnostic(reason: ^program_assembly_ingest_scope_non_structural)),
+        spans: v2.std.provenance.span_index_empty()
       }
-    SourceRefListDigestOk { digest: scope } =>
-      fold_list(
+    v2.compiler.source_authority.SourceRefListDigestOk { digest: scope } =>
+      std.algebra.fold_list(
         xs: ingest,
         empty: program_assembly_fold_ingest_prepared_empty(),
         cons: fn(state, read) {
@@ -425,8 +366,8 @@ fn program_assembly_fold_ingest_prepared(
 }
 
 fn program_assembly_fold_ingest(
-  ingest: SourceRootIngest,
-  lm: LanguageModel
+  ingest: v2.compiler.source_authority.SourceRootIngest,
+  lm: v2.std.language_model.LanguageModel
 ) -> ProgramAssemblyFoldState {
   program_assembly_fold_state_from_located(
     state: program_assembly_fold_ingest_located(ingest: ingest, lm: lm)
@@ -434,55 +375,55 @@ fn program_assembly_fold_ingest(
 }
 
 fn located_module_roots_from_source_root_ingest(
-  ingest: SourceRootIngest,
-  lm: LanguageModel
-) -> Outcome<FreeMonoid<LocatedNormalizedTree>> {
+  ingest: v2.compiler.source_authority.SourceRootIngest,
+  lm: v2.std.language_model.LanguageModel
+) -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<LocatedNormalizedTree>> {
   match program_assembly_fold_ingest_located(ingest: ingest, lm: lm) {
     ProgramAssemblyLocatedFoldOk { located: located, index: _, alloc: _, spans: _, advisories: advised } =>
-      outcome_with_diagnostics(value: located, diagnostics: advised)
+      v2.std.diagnostic.outcome_with_diagnostics(value: located, diagnostics: advised)
     ProgramAssemblyLocatedFoldFailed { diagnostics: d, spans: _ } =>
-      Rejected { diagnostics: d }
+      v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
 type LocatedIngestRoots {
-  located: FreeMonoid<LocatedNormalizedTree>,
-  spans: SpanIndex
+  located: std.algebra.FreeMonoid<LocatedNormalizedTree>,
+  spans: v2.std.provenance.SpanIndex
 }
 
 fn located_roots_and_spans_from_source_root_ingest(
-  ingest: SourceRootIngest,
-  lm: LanguageModel
-) -> Outcome<LocatedIngestRoots> {
+  ingest: v2.compiler.source_authority.SourceRootIngest,
+  lm: v2.std.language_model.LanguageModel
+) -> v2.std.diagnostic.Outcome<LocatedIngestRoots> {
   match program_assembly_fold_ingest_located(ingest: ingest, lm: lm) {
     ProgramAssemblyLocatedFoldOk { located: located, index: _, alloc: _, spans: spans, advisories: advised } =>
-      outcome_with_diagnostics(value: LocatedIngestRoots { located: located, spans: spans }, diagnostics: advised)
+      v2.std.diagnostic.outcome_with_diagnostics(value: LocatedIngestRoots { located: located, spans: spans }, diagnostics: advised)
     ProgramAssemblyLocatedFoldFailed { diagnostics: d, spans: _ } =>
-      Rejected { diagnostics: d }
+      v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
 fn module_roots_from_source_root_ingest(
-  ingest: SourceRootIngest,
-  lm: LanguageModel
-) -> Outcome<FreeMonoid<NormalizedTree>> {
+  ingest: v2.compiler.source_authority.SourceRootIngest,
+  lm: v2.std.language_model.LanguageModel
+) -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>> {
   match program_assembly_fold_ingest_located(ingest: ingest, lm: lm) {
     ProgramAssemblyLocatedFoldOk { located: located, index: _, alloc: _, spans: _, advisories: advised } =>
-      outcome_with_diagnostics(value: list_map(xs: located, f: fn(item) { item.tree }), diagnostics: advised)
+      v2.std.diagnostic.outcome_with_diagnostics(value: std.algebra.list_map(xs: located, f: fn(item) { item.tree }), diagnostics: advised)
     ProgramAssemblyLocatedFoldFailed { diagnostics: d, spans: _ } =>
-      Rejected { diagnostics: d }
+      v2.std.diagnostic.Rejected { diagnostics: d }
   }
 }
 
 fn assemble_program_from_module_roots(
-  roots: FreeMonoid<NormalizedTree>,
-  admission: Admission,
-  lm: LanguageModel
-) -> Outcome<ResolvedTree> {
-  bind_outcome(
-    o: validate_module_roots(roots: roots),
+  roots: std.algebra.FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>,
+  admission: v2.compiler.name_resolve.Admission,
+  lm: v2.std.language_model.LanguageModel
+) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.name_resolve.validate_module_roots(roots: roots),
     f: fn(validated_roots) {
-      resolve_with_admission(
+      v2.compiler.name_resolve.resolve_with_admission(
         lm: lm,
         roots: validated_roots.roots,
         admission: admission
@@ -492,14 +433,14 @@ fn assemble_program_from_module_roots(
 }
 
 type IngestAssembly {
-  spans: SpanIndex,
-  program: Outcome<ResolvedTree>
+  spans: v2.std.provenance.SpanIndex,
+  program: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>
 }
 
 fn assemble_program_from_ingest_located(
-  ingest: SourceRootIngest,
-  admission: Admission,
-  lm: LanguageModel
+  ingest: v2.compiler.source_authority.SourceRootIngest,
+  admission: v2.compiler.name_resolve.Admission,
+  lm: v2.std.language_model.LanguageModel
 ) -> IngestAssembly {
   program_assembly_resolve_folded(
     folded: program_assembly_fold_ingest_located(ingest: ingest, lm: lm),
@@ -510,13 +451,13 @@ fn assemble_program_from_ingest_located(
 }
 
 fn assemble_program_from_prepared_ingest_located(
-  ingest: SourceRootIngest,
-  admission: Admission,
+  ingest: v2.compiler.source_authority.SourceRootIngest,
+  admission: v2.compiler.name_resolve.Admission,
   prep: PreparedLanguage
 ) -> IngestAssembly {
   program_assembly_resolve_folded(
     folded: match ingest {
-      Empty => program_assembly_fold_ingest_prepared_empty()
+      std.algebra.Empty => program_assembly_fold_ingest_prepared_empty()
       _ => program_assembly_fold_ingest_prepared(ingest: ingest, prep: prep)
     },
     ingest: ingest,
@@ -526,34 +467,34 @@ fn assemble_program_from_prepared_ingest_located(
 }
 
 fn assemble_program_from_prepared_ingest(
-  ingest: SourceRootIngest,
-  admission: Admission,
+  ingest: v2.compiler.source_authority.SourceRootIngest,
+  admission: v2.compiler.name_resolve.Admission,
   prep: PreparedLanguage
-) -> Outcome<ResolvedTree> {
+) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   assemble_program_from_prepared_ingest_located(ingest: ingest, admission: admission, prep: prep).program
 }
 
 fn program_assembly_resolve_folded(
   folded: ProgramAssemblyLocatedFoldState,
-  ingest: SourceRootIngest,
-  admission: Admission,
-  lm: LanguageModel
+  ingest: v2.compiler.source_authority.SourceRootIngest,
+  admission: v2.compiler.name_resolve.Admission,
+  lm: v2.std.language_model.LanguageModel
 ) -> IngestAssembly {
   match folded {
     ProgramAssemblyLocatedFoldFailed { diagnostics: d, spans: spans } =>
-      IngestAssembly { spans: spans, program: Rejected { diagnostics: d } }
+      IngestAssembly { spans: spans, program: v2.std.diagnostic.Rejected { diagnostics: d } }
     ProgramAssemblyLocatedFoldOk { located: located, index: idx, alloc: _, spans: spans, advisories: advised } =>
       IngestAssembly {
         spans: spans,
-        program: bind_outcome_accepted(od: advised, inner: bind_outcome(
-          o: validate_module_roots(roots: list_map(xs: located, f: fn(item) { item.tree })),
+        program: v2.std.diagnostic.bind_outcome_accepted(od: advised, inner: v2.std.diagnostic.bind_outcome(
+          o: v2.compiler.name_resolve.validate_module_roots(roots: std.algebra.list_map(xs: located, f: fn(item) { item.tree })),
           f: fn(validated_roots) {
-            resolve_with_admission_grounded(
+            v2.compiler.name_resolve.resolve_with_admission_grounded(
               lm: lm,
               roots: validated_roots.roots,
               admission: admission,
               index: idx,
-              active_roots: source_root_set_from_ingest(ingest: ingest)
+              active_roots: v2.compiler.source_authority.source_root_set_from_ingest(ingest: ingest)
             )
           }
         ))
@@ -562,10 +503,10 @@ fn program_assembly_resolve_folded(
 }
 
 fn assemble_program_from_ingest(
-  ingest: SourceRootIngest,
-  admission: Admission,
-  lm: LanguageModel
-) -> Outcome<ResolvedTree> {
+  ingest: v2.compiler.source_authority.SourceRootIngest,
+  admission: v2.compiler.name_resolve.Admission,
+  lm: v2.std.language_model.LanguageModel
+) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   assemble_program_from_ingest_located(
     ingest: ingest,
     admission: admission,

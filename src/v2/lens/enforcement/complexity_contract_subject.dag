@@ -1,17 +1,5 @@
 module v2.lens.enforcement.complexity_contract_subject
 
-import std.types { List }
-import v2.lens.common.construction_justification {
-  ConstructionJustification,
-  WallAfterGrounding,
-  OutsideModeledGuarantee,
-  EquivalenceRelationNotRepresented,
-  modeled_outside_boundary,
-  declaration_inventory_authority
-}
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.disposition { SingleAuthority }
-import std.algebra { contains, for_all, fold_list, length }
 
 type ComplexityContractSubject = DerivedKernel | OptimalityResidue
 
@@ -58,7 +46,7 @@ fn complexity_contract_subject_eq(
   }
 }
 
-data complexity_derived_kernel_scope_statement: List<ComplexityDerivedKernelClaim> = [
+data complexity_derived_kernel_scope_statement: std.types.List<ComplexityDerivedKernelClaim> = [
   AsymptoticCostProjection,
   ComplexityClassComparison,
   BoundedWorkSpanComposition,
@@ -70,13 +58,13 @@ data complexity_derived_kernel_scope_statement: List<ComplexityDerivedKernelClai
   DescentGroundedSccAnalysis
 ]
 
-data complexity_optimality_scope_statement: List<ComplexityOptimalityClaim> = [
+data complexity_optimality_scope_statement: std.types.List<ComplexityOptimalityClaim> = [
   GlobalOptimality,
   CompleteRewriteDiscovery,
   UnrestrictedSemanticComplexityEquivalence
 ]
 
-data complexity_legacy_mixed_row_scope: List<ComplexityMixedRowClaim> = [
+data complexity_legacy_mixed_row_scope: std.types.List<ComplexityMixedRowClaim> = [
   DerivedClaim { claim: AsymptoticCostProjection },
   DerivedClaim { claim: ComplexityClassComparison },
   DerivedClaim { claim: BoundedWorkSpanComposition },
@@ -91,29 +79,29 @@ data complexity_legacy_mixed_row_scope: List<ComplexityMixedRowClaim> = [
   OptimalityClaim { claim: UnrestrictedSemanticComplexityEquivalence }
 ]
 
-data complexity_derived_kernel_boundary: ConstructionJustification = ConstructionJustification {
-  class: WallAfterGrounding { dissolves_to: SingleAuthority }
+data complexity_derived_kernel_boundary: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.SingleAuthority }
 }
 
-data complexity_optimality_boundary: ConstructionJustification = ConstructionJustification {
-  class: OutsideModeledGuarantee {
-    boundary: modeled_outside_boundary(
-      subject: DeclarationRef {
+data complexity_optimality_boundary: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.OutsideModeledGuarantee {
+    boundary: v2.lens.common.construction_justification.modeled_outside_boundary(
+      subject: std.decl_ref.DeclarationRef {
         module_path: "v2.lens.enforcement.complexity_contract_subject",
         decl_name: "ComplexityOptimalityClaim",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       },
-      required_capability: DeclarationRef {
+      required_capability: std.decl_ref.DeclarationRef {
         module_path: "v2.lens.enforcement.complexity_contract_subject",
         decl_name: "unrestricted_semantic_complexity_equivalence_procedure",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       },
-      capability_inventory_authority: declaration_inventory_authority,
-      boundary_kind: EquivalenceRelationNotRepresented {
-        relation: DeclarationRef {
+      capability_inventory_authority: v2.lens.common.construction_justification.declaration_inventory_authority,
+      boundary_kind: v2.lens.common.construction_justification.EquivalenceRelationNotRepresented {
+        relation: std.decl_ref.DeclarationRef {
           module_path: "v2.lens.enforcement.complexity_contract_subject",
           decl_name: "unrestricted_semantic_complexity_equivalence_procedure",
-          field: WholeDeclaration
+          field: std.decl_ref.WholeDeclaration
         }
       }
     )
@@ -138,12 +126,12 @@ fn complexity_scope_roster_has_no_duplicates(
     claim,
     planted_duplicate
   ]
-  fold_list(
+  std.algebra.fold_list(
     xs: roster,
     empty: true,
     cons: fn(acc, item) {
       if acc {
-        let prior_count = fold_list(
+        let prior_count = std.algebra.fold_list(
           xs: roster,
           empty: 0,
           cons: fn(count, other) {
@@ -167,12 +155,12 @@ fn complexity_derived_kernel_scope_has_no_duplicates() -> Bool {
     claim: AsymptoticCostProjection,
     planted_duplicate: ComplexityClassComparison
   )
-    && fold_list(
+    && std.algebra.fold_list(
       xs: complexity_derived_kernel_scope_statement,
       empty: true,
       cons: fn(acc, item) {
         if acc {
-          let prior_count = fold_list(
+          let prior_count = std.algebra.fold_list(
             xs: complexity_derived_kernel_scope_statement,
             empty: 0,
             cons: fn(count, other) {
@@ -192,12 +180,12 @@ fn complexity_derived_kernel_scope_has_no_duplicates() -> Bool {
 }
 
 fn complexity_optimality_scope_has_no_duplicates() -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: complexity_optimality_scope_statement,
     empty: true,
     cons: fn(acc, item) {
       if acc {
-        let prior_count = fold_list(
+        let prior_count = std.algebra.fold_list(
           xs: complexity_optimality_scope_statement,
           empty: 0,
           cons: fn(count, other) {
@@ -227,13 +215,13 @@ fn complexity_optimality_scope_is_distinct() -> Bool {
 fn complexity_legacy_row_claim_maps_to_declared_subject(claim: ComplexityMixedRowClaim) -> Bool {
   match claim {
     DerivedClaim { claim: dk } =>
-      contains(
+      std.algebra.contains(
         xs: complexity_derived_kernel_scope_statement,
         item: dk,
         eq: fn(a, b) { a == b }
       )
     OptimalityClaim { claim: ok } =>
-      contains(
+      std.algebra.contains(
         xs: complexity_optimality_scope_statement,
         item: ok,
         eq: fn(a, b) { a == b }
@@ -244,25 +232,25 @@ fn complexity_legacy_row_claim_maps_to_declared_subject(claim: ComplexityMixedRo
 fn complexity_contract_subjects_partition_legacy_mixed_row() -> Bool {
   complexity_derived_kernel_scope_is_distinct()
     && complexity_optimality_scope_is_distinct()
-    && for_all(
+    && std.algebra.for_all(
       xs: complexity_legacy_mixed_row_scope,
       predicate: fn(claim) { complexity_legacy_row_claim_maps_to_declared_subject(claim: claim) }
     )
-    && length(xs: complexity_legacy_mixed_row_scope) == (length(xs: complexity_derived_kernel_scope_statement) + length(xs: complexity_optimality_scope_statement))
+    && std.algebra.length(xs: complexity_legacy_mixed_row_scope) == (std.algebra.length(xs: complexity_derived_kernel_scope_statement) + std.algebra.length(xs: complexity_optimality_scope_statement))
 }
 
 fn complexity_derived_kernel_boundary_is_wall_after_grounding() -> Bool {
   match complexity_derived_kernel_boundary.class {
-    WallAfterGrounding { dissolves_to: _ } => true
+    v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: _ } => true
     WallNow { mechanism: _, authority: _ } => false
-    OutsideModeledGuarantee { boundary: _ } => false
+    v2.lens.common.construction_justification.OutsideModeledGuarantee { boundary: _ } => false
   }
 }
 
 fn complexity_optimality_boundary_is_outside_modeled_guarantee() -> Bool {
   match complexity_optimality_boundary.class {
-    OutsideModeledGuarantee { boundary: _ } => true
+    v2.lens.common.construction_justification.OutsideModeledGuarantee { boundary: _ } => true
     WallNow { mechanism: _, authority: _ } => false
-    WallAfterGrounding { dissolves_to: _ } => false
+    v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: _ } => false
   }
 }

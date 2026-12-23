@@ -1,58 +1,7 @@
 module v2.test.claim.native_census.infer_cascade
 
-import v2.compiler.native_test_vocabulary { FileRefusalAtUnresolvedNode }
-import v2.compiler.source_root_eval {
-  NativeCensusCascadeMemberOf,
-  NativeCensusCascadeNone,
-  NativeCensusCascadeUnattributed,
-  NativeCensusCascadeRoot,
-  NativeCensusCauseFrontEnd,
-  NativeCensusCauseInfer,
-  NativeCensusCauseResolve,
-  NativeCensusClosureFanOutAtLeast,
-  NativeCensusClosureFanOutCounted,
-  NativeCensusClosureFanOutUnavailable,
-  NativeCensusClosureIndexRead,
-  NativeCensusInSubjectClosure,
-  NativeCensusOutsideSubjectClosure,
-  NativeCensusSubjectMembershipUnavailable,
-  NativeCensusCauseMember,
-  NativeCensusCauseStage,
-  NativeCensusModule,
-  NativeCensusSubjectMembership,
-  native_census_cause_group_rows,
-  native_census_cause_groups_add_infer_module,
-  native_census_cause_groups_from_file_refusals,
-  native_census_closure_index,
-  native_census_module_inference,
-  native_census_modules,
-  native_census_root_subject_membership,
-  native_census_roots_ranked,
-  native_census_subject_closure,
-  native_lane_file_refusal_index,
-  native_test_context_from_ingest,
-  census_occurrence_from_locus,
-  native_census_infer_member,
-  native_census_cause_groups_empty,
-  native_census_position_table_empty
-}
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import std.algebra { Cons, Empty, fold_list, length, list_map, empty_map, map_insert }
-import v2.std.artifact { Artifact, SourceFile }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic { Accepted, CorrectionNotModeled, DeclarationLocus, Diagnostic, Locus, NonEmptyDiagnostics, Rejected, Textual, Unavailable, WholeFile, node_locus }
-import std.types { List, Map }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.occurrence_identity { OccurrenceId, OccurrenceMinted, OccurrencePending, OccurrenceProjected, OccurrenceSynthetic, ScopedOccurrenceRef }
-import std.content_hash { structural_content_hash }
-import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.logic { Bool }
-import v2.std.node { Atom, Node, Symbol, TypeNode }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data infer_b_unresolvable_source: String = "module v2.census_infer_b\n\ntype InferLeg {\n  target: NoSuchTypeAnywhere\n}\n"
 
@@ -62,16 +11,16 @@ data infer_b_variant_source: String = "module v2.census_infer_b\n\ntype InferSum
 
 data infer_a_variant_source: String = "module v2.census_infer_a\n\nimport v2.census_infer_b { InferLeg }\n\nfn census_infer_a_read() -> Int {\n  InferLeg { target: 1 }.target\n}\n"
 
-fn infer_read(source: String, unit: Symbol, path: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: source, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: unit, file_path: path },
+fn infer_read(source: String, unit: v2.std.node.Symbol, path: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: unit, file_path: path },
     compilation_unit: unit,
-    source_root: DagTree
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-fn infer_ingest(a_source: String, b_source: String) -> SourceRootIngest {
+fn infer_ingest(a_source: String, b_source: String) -> v2.compiler.source_authority.SourceRootIngest {
   [
     infer_read(source: a_source, unit: ^census_infer_a_cu, path: "dag/census_infer_a.dag"),
     infer_read(source: b_source, unit: ^census_infer_b_cu, path: "dag/census_infer_b.dag")
@@ -82,47 +31,47 @@ type InferCensus
   = InferCensusContextRefused
   | InferCensusReported {
       walls: Int
-      roots: List<NativeCensusCauseMember>
-      a_members: List<NativeCensusCauseMember>
+      roots: std.types.List<v2.compiler.source_root_eval.NativeCensusCauseMember>
+      a_members: std.types.List<v2.compiler.source_root_eval.NativeCensusCauseMember>
     }
 
-fn infer_census(ingest: SourceRootIngest) -> InferCensus {
-  match native_test_context_from_ingest(ingest: ingest) {
-    Rejected { diagnostics: _ } => InferCensusContextRefused
-    Accepted { value: context, diagnostics: _ } =>
+fn infer_census(ingest: v2.compiler.source_authority.SourceRootIngest) -> InferCensus {
+  match v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: ingest) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => InferCensusContextRefused
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
       {
-        let refusal_index = native_lane_file_refusal_index(refusals: context.file_refusals)
-        let modules = native_census_modules(ingest: ingest)
-        let closure = native_census_closure_index(context: context, refusal_index: refusal_index, modules: modules)
-        let groups = fold_list(
+        let refusal_index = v2.compiler.source_root_eval.native_lane_file_refusal_index(refusals: context.file_refusals)
+        let modules = v2.compiler.source_root_eval.native_census_modules(ingest: ingest)
+        let closure = v2.compiler.source_root_eval.native_census_closure_index(context: context, refusal_index: refusal_index, modules: modules)
+        let groups = std.algebra.fold_list(
           xs: modules,
-          empty: native_census_cause_groups_from_file_refusals(refusals: context.file_refusals, closure: closure, resolves: true),
+          empty: v2.compiler.source_root_eval.native_census_cause_groups_from_file_refusals(refusals: context.file_refusals, closure: closure, resolves: true),
           cons: fn(acc, entry) {
-            native_census_cause_groups_add_infer_module(
+            v2.compiler.source_root_eval.native_census_cause_groups_add_infer_module(
               groups: acc,
               closure: closure,
               entry: entry,
-              step: native_census_module_inference(context: context, refusal_index: refusal_index, entry: entry)
+              step: v2.compiler.source_root_eval.native_census_module_inference(context: context, refusal_index: refusal_index, entry: entry)
             )
           }
         )
-        let rows = native_census_cause_group_rows(groups: groups)
-        let roots = native_census_roots_ranked(rows: rows)
+        let rows = v2.compiler.source_root_eval.native_census_cause_group_rows(groups: groups)
+        let roots = v2.compiler.source_root_eval.native_census_roots_ranked(rows: rows)
         InferCensusReported {
-          walls: fold_list(xs: rows, empty: 0, cons: fn(n, g) {
-            fold_list(xs: g.members, empty: n, cons: fn(k, m) {
+          walls: std.algebra.fold_list(xs: rows, empty: 0, cons: fn(n, g) {
+            std.algebra.fold_list(xs: g.members, empty: n, cons: fn(k, m) {
               match m.cascade {
-                NativeCensusCascadeMemberOf { root: _, root_reason: _ } => k
-                NativeCensusCascadeNone => k + 1
-                NativeCensusCascadeUnattributed { reason: _ } => k + 1
-                NativeCensusCascadeRoot { closure_fan_out: _, resolve_refused_importers: _ } => k + 1
+                v2.compiler.source_root_eval.NativeCensusCascadeMemberOf { root: _, root_reason: _ } => k
+                v2.compiler.source_root_eval.NativeCensusCascadeNone => k + 1
+                v2.compiler.source_root_eval.NativeCensusCascadeUnattributed { reason: _ } => k + 1
+                v2.compiler.source_root_eval.NativeCensusCascadeRoot { closure_fan_out: _, resolve_refused_importers: _ } => k + 1
               }
             })
           }),
           roots: roots,
-          a_members: fold_list(xs: rows, empty: Empty, cons: fn(acc, g) {
-            fold_list(xs: g.members, empty: acc, cons: fn(ms, m) {
-              if m.path == ^census_infer_a_cu { Cons { head: m, tail: ms } } else { ms }
+          a_members: std.algebra.fold_list(xs: rows, empty: std.algebra.Empty, cons: fn(acc, g) {
+            std.algebra.fold_list(xs: g.members, empty: acc, cons: fn(ms, m) {
+              if m.path == ^census_infer_a_cu { std.algebra.Cons { head: m, tail: ms } } else { ms }
             })
           })
         }
@@ -142,28 +91,28 @@ fn infer_cascade_census() -> InferCensuses {
   }
 }
 
-fn infer_stage_is(stage: NativeCensusCauseStage, infer: Bool) -> Bool {
+fn infer_stage_is(stage: v2.compiler.source_root_eval.NativeCensusCauseStage, infer: Bool) -> Bool {
   match stage {
-    NativeCensusCauseInfer => infer
-    NativeCensusCauseResolve => !infer
-    NativeCensusCauseFrontEnd => false
+    v2.compiler.source_root_eval.NativeCensusCauseInfer => infer
+    v2.compiler.source_root_eval.NativeCensusCauseResolve => !infer
+    v2.compiler.source_root_eval.NativeCensusCauseFrontEnd => false
   }
 }
 
-fn infer_single_root_is_b(roots: List<NativeCensusCauseMember>, infer: Bool, fan_out: Int) -> Bool {
+fn infer_single_root_is_b(roots: std.types.List<v2.compiler.source_root_eval.NativeCensusCauseMember>, infer: Bool, fan_out: Int) -> Bool {
   match roots {
-    Empty => false
-    Cons { head: m, tail: rest } =>
-      length(xs: rest) == 0 && m.path == ^census_infer_b_cu && infer_stage_is(stage: m.stage, infer: infer) && match m.cascade {
-        NativeCensusCascadeRoot { closure_fan_out: f, resolve_refused_importers: _ } =>
+    std.algebra.Empty => false
+    std.algebra.Cons { head: m, tail: rest } =>
+      std.algebra.length(xs: rest) == 0 && m.path == ^census_infer_b_cu && infer_stage_is(stage: m.stage, infer: infer) && match m.cascade {
+        v2.compiler.source_root_eval.NativeCensusCascadeRoot { closure_fan_out: f, resolve_refused_importers: _ } =>
           match f {
-            NativeCensusClosureFanOutCounted { modules: n } => n == fan_out
-            NativeCensusClosureFanOutAtLeast { modules: _, unread_refused_files: _ } => false
-            NativeCensusClosureFanOutUnavailable { reason: _ } => false
+            v2.compiler.source_root_eval.NativeCensusClosureFanOutCounted { modules: n } => n == fan_out
+            v2.compiler.source_root_eval.NativeCensusClosureFanOutAtLeast { modules: _, unread_refused_files: _ } => false
+            v2.compiler.source_root_eval.NativeCensusClosureFanOutUnavailable { reason: _ } => false
           }
-        NativeCensusCascadeNone => false
-        NativeCensusCascadeMemberOf { root: _, root_reason: _ } => false
-        NativeCensusCascadeUnattributed { reason: _ } => false
+        v2.compiler.source_root_eval.NativeCensusCascadeNone => false
+        v2.compiler.source_root_eval.NativeCensusCascadeMemberOf { root: _, root_reason: _ } => false
+        v2.compiler.source_root_eval.NativeCensusCascadeUnattributed { reason: _ } => false
       }
   }
 }
@@ -175,13 +124,13 @@ fn infer_provider_cascade_is_one_root(census: InferCensus) -> Bool {
       w == 1
         && infer_single_root_is_b(roots: roots, infer: false, fan_out: 1)
         && match a {
-          Empty => false
-          Cons { head: m, tail: rest } =>
-            length(xs: rest) == 0 && infer_stage_is(stage: m.stage, infer: false) && match m.cascade {
-              NativeCensusCascadeMemberOf { root: r, root_reason: _ } => r == ^census_infer_b_cu
-              NativeCensusCascadeNone => false
-              NativeCensusCascadeRoot { closure_fan_out: _, resolve_refused_importers: _ } => false
-              NativeCensusCascadeUnattributed { reason: _ } => false
+          std.algebra.Empty => false
+          std.algebra.Cons { head: m, tail: rest } =>
+            std.algebra.length(xs: rest) == 0 && infer_stage_is(stage: m.stage, infer: false) && match m.cascade {
+              v2.compiler.source_root_eval.NativeCensusCascadeMemberOf { root: r, root_reason: _ } => r == ^census_infer_b_cu
+              v2.compiler.source_root_eval.NativeCensusCascadeNone => false
+              v2.compiler.source_root_eval.NativeCensusCascadeRoot { closure_fan_out: _, resolve_refused_importers: _ } => false
+              v2.compiler.source_root_eval.NativeCensusCascadeUnattributed { reason: _ } => false
             }
         }
   }
@@ -196,104 +145,104 @@ test fn census_infer_variant_of_a_refused_coproduct_is_a_resolve_member_holds() 
 }
 
 
-data sv_paths: Map<String, Symbol> = map_insert(map_insert(empty_map(), "v2.sv_b", ^sv_b_cu), "v2.sv_c", ^sv_c_cu)
+data sv_paths: std.types.Map<String, v2.std.node.Symbol> = std.algebra.map_insert(std.algebra.map_insert(std.algebra.empty_map(), "v2.sv_b", ^sv_b_cu), "v2.sv_c", ^sv_c_cu)
 
-fn sv_member(module: String) -> NativeCensusCauseMember {
-  NativeCensusCauseMember {
-    stage: NativeCensusCauseInfer,
+fn sv_member(module: String) -> v2.compiler.source_root_eval.NativeCensusCauseMember {
+  v2.compiler.source_root_eval.NativeCensusCauseMember {
+    stage: v2.compiler.source_root_eval.NativeCensusCauseInfer,
     path: ^sv_root,
-    module: optional_present(value: qualified_name_from_dotted_string(dotted: module)),
+    module: std.optional.optional_present(value: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: module)),
     head_reason: ^sv_head,
-    at: FileRefusalAtUnresolvedNode,
-    occurrence: optional_absent(),
-    cascade: NativeCensusCascadeNone
+    at: v2.compiler.native_test_vocabulary.FileRefusalAtUnresolvedNode,
+    occurrence: std.optional.optional_absent(),
+    cascade: v2.compiler.source_root_eval.NativeCensusCascadeNone
   }
 }
 
-fn sv_membership_is_inside(m: NativeCensusSubjectMembership) -> Bool {
+fn sv_membership_is_inside(m: v2.compiler.source_root_eval.NativeCensusSubjectMembership) -> Bool {
   match m {
-    NativeCensusInSubjectClosure => true
-    NativeCensusOutsideSubjectClosure => false
-    NativeCensusSubjectMembershipUnavailable { reason: _ } => false
+    v2.compiler.source_root_eval.NativeCensusInSubjectClosure => true
+    v2.compiler.source_root_eval.NativeCensusOutsideSubjectClosure => false
+    v2.compiler.source_root_eval.NativeCensusSubjectMembershipUnavailable { reason: _ } => false
   }
 }
 
-fn sv_membership_is_outside(m: NativeCensusSubjectMembership) -> Bool {
+fn sv_membership_is_outside(m: v2.compiler.source_root_eval.NativeCensusSubjectMembership) -> Bool {
   match m {
-    NativeCensusOutsideSubjectClosure => true
-    NativeCensusInSubjectClosure => false
-    NativeCensusSubjectMembershipUnavailable { reason: _ } => false
+    v2.compiler.source_root_eval.NativeCensusOutsideSubjectClosure => true
+    v2.compiler.source_root_eval.NativeCensusInSubjectClosure => false
+    v2.compiler.source_root_eval.NativeCensusSubjectMembershipUnavailable { reason: _ } => false
   }
 }
 
 test fn census_infer_roots_are_marked_against_the_subject_closure_holds() -> Bool {
-  let index = NativeCensusClosureIndexRead {
-    importers_of: map_insert(map_insert(empty_map(), "v2.sv_a", ["v2.sv_s"]), "v2.sv_b", ["v2.sv_a"]),
-    imports_of: map_insert(map_insert(empty_map(), "v2.sv_s", ["v2.sv_a"]), "v2.sv_a", ["v2.sv_b"]),
+  let index = v2.compiler.source_root_eval.NativeCensusClosureIndexRead {
+    importers_of: std.algebra.map_insert(std.algebra.map_insert(std.algebra.empty_map(), "v2.sv_a", ["v2.sv_s"]), "v2.sv_b", ["v2.sv_a"]),
+    imports_of: std.algebra.map_insert(std.algebra.map_insert(std.algebra.empty_map(), "v2.sv_s", ["v2.sv_a"]), "v2.sv_a", ["v2.sv_b"]),
     module_paths: sv_paths,
     modules: 4,
     refused_modules: 0
   }
   let modules = [
-    NativeCensusModule { module: "v2.sv_s", path: ^sv_s_cu },
-    NativeCensusModule { module: "v2.sv_a", path: ^sv_a_cu },
-    NativeCensusModule { module: "v2.sv_b", path: ^sv_b_cu },
-    NativeCensusModule { module: "v2.sv_u", path: ^sv_u_cu }
+    v2.compiler.source_root_eval.NativeCensusModule { module: "v2.sv_s", path: ^sv_s_cu },
+    v2.compiler.source_root_eval.NativeCensusModule { module: "v2.sv_a", path: ^sv_a_cu },
+    v2.compiler.source_root_eval.NativeCensusModule { module: "v2.sv_b", path: ^sv_b_cu },
+    v2.compiler.source_root_eval.NativeCensusModule { module: "v2.sv_u", path: ^sv_u_cu }
   ]
-  let subject = native_census_subject_closure(index: index, modules: modules, label: "//v2/sv_s:all")
-  sv_membership_is_inside(m: native_census_root_subject_membership(subject: subject, root: sv_member(module: "v2.sv_b")))
-    && sv_membership_is_outside(m: native_census_root_subject_membership(subject: subject, root: sv_member(module: "v2.sv_u")))
+  let subject = v2.compiler.source_root_eval.native_census_subject_closure(index: index, modules: modules, label: "//v2/sv_s:all")
+  sv_membership_is_inside(m: v2.compiler.source_root_eval.native_census_root_subject_membership(subject: subject, root: sv_member(module: "v2.sv_b")))
+    && sv_membership_is_outside(m: v2.compiler.source_root_eval.native_census_root_subject_membership(subject: subject, root: sv_member(module: "v2.sv_u")))
 }
 
-fn occurrence_is_present(occurrence: Optional<OccurrenceId>) -> Bool {
+fn occurrence_is_present(occurrence: std.optional.Optional<std.occurrence_identity.OccurrenceId>) -> Bool {
   match occurrence {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn occurrence_is_id(occurrence: Optional<OccurrenceId>, id: Int) -> Bool {
+fn occurrence_is_id(occurrence: std.optional.Optional<std.occurrence_identity.OccurrenceId>, id: Int) -> Bool {
   match occurrence {
-    Present { value: o } => o.value == id
-    Absent => false
+    std.optional.Present { value: o } => o.value == id
+    std.optional.Absent => false
   }
 }
 
-fn sv_node_fatal_node(id: Int) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: ^sv_head } }, children: [], occurrence_id: OccurrenceMinted { id: OccurrenceId { value: id } } }
+fn sv_node_fatal_node(id: Int) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^sv_head } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: id } } }
 }
 
-fn sv_fatal_at(at: Locus, head: Symbol) -> NonEmptyDiagnostics {
-  NonEmptyDiagnostics { head: Diagnostic { reason: head, at: DeclarationLocus { declaration: [] }, correction: Unavailable { reason: CorrectionNotModeled } }, tail: [ Diagnostic { reason: ^infer_reason_projection_receiver_declaration_unavailable, at: at, correction: Unavailable { reason: CorrectionNotModeled } } ] }
+fn sv_fatal_at(at: v2.std.diagnostic.Locus, head: v2.std.node.Symbol) -> v2.std.diagnostic.NonEmptyDiagnostics {
+  v2.std.diagnostic.NonEmptyDiagnostics { head: v2.std.diagnostic.Diagnostic { reason: head, at: v2.std.diagnostic.DeclarationLocus { declaration: [] }, correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled } }, tail: [ v2.std.diagnostic.Diagnostic { reason: ^infer_reason_projection_receiver_declaration_unavailable, at: at, correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.CorrectionNotModeled } } ] }
 }
 
-fn sv_infer_member_occurrence(chain: NonEmptyDiagnostics) -> Optional<OccurrenceId> {
-  let groups = native_census_infer_member(
-    groups: native_census_cause_groups_empty(resolves: false),
-    positions: native_census_position_table_empty(),
+fn sv_infer_member_occurrence(chain: v2.std.diagnostic.NonEmptyDiagnostics) -> std.optional.Optional<std.occurrence_identity.OccurrenceId> {
+  let groups = v2.compiler.source_root_eval.native_census_infer_member(
+    groups: v2.compiler.source_root_eval.native_census_cause_groups_empty(resolves: false),
+    positions: v2.compiler.source_root_eval.native_census_position_table_empty(),
     fatal_reason: ^infer_reason_projection_receiver_declaration_unavailable,
-    entry: NativeCensusModule { module: "v2.sv_a", path: ^sv_a_cu },
+    entry: v2.compiler.source_root_eval.NativeCensusModule { module: "v2.sv_a", path: ^sv_a_cu },
     chain: chain,
-    cascade: NativeCensusCascadeNone
+    cascade: v2.compiler.source_root_eval.NativeCensusCascadeNone
   )
-  match native_census_cause_group_rows(groups: groups) {
-    Cons { head: g, tail: _ } =>
+  match v2.compiler.source_root_eval.native_census_cause_group_rows(groups: groups) {
+    std.algebra.Cons { head: g, tail: _ } =>
       match g.members {
-        Cons { head: m, tail: _ } => m.occurrence
-        Empty => optional_absent()
+        std.algebra.Cons { head: m, tail: _ } => m.occurrence
+        std.algebra.Empty => std.optional.optional_absent()
       }
-    Empty => optional_absent()
+    std.algebra.Empty => std.optional.optional_absent()
   }
 }
 
 test fn census_infer_member_populate_reads_the_fatal_occurrence_holds() -> Bool {
   occurrence_is_id(
-    occurrence: sv_infer_member_occurrence(chain: sv_fatal_at(at: node_locus(node: sv_node_fatal_node(id: 4109)), head: ^sv_head)),
+    occurrence: sv_infer_member_occurrence(chain: sv_fatal_at(at: v2.std.diagnostic.node_locus(node: sv_node_fatal_node(id: 4109)), head: ^sv_head)),
     id: 4109
   )
-    && match sv_infer_member_occurrence(chain: sv_fatal_at(at: Textual { file: ^sv_empty, extent: WholeFile }, head: ^sv_head)) {
-      Absent => true
-      Present { value: _ } => false
+    && match sv_infer_member_occurrence(chain: sv_fatal_at(at: (v2.std.diagnostic.Textual { file: ^sv_empty, extent: v2.std.diagnostic.WholeFile }), head: ^sv_head)) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
 }
 
@@ -303,32 +252,32 @@ test fn census_infer_member_carries_the_authored_occurrence_b_side_holds() -> Bo
     InferCensusReported { walls: w, a_members: _, roots: roots } =>
       w == 1
         && match roots {
-          Cons { head: m, tail: rest } =>
-            length(xs: rest) == 0
+          std.algebra.Cons { head: m, tail: rest } =>
+            std.algebra.length(xs: rest) == 0
               && m.path == ^census_infer_b_cu
               && infer_stage_is(stage: m.stage, infer: false)
               && occurrence_is_present(occurrence: m.occurrence)
-          Empty => false
+          std.algebra.Empty => false
         }
   }
 }
 
 test fn census_occurrence_keying_rule_is_the_authored_one_holds() -> Bool {
-  let scope = structural_content_hash(digest: "0000000000000007")
-  let authored = ScopedOccurrenceRef { scope: scope, occurrence: OccurrenceId { value: 7 } }
-  let minted = Node { kind: TypeNode { connective: Atom { identity: ^sv_head } }, children: [], occurrence_id: OccurrenceMinted { id: OccurrenceId { value: 4109 } } }
-  let projected = Node { kind: TypeNode { connective: Atom { identity: ^sv_head } }, children: [], occurrence_id: OccurrenceProjected { id: OccurrenceId { value: 900 }, caused_by: authored } }
-  let pending = Node { kind: TypeNode { connective: Atom { identity: ^sv_head } }, children: [], occurrence_id: OccurrencePending { caused_by: OccurrenceId { value: 7 } } }
-  let synthetic = Node { kind: TypeNode { connective: Atom { identity: ^sv_head } }, children: [], occurrence_id: OccurrenceSynthetic }
-  occurrence_is_id(occurrence: census_occurrence_from_locus(at: node_locus(node: minted)), id: 4109)
-    && occurrence_is_id(occurrence: census_occurrence_from_locus(at: node_locus(node: projected)), id: 7)
-    && occurrence_is_id(occurrence: census_occurrence_from_locus(at: node_locus(node: pending)), id: 7)
-    && match census_occurrence_from_locus(at: node_locus(node: synthetic)) {
-      Absent => true
-      Present { value: _ } => false
+  let scope = std.content_hash.structural_content_hash(digest: "0000000000000007")
+  let authored = std.occurrence_identity.ScopedOccurrenceRef { scope: scope, occurrence: std.occurrence_identity.OccurrenceId { value: 7 } }
+  let minted = v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^sv_head } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 4109 } } }
+  let projected = v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^sv_head } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceProjected { id: std.occurrence_identity.OccurrenceId { value: 900 }, caused_by: authored } }
+  let pending = v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^sv_head } }, children: [], occurrence_id: std.occurrence_identity.OccurrencePending { caused_by: std.occurrence_identity.OccurrenceId { value: 7 } } }
+  let synthetic = v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^sv_head } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
+  occurrence_is_id(occurrence: v2.compiler.source_root_eval.census_occurrence_from_locus(at: v2.std.diagnostic.node_locus(node: minted)), id: 4109)
+    && occurrence_is_id(occurrence: v2.compiler.source_root_eval.census_occurrence_from_locus(at: v2.std.diagnostic.node_locus(node: projected)), id: 7)
+    && occurrence_is_id(occurrence: v2.compiler.source_root_eval.census_occurrence_from_locus(at: v2.std.diagnostic.node_locus(node: pending)), id: 7)
+    && match v2.compiler.source_root_eval.census_occurrence_from_locus(at: v2.std.diagnostic.node_locus(node: synthetic)) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
-    && match census_occurrence_from_locus(at: Textual { file: ^sv_empty, extent: WholeFile }) {
-      Absent => true
-      Present { value: _ } => false
+    && match v2.compiler.source_root_eval.census_occurrence_from_locus(at: (v2.std.diagnostic.Textual { file: ^sv_empty, extent: v2.std.diagnostic.WholeFile })) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     }
 }

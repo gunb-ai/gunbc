@@ -1,58 +1,6 @@
 module v2.test.claim.body_lowering.arrow_body_form_semantic_helpers
 
 
-import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.eval { eval, inputs_root_only }
-import v2.compiler.infer { InferredFacts, InferredTree }
-import v2.extdeps.languages.dag {
-  dag_int_literal_node_from_lexeme,
-  dag_int_type_binding,
-  dag_type_atom_node
-}
-import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation }
-import v2.std.cardinality { termination_proof_witness_for_node }
-import std.types { Map }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.integer {
-  integer_signed_i32_le_bytes_to_int
-}
-import v2.std.node {
-  ArrowBodyForm,
-  Atom,
-  ComputationBody,
-  ComputationNode,
-  Conj,
-  DirectAtomBody,
-  FunctionValueBody,
-  Edge,
-  Node,
-  Positional,
-  RecordConstructBody,
-  Symbol,
-  Transform,
-  TypeNode,
-  UnsupportedArrowBody,
-  arrow_body_record_construct_conforms,
-  arrow_body_target_is_valid_realization,
-  classify_arrow_body_form,
-  DeclarationReferenceBody,
-  ParameterReferenceBody,
-  LexicalReferenceBody,
-  DeclarationReferenceKind,
-  MarkedReference,
-  NotMarkedReference,
-  ParameterReferenceKind,
-  LexicalReferenceKind,
-  resolved_reference_body_kind,
-  NotADeclaration
-}
-import v2.std.node_query { find_arrow_body_child }
-import std.optional { Optional, Present, optional_absent, optional_present }
-import v2.std.runtime { RuntimePrimitive, RuntimeValue }
-import v2.test.lens_common.infer_fixture { claim_inferred_facts_from_nodes }
-import std.roster_frontier { FrontierRow, PathSubject }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 type ArrowBodyFormAdmissionMirror
   = ArrowBodyFormAdmissionProduction
@@ -61,159 +9,159 @@ type ArrowBodyFormAdmissionMirror
   | ArrowBodyFormAdmissionRedNoDeclarationReference
   | ArrowBodyFormAdmissionRedNoFunctionValueBody
 
-fn classify_arrow_body_form_red_no_direct_atom(target: Node) -> ArrowBodyForm {
+fn classify_arrow_body_form_red_no_direct_atom(target: v2.std.node.Node) -> v2.std.node.ArrowBodyForm {
   match target.kind {
-    TypeNode { connective: Atom { identity: _ } } => UnsupportedArrowBody
-    TypeNode { connective: Conj } =>
-      match resolved_reference_body_kind(target: target) {
-        MarkedReference { kind: DeclarationReferenceKind } => DeclarationReferenceBody
-        MarkedReference { kind: ParameterReferenceKind } => ParameterReferenceBody
-        MarkedReference { kind: LexicalReferenceKind } => LexicalReferenceBody
-        NotMarkedReference => RecordConstructBody
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => v2.std.node.UnsupportedArrowBody
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      match v2.std.node.resolved_reference_body_kind(target: target) {
+        v2.std.node.MarkedReference { kind: v2.std.node.DeclarationReferenceKind } => v2.std.node.DeclarationReferenceBody
+        v2.std.node.MarkedReference { kind: v2.std.node.ParameterReferenceKind } => v2.std.node.ParameterReferenceBody
+        v2.std.node.MarkedReference { kind: v2.std.node.LexicalReferenceKind } => v2.std.node.LexicalReferenceBody
+        v2.std.node.NotMarkedReference => v2.std.node.RecordConstructBody
       }
-    TypeNode { connective: Arrow } => FunctionValueBody
-    ComputationNode { behavior: b } => ComputationBody { behavior: b }
-    TypeNode { connective: _ } => UnsupportedArrowBody
+    v2.std.node.TypeNode { connective: Arrow } => v2.std.node.FunctionValueBody
+    v2.std.node.ComputationNode { behavior: b } => v2.std.node.ComputationBody { behavior: b }
+    v2.std.node.TypeNode { connective: _ } => v2.std.node.UnsupportedArrowBody
   }
 }
 
-fn classify_arrow_body_form_red_no_computation_body(target: Node) -> ArrowBodyForm {
+fn classify_arrow_body_form_red_no_computation_body(target: v2.std.node.Node) -> v2.std.node.ArrowBodyForm {
   match target.kind {
-    TypeNode { connective: Atom { identity: _ } } => DirectAtomBody
-    TypeNode { connective: Conj } =>
-      match resolved_reference_body_kind(target: target) {
-        MarkedReference { kind: DeclarationReferenceKind } => DeclarationReferenceBody
-        MarkedReference { kind: ParameterReferenceKind } => ParameterReferenceBody
-        MarkedReference { kind: LexicalReferenceKind } => LexicalReferenceBody
-        NotMarkedReference => RecordConstructBody
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => v2.std.node.DirectAtomBody
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      match v2.std.node.resolved_reference_body_kind(target: target) {
+        v2.std.node.MarkedReference { kind: v2.std.node.DeclarationReferenceKind } => v2.std.node.DeclarationReferenceBody
+        v2.std.node.MarkedReference { kind: v2.std.node.ParameterReferenceKind } => v2.std.node.ParameterReferenceBody
+        v2.std.node.MarkedReference { kind: v2.std.node.LexicalReferenceKind } => v2.std.node.LexicalReferenceBody
+        v2.std.node.NotMarkedReference => v2.std.node.RecordConstructBody
       }
-    TypeNode { connective: Arrow } => FunctionValueBody
-    ComputationNode { behavior: _ } => UnsupportedArrowBody
-    TypeNode { connective: _ } => UnsupportedArrowBody
+    v2.std.node.TypeNode { connective: Arrow } => v2.std.node.FunctionValueBody
+    v2.std.node.ComputationNode { behavior: _ } => v2.std.node.UnsupportedArrowBody
+    v2.std.node.TypeNode { connective: _ } => v2.std.node.UnsupportedArrowBody
   }
 }
 
-fn classify_arrow_body_form_red_no_declaration_reference(target: Node) -> ArrowBodyForm {
+fn classify_arrow_body_form_red_no_declaration_reference(target: v2.std.node.Node) -> v2.std.node.ArrowBodyForm {
   match target.kind {
-    TypeNode { connective: Atom { identity: _ } } => DirectAtomBody
-    TypeNode { connective: Conj } =>
-      match resolved_reference_body_kind(target: target) {
-        MarkedReference { kind: ParameterReferenceKind } => ParameterReferenceBody
-        _ => RecordConstructBody
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => v2.std.node.DirectAtomBody
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      match v2.std.node.resolved_reference_body_kind(target: target) {
+        v2.std.node.MarkedReference { kind: v2.std.node.ParameterReferenceKind } => v2.std.node.ParameterReferenceBody
+        _ => v2.std.node.RecordConstructBody
       }
-    TypeNode { connective: Arrow } => FunctionValueBody
-    ComputationNode { behavior: b } => ComputationBody { behavior: b }
-    TypeNode { connective: _ } => UnsupportedArrowBody
+    v2.std.node.TypeNode { connective: Arrow } => v2.std.node.FunctionValueBody
+    v2.std.node.ComputationNode { behavior: b } => v2.std.node.ComputationBody { behavior: b }
+    v2.std.node.TypeNode { connective: _ } => v2.std.node.UnsupportedArrowBody
   }
 }
 
-fn classify_arrow_body_form_red_no_function_value_body(target: Node) -> ArrowBodyForm {
+fn classify_arrow_body_form_red_no_function_value_body(target: v2.std.node.Node) -> v2.std.node.ArrowBodyForm {
   match target.kind {
-    TypeNode { connective: Atom { identity: _ } } => DirectAtomBody
-    TypeNode { connective: Conj } =>
-      match resolved_reference_body_kind(target: target) {
-        MarkedReference { kind: DeclarationReferenceKind } => DeclarationReferenceBody
-        MarkedReference { kind: ParameterReferenceKind } => ParameterReferenceBody
-        MarkedReference { kind: LexicalReferenceKind } => LexicalReferenceBody
-        NotMarkedReference => RecordConstructBody
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => v2.std.node.DirectAtomBody
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      match v2.std.node.resolved_reference_body_kind(target: target) {
+        v2.std.node.MarkedReference { kind: v2.std.node.DeclarationReferenceKind } => v2.std.node.DeclarationReferenceBody
+        v2.std.node.MarkedReference { kind: v2.std.node.ParameterReferenceKind } => v2.std.node.ParameterReferenceBody
+        v2.std.node.MarkedReference { kind: v2.std.node.LexicalReferenceKind } => v2.std.node.LexicalReferenceBody
+        v2.std.node.NotMarkedReference => v2.std.node.RecordConstructBody
       }
-    ComputationNode { behavior: b } => ComputationBody { behavior: b }
-    TypeNode { connective: _ } => UnsupportedArrowBody
+    v2.std.node.ComputationNode { behavior: b } => v2.std.node.ComputationBody { behavior: b }
+    v2.std.node.TypeNode { connective: _ } => v2.std.node.UnsupportedArrowBody
   }
 }
 
-fn arrow_body_form_admits_body_with_mirror(target: Node, mirror: ArrowBodyFormAdmissionMirror) -> Bool {
+fn arrow_body_form_admits_body_with_mirror(target: v2.std.node.Node, mirror: ArrowBodyFormAdmissionMirror) -> Bool {
   match mirror {
-    ArrowBodyFormAdmissionProduction => arrow_body_target_is_valid_realization(target: target)
+    ArrowBodyFormAdmissionProduction => v2.std.node.arrow_body_target_is_valid_realization(target: target)
     ArrowBodyFormAdmissionRedNoDirectAtom =>
       match classify_arrow_body_form_red_no_direct_atom(target: target) {
-        UnsupportedArrowBody => false
-        RecordConstructBody => arrow_body_record_construct_conforms(node: target)
-        DeclarationReferenceBody => true
-        ParameterReferenceBody => true
-        LexicalReferenceBody => true
-        DirectAtomBody => true
-        FunctionValueBody => true
-        ComputationBody { behavior: _ } => true
+        v2.std.node.UnsupportedArrowBody => false
+        v2.std.node.RecordConstructBody => v2.std.node.arrow_body_record_construct_conforms(node: target)
+        v2.std.node.DeclarationReferenceBody => true
+        v2.std.node.ParameterReferenceBody => true
+        v2.std.node.LexicalReferenceBody => true
+        v2.std.node.DirectAtomBody => true
+        v2.std.node.FunctionValueBody => true
+        v2.std.node.ComputationBody { behavior: _ } => true
       }
     ArrowBodyFormAdmissionRedNoComputationBody =>
       match classify_arrow_body_form_red_no_computation_body(target: target) {
-        UnsupportedArrowBody => false
-        RecordConstructBody => arrow_body_record_construct_conforms(node: target)
-        DeclarationReferenceBody => true
-        ParameterReferenceBody => true
-        LexicalReferenceBody => true
-        DirectAtomBody => true
-        FunctionValueBody => true
-        ComputationBody { behavior: _ } => true
+        v2.std.node.UnsupportedArrowBody => false
+        v2.std.node.RecordConstructBody => v2.std.node.arrow_body_record_construct_conforms(node: target)
+        v2.std.node.DeclarationReferenceBody => true
+        v2.std.node.ParameterReferenceBody => true
+        v2.std.node.LexicalReferenceBody => true
+        v2.std.node.DirectAtomBody => true
+        v2.std.node.FunctionValueBody => true
+        v2.std.node.ComputationBody { behavior: _ } => true
       }
     ArrowBodyFormAdmissionRedNoDeclarationReference =>
       match classify_arrow_body_form_red_no_declaration_reference(target: target) {
-        UnsupportedArrowBody => false
-        RecordConstructBody => arrow_body_record_construct_conforms(node: target)
-        DeclarationReferenceBody => true
-        ParameterReferenceBody => true
-        LexicalReferenceBody => true
-        DirectAtomBody => true
-        FunctionValueBody => true
-        ComputationBody { behavior: _ } => true
+        v2.std.node.UnsupportedArrowBody => false
+        v2.std.node.RecordConstructBody => v2.std.node.arrow_body_record_construct_conforms(node: target)
+        v2.std.node.DeclarationReferenceBody => true
+        v2.std.node.ParameterReferenceBody => true
+        v2.std.node.LexicalReferenceBody => true
+        v2.std.node.DirectAtomBody => true
+        v2.std.node.FunctionValueBody => true
+        v2.std.node.ComputationBody { behavior: _ } => true
       }
     ArrowBodyFormAdmissionRedNoFunctionValueBody =>
       match classify_arrow_body_form_red_no_function_value_body(target: target) {
-        UnsupportedArrowBody => false
-        RecordConstructBody => arrow_body_record_construct_conforms(node: target)
-        DeclarationReferenceBody => true
-        ParameterReferenceBody => true
-        LexicalReferenceBody => true
-        DirectAtomBody => true
-        FunctionValueBody => true
-        ComputationBody { behavior: _ } => true
+        v2.std.node.UnsupportedArrowBody => false
+        v2.std.node.RecordConstructBody => v2.std.node.arrow_body_record_construct_conforms(node: target)
+        v2.std.node.DeclarationReferenceBody => true
+        v2.std.node.ParameterReferenceBody => true
+        v2.std.node.LexicalReferenceBody => true
+        v2.std.node.DirectAtomBody => true
+        v2.std.node.FunctionValueBody => true
+        v2.std.node.ComputationBody { behavior: _ } => true
       }
   }
 }
 
 fn arrow_body_form_semantic_unary_int_if_body_admits_holds(
-  callee: Node,
+  callee: v2.std.node.Node,
   arg_lex: String,
   expected: Int,
   mirror: ArrowBodyFormAdmissionMirror
 ) -> Bool {
-  match find_arrow_body_child(root: callee) {
-    Accepted { value: body, diagnostics: _ } =>
+  match v2.std.node_query.find_arrow_body_child(root: callee) {
+    v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
       if arrow_body_form_admits_body_with_mirror(target: body, mirror: mirror) {
         arrow_body_form_eval_unary_int_holds(callee: callee, arg_lex: arg_lex, expected: expected)
       } else {
         false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn arrow_body_form_semantic_nullary_int_if_body_admits_holds(
-  callee: Node,
+  callee: v2.std.node.Node,
   expected: Int,
   mirror: ArrowBodyFormAdmissionMirror
 ) -> Bool {
-  match find_arrow_body_child(root: callee) {
-    Accepted { value: body, diagnostics: _ } =>
+  match v2.std.node_query.find_arrow_body_child(root: callee) {
+    v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
       if arrow_body_form_admits_body_with_mirror(target: body, mirror: mirror) {
         arrow_body_form_eval_nullary_int_holds(callee: callee, expected: expected)
       } else {
         false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 fn arrow_body_form_semantic_binary_int_if_body_admits_holds(
-  callee: Node,
+  callee: v2.std.node.Node,
   left_lex: String,
   right_lex: String,
   expected: Int,
   mirror: ArrowBodyFormAdmissionMirror
 ) -> Bool {
-  match find_arrow_body_child(root: callee) {
-    Accepted { value: body, diagnostics: _ } =>
+  match v2.std.node_query.find_arrow_body_child(root: callee) {
+    v2.std.diagnostic.Accepted { value: body, diagnostics: _ } =>
       if arrow_body_form_admits_body_with_mirror(target: body, mirror: mirror) {
         arrow_body_form_eval_binary_int_holds(
           callee: callee,
@@ -224,27 +172,27 @@ fn arrow_body_form_semantic_binary_int_if_body_admits_holds(
       } else {
         false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn arrow_body_form_eval_int_type_node() -> Node {
-  dag_type_atom_node(identity: dag_int_type_binding())
+fn arrow_body_form_eval_int_type_node() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_type_atom_node(identity: v2.extdeps.languages.dag.dag_int_type_binding())
 }
 
-fn arrow_body_form_eval_int_literal_optional(lexeme: String) -> Optional<Node> {
-  match dag_int_literal_node_from_lexeme(lexeme: lexeme, occurrence_id: OccurrenceSynthetic) {
-    Accepted { value: node, diagnostics: _ } => optional_present(value: node)
-    Rejected { diagnostics: _ } => optional_absent()
+fn arrow_body_form_eval_int_literal_optional(lexeme: String) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.extdeps.languages.dag.dag_int_literal_node_from_lexeme(lexeme: lexeme, occurrence_id: std.occurrence_identity.OccurrenceSynthetic) {
+    v2.std.diagnostic.Accepted { value: node, diagnostics: _ } => std.optional.optional_present(value: node)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
   }
 }
 
-fn arrow_body_form_eval_runtime_int_equals(value: RuntimeValue, n: Int) -> Bool {
+fn arrow_body_form_eval_runtime_int_equals(value: v2.std.runtime.RuntimeValue, n: Int) -> Bool {
   match value {
-    RuntimePrimitive { value: p } =>
-      match integer_signed_i32_le_bytes_to_int(bytes: p.bytes) {
-        Accepted { value: magnitude, diagnostics: _ } => magnitude == n
-        Rejected { diagnostics: _ } => false
+    v2.std.runtime.RuntimePrimitive { value: p } =>
+      match v2.std.integer.integer_signed_i32_le_bytes_to_int(bytes: p.bytes) {
+        v2.std.diagnostic.Accepted { value: magnitude, diagnostics: _ } => magnitude == n
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
     RuntimeAggregate { value: _ } => false
     RuntimeReference { value: _ } => false
@@ -253,71 +201,71 @@ fn arrow_body_form_eval_runtime_int_equals(value: RuntimeValue, n: Int) -> Bool 
   }
 }
 
-fn arrow_body_form_eval_facts_lookup(key: Node) -> Optional<InferredFacts> {
-  optional_present(value: claim_inferred_facts_from_nodes(
+fn arrow_body_form_eval_facts_lookup(key: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  std.optional.optional_present(value: v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
     resolved: key,
     algebra: arrow_body_form_eval_int_type_node(),
-    descent: termination_proof_witness_for_node(n: key)
+    descent: v2.std.cardinality.termination_proof_witness_for_node(n: key)
   ))
 }
 
-fn arrow_body_form_eval_admitted_tree(root: Node) -> InferredTree {
-  InferredTree {
+fn arrow_body_form_eval_admitted_tree(root: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredTree {
+  v2.compiler.inferred_tree.InferredTree {
     root: root,
     facts: PartialFunction { lookup: arrow_body_form_eval_facts_lookup }
   }
 }
 
-fn arrow_body_form_eval_nullary_call_node(callee: Node) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
-    occurrence_id: OccurrenceSynthetic,
-    children: [Edge { label: Positional, target: callee, declaration: NotADeclaration }]
+fn arrow_body_form_eval_nullary_call_node(callee: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic,
+    children: [v2.std.node.Edge { label: v2.std.node.Positional, target: callee, declaration: v2.std.node.NotADeclaration }]
   }
 }
 
-fn arrow_body_form_eval_unary_call_node(callee: Node, arg: Node) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
-    occurrence_id: OccurrenceSynthetic,
+fn arrow_body_form_eval_unary_call_node(callee: v2.std.node.Node, arg: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic,
     children: [
-      Edge { label: Positional, target: callee, declaration: NotADeclaration },
-      Edge { label: Positional, target: arg, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: callee, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: arg, declaration: v2.std.node.NotADeclaration }
     ]
   }
 }
 
-fn arrow_body_form_eval_binary_call_node(callee: Node, left: Node, right: Node) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
-    occurrence_id: OccurrenceSynthetic,
+fn arrow_body_form_eval_binary_call_node(callee: v2.std.node.Node, left: v2.std.node.Node, right: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic,
     children: [
-      Edge { label: Positional, target: callee, declaration: NotADeclaration },
-      Edge { label: Positional, target: left, declaration: NotADeclaration },
-      Edge { label: Positional, target: right, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: callee, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: left, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: right, declaration: v2.std.node.NotADeclaration }
     ]
   }
 }
 
-fn arrow_body_form_eval_call_outcome_for_call(call: Node) -> Outcome<RuntimeValue> {
-  eval(
+fn arrow_body_form_eval_call_outcome_for_call(call: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  v2.compiler.eval.eval(
     tree: arrow_body_form_eval_admitted_tree(root: call),
-    interpretation: v2_evaluator_interpretation(),
-    inputs: inputs_root_only(root: call)
+    interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
+    inputs: v2.compiler.eval.inputs_root_only(root: call)
   )
 }
 
-fn arrow_body_form_eval_int_result_equals_for_call(call: Node, expected: Int) -> Bool {
+fn arrow_body_form_eval_int_result_equals_for_call(call: v2.std.node.Node, expected: Int) -> Bool {
   match arrow_body_form_eval_call_outcome_for_call(call: call) {
-    Accepted { value: actual, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: actual, diagnostics: _ } =>
       arrow_body_form_eval_runtime_int_equals(value: actual, n: expected)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn arrow_body_form_eval_unary_int_holds(callee: Node, arg_lex: String, expected: Int) -> Bool {
+fn arrow_body_form_eval_unary_int_holds(callee: v2.std.node.Node, arg_lex: String, expected: Int) -> Bool {
   match arrow_body_form_eval_int_literal_optional(lexeme: arg_lex) {
-    Present { value: arg } =>
+    std.optional.Present { value: arg } =>
       arrow_body_form_eval_int_result_equals_for_call(
         call: arrow_body_form_eval_unary_call_node(callee: callee, arg: arg),
         expected: expected
@@ -326,7 +274,7 @@ fn arrow_body_form_eval_unary_int_holds(callee: Node, arg_lex: String, expected:
   }
 }
 
-fn arrow_body_form_eval_nullary_int_holds(callee: Node, expected: Int) -> Bool {
+fn arrow_body_form_eval_nullary_int_holds(callee: v2.std.node.Node, expected: Int) -> Bool {
   arrow_body_form_eval_int_result_equals_for_call(
     call: arrow_body_form_eval_nullary_call_node(callee: callee),
     expected: expected
@@ -334,15 +282,15 @@ fn arrow_body_form_eval_nullary_int_holds(callee: Node, expected: Int) -> Bool {
 }
 
 fn arrow_body_form_eval_binary_int_holds(
-  callee: Node,
+  callee: v2.std.node.Node,
   left_lex: String,
   right_lex: String,
   expected: Int
 ) -> Bool {
   match arrow_body_form_eval_int_literal_optional(lexeme: left_lex) {
-    Present { value: left } =>
+    std.optional.Present { value: left } =>
       match arrow_body_form_eval_int_literal_optional(lexeme: right_lex) {
-        Present { value: right } =>
+        std.optional.Present { value: right } =>
           arrow_body_form_eval_int_result_equals_for_call(
             call: arrow_body_form_eval_binary_call_node(callee: callee, left: left, right: right),
             expected: expected
@@ -353,13 +301,13 @@ fn arrow_body_form_eval_binary_int_holds(
   }
 }
 
-fn arrow_body_form_eval_call_does_not_reject_unsupported_callee(call: Node) -> Bool {
+fn arrow_body_form_eval_call_does_not_reject_unsupported_callee(call: v2.std.node.Node) -> Bool {
   match arrow_body_form_eval_call_outcome_for_call(call: call) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: ds } => ds.head.reason != ^eval_rejected_unsupported_callee
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: ds } => ds.head.reason != ^eval_rejected_unsupported_callee
   }
 }
 
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow { subject: PathSubject { path: "classify_arrow_body_form_red_no_declaration_reference" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
+data non_fold_residue_frontier: List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "classify_arrow_body_form_red_no_declaration_reference" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
 ]

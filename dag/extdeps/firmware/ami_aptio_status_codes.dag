@@ -1,34 +1,26 @@
 module extdeps.firmware.ami_aptio_status_codes
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.list { first_where }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority {
-  ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, TranscribedUncited,
-}
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.ami.com"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.firmware.ami_aptio_status_codes",
       decl_name: "ami_aptio_5x_status_codes_identity_standing",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data ami_aptio_5x_status_codes_identity_standing: CitedFigureStanding = TranscribedUncited {
+data ami_aptio_5x_status_codes_identity_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Revision 2.04 dated April 20, 2024 is as stated by Supermicro's reprint (AMI Aptio V BIOS POST Codes for Supermicro Motherboards, Rev 1.0b). Read AMI's own 'Aptio 5.x Status Codes' publication (ami.com) to confirm the revision and that the reprint's tables match it.",
 }
 
@@ -51,8 +43,8 @@ type CheckpointRange {
 }
 
 type StatusMeaning
-  = Described { description: NonEmptyStr }
-  | OemDefined { label: NonEmptyStr }
+  = Described { description: std.types.NonEmptyStr }
+  | OemDefined { label: std.types.NonEmptyStr }
   | ReservedForAmi
   | ReservedForAsl
 
@@ -64,10 +56,10 @@ type StatusRow {
 }
 
 type StatusCodeTable {
-  document: DeclarationRef
-  ranges: List<CheckpointRange>
-  rows: List<StatusRow>
-  standing: CitedFigureStanding
+  document: std.decl_ref.DeclarationRef
+  ranges: std.types.List<CheckpointRange>
+  rows: std.types.List<StatusRow>
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 type UnlistedCause
@@ -76,7 +68,7 @@ type UnlistedCause
   | NoRowInRange { range: CheckpointRange }
 
 type PostCodeDecode
-  = Decoded { code: Int, range: CheckpointRange, row: StatusRow, standing: CitedFigureStanding }
+  = Decoded { code: Int, range: CheckpointRange, row: StatusRow, standing: extdeps.external_authority.CitedFigureStanding }
   | Refused { code: Int, cause: UnlistedCause }
 
 fn status_range_covers(range: CheckpointRange, code: Int) -> Bool {
@@ -91,12 +83,12 @@ fn ami_aptio_decode(table: StatusCodeTable, code: Int) -> PostCodeDecode {
   if code < 0 || code > 255 {
     Refused { code: code, cause: NotAByte }
   } else {
-    match first_where(table.ranges, r => status_range_covers(range: r, code: code)) {
-      Absent => Refused { code: code, cause: NoCheckpointRange }
-      Present { value: range } =>
-        match first_where(table.rows, r => status_row_covers(row: r, code: code)) {
-          Absent => Refused { code: code, cause: NoRowInRange { range: range } }
-          Present { value: row } => Decoded { code: code, range: range, row: row, standing: table.standing }
+    match std.list.first_where(table.ranges, r => status_range_covers(range: r, code: code)) {
+      std.optional.Absent => Refused { code: code, cause: NoCheckpointRange }
+      std.optional.Present { value: range } =>
+        match std.list.first_where(table.rows, r => status_row_covers(row: r, code: code)) {
+          std.optional.Absent => Refused { code: code, cause: NoRowInRange { range: range } }
+          std.optional.Present { value: row } => Decoded { code: code, range: range, row: row, standing: table.standing }
         }
     }
   }

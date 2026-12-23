@@ -1,186 +1,134 @@
 module test.claim.fleet.fleet_converge_launch_environment_scope_witness
 
-import test.claim.fleet.fleet_host_grant_fixture { witness_grants_rendered }
-import gunbc.fleet.fleet_converge_scope { FleetConvergeScope, FullHost, LaunchEnvironment, FabricExecutionCellsOnly, FabricAllocationStoreOnly, WorkspaceAllocationOnly, WorkspaceSlotCommissioningOnly, LiveDeploy }
 
-import gunbc.fleet.fleet_converge_terminal { FleetConvergeApplyTerminal, FullyApplied, PartiallyApplied, AwaitingCapability, fleet_converge_apply_terminal_wire, OwedReportContradiction }
 
-import std.types { String, Bool, NonEmptyStr, List, Int }
-import std.algebra { length }
-import gunbc.fabric.fabric_cell_converge { fabric_cell_expected_slots }
-import gunbc.fabric.fabric_cell_observation_admission { fabric_cell_observation_unobserved, FabricCellObservationDecision }
-import gunbc.runner.runner_service_activation { runner_activation_readiness_unobserved_no_transaction, runner_unit_standings_unobserved_no_transaction }
-import gunbc.fleet.fleet_converge_plan {
-  FleetConvergeRequest,
-  FullHostConverge,
-  LaunchEnvironmentConverge,
-  FabricExecutionCellsConverge,
-  ApplyAwaitingCapability,
-  TimerRetirementMember,
-  fleet_converge_apply_terminal,
-  fleet_converge_apply_shell,
-  fleet_converge_scope_wire,
-  fleet_converge_scope_of_wire,
-  ScopeDecoded,
-  ScopeUndecodable,
-  fleet_converge_request_scope,
-  fleet_converge_request_host,
-  fleet_converge_apply_artifact_admits,
-  ApplyAdmitted,
-  ApplyScopeMismatch,
-  ApplySubjectHostMismatch,
-  ApplyScopeUndecodable,
-  ApplyMemberSetMismatch,
-  ApplyAllocationStorePrestateMismatch,
-  observed_baseline_text,
-  fleet_converge_plan_subject,
-  fleet_converge_launch_environment_plan_artifact,
-  fleet_converge_plan_artifact,
-  timer_retirement_observed_legacy_srv1
-}
-import gunbc.host.host_converge { gunbc_runner_per_slot_dropin_path }
-import gunbc.runner.runner_slot_provision { RunnerSlotMember, runner_slot_member_from_instance_name }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.runner.runner_slot_allocation {
-  committed_slot_identities,
-  CommittedSlotPopulation, CommittedPopulationDerived, CommittedPopulationWidthUnresolved,
-}
-import gunbc.runner.runner_unit { runner_slot_unit_name, runner_unit_template_name, runner_unit_prefix }
-import gunbc.live_deploy.spec { deployment_owned_steps_retract_order }
-import gunbc.live_deploy.desired { deployment_spec_srv1 }
-import gunbc.host.host_axis_caps { CapMember, derived_runner_slot_cap_members }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_5b57b9 }
-import std.content_hash { serialize_content_hash }
-import std.optional { Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.runner.runner_slot_retirement { SlotRetirementEvidenceAbsent }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data witness_unmodeled_host: NonEmptyStr = operator_host_5b57b9 as NonEmptyStr
-data witness_host_srv1: NonEmptyStr = operator_host_srv1 as NonEmptyStr
+data witness_unmodeled_host: std.types.NonEmptyStr = gunbc.fleet.fleet_host_identity.operator_host_5b57b9 as std.types.NonEmptyStr
+data witness_host_srv1: std.types.NonEmptyStr = gunbc.fleet.fleet_host_identity.operator_host_srv1 as std.types.NonEmptyStr
 
-fn witness_full_host_request() -> FleetConvergeRequest {
-  FullHostConverge {
+fn witness_full_host_request() -> gunbc.fleet.fleet_converge_plan.FleetConvergeRequest {
+  gunbc.fleet.fleet_converge_plan.FullHostConverge {
     host: witness_unmodeled_host,
     observed_timers: [],
     observed_caps: [],
     observed_slots: [],
-    observed_fabric_cells: fabric_cell_observation_unobserved(host: operator_host_5b57b9),
-    observed_activation_readiness: runner_activation_readiness_unobserved_no_transaction,
-  observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
-  observed_retirement: SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-  observed_host_grants: witness_grants_rendered(host: witness_unmodeled_host),
+    observed_fabric_cells: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9),
+    observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
+  observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
+  observed_retirement: gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_unmodeled_host),
   }
 }
 
-fn witness_launch_environment_request() -> FleetConvergeRequest {
-  LaunchEnvironmentConverge { host: witness_unmodeled_host, observed_timers: [] }
+fn witness_launch_environment_request() -> gunbc.fleet.fleet_converge_plan.FleetConvergeRequest {
+  gunbc.fleet.fleet_converge_plan.LaunchEnvironmentConverge { host: witness_unmodeled_host, observed_timers: [] }
 }
 
-fn terminal_is_fully_applied(t: FleetConvergeApplyTerminal) -> Bool {
+fn terminal_is_fully_applied(t: gunbc.fleet.fleet_converge_terminal.FleetConvergeApplyTerminal) -> Bool {
   match t {
-    FullyApplied => true
-    PartiallyApplied { refused_axis_count: _, owed: _, detail: _ } => false
-    AwaitingCapability { capability: _ } => false
-    OwedReportContradiction { detail: _ } => false
+    gunbc.fleet.fleet_converge_terminal.FullyApplied => true
+    gunbc.fleet.fleet_converge_terminal.PartiallyApplied { refused_axis_count: _, owed: _, detail: _ } => false
+    gunbc.fleet.fleet_converge_terminal.AwaitingCapability { capability: _ } => false
+    gunbc.fleet.fleet_converge_terminal.OwedReportContradiction { detail: _ } => false
   }
 }
 
-fn scope_is_launch_environment(s: FleetConvergeScope) -> Bool {
+fn scope_is_launch_environment(s: gunbc.fleet.fleet_converge_scope.FleetConvergeScope) -> Bool {
   match s {
-    LaunchEnvironment => true
-    FullHost => false
-    FabricExecutionCellsOnly => false
-    FabricAllocationStoreOnly => false
-    WorkspaceAllocationOnly => false
-    WorkspaceSlotCommissioningOnly => false
-    LiveDeploy => false
+    gunbc.fleet.fleet_converge_scope.LaunchEnvironment => true
+    gunbc.fleet.fleet_converge_scope.FullHost => false
+    gunbc.fleet.fleet_converge_scope.FabricExecutionCellsOnly => false
+    gunbc.fleet.fleet_converge_scope.FabricAllocationStoreOnly => false
+    gunbc.fleet.fleet_converge_scope.WorkspaceAllocationOnly => false
+    gunbc.fleet.fleet_converge_scope.WorkspaceSlotCommissioningOnly => false
+    gunbc.fleet.fleet_converge_scope.LiveDeploy => false
   }
 }
 
 test fn the_launch_environment_scope_is_fully_applied_where_the_host_scope_is_not() -> Bool {
-  terminal_is_fully_applied(t: fleet_converge_apply_terminal(request: witness_launch_environment_request()))
-    && !terminal_is_fully_applied(t: fleet_converge_apply_terminal(request: witness_full_host_request()))
+  terminal_is_fully_applied(t: gunbc.fleet.fleet_converge_plan.fleet_converge_apply_terminal(request: witness_launch_environment_request()))
+    && !terminal_is_fully_applied(t: gunbc.fleet.fleet_converge_plan.fleet_converge_apply_terminal(request: witness_full_host_request()))
 }
 
 test fn the_launch_environment_terminal_wire_is_the_token_the_rlm_join_requires() -> Bool {
-  fleet_converge_apply_terminal_wire(
-    terminal: fleet_converge_apply_terminal(request: witness_launch_environment_request()),
+  gunbc.fleet.fleet_converge_terminal.fleet_converge_apply_terminal_wire(
+    terminal: gunbc.fleet.fleet_converge_plan.fleet_converge_apply_terminal(request: witness_launch_environment_request()),
   ) == "fully_applied"
 }
 
 test fn the_host_scope_detail_still_attributes_its_refusal_to_the_slot_axis() -> Bool {
-  match fleet_converge_apply_terminal(request: witness_full_host_request()) {
-    FullyApplied => false
-    PartiallyApplied { refused_axis_count: _, owed: _, detail: d } =>
+  match gunbc.fleet.fleet_converge_plan.fleet_converge_apply_terminal(request: witness_full_host_request()) {
+    gunbc.fleet.fleet_converge_terminal.FullyApplied => false
+    gunbc.fleet.fleet_converge_terminal.PartiallyApplied { refused_axis_count: _, owed: _, detail: d } =>
       string_contains(s: d, pattern: "slot=1") && string_contains(s: d, pattern: "activation=")
-    AwaitingCapability { capability: _ } => false
-    OwedReportContradiction { detail: _ } => false
+    gunbc.fleet.fleet_converge_terminal.AwaitingCapability { capability: _ } => false
+    gunbc.fleet.fleet_converge_terminal.OwedReportContradiction { detail: _ } => false
   }
 }
 
-fn witness_legacy_timer_launch_request() -> FleetConvergeRequest {
-  LaunchEnvironmentConverge {
+fn witness_legacy_timer_launch_request() -> gunbc.fleet.fleet_converge_plan.FleetConvergeRequest {
+  gunbc.fleet.fleet_converge_plan.LaunchEnvironmentConverge {
     host: witness_host_srv1,
-    observed_timers: timer_retirement_observed_legacy_srv1(),
+    observed_timers: gunbc.fleet.fleet_converge_plan.timer_retirement_observed_legacy_srv1(),
   }
 }
 
 test fn the_launch_environment_scope_carries_a_real_timer_obligation() -> Bool {
   let req = witness_legacy_timer_launch_request()
-  let baseline = observed_baseline_text(request: req)
-  let shell = fleet_converge_apply_shell(
+  let baseline = gunbc.fleet.fleet_converge_plan.observed_baseline_text(request: req)
+  let shell = gunbc.fleet.fleet_converge_plan.fleet_converge_apply_shell(
     request: req,
-    terminal: fleet_converge_apply_terminal(request: req),
+    terminal: gunbc.fleet.fleet_converge_plan.fleet_converge_apply_terminal(request: req),
   )
-  match fleet_converge_launch_environment_plan_artifact(
+  match gunbc.fleet.fleet_converge_plan.fleet_converge_launch_environment_plan_artifact(
     host: witness_host_srv1,
     prior_generation: 0,
-    observed_timers: timer_retirement_observed_legacy_srv1(),
+    observed_timers: gunbc.fleet.fleet_converge_plan.timer_retirement_observed_legacy_srv1(),
   ) {
-    Absent => false
-    Present { value: artifact } => {
+    std.optional.Absent => false
+    std.optional.Present { value: artifact } => {
     string_contains(s: baseline, pattern: "timer:")
       && string_contains(s: artifact.plan_body, pattern: "# timer-retirement")
       && string_contains(s: artifact.plan_body, pattern: "REMOVE timer-unit ")
       && string_contains(s: shell, pattern: "systemctl")
-      && (serialize_content_hash(hash: fleet_converge_plan_subject(request: req).member_set_fingerprint) as String)
-           != (serialize_content_hash(
-                hash: fleet_converge_plan_subject(
-                  request: LaunchEnvironmentConverge { host: witness_host_srv1, observed_timers: [] },
+      && (std.content_hash.serialize_content_hash(hash: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_subject(request: req).member_set_fingerprint) as String)
+           != (std.content_hash.serialize_content_hash(
+                hash: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_subject(
+                  request: gunbc.fleet.fleet_converge_plan.LaunchEnvironmentConverge { host: witness_host_srv1, observed_timers: [] },
                 ).member_set_fingerprint,
               ) as String)
     }
   }}
 
 test fn the_launch_environment_apply_script_emits_no_foreign_axis_work() -> Bool {
-  let le = fleet_converge_apply_shell(
+  let le = gunbc.fleet.fleet_converge_plan.fleet_converge_apply_shell(
     request: witness_launch_environment_request(),
-    terminal: fleet_converge_apply_terminal(request: witness_launch_environment_request()),
+    terminal: gunbc.fleet.fleet_converge_plan.fleet_converge_apply_terminal(request: witness_launch_environment_request()),
   )
-  let fh = fleet_converge_apply_shell(
+  let fh = gunbc.fleet.fleet_converge_plan.fleet_converge_apply_shell(
     request: witness_full_host_request(),
-    terminal: fleet_converge_apply_terminal(request: witness_full_host_request()),
+    terminal: gunbc.fleet.fleet_converge_plan.fleet_converge_apply_terminal(request: witness_full_host_request()),
   )
   !string_contains(s: le, pattern: "# runner-slot membership")
     && !string_contains(s: le, pattern: "# runner-service activation (gunbc.runner.runner_service_activation)")
     && !string_contains(s: le, pattern: "REFUSED-UNMODELED-HOST")
     && !string_contains(s: le, pattern: "fabric-cell")
-    && !string_contains(s: le, pattern: gunbc_runner_per_slot_dropin_path)
+    && !string_contains(s: le, pattern: gunbc.host.host_converge.gunbc_runner_per_slot_dropin_path)
     && string_contains(s: fh, pattern: "# runner-slot membership")
     && string_contains(s: fh, pattern: "# runner-service activation (gunbc.runner.runner_service_activation)")
     && string_contains(s: fh, pattern: "REFUSED-UNMODELED-HOST")
 }
 
 test fn the_launch_environment_plan_body_carries_only_its_own_axis_counter() -> Bool {
-  match fleet_converge_launch_environment_plan_artifact(
+  match gunbc.fleet.fleet_converge_plan.fleet_converge_launch_environment_plan_artifact(
     host: witness_unmodeled_host,
     prior_generation: 0,
     observed_timers: [],
   ) {
-    Absent => false
-    Present { value: artifact } => {
+    std.optional.Absent => false
+    std.optional.Present { value: artifact } => {
     string_contains(s: artifact.plan_body, pattern: "# scope=scope:launch-environment")
       && string_contains(s: artifact.plan_body, pattern: "# timer-refusals=")
       && !string_contains(s: artifact.plan_body, pattern: "# slot-refusals=")
@@ -195,20 +143,20 @@ test fn the_launch_environment_plan_body_carries_only_its_own_axis_counter() -> 
 
 test fn the_full_host_plan_body_still_carries_the_slot_and_activation_counters() -> Bool {
   {
-    match fleet_converge_plan_artifact(
+    match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
     host: witness_unmodeled_host,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [],
     observed_slots: [],
-    observed_fabric_cells: fabric_cell_observation_unobserved(host: operator_host_5b57b9),
-    observed_activation_readiness: runner_activation_readiness_unobserved_no_transaction,
-  observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
-  observed_retirement: SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-  observed_host_grants: witness_grants_rendered(host: witness_unmodeled_host),
+    observed_fabric_cells: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_5b57b9),
+    observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
+  observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
+  observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_unmodeled_host),
   ) {
-      Absent => false
-      Present { value: artifact } => {
+      std.optional.Absent => false
+      std.optional.Present { value: artifact } => {
   string_contains(s: artifact.plan_body, pattern: "# scope=scope:full-host")
         && string_contains(s: artifact.plan_body, pattern: "# slot-refusals=")
         && string_contains(s: artifact.plan_body, pattern: "# activation-refusals=")
@@ -219,44 +167,44 @@ test fn the_full_host_plan_body_still_carries_the_slot_and_activation_counters()
     }}
 }
 
-fn drifted_cap() -> CapMember {
-  CapMember {
-    dropin_path: gunbc_runner_per_slot_dropin_path as NonEmptyStr,
+fn drifted_cap() -> gunbc.host.host_axis_caps.CapMember {
+  gunbc.host.host_axis_caps.CapMember {
+    dropin_path: gunbc.host.host_converge.gunbc_runner_per_slot_dropin_path as std.types.NonEmptyStr,
     content: "[Service]\nMemoryMax=1\n",
   }
 }
 
 test fn cap_drift_is_visible_under_full_host_and_unconstructible_under_launch() -> Bool {
-  match fleet_converge_plan_artifact(
+  match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
     host: witness_host_srv1,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [drifted_cap()],
     observed_slots: [],
-    observed_fabric_cells: fabric_cell_observation_unobserved(host: operator_host_srv1),
-    observed_activation_readiness: runner_activation_readiness_unobserved_no_transaction,
-  observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
-  observed_retirement: SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-  observed_host_grants: witness_grants_rendered(host: witness_host_srv1),
+    observed_fabric_cells: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_srv1),
+    observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
+  observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
+  observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
   ) {
-    Absent => false
-    Present { value: full_with_drift } => {
-  match fleet_converge_launch_environment_plan_artifact(
+    std.optional.Absent => false
+    std.optional.Present { value: full_with_drift } => {
+  match gunbc.fleet.fleet_converge_plan.fleet_converge_launch_environment_plan_artifact(
     host: witness_host_srv1,
     prior_generation: 0,
     observed_timers: [],
   ) {
-    Absent => false
-    Present { value: launch } => {
+    std.optional.Absent => false
+    std.optional.Present { value: launch } => {
   {
     let fh = full_with_drift
   {
       let le = launch
       string_contains(s: fh.plan_body, pattern: "# cap-axis")
-            && string_contains(s: fh.plan_body, pattern: gunbc_runner_per_slot_dropin_path)
-            && !string_contains(s: le.plan_body, pattern: gunbc_runner_per_slot_dropin_path)
+            && string_contains(s: fh.plan_body, pattern: gunbc.host.host_converge.gunbc_runner_per_slot_dropin_path)
+            && !string_contains(s: le.plan_body, pattern: gunbc.host.host_converge.gunbc_runner_per_slot_dropin_path)
             && !string_contains(s: le.plan_body, pattern: "# cap-axis")
-            && !string_contains(s: le.apply_shell, pattern: gunbc_runner_per_slot_dropin_path)
+            && !string_contains(s: le.apply_shell, pattern: gunbc.host.host_converge.gunbc_runner_per_slot_dropin_path)
     }
   }
     }
@@ -264,40 +212,40 @@ test fn cap_drift_is_visible_under_full_host_and_unconstructible_under_launch() 
   }}
 
 test fn the_cap_axis_lives_under_the_actions_runner_unit_template() -> Bool {
-  string_contains(s: gunbc_runner_per_slot_dropin_path, pattern: runner_unit_prefix)
-    && string_contains(s: gunbc_runner_per_slot_dropin_path, pattern: runner_unit_template_name as String)
+  string_contains(s: gunbc.host.host_converge.gunbc_runner_per_slot_dropin_path, pattern: gunbc.runner.runner_unit.runner_unit_prefix)
+    && string_contains(s: gunbc.host.host_converge.gunbc_runner_per_slot_dropin_path, pattern: gunbc.runner.runner_unit.runner_unit_template_name as String)
 }
 
 test fn a_refusing_fabric_observation_moves_full_host_and_cannot_enter_launch() -> Bool {
-  match fleet_converge_plan_artifact(
-    host: operator_host_srv3 as NonEmptyStr,
+  match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv3 as std.types.NonEmptyStr,
     prior_generation: 0,
     observed_timers: [],
     observed_caps: [],
     observed_slots: [],
-    observed_fabric_cells: fabric_cell_observation_unobserved(host: operator_host_srv3),
-    observed_activation_readiness: runner_activation_readiness_unobserved_no_transaction,
-  observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
-  observed_retirement: SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-  observed_host_grants: witness_grants_rendered(host: operator_host_srv3 as NonEmptyStr),
+    observed_fabric_cells: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_srv3),
+    observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
+  observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
+  observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: gunbc.fleet.fleet_host_identity.operator_host_srv3 as std.types.NonEmptyStr),
   ) {
-    Absent => false
-    Present { value: fh } => {
-  match fleet_converge_launch_environment_plan_artifact(
-    host: operator_host_srv3 as NonEmptyStr,
+    std.optional.Absent => false
+    std.optional.Present { value: fh } => {
+  match gunbc.fleet.fleet_converge_plan.fleet_converge_launch_environment_plan_artifact(
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv3 as std.types.NonEmptyStr,
     prior_generation: 0,
     observed_timers: [],
   ) {
-    Absent => false
-    Present { value: le } => {
+    std.optional.Absent => false
+    std.optional.Present { value: le } => {
   {
     let f = fh
   {
       let l = le
       string_contains(s: f.plan_body, pattern: "REFUSED-OBSERVATION fabric-cell")
             && !string_contains(s: l.plan_body, pattern: "fabric-cell")
-            && terminal_is_fully_applied(t: fleet_converge_apply_terminal(
-                 request: LaunchEnvironmentConverge { host: operator_host_srv3 as NonEmptyStr, observed_timers: [] },
+            && terminal_is_fully_applied(t: gunbc.fleet.fleet_converge_plan.fleet_converge_apply_terminal(
+                 request: gunbc.fleet.fleet_converge_plan.LaunchEnvironmentConverge { host: gunbc.fleet.fleet_host_identity.operator_host_srv3 as std.types.NonEmptyStr, observed_timers: [] },
                ))
     }
   }
@@ -306,61 +254,61 @@ test fn a_refusing_fabric_observation_moves_full_host_and_cannot_enter_launch() 
   }}
 
 test fn a_launch_environment_plan_cannot_be_applied_against_a_full_host_reobservation() -> Bool {
-  match fleet_converge_apply_artifact_admits(
+  match gunbc.fleet.fleet_converge_plan.fleet_converge_apply_artifact_admits(
     planned_host_text: witness_unmodeled_host as String,
-    planned_scope_wire: fleet_converge_scope_wire(scope: LaunchEnvironment),
-    planned_fingerprint_text: serialize_content_hash(
-      hash: fleet_converge_plan_subject(request: witness_launch_environment_request()).member_set_fingerprint,
+    planned_scope_wire: gunbc.fleet.fleet_converge_plan.fleet_converge_scope_wire(scope: gunbc.fleet.fleet_converge_scope.LaunchEnvironment),
+    planned_fingerprint_text: std.content_hash.serialize_content_hash(
+      hash: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_subject(request: witness_launch_environment_request()).member_set_fingerprint,
     ) as String,
     observed: witness_full_host_request(),
   ) {
-    ApplyScopeMismatch { planned_wire: p, observed_wire: o } =>
+    gunbc.fleet.fleet_converge_plan.ApplyScopeMismatch { planned_wire: p, observed_wire: o } =>
       p == "scope:launch-environment" && o == "scope:full-host"
-    ApplyAdmitted => false
-    ApplySubjectHostMismatch { planned: _, observed: _ } => false
-    ApplyScopeUndecodable { cause: _ } => false
-    ApplyMemberSetMismatch => false
-    ApplyAllocationStorePrestateMismatch { namespace_path: _, store_path: _, observed: _ } => false
-    ApplyAwaitingCapability { capability: _ } => false
+    gunbc.fleet.fleet_converge_plan.ApplyAdmitted => false
+    gunbc.fleet.fleet_converge_plan.ApplySubjectHostMismatch { planned: _, observed: _ } => false
+    gunbc.fleet.fleet_converge_plan.ApplyScopeUndecodable { cause: _ } => false
+    gunbc.fleet.fleet_converge_plan.ApplyMemberSetMismatch => false
+    gunbc.fleet.fleet_converge_plan.ApplyAllocationStorePrestateMismatch { namespace_path: _, store_path: _, observed: _ } => false
+    gunbc.fleet.fleet_converge_plan.ApplyAwaitingCapability { capability: _ } => false
   }
 }
 
 test fn a_full_host_plan_cannot_be_applied_against_a_launch_environment_reobservation() -> Bool {
-  match fleet_converge_apply_artifact_admits(
+  match gunbc.fleet.fleet_converge_plan.fleet_converge_apply_artifact_admits(
     planned_host_text: witness_unmodeled_host as String,
-    planned_scope_wire: fleet_converge_scope_wire(scope: FullHost),
-    planned_fingerprint_text: serialize_content_hash(
-      hash: fleet_converge_plan_subject(request: witness_full_host_request()).member_set_fingerprint,
+    planned_scope_wire: gunbc.fleet.fleet_converge_plan.fleet_converge_scope_wire(scope: gunbc.fleet.fleet_converge_scope.FullHost),
+    planned_fingerprint_text: std.content_hash.serialize_content_hash(
+      hash: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_subject(request: witness_full_host_request()).member_set_fingerprint,
     ) as String,
     observed: witness_launch_environment_request(),
   ) {
-    ApplyScopeMismatch { planned_wire: p, observed_wire: o } =>
+    gunbc.fleet.fleet_converge_plan.ApplyScopeMismatch { planned_wire: p, observed_wire: o } =>
       p == "scope:full-host" && o == "scope:launch-environment"
-    ApplyAdmitted => false
-    ApplySubjectHostMismatch { planned: _, observed: _ } => false
-    ApplyScopeUndecodable { cause: _ } => false
-    ApplyMemberSetMismatch => false
-    ApplyAllocationStorePrestateMismatch { namespace_path: _, store_path: _, observed: _ } => false
-    ApplyAwaitingCapability { capability: _ } => false
+    gunbc.fleet.fleet_converge_plan.ApplyAdmitted => false
+    gunbc.fleet.fleet_converge_plan.ApplySubjectHostMismatch { planned: _, observed: _ } => false
+    gunbc.fleet.fleet_converge_plan.ApplyScopeUndecodable { cause: _ } => false
+    gunbc.fleet.fleet_converge_plan.ApplyMemberSetMismatch => false
+    gunbc.fleet.fleet_converge_plan.ApplyAllocationStorePrestateMismatch { namespace_path: _, store_path: _, observed: _ } => false
+    gunbc.fleet.fleet_converge_plan.ApplyAwaitingCapability { capability: _ } => false
   }
 }
 
 fn admission_is_scope_undecodable(wire: String) -> Bool {
-  match fleet_converge_apply_artifact_admits(
+  match gunbc.fleet.fleet_converge_plan.fleet_converge_apply_artifact_admits(
     planned_host_text: witness_unmodeled_host as String,
     planned_scope_wire: wire,
-    planned_fingerprint_text: serialize_content_hash(
-      hash: fleet_converge_plan_subject(request: witness_launch_environment_request()).member_set_fingerprint,
+    planned_fingerprint_text: std.content_hash.serialize_content_hash(
+      hash: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_subject(request: witness_launch_environment_request()).member_set_fingerprint,
     ) as String,
     observed: witness_launch_environment_request(),
   ) {
-    ApplyScopeUndecodable { cause: _ } => true
-    ApplyAdmitted => false
-    ApplySubjectHostMismatch { planned: _, observed: _ } => false
-    ApplyScopeMismatch { planned_wire: _, observed_wire: _ } => false
-    ApplyMemberSetMismatch => false
-    ApplyAllocationStorePrestateMismatch { namespace_path: _, store_path: _, observed: _ } => false
-    ApplyAwaitingCapability { capability: _ } => false
+    gunbc.fleet.fleet_converge_plan.ApplyScopeUndecodable { cause: _ } => true
+    gunbc.fleet.fleet_converge_plan.ApplyAdmitted => false
+    gunbc.fleet.fleet_converge_plan.ApplySubjectHostMismatch { planned: _, observed: _ } => false
+    gunbc.fleet.fleet_converge_plan.ApplyScopeMismatch { planned_wire: _, observed_wire: _ } => false
+    gunbc.fleet.fleet_converge_plan.ApplyMemberSetMismatch => false
+    gunbc.fleet.fleet_converge_plan.ApplyAllocationStorePrestateMismatch { namespace_path: _, store_path: _, observed: _ } => false
+    gunbc.fleet.fleet_converge_plan.ApplyAwaitingCapability { capability: _ } => false
   }
 }
 
@@ -371,22 +319,22 @@ test fn a_mutated_persisted_scope_wire_refuses_rather_than_choosing_a_scope() ->
     && admission_is_scope_undecodable(wire: "scope:launch-environment-extended")
 }
 
-fn admission_is_admitted(planned: FleetConvergeRequest, observed: FleetConvergeRequest) -> Bool {
-  match fleet_converge_apply_artifact_admits(
-    planned_host_text: fleet_converge_request_host(request: planned) as String,
-    planned_scope_wire: fleet_converge_scope_wire(scope: fleet_converge_request_scope(request: planned)),
-    planned_fingerprint_text: serialize_content_hash(
-      hash: fleet_converge_plan_subject(request: planned).member_set_fingerprint,
+fn admission_is_admitted(planned: gunbc.fleet.fleet_converge_plan.FleetConvergeRequest, observed: gunbc.fleet.fleet_converge_plan.FleetConvergeRequest) -> Bool {
+  match gunbc.fleet.fleet_converge_plan.fleet_converge_apply_artifact_admits(
+    planned_host_text: gunbc.fleet.fleet_converge_plan.fleet_converge_request_host(request: planned) as String,
+    planned_scope_wire: gunbc.fleet.fleet_converge_plan.fleet_converge_scope_wire(scope: gunbc.fleet.fleet_converge_plan.fleet_converge_request_scope(request: planned)),
+    planned_fingerprint_text: std.content_hash.serialize_content_hash(
+      hash: gunbc.fleet.fleet_converge_plan.fleet_converge_plan_subject(request: planned).member_set_fingerprint,
     ) as String,
     observed: observed,
   ) {
-    ApplyAdmitted => true
-    ApplySubjectHostMismatch { planned: _, observed: _ } => false
-    ApplyScopeUndecodable { cause: _ } => false
-    ApplyScopeMismatch { planned_wire: _, observed_wire: _ } => false
-    ApplyMemberSetMismatch => false
-    ApplyAllocationStorePrestateMismatch { namespace_path: _, store_path: _, observed: _ } => false
-    ApplyAwaitingCapability { capability: _ } => false
+    gunbc.fleet.fleet_converge_plan.ApplyAdmitted => true
+    gunbc.fleet.fleet_converge_plan.ApplySubjectHostMismatch { planned: _, observed: _ } => false
+    gunbc.fleet.fleet_converge_plan.ApplyScopeUndecodable { cause: _ } => false
+    gunbc.fleet.fleet_converge_plan.ApplyScopeMismatch { planned_wire: _, observed_wire: _ } => false
+    gunbc.fleet.fleet_converge_plan.ApplyMemberSetMismatch => false
+    gunbc.fleet.fleet_converge_plan.ApplyAllocationStorePrestateMismatch { namespace_path: _, store_path: _, observed: _ } => false
+    gunbc.fleet.fleet_converge_plan.ApplyAwaitingCapability { capability: _ } => false
   }
 }
 
@@ -398,40 +346,40 @@ test fn an_identical_looking_population_under_the_other_scope_still_refuses() ->
 }
 
 test fn the_launch_environment_wire_round_trips_through_the_decode() -> Bool {
-  match fleet_converge_scope_of_wire(wire: "scope:launch-environment") {
-    ScopeDecoded { scope: s } => scope_is_launch_environment(s: s)
-    ScopeUndecodable { cause: _ } => false
+  match gunbc.fleet.fleet_converge_plan.fleet_converge_scope_of_wire(wire: "scope:launch-environment") {
+    gunbc.fleet.fleet_converge_plan.ScopeDecoded { scope: s } => scope_is_launch_environment(s: s)
+    gunbc.fleet.fleet_converge_plan.ScopeUndecodable { cause: _ } => false
   }
-    && scope_is_launch_environment(s: fleet_converge_request_scope(request: witness_launch_environment_request()))
+    && scope_is_launch_environment(s: gunbc.fleet.fleet_converge_plan.fleet_converge_request_scope(request: witness_launch_environment_request()))
 }
 
 test fn every_scope_wire_is_distinct() -> Bool {
   let wires = [
-    fleet_converge_scope_wire(scope: FullHost),
-    fleet_converge_scope_wire(scope: LaunchEnvironment),
-    fleet_converge_scope_wire(scope: FabricExecutionCellsOnly),
-    fleet_converge_scope_wire(scope: FabricAllocationStoreOnly),
-    fleet_converge_scope_wire(scope: LiveDeploy),
+    gunbc.fleet.fleet_converge_plan.fleet_converge_scope_wire(scope: gunbc.fleet.fleet_converge_scope.FullHost),
+    gunbc.fleet.fleet_converge_plan.fleet_converge_scope_wire(scope: gunbc.fleet.fleet_converge_scope.LaunchEnvironment),
+    gunbc.fleet.fleet_converge_plan.fleet_converge_scope_wire(scope: gunbc.fleet.fleet_converge_scope.FabricExecutionCellsOnly),
+    gunbc.fleet.fleet_converge_plan.fleet_converge_scope_wire(scope: gunbc.fleet.fleet_converge_scope.FabricAllocationStoreOnly),
+    gunbc.fleet.fleet_converge_plan.fleet_converge_scope_wire(scope: gunbc.fleet.fleet_converge_scope.LiveDeploy),
   ]
-  all(wires, w => length(xs: filter(wires, x => x == w)) == 1)
+  all(wires, w => std.algebra.length(xs: filter(wires, x => x == w)) == 1)
 }
 
 test fn the_two_scopes_fingerprint_the_same_host_differently() -> Bool {
-  let le = fleet_converge_plan_subject(request: witness_launch_environment_request())
-  let fh = fleet_converge_plan_subject(request: witness_full_host_request())
-  (serialize_content_hash(hash: le.member_set_fingerprint) as String)
-    != (serialize_content_hash(hash: fh.member_set_fingerprint) as String)
+  let le = gunbc.fleet.fleet_converge_plan.fleet_converge_plan_subject(request: witness_launch_environment_request())
+  let fh = gunbc.fleet.fleet_converge_plan.fleet_converge_plan_subject(request: witness_full_host_request())
+  (std.content_hash.serialize_content_hash(hash: le.member_set_fingerprint) as String)
+    != (std.content_hash.serialize_content_hash(hash: fh.member_set_fingerprint) as String)
     && string_contains(
-      s: observed_baseline_text(request: witness_launch_environment_request()),
+      s: gunbc.fleet.fleet_converge_plan.observed_baseline_text(request: witness_launch_environment_request()),
       pattern: "scope:launch-environment",
     )
     && !string_contains(
-      s: observed_baseline_text(request: witness_launch_environment_request()),
+      s: gunbc.fleet.fleet_converge_plan.observed_baseline_text(request: witness_launch_environment_request()),
       pattern: "scope:full-host",
     )
 }
 
-fn srv1_surplus_slot_names() -> List<String> {
+fn srv1_surplus_slot_names() -> std.types.List<String> {
   [
     "jit-runner.sh", "runner-liveness-reconcile.sh",
     "srv1-22", "srv1-23", "srv1-24", "srv1-25", "srv1-26", "srv1-27", "srv1-28", "srv1-29",
@@ -441,63 +389,63 @@ fn srv1_surplus_slot_names() -> List<String> {
   ]
 }
 
-fn srv1_production_shaped_slots() -> List<RunnerSlotMember> {
-  map(srv1_surplus_slot_names(), nm => runner_slot_member_from_instance_name(instance_name: nm as NonEmptyStr))
+fn srv1_production_shaped_slots() -> std.types.List<gunbc.runner.runner_slot_provision.RunnerSlotMember> {
+  map(srv1_surplus_slot_names(), nm => gunbc.runner.runner_slot_provision.runner_slot_member_from_instance_name(instance_name: nm as std.types.NonEmptyStr))
 }
 
-fn srv1_full_host_request() -> FleetConvergeRequest {
-  FullHostConverge {
+fn srv1_full_host_request() -> gunbc.fleet.fleet_converge_plan.FleetConvergeRequest {
+  gunbc.fleet.fleet_converge_plan.FullHostConverge {
     host: witness_host_srv1,
     observed_timers: [],
-    observed_caps: derived_runner_slot_cap_members(),
+    observed_caps: gunbc.host.host_axis_caps.derived_runner_slot_cap_members(),
     observed_slots: srv1_production_shaped_slots(),
-    observed_fabric_cells: fabric_cell_observation_unobserved(host: operator_host_srv1),
-    observed_activation_readiness: runner_activation_readiness_unobserved_no_transaction,
-  observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
-  observed_retirement: SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-  observed_host_grants: witness_grants_rendered(host: witness_host_srv1),
+    observed_fabric_cells: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_srv1),
+    observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
+  observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
+  observed_retirement: gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
   }
 }
 
 fn srv1_fabric_refusals() -> Int {
-  if length(xs: fabric_cell_expected_slots(host: operator_host_srv1)) > 0 { 1 } else { 0 }
+  if std.algebra.length(xs: gunbc.fabric.fabric_cell_converge.fabric_cell_expected_slots(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)) > 0 { 1 } else { 0 }
 }
 
 test fn the_production_shaped_srv1_observation_splits_on_the_scope_alone() -> Bool {
   let fabric = srv1_fabric_refusals()
-  match fleet_converge_apply_terminal(request: srv1_full_host_request()) {
-    FullyApplied => false
-    PartiallyApplied { refused_axis_count: n, owed: _, detail: d } =>
+  match gunbc.fleet.fleet_converge_plan.fleet_converge_apply_terminal(request: srv1_full_host_request()) {
+    gunbc.fleet.fleet_converge_terminal.FullyApplied => false
+    gunbc.fleet.fleet_converge_terminal.PartiallyApplied { refused_axis_count: n, owed: _, detail: d } =>
       n == 33 + fabric
         && string_contains(s: d, pattern: "slot=31")
         && string_contains(s: d, pattern: "activation=2")
         && string_contains(s: d, pattern: "cap=0")
         && string_contains(s: d, pattern: "timer=0")
         && string_contains(s: d, pattern: join(["fabric-cell=", to_string(fabric)], ""))
-    AwaitingCapability { capability: _ } => false
-    OwedReportContradiction { detail: _ } => false
+    gunbc.fleet.fleet_converge_terminal.AwaitingCapability { capability: _ } => false
+    gunbc.fleet.fleet_converge_terminal.OwedReportContradiction { detail: _ } => false
   }
-    && terminal_is_fully_applied(t: fleet_converge_apply_terminal(
-         request: LaunchEnvironmentConverge { host: witness_host_srv1, observed_timers: [] },
+    && terminal_is_fully_applied(t: gunbc.fleet.fleet_converge_plan.fleet_converge_apply_terminal(
+         request: gunbc.fleet.fleet_converge_plan.LaunchEnvironmentConverge { host: witness_host_srv1, observed_timers: [] },
        ))
 }
 
 test fn the_excluded_families_still_refuse_loudly_under_the_scope_that_owns_them() -> Bool {
   {
-    match fleet_converge_plan_artifact(
+    match gunbc.fleet.fleet_converge_plan.fleet_converge_plan_artifact(
     host: witness_host_srv1,
     prior_generation: 0,
     observed_timers: [],
-    observed_caps: derived_runner_slot_cap_members(),
+    observed_caps: gunbc.host.host_axis_caps.derived_runner_slot_cap_members(),
     observed_slots: srv1_production_shaped_slots(),
-    observed_fabric_cells: fabric_cell_observation_unobserved(host: operator_host_srv1),
-    observed_activation_readiness: runner_activation_readiness_unobserved_no_transaction,
-  observed_unit_standings: runner_unit_standings_unobserved_no_transaction,
-  observed_retirement: SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" },
-  observed_host_grants: witness_grants_rendered(host: witness_host_srv1),
+    observed_fabric_cells: gunbc.fabric.fabric_cell_observation_admission.fabric_cell_observation_unobserved(host: gunbc.fleet.fleet_host_identity.operator_host_srv1),
+    observed_activation_readiness: gunbc.runner.runner_service_activation.runner_activation_readiness_unobserved_no_transaction,
+  observed_unit_standings: gunbc.runner.runner_service_activation.runner_unit_standings_unobserved_no_transaction,
+  observed_retirement: (gunbc.runner.runner_slot_retirement.SlotRetirementEvidenceAbsent { cause: "this fixture binds no retirement observation" }),
+  observed_host_grants: test.claim.fleet.fleet_host_grant_fixture.witness_grants_rendered(host: witness_host_srv1),
   ) {
-      Absent => false
-      Present { value: artifact } => {
+      std.optional.Absent => false
+      std.optional.Present { value: artifact } => {
   string_contains(s: artifact.plan_body, pattern: "REFUSED-REMOVAL runner-slot")
         && string_contains(s: artifact.plan_body, pattern: "OwnershipUnknown")
         && string_contains(s: artifact.plan_body, pattern: "# slot-refusals=31")
@@ -506,19 +454,19 @@ test fn the_excluded_families_still_refuse_loudly_under_the_scope_that_owns_them
     }}
 }
 
-fn srv1_committed_members() -> List<RunnerSlotIdentity> {
-  match committed_slot_identities(host: operator_host_srv1) {
-    CommittedPopulationDerived { members: m } => m
-    CommittedPopulationWidthUnresolved { host: _, cause: _ } => []
+fn srv1_committed_members() -> std.types.List<gunbc.build_cache.build_cache_instance.RunnerSlotIdentity> {
+  match gunbc.runner.runner_slot_allocation.committed_slot_identities(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    gunbc.runner.runner_slot_allocation.CommittedPopulationDerived { members: m } => m
+    gunbc.runner.runner_slot_allocation.CommittedPopulationWidthUnresolved { host: _, cause: _ } => []
   }
 }
 
 test fn the_launch_environment_owns_no_runner_unit_and_no_runner_unit_owns_it() -> Bool {
-  let owned = map(deployment_owned_steps_retract_order(spec: deployment_spec_srv1()), s => s.path as String)
-  let concrete = map(srv1_committed_members(), i => runner_slot_unit_name(slot: i) as String)
-  let runner_units = concat([runner_unit_template_name as String], concrete)
-  length(xs: owned) > 0
-    && length(xs: concrete) > 0
+  let owned = map(gunbc.live_deploy.spec.deployment_owned_steps_retract_order(spec: gunbc.live_deploy.desired.deployment_spec_srv1()), s => s.path as String)
+  let concrete = map(srv1_committed_members(), i => gunbc.runner.runner_unit.runner_slot_unit_name(slot: i) as String)
+  let runner_units = concat([gunbc.runner.runner_unit.runner_unit_template_name as String], concrete)
+  std.algebra.length(xs: owned) > 0
+    && std.algebra.length(xs: concrete) > 0
     && !any(owned, p => any(runner_units, u => string_contains(s: p, pattern: u)))
-    && !any(owned, p => string_contains(s: p, pattern: runner_unit_prefix))
+    && !any(owned, p => string_contains(s: p, pattern: gunbc.runner.runner_unit.runner_unit_prefix))
 }

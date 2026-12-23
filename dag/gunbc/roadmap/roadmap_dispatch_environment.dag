@@ -1,82 +1,26 @@
 module gunbc.roadmap.roadmap_dispatch_environment
 
-import std.types { String, Bool, List, FilePath, NonEmptyStr }
-import std.upsert_decision {
-  UpsertDecision,
-  Refuse,
-  upsert_decision_label,
-}
-import std.realization_reconcile {
-  ReconciledEffect,
-  classify_reconciled,
-  EffectConverged,
-  EffectNotConverged,
-  NotApplied,
-}
-import gunbc.output_policy { OutcomeIsData }
-import gunbc.ensure {
-  EnsureObservation,
-  EnsureObserved,
-  EnsureAbsent,
-  EnsureInaccessible,
-  EnsurePlan,
-  EnsurePlanUnavailable,
-  ensure_reconcile,
-}
-import gunbc.roadmap.roadmap_execution_contract {
-  ExecutionCapability,
-  WorkItemExecutionContract,
-  ExecutionContractUnspecified,
-  ExecutionContract,
-  CapabilityRealization,
-  DispatchHostEnvironment,
-  execution_capability_label,
-  execution_capability_equal,
-  dispatch_required_capabilities,
-  dispatch_host_realization,
-  execution_contract_validation_summary,
-  ContractClosure,
-  ContractDeclaresNoValidation,
-  ContractClosesNothing,
-  ContractCloses,
-  ContractNotAgentWork,
-  non_agent_work_mode_label,
-  contract_closure,
-}
-import extdeps.languages.json.parse { json_text_parseable }
-import extdeps.languages.json.emit {
-  JsonValue,
-  serialize_json,
-  json_string,
-  json_bool,
-  json_array,
-  json_object,
-  json_kv,
-  serialize_json_object_prefix,
-}
-import extdeps.gunbc
-import extdeps.shell
 
 type GroundedCapabilityEnsure sole_constructor {
-  capability: ExecutionCapability
+  capability: gunbc.roadmap.roadmap_execution_contract.ExecutionCapability
   capability_label: String
   executable: String
-  decision: UpsertDecision<String>
+  decision: std.upsert_decision.UpsertDecision<String>
   evidence: String
 }
 
 type CapabilityEnsureReceipt
   = CapabilityGrounded { grounded: GroundedCapabilityEnsure }
   | CapabilityNotGrounded {
-      capability: ExecutionCapability,
+      capability: gunbc.roadmap.roadmap_execution_contract.ExecutionCapability,
       capability_label: String,
       executable: String,
-      decision: UpsertDecision<String>,
+      decision: std.upsert_decision.UpsertDecision<String>,
       evidence: String,
       reason: String,
     }
 
-fn receipt_capability(receipt: CapabilityEnsureReceipt) -> ExecutionCapability {
+fn receipt_capability(receipt: CapabilityEnsureReceipt) -> gunbc.roadmap.roadmap_execution_contract.ExecutionCapability {
   match receipt {
     CapabilityGrounded { grounded: g } => g.capability
     CapabilityNotGrounded { capability: c, capability_label: _, executable: _, decision: _, evidence: _, reason: _ } => c
@@ -91,38 +35,38 @@ fn receipt_capability(receipt: CapabilityEnsureReceipt) -> ExecutionCapability {
 
 type DispatchEnvironmentAdmission
   = EnvironmentAdmitted {
-      receipts: List<CapabilityEnsureReceipt>,
+      receipts: std.types.List<CapabilityEnsureReceipt>,
       validation_summary: String,
     }
   | EnvironmentRefused {
-      receipts: List<CapabilityEnsureReceipt>,
+      receipts: std.types.List<CapabilityEnsureReceipt>,
       validation_summary: String,
       reason: String,
     }
 
-fn no_capability_plan(reason: String) -> EnsurePlan<String> {
-  EnsurePlanUnavailable { reason: reason }
+fn no_capability_plan(reason: String) -> gunbc.ensure.EnsurePlan<String> {
+  gunbc.ensure.EnsurePlanUnavailable { reason: reason }
 }
 
-fn ensure_observation_evidence(observation: EnsureObservation<String>) -> String {
+fn ensure_observation_evidence(observation: gunbc.ensure.EnsureObservation<String>) -> String {
   match observation {
-    EnsureObserved { evidence } => evidence
-    EnsureAbsent { reason } => reason
-    EnsureInaccessible { reason } => reason
+    gunbc.ensure.EnsureObserved { evidence } => evidence
+    gunbc.ensure.EnsureAbsent { reason } => reason
+    gunbc.ensure.EnsureInaccessible { reason } => reason
   }
 }
 
-fn capability_mismatch_reason(realization: CapabilityRealization) -> String {
+fn capability_mismatch_reason(realization: gunbc.roadmap.roadmap_execution_contract.CapabilityRealization) -> String {
   join([
-    execution_capability_label(capability: realization.capability),
+    gunbc.roadmap.roadmap_execution_contract.execution_capability_label(capability: realization.capability),
     " identity probe did not match ",
     realization.identity_contains as String,
   ], "")
 }
 
 fn capability_ensure_receipt(
-  realization: CapabilityRealization,
-  observation: EnsureObservation<String>,
+  realization: gunbc.roadmap.roadmap_execution_contract.CapabilityRealization,
+  observation: gunbc.ensure.EnsureObservation<String>,
   identity_matches: Bool,
 ) -> CapabilityEnsureReceipt
   admit_callers: [
@@ -131,7 +75,7 @@ fn capability_ensure_receipt(
     decl_ref(module_path: "test.claim.capability_ensure_fixture", decl_name: "refused_capability_ensure_witness_fixture"),
   ]
 {
-  let reconciled = ensure_reconcile(
+  let reconciled = gunbc.ensure.ensure_reconcile(
     policy: realization.ensure_policy,
     before: observation,
     before_satisfies: identity_matches,
@@ -139,30 +83,30 @@ fn capability_ensure_receipt(
     plan: no_capability_plan(
       reason: join([
         "no capability-specific provisioner is modeled for ",
-        execution_capability_label(capability: realization.capability),
+        gunbc.roadmap.roadmap_execution_contract.execution_capability_label(capability: realization.capability),
         "; generic Ensure cannot choose an installer",
       ], ""),
     ),
-    application: NotApplied,
+    application: std.realization_reconcile.NotApplied,
     after: observation,
     after_satisfies: identity_matches,
     after_mismatch_reason: capability_mismatch_reason(realization: realization),
   )
-  match classify_reconciled(r: reconciled) {
-    EffectConverged { converged: c } =>
+  match std.realization_reconcile.classify_reconciled(r: reconciled) {
+    std.realization_reconcile.EffectConverged { converged: c } =>
       CapabilityGrounded {
         grounded: GroundedCapabilityEnsure {
           capability: realization.capability,
-          capability_label: execution_capability_label(capability: realization.capability),
+          capability_label: gunbc.roadmap.roadmap_execution_contract.execution_capability_label(capability: realization.capability),
           executable: realization.executable as String,
           decision: c.decision,
           evidence: c.evidence,
         },
       }
-    EffectNotConverged { reason: why, attempt: a } =>
+    std.realization_reconcile.EffectNotConverged { reason: why, attempt: a } =>
       CapabilityNotGrounded {
         capability: realization.capability,
-        capability_label: execution_capability_label(capability: realization.capability),
+        capability_label: gunbc.roadmap.roadmap_execution_contract.execution_capability_label(capability: realization.capability),
         executable: realization.executable as String,
         decision: a.decision,
         evidence: ensure_observation_evidence(observation: observation),
@@ -171,22 +115,22 @@ fn capability_ensure_receipt(
   }
 }
 
-fn missing_capability_reason(cap: ExecutionCapability) -> String {
+fn missing_capability_reason(cap: gunbc.roadmap.roadmap_execution_contract.ExecutionCapability) -> String {
   join([
     "host environment has no realization for required capability ",
-    execution_capability_label(capability: cap),
+    gunbc.roadmap.roadmap_execution_contract.execution_capability_label(capability: cap),
   ], "")
 }
 
 fn missing_capability_receipt(
-  cap: ExecutionCapability,
+  cap: gunbc.roadmap.roadmap_execution_contract.ExecutionCapability,
 ) -> CapabilityEnsureReceipt {
   CapabilityNotGrounded {
     capability: cap,
-    capability_label: execution_capability_label(capability: cap),
+    capability_label: gunbc.roadmap.roadmap_execution_contract.execution_capability_label(capability: cap),
     executable: "",
-    decision: Refuse {
-      reason: missing_capability_reason(cap: cap) as NonEmptyStr,
+    decision: std.upsert_decision.Refuse {
+      reason: missing_capability_reason(cap: cap) as std.types.NonEmptyStr,
     },
     evidence: "",
     reason: missing_capability_reason(cap: cap),
@@ -194,16 +138,16 @@ fn missing_capability_receipt(
 }
 
 fn capability_ensure_observe(
-  realization: CapabilityRealization,
+  realization: gunbc.roadmap.roadmap_execution_contract.CapabilityRealization,
 ) -> CapabilityEnsureReceipt {
-  let executable = shell.Test.IsExecutable(
+  let executable = extdeps.shell.shell.Test.IsExecutable(
     path: realization.executable,
-    expect: OutcomeIsData,
+    expect: gunbc.output_policy.OutcomeIsData,
   )
   if !executable.executable {
     capability_ensure_receipt(
       realization: realization,
-      observation: EnsureAbsent {
+      observation: gunbc.ensure.EnsureAbsent {
         reason: join([
           "required executable is absent or not executable: ",
           realization.executable as String,
@@ -212,11 +156,11 @@ fn capability_ensure_observe(
       identity_matches: false,
     )
   } else {
-    let result = gunbc.WitnessBin.Run(
-      workdir: "/" as FilePath,
+    let result = extdeps.gunbc.gunbc.WitnessBin.Run(
+      workdir: "/" as std.types.FilePath,
       bin_path: realization.executable,
       args: realization.identity_args,
-      expect: OutcomeIsData,
+      expect: gunbc.output_policy.OutcomeIsData,
     )
     let evidence = join([
       "exit=", to_string(result.exit_code),
@@ -225,7 +169,7 @@ fn capability_ensure_observe(
     ], "")
     capability_ensure_receipt(
       realization: realization,
-      observation: EnsureObserved { evidence: evidence },
+      observation: gunbc.ensure.EnsureObserved { evidence: evidence },
       identity_matches: result.success
         && string_contains(
           s: join([result.stdout, "\n", result.stderr], ""),
@@ -236,10 +180,10 @@ fn capability_ensure_observe(
 }
 
 fn capability_receipt_for_requirement(
-  environment: DispatchHostEnvironment,
-  cap: ExecutionCapability,
+  environment: gunbc.roadmap.roadmap_execution_contract.DispatchHostEnvironment,
+  cap: gunbc.roadmap.roadmap_execution_contract.ExecutionCapability,
 ) -> CapabilityEnsureReceipt {
-  match dispatch_host_realization(environment: environment, capability: cap) {
+  match gunbc.roadmap.roadmap_execution_contract.dispatch_host_realization(environment: environment, capability: cap) {
     Present { value: realization } =>
       capability_ensure_observe(realization: realization)
     Absent =>
@@ -249,9 +193,9 @@ fn capability_receipt_for_requirement(
 
 fn receipt_matches_requirement(
   receipt: CapabilityEnsureReceipt,
-  cap: ExecutionCapability,
+  cap: gunbc.roadmap.roadmap_execution_contract.ExecutionCapability,
 ) -> Bool {
-  execution_capability_equal(a: receipt_capability(receipt: receipt), b: cap)
+  gunbc.roadmap.roadmap_execution_contract.execution_capability_equal(a: receipt_capability(receipt: receipt), b: cap)
 }
 
 type CapabilityAdmissionScan
@@ -259,7 +203,7 @@ type CapabilityAdmissionScan
   | CapabilityRefusalFound { reason: String }
 
 fn capability_admission_scan(
-  receipts: List<CapabilityEnsureReceipt>,
+  receipts: std.types.List<CapabilityEnsureReceipt>,
 ) -> CapabilityAdmissionScan {
   fold(receipts, init: AllCapabilitiesGrounded, f: fn(acc, receipt) {
     match acc {
@@ -281,11 +225,11 @@ fn capability_admission_scan(
 }
 
 fn dispatch_environment_admission_decision(
-  contract: WorkItemExecutionContract,
-  receipts: List<CapabilityEnsureReceipt>,
+  contract: gunbc.roadmap.roadmap_execution_contract.WorkItemExecutionContract,
+  receipts: std.types.List<CapabilityEnsureReceipt>,
   validation_summary: String,
 ) -> DispatchEnvironmentAdmission {
-  let required = dispatch_required_capabilities(contract: contract)
+  let required = gunbc.roadmap.roadmap_execution_contract.dispatch_required_capabilities(contract: contract)
   let exact_coverage = count(receipts) == count(required)
     && all(
       required,
@@ -296,26 +240,26 @@ fn dispatch_environment_admission_decision(
               receipt_matches_requirement(receipt: receipt, cap: cap)),
         ) == 1,
     )
-  match contract_closure(contract: contract) {
-    ContractDeclaresNoValidation =>
+  match gunbc.roadmap.roadmap_execution_contract.contract_closure(contract: contract) {
+    gunbc.roadmap.roadmap_execution_contract.ContractDeclaresNoValidation =>
     EnvironmentRefused {
       receipts: receipts,
       validation_summary: validation_summary,
       reason: "work item execution contract is unspecified; dispatch will not guess validation or dependencies",
     }
-    ContractClosesNothing =>
+    gunbc.roadmap.roadmap_execution_contract.ContractClosesNothing =>
     EnvironmentRefused {
       receipts: receipts,
       validation_summary: validation_summary,
       reason: "work item execution contract declares no validation operations; a contract that closes nothing cannot admit dispatch",
     }
-    ContractNotAgentWork { mode } =>
+    gunbc.roadmap.roadmap_execution_contract.ContractNotAgentWork { mode } =>
     EnvironmentRefused {
       receipts: receipts,
       validation_summary: validation_summary,
-      reason: join([non_agent_work_mode_label(mode: mode), ": this work is not for an agent"], ""),
+      reason: join([gunbc.roadmap.roadmap_execution_contract.non_agent_work_mode_label(mode: mode), ": this work is not for an agent"], ""),
     }
-    ContractCloses { validations: _ } =>
+    gunbc.roadmap.roadmap_execution_contract.ContractCloses { validations: _ } =>
     if !exact_coverage {
     EnvironmentRefused {
       receipts: receipts,
@@ -341,16 +285,16 @@ fn dispatch_environment_admission_decision(
 }
 
 fn dispatch_environment_admit(
-  contract: WorkItemExecutionContract,
-  environment: DispatchHostEnvironment,
+  contract: gunbc.roadmap.roadmap_execution_contract.WorkItemExecutionContract,
+  environment: gunbc.roadmap.roadmap_execution_contract.DispatchHostEnvironment,
 ) -> DispatchEnvironmentAdmission {
-  let receipts = dispatch_required_capabilities(contract: contract)
+  let receipts = gunbc.roadmap.roadmap_execution_contract.dispatch_required_capabilities(contract: contract)
     |> map(cap =>
       capability_receipt_for_requirement(environment: environment, cap: cap))
   dispatch_environment_admission_decision(
     contract: contract,
     receipts: receipts,
-    validation_summary: execution_contract_validation_summary(
+    validation_summary: gunbc.roadmap.roadmap_execution_contract.execution_contract_validation_summary(
       contract: contract,
       environment: environment,
     ),
@@ -377,16 +321,16 @@ fn receipt_status_label(status: DispatchEnvironmentReceiptStatus) -> String {
 fn dispatch_environment_receipt_identity_prefix(
   status: DispatchEnvironmentReceiptStatus,
 ) -> String {
-  serialize_json_object_prefix(members: [
-    json_kv(key: "schema", value: json_string(s: dispatch_environment_receipt_schema)),
-    json_kv(key: "status", value: json_string(s: receipt_status_label(status: status))),
+  extdeps.languages.json.emit.serialize_json_object_prefix(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: dispatch_environment_receipt_schema)),
+    extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: receipt_status_label(status: status))),
   ])
 }
 
 fn dispatch_environment_receipt_decode(
   receipt: String,
 ) -> DispatchEnvironmentReceiptDecode {
-  if !json_text_parseable(s: receipt) {
+  if !extdeps.languages.json.parse.json_text_parseable(s: receipt) {
     ReceiptUndecodable { reason: "admission receipt is not one well-formed JSON value" }
   } else if starts_with(
     s: receipt,
@@ -405,19 +349,19 @@ fn dispatch_environment_receipt_decode(
   }
 }
 
-fn capability_ensure_receipt_json(receipt: CapabilityEnsureReceipt) -> JsonValue {
+fn capability_ensure_receipt_json(receipt: CapabilityEnsureReceipt) -> extdeps.languages.json.emit.JsonValue {
   match receipt {
     CapabilityGrounded { grounded: g } =>
-      json_object(members: [
-        json_kv(key: "capability", value: json_string(s: g.capability_label)),
-        json_kv(key: "executable", value: json_string(s: g.executable)),
-        json_kv(
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "capability", value: extdeps.languages.json.emit.json_string(s: g.capability_label)),
+        extdeps.languages.json.emit.json_kv(key: "executable", value: extdeps.languages.json.emit.json_string(s: g.executable)),
+        extdeps.languages.json.emit.json_kv(
           key: "decision",
-          value: json_string(s: upsert_decision_label(decision: g.decision)),
+          value: extdeps.languages.json.emit.json_string(s: std.upsert_decision.upsert_decision_label(decision: g.decision)),
         ),
-        json_kv(key: "grounded", value: json_bool(b: true)),
-        json_kv(key: "evidence", value: json_string(s: g.evidence)),
-        json_kv(key: "reason", value: json_string(s: "")),
+        extdeps.languages.json.emit.json_kv(key: "grounded", value: extdeps.languages.json.emit.json_bool(b: true)),
+        extdeps.languages.json.emit.json_kv(key: "evidence", value: extdeps.languages.json.emit.json_string(s: g.evidence)),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: "")),
       ])
     CapabilityNotGrounded {
       capability: _,
@@ -427,16 +371,16 @@ fn capability_ensure_receipt_json(receipt: CapabilityEnsureReceipt) -> JsonValue
       evidence: evidence,
       reason: why,
     } =>
-      json_object(members: [
-        json_kv(key: "capability", value: json_string(s: label)),
-        json_kv(key: "executable", value: json_string(s: exe)),
-        json_kv(
+      extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "capability", value: extdeps.languages.json.emit.json_string(s: label)),
+        extdeps.languages.json.emit.json_kv(key: "executable", value: extdeps.languages.json.emit.json_string(s: exe)),
+        extdeps.languages.json.emit.json_kv(
           key: "decision",
-          value: json_string(s: upsert_decision_label(decision: decision)),
+          value: extdeps.languages.json.emit.json_string(s: std.upsert_decision.upsert_decision_label(decision: decision)),
         ),
-        json_kv(key: "grounded", value: json_bool(b: false)),
-        json_kv(key: "evidence", value: json_string(s: evidence)),
-        json_kv(key: "reason", value: json_string(s: why)),
+        extdeps.languages.json.emit.json_kv(key: "grounded", value: extdeps.languages.json.emit.json_bool(b: false)),
+        extdeps.languages.json.emit.json_kv(key: "evidence", value: extdeps.languages.json.emit.json_string(s: evidence)),
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: why)),
       ])
   }
 }
@@ -446,31 +390,31 @@ fn dispatch_environment_admission_json(
 ) -> String {
   match admission {
     EnvironmentAdmitted { receipts, validation_summary } =>
-      serialize_json(v: json_object(members: [
-        json_kv(key: "schema", value: json_string(s: dispatch_environment_receipt_schema)),
-        json_kv(
+      extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: dispatch_environment_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(
           key: "status",
-          value: json_string(s: receipt_status_label(status: ReceiptAdmitted)),
+          value: extdeps.languages.json.emit.json_string(s: receipt_status_label(status: ReceiptAdmitted)),
         ),
-        json_kv(key: "validation", value: json_string(s: validation_summary)),
-        json_kv(
+        extdeps.languages.json.emit.json_kv(key: "validation", value: extdeps.languages.json.emit.json_string(s: validation_summary)),
+        extdeps.languages.json.emit.json_kv(
           key: "receipts",
-          value: json_array(elements: map(receipts, receipt =>
+          value: extdeps.languages.json.emit.json_array(elements: map(receipts, receipt =>
             capability_ensure_receipt_json(receipt: receipt))),
         ),
       ]))
     EnvironmentRefused { receipts, validation_summary, reason } =>
-      serialize_json(v: json_object(members: [
-        json_kv(key: "schema", value: json_string(s: dispatch_environment_receipt_schema)),
-        json_kv(
+      extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+        extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: dispatch_environment_receipt_schema)),
+        extdeps.languages.json.emit.json_kv(
           key: "status",
-          value: json_string(s: receipt_status_label(status: ReceiptRefused)),
+          value: extdeps.languages.json.emit.json_string(s: receipt_status_label(status: ReceiptRefused)),
         ),
-        json_kv(key: "reason", value: json_string(s: reason)),
-        json_kv(key: "validation", value: json_string(s: validation_summary)),
-        json_kv(
+        extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: reason)),
+        extdeps.languages.json.emit.json_kv(key: "validation", value: extdeps.languages.json.emit.json_string(s: validation_summary)),
+        extdeps.languages.json.emit.json_kv(
           key: "receipts",
-          value: json_array(elements: map(receipts, receipt =>
+          value: extdeps.languages.json.emit.json_array(elements: map(receipts, receipt =>
             capability_ensure_receipt_json(receipt: receipt))),
         ),
       ]))

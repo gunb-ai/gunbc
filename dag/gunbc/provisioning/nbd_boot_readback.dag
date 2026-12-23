@@ -1,27 +1,9 @@
 module gunbc.provisioning.nbd_boot_readback
 
-import std.types { Bool, String, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.decl_ref { decl_ref }
-import std.algebra { list_head, skip }
-import extdeps.uri.percent_encoding { uri_component_is_unreserved }
-import extdeps.bmc.http { bmc_positive_seconds_of, bmc_positive_seconds_words }
-import std.measure { Second, second }
-import extdeps.tools.curl { curl_http_code_write_out_format }
-import gunbc.tools.bmc_onboard { boot_override_body }
-import gunbc.host.managed_host_boot_once { BootOnceSetting, boot_once_intended_setting, boot_once_setting_matches }
-import gunbc.auth.netrc_binding { NetrcBinding, netrc_binding_path }
-import std.goal_assessment { ObservationEstablished, ObservationRefused }
-import extdeps.bmc.types { BootTargetCd, redfish_boot_target_wire, redfish_boot_override_enabled_wire, redfish_boot_override_mode_wire }
-import extdeps.bmc.redfish_boot_override { redfish_boot_override_of_system_object }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, FieldRead, json_field_string }
-import extdeps.bmc.access_profile { RedfishRoute }
-import gunbc.machine_intake.access { BootDeliveryTarget, ControllerAddressedTarget, same_boot_delivery_target }
-import gunbc.boot_artifact_delivery { BootControlTarget, BootFromRemovableMedia, BootControlRouteBasis, BootControlRouteOnController }
 
 type NbdPostSetReading sole_constructor {
-  recipient: BootDeliveryTarget
-  system_locator: NonEmptyStr
+  recipient: gunbc.machine_intake.access.BootDeliveryTarget
+  system_locator: std.types.NonEmptyStr
   body: String
 }
 
@@ -34,18 +16,18 @@ type NbdBootReadbackVerdict
   | NbdBootReadbackRouteUnsupported
 
 fn nbd_boot_readback_verdict(
-  recipient: BootDeliveryTarget, control: BootControlTarget, route: BootControlRouteBasis,
+  recipient: gunbc.machine_intake.access.BootDeliveryTarget, control: gunbc.boot_artifact_delivery.BootControlTarget, route: gunbc.boot_artifact_delivery.BootControlRouteBasis,
   observed: NbdPostSetReading?,
 ) -> NbdBootReadbackVerdict {
   match recipient {
-    ControllerAddressedTarget {} => match route {
-      BootControlRouteOnController { observation: o } => match o.route {
-        RedfishRoute { system_locator } =>
-          if (control == BootFromRemovableMedia) {
+    gunbc.machine_intake.access.ControllerAddressedTarget {} => match route {
+      gunbc.boot_artifact_delivery.BootControlRouteOnController { observation: o } => match o.route {
+        extdeps.bmc.access_profile.RedfishRoute { system_locator } =>
+          if (control == gunbc.boot_artifact_delivery.BootFromRemovableMedia) {
             match observed {
-              Absent => NbdBootReadbackUnavailable
-              Present { value: reading } =>
-                if !same_boot_delivery_target(left: recipient, right: reading.recipient) {
+              std.optional.Absent => NbdBootReadbackUnavailable
+              std.optional.Present { value: reading } =>
+                if !gunbc.machine_intake.access.same_boot_delivery_target(left: recipient, right: reading.recipient) {
                   NbdBootReadbackForAnotherRecipient
                 } else if reading.system_locator != system_locator {
                   NbdBootReadbackForAnotherSystem
@@ -62,21 +44,21 @@ fn nbd_boot_readback_verdict(
   }
 }
 
-fn nbd_boot_system_readback(system_locator: NonEmptyStr, body: String) -> NbdBootReadbackVerdict {
-  match parse_json_document(s: body) {
-    JsonDocumentParsed { value: doc } => match json_field_string(obj: doc, key: "@odata.id") {
-      FieldRead { value: resource } => if (resource != (system_locator as String)) {
+fn nbd_boot_system_readback(system_locator: std.types.NonEmptyStr, body: String) -> NbdBootReadbackVerdict {
+  match extdeps.languages.json.parse.parse_json_document(s: body) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => match extdeps.languages.json.parse.json_field_string(obj: doc, key: "@odata.id") {
+      extdeps.languages.json.parse.FieldRead { value: resource } => if (resource != (system_locator as String)) {
         NbdBootReadbackForAnotherSystem
       } else {
-        match redfish_boot_override_of_system_object(doc: doc) {
-          ObservationEstablished { observed: r } => match r.mode {
-            Present { value: mode } =>
-              if boot_once_setting_matches(expected: boot_once_intended_setting(target: BootTargetCd), observed: BootOnceSetting { target: r.target, enabled: r.enabled, mode: mode }) {
+        match extdeps.bmc.redfish_boot_override.redfish_boot_override_of_system_object(doc: doc) {
+          std.goal_assessment.ObservationEstablished { observed: r } => match r.mode {
+            std.optional.Present { value: mode } =>
+              if gunbc.host.managed_host_boot_once.boot_once_setting_matches(expected: gunbc.host.managed_host_boot_once.boot_once_intended_setting(target: extdeps.bmc.types.BootTargetCd), observed: (gunbc.host.managed_host_boot_once.BootOnceSetting { target: r.target, enabled: r.enabled, mode: mode })) {
                 NbdBootReadbackMatched
               } else { NbdBootReadbackWrongOverride }
-            Absent => NbdBootReadbackUnavailable
+            std.optional.Absent => NbdBootReadbackUnavailable
           }
-          ObservationRefused {} => NbdBootReadbackUnavailable
+          std.goal_assessment.ObservationRefused {} => NbdBootReadbackUnavailable
         }
       }
       _ => NbdBootReadbackUnavailable
@@ -85,64 +67,64 @@ fn nbd_boot_system_readback(system_locator: NonEmptyStr, body: String) -> NbdBoo
   }
 }
 
-fn nbd_system_locator_admitted(locator: NonEmptyStr) -> Bool {
+fn nbd_system_locator_admitted(locator: std.types.NonEmptyStr) -> Bool {
   let parts = split(s: locator as String, delimiter: "/")
-  match list_head(xs: skip(xs: parts, n: 4)) {
-    Present { value: member } => member != "" && member != "." && member != ".."
-      && all(member.chars(), cp => uri_component_is_unreserved(cp: cp))
+  match std.algebra.list_head(xs: std.algebra.skip(xs: parts, n: 4)) {
+    std.optional.Present { value: member } => member != "" && member != "." && member != ".."
+      && all(member.chars(), cp => extdeps.uri.percent_encoding.uri_component_is_unreserved(cp: cp))
       && locator as String == concat("/redfish/v1/Systems/", member)
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn nbd_authority_admitted(host: NonEmptyStr) -> Bool {
+fn nbd_authority_admitted(host: std.types.NonEmptyStr) -> Bool {
   let parts = split(s: host as String, delimiter: ":")
-  match list_head(xs: parts) {
-    Present { value: name } =>
-      name != "" && all(name.chars(), cp => uri_component_is_unreserved(cp: cp))
+  match std.algebra.list_head(xs: parts) {
+    std.optional.Present { value: name } =>
+      name != "" && all(name.chars(), cp => extdeps.uri.percent_encoding.uri_component_is_unreserved(cp: cp))
         && (length(xs: parts) == 1 || (length(xs: parts) == 2 &&
-          match list_head(xs: skip(xs: parts, n: 1)) {
-            Present { value: port } => port != "" && all(port.chars(), cp => cp >= 48 && cp <= 57)
-            Absent => false
+          match std.algebra.list_head(xs: std.algebra.skip(xs: parts, n: 1)) {
+            std.optional.Present { value: port } => port != "" && all(port.chars(), cp => cp >= 48 && cp <= 57)
+            std.optional.Absent => false
           }))
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 fn nbd_boot_override_body() -> String {
-  let setting = boot_once_intended_setting(target: BootTargetCd)
-  boot_override_body(
-    target: redfish_boot_target_wire(t: setting.target) as String,
-    enabled: redfish_boot_override_enabled_wire(e: setting.enabled) as String,
-    mode: redfish_boot_override_mode_wire(m: setting.mode) as String,
+  let setting = gunbc.host.managed_host_boot_once.boot_once_intended_setting(target: extdeps.bmc.types.BootTargetCd)
+  gunbc.tools.bmc_onboard.boot_override_body(
+    target: extdeps.bmc.types.redfish_boot_target_wire(t: setting.target) as String,
+    enabled: extdeps.bmc.types.redfish_boot_override_enabled_wire(e: setting.enabled) as String,
+    mode: extdeps.bmc.types.redfish_boot_override_mode_wire(m: setting.mode) as String,
   )
 }
 
-data nbd_boot_request_budget: Second = second(count: 15)
+data nbd_boot_request_budget: std.measure.Second = std.measure.second(count: 15)
 
 fn nbd_post_set_reading(
-  recipient: BootDeliveryTarget, locator: NonEmptyStr, credential: NetrcBinding,
+  recipient: gunbc.machine_intake.access.BootDeliveryTarget, locator: std.types.NonEmptyStr, credential: gunbc.auth.netrc_binding.NetrcBinding,
 ) -> NbdPostSetReading? admit_callers: [
-  decl_ref(module_path: "gunbc.nbd_proxy_virtual_media_install", decl_name: "os_install_actuator_boot_step_reading"),
+  std.decl_ref.decl_ref(module_path: "gunbc.nbd_proxy_virtual_media_install", decl_name: "os_install_actuator_boot_step_reading"),
 ] {
   match recipient {
-    ControllerAddressedTarget { endpoint } =>
+    gunbc.machine_intake.access.ControllerAddressedTarget { endpoint } =>
       if nbd_system_locator_admitted(locator: locator) && nbd_authority_admitted(host: endpoint.host) {
-        let timeout = match bmc_positive_seconds_of(value: nbd_boot_request_budget) {
-          Present { value: bound } => bmc_positive_seconds_words(duration: bound)
-          Absent => return none
+        let timeout = match extdeps.bmc.http.bmc_positive_seconds_of(value: nbd_boot_request_budget) {
+          std.optional.Present { value: bound } => extdeps.bmc.http.bmc_positive_seconds_words(duration: bound)
+          std.optional.Absent => return none
         }
-        let netrc = netrc_binding_path(binding: credential) as NonEmptyStr
-        written = redfish.Http.SetOneShotUefiCd(
+        let netrc = gunbc.auth.netrc_binding.netrc_binding_path(binding: credential) as std.types.NonEmptyStr
+        written = extdeps.bmc.http.redfish.Http.SetOneShotUefiCd(
           bmc_host: endpoint.host, system_locator: locator, netrc_file: netrc,
-          body: nbd_boot_override_body(), write_out: curl_http_code_write_out_format as NonEmptyStr, max_seconds: timeout,
+          body: nbd_boot_override_body(), write_out: extdeps.tools.curl.curl_http_code_write_out_format as std.types.NonEmptyStr, max_seconds: timeout,
         )
         if written.success && (written.status == "200" || written.status == "204") {
-          reading = redfish.Http.ReadOneShotSystem(
-            bmc_host: endpoint.host, system_locator: locator, netrc_file: netrc, write_out: concat("%\{stderr\}", curl_http_code_write_out_format) as NonEmptyStr, max_seconds: timeout,
+          reading = extdeps.bmc.http.redfish.Http.ReadOneShotSystem(
+            bmc_host: endpoint.host, system_locator: locator, netrc_file: netrc, write_out: concat("%\{stderr\}", extdeps.tools.curl.curl_http_code_write_out_format) as std.types.NonEmptyStr, max_seconds: timeout,
           )
           if reading.success && reading.status == "200" {
-            Present { value: NbdPostSetReading { recipient: recipient, system_locator: locator, body: reading.body } }
+            std.optional.Present { value: NbdPostSetReading { recipient: recipient, system_locator: locator, body: reading.body } }
           } else { none }
         } else { none }
       } else { none }

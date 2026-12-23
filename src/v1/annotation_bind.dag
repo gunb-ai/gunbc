@@ -1,44 +1,19 @@
 module v1.compiler.annotation_bind
 
-import std.types { Bool, Int, String, SourceSpan, List }
-import std.occurrence_identity {
-  OccurrenceId,
-  OccurrenceIndexEntry,
-  OccurrenceTransport
-}
-import extdeps.languages.dag.syntax { strip_line_comment_delimiter }
-import std.source_annotation {
-  AnnotationGap,
-  AnnotationRegion,
-  AnnotationScope,
-  FileScope,
-  OccurrenceScope,
-  ErasedSourceRegion,
-  NormalizedAnnotationCapture,
-  SourceAnnotationGraph,
-  KeyedAnnotationRow,
-  SourceAnnotationDebt,
-  UnboundAnnotationCapture,
-  attach_annotations,
-  source_annotation_graph_rows
-}
-import v1.compiler.parse {
-  ParsedSourceExtents
-}
 
-fn ancestor_depth(entry: OccurrenceIndexEntry) -> Int {
+fn ancestor_depth(entry: std.occurrence_identity.OccurrenceIndexEntry) -> Int {
   count(entry.containment.ancestors)
 }
 
 type SweptRegion {
-  scope: AnnotationScope
-  extent: SourceSpan
+  scope: std.source_annotation.AnnotationScope
+  extent: std.types.SourceSpan
   depth: Int
 }
 
 type RegionSweepAcc {
-  open: List<SweptRegion>
-  regions: List<AnnotationRegion>
+  open: std.types.List<SweptRegion>
+  regions: std.types.List<std.source_annotation.AnnotationRegion>
 }
 
 fn erased_region_depth() -> Int {
@@ -58,11 +33,11 @@ fn swept_region_key(r: SweptRegion) -> String {
   concat(zero_padded(n: r.extent.start, width: 12), zero_padded(n: 999999999999 - r.extent.end, width: 12), zero_padded(n: r.depth, width: 12))
 }
 
-fn swept_region_order(regions: List<SweptRegion>) -> List<SweptRegion> {
+fn swept_region_order(regions: std.types.List<SweptRegion>) -> std.types.List<SweptRegion> {
   regions |> sort_by(r => swept_region_key(r: r))
 }
 
-fn close_regions_ending_by(open: List<SweptRegion>, at: Int) -> List<SweptRegion> {
+fn close_regions_ending_by(open: std.types.List<SweptRegion>, at: Int) -> std.types.List<SweptRegion> {
   match open |> last {
     Present { value: top } =>
       if top.extent.end <= at { close_regions_ending_by(open: open |> take(count(open) - 1), at: at) } else { open }
@@ -74,22 +49,22 @@ fn region_sweep_step(acc: RegionSweepAcc, region: SweptRegion) -> RegionSweepAcc
   let open = close_regions_ending_by(open: acc.open, at: region.extent.start)
   let parent = match open |> last {
     Present { value: top } => top.scope
-    Absent => FileScope
+    Absent => std.source_annotation.FileScope
   }
   RegionSweepAcc {
     open: list_push(open, region),
-    regions: list_push(acc.regions, AnnotationRegion { scope: region.scope, extent: region.extent, parent: parent }),
+    regions: list_push(acc.regions, std.source_annotation.AnnotationRegion { scope: region.scope, extent: region.extent, parent: parent }),
   }
 }
 
-fn annotation_regions(transport: OccurrenceTransport, extents: ParsedSourceExtents) -> List<AnnotationRegion> {
+fn annotation_regions(transport: std.occurrence_identity.OccurrenceTransport, extents: v1.compiler.parse.ParsedSourceExtents) -> std.types.List<std.source_annotation.AnnotationRegion> {
   let recorded = fold(extents.extents, init: empty_map(), f: (acc, row) => map_insert(acc, row.occurrence.value, row.extent))
   let occurrences = fold(transport.index.entries, init: [], f: (acc, entry) =>
     match map_get(recorded, entry.projection.occurrence.value) {
-      Present { value: extent } => list_push(acc, SweptRegion { scope: OccurrenceScope { occurrence: entry.projection.occurrence }, extent: extent, depth: ancestor_depth(entry: entry) })
+      Present { value: extent } => list_push(acc, SweptRegion { scope: std.source_annotation.OccurrenceScope { occurrence: entry.projection.occurrence }, extent: extent, depth: ancestor_depth(entry: entry) })
       Absent => acc
     })
-  let erased = extents.erased_scopes |> map(scope => SweptRegion { scope: ErasedSourceRegion { extent: scope.extent }, extent: scope.extent, depth: erased_region_depth() })
+  let erased = extents.erased_scopes |> map(scope => SweptRegion { scope: std.source_annotation.ErasedSourceRegion { extent: scope.extent }, extent: scope.extent, depth: erased_region_depth() })
   let swept = fold(
     swept_region_order(regions: concat(occurrences, erased)),
     init: RegionSweepAcc { open: [], regions: [] },
@@ -99,23 +74,23 @@ fn annotation_regions(transport: OccurrenceTransport, extents: ParsedSourceExten
 }
 
 type RegionKeyIndex {
-  parent_of: Map<AnnotationScope, AnnotationScope>
-  step_of: Map<AnnotationScope, String>
+  parent_of: Map<std.source_annotation.AnnotationScope, std.source_annotation.AnnotationScope>
+  step_of: Map<std.source_annotation.AnnotationScope, String>
 }
 
-fn region_label(scope: AnnotationScope, names: Map<Int, String>) -> String {
+fn region_label(scope: std.source_annotation.AnnotationScope, names: Map<Int, String>) -> String {
   match scope {
-    FileScope => ""
-    OccurrenceScope { occurrence: o } =>
+    std.source_annotation.FileScope => ""
+    std.source_annotation.OccurrenceScope { occurrence: o } =>
       match map_get(names, o.value) {
         Present { value: n } => n
         Absent => "?"
       }
-    ErasedSourceRegion { extent: _ } => "()"
+    std.source_annotation.ErasedSourceRegion { extent: _ } => "()"
   }
 }
 
-fn region_key_index(transport: OccurrenceTransport, regions: List<AnnotationRegion>) -> RegionKeyIndex {
+fn region_key_index(transport: std.occurrence_identity.OccurrenceTransport, regions: std.types.List<std.source_annotation.AnnotationRegion>) -> RegionKeyIndex {
   let names = fold(transport.index.entries, init: empty_map(), f: (acc, entry) =>
     map_insert(acc, entry.projection.occurrence.value, entry.projection.authored_name))
   let ordered = regions |> sort_by(r => r.extent.start)
@@ -133,13 +108,13 @@ fn region_key_index(transport: OccurrenceTransport, regions: List<AnnotationRegi
 }
 
 type RegionKeyStepAcc {
-  seen: Map<AnnotationScope, Int>
-  step_of: Map<AnnotationScope, String>
+  seen: Map<std.source_annotation.AnnotationScope, Int>
+  step_of: Map<std.source_annotation.AnnotationScope, String>
 }
 
-fn region_structural_key(index: RegionKeyIndex, scope: AnnotationScope, depth: Int) -> String {
+fn region_structural_key(index: RegionKeyIndex, scope: std.source_annotation.AnnotationScope, depth: Int) -> String {
   match scope {
-    FileScope => "/"
+    std.source_annotation.FileScope => "/"
     _ =>
       if depth <= 0 { "?" } else {
         let key = scope
@@ -152,7 +127,7 @@ fn region_structural_key(index: RegionKeyIndex, scope: AnnotationScope, depth: I
   }
 }
 
-fn optional_region_key(index: RegionKeyIndex, scope: AnnotationScope?, depth: Int) -> String? {
+fn optional_region_key(index: RegionKeyIndex, scope: std.source_annotation.AnnotationScope?, depth: Int) -> String? {
   match scope {
     Present { value: s } => Present { value: region_structural_key(index: index, scope: s, depth: depth) }
     Absent => none
@@ -160,15 +135,15 @@ fn optional_region_key(index: RegionKeyIndex, scope: AnnotationScope?, depth: In
 }
 
 fn keyed_annotation_rows(
-  transport: OccurrenceTransport,
-  extents: ParsedSourceExtents,
-  graph: SourceAnnotationGraph
-) -> List<KeyedAnnotationRow> {
+  transport: std.occurrence_identity.OccurrenceTransport,
+  extents: v1.compiler.parse.ParsedSourceExtents,
+  graph: std.source_annotation.SourceAnnotationGraph
+) -> std.types.List<std.source_annotation.KeyedAnnotationRow> {
   let regions = annotation_regions(transport: transport, extents: extents)
   let index = region_key_index(transport: transport, regions: regions)
   let depth = count(regions) + 1
-  source_annotation_graph_rows(graph: graph)
-    |> map(row => KeyedAnnotationRow {
+  std.source_annotation.source_annotation_graph_rows(graph: graph)
+    |> map(row => std.source_annotation.KeyedAnnotationRow {
       scope_key: region_structural_key(index: index, scope: row.gap.scope, depth: depth),
       before_key: optional_region_key(index: index, scope: row.gap.before, depth: depth),
       after_key: optional_region_key(index: index, scope: row.gap.after, depth: depth),
@@ -178,19 +153,19 @@ fn keyed_annotation_rows(
 
 type KeyedAnnotationRegion {
   key: String
-  extent: SourceSpan
+  extent: std.types.SourceSpan
 }
 
-fn keyed_annotation_regions(transport: OccurrenceTransport, extents: ParsedSourceExtents) -> List<KeyedAnnotationRegion> {
+fn keyed_annotation_regions(transport: std.occurrence_identity.OccurrenceTransport, extents: v1.compiler.parse.ParsedSourceExtents) -> std.types.List<KeyedAnnotationRegion> {
   let regions = annotation_regions(transport: transport, extents: extents)
   let index = region_key_index(transport: transport, regions: regions)
   let depth = count(regions) + 1
   regions |> map(r => KeyedAnnotationRegion { key: region_structural_key(index: index, scope: r.scope, depth: depth), extent: r.extent })
 }
 
-fn normalize_dag_annotation(capture: UnboundAnnotationCapture) -> NormalizedAnnotationCapture {
-  NormalizedAnnotationCapture {
-    text: strip_line_comment_delimiter(lexeme: capture.lexeme),
+fn normalize_dag_annotation(capture: std.source_annotation.UnboundAnnotationCapture) -> std.source_annotation.NormalizedAnnotationCapture {
+  std.source_annotation.NormalizedAnnotationCapture {
+    text: extdeps.languages.dag.syntax.strip_line_comment_delimiter(lexeme: capture.lexeme),
     origin: capture.origin,
     placement: capture.placement,
     preceded_by_blank_line: capture.preceded_by_blank_line,
@@ -199,11 +174,11 @@ fn normalize_dag_annotation(capture: UnboundAnnotationCapture) -> NormalizedAnno
 }
 
 fn bind_annotations(
-  transport: OccurrenceTransport,
-  extents: ParsedSourceExtents,
-  captures: List<UnboundAnnotationCapture>
-) -> SourceAnnotationGraph {
-  attach_annotations(
+  transport: std.occurrence_identity.OccurrenceTransport,
+  extents: v1.compiler.parse.ParsedSourceExtents,
+  captures: std.types.List<std.source_annotation.UnboundAnnotationCapture>
+) -> std.source_annotation.SourceAnnotationGraph {
+  std.source_annotation.attach_annotations(
     captures: captures |> map(capture => normalize_dag_annotation(capture: capture)),
     regions: annotation_regions(transport: transport, extents: extents)
   )

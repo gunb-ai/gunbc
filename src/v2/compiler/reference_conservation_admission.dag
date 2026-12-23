@@ -1,109 +1,73 @@
 module v2.compiler.reference_conservation_admission
 
-import v2.compiler.tokenize { prepare_lex_rules }
-import v2.compiler.normalize { import_binding_capture }
-import v2.compiler.normalized_tree { NormalizedTree }
-import v2.compiler.parse { parse_artifact_span_index, ParseArtifact }
-import v2.std.namespace_alias { AliasBindingRow, CapturedImports }
-import v2.std.node { node_subtree_nodes, symbol_intern_lexeme }
-import v2.compiler.program_assembly { dag_prepared_grammar }
-import v2.compiler.reference_conservation {
-  DroppedReference,
-  ReferenceConservationReport,
-  ReferenceConservationSubject,
-  dag_declared_token_classes,
-  reference_conservation_of_subject,
-  reference_conservation_subject_of_read
-}
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.extdeps.languages.dag { dag_language_model, qualified_name_from_module_node }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  DeclarationLocus,
-  None,
-  NonEmptyDiagnostics,
-  Outcome,
-  Rejected,
-  Unavailable,
-  UserInputBoundary
-}
-import v2.std.node { Symbol }
-import v2.std.qualified_name { qualified_name_init, qualified_name_to_dotted_string }
-import v2.std.text { String }
-import std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, fold_list, length }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.communication.medium { Lossless, Medium }
 
-fn conservation_read_of(path: String, text: String) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: text, fidelity: Lossless },
-    artifact: Artifact {
-      kind: SourceFile,
-      id: symbol_intern_lexeme(lexeme: "reference_conservation:" + path),
+fn conservation_read_of(path: String, text: String) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: text, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact {
+      kind: v2.std.artifact.SourceFile,
+      id: v2.std.node.symbol_intern_lexeme(lexeme: "reference_conservation:" + path),
       file_path: path
     },
-    compilation_unit: symbol_intern_lexeme(lexeme: path),
-    source_root: DagTree
+    compilation_unit: v2.std.node.symbol_intern_lexeme(lexeme: path),
+    source_root: v2.std.cross_tree.import_model.DagTree
   }
 }
 
-fn conservation_subject_of_text(path: String, text: String) -> ReferenceConservationSubject {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } =>
-      reference_conservation_subject_of_read(
+fn conservation_subject_of_text(path: String, text: String) -> v2.compiler.reference_conservation.ReferenceConservationSubject {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.compiler.reference_conservation.reference_conservation_subject_of_read(
         read: conservation_read_of(path: path, text: text),
-        lex: prepare_lex_rules(rules: dag_language_model().lex),
+        lex: v2.compiler.tokenize.prepare_lex_rules(rules: v2.extdeps.languages.dag.dag_language_model().lex),
         prepared: prepared
       )
-    Rejected { diagnostics: d } =>
-      ReferenceConservationSubject { path: path, parsed: Rejected { diagnostics: d }, normalized: Rejected { diagnostics: d } }
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.compiler.reference_conservation.ReferenceConservationSubject { path: path, parsed: v2.std.diagnostic.Rejected { diagnostics: d }, normalized: v2.std.diagnostic.Rejected { diagnostics: d } }
   }
 }
 
-fn dropped_reference_diagnostic(row: DroppedReference) -> Diagnostic {
-  Diagnostic {
+fn dropped_reference_diagnostic(row: v2.compiler.reference_conservation.DroppedReference) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^conservation_reason_dropped_reference,
     at: row.atom.locus,
-    correction: Unavailable { reason: UserInputBoundary }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
   }
 }
 
-fn module_diagnostic(path: String, reason: Symbol) -> Diagnostic {
-  Diagnostic {
+fn module_diagnostic(path: String, reason: v2.std.node.Symbol) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: DeclarationLocus { declaration: Cons { head: symbol_intern_lexeme(lexeme: path), tail: Empty } },
-    correction: Unavailable { reason: UserInputBoundary }
+    at: v2.std.diagnostic.DeclarationLocus { declaration: std.algebra.Cons { head: v2.std.node.symbol_intern_lexeme(lexeme: path), tail: std.algebra.Empty } },
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
   }
 }
 
-fn conservation_refusals(report: ReferenceConservationReport) -> FreeMonoid<Diagnostic> {
-  let unmeasured = fold_list(
+fn conservation_refusals(report: v2.compiler.reference_conservation.ReferenceConservationReport) -> std.algebra.FreeMonoid<v2.std.diagnostic.Diagnostic> {
+  let unmeasured = std.algebra.fold_list(
     xs: report.unmeasured,
-    empty: Empty,
-    cons: fn(acc, _u) { list_snoc_item(xs: acc, item: module_diagnostic(path: report.path, reason: ^conservation_reason_unmeasured)) }
+    empty: std.algebra.Empty,
+    cons: fn(acc, _u) { std.algebra.list_snoc_item(xs: acc, item: module_diagnostic(path: report.path, reason: ^conservation_reason_unmeasured)) }
   )
-  fold_list(
+  std.algebra.fold_list(
     xs: report.dropped,
     empty: unmeasured,
-    cons: fn(acc, row) { list_snoc_item(xs: acc, item: dropped_reference_diagnostic(row: row)) }
+    cons: fn(acc, row) { std.algebra.list_snoc_item(xs: acc, item: dropped_reference_diagnostic(row: row)) }
   )
 }
 
-fn conserved_normalize(subject: ReferenceConservationSubject) -> Outcome<NormalizedTree> {
+fn conserved_normalize(subject: v2.compiler.reference_conservation.ReferenceConservationSubject) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
   match subject.normalized {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: tree, diagnostics: residue } =>
-      match conservation_refusals(report: reference_conservation_of_subject(subject: subject, token_classes: dag_declared_token_classes())) {
-        Empty => Accepted { value: tree, diagnostics: residue }
-        Cons { head: first, tail: rest } => Rejected { diagnostics: NonEmptyDiagnostics { head: first, tail: rest } }
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: residue } =>
+      match conservation_refusals(report: v2.compiler.reference_conservation.reference_conservation_of_subject(subject: subject, token_classes: v2.compiler.reference_conservation.dag_declared_token_classes())) {
+        std.algebra.Empty => v2.std.diagnostic.Accepted { value: tree, diagnostics: residue }
+        std.algebra.Cons { head: first, tail: rest } => v2.std.diagnostic.Rejected { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics { head: first, tail: rest } }
       }
   }
 }
 
-fn conserved_normalize_of_text(path: String, text: String) -> Outcome<NormalizedTree> {
+fn conserved_normalize_of_text(path: String, text: String) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
   conserved_normalize(subject: conservation_subject_of_text(path: path, text: text))
 }
 
@@ -112,30 +76,30 @@ data body_lowering_root_module: String = "v2.compiler.body_lowering_fold"
 type ScopeMembership
   = InBodyLoweringScope
   | OutsideBodyLoweringScope
-  | MembershipUnreadable { diagnostics: NonEmptyDiagnostics }
+  | MembershipUnreadable { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
 
-fn parse_module_is_body_lowering_root(artifact: ParseArtifact) -> Bool {
-  match qualified_name_from_module_node(root: artifact.tree) {
-    Accepted { value: qn, diagnostics: _ } => qualified_name_to_dotted_string(qn: qn) == body_lowering_root_module
-    Rejected { diagnostics: _ } => false
+fn parse_module_is_body_lowering_root(artifact: v2.compiler.parse.ParseArtifact) -> Bool {
+  match v2.extdeps.languages.dag.qualified_name_from_module_node(root: artifact.tree) {
+    v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn) == body_lowering_root_module
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn imports_reach_body_lowering_root(rows: FreeMonoid<AliasBindingRow>) -> Bool {
-  fold_list(
+fn imports_reach_body_lowering_root(rows: std.algebra.FreeMonoid<v2.std.namespace_alias.AliasBindingRow>) -> Bool {
+  std.algebra.fold_list(
     xs: rows,
     empty: false,
-    cons: fn(acc, row) { acc || qualified_name_to_dotted_string(qn: qualified_name_init(qn: row.target)) == body_lowering_root_module }
+    cons: fn(acc, row) { acc || v2.std.qualified_name.qualified_name_to_dotted_string(qn: v2.std.qualified_name.qualified_name_init(qn: row.target)) == body_lowering_root_module }
   )
 }
 
-fn subject_scope_membership(subject: ReferenceConservationSubject) -> ScopeMembership {
+fn subject_scope_membership(subject: v2.compiler.reference_conservation.ReferenceConservationSubject) -> ScopeMembership {
   match subject.parsed {
-    Rejected { diagnostics: d } => MembershipUnreadable { diagnostics: d }
-    Accepted { value: artifact, diagnostics: _ } =>
-      match import_binding_capture(tree: artifact.tree, nodes: node_subtree_nodes(root: artifact.tree), spans: parse_artifact_span_index(artifact: artifact)) {
-        Rejected { diagnostics: d } => MembershipUnreadable { diagnostics: d }
-        Accepted { value: CapturedImports { bindings: bindings, modules: _ }, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: d } => MembershipUnreadable { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+      match v2.compiler.normalize.import_binding_capture(tree: artifact.tree, nodes: v2.std.node.node_subtree_nodes(root: artifact.tree), spans: v2.compiler.parse.parse_artifact_span_index(artifact: artifact)) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => MembershipUnreadable { diagnostics: d }
+        v2.std.diagnostic.Accepted { value: v2.std.namespace_alias.CapturedImports { bindings: bindings, modules: _ }, diagnostics: _ } =>
           if parse_module_is_body_lowering_root(artifact: artifact) || imports_reach_body_lowering_root(rows: bindings) {
             InBodyLoweringScope
           } else {
@@ -146,9 +110,9 @@ fn subject_scope_membership(subject: ReferenceConservationSubject) -> ScopeMembe
 }
 
 type ChangedScopeRow
-  = ScopeConserved { path: String, report: ReferenceConservationReport }
-  | ScopeDropped { path: String, report: ReferenceConservationReport, refusals: NonEmptyDiagnostics }
-  | ScopeMembershipUnreadable { path: String, diagnostics: NonEmptyDiagnostics }
+  = ScopeConserved { path: String, report: v2.compiler.reference_conservation.ReferenceConservationReport }
+  | ScopeDropped { path: String, report: v2.compiler.reference_conservation.ReferenceConservationReport, refusals: v2.std.diagnostic.NonEmptyDiagnostics }
+  | ScopeMembershipUnreadable { path: String, diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
   | ScopeOutside { path: String }
 
 type ChangedScopeReadInput {
@@ -157,51 +121,51 @@ type ChangedScopeReadInput {
 }
 
 type ChangedScopeConservationObservation
-  = NoBodyLoweringChange { rows: FreeMonoid<ChangedScopeRow> }
-  | ChangedScopeObservedConserved { rows: FreeMonoid<ChangedScopeRow>, in_scope: Int }
-  | ChangedScopeObservedDropped { rows: FreeMonoid<ChangedScopeRow>, in_scope: Int, refused: Int }
+  = NoBodyLoweringChange { rows: std.algebra.FreeMonoid<ChangedScopeRow> }
+  | ChangedScopeObservedConserved { rows: std.algebra.FreeMonoid<ChangedScopeRow>, in_scope: Int }
+  | ChangedScopeObservedDropped { rows: std.algebra.FreeMonoid<ChangedScopeRow>, in_scope: Int, refused: Int }
 
-fn changed_scope_row(subject: ReferenceConservationSubject) -> ChangedScopeRow {
+fn changed_scope_row(subject: v2.compiler.reference_conservation.ReferenceConservationSubject) -> ChangedScopeRow {
   match subject_scope_membership(subject: subject) {
     OutsideBodyLoweringScope => ScopeOutside { path: subject.path }
     MembershipUnreadable { diagnostics: d } => ScopeMembershipUnreadable { path: subject.path, diagnostics: d }
     InBodyLoweringScope =>
-      let report = reference_conservation_of_subject(subject: subject, token_classes: dag_declared_token_classes())
+      let report = v2.compiler.reference_conservation.reference_conservation_of_subject(subject: subject, token_classes: v2.compiler.reference_conservation.dag_declared_token_classes())
       match conservation_refusals(report: report) {
-        Empty => ScopeConserved { path: subject.path, report: report }
-        Cons { head: first, tail: rest } =>
-          ScopeDropped { path: subject.path, report: report, refusals: NonEmptyDiagnostics { head: first, tail: rest } }
+        std.algebra.Empty => ScopeConserved { path: subject.path, report: report }
+        std.algebra.Cons { head: first, tail: rest } =>
+          ScopeDropped { path: subject.path, report: report, refusals: v2.std.diagnostic.NonEmptyDiagnostics { head: first, tail: rest } }
       }
   }
 }
 
 type ChangedScopeTally {
-  rows: FreeMonoid<ChangedScopeRow>
+  rows: std.algebra.FreeMonoid<ChangedScopeRow>
   in_scope: Int
   refused: Int
 }
 
-fn changed_scope_observation(inputs: FreeMonoid<ChangedScopeReadInput>) -> ChangedScopeConservationObservation {
+fn changed_scope_observation(inputs: std.algebra.FreeMonoid<ChangedScopeReadInput>) -> ChangedScopeConservationObservation {
   changed_scope_observation_of_subjects(
-    subjects: fold_list(
+    subjects: std.algebra.fold_list(
       xs: inputs,
-      empty: Empty,
-      cons: fn(acc, changed) { list_snoc_item(xs: acc, item: conservation_subject_of_text(path: changed.path, text: changed.text)) }
+      empty: std.algebra.Empty,
+      cons: fn(acc, changed) { std.algebra.list_snoc_item(xs: acc, item: conservation_subject_of_text(path: changed.path, text: changed.text)) }
     )
   )
 }
 
-fn changed_scope_observation_of_subjects(subjects: FreeMonoid<ReferenceConservationSubject>) -> ChangedScopeConservationObservation {
-  let tally = fold_list(
+fn changed_scope_observation_of_subjects(subjects: std.algebra.FreeMonoid<v2.compiler.reference_conservation.ReferenceConservationSubject>) -> ChangedScopeConservationObservation {
+  let tally = std.algebra.fold_list(
     xs: subjects,
-    empty: ChangedScopeTally { rows: Empty, in_scope: 0, refused: 0 },
+    empty: ChangedScopeTally { rows: std.algebra.Empty, in_scope: 0, refused: 0 },
     cons: fn(acc, subject) {
       let row = changed_scope_row(subject: subject)
       match row {
-        ScopeOutside { path: _ } => ChangedScopeTally { rows: list_snoc_item(xs: acc.rows, item: row), in_scope: acc.in_scope, refused: acc.refused }
-        ScopeConserved { path: _, report: _ } => ChangedScopeTally { rows: list_snoc_item(xs: acc.rows, item: row), in_scope: acc.in_scope + 1, refused: acc.refused }
-        ScopeDropped { path: _, report: _, refusals: _ } => ChangedScopeTally { rows: list_snoc_item(xs: acc.rows, item: row), in_scope: acc.in_scope + 1, refused: acc.refused + 1 }
-        ScopeMembershipUnreadable { path: _, diagnostics: _ } => ChangedScopeTally { rows: list_snoc_item(xs: acc.rows, item: row), in_scope: acc.in_scope + 1, refused: acc.refused + 1 }
+        ScopeOutside { path: _ } => ChangedScopeTally { rows: std.algebra.list_snoc_item(xs: acc.rows, item: row), in_scope: acc.in_scope, refused: acc.refused }
+        ScopeConserved { path: _, report: _ } => ChangedScopeTally { rows: std.algebra.list_snoc_item(xs: acc.rows, item: row), in_scope: acc.in_scope + 1, refused: acc.refused }
+        ScopeDropped { path: _, report: _, refusals: _ } => ChangedScopeTally { rows: std.algebra.list_snoc_item(xs: acc.rows, item: row), in_scope: acc.in_scope + 1, refused: acc.refused + 1 }
+        ScopeMembershipUnreadable { path: _, diagnostics: _ } => ChangedScopeTally { rows: std.algebra.list_snoc_item(xs: acc.rows, item: row), in_scope: acc.in_scope + 1, refused: acc.refused + 1 }
       }
     }
   )
@@ -217,15 +181,15 @@ fn changed_scope_observation_of_subjects(subjects: FreeMonoid<ReferenceConservat
 }
 
 type ObservationFrontier {
-  observation: DeclarationRef
-  required_consumer: DeclarationRef
-  required_scope: DeclarationRef
+  observation: std.decl_ref.DeclarationRef
+  required_consumer: std.decl_ref.DeclarationRef
+  required_scope: std.decl_ref.DeclarationRef
 }
 
 data changed_scope_observation_frontier: ObservationFrontier = ObservationFrontier {
-  observation: DeclarationRef { module_path: "v2.compiler.reference_conservation_admission", decl_name: "changed_scope_observation", field: WholeDeclaration },
-  required_consumer: DeclarationRef { module_path: "gunbc.instrument_targets", decl_name: "instrument_test_target", field: WholeDeclaration },
-  required_scope: DeclarationRef { module_path: "v2.std.dependency", decl_name: "DependencyView", field: WholeDeclaration }
+  observation: std.decl_ref.DeclarationRef { module_path: "v2.compiler.reference_conservation_admission", decl_name: "changed_scope_observation", field: std.decl_ref.WholeDeclaration },
+  required_consumer: std.decl_ref.DeclarationRef { module_path: "gunbc.instrument_targets", decl_name: "instrument_test_target", field: std.decl_ref.WholeDeclaration },
+  required_scope: std.decl_ref.DeclarationRef { module_path: "v2.std.dependency", decl_name: "DependencyView", field: std.decl_ref.WholeDeclaration }
 }
 
 fn changed_scope_observation_conserves(observation: ChangedScopeConservationObservation) -> Bool {

@@ -1,18 +1,5 @@
 module v2.test.claim.normalize.resource_declaration_lowering
 
-import v2.compiler.normalize { normalize, normalize_census, type_declaration_kind_capture }
-import v2.compiler.normalized_tree { CensusTree, NormalizedTree, census_tree_binding_source }
-import v2.compiler.body_lowering_fold { DeclaredRecord, DeclaredRefinement, DeclaredResource, DeclaredTypeKind }
-import v2.compiler.symbol_index_fill { symbol_index_fill_module_roots }
-import v2.test.claim.parse.supplied_token_stream_support { supplied_stream_matches_tokenize, supplied_stream_parse }
-import v2.std.compilers.lexing { Token, TokenStream, token_stream_new }
-import v2.std.symbol_index { SymbolIndex, empty_symbol_index, symbol_index_declares_resource_at, symbol_index_lookup }
-import v2.std.diagnostic { Accepted, Diagnostics, NonEmptyDiagnostics, None, Outcome, Rejected, Some, bind_outcome, diagnostics_fatal_reason }
-import std.optional { Absent, Present }
-import v2.std.node { Node, Symbol, node_subtree_nodes, symbol_intern_lexeme }
-import v2.std.text { String }
-import std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, fold_list }
-import std.types { List }
 
 data valid_source: String = "module m\nresource N {\n  kind: Capability\n  mode: Read\n  capability now {}\n}\ntype T {}\n"
 
@@ -22,60 +9,60 @@ data repeated_kind_source: String = "module m\nresource N {\n  kind: Capability\
 data missing_mode_source: String = "module m\nresource N {\n  kind: Capability\n}\n"
 data acquire_unknown_source: String = "module m\nresource N {\n  kind: Capability\n  mode: Read\n  acquire { wet }\n}\n"
 
-fn census_of_stream(tokens: TokenStream) -> Outcome<CensusTree> {
-  bind_outcome(o: supplied_stream_parse(tokens: tokens), f: fn(tree) { normalize_census(parse_tree: tree) })
+fn census_of_stream(tokens: v2.std.compilers.lexing.TokenStream) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.CensusTree> {
+  v2.std.diagnostic.bind_outcome(o: v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: tokens), f: fn(tree) { v2.compiler.normalize.normalize_census(parse_tree: tree) })
 }
 
-fn full_of_stream(tokens: TokenStream) -> Outcome<NormalizedTree> {
-  bind_outcome(o: supplied_stream_parse(tokens: tokens), f: fn(tree) { normalize(parse_tree: tree) })
+fn full_of_stream(tokens: v2.std.compilers.lexing.TokenStream) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
+  v2.std.diagnostic.bind_outcome(o: v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: tokens), f: fn(tree) { v2.compiler.normalize.normalize(parse_tree: tree) })
 }
 
-fn index_of(t: CensusTree) -> SymbolIndex {
-  symbol_index_fill_module_roots(index: empty_symbol_index(), roots: Cons { head: census_tree_binding_source(t: t), tail: Empty })
+fn index_of(t: v2.compiler.normalized_tree.CensusTree) -> v2.std.symbol_index.SymbolIndex {
+  v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(index: v2.std.symbol_index.empty_symbol_index(), roots: std.algebra.Cons { head: v2.compiler.normalized_tree.census_tree_binding_source(t: t), tail: std.algebra.Empty })
 }
 
-fn path_of(names: List<String>) -> FreeMonoid<Symbol> {
-  fold_list(xs: names, empty: Cons { head: ^m, tail: Empty }, cons: fn(acc, n) { list_snoc_item(xs: acc, item: symbol_intern_lexeme(lexeme: n)) })
+fn path_of(names: std.types.List<String>) -> std.algebra.FreeMonoid<v2.std.node.Symbol> {
+  std.algebra.fold_list(xs: names, empty: std.algebra.Cons { head: ^m, tail: std.algebra.Empty }, cons: fn(acc, n) { std.algebra.list_snoc_item(xs: acc, item: v2.std.node.symbol_intern_lexeme(lexeme: n)) })
 }
 
-fn indexes(index: SymbolIndex, names: List<String>) -> Bool {
-  match symbol_index_lookup(index: index, qualified_path: path_of(names: names)) {
-    Absent => false
-    Present { value: _ } => true
+fn indexes(index: v2.std.symbol_index.SymbolIndex, names: std.types.List<String>) -> Bool {
+  match v2.std.symbol_index.symbol_index_lookup(index: index, qualified_path: path_of(names: names)) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
 test fn census_admits_a_resource_and_marks_only_its_path_holds() -> Bool {
   match census_of_stream(tokens: valid_stream()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       let index = index_of(t: t)
-      symbol_index_declares_resource_at(index: index, qualified_path: path_of(names: ["N"]))
+      v2.std.symbol_index.symbol_index_declares_resource_at(index: index, qualified_path: path_of(names: ["N"]))
         && indexes(index: index, names: ["N", "now"])
-        && !symbol_index_declares_resource_at(index: index, qualified_path: path_of(names: ["T"]))
+        && !v2.std.symbol_index.symbol_index_declares_resource_at(index: index, qualified_path: path_of(names: ["T"]))
         && indexes(index: index, names: ["T"])
   }
 }
 
 test fn full_door_admits_a_resource_holds() -> Bool {
   match full_of_stream(tokens: entries_stream()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
   }
 }
 
 test fn the_capture_names_the_resource_and_only_it_holds() -> Bool {
-  match supplied_stream_parse(tokens: valid_stream()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
-      fold_list(
-        xs: type_declaration_kind_capture(nodes: node_subtree_nodes(root: tree)),
+  match v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: valid_stream()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      std.algebra.fold_list(
+        xs: v2.compiler.normalize.type_declaration_kind_capture(nodes: v2.std.node.node_subtree_nodes(root: tree)),
         empty: 0,
         cons: fn(found, k) {
           match k {
-            DeclaredResource { name: n } => if n == ^N { found + 1 } else { found + 100 }
-            DeclaredRecord { name: _ } => found
-            DeclaredRefinement { name: _ } => found
+            v2.compiler.body_lowering_fold.DeclaredResource { name: n } => if n == ^N { found + 1 } else { found + 100 }
+            v2.compiler.body_lowering_fold.DeclaredRecord { name: _ } => found
+            v2.compiler.body_lowering_fold.DeclaredRefinement { name: _ } => found
           }
         }
       ) == 1
@@ -84,277 +71,277 @@ test fn the_capture_names_the_resource_and_only_it_holds() -> Bool {
 
 test fn an_unknown_kind_refuses_located_RED() -> Bool {
   match census_of_stream(tokens: unknown_kind_stream()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: r } => diagnostics_fatal_reason(d: r) == ^body_lowering_reason_resource_value_unknown
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^body_lowering_reason_resource_value_unknown
   }
 }
 
 test fn a_repeated_kind_refuses_located_RED() -> Bool {
   match census_of_stream(tokens: repeated_kind_stream()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: r } => diagnostics_fatal_reason(d: r) == ^body_lowering_reason_resource_entry_repeated
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^body_lowering_reason_resource_entry_repeated
   }
 }
 
 test fn a_missing_mode_refuses_RED() -> Bool {
   match census_of_stream(tokens: missing_mode_stream()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: r } => diagnostics_fatal_reason(d: r) == ^body_lowering_reason_resource_entry_missing
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^body_lowering_reason_resource_entry_missing
   }
 }
 
 test fn an_acquire_body_other_than_hermetic_refuses_RED() -> Bool {
   match census_of_stream(tokens: acquire_unknown_stream()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
   }
 }
 
-fn valid_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^resource_lowering_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^resource_lowering_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "resource", file: ^resource_lowering_probe, start: 9, end: 17 },
-    Token { class: ^dag_token_ident, lexeme: "N", file: ^resource_lowering_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 20, end: 21 },
-    Token { class: ^dag_token_ident, lexeme: "kind", file: ^resource_lowering_probe, start: 24, end: 28 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_ident, lexeme: "Capability", file: ^resource_lowering_probe, start: 30, end: 40 },
-    Token { class: ^dag_token_ident, lexeme: "mode", file: ^resource_lowering_probe, start: 43, end: 47 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 47, end: 48 },
-    Token { class: ^dag_token_ident, lexeme: "Read", file: ^resource_lowering_probe, start: 49, end: 53 },
-    Token { class: ^dag_token_ident, lexeme: "capability", file: ^resource_lowering_probe, start: 56, end: 66 },
-    Token { class: ^dag_token_ident, lexeme: "now", file: ^resource_lowering_probe, start: 67, end: 70 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 71, end: 72 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 72, end: 73 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 74, end: 75 },
-    Token { class: ^dag_token_kw_type, lexeme: "type", file: ^resource_lowering_probe, start: 76, end: 80 },
-    Token { class: ^dag_token_ident, lexeme: "T", file: ^resource_lowering_probe, start: 81, end: 82 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 83, end: 84 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 84, end: 85 }
+fn valid_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^resource_lowering_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^resource_lowering_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "resource", file: ^resource_lowering_probe, start: 9, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "N", file: ^resource_lowering_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 20, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "kind", file: ^resource_lowering_probe, start: 24, end: 28 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Capability", file: ^resource_lowering_probe, start: 30, end: 40 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "mode", file: ^resource_lowering_probe, start: 43, end: 47 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 47, end: 48 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Read", file: ^resource_lowering_probe, start: 49, end: 53 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "capability", file: ^resource_lowering_probe, start: 56, end: 66 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "now", file: ^resource_lowering_probe, start: 67, end: 70 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 71, end: 72 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 72, end: 73 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 74, end: 75 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_type, lexeme: "type", file: ^resource_lowering_probe, start: 76, end: 80 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "T", file: ^resource_lowering_probe, start: 81, end: 82 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 83, end: 84 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 84, end: 85 }
   ])
 }
 
 test fn valid_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: valid_source, file: ^resource_lowering_probe, supplied: valid_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: valid_source, file: ^resource_lowering_probe, supplied: valid_stream())
 }
 
-fn unknown_kind_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^resource_lowering_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^resource_lowering_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "resource", file: ^resource_lowering_probe, start: 9, end: 17 },
-    Token { class: ^dag_token_ident, lexeme: "N", file: ^resource_lowering_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 20, end: 21 },
-    Token { class: ^dag_token_ident, lexeme: "kind", file: ^resource_lowering_probe, start: 24, end: 28 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_ident, lexeme: "Capabilty", file: ^resource_lowering_probe, start: 30, end: 39 },
-    Token { class: ^dag_token_ident, lexeme: "mode", file: ^resource_lowering_probe, start: 42, end: 46 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 46, end: 47 },
-    Token { class: ^dag_token_ident, lexeme: "Read", file: ^resource_lowering_probe, start: 48, end: 52 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 53, end: 54 }
+fn unknown_kind_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^resource_lowering_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^resource_lowering_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "resource", file: ^resource_lowering_probe, start: 9, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "N", file: ^resource_lowering_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 20, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "kind", file: ^resource_lowering_probe, start: 24, end: 28 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Capabilty", file: ^resource_lowering_probe, start: 30, end: 39 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "mode", file: ^resource_lowering_probe, start: 42, end: 46 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 46, end: 47 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Read", file: ^resource_lowering_probe, start: 48, end: 52 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 53, end: 54 }
   ])
 }
 
 test fn unknown_kind_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: unknown_kind_source, file: ^resource_lowering_probe, supplied: unknown_kind_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: unknown_kind_source, file: ^resource_lowering_probe, supplied: unknown_kind_stream())
 }
 
-fn repeated_kind_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^resource_lowering_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^resource_lowering_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "resource", file: ^resource_lowering_probe, start: 9, end: 17 },
-    Token { class: ^dag_token_ident, lexeme: "N", file: ^resource_lowering_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 20, end: 21 },
-    Token { class: ^dag_token_ident, lexeme: "kind", file: ^resource_lowering_probe, start: 24, end: 28 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_ident, lexeme: "Capability", file: ^resource_lowering_probe, start: 30, end: 40 },
-    Token { class: ^dag_token_ident, lexeme: "kind", file: ^resource_lowering_probe, start: 43, end: 47 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 47, end: 48 },
-    Token { class: ^dag_token_ident, lexeme: "Observation", file: ^resource_lowering_probe, start: 49, end: 60 },
-    Token { class: ^dag_token_ident, lexeme: "mode", file: ^resource_lowering_probe, start: 63, end: 67 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 67, end: 68 },
-    Token { class: ^dag_token_ident, lexeme: "Read", file: ^resource_lowering_probe, start: 69, end: 73 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 74, end: 75 }
+fn repeated_kind_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^resource_lowering_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^resource_lowering_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "resource", file: ^resource_lowering_probe, start: 9, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "N", file: ^resource_lowering_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 20, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "kind", file: ^resource_lowering_probe, start: 24, end: 28 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Capability", file: ^resource_lowering_probe, start: 30, end: 40 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "kind", file: ^resource_lowering_probe, start: 43, end: 47 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 47, end: 48 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Observation", file: ^resource_lowering_probe, start: 49, end: 60 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "mode", file: ^resource_lowering_probe, start: 63, end: 67 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 67, end: 68 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Read", file: ^resource_lowering_probe, start: 69, end: 73 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 74, end: 75 }
   ])
 }
 
 test fn repeated_kind_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: repeated_kind_source, file: ^resource_lowering_probe, supplied: repeated_kind_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: repeated_kind_source, file: ^resource_lowering_probe, supplied: repeated_kind_stream())
 }
 
-fn missing_mode_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^resource_lowering_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^resource_lowering_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "resource", file: ^resource_lowering_probe, start: 9, end: 17 },
-    Token { class: ^dag_token_ident, lexeme: "N", file: ^resource_lowering_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 20, end: 21 },
-    Token { class: ^dag_token_ident, lexeme: "kind", file: ^resource_lowering_probe, start: 24, end: 28 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_ident, lexeme: "Capability", file: ^resource_lowering_probe, start: 30, end: 40 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 41, end: 42 }
+fn missing_mode_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^resource_lowering_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^resource_lowering_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "resource", file: ^resource_lowering_probe, start: 9, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "N", file: ^resource_lowering_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 20, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "kind", file: ^resource_lowering_probe, start: 24, end: 28 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Capability", file: ^resource_lowering_probe, start: 30, end: 40 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 41, end: 42 }
   ])
 }
 
 test fn missing_mode_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: missing_mode_source, file: ^resource_lowering_probe, supplied: missing_mode_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: missing_mode_source, file: ^resource_lowering_probe, supplied: missing_mode_stream())
 }
 
-fn acquire_unknown_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^resource_lowering_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^resource_lowering_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "resource", file: ^resource_lowering_probe, start: 9, end: 17 },
-    Token { class: ^dag_token_ident, lexeme: "N", file: ^resource_lowering_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 20, end: 21 },
-    Token { class: ^dag_token_ident, lexeme: "kind", file: ^resource_lowering_probe, start: 24, end: 28 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_ident, lexeme: "Capability", file: ^resource_lowering_probe, start: 30, end: 40 },
-    Token { class: ^dag_token_ident, lexeme: "mode", file: ^resource_lowering_probe, start: 43, end: 47 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 47, end: 48 },
-    Token { class: ^dag_token_ident, lexeme: "Read", file: ^resource_lowering_probe, start: 49, end: 53 },
-    Token { class: ^dag_token_ident, lexeme: "acquire", file: ^resource_lowering_probe, start: 56, end: 63 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 64, end: 65 },
-    Token { class: ^dag_token_ident, lexeme: "wet", file: ^resource_lowering_probe, start: 66, end: 69 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 70, end: 71 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 72, end: 73 }
+fn acquire_unknown_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^resource_lowering_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^resource_lowering_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "resource", file: ^resource_lowering_probe, start: 9, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "N", file: ^resource_lowering_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 20, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "kind", file: ^resource_lowering_probe, start: 24, end: 28 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Capability", file: ^resource_lowering_probe, start: 30, end: 40 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "mode", file: ^resource_lowering_probe, start: 43, end: 47 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 47, end: 48 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Read", file: ^resource_lowering_probe, start: 49, end: 53 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "acquire", file: ^resource_lowering_probe, start: 56, end: 63 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 64, end: 65 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "wet", file: ^resource_lowering_probe, start: 66, end: 69 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 70, end: 71 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 72, end: 73 }
   ])
 }
 
 test fn acquire_unknown_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: acquire_unknown_source, file: ^resource_lowering_probe, supplied: acquire_unknown_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: acquire_unknown_source, file: ^resource_lowering_probe, supplied: acquire_unknown_stream())
 }
 
-fn entries_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^resource_lowering_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^resource_lowering_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "resource", file: ^resource_lowering_probe, start: 9, end: 17 },
-    Token { class: ^dag_token_ident, lexeme: "N", file: ^resource_lowering_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 20, end: 21 },
-    Token { class: ^dag_token_ident, lexeme: "kind", file: ^resource_lowering_probe, start: 24, end: 28 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_ident, lexeme: "Observation", file: ^resource_lowering_probe, start: 30, end: 41 },
-    Token { class: ^dag_token_ident, lexeme: "mode", file: ^resource_lowering_probe, start: 44, end: 48 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 48, end: 49 },
-    Token { class: ^dag_token_ident, lexeme: "ReadWrite", file: ^resource_lowering_probe, start: 50, end: 59 },
-    Token { class: ^dag_token_ident, lexeme: "expires", file: ^resource_lowering_probe, start: 62, end: 69 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 69, end: 70 },
-    Token { class: ^dag_token_kw_true, lexeme: "true", file: ^resource_lowering_probe, start: 71, end: 75 },
-    Token { class: ^dag_token_ident, lexeme: "acquire", file: ^resource_lowering_probe, start: 78, end: 85 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 86, end: 87 },
-    Token { class: ^dag_token_ident, lexeme: "hermetic", file: ^resource_lowering_probe, start: 88, end: 96 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 97, end: 98 },
-    Token { class: ^dag_token_ident, lexeme: "release", file: ^resource_lowering_probe, start: 101, end: 108 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 109, end: 110 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 110, end: 111 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 112, end: 113 }
+fn entries_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^resource_lowering_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^resource_lowering_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "resource", file: ^resource_lowering_probe, start: 9, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "N", file: ^resource_lowering_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 20, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "kind", file: ^resource_lowering_probe, start: 24, end: 28 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Observation", file: ^resource_lowering_probe, start: 30, end: 41 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "mode", file: ^resource_lowering_probe, start: 44, end: 48 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 48, end: 49 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "ReadWrite", file: ^resource_lowering_probe, start: 50, end: 59 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "expires", file: ^resource_lowering_probe, start: 62, end: 69 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 69, end: 70 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_true, lexeme: "true", file: ^resource_lowering_probe, start: 71, end: 75 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "acquire", file: ^resource_lowering_probe, start: 78, end: 85 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 86, end: 87 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "hermetic", file: ^resource_lowering_probe, start: 88, end: 96 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 97, end: 98 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "release", file: ^resource_lowering_probe, start: 101, end: 108 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 109, end: 110 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 110, end: 111 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 112, end: 113 }
   ])
 }
 
 test fn entries_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: entries_source, file: ^resource_lowering_probe, supplied: entries_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: entries_source, file: ^resource_lowering_probe, supplied: entries_stream())
 }
 
 data default_tail_source: String = "module m\nresource N {\n  kind: Capability\n  mode: Read\n  capability c {\n    output { o: Int = 1 }\n  }\n}\n"
 
-fn rdl_default_tail_census() -> Outcome<CensusTree> {
+fn rdl_default_tail_census() -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.CensusTree> {
   census_of_stream(tokens: default_tail_stream())
 }
 
 test fn a_default_tail_lowers_onto_its_binder_holds() -> Bool {
   match rdl_default_tail_census() {
-    Accepted { value: _, diagnostics: d } => reason_count_is_zero(d: d, reason: ^body_lowering_reason_interface_member_unmodeled)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: d } => reason_count_is_zero(d: d, reason: ^body_lowering_reason_interface_member_unmodeled)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn default_tail_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^resource_lowering_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^resource_lowering_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "resource", file: ^resource_lowering_probe, start: 9, end: 17 },
-    Token { class: ^dag_token_ident, lexeme: "N", file: ^resource_lowering_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 20, end: 21 },
-    Token { class: ^dag_token_ident, lexeme: "kind", file: ^resource_lowering_probe, start: 24, end: 28 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_ident, lexeme: "Capability", file: ^resource_lowering_probe, start: 30, end: 40 },
-    Token { class: ^dag_token_ident, lexeme: "mode", file: ^resource_lowering_probe, start: 43, end: 47 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 47, end: 48 },
-    Token { class: ^dag_token_ident, lexeme: "Read", file: ^resource_lowering_probe, start: 49, end: 53 },
-    Token { class: ^dag_token_ident, lexeme: "capability", file: ^resource_lowering_probe, start: 56, end: 66 },
-    Token { class: ^dag_token_ident, lexeme: "c", file: ^resource_lowering_probe, start: 67, end: 68 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 69, end: 70 },
-    Token { class: ^dag_token_ident, lexeme: "output", file: ^resource_lowering_probe, start: 75, end: 81 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 82, end: 83 },
-    Token { class: ^dag_token_ident, lexeme: "o", file: ^resource_lowering_probe, start: 84, end: 85 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 85, end: 86 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^resource_lowering_probe, start: 87, end: 90 },
-    Token { class: ^dag_token_eq, lexeme: "=", file: ^resource_lowering_probe, start: 91, end: 92 },
-    Token { class: ^dag_token_int_literal, lexeme: "1", file: ^resource_lowering_probe, start: 93, end: 94 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 95, end: 96 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 99, end: 100 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 101, end: 102 }
+fn default_tail_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^resource_lowering_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^resource_lowering_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "resource", file: ^resource_lowering_probe, start: 9, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "N", file: ^resource_lowering_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 20, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "kind", file: ^resource_lowering_probe, start: 24, end: 28 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Capability", file: ^resource_lowering_probe, start: 30, end: 40 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "mode", file: ^resource_lowering_probe, start: 43, end: 47 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 47, end: 48 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Read", file: ^resource_lowering_probe, start: 49, end: 53 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "capability", file: ^resource_lowering_probe, start: 56, end: 66 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "c", file: ^resource_lowering_probe, start: 67, end: 68 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 69, end: 70 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "output", file: ^resource_lowering_probe, start: 75, end: 81 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 82, end: 83 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "o", file: ^resource_lowering_probe, start: 84, end: 85 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 85, end: 86 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^resource_lowering_probe, start: 87, end: 90 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_eq, lexeme: "=", file: ^resource_lowering_probe, start: 91, end: 92 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_int_literal, lexeme: "1", file: ^resource_lowering_probe, start: 93, end: 94 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 95, end: 96 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 99, end: 100 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 101, end: 102 }
   ])
 }
 
 test fn default_tail_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: default_tail_source, file: ^resource_lowering_probe, supplied: default_tail_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: default_tail_source, file: ^resource_lowering_probe, supplied: default_tail_stream())
 }
 
 data wire_key_tail_source: String = "module m\nresource N {\n  kind: Capability\n  mode: Read\n  capability c {\n    output { o: Int from \"k\" }\n  }\n}\n"
 
 test fn a_wire_key_tail_refuses_as_a_resource_realization_RED() -> Bool {
   match census_of_stream(tokens: wire_key_tail_stream()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: r } =>
-      (diagnostics_fatal_reason(d: r) == ^body_lowering_reason_resource_capability_realization_unconsumed)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      (v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^body_lowering_reason_resource_capability_realization_unconsumed)
         && !carries(ne: r, reason: ^body_lowering_reason_resource_entry_unread)
   }
 }
 
-fn wire_key_tail_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^resource_lowering_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^resource_lowering_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "resource", file: ^resource_lowering_probe, start: 9, end: 17 },
-    Token { class: ^dag_token_ident, lexeme: "N", file: ^resource_lowering_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 20, end: 21 },
-    Token { class: ^dag_token_ident, lexeme: "kind", file: ^resource_lowering_probe, start: 24, end: 28 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_ident, lexeme: "Capability", file: ^resource_lowering_probe, start: 30, end: 40 },
-    Token { class: ^dag_token_ident, lexeme: "mode", file: ^resource_lowering_probe, start: 43, end: 47 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 47, end: 48 },
-    Token { class: ^dag_token_ident, lexeme: "Read", file: ^resource_lowering_probe, start: 49, end: 53 },
-    Token { class: ^dag_token_ident, lexeme: "capability", file: ^resource_lowering_probe, start: 56, end: 66 },
-    Token { class: ^dag_token_ident, lexeme: "c", file: ^resource_lowering_probe, start: 67, end: 68 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 69, end: 70 },
-    Token { class: ^dag_token_ident, lexeme: "output", file: ^resource_lowering_probe, start: 75, end: 81 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 82, end: 83 },
-    Token { class: ^dag_token_ident, lexeme: "o", file: ^resource_lowering_probe, start: 84, end: 85 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 85, end: 86 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^resource_lowering_probe, start: 87, end: 90 },
-    Token { class: ^dag_token_ident, lexeme: "from", file: ^resource_lowering_probe, start: 91, end: 95 },
-    Token { class: ^dag_token_string_literal, lexeme: "\"k\"", file: ^resource_lowering_probe, start: 96, end: 99 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 100, end: 101 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 104, end: 105 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 106, end: 107 }
+fn wire_key_tail_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^resource_lowering_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^resource_lowering_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "resource", file: ^resource_lowering_probe, start: 9, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "N", file: ^resource_lowering_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 20, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "kind", file: ^resource_lowering_probe, start: 24, end: 28 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Capability", file: ^resource_lowering_probe, start: 30, end: 40 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "mode", file: ^resource_lowering_probe, start: 43, end: 47 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 47, end: 48 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Read", file: ^resource_lowering_probe, start: 49, end: 53 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "capability", file: ^resource_lowering_probe, start: 56, end: 66 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "c", file: ^resource_lowering_probe, start: 67, end: 68 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 69, end: 70 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "output", file: ^resource_lowering_probe, start: 75, end: 81 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^resource_lowering_probe, start: 82, end: 83 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "o", file: ^resource_lowering_probe, start: 84, end: 85 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^resource_lowering_probe, start: 85, end: 86 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^resource_lowering_probe, start: 87, end: 90 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "from", file: ^resource_lowering_probe, start: 91, end: 95 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_string_literal, lexeme: "\"k\"", file: ^resource_lowering_probe, start: 96, end: 99 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 100, end: 101 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 104, end: 105 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^resource_lowering_probe, start: 106, end: 107 }
   ])
 }
 
 test fn wire_key_tail_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: wire_key_tail_source, file: ^resource_lowering_probe, supplied: wire_key_tail_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: wire_key_tail_source, file: ^resource_lowering_probe, supplied: wire_key_tail_stream())
 }
 
-fn reason_count_is_zero(d: Diagnostics, reason: Symbol) -> Bool {
+fn reason_count_is_zero(d: v2.std.diagnostic.Diagnostics, reason: v2.std.node.Symbol) -> Bool {
   match d {
-    None => true
-    Some { diagnostics: ne } => !carries(ne: ne, reason: reason)
+    v2.std.diagnostic.None => true
+    v2.std.diagnostic.Some { diagnostics: ne } => !carries(ne: ne, reason: reason)
   }
 }
 
-fn carries(ne: NonEmptyDiagnostics, reason: Symbol) -> Bool {
-  fold_list(xs: ne.tail, empty: ne.head.reason == reason, cons: fn(found, x) { found || (x.reason == reason) })
+fn carries(ne: v2.std.diagnostic.NonEmptyDiagnostics, reason: v2.std.node.Symbol) -> Bool {
+  std.algebra.fold_list(xs: ne.tail, empty: ne.head.reason == reason, cons: fn(found, x) { found || (x.reason == reason) })
 }

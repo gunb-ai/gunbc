@@ -1,58 +1,42 @@
 module test.claim.live_deploy.object_source_serve_real_execution
 
-import std.types { FilePath, String }
-import extdeps.git
-import extdeps.git {
-  git_config_key_extensions_partial_clone,
-}
-import extdeps.shell
-import extdeps.git.partial_clone {
-  ObjectStoreComplete,
-  PartialClonePromisor,
-  PartialCloneUnreadable,
-  PartialCloneFilter,
-  ShallowClone,
-  observe_partial_clone_observations,
-  partial_clone_standing_of_observations,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data real_execution_home_doc: String = "Inhabitance of partial_clone_standing_of_observations: a throwaway git repository observed through git.Inspect.ConfigGetInRepo / ConfigGetRegexpInRepo / IsShallowRepository. A complete init is ObjectStoreComplete; setting git's own extensions.partialClone and remote.origin.promisor is PartialClonePromisor. Excluded from hermetic discovery (those inspect operations have no mock_response) and enrolled on the local-repo wet lane."
 
-fn standing_tag_at(repo: FilePath) -> String {
-  match partial_clone_standing_of_observations(observations: observe_partial_clone_observations(repository_path: repo)) {
-    ObjectStoreComplete => "complete"
-    PartialClonePromisor { detail: _ } => "promisor"
-    PartialCloneFilter { detail: _ } => "filter"
-    ShallowClone => "shallow"
-    PartialCloneUnreadable { detail: _ } => "unreadable"
+fn standing_tag_at(repo: std.types.FilePath) -> String {
+  match extdeps.git.partial_clone.partial_clone_standing_of_observations(observations: extdeps.git.partial_clone.observe_partial_clone_observations(repository_path: repo)) {
+    extdeps.git.partial_clone.ObjectStoreComplete => "complete"
+    extdeps.git.partial_clone.PartialClonePromisor { detail: _ } => "promisor"
+    extdeps.git.partial_clone.PartialCloneFilter { detail: _ } => "filter"
+    extdeps.git.partial_clone.ShallowClone => "shallow"
+    extdeps.git.partial_clone.PartialCloneUnreadable { detail: _ } => "unreadable"
   }
 }
 
 test fn a_complete_fixture_repository_yields_object_store_complete_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let seeded = git.Core.InitInRepo(repo: dir.path).success
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let seeded = extdeps.git.git.Core.InitInRepo(repo: dir.path).success
   let tag = standing_tag_at(repo: dir.path)
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && seeded && tag == "complete" && cleaned.success
 }
 
 test fn a_promisor_fixture_repository_yields_partial_clone_promisor_by_real_execution() -> Bool {
-  let dir = shell.Mktemp.Dir()
-  let seeded = git.Core.InitInRepo(repo: dir.path).success
-  let ext = git.Core.ConfigLocalSetInRepo(
+  let dir = extdeps.shell.shell.Mktemp.Dir()
+  let seeded = extdeps.git.git.Core.InitInRepo(repo: dir.path).success
+  let ext = extdeps.git.git.Core.ConfigLocalSetInRepo(
     repo: dir.path,
-    key: git_config_key_extensions_partial_clone,
+    key: extdeps.git.git_config_key_extensions_partial_clone,
     value: "origin",
   ).success
-  let promisor = git.Core.ConfigLocalSetInRepo(
+  let promisor = extdeps.git.git.Core.ConfigLocalSetInRepo(
     repo: dir.path,
     key: "remote.origin.promisor",
     value: "true",
   ).success
   let tag = standing_tag_at(repo: dir.path)
-  let cleaned = shell.Remove.RecursiveForce(path: dir.path)
+  let cleaned = extdeps.shell.shell.Remove.RecursiveForce(path: dir.path)
   dir.success && seeded && ext && promisor && tag == "promisor" && cleaned.success
 }

@@ -1,159 +1,141 @@
 module extdeps.fans.arctic
-import std.measure { gram, milliampere, millilitre_per_second, milliwatt }
 
-import std.types { List }
-import std.measure {Celsius,celsius}
-import std.measure { Micrometer, micrometer, millimeter, percent, rpm }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.fans.types {
-  FanMountingPattern,
-  fan_mounting_pattern,
-  ConventionUnverified, ReadFromVendorDrawing,
-  FanCatalogRow,
-  FreeAirFlowPublished, FreeAirFlowUnread,
-  FanSpeedRangePublished,
-  FanStopsBelowPwm,
-  FluidDynamicBearing,
-}
-import extdeps.vendor.arctic { arctic }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, CitedToAuthority, TranscribedUncited }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.arctic.de/en/P8-PWM-PST/ACFAN00150A"
   }
 }
 
-data arctic_p8_pwm_pst_catalog: FanCatalogRow = FanCatalogRow {
+data arctic_p8_pwm_pst_catalog: extdeps.fans.types.FanCatalogRow = extdeps.fans.types.FanCatalogRow {
   model: "P8 PWM PST",
-  manufacturer: arctic,
-  frame_size: millimeter(80),
-  bearing: FluidDynamicBearing,
+  manufacturer: extdeps.vendor.arctic.arctic,
+  frame_size: std.measure.millimeter(80),
+  bearing: extdeps.fans.types.FluidDynamicBearing,
   pwm_controlled: true,
   published_points: [],
-  published_speed_range: FanSpeedRangePublished {
-    nonzero_minimum: rpm(200),
-    maximum: rpm(3000),
+  published_speed_range: extdeps.fans.types.FanSpeedRangePublished {
+    nonzero_minimum: std.measure.rpm(200),
+    maximum: std.measure.rpm(3000),
   },
-  published_stop_behavior: FanStopsBelowPwm { threshold: percent(5) },
-  free_air_flow: FreeAirFlowPublished { flow: arctic_p8_published_airflow, standing: arctic_p8_published_airflow_standing },
+  published_stop_behavior: extdeps.fans.types.FanStopsBelowPwm { threshold: std.measure.percent(5) },
+  free_air_flow: extdeps.fans.types.FreeAirFlowPublished { flow: arctic_p8_published_airflow, standing: arctic_p8_published_airflow_standing },
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.fans.arctic",
       decl_name: "arctic_p8_pwm_pst_catalog",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data arctic_p8_mounting_pattern: FanMountingPattern = fan_mounting_pattern(
-  frame_edge: micrometer(count: 80000),
-  hole_pitch: micrometer(count: 71500),
-  hole_clearance_diameter: micrometer(count: 4400),
-  evidence: ConventionUnverified {
+data arctic_p8_mounting_pattern: extdeps.fans.types.FanMountingPattern = extdeps.fans.types.fan_mounting_pattern(
+  frame_edge: std.measure.micrometer(count: 80000),
+  hole_pitch: std.measure.micrometer(count: 71500),
+  hole_clearance_diameter: std.measure.micrometer(count: 4400),
+  evidence: extdeps.fans.types.ConventionUnverified {
     convention: "80 mm axial fan square mounting pattern, unverified against a held part",
   },
 )
 
-data arctic_p8_frame_depth: Micrometer = micrometer(count: 25000)
+data arctic_p8_frame_depth: std.measure.Micrometer = std.measure.micrometer(count: 25000)
 
-data arctic_p8_rated_power: Milliwatt = milliwatt(count: 1080)
-data arctic_p8_rated_power_standing: CitedFigureStanding = CitedToAuthority { authority: extdeps_external_authority_anchor }
+data arctic_p8_rated_power: Milliwatt = std.measure.milliwatt(count: 1080)
+data arctic_p8_rated_power_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority { authority: extdeps_external_authority_anchor }
 
-data arctic_p8_spec_authority: ExternalAuthority = ExternalAuthority {uri:Uri {scheme:Https,locator:"www.arctic.de/media/84/14/68/1697784882/Spec_Sheet_P8_PWM_PST_EN.pdf"}}
-data arctic_p8_operating_ambient_max: Celsius = celsius(count:40)
-data arctic_p8_published_airflow: MillilitrePerSecond = millilitre_per_second(count: 11044)
-data arctic_p8_published_airflow_standing: CitedFigureStanding = CitedToAuthority {authority:arctic_p8_spec_authority}
+data arctic_p8_spec_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {uri:extdeps.uri.Uri {scheme:extdeps.uri.Https,locator:"www.arctic.de/media/84/14/68/1697784882/Spec_Sheet_P8_PWM_PST_EN.pdf"}}
+data arctic_p8_operating_ambient_max: std.measure.Celsius = std.measure.celsius(count:40)
+data arctic_p8_published_airflow: std.measure.MillilitrePerSecond = std.measure.millilitre_per_second(count: 11044)
+data arctic_p8_published_airflow_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {authority:arctic_p8_spec_authority}
 
-data arctic_p8_mass: Gram = gram(count: 81)
-data arctic_p8_mass_standing: CitedFigureStanding = CitedToAuthority {authority:arctic_p8_spec_authority}
+data arctic_p8_mass: Gram = std.measure.gram(count: 81)
+data arctic_p8_mass_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {authority:arctic_p8_spec_authority}
 
-data arctic_p8_rated_current: Milliampere = milliampere(count: 90)
-data arctic_p8_rated_current_standing: CitedFigureStanding = CitedToAuthority {authority:arctic_p8_spec_authority}
+data arctic_p8_rated_current: Milliampere = std.measure.milliampere(count: 90)
+data arctic_p8_rated_current_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {authority:arctic_p8_spec_authority}
 
-data arctic_p8_cable_length: Millimeter = millimeter(400)
-data arctic_p8_cable_length_standing: CitedFigureStanding = CitedToAuthority {authority:arctic_p8_spec_authority}
+data arctic_p8_cable_length: Millimeter = std.measure.millimeter(400)
+data arctic_p8_cable_length_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {authority:arctic_p8_spec_authority}
 
 type PwmSharingChain
-  = PstPassThrough { max_chained_standing: CitedFigureStanding }
+  = PstPassThrough { max_chained_standing: extdeps.external_authority.CitedFigureStanding }
   | NoPassThrough
 
 data arctic_p8_pwm_sharing: PwmSharingChain = PstPassThrough {
-  max_chained_standing: TranscribedUncited {
+  max_chained_standing: extdeps.external_authority.TranscribedUncited {
     read_obligation: "Read ARCTIC's PST statement for the maximum number of fans per chain; the model name and the listings establish the pass-through exists, not its limit.",
   },
 }
 
-data arctic_p14_mounting_authority: ExternalAuthority = ExternalAuthority {uri:Uri {scheme:Https,locator:"support.arctic.de/products/p14-pwm-pst/techdocs/140mm_fan-Mounting_hole_pattern.pdf"}}
-data arctic_p14_mounting_pattern: FanMountingPattern = fan_mounting_pattern(frame_edge:micrometer(count:140000),hole_pitch:micrometer(count:125000),hole_clearance_diameter:micrometer(count:4300),evidence:ReadFromVendorDrawing {authority:arctic_p14_mounting_authority})
-data arctic_p12_mounting_authority: ExternalAuthority = ExternalAuthority {uri:Uri {scheme:Https,locator:"support.arctic.de/products/p12-pwm-pst/techdocs/120mm_fan-Mounting_hole_pattern.pdf"}}
-data arctic_p12_mounting_pattern: FanMountingPattern = fan_mounting_pattern(frame_edge:micrometer(count:120000),hole_pitch:micrometer(count:105000),hole_clearance_diameter:micrometer(count:4300),evidence:ReadFromVendorDrawing {authority:arctic_p12_mounting_authority})
-data arctic_f9_mounting_authority: ExternalAuthority = ExternalAuthority {uri:Uri {scheme:Https,locator:"support.arctic.de/products/f9-pwm-pst/techdocs/92mm_fan-Mounting_hole_pattern.pdf"}}
-data arctic_f9_mounting_pattern: FanMountingPattern = fan_mounting_pattern(frame_edge:micrometer(count:92000),hole_pitch:micrometer(count:82500),hole_clearance_diameter:micrometer(count:4300),evidence:ReadFromVendorDrawing {authority:arctic_f9_mounting_authority})
+data arctic_p14_mounting_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {uri:extdeps.uri.Uri {scheme:extdeps.uri.Https,locator:"support.arctic.de/products/p14-pwm-pst/techdocs/140mm_fan-Mounting_hole_pattern.pdf"}}
+data arctic_p14_mounting_pattern: extdeps.fans.types.FanMountingPattern = extdeps.fans.types.fan_mounting_pattern(frame_edge:std.measure.micrometer(count:140000),hole_pitch:std.measure.micrometer(count:125000),hole_clearance_diameter:std.measure.micrometer(count:4300),evidence:extdeps.fans.types.ReadFromVendorDrawing {authority:arctic_p14_mounting_authority})
+data arctic_p12_mounting_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {uri:extdeps.uri.Uri {scheme:extdeps.uri.Https,locator:"support.arctic.de/products/p12-pwm-pst/techdocs/120mm_fan-Mounting_hole_pattern.pdf"}}
+data arctic_p12_mounting_pattern: extdeps.fans.types.FanMountingPattern = extdeps.fans.types.fan_mounting_pattern(frame_edge:std.measure.micrometer(count:120000),hole_pitch:std.measure.micrometer(count:105000),hole_clearance_diameter:std.measure.micrometer(count:4300),evidence:extdeps.fans.types.ReadFromVendorDrawing {authority:arctic_p12_mounting_authority})
+data arctic_f9_mounting_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {uri:extdeps.uri.Uri {scheme:extdeps.uri.Https,locator:"support.arctic.de/products/f9-pwm-pst/techdocs/92mm_fan-Mounting_hole_pattern.pdf"}}
+data arctic_f9_mounting_pattern: extdeps.fans.types.FanMountingPattern = extdeps.fans.types.fan_mounting_pattern(frame_edge:std.measure.micrometer(count:92000),hole_pitch:std.measure.micrometer(count:82500),hole_clearance_diameter:std.measure.micrometer(count:4300),evidence:extdeps.fans.types.ReadFromVendorDrawing {authority:arctic_f9_mounting_authority})
 
-data arctic_p14_spec_authority: ExternalAuthority = ExternalAuthority {uri:Uri {scheme:Https,locator:"www.arctic.de/media/1d/98/04/1693306037/Spec_Sheet_P14_PWM_PST_EN.pdf"}}
-data arctic_p14_frame_depth: Micrometer = micrometer(count:27000)
+data arctic_p14_spec_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {uri:extdeps.uri.Uri {scheme:extdeps.uri.Https,locator:"www.arctic.de/media/1d/98/04/1693306037/Spec_Sheet_P14_PWM_PST_EN.pdf"}}
+data arctic_p14_frame_depth: std.measure.Micrometer = std.measure.micrometer(count:27000)
 
-data arctic_p14_cable_length: Millimeter = millimeter(count:400)
-data arctic_p14_cable_length_standing: CitedFigureStanding = CitedToAuthority {authority:arctic_p14_spec_authority}
-data arctic_p14_rated_current: Milliampere = milliampere(count:120)
-data arctic_p14_rated_current_standing: CitedFigureStanding = CitedToAuthority {authority:arctic_p14_spec_authority}
-data arctic_p14_pwm_sharing: PwmSharingChain = PstPassThrough {max_chained_standing:TranscribedUncited {read_obligation:"P14 sheet establishes a four-pin plug and pass-through socket, not an allowed chain current or fan count. Resolve the board header limit before chaining."}}
-data arctic_p14_wiring_model_scope: ExternalModelScope = ExternalModelScope {
- subject:ExternalSubjectRef {declaration:DeclarationRef {module_path:"extdeps.fans.arctic",decl_name:"arctic_p14_cable_length",field:WholeDeclaration}},
+data arctic_p14_cable_length: Millimeter = std.measure.millimeter(count:400)
+data arctic_p14_cable_length_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {authority:arctic_p14_spec_authority}
+data arctic_p14_rated_current: Milliampere = std.measure.milliampere(count:120)
+data arctic_p14_rated_current_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {authority:arctic_p14_spec_authority}
+data arctic_p14_pwm_sharing: PwmSharingChain = PstPassThrough {max_chained_standing:extdeps.external_authority.TranscribedUncited {read_obligation:"P14 sheet establishes a four-pin plug and pass-through socket, not an allowed chain current or fan count. Resolve the board header limit before chaining."}}
+data arctic_p14_wiring_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+ subject:extdeps.external_authority.ExternalSubjectRef {declaration:std.decl_ref.DeclarationRef {module_path:"extdeps.fans.arctic",decl_name:"arctic_p14_cable_length",field:std.decl_ref.WholeDeclaration}},
  first_citation:arctic_p14_spec_authority,
  further_citations:[],
 }
 
-data arctic_p12_pro_reverse_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "www.arctic.de/en/P12-Pro-Reverse/ACFAN00331A" }
+data arctic_p12_pro_reverse_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "www.arctic.de/en/P12-Pro-Reverse/ACFAN00331A" }
 }
 
-data arctic_p12_pro_reverse_catalog: FanCatalogRow = FanCatalogRow {
+data arctic_p12_pro_reverse_catalog: extdeps.fans.types.FanCatalogRow = extdeps.fans.types.FanCatalogRow {
   model: "P12 Pro Reverse",
-  manufacturer: arctic,
-  frame_size: millimeter(120),
-  bearing: FluidDynamicBearing,
+  manufacturer: extdeps.vendor.arctic.arctic,
+  frame_size: std.measure.millimeter(120),
+  bearing: extdeps.fans.types.FluidDynamicBearing,
   pwm_controlled: true,
   published_points: [],
-  published_speed_range: FanSpeedRangePublished {
-    nonzero_minimum: rpm(500),
-    maximum: rpm(3000),
+  published_speed_range: extdeps.fans.types.FanSpeedRangePublished {
+    nonzero_minimum: std.measure.rpm(500),
+    maximum: std.measure.rpm(3000),
   },
-  published_stop_behavior: FanStopsBelowPwm { threshold: percent(5) },
-  free_air_flow: FreeAirFlowUnread { read_obligation: "Read the free-air flow for ACFAN00331A (m3/h or CFM) from Arctic's own specification sheet and convert it to mL/s." },
+  published_stop_behavior: extdeps.fans.types.FanStopsBelowPwm { threshold: std.measure.percent(5) },
+  free_air_flow: extdeps.fans.types.FreeAirFlowUnread { read_obligation: "Read the free-air flow for ACFAN00331A (m3/h or CFM) from Arctic's own specification sheet and convert it to mL/s." },
 }
 
-data arctic_p12_pro_reverse_figures_standing: CitedFigureStanding = TranscribedUncited {
+data arctic_p12_pro_reverse_figures_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "Read the speed range, the 0 rpm-below-5 %-PWM behaviour and the bearing for ACFAN00331A from Arctic's own specification sheet (www.arctic.de/en/P12-Pro-Reverse/ACFAN00331A or support.arctic.de) and cite it in place of this transcription.",
 }
 
-data arctic_p12_pro_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri { scheme: Https, locator: "www.arctic.de/en/P12-Pro/ACFAN00305A" }
+data arctic_p12_pro_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "www.arctic.de/en/P12-Pro/ACFAN00305A" }
 }
 
-data arctic_p12_pro_catalog: FanCatalogRow = FanCatalogRow {
+data arctic_p12_pro_catalog: extdeps.fans.types.FanCatalogRow = extdeps.fans.types.FanCatalogRow {
   model: "P12 Pro",
-  manufacturer: arctic,
-  frame_size: millimeter(120),
-  bearing: FluidDynamicBearing,
+  manufacturer: extdeps.vendor.arctic.arctic,
+  frame_size: std.measure.millimeter(120),
+  bearing: extdeps.fans.types.FluidDynamicBearing,
   pwm_controlled: true,
   published_points: [],
-  published_speed_range: FanSpeedRangePublished {
-    nonzero_minimum: rpm(600),
-    maximum: rpm(3000),
+  published_speed_range: extdeps.fans.types.FanSpeedRangePublished {
+    nonzero_minimum: std.measure.rpm(600),
+    maximum: std.measure.rpm(3000),
   },
-  published_stop_behavior: FanStopsBelowPwm { threshold: percent(5) },
-  free_air_flow: FreeAirFlowUnread { read_obligation: "Read the free-air flow for the P12 Pro from ARCTIC's own specification sheet and convert it to mL/s." },
+  published_stop_behavior: extdeps.fans.types.FanStopsBelowPwm { threshold: std.measure.percent(5) },
+  free_air_flow: extdeps.fans.types.FreeAirFlowUnread { read_obligation: "Read the free-air flow for the P12 Pro from ARCTIC's own specification sheet and convert it to mL/s." },
 }
 
-data arctic_p12_pro_figures_standing: CitedFigureStanding = TranscribedUncited {
+data arctic_p12_pro_figures_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "The 600-3000 rpm range was read from ARCTIC's P12 Pro product page as fetched 2026-12-06, which did not render its specification table in full; the stop below 5 % PWM is carried over from the P12 Pro Reverse listing. Read both from ARCTIC's specification sheet and cite it in place of this transcription.",
 }

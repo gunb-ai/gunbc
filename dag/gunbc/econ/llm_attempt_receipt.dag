@@ -1,12 +1,8 @@
 module gunbc.econ.llm_attempt_receipt
 
-import std.algebra { FieldOfFractions, fold_list }
-import std.measure { TokenCount, Nanosecond, Joule, nanosecond_count, token_count, token_count_value }
-import std.nat { Nat }
-import std.types { Bool, List, NonEmptyStr, brand }
 
-type RequestedModelIdentity = NonEmptyStr where brand("RequestedModelIdentity")
-type ResolvedModelIdentity = NonEmptyStr where brand("ResolvedModelIdentity")
+type RequestedModelIdentity = std.types.NonEmptyStr where brand("RequestedModelIdentity")
+type ResolvedModelIdentity = std.types.NonEmptyStr where brand("ResolvedModelIdentity")
 
 type LlmTaskClass
   = DagReview
@@ -16,65 +12,65 @@ type LlmTaskClass
 
 type ReviewDisposition
   = ReviewAccepted
-  | ReviewRejected { reason: NonEmptyStr }
-  | ReviewEscalated { reason: NonEmptyStr }
+  | ReviewRejected { reason: std.types.NonEmptyStr }
+  | ReviewEscalated { reason: std.types.NonEmptyStr }
 
 type LlmTokenUsage {
-  input: TokenCount
-  cached_input: TokenCount
-  output: TokenCount
+  input: std.measure.TokenCount
+  cached_input: std.measure.TokenCount
+  output: std.measure.TokenCount
 }
 
 type LlmUsageObservation
   = LlmUsageObserved { usage: LlmTokenUsage }
-  | LlmUsageUnobserved { reason: NonEmptyStr }
+  | LlmUsageUnobserved { reason: std.types.NonEmptyStr }
 
 type PrefixCacheObservation
-  = PrefixCacheHit { reused: TokenCount }
+  = PrefixCacheHit { reused: std.measure.TokenCount }
   | PrefixCacheMiss
-  | PrefixCacheUnobserved { reason: NonEmptyStr }
+  | PrefixCacheUnobserved { reason: std.types.NonEmptyStr }
 
 type ConcurrencyObservation {
-  admitted_sessions: Nat
-  active_sequences: Nat
+  admitted_sessions: std.nat.Nat
+  active_sequences: std.nat.Nat
 }
 
 type AttemptPhaseDurations {
-  queue: Nanosecond?
-  prefill: Nanosecond?
-  decode: Nanosecond?
+  queue: std.measure.Nanosecond?
+  prefill: std.measure.Nanosecond?
+  decode: std.measure.Nanosecond?
 }
 
 type SubstrateIdentity {
-  compiler_revision: NonEmptyStr
-  authority_snapshot: NonEmptyStr
+  compiler_revision: std.types.NonEmptyStr
+  authority_snapshot: std.types.NonEmptyStr
 }
 
 type LlmAttemptReceipt {
-  attempt_identity: NonEmptyStr
+  attempt_identity: std.types.NonEmptyStr
   task_class: LlmTaskClass
 
-  prompt_policy_identity: NonEmptyStr
-  context_policy_identity: NonEmptyStr
+  prompt_policy_identity: std.types.NonEmptyStr
+  context_policy_identity: std.types.NonEmptyStr
   substrate: SubstrateIdentity
 
   requested_model: RequestedModelIdentity
   resolved_model: ResolvedModelIdentity
-  model_artifact_identity: NonEmptyStr
-  serving_runtime_identity: NonEmptyStr
-  machine_opportunity_identity: NonEmptyStr
+  model_artifact_identity: std.types.NonEmptyStr
+  serving_runtime_identity: std.types.NonEmptyStr
+  machine_opportunity_identity: std.types.NonEmptyStr
 
   concurrency: ConcurrencyObservation
   prefix_cache: PrefixCacheObservation
 
   usage: LlmUsageObservation
   durations: AttemptPhaseDurations
-  wall_energy: Joule?
+  wall_energy: std.measure.Joule?
 
   disposition: ReviewDisposition
 }
 
-type TokenThroughput = FieldOfFractions<Nat>
+type TokenThroughput = std.algebra.FieldOfFractions<std.nat.Nat>
 
 type ThroughputRefusalCause
   = ThroughputUsageUnobserved
@@ -93,13 +89,13 @@ fn derive_decode_throughput(receipt: LlmAttemptReceipt) -> DecodeThroughputResul
       match receipt.durations.decode {
         none => DecodeThroughputRefused { cause: DecodeDurationUnobserved }
         Present { value: d } =>
-          if nanosecond_count(n: d) == 0 {
+          if std.measure.nanosecond_count(n: d) == 0 {
             DecodeThroughputRefused { cause: ZeroDecodeDuration }
           } else {
             DecodeThroughputDerived {
-              throughput: FieldOfFractions {
-                num: token_count_value(t: u.output),
-                denom: nanosecond_count(n: d),
+              throughput: std.algebra.FieldOfFractions {
+                num: std.measure.token_count_value(t: u.output),
+                denom: std.measure.nanosecond_count(n: d),
               }
             }
           }
@@ -107,11 +103,11 @@ fn derive_decode_throughput(receipt: LlmAttemptReceipt) -> DecodeThroughputResul
   }
 }
 
-fn nanoseconds_per_second() -> Nat {
+fn nanoseconds_per_second() -> std.nat.Nat {
   1000000000
 }
 
-fn throughput_per_second_floor(t: TokenThroughput) -> Nat? {
+fn throughput_per_second_floor(t: TokenThroughput) -> std.nat.Nat? {
   if t.denom == 0 {
     none
   } else {
@@ -135,69 +131,69 @@ fn attempt_is_escalated(d: ReviewDisposition) -> Bool {
   }
 }
 
-fn accepted_attempt_count(receipts: List<LlmAttemptReceipt>) -> Nat {
-  fold_list(
+fn accepted_attempt_count(receipts: std.types.List<LlmAttemptReceipt>) -> std.nat.Nat {
+  std.algebra.fold_list(
     xs: receipts,
     empty: 0,
     cons: fn(acc, r) { if attempt_is_accepted(d: r.disposition) { acc + 1 } else { acc } }
   )
 }
 
-fn escalated_attempt_count(receipts: List<LlmAttemptReceipt>) -> Nat {
-  fold_list(
+fn escalated_attempt_count(receipts: std.types.List<LlmAttemptReceipt>) -> std.nat.Nat {
+  std.algebra.fold_list(
     xs: receipts,
     empty: 0,
     cons: fn(acc, r) { if attempt_is_escalated(d: r.disposition) { acc + 1 } else { acc } }
   )
 }
 
-fn attempt_roster_count(receipts: List<LlmAttemptReceipt>) -> Nat {
-  fold_list(xs: receipts, empty: 0, cons: fn(acc, r) { acc + 1 })
+fn attempt_roster_count(receipts: std.types.List<LlmAttemptReceipt>) -> std.nat.Nat {
+  std.algebra.fold_list(xs: receipts, empty: 0, cons: fn(acc, r) { acc + 1 })
 }
 
 type GoodputRefusalCause
   = EmptyAttemptRoster
   | ZeroObservationWindow
 
-type AcceptedGoodput = FieldOfFractions<Nat>
+type AcceptedGoodput = std.algebra.FieldOfFractions<std.nat.Nat>
 
 type AcceptedGoodputResult
   = AcceptedGoodputDerived { goodput: AcceptedGoodput }
   | AcceptedGoodputRefused { cause: GoodputRefusalCause }
 
 fn derive_accepted_goodput(
-  receipts: List<LlmAttemptReceipt>,
-  window: Nanosecond,
+  receipts: std.types.List<LlmAttemptReceipt>,
+  window: std.measure.Nanosecond,
 ) -> AcceptedGoodputResult {
   if attempt_roster_count(receipts: receipts) == 0 {
     AcceptedGoodputRefused { cause: EmptyAttemptRoster }
   } else {
-    if nanosecond_count(n: window) == 0 {
+    if std.measure.nanosecond_count(n: window) == 0 {
       AcceptedGoodputRefused { cause: ZeroObservationWindow }
     } else {
       AcceptedGoodputDerived {
-        goodput: FieldOfFractions {
+        goodput: std.algebra.FieldOfFractions {
           num: accepted_attempt_count(receipts: receipts),
-          denom: nanosecond_count(n: window),
+          denom: std.measure.nanosecond_count(n: window),
         }
       }
     }
   }
 }
 
-type EscalationFraction = FieldOfFractions<Nat>
+type EscalationFraction = std.algebra.FieldOfFractions<std.nat.Nat>
 
 type EscalationFractionResult
   = EscalationFractionDerived { fraction: EscalationFraction }
   | EscalationFractionRefused { cause: GoodputRefusalCause }
 
-fn derive_escalation_fraction(receipts: List<LlmAttemptReceipt>) -> EscalationFractionResult {
+fn derive_escalation_fraction(receipts: std.types.List<LlmAttemptReceipt>) -> EscalationFractionResult {
   let total = attempt_roster_count(receipts: receipts)
   if total == 0 {
     EscalationFractionRefused { cause: EmptyAttemptRoster }
   } else {
     EscalationFractionDerived {
-      fraction: FieldOfFractions {
+      fraction: std.algebra.FieldOfFractions {
         num: escalated_attempt_count(receipts: receipts),
         denom: total,
       }

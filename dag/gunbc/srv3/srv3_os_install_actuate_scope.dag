@@ -1,74 +1,54 @@
 module gunbc.srv3.srv3_os_install_actuate_scope
 
-import gunbc.os_install {
-  OsInstallPlanReady,
-  OsInstallPlanRefused,
-  srv3_os_install_plan_standing_for,
-  srv3_ubuntu_autoinstall,
-  srv3_seeded_os_install_plan_standing,
-  srv3_os_install_plan_autoinstall,
-}
-import gunbc.srv3.srv3_seeded_install_media_artifact { srv3_seeded_install_media, Srv3SeededInstallMedia, Srv3SeededInstallMediaDerived, Srv3SeededInstallMediaRefused }
-import gunbc.assimilate.bmc_wif_delegation_chain { bmc_srv3_admin_secret_ref }
-import gunbc.bmc.bmc_onboarding { bmc_admin_secret_id_of }
-import gunbc.hostname_allocation { fleet_machine_srv3 }
-import gunbc.boot_artifact_delivery { BootDeliverySolution, BootDeliveryPlanIncoherence, BootDeliveryPlanAdmitted, BootDeliveryPlanIncoherent, BootDeliveryPlanned, BootDeliveryRefused, admit_boot_delivery_plan }
-import gunbc.nbd_proxy_virtual_media_install { ActuatorArmNbdProxy, ActuatorArmNotRealizable, ActuatorArmRealizable, ActuatorArmPxe, ActuatorArmRedfishVirtualMedia, os_install_actuator_arm_of }
-import gunbc.fleet.fleet_boot_delivery_solution { srv3_boot_delivery_solution }
-import extdeps.os.ubuntu_autoinstall { NoCloudNet, NoCloudLocal }
-import extdeps.uri { uri_wire }
-import std.disposition { Disposition, Terminal, Scaffold, SingleAuthority, RealizationDispatch }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.types { NonEmptyStr, Int, Bool, String }
 
-data gunbc_srv3_os_install_actuate_scope_boundary: Disposition = Terminal {
+data gunbc_srv3_os_install_actuate_scope_boundary: std.disposition.Disposition = std.disposition.Terminal {
   reason: "prefix:os-install-actuated boundary — actuator prep (stock ISO fetch, seeded-ISO remaster, derived actuator host, NBD serve/boot-once/SOL capture runnable entrypoints) + operator runbook ONLY; NOT srv3 OS install solved. Legacy solver plan (srv3_os_install_plan, NoCloudNet) seed gap stays fail-closed; actuator prep binds srv3_seeded_os_install_plan + srv3_seeded_install_media_input (NoCloudLocal on-ISO; the served path is resolved from its derivation record at serve time). The destructive boot-once is the host-generic gunbc.host.managed_host_boot_once (one boot-once over the managed host's bound controller); the srv3 credential/boot-once leaf is deleted (PXE 2b)."
 }
 
 type AutoinstallSeedDeliveryRefusal {
-  seed_url: NonEmptyStr
-  refusal: NonEmptyStr
+  seed_url: std.types.NonEmptyStr
+  refusal: std.types.NonEmptyStr
 }
 
 type AutoinstallSeedDeliveryStanding
-  = SeedDeliveryPlanIncoherent { cause: BootDeliveryPlanIncoherence }
+  = SeedDeliveryPlanIncoherent { cause: gunbc.boot_artifact_delivery.BootDeliveryPlanIncoherence }
   | SeedDeliveryAsked { refusal: AutoinstallSeedDeliveryRefusal? }
 
-fn autoinstall_seed_delivery_standing_for(solution: BootDeliverySolution) -> AutoinstallSeedDeliveryStanding {
+fn autoinstall_seed_delivery_standing_for(solution: gunbc.boot_artifact_delivery.BootDeliverySolution) -> AutoinstallSeedDeliveryStanding {
   match solution {
-    BootDeliveryRefused { cause: _ } => SeedDeliveryAsked { refusal: none }
-    BootDeliveryPlanned { plan: unadmitted } =>
-      match admit_boot_delivery_plan(plan: unadmitted) {
-        BootDeliveryPlanIncoherent { cause: c } => SeedDeliveryPlanIncoherent { cause: c }
-        BootDeliveryPlanAdmitted { plan: bp } =>
-          match os_install_actuator_arm_of(delivery: bp.delivery) {
-            ActuatorArmRealizable { arm: ActuatorArmNbdProxy { params: _ } } =>
-              match srv3_os_install_plan_standing_for(solution: solution, autoinstall: srv3_ubuntu_autoinstall) {
-                OsInstallPlanRefused { cause: _ } => SeedDeliveryAsked { refusal: none }
-                OsInstallPlanReady { plan: p } =>
-                  match srv3_os_install_plan_autoinstall(plan: p).delivery {
-                    NoCloudNet { seed_url: url } =>
+    gunbc.boot_artifact_delivery.BootDeliveryRefused { cause: _ } => SeedDeliveryAsked { refusal: none }
+    gunbc.boot_artifact_delivery.BootDeliveryPlanned { plan: unadmitted } =>
+      match gunbc.boot_artifact_delivery.admit_boot_delivery_plan(plan: unadmitted) {
+        gunbc.boot_artifact_delivery.BootDeliveryPlanIncoherent { cause: c } => SeedDeliveryPlanIncoherent { cause: c }
+        gunbc.boot_artifact_delivery.BootDeliveryPlanAdmitted { plan: bp } =>
+          match gunbc.nbd_proxy_virtual_media_install.os_install_actuator_arm_of(delivery: bp.delivery) {
+            gunbc.nbd_proxy_virtual_media_install.ActuatorArmRealizable { arm: gunbc.nbd_proxy_virtual_media_install.ActuatorArmNbdProxy { params: _ } } =>
+              match gunbc.os_install.srv3_os_install_plan_standing_for(solution: solution, autoinstall: gunbc.os_install.srv3_ubuntu_autoinstall) {
+                gunbc.os_install.OsInstallPlanRefused { cause: _ } => SeedDeliveryAsked { refusal: none }
+                gunbc.os_install.OsInstallPlanReady { plan: p } =>
+                  match gunbc.os_install.srv3_os_install_plan_autoinstall(plan: p).delivery {
+                    extdeps.os.ubuntu_autoinstall.NoCloudNet { seed_url: url } =>
                       SeedDeliveryAsked {
                         refusal: Present {
                           value: AutoinstallSeedDeliveryRefusal {
-                            seed_url: uri_wire(uri: url),
-                            refusal: "fail-closed: NoCloudNet autoinstall seed unreachable on the nbd-proxy path — no install server serves the nbd-proxy path; stock ISO may boot interactive installer or hang waiting for network seed; prefix:os-install-actuated does NOT solve seed delivery" as NonEmptyStr,
+                            seed_url: extdeps.uri.uri_wire(uri: url),
+                            refusal: "fail-closed: NoCloudNet autoinstall seed unreachable on the nbd-proxy path — no install server serves the nbd-proxy path; stock ISO may boot interactive installer or hang waiting for network seed; prefix:os-install-actuated does NOT solve seed delivery" as std.types.NonEmptyStr,
                           }
                         }
                       }
-                    NoCloudLocal => SeedDeliveryAsked { refusal: none }
+                    extdeps.os.ubuntu_autoinstall.NoCloudLocal => SeedDeliveryAsked { refusal: none }
                   }
               }
-            ActuatorArmRealizable { arm: ActuatorArmRedfishVirtualMedia } => SeedDeliveryAsked { refusal: none }
-            ActuatorArmRealizable { arm: ActuatorArmPxe } => SeedDeliveryAsked { refusal: none }
-            ActuatorArmNotRealizable { delivery: _ } => SeedDeliveryAsked { refusal: none }
+            gunbc.nbd_proxy_virtual_media_install.ActuatorArmRealizable { arm: gunbc.nbd_proxy_virtual_media_install.ActuatorArmRedfishVirtualMedia } => SeedDeliveryAsked { refusal: none }
+            gunbc.nbd_proxy_virtual_media_install.ActuatorArmRealizable { arm: gunbc.nbd_proxy_virtual_media_install.ActuatorArmPxe } => SeedDeliveryAsked { refusal: none }
+            gunbc.nbd_proxy_virtual_media_install.ActuatorArmNotRealizable { delivery: _ } => SeedDeliveryAsked { refusal: none }
           }
       }
   }
 }
 
 fn srv3_autoinstall_seed_delivery_refusal() -> AutoinstallSeedDeliveryRefusal? {
-  match autoinstall_seed_delivery_standing_for(solution: srv3_boot_delivery_solution) {
+  match autoinstall_seed_delivery_standing_for(solution: gunbc.fleet.fleet_boot_delivery_solution.srv3_boot_delivery_solution) {
     SeedDeliveryPlanIncoherent { cause: _ } => none
     SeedDeliveryAsked { refusal: r } => r
   }
@@ -82,30 +62,30 @@ fn srv3_autoinstall_seed_gap_is_unasked_while_mechanism_refuses() -> Bool {
 }
 
 fn srv3_seeded_plan_refuses_with_the_solve() -> Bool {
-  match srv3_seeded_os_install_plan_standing {
-    OsInstallPlanRefused { cause: _ } => true
-    OsInstallPlanReady { plan: _ } => false
+  match gunbc.os_install.srv3_seeded_os_install_plan_standing {
+    gunbc.os_install.OsInstallPlanRefused { cause: _ } => true
+    gunbc.os_install.OsInstallPlanReady { plan: _ } => false
   }
 }
 
-data srv3_os_install_actuate_credential_source_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data srv3_os_install_actuate_credential_source_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.roadmap.roadmap_authority",
     decl_name: "roadmap_document",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
 fn srv3_os_install_actuate_credential_debt_grounds_bmc_secret_ref() -> Bool {
-  bmc_srv3_admin_secret_ref.secret == bmc_admin_secret_id_of(machine: fleet_machine_srv3)
+  gunbc.assimilate.bmc_wif_delegation_chain.bmc_srv3_admin_secret_ref.secret == gunbc.bmc.bmc_onboarding.bmc_admin_secret_id_of(machine: gunbc.hostname_allocation.fleet_machine_srv3)
 }
 
 
 fn srv3_actuator_prep_binds_seeded_iso_path() -> Bool {
-  match srv3_seeded_install_media {
-    Srv3SeededInstallMediaRefused { reason: _ } => false
-    Srv3SeededInstallMediaDerived { input: i } =>
+  match gunbc.srv3.srv3_seeded_install_media_artifact.srv3_seeded_install_media {
+    gunbc.srv3.srv3_seeded_install_media_artifact.Srv3SeededInstallMediaRefused { reason: _ } => false
+    gunbc.srv3.srv3_seeded_install_media_artifact.Srv3SeededInstallMediaDerived { input: i } =>
       string_contains(s: i.image_stem as String, pattern: "srv3-seeded")
         && string_contains(s: i.user_data_body as String, pattern: "lock_passwd: true")
         && !string_contains(s: i.user_data_body as String, pattern: "identity:")

@@ -1,29 +1,25 @@
 module v2.test.claim.cardinality_realization_list_specimen
 
-import std.algebra { fold_list }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Optional, Present }
-import std.types { List }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn specimen_present_absent_list_entries() -> Optional<List<Optional<Int>>> { Present { value: [Absent] } }
+fn specimen_present_absent_list_entries() -> std.optional.Optional<std.types.List<std.optional.Optional<Int>>> { std.optional.Present { value: [std.optional.Absent] } }
 
-fn entry_tag(e: Optional<Int>) -> Int {
+fn entry_tag(e: std.optional.Optional<Int>) -> Int {
   match e {
-    Absent => 1
-    Present { value: v } => 10 + v
+    std.optional.Absent => 1
+    std.optional.Present { value: v } => 10 + v
   }
 }
 
-fn list_entry_sum(xs: List<Optional<Int>>) -> Int {
-  fold_list(xs: xs, empty: 0, cons: fn(acc, e) { acc + entry_tag(e: e) })
+fn list_entry_sum(xs: std.types.List<std.optional.Optional<Int>>) -> Int {
+  std.algebra.fold_list(xs: xs, empty: 0, cons: fn(acc, e) { acc + entry_tag(e: e) })
 }
 
-fn tag_list_entries(x: Optional<List<Optional<Int>>>) -> Int {
+fn tag_list_entries(x: std.optional.Optional<std.types.List<std.optional.Optional<Int>>>) -> Int {
   match x {
-    Absent => 60
-    Present { value: xs } => 70 + list_entry_sum(xs: xs)
+    std.optional.Absent => 60
+    std.optional.Present { value: xs } => 70 + list_entry_sum(xs: xs)
   }
 }
 

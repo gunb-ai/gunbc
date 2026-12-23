@@ -1,15 +1,7 @@
 module test.claim.checkpoint_identity_keying_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data checkpoint_identity_keying_int_table_present_cost_note: String = "See the comment above this declaration for the full account of why table_present_name_renders_from_the_table has no test fn."
 
@@ -25,14 +17,14 @@ fn checkpoint_identity_keying_cross_decl_source() -> String {
   "module test.claim.checkpoint_identity_keying_cross_decl\ntype Nat = ProbeZero | ProbeSucc { prev: Nat }\n\ntype Wrapper {\n  field: Nat\n}\n"
 }
 
-fn w_table_present_name_renders_from_the_table() -> CompileFixtureRow {
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(checkpoint_identity_keying_table_present_source())), "src/test_claim_checkpoint_identity_keying_table_present.rs", ["i64"], [])
+fn w_table_present_name_renders_from_the_table() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(checkpoint_identity_keying_table_present_source())), "src/test_claim_checkpoint_identity_keying_table_present.rs", ["i64"], [])
 }
 
-fn w_table_absent_name_realizes_natively_for_the_std_declaration() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(checkpoint_identity_keying_table_absent_native_source()))
+fn w_table_absent_name_realizes_natively_for_the_std_declaration() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(checkpoint_identity_keying_table_absent_native_source()))
 }
 
-test data table_absent_name_realizes_natively_for_the_std_declaration: CompileFixtureRow =
-  row_with_emitted_text(w_table_absent_name_realizes_natively_for_the_std_declaration(), "src/test_claim_checkpoint_identity_keying_table_absent_native.rs", ["pub field: i64"], ["Nat::", "Rc<Nat>"])
+test data table_absent_name_realizes_natively_for_the_std_declaration: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_table_absent_name_realizes_natively_for_the_std_declaration(), "src/test_claim_checkpoint_identity_keying_table_absent_native.rs", ["pub field: i64"], ["Nat::", "Rc<Nat>"])
 

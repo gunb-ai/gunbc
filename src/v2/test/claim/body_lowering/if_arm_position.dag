@@ -1,33 +1,21 @@
 module v2.test.claim.body_lowering.if_arm_position
 
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { parse_module }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag { dag_language_model }
-import std.algebra { fold_list }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import v2.std.grammar { node_atom_identity_optional }
-import v2.std.language_model { LanguageModel }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, node_subtree_nodes, symbol_lexeme }
-import std.optional { Absent, Optional, Present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data iap_cached_lm: LanguageModel = dag_language_model()
+data iap_cached_lm: v2.std.language_model.LanguageModel = v2.extdeps.languages.dag.dag_language_model()
 
-fn iap_normalized_root(src: String) -> Optional<Node> {
+fn iap_normalized_root(src: String) -> std.optional.Optional<v2.std.node.Node> {
   let lm = iap_cached_lm
-  match tokenize(text: src, file: ^if_arm_position_subject, rules: lm.lex) {
-    Rejected { diagnostics: _ } => Absent
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => Absent
-        Accepted { value: a, diagnostics: _ } =>
-          match normalize(parse_tree: a.tree) {
-            Rejected { diagnostics: _ } => Absent
-            Accepted { value: tree, diagnostics: _ } => Present { value: tree.root }
+  match v2.compiler.tokenize.tokenize(text: src, file: ^if_arm_position_subject, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
+          match v2.compiler.normalize.normalize(parse_tree: a.tree) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+            v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => std.optional.Present { value: tree.root }
           }
       }
   }
@@ -35,33 +23,33 @@ fn iap_normalized_root(src: String) -> Optional<Node> {
 
 fn iap_normalize_outcome(src: String) -> String {
   let lm = iap_cached_lm
-  match tokenize(text: src, file: ^if_arm_position_subject, rules: lm.lex) {
-    Rejected { diagnostics: d } => symbol_lexeme(sym: diagnostics_fatal_reason(d: d))
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: d } => symbol_lexeme(sym: diagnostics_fatal_reason(d: d))
-        Accepted { value: a, diagnostics: _ } =>
-          match normalize(parse_tree: a.tree) {
-            Rejected { diagnostics: d } => symbol_lexeme(sym: diagnostics_fatal_reason(d: d))
-            Accepted { value: _, diagnostics: _ } => "ACCEPTED"
+  match v2.compiler.tokenize.tokenize(text: src, file: ^if_arm_position_subject, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
+        v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
+          match v2.compiler.normalize.normalize(parse_tree: a.tree) {
+            v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "ACCEPTED"
           }
       }
   }
 }
 
-fn iap_count(root: Node, name: String) -> Int {
-  fold_list(xs: node_subtree_nodes(root: root), empty: 0, cons: fn(acc, n) {
-    match node_atom_identity_optional(node: n) {
-      Present { value: id } => if symbol_lexeme(sym: id) == name { acc + 1 } else { acc }
-      Absent => acc
+fn iap_count(root: v2.std.node.Node, name: String) -> Int {
+  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: root), empty: 0, cons: fn(acc, n) {
+    match v2.std.grammar.node_atom_identity_optional(node: n) {
+      std.optional.Present { value: id } => if v2.std.node.symbol_lexeme(sym: id) == name { acc + 1 } else { acc }
+      std.optional.Absent => acc
     }
   })
 }
 
 fn iap_each_arm_kept_once(src: String) -> Bool {
   match iap_normalized_root(src: src) {
-    Absent => false
-    Present { value: root } =>
+    std.optional.Absent => false
+    std.optional.Present { value: root } =>
       (iap_count(root: root, name: "zzz_then") == 2)
         && (iap_count(root: root, name: "zzz_inner_else") == 2)
         && (iap_count(root: root, name: "zzz_outer_else") == 2)

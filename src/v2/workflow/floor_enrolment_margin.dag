@@ -1,23 +1,5 @@
 module v2.workflow.floor_enrolment_margin
 
-import std.algebra { list_reverse }
-import std.types { List, NonEmptyStr }
-import v2.workflow.required_floor { required_floor_per_subject_cpu_line_ms }
-import v2.workflow.floor_cost_debt_admission {
-  floor_cost_debt_typed_admitted_identities,
-}
-import gunbc.floor_cost_distribution {
-  ClaimCostReading, ObservedCpuReading, RightCensoredCpuReading, CpuLowerBoundWithoutCeiling,
-  implied_clean_run_budget,
-}
-import v2.workflow.floor_enrolment_dead_band { enrolment_dead_band_identities }
-import std.measure { Millisecond, millisecond_count, eval_step_count_value }
-import v2.workflow.floor_eval_step_calibration {
-  HostSpeedFactor, HostSpeedCalibration, HostSpeedSpecimenNotMeasured, HostSpeedSpecimenCensored,
-  host_speed_calibration_of, calibrated_cpu_ms, floor_eval_step_calibration, calibration_specimen_identity,
-  calibration_rate, calibration_specimen_eval_steps, host_speed_factor_lower_permille, host_speed_factor_upper_permille,
-  host_speed_specimen_replicates, host_speed_fastest_of,
-}
 
 fn floor_enrolment_same_host_spread_permille() -> Int {
   1130
@@ -27,44 +9,44 @@ fn floor_enrolment_margin_envelope_permille() -> Int {
   (floor_enrolment_same_host_spread_permille() * floor_enrolment_same_host_spread_permille()) / 1000
 }
 
-fn floor_enrolment_margin_budget_ms() -> Millisecond {
-  implied_clean_run_budget(
-    ceiling_ms: required_floor_per_subject_cpu_line_ms(),
+fn floor_enrolment_margin_budget_ms() -> std.measure.Millisecond {
+  gunbc.floor_cost_distribution.implied_clean_run_budget(
+    ceiling_ms: v2.workflow.required_floor.required_floor_per_subject_cpu_line_ms(),
     inflation_permille: floor_enrolment_margin_envelope_permille(),
   )
 }
 
 type EnrolmentCostReading =
-    EnrolmentCostMeasured { reading: ClaimCostReading }
+    EnrolmentCostMeasured { reading: gunbc.floor_cost_distribution.ClaimCostReading }
   | EnrolmentCostAbsent { witness_identity: String, cause: String }
   | EnrolmentNotPlanned { witness_identity: String, disposition: String }
 
 fn floor_enrolment_margin_budget_ms_count() -> Int {
-  millisecond_count(m: floor_enrolment_margin_budget_ms())
+  std.measure.millisecond_count(m: floor_enrolment_margin_budget_ms())
 }
 
-fn floor_enrolment_dead_band_envelope_floor(budget_ms: Millisecond) -> Millisecond {
-  implied_clean_run_budget(ceiling_ms: budget_ms, inflation_permille: floor_enrolment_margin_envelope_permille())
+fn floor_enrolment_dead_band_envelope_floor(budget_ms: std.measure.Millisecond) -> std.measure.Millisecond {
+  gunbc.floor_cost_distribution.implied_clean_run_budget(ceiling_ms: budget_ms, inflation_permille: floor_enrolment_margin_envelope_permille())
 }
 
 fn floor_enrolment_dead_band_envelope_floor_ms_count() -> Int {
-  millisecond_count(m: floor_enrolment_dead_band_envelope_floor(budget_ms: floor_enrolment_margin_budget_ms()))
+  std.measure.millisecond_count(m: floor_enrolment_dead_band_envelope_floor(budget_ms: floor_enrolment_margin_budget_ms()))
 }
 
-fn floor_enrolment_roster_envelope_floor(line_ms: Millisecond) -> Millisecond {
-  implied_clean_run_budget(ceiling_ms: line_ms, inflation_permille: floor_enrolment_margin_envelope_permille())
+fn floor_enrolment_roster_envelope_floor(line_ms: std.measure.Millisecond) -> std.measure.Millisecond {
+  gunbc.floor_cost_distribution.implied_clean_run_budget(ceiling_ms: line_ms, inflation_permille: floor_enrolment_margin_envelope_permille())
 }
 
 fn floor_enrolment_roster_envelope_floor_ms_count() -> Int {
-  millisecond_count(m: floor_enrolment_roster_envelope_floor(line_ms: required_floor_per_subject_cpu_line_ms()))
+  std.measure.millisecond_count(m: floor_enrolment_roster_envelope_floor(line_ms: v2.workflow.required_floor.required_floor_per_subject_cpu_line_ms()))
 }
 
-fn enrolment_typed_cost_debt_identities() -> List<String> {
-  floor_cost_debt_typed_admitted_identities()
+fn enrolment_typed_cost_debt_identities() -> std.types.List<String> {
+  v2.workflow.floor_cost_debt_admission.floor_cost_debt_typed_admitted_identities()
 }
 
-fn enrolment_dead_band_observed_identities() -> List<String> {
-  enrolment_dead_band_identities()
+fn enrolment_dead_band_observed_identities() -> std.types.List<String> {
+  v2.workflow.floor_enrolment_dead_band.enrolment_dead_band_identities()
 }
 
 type EnrolmentExpensivenessGround =
@@ -107,10 +89,10 @@ fn enrolment_expensiveness_declaration(
 }
 
 type EnrolmentMarginStanding =
-    EnrolmentWithinMargin { exact_cpu_ms: Millisecond, budget_ms: Millisecond }
-  | EnrolmentOverMargin { exact_cpu_ms: Millisecond, budget_ms: Millisecond }
-  | EnrolmentCeilingCensored { cpu_lower_bound_ms: Millisecond, censoring_ceiling_ms: Millisecond }
-  | EnrolmentBoundWithoutCeiling { cpu_lower_bound_ms: Millisecond }
+    EnrolmentWithinMargin { exact_cpu_ms: std.measure.Millisecond, budget_ms: std.measure.Millisecond }
+  | EnrolmentOverMargin { exact_cpu_ms: std.measure.Millisecond, budget_ms: std.measure.Millisecond }
+  | EnrolmentCeilingCensored { cpu_lower_bound_ms: std.measure.Millisecond, censoring_ceiling_ms: std.measure.Millisecond }
+  | EnrolmentBoundWithoutCeiling { cpu_lower_bound_ms: std.measure.Millisecond }
   | EnrolmentNotMeasured { witness_identity: String, cause: String }
   | EnrolmentOutsideThisRunsExecution { witness_identity: String, disposition: String }
   | EnrolmentExpensivenessDeclared {
@@ -118,18 +100,18 @@ type EnrolmentMarginStanding =
       ground: EnrolmentExpensivenessGround
       reading: EnrolmentCostReading
     }
-  | EnrolmentRosterGroundStale { witness_identity: String, observed_cpu_ms: Millisecond, line_ms: Millisecond, envelope_floor_ms: Millisecond }
-  | EnrolmentRosterGroundWithinRunnerEnvelope { witness_identity: String, observed_cpu_ms: Millisecond, line_ms: Millisecond, envelope_floor_ms: Millisecond }
-  | EnrolmentDeadBandStale { witness_identity: String, observed_cpu_ms: Millisecond, budget_ms: Millisecond, envelope_floor_ms: Millisecond }
-  | EnrolmentDeadBandWrongGround { witness_identity: String, observed_cpu_ms: Millisecond, line_ms: Millisecond }
-  | EnrolmentDeadBandWithinRunnerEnvelope { witness_identity: String, observed_cpu_ms: Millisecond, budget_ms: Millisecond, envelope_floor_ms: Millisecond }
+  | EnrolmentRosterGroundStale { witness_identity: String, observed_cpu_ms: std.measure.Millisecond, line_ms: std.measure.Millisecond, envelope_floor_ms: std.measure.Millisecond }
+  | EnrolmentRosterGroundWithinRunnerEnvelope { witness_identity: String, observed_cpu_ms: std.measure.Millisecond, line_ms: std.measure.Millisecond, envelope_floor_ms: std.measure.Millisecond }
+  | EnrolmentDeadBandStale { witness_identity: String, observed_cpu_ms: std.measure.Millisecond, budget_ms: std.measure.Millisecond, envelope_floor_ms: std.measure.Millisecond }
+  | EnrolmentDeadBandWrongGround { witness_identity: String, observed_cpu_ms: std.measure.Millisecond, line_ms: std.measure.Millisecond }
+  | EnrolmentDeadBandWithinRunnerEnvelope { witness_identity: String, observed_cpu_ms: std.measure.Millisecond, budget_ms: std.measure.Millisecond, envelope_floor_ms: std.measure.Millisecond }
 
 fn enrolment_declared_measured_standing(
   witness_identity: String,
   ground: EnrolmentExpensivenessGround,
-  reading: ClaimCostReading,
-  budget_ms: Millisecond,
-  per_subject_line_ms: Millisecond,
+  reading: gunbc.floor_cost_distribution.ClaimCostReading,
+  budget_ms: std.measure.Millisecond,
+  per_subject_line_ms: std.measure.Millisecond,
 ) -> EnrolmentMarginStanding {
   let declared = EnrolmentExpensivenessDeclared {
     witness_identity: witness_identity,
@@ -140,34 +122,34 @@ fn enrolment_declared_measured_standing(
     EnrolmentExpensivenessLongHome => declared
     EnrolmentExpensivenessDeadBand =>
       match reading {
-        ObservedCpuReading { cpu_ms: c, eval_steps: _ } =>
-          if millisecond_count(m: c) > millisecond_count(m: per_subject_line_ms) {
+        gunbc.floor_cost_distribution.ObservedCpuReading { cpu_ms: c, eval_steps: _ } =>
+          if std.measure.millisecond_count(m: c) > std.measure.millisecond_count(m: per_subject_line_ms) {
             EnrolmentDeadBandWrongGround { witness_identity: witness_identity, observed_cpu_ms: c, line_ms: per_subject_line_ms }
           } else {
-            if millisecond_count(m: c) > millisecond_count(m: budget_ms) {
+            if std.measure.millisecond_count(m: c) > std.measure.millisecond_count(m: budget_ms) {
               declared
             } else {
               let envelope_floor = floor_enrolment_dead_band_envelope_floor(budget_ms: budget_ms)
-              if millisecond_count(m: c) > millisecond_count(m: envelope_floor) {
+              if std.measure.millisecond_count(m: c) > std.measure.millisecond_count(m: envelope_floor) {
                 EnrolmentDeadBandWithinRunnerEnvelope { witness_identity: witness_identity, observed_cpu_ms: c, budget_ms: budget_ms, envelope_floor_ms: envelope_floor }
               } else {
                 EnrolmentDeadBandStale { witness_identity: witness_identity, observed_cpu_ms: c, budget_ms: budget_ms, envelope_floor_ms: envelope_floor }
               }
             }
           }
-        CpuLowerBoundWithoutCeiling { cpu_lower_bound_ms: b, eval_steps_before_censor: _ } =>
+        gunbc.floor_cost_distribution.CpuLowerBoundWithoutCeiling { cpu_lower_bound_ms: b, eval_steps_before_censor: _ } =>
           EnrolmentBoundWithoutCeiling { cpu_lower_bound_ms: b }
-        RightCensoredCpuReading { cpu_lower_bound_ms: b, censoring_ceiling_ms: ceiling, eval_steps_before_censor: _ } =>
+        gunbc.floor_cost_distribution.RightCensoredCpuReading { cpu_lower_bound_ms: b, censoring_ceiling_ms: ceiling, eval_steps_before_censor: _ } =>
           EnrolmentCeilingCensored { cpu_lower_bound_ms: b, censoring_ceiling_ms: ceiling }
       }
     EnrolmentExpensivenessRoster =>
       match reading {
-        ObservedCpuReading { cpu_ms: c, eval_steps: _ } =>
-          if millisecond_count(m: c) > millisecond_count(m: per_subject_line_ms) {
+        gunbc.floor_cost_distribution.ObservedCpuReading { cpu_ms: c, eval_steps: _ } =>
+          if std.measure.millisecond_count(m: c) > std.measure.millisecond_count(m: per_subject_line_ms) {
             declared
           } else {
             let envelope_floor = floor_enrolment_roster_envelope_floor(line_ms: per_subject_line_ms)
-            if millisecond_count(m: c) > millisecond_count(m: envelope_floor) {
+            if std.measure.millisecond_count(m: c) > std.measure.millisecond_count(m: envelope_floor) {
               EnrolmentRosterGroundWithinRunnerEnvelope { witness_identity: witness_identity, observed_cpu_ms: c, line_ms: per_subject_line_ms, envelope_floor_ms: envelope_floor }
             } else {
               EnrolmentRosterGroundStale {
@@ -178,14 +160,14 @@ fn enrolment_declared_measured_standing(
               }
             }
           }
-        CpuLowerBoundWithoutCeiling { cpu_lower_bound_ms: b, eval_steps_before_censor: _ } =>
-          if millisecond_count(m: b) > millisecond_count(m: per_subject_line_ms) {
+        gunbc.floor_cost_distribution.CpuLowerBoundWithoutCeiling { cpu_lower_bound_ms: b, eval_steps_before_censor: _ } =>
+          if std.measure.millisecond_count(m: b) > std.measure.millisecond_count(m: per_subject_line_ms) {
             declared
           } else {
             EnrolmentBoundWithoutCeiling { cpu_lower_bound_ms: b }
           }
-        RightCensoredCpuReading { cpu_lower_bound_ms: b, censoring_ceiling_ms: ceiling, eval_steps_before_censor: _ } =>
-          if millisecond_count(m: b) > millisecond_count(m: per_subject_line_ms) {
+        gunbc.floor_cost_distribution.RightCensoredCpuReading { cpu_lower_bound_ms: b, censoring_ceiling_ms: ceiling, eval_steps_before_censor: _ } =>
+          if std.measure.millisecond_count(m: b) > std.measure.millisecond_count(m: per_subject_line_ms) {
             declared
           } else {
             EnrolmentCeilingCensored { cpu_lower_bound_ms: b, censoring_ceiling_ms: ceiling }
@@ -196,9 +178,9 @@ fn enrolment_declared_measured_standing(
 
 fn enrolment_margin_standing(
   reading: EnrolmentCostReading,
-  factor: HostSpeedFactor,
-  budget_ms: Millisecond,
-  per_subject_line_ms: Millisecond,
+  factor: v2.workflow.floor_eval_step_calibration.HostSpeedFactor,
+  budget_ms: std.measure.Millisecond,
+  per_subject_line_ms: std.measure.Millisecond,
   declaration: EnrolmentExpensivenessDeclaration,
 ) -> EnrolmentMarginStanding {
   match enrolment_calibrated_reading(reading: reading, factor: factor) {
@@ -232,15 +214,15 @@ fn enrolment_margin_standing(
           )
         EnrolmentExpensivenessNotDeclared =>
           match r {
-            ObservedCpuReading { cpu_ms: c, eval_steps: _ } =>
-              if millisecond_count(m: c) > millisecond_count(m: budget_ms) {
+            gunbc.floor_cost_distribution.ObservedCpuReading { cpu_ms: c, eval_steps: _ } =>
+              if std.measure.millisecond_count(m: c) > std.measure.millisecond_count(m: budget_ms) {
                 EnrolmentOverMargin { exact_cpu_ms: c, budget_ms: budget_ms }
               } else {
                 EnrolmentWithinMargin { exact_cpu_ms: c, budget_ms: budget_ms }
               }
-            CpuLowerBoundWithoutCeiling { cpu_lower_bound_ms: b, eval_steps_before_censor: _ } =>
+            gunbc.floor_cost_distribution.CpuLowerBoundWithoutCeiling { cpu_lower_bound_ms: b, eval_steps_before_censor: _ } =>
               EnrolmentBoundWithoutCeiling { cpu_lower_bound_ms: b }
-            RightCensoredCpuReading { cpu_lower_bound_ms: b, censoring_ceiling_ms: ceiling, eval_steps_before_censor: _ } =>
+            gunbc.floor_cost_distribution.RightCensoredCpuReading { cpu_lower_bound_ms: b, censoring_ceiling_ms: ceiling, eval_steps_before_censor: _ } =>
               EnrolmentCeilingCensored {
                 cpu_lower_bound_ms: b,
                 censoring_ceiling_ms: ceiling,
@@ -250,76 +232,76 @@ fn enrolment_margin_standing(
   }
 }
 
-fn enrolment_calibrated_reading(reading: EnrolmentCostReading, factor: HostSpeedFactor) -> EnrolmentCostReading {
+fn enrolment_calibrated_reading(reading: EnrolmentCostReading, factor: v2.workflow.floor_eval_step_calibration.HostSpeedFactor) -> EnrolmentCostReading {
   match reading {
     EnrolmentNotPlanned { witness_identity: i, disposition: d } => EnrolmentNotPlanned { witness_identity: i, disposition: d }
     EnrolmentCostAbsent { witness_identity: i, cause: k } => EnrolmentCostAbsent { witness_identity: i, cause: k }
     EnrolmentCostMeasured { reading: r } =>
       EnrolmentCostMeasured {
         reading: match r {
-          ObservedCpuReading { cpu_ms: c, eval_steps: st } =>
-            ObservedCpuReading { cpu_ms: calibrated_cpu_ms(raw: c, factor: factor), eval_steps: st }
-          RightCensoredCpuReading { cpu_lower_bound_ms: b, censoring_ceiling_ms: ceiling, eval_steps_before_censor: st } =>
-            RightCensoredCpuReading {
-              cpu_lower_bound_ms: calibrated_cpu_ms(raw: b, factor: factor),
+          gunbc.floor_cost_distribution.ObservedCpuReading { cpu_ms: c, eval_steps: st } =>
+            gunbc.floor_cost_distribution.ObservedCpuReading { cpu_ms: v2.workflow.floor_eval_step_calibration.calibrated_cpu_ms(raw: c, factor: factor), eval_steps: st }
+          gunbc.floor_cost_distribution.RightCensoredCpuReading { cpu_lower_bound_ms: b, censoring_ceiling_ms: ceiling, eval_steps_before_censor: st } =>
+            gunbc.floor_cost_distribution.RightCensoredCpuReading {
+              cpu_lower_bound_ms: v2.workflow.floor_eval_step_calibration.calibrated_cpu_ms(raw: b, factor: factor),
               censoring_ceiling_ms: ceiling,
               eval_steps_before_censor: st,
             }
-          CpuLowerBoundWithoutCeiling { cpu_lower_bound_ms: b, eval_steps_before_censor: st } =>
-            CpuLowerBoundWithoutCeiling { cpu_lower_bound_ms: calibrated_cpu_ms(raw: b, factor: factor), eval_steps_before_censor: st }
+          gunbc.floor_cost_distribution.CpuLowerBoundWithoutCeiling { cpu_lower_bound_ms: b, eval_steps_before_censor: st } =>
+            gunbc.floor_cost_distribution.CpuLowerBoundWithoutCeiling { cpu_lower_bound_ms: v2.workflow.floor_eval_step_calibration.calibrated_cpu_ms(raw: b, factor: factor), eval_steps_before_censor: st }
         },
       }
   }
 }
 
-fn enrolment_host_speed_calibration_of_one(specimen: EnrolmentCostReading) -> HostSpeedCalibration {
-  let id = calibration_specimen_identity(calibration: floor_eval_step_calibration)
+fn enrolment_host_speed_calibration_of_one(specimen: EnrolmentCostReading) -> v2.workflow.floor_eval_step_calibration.HostSpeedCalibration {
+  let id = v2.workflow.floor_eval_step_calibration.calibration_specimen_identity(calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration)
   match specimen {
     EnrolmentNotPlanned { witness_identity: _, disposition: d } =>
-      HostSpeedSpecimenNotMeasured { specimen: id, cause: d }
+      v2.workflow.floor_eval_step_calibration.HostSpeedSpecimenNotMeasured { specimen: id, cause: d }
     EnrolmentCostAbsent { witness_identity: _, cause: k } =>
-      HostSpeedSpecimenNotMeasured { specimen: id, cause: k }
+      v2.workflow.floor_eval_step_calibration.HostSpeedSpecimenNotMeasured { specimen: id, cause: k }
     EnrolmentCostMeasured { reading: r } =>
       match r {
-        ObservedCpuReading { cpu_ms: c, eval_steps: st } =>
-          host_speed_calibration_of(calibration: floor_eval_step_calibration, specimen_cpu_ms: c, specimen_eval_steps: eval_step_count_value(s: st))
-        RightCensoredCpuReading { cpu_lower_bound_ms: b, censoring_ceiling_ms: _, eval_steps_before_censor: _ } =>
-          HostSpeedSpecimenCensored { specimen: id, cpu_lower_bound_ms: b }
-        CpuLowerBoundWithoutCeiling { cpu_lower_bound_ms: b, eval_steps_before_censor: _ } =>
-          HostSpeedSpecimenCensored { specimen: id, cpu_lower_bound_ms: b }
+        gunbc.floor_cost_distribution.ObservedCpuReading { cpu_ms: c, eval_steps: st } =>
+          v2.workflow.floor_eval_step_calibration.host_speed_calibration_of(calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration, specimen_cpu_ms: c, specimen_eval_steps: std.measure.eval_step_count_value(s: st))
+        gunbc.floor_cost_distribution.RightCensoredCpuReading { cpu_lower_bound_ms: b, censoring_ceiling_ms: _, eval_steps_before_censor: _ } =>
+          v2.workflow.floor_eval_step_calibration.HostSpeedSpecimenCensored { specimen: id, cpu_lower_bound_ms: b }
+        gunbc.floor_cost_distribution.CpuLowerBoundWithoutCeiling { cpu_lower_bound_ms: b, eval_steps_before_censor: _ } =>
+          v2.workflow.floor_eval_step_calibration.HostSpeedSpecimenCensored { specimen: id, cpu_lower_bound_ms: b }
       }
   }
 }
 
-fn enrolment_host_speed_calibration(replicates: List<EnrolmentCostReading>) -> HostSpeedCalibration {
-  host_speed_fastest_of(
+fn enrolment_host_speed_calibration(replicates: std.types.List<EnrolmentCostReading>) -> v2.workflow.floor_eval_step_calibration.HostSpeedCalibration {
+  v2.workflow.floor_eval_step_calibration.host_speed_fastest_of(
     calibrations: map(replicates, r => enrolment_host_speed_calibration_of_one(specimen: r)),
-    specimen: calibration_specimen_identity(calibration: floor_eval_step_calibration),
+    specimen: v2.workflow.floor_eval_step_calibration.calibration_specimen_identity(calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration),
   )
 }
 
-fn enrolment_host_speed_specimen_identity() -> NonEmptyStr {
-  calibration_specimen_identity(calibration: floor_eval_step_calibration)
+fn enrolment_host_speed_specimen_identity() -> std.types.NonEmptyStr {
+  v2.workflow.floor_eval_step_calibration.calibration_specimen_identity(calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration)
 }
 
-fn enrolment_host_speed_specimen_replicates() -> List<NonEmptyStr> {
-  host_speed_specimen_replicates(calibration: floor_eval_step_calibration)
+fn enrolment_host_speed_specimen_replicates() -> std.types.List<std.types.NonEmptyStr> {
+  v2.workflow.floor_eval_step_calibration.host_speed_specimen_replicates(calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration)
 }
 
 fn enrolment_host_speed_specimen_eval_steps_count() -> Int {
-  eval_step_count_value(s: calibration_specimen_eval_steps(calibration: floor_eval_step_calibration))
+  std.measure.eval_step_count_value(s: v2.workflow.floor_eval_step_calibration.calibration_specimen_eval_steps(calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration))
 }
 
 fn enrolment_host_speed_rate_count() -> Int {
-  calibration_rate(calibration: floor_eval_step_calibration)
+  v2.workflow.floor_eval_step_calibration.calibration_rate(calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration)
 }
 
 fn enrolment_host_speed_lower_permille_count() -> Int {
-  host_speed_factor_lower_permille()
+  v2.workflow.floor_eval_step_calibration.host_speed_factor_lower_permille()
 }
 
 fn enrolment_host_speed_upper_permille_count() -> Int {
-  host_speed_factor_upper_permille()
+  v2.workflow.floor_eval_step_calibration.host_speed_factor_upper_permille()
 }
 
 fn enrolment_margin_standing_blocks(standing: EnrolmentMarginStanding) -> Bool {
@@ -412,8 +394,8 @@ type EnrolmentMarginRow {
   standing: EnrolmentMarginStanding
 }
 
-fn enrolment_margin_blockers(rows: List<EnrolmentMarginRow>) -> List<EnrolmentMarginBlocker> {
-  list_reverse(xs: fold(rows, init: [], f: fn(acc, row) {
+fn enrolment_margin_blockers(rows: std.types.List<EnrolmentMarginRow>) -> std.types.List<EnrolmentMarginBlocker> {
+  std.algebra.list_reverse(xs: fold(rows, init: [], f: fn(acc, row) {
     if enrolment_margin_standing_blocks(standing: row.standing) {
       concat(
         [EnrolmentMarginBlocker {

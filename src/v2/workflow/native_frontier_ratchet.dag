@@ -1,231 +1,174 @@
 module v2.workflow.native_frontier_ratchet
 
-import std.types { List, Map }
-import v2.std.node { symbol_lexeme }
-import std.algebra { list_append, fold_list, is_empty, length, list_flat_map, list_map, map_lookup }
 
-import std.integer { int_to_decimal_string }
-import std.optional { Optional, Present, Absent, optional_present, optional_absent }
-import extdeps.bazel.target_pattern { TargetPattern, target_pattern_within }
-import gunbc.native_route_universe { native_route_default_pattern }
-import v2.compiler.native_test_vocabulary {
-  NativeTestVerdict, NativeTestPassed, NativeTestReturnedFalse, NativeTestReturnedOther, NativeTestRefused,
-  NativeTestTyped,
-  NativeTestStage, NativeTestStageContext, NativeTestStagePrepare, NativeTestStageEntry, NativeTestStageEval,
-  NativeTestStageExecutionUnavailable,
-  NativeRouteMemberRow, NativeRouteTestIdentity, native_route_identity_qualified
-}
-import v2.workflow.v2_native_route {
-  NativeRouteReceipt,
-  NativeRouteAdmission, NativeRouteAdmitted, NativeRouteRefused,
-  NativeRouteAdmissionRefusalCause,
-  JobNameMismatch, TestedTreeUnrecorded, PreparationSeedUnrecorded, EmittedClosureUnrecorded,
-  RouteIdentityUnrecorded, UniverseUnderived, UniverseDuplicatesPresent, UniverseBoundaryViolationsPresent,
-  PopulationDuplicatesPresent, PopulationForeignRowsPresent, PopulationOmissionsPresent,
-  PositivePopulationEmpty, RequiredNativePassRegressed, DivergencesPresent, UnattributedExclusionsPresent,
-  UnattributedFileRefusalsPresent, ContextRefusalsUnbacked, FrontierRetirementCausesUnowned,
-  FalseControlNotObserved, TrueControlNotObserved, LivePairObservedWhileEnrolledRed,
-  MalformedControlAcceptedByRoute, OldRouteControlNeverInstalled, EmittedBuildRustcUnrecorded,
-  EmittedBuildCompilerUnbound, EmittedBuildWarningsNotDenied, EmittedBuildNotClean,
-  native_route_admission_refusal_cause_name,
-  native_route_reference_for, native_route_disposition,
-  NativeRouteExclusionCause, CompilerFrontierAttributed, NativeEntryResolutionLimit, NativeEvalBoundary, UnattributedRefusal,
-  NativeRouteDivergenceCause, NativePassedExpectedRed, NativeFalseExpectedPass, NativeReturnedOtherVerdict, NativeReachedRouteGap
-}
-import v2.workflow.floor_expected_red { floor_expected_red_roster }
-import v2.workflow.floor_route_gap { floor_route_gap_roster }
-import v2.workflow.native_route_progress_guard {
-  NativeRouteAttainment, AttainRefused, AttainDiverged, AttainAgreed, AttainUnreached,
-  NativeBaselineAttainment, BaselineRefused, BaselineDiverged, BaselineAgreed,
-  NativeProgressBaselineRow, NativeProgressObservedReading, NativeProgressObservedRow,
-  NativeProgressFinding, NativeProgressDispositionRow, NativeCauseTransitionRow,
-  NativeProgressDisposition, SubjectDeleted, SubjectLeftTheUniverse, SubjectRenamed,
-  NativeAcceptToRefuseRow, PriorAcceptanceWasNeverSound, native_exclusion_cause_reason,
-  ReachExecutableStarted,
-  native_progress_read_observed, native_progress_observed_rows, native_progress_reading_findings,
-  native_progress_observed_index, native_progress_disposition_index, native_progress_baseline_index,
-  native_cause_transition_index, native_accept_to_refuse_index,
-  native_progress_row_findings, native_progress_disposition_row_findings, native_cause_transition_row_findings,
-  native_attainment_rank, native_baseline_rank, native_divergence_cause_tag,
-  native_progress_finding_text
-}
-import v2.workflow.native_frontier_debt {
-  NativeFrontierDebt, DebtRefused, DebtDiverged, NativeFrontierDebtRow,
-  NativeFrontierRosterStanding, RosterUnminted, RosterMinted
-}
-import v2.workflow.native_frontier_roster { native_frontier_roster }
-import v2.workflow.compile_door_cause_ownership {
-  CauseOwnership, CorrectnessFlipDeclaration, CauseCorrectnessFlip,
-  known_frontier_causes, known_correctness_flips, cause_correctness_flip_lookup_over
-}
 
 fn native_frontier_reading(
-  row: NativeRouteMemberRow,
-  expected_red: List<String>,
-  route_gap: List<String>
-) -> NativeProgressObservedReading {
-  let reference = native_route_reference_for(
-    qualified: native_route_identity_qualified(identity: row.identity),
+  row: v2.compiler.native_test_vocabulary.NativeRouteMemberRow,
+  expected_red: std.types.List<String>,
+  route_gap: std.types.List<String>
+) -> v2.workflow.native_route_progress_guard.NativeProgressObservedReading {
+  let reference = v2.workflow.v2_native_route.native_route_reference_for(
+    qualified: v2.compiler.native_test_vocabulary.native_route_identity_qualified(identity: row.identity),
     expected_red: expected_red,
     route_gap: route_gap
   )
   let refused_at =
     match row.verdict {
-      NativeTestRefused { stage: s, diagnostics: _ } => optional_present(value: s)
-      NativeTestTyped => optional_absent()
-      NativeTestPassed => optional_absent()
-      NativeTestReturnedFalse => optional_absent()
-      NativeTestReturnedOther => optional_absent()
+      v2.compiler.native_test_vocabulary.NativeTestRefused { stage: s, diagnostics: _ } => std.optional.optional_present(value: s)
+      v2.compiler.native_test_vocabulary.NativeTestTyped => std.optional.optional_absent()
+      v2.compiler.native_test_vocabulary.NativeTestPassed => std.optional.optional_absent()
+      v2.compiler.native_test_vocabulary.NativeTestReturnedFalse => std.optional.optional_absent()
+      v2.compiler.native_test_vocabulary.NativeTestReturnedOther => std.optional.optional_absent()
     }
-  native_progress_read_observed(
+  v2.workflow.native_route_progress_guard.native_progress_read_observed(
     identity: row.identity,
-    disposition: native_route_disposition(verdict: row.verdict, reference: reference),
+    disposition: v2.workflow.v2_native_route.native_route_disposition(verdict: row.verdict, reference: reference),
     refused_at: refused_at
   )
 }
 
-fn native_frontier_readings(receipt: NativeRouteReceipt) -> List<NativeProgressObservedReading> {
-  let expected_red = floor_expected_red_roster()
-  let route_gap = floor_route_gap_roster()
-  list_map(xs: receipt.population, f: fn(r) {
+fn native_frontier_readings(receipt: v2.workflow.v2_native_route.NativeRouteReceipt) -> std.types.List<v2.workflow.native_route_progress_guard.NativeProgressObservedReading> {
+  let expected_red = v2.workflow.floor_expected_red.floor_expected_red_roster()
+  let route_gap = v2.workflow.floor_route_gap.floor_route_gap_roster()
+  std.algebra.list_map(xs: receipt.population, f: fn(r) {
     native_frontier_reading(row: r, expected_red: expected_red, route_gap: route_gap)
   })
 }
 
-fn native_frontier_debt_as_baseline(debt: NativeFrontierDebt) -> NativeBaselineAttainment {
+fn native_frontier_debt_as_baseline(debt: v2.workflow.native_frontier_debt.NativeFrontierDebt) -> v2.workflow.native_route_progress_guard.NativeBaselineAttainment {
   match debt {
-    DebtRefused { stage: s, cause: c } => BaselineRefused { stage: s, cause: c }
-    DebtDiverged { cause: c } => BaselineDiverged { cause: c }
+    v2.workflow.native_frontier_debt.DebtRefused { stage: s, cause: c } => v2.workflow.native_route_progress_guard.BaselineRefused { stage: s, cause: c }
+    v2.workflow.native_frontier_debt.DebtDiverged { cause: c } => v2.workflow.native_route_progress_guard.BaselineDiverged { cause: c }
   }
 }
 
-fn native_route_clamp_baseline(attained: NativeBaselineAttainment) -> NativeBaselineAttainment {
-  let ceiling: NativeBaselineAttainment = BaselineRefused {
-    stage: NativeTestStageExecutionUnavailable,
-    cause: NativeEvalBoundary { reason: ^native_test_verdict_owned_by_native_test_verdict_realization }
+fn native_route_clamp_baseline(attained: v2.workflow.native_route_progress_guard.NativeBaselineAttainment) -> v2.workflow.native_route_progress_guard.NativeBaselineAttainment {
+  let ceiling: v2.workflow.native_route_progress_guard.NativeBaselineAttainment = v2.workflow.native_route_progress_guard.BaselineRefused {
+    stage: v2.compiler.native_test_vocabulary.NativeTestStageExecutionUnavailable,
+    cause: v2.workflow.v2_native_route.NativeEvalBoundary { reason: ^native_test_verdict_owned_by_native_test_verdict_realization }
   }
-  if native_baseline_rank(b: attained) > native_baseline_rank(b: ceiling) {
+  if v2.workflow.native_route_progress_guard.native_baseline_rank(b: attained) > v2.workflow.native_route_progress_guard.native_baseline_rank(b: ceiling) {
     ceiling
   } else {
     attained
   }
 }
 
-fn native_frontier_row_as_baseline(row: NativeFrontierDebtRow) -> NativeProgressBaselineRow {
-  NativeProgressBaselineRow { identity: row.identity, attained: native_route_clamp_baseline(attained: native_frontier_debt_as_baseline(debt: row.debt)) }
+fn native_frontier_row_as_baseline(row: v2.workflow.native_frontier_debt.NativeFrontierDebtRow) -> v2.workflow.native_route_progress_guard.NativeProgressBaselineRow {
+  v2.workflow.native_route_progress_guard.NativeProgressBaselineRow { identity: row.identity, attained: native_route_clamp_baseline(attained: native_frontier_debt_as_baseline(debt: row.debt)) }
 }
 
-fn native_frontier_observed_debt(attained: NativeRouteAttainment) -> Optional<NativeFrontierDebt> {
+fn native_frontier_observed_debt(attained: v2.workflow.native_route_progress_guard.NativeRouteAttainment) -> std.optional.Optional<v2.workflow.native_frontier_debt.NativeFrontierDebt> {
   match attained {
-    AttainAgreed => optional_absent()
-    AttainRefused { stage: s, cause: c } => optional_present(value: DebtRefused { stage: s, cause: c })
-    AttainDiverged { cause: c } => optional_present(value: DebtDiverged { cause: c })
-    AttainUnreached { blocked_at: _ } => optional_absent()
+    v2.workflow.native_route_progress_guard.AttainAgreed => std.optional.optional_absent()
+    v2.workflow.native_route_progress_guard.AttainRefused { stage: s, cause: c } => std.optional.optional_present(value: v2.workflow.native_frontier_debt.DebtRefused { stage: s, cause: c })
+    v2.workflow.native_route_progress_guard.AttainDiverged { cause: c } => std.optional.optional_present(value: v2.workflow.native_frontier_debt.DebtDiverged { cause: c })
+    v2.workflow.native_route_progress_guard.AttainUnreached { blocked_at: _ } => std.optional.optional_absent()
   }
 }
 
-fn native_frontier_observed_debt_rows(observed: List<NativeProgressObservedRow>) -> List<NativeFrontierDebtRow> {
-  list_flat_map(xs: observed, f: fn(o) {
+fn native_frontier_observed_debt_rows(observed: std.types.List<v2.workflow.native_route_progress_guard.NativeProgressObservedRow>) -> std.types.List<v2.workflow.native_frontier_debt.NativeFrontierDebtRow> {
+  std.algebra.list_flat_map(xs: observed, f: fn(o) {
     match native_frontier_observed_debt(attained: o.attained) {
-      Present { value: d } => [NativeFrontierDebtRow { identity: o.identity, debt: d }]
-      Absent => []
+      std.optional.Present { value: d } => [v2.workflow.native_frontier_debt.NativeFrontierDebtRow { identity: o.identity, debt: d }]
+      std.optional.Absent => []
     }
   })
 }
 
 type NativeFrontierNewDebt {
-  identity: NativeRouteTestIdentity
-  debt: NativeFrontierDebt
+  identity: v2.compiler.native_test_vocabulary.NativeRouteTestIdentity
+  debt: v2.workflow.native_frontier_debt.NativeFrontierDebt
 }
 
 fn native_frontier_new_debt(
-  observed_debt: List<NativeFrontierDebtRow>,
-  baseline_index: Map<String, NativeBaselineAttainment>
-) -> List<NativeFrontierNewDebt> {
-  list_flat_map(xs: observed_debt, f: fn(row) {
-    match map_lookup(m: baseline_index, key: native_route_identity_qualified(identity: row.identity)) {
-      Present { value: _ } => []
-      Absent => [NativeFrontierNewDebt { identity: row.identity, debt: row.debt }]
+  observed_debt: std.types.List<v2.workflow.native_frontier_debt.NativeFrontierDebtRow>,
+  baseline_index: std.types.Map<String, v2.workflow.native_route_progress_guard.NativeBaselineAttainment>
+) -> std.types.List<NativeFrontierNewDebt> {
+  std.algebra.list_flat_map(xs: observed_debt, f: fn(row) {
+    match std.algebra.map_lookup(m: baseline_index, key: v2.compiler.native_test_vocabulary.native_route_identity_qualified(identity: row.identity)) {
+      std.optional.Present { value: _ } => []
+      std.optional.Absent => [NativeFrontierNewDebt { identity: row.identity, debt: row.debt }]
     }
   })
 }
 
 fn native_frontier_row_advanced(
-  row: NativeFrontierDebtRow,
-  observed: Map<String, NativeRouteAttainment>
+  row: v2.workflow.native_frontier_debt.NativeFrontierDebtRow,
+  observed: std.types.Map<String, v2.workflow.native_route_progress_guard.NativeRouteAttainment>
 ) -> Bool {
-  match map_lookup(m: observed, key: native_route_identity_qualified(identity: row.identity)) {
-    Absent => false
-    Present { value: seen } =>
-      match native_attainment_rank(a: seen) {
-        Absent => false
-        Present { value: r } => r > native_baseline_rank(b: native_frontier_debt_as_baseline(debt: row.debt))
+  match std.algebra.map_lookup(m: observed, key: v2.compiler.native_test_vocabulary.native_route_identity_qualified(identity: row.identity)) {
+    std.optional.Absent => false
+    std.optional.Present { value: seen } =>
+      match v2.workflow.native_route_progress_guard.native_attainment_rank(a: seen) {
+        std.optional.Absent => false
+        std.optional.Present { value: r } => r > v2.workflow.native_route_progress_guard.native_baseline_rank(b: native_frontier_debt_as_baseline(debt: row.debt))
       }
   }
 }
 
 type NativeFrontierOwnedCorrectnessFlip {
-  identity: NativeRouteTestIdentity
-  debt: NativeFrontierDebt
-  flip: CauseCorrectnessFlip
+  identity: v2.compiler.native_test_vocabulary.NativeRouteTestIdentity
+  debt: v2.workflow.native_frontier_debt.NativeFrontierDebt
+  flip: v2.workflow.compile_door_cause_ownership.CauseCorrectnessFlip
 }
 
 type NativeFrontierFlipAuthority {
-  owners: List<CauseOwnership>
-  flips: List<CorrectnessFlipDeclaration>
+  owners: std.types.List<v2.workflow.compile_door_cause_ownership.CauseOwnership>
+  flips: std.types.List<v2.workflow.compile_door_cause_ownership.CorrectnessFlipDeclaration>
 }
 
 fn native_frontier_flip_authority() -> NativeFrontierFlipAuthority {
-  NativeFrontierFlipAuthority { owners: known_frontier_causes, flips: known_correctness_flips }
+  NativeFrontierFlipAuthority { owners: v2.workflow.compile_door_cause_ownership.known_frontier_causes, flips: v2.workflow.compile_door_cause_ownership.known_correctness_flips }
 }
 
 fn native_frontier_owned_flip(
-  identity: NativeRouteTestIdentity,
-  attained: NativeRouteAttainment,
+  identity: v2.compiler.native_test_vocabulary.NativeRouteTestIdentity,
+  attained: v2.workflow.native_route_progress_guard.NativeRouteAttainment,
   minted_tree: String,
   authority: NativeFrontierFlipAuthority
-) -> Optional<NativeFrontierOwnedCorrectnessFlip> {
+) -> std.optional.Optional<NativeFrontierOwnedCorrectnessFlip> {
   match attained {
-    AttainRefused { stage: s, cause: c } =>
-      match cause_correctness_flip_lookup_over(
-        cause: native_exclusion_cause_reason(c: c),
+    v2.workflow.native_route_progress_guard.AttainRefused { stage: s, cause: c } =>
+      match v2.workflow.compile_door_cause_ownership.cause_correctness_flip_lookup_over(
+        cause: v2.workflow.native_route_progress_guard.native_exclusion_cause_reason(c: c),
         owners: authority.owners, flips: authority.flips
       ) {
-        Present { value: f } =>
+        std.optional.Present { value: f } =>
           if f.reconciles_tested_tree != minted_tree {
-            optional_absent()
+            std.optional.optional_absent()
           } else {
-          optional_present(value: NativeFrontierOwnedCorrectnessFlip { identity: identity, debt: DebtRefused { stage: s, cause: c }, flip: f })
+          std.optional.optional_present(value: NativeFrontierOwnedCorrectnessFlip { identity: identity, debt: v2.workflow.native_frontier_debt.DebtRefused { stage: s, cause: c }, flip: f })
           }
-        Absent => optional_absent()
+        std.optional.Absent => std.optional.optional_absent()
       }
-    AttainAgreed => optional_absent()
-    AttainDiverged { cause: _ } => optional_absent()
-    AttainUnreached { blocked_at: _ } => optional_absent()
+    v2.workflow.native_route_progress_guard.AttainAgreed => std.optional.optional_absent()
+    v2.workflow.native_route_progress_guard.AttainDiverged { cause: _ } => std.optional.optional_absent()
+    v2.workflow.native_route_progress_guard.AttainUnreached { blocked_at: _ } => std.optional.optional_absent()
   }
 }
 
 fn native_frontier_owned_flips(
-  observed_rows: List<NativeProgressObservedRow>,
-  baseline_index: Map<String, NativeBaselineAttainment>,
+  observed_rows: std.types.List<v2.workflow.native_route_progress_guard.NativeProgressObservedRow>,
+  baseline_index: std.types.Map<String, v2.workflow.native_route_progress_guard.NativeBaselineAttainment>,
   minted_tree: String,
   authority: NativeFrontierFlipAuthority
-) -> List<NativeFrontierOwnedCorrectnessFlip> {
-  list_flat_map(xs: observed_rows, f: fn(o) {
+) -> std.types.List<NativeFrontierOwnedCorrectnessFlip> {
+  std.algebra.list_flat_map(xs: observed_rows, f: fn(o) {
     let added =
-      match map_lookup(m: baseline_index, key: native_route_identity_qualified(identity: o.identity)) {
-        Absent => true
-        Present { value: b } =>
+      match std.algebra.map_lookup(m: baseline_index, key: v2.compiler.native_test_vocabulary.native_route_identity_qualified(identity: o.identity)) {
+        std.optional.Absent => true
+        std.optional.Present { value: b } =>
           match b {
-            BaselineAgreed => true
-            BaselineRefused { stage: _, cause: _ } => false
-            BaselineDiverged { cause: _ } => false
+            v2.workflow.native_route_progress_guard.BaselineAgreed => true
+            v2.workflow.native_route_progress_guard.BaselineRefused { stage: _, cause: _ } => false
+            v2.workflow.native_route_progress_guard.BaselineDiverged { cause: _ } => false
           }
       }
     if added {
       match native_frontier_owned_flip(identity: o.identity, attained: o.attained, minted_tree: minted_tree, authority: authority) {
-        Present { value: f } => [f]
-        Absent => []
+        std.optional.Present { value: f } => [f]
+        std.optional.Absent => []
       }
     } else {
       []
@@ -233,10 +176,10 @@ fn native_frontier_owned_flips(
   })
 }
 
-fn native_frontier_flip_accept_to_refuse_row(f: NativeFrontierOwnedCorrectnessFlip) -> NativeAcceptToRefuseRow {
-  NativeAcceptToRefuseRow {
+fn native_frontier_flip_accept_to_refuse_row(f: NativeFrontierOwnedCorrectnessFlip) -> v2.workflow.native_route_progress_guard.NativeAcceptToRefuseRow {
+  v2.workflow.native_route_progress_guard.NativeAcceptToRefuseRow {
     identity: f.identity,
-    disposition: PriorAcceptanceWasNeverSound {
+    disposition: v2.workflow.native_route_progress_guard.PriorAcceptanceWasNeverSound {
       authority: native_frontier_flip_citation(f: f),
       now_refuses_with: native_frontier_debt_text(debt: f.debt)
     }
@@ -246,80 +189,80 @@ fn native_frontier_flip_accept_to_refuse_row(f: NativeFrontierOwnedCorrectnessFl
 fn native_frontier_flip_citation(f: NativeFrontierOwnedCorrectnessFlip) -> String {
   join([
     "v2.workflow.compile_door_cause_ownership correctness flip of gunbc#",
-    int_to_decimal_string(value: f.flip.pull_request), " (", f.flip.why, ")"
+    std.integer.int_to_decimal_string(value: f.flip.pull_request), " (", f.flip.why, ")"
   ], "")
 }
 
 fn native_frontier_flip_text(f: NativeFrontierOwnedCorrectnessFlip) -> String {
   join([
     "OWNED CORRECTNESS FLIP (", native_frontier_debt_text(debt: f.debt), "; ",
-    native_frontier_flip_citation(f: f), ") ", native_route_identity_qualified(identity: f.identity)
+    native_frontier_flip_citation(f: f), ") ", v2.compiler.native_test_vocabulary.native_route_identity_qualified(identity: f.identity)
   ], "")
 }
 
-fn native_frontier_clause_is_integrity(cause: NativeRouteAdmissionRefusalCause) -> Bool {
+fn native_frontier_clause_is_integrity(cause: v2.workflow.v2_native_route.NativeRouteAdmissionRefusalCause) -> Bool {
   match cause {
-    JobNameMismatch => true
-    TestedTreeUnrecorded => true
-    PreparationSeedUnrecorded => true
-    EmittedClosureUnrecorded => true
-    RouteIdentityUnrecorded => true
-    UniverseUnderived => true
-    UniverseDuplicatesPresent => true
-    UniverseBoundaryViolationsPresent => true
-    PopulationDuplicatesPresent => true
-    PopulationForeignRowsPresent => true
-    PopulationOmissionsPresent => true
-    PositivePopulationEmpty => false
-    RequiredNativePassRegressed => false
-    DivergencesPresent => false
-    UnattributedExclusionsPresent => false
-    UnattributedFileRefusalsPresent => true
-    ContextRefusalsUnbacked => true
-    FrontierRetirementCausesUnowned => true
-    FalseControlNotObserved => true
-    TrueControlNotObserved => true
-    LivePairObservedWhileEnrolledRed => true
-    MalformedControlAcceptedByRoute => true
-    OldRouteControlNeverInstalled => true
-    EmittedBuildRustcUnrecorded => true
-    EmittedBuildCompilerUnbound => true
-    EmittedBuildWarningsNotDenied => true
-    EmittedBuildNotClean => true
+    v2.workflow.v2_native_route.JobNameMismatch => true
+    v2.workflow.v2_native_route.TestedTreeUnrecorded => true
+    v2.workflow.v2_native_route.PreparationSeedUnrecorded => true
+    v2.workflow.v2_native_route.EmittedClosureUnrecorded => true
+    v2.workflow.v2_native_route.RouteIdentityUnrecorded => true
+    v2.workflow.v2_native_route.UniverseUnderived => true
+    v2.workflow.v2_native_route.UniverseDuplicatesPresent => true
+    v2.workflow.v2_native_route.UniverseBoundaryViolationsPresent => true
+    v2.workflow.v2_native_route.PopulationDuplicatesPresent => true
+    v2.workflow.v2_native_route.PopulationForeignRowsPresent => true
+    v2.workflow.v2_native_route.PopulationOmissionsPresent => true
+    v2.workflow.v2_native_route.PositivePopulationEmpty => false
+    v2.workflow.v2_native_route.RequiredNativePassRegressed => false
+    v2.workflow.v2_native_route.DivergencesPresent => false
+    v2.workflow.v2_native_route.UnattributedExclusionsPresent => false
+    v2.workflow.v2_native_route.UnattributedFileRefusalsPresent => true
+    v2.workflow.v2_native_route.ContextRefusalsUnbacked => true
+    v2.workflow.v2_native_route.FrontierRetirementCausesUnowned => true
+    v2.workflow.v2_native_route.FalseControlNotObserved => true
+    v2.workflow.v2_native_route.TrueControlNotObserved => true
+    v2.workflow.v2_native_route.LivePairObservedWhileEnrolledRed => true
+    v2.workflow.v2_native_route.MalformedControlAcceptedByRoute => true
+    v2.workflow.v2_native_route.OldRouteControlNeverInstalled => true
+    v2.workflow.v2_native_route.EmittedBuildRustcUnrecorded => true
+    v2.workflow.v2_native_route.EmittedBuildCompilerUnbound => true
+    v2.workflow.v2_native_route.EmittedBuildWarningsNotDenied => true
+    v2.workflow.v2_native_route.EmittedBuildNotClean => true
   }
 }
 
-fn native_frontier_integrity_refusals(admission: NativeRouteAdmission) -> List<String> {
+fn native_frontier_integrity_refusals(admission: v2.workflow.v2_native_route.NativeRouteAdmission) -> std.types.List<String> {
   match admission {
-    NativeRouteAdmitted => []
-    NativeRouteRefused { causes: cs } =>
-      list_map(
+    v2.workflow.v2_native_route.NativeRouteAdmitted => []
+    v2.workflow.v2_native_route.NativeRouteRefused { causes: cs } =>
+      std.algebra.list_map(
         xs: filter(xs: cs, predicate: fn(c) { native_frontier_clause_is_integrity(cause: c) }),
-        f: fn(c) { native_route_admission_refusal_cause_name(cause: c) }
+        f: fn(c) { v2.workflow.v2_native_route.native_route_admission_refusal_cause_name(cause: c) }
       )
   }
 }
 
 type NativeFrontierProposal {
-  universe: List<NativeRouteTestIdentity>
-  rows: List<NativeFrontierDebtRow>
+  universe: std.types.List<v2.compiler.native_test_vocabulary.NativeRouteTestIdentity>
+  rows: std.types.List<v2.workflow.native_frontier_debt.NativeFrontierDebtRow>
 }
 
 type NativeFrontierVerdict
   = FrontierHeld
-  | FrontierAdvanced { advanced: List<String>, proposal: NativeFrontierProposal }
+  | FrontierAdvanced { advanced: std.types.List<String>, proposal: NativeFrontierProposal }
   | FrontierGrewByOwnedCorrectnessFlip {
-      flips: List<NativeFrontierOwnedCorrectnessFlip>
-      advanced: List<String>
+      flips: std.types.List<NativeFrontierOwnedCorrectnessFlip>
+      advanced: std.types.List<String>
       proposal: NativeFrontierProposal
     }
-  | FrontierLost { findings: List<String> }
+  | FrontierLost { findings: std.types.List<String> }
   | FrontierUnminted { proposal: NativeFrontierProposal }
-  | FrontierNotAMeasurement { reasons: List<String> }
+  | FrontierNotAMeasurement { reasons: std.types.List<String> }
 
-fn native_frontier_proposal_of(observed: List<NativeProgressObservedRow>) -> NativeFrontierProposal {
+fn native_frontier_proposal_of(observed: std.types.List<v2.workflow.native_route_progress_guard.NativeProgressObservedRow>) -> NativeFrontierProposal {
   NativeFrontierProposal {
-    universe: list_map(xs: observed, f: fn(o) { o.identity }),
+    universe: std.algebra.list_map(xs: observed, f: fn(o) { o.identity }),
     rows: native_frontier_observed_debt_rows(observed: observed)
   }
 }
@@ -328,76 +271,76 @@ fn native_frontier_new_debt_text(n: NativeFrontierNewDebt) -> String {
   join([
     "NEW DEBT (the roster asserts this identity agrees; the run observed ",
     native_frontier_debt_text(debt: n.debt), ") ",
-    native_route_identity_qualified(identity: n.identity)
+    v2.compiler.native_test_vocabulary.native_route_identity_qualified(identity: n.identity)
   ], "")
 }
 
-fn native_frontier_debt_text(debt: NativeFrontierDebt) -> String {
+fn native_frontier_debt_text(debt: v2.workflow.native_frontier_debt.NativeFrontierDebt) -> String {
   match debt {
-    DebtRefused { stage: s, cause: c } =>
+    v2.workflow.native_frontier_debt.DebtRefused { stage: s, cause: c } =>
       join(["refused at ", native_frontier_stage_constructor(stage: s), " with ", native_frontier_cause_constructor(cause: c)], "")
-    DebtDiverged { cause: c } =>
-      join(["diverged ", native_divergence_cause_tag(c: c)], "")
+    v2.workflow.native_frontier_debt.DebtDiverged { cause: c } =>
+      join(["diverged ", v2.workflow.native_route_progress_guard.native_divergence_cause_tag(c: c)], "")
   }
 }
 
 fn native_frontier_baseline_rows(
-  universe: List<NativeRouteTestIdentity>,
-  rows: List<NativeFrontierDebtRow>
-) -> List<NativeProgressBaselineRow> {
-  let debt_index = native_progress_baseline_index(rows: list_map(xs: rows, f: native_frontier_row_as_baseline))
-  list_append(
-    left: list_map(xs: rows, f: native_frontier_row_as_baseline),
-    right: list_flat_map(xs: universe, f: fn(i) {
-      match map_lookup(m: debt_index, key: native_route_identity_qualified(identity: i)) {
-        Present { value: _ } => []
-        Absent => [NativeProgressBaselineRow { identity: i, attained: native_route_clamp_baseline(attained: BaselineAgreed) }]
+  universe: std.types.List<v2.compiler.native_test_vocabulary.NativeRouteTestIdentity>,
+  rows: std.types.List<v2.workflow.native_frontier_debt.NativeFrontierDebtRow>
+) -> std.types.List<v2.workflow.native_route_progress_guard.NativeProgressBaselineRow> {
+  let debt_index = v2.workflow.native_route_progress_guard.native_progress_baseline_index(rows: std.algebra.list_map(xs: rows, f: native_frontier_row_as_baseline))
+  std.algebra.list_append(
+    left: std.algebra.list_map(xs: rows, f: native_frontier_row_as_baseline),
+    right: std.algebra.list_flat_map(xs: universe, f: fn(i) {
+      match std.algebra.map_lookup(m: debt_index, key: v2.compiler.native_test_vocabulary.native_route_identity_qualified(identity: i)) {
+        std.optional.Present { value: _ } => []
+        std.optional.Absent => [v2.workflow.native_route_progress_guard.NativeProgressBaselineRow { identity: i, attained: native_route_clamp_baseline(attained: v2.workflow.native_route_progress_guard.BaselineAgreed) }]
       }
     })
   )
 }
 
-fn native_frontier_rename_targets(dispositions: List<NativeProgressDispositionRow>) -> List<String> {
-  list_flat_map(xs: dispositions, f: fn(d) {
+fn native_frontier_rename_targets(dispositions: std.types.List<v2.workflow.native_route_progress_guard.NativeProgressDispositionRow>) -> std.types.List<String> {
+  std.algebra.list_flat_map(xs: dispositions, f: fn(d) {
     match d.disposition {
-      SubjectRenamed { to: t, authority: _ } => [native_route_identity_qualified(identity: t)]
-      SubjectDeleted { authority: _ } => []
-      SubjectLeftTheUniverse { moved_to_module: _ } => []
+      v2.workflow.native_route_progress_guard.SubjectRenamed { to: t, authority: _ } => [v2.compiler.native_test_vocabulary.native_route_identity_qualified(identity: t)]
+      v2.workflow.native_route_progress_guard.SubjectDeleted { authority: _ } => []
+      v2.workflow.native_route_progress_guard.SubjectLeftTheUniverse { moved_to_module: _ } => []
     }
   })
 }
 
 fn native_frontier_stale(
-  rows: List<NativeFrontierDebtRow>,
-  dispositions: List<NativeProgressDispositionRow>,
-  observed_rows: List<NativeProgressObservedRow>,
-  observed: Map<String, NativeRouteAttainment>,
-  baseline_index: Map<String, NativeBaselineAttainment>,
-  rename_targets: List<String>
-) -> List<String> {
-  list_flat_map(
+  rows: std.types.List<v2.workflow.native_frontier_debt.NativeFrontierDebtRow>,
+  dispositions: std.types.List<v2.workflow.native_route_progress_guard.NativeProgressDispositionRow>,
+  observed_rows: std.types.List<v2.workflow.native_route_progress_guard.NativeProgressObservedRow>,
+  observed: std.types.Map<String, v2.workflow.native_route_progress_guard.NativeRouteAttainment>,
+  baseline_index: std.types.Map<String, v2.workflow.native_route_progress_guard.NativeBaselineAttainment>,
+  rename_targets: std.types.List<String>
+) -> std.types.List<String> {
+  std.algebra.list_flat_map(
     xs: [
-      list_map(
+      std.algebra.list_map(
         xs: filter(xs: rows, predicate: fn(r) { native_frontier_row_advanced(row: r, observed: observed) }),
-        f: fn(r) { join(["ADVANCED (roster row over-states the debt) ", native_route_identity_qualified(identity: r.identity)], "") }
+        f: fn(r) { join(["ADVANCED (roster row over-states the debt) ", v2.compiler.native_test_vocabulary.native_route_identity_qualified(identity: r.identity)], "") }
       ),
-      list_flat_map(xs: observed_rows, f: fn(o) {
-        let key = native_route_identity_qualified(identity: o.identity)
-        match map_lookup(m: baseline_index, key: key) {
-          Present { value: _ } => []
-          Absent =>
+      std.algebra.list_flat_map(xs: observed_rows, f: fn(o) {
+        let key = v2.compiler.native_test_vocabulary.native_route_identity_qualified(identity: o.identity)
+        match std.algebra.map_lookup(m: baseline_index, key: key) {
+          std.optional.Present { value: _ } => []
+          std.optional.Absent =>
             if any(xs: rename_targets, predicate: fn(t) { t == key }) {
               [join(["RENAMED IN (disposed rename target, admitted by the guard) ", key], "")]
             } else {
               match native_frontier_observed_debt(attained: o.attained) {
-                Present { value: _ } => []
-                Absent => [join(["ENROLLED (a new subject that agrees; the roster's universe lacks it) ", key], "")]
+                std.optional.Present { value: _ } => []
+                std.optional.Absent => [join(["ENROLLED (a new subject that agrees; the roster's universe lacks it) ", key], "")]
               }
             }
         }
       }),
-      list_map(xs: dispositions, f: fn(d) {
-        join(["REMOVED WITH A DISPOSITION ", native_route_identity_qualified(identity: d.identity)], "")
+      std.algebra.list_map(xs: dispositions, f: fn(d) {
+        join(["REMOVED WITH A DISPOSITION ", v2.compiler.native_test_vocabulary.native_route_identity_qualified(identity: d.identity)], "")
       })
     ],
     f: fn(ls) { ls }
@@ -406,42 +349,42 @@ fn native_frontier_stale(
 
 fn native_frontier_judge_minted(
   minted_tree: String,
-  universe: List<NativeRouteTestIdentity>,
-  rows: List<NativeFrontierDebtRow>,
-  dispositions: List<NativeProgressDispositionRow>,
-  cause_transitions: List<NativeCauseTransitionRow>,
-  readings: List<NativeProgressObservedReading>,
+  universe: std.types.List<v2.compiler.native_test_vocabulary.NativeRouteTestIdentity>,
+  rows: std.types.List<v2.workflow.native_frontier_debt.NativeFrontierDebtRow>,
+  dispositions: std.types.List<v2.workflow.native_route_progress_guard.NativeProgressDispositionRow>,
+  cause_transitions: std.types.List<v2.workflow.native_route_progress_guard.NativeCauseTransitionRow>,
+  readings: std.types.List<v2.workflow.native_route_progress_guard.NativeProgressObservedReading>,
   authority: NativeFrontierFlipAuthority
 ) -> NativeFrontierVerdict {
   let baseline_rows = native_frontier_baseline_rows(universe: universe, rows: rows)
-  let observed_rows = native_progress_observed_rows(readings: readings)
-  let observed = native_progress_observed_index(observed: observed_rows)
-  let baseline_index = native_progress_baseline_index(rows: baseline_rows)
-  let disposition_index = native_progress_disposition_index(dispositions: dispositions)
-  let transition_index = native_cause_transition_index(rows: cause_transitions)
+  let observed_rows = v2.workflow.native_route_progress_guard.native_progress_observed_rows(readings: readings)
+  let observed = v2.workflow.native_route_progress_guard.native_progress_observed_index(observed: observed_rows)
+  let baseline_index = v2.workflow.native_route_progress_guard.native_progress_baseline_index(rows: baseline_rows)
+  let disposition_index = v2.workflow.native_route_progress_guard.native_progress_disposition_index(dispositions: dispositions)
+  let transition_index = v2.workflow.native_route_progress_guard.native_cause_transition_index(rows: cause_transitions)
   let owned_flips = native_frontier_owned_flips(observed_rows: observed_rows, baseline_index: baseline_index, minted_tree: minted_tree, authority: authority)
-  let flip_accept_to_refuse = native_accept_to_refuse_index(rows: list_flat_map(xs: owned_flips, f: fn(f) {
-    match map_lookup(m: baseline_index, key: native_route_identity_qualified(identity: f.identity)) {
-      Present { value: _ } => [native_frontier_flip_accept_to_refuse_row(f: f)]
-      Absent => []
+  let flip_accept_to_refuse = v2.workflow.native_route_progress_guard.native_accept_to_refuse_index(rows: std.algebra.list_flat_map(xs: owned_flips, f: fn(f) {
+    match std.algebra.map_lookup(m: baseline_index, key: v2.compiler.native_test_vocabulary.native_route_identity_qualified(identity: f.identity)) {
+      std.optional.Present { value: _ } => [native_frontier_flip_accept_to_refuse_row(f: f)]
+      std.optional.Absent => []
     }
   }))
   let rename_targets = native_frontier_rename_targets(dispositions: dispositions)
-  let guard_findings: List<NativeProgressFinding> = list_flat_map(
+  let guard_findings: std.types.List<v2.workflow.native_route_progress_guard.NativeProgressFinding> = std.algebra.list_flat_map(
     xs: [
-      native_progress_reading_findings(readings: readings),
-      list_flat_map(xs: baseline_rows, f: fn(row) {
-        native_progress_row_findings(
+      v2.workflow.native_route_progress_guard.native_progress_reading_findings(readings: readings),
+      std.algebra.list_flat_map(xs: baseline_rows, f: fn(row) {
+        v2.workflow.native_route_progress_guard.native_progress_row_findings(
           row: row, observed: observed, dispositions: disposition_index,
           accept_to_refuse: flip_accept_to_refuse, cause_transitions: transition_index,
-          reach: ReachExecutableStarted
+          reach: v2.workflow.native_route_progress_guard.ReachExecutableStarted
         )
       }),
-      list_flat_map(xs: dispositions, f: fn(d) {
-        native_progress_disposition_row_findings(row: d, baseline_index: baseline_index, observed: observed)
+      std.algebra.list_flat_map(xs: dispositions, f: fn(d) {
+        v2.workflow.native_route_progress_guard.native_progress_disposition_row_findings(row: d, baseline_index: baseline_index, observed: observed)
       }),
-      list_flat_map(xs: cause_transitions, f: fn(t) {
-        native_cause_transition_row_findings(row: t, baseline_index: baseline_index, observed: observed)
+      std.algebra.list_flat_map(xs: cause_transitions, f: fn(t) {
+        v2.workflow.native_route_progress_guard.native_cause_transition_row_findings(row: t, baseline_index: baseline_index, observed: observed)
       })
     ],
     f: fn(fs) { fs }
@@ -450,42 +393,42 @@ fn native_frontier_judge_minted(
   let new_debt = filter(
     xs: native_frontier_new_debt(observed_debt: observed_debt, baseline_index: baseline_index),
     predicate: fn(n) {
-      let key = native_route_identity_qualified(identity: n.identity)
+      let key = v2.compiler.native_test_vocabulary.native_route_identity_qualified(identity: n.identity)
       any(xs: rename_targets, predicate: fn(t) { t == key }) == false
-        && any(xs: owned_flips, predicate: fn(f) { native_route_identity_qualified(identity: f.identity) == key }) == false
+        && any(xs: owned_flips, predicate: fn(f) { v2.compiler.native_test_vocabulary.native_route_identity_qualified(identity: f.identity) == key }) == false
     }
   )
-  let findings = list_append(
-    left: list_map(xs: guard_findings, f: fn(f) { native_progress_finding_text(f: f) }),
-    right: list_map(xs: new_debt, f: native_frontier_new_debt_text)
+  let findings = std.algebra.list_append(
+    left: std.algebra.list_map(xs: guard_findings, f: fn(f) { v2.workflow.native_route_progress_guard.native_progress_finding_text(f: f) }),
+    right: std.algebra.list_map(xs: new_debt, f: native_frontier_new_debt_text)
   )
   let stale = native_frontier_stale(
     rows: rows, dispositions: dispositions, observed_rows: observed_rows, observed: observed,
     baseline_index: baseline_index, rename_targets: rename_targets
   )
   let proposal = native_frontier_proposal_of(observed: observed_rows)
-  if is_empty(xs: findings) == false {
+  if std.algebra.is_empty(xs: findings) == false {
     FrontierLost { findings: findings }
-  } else if is_empty(xs: owned_flips) == false {
+  } else if std.algebra.is_empty(xs: owned_flips) == false {
     FrontierGrewByOwnedCorrectnessFlip { flips: owned_flips, advanced: stale, proposal: proposal }
-  } else if is_empty(xs: stale) {
+  } else if std.algebra.is_empty(xs: stale) {
     FrontierHeld
   } else {
     FrontierAdvanced { advanced: stale, proposal: proposal }
   }
 }
 
-fn native_frontier_pattern_is_whole(pattern: TargetPattern) -> Bool {
-  target_pattern_within(inner: native_route_default_pattern(), outer: pattern)
+fn native_frontier_pattern_is_whole(pattern: extdeps.bazel.target_pattern.TargetPattern) -> Bool {
+  extdeps.bazel.target_pattern.target_pattern_within(inner: gunbc.native_route_universe.native_route_default_pattern(), outer: pattern)
 }
 
 fn native_frontier_verdict(
-  receipt: NativeRouteReceipt,
-  admission: NativeRouteAdmission,
-  pattern: TargetPattern
+  receipt: v2.workflow.v2_native_route.NativeRouteReceipt,
+  admission: v2.workflow.v2_native_route.NativeRouteAdmission,
+  pattern: extdeps.bazel.target_pattern.TargetPattern
 ) -> NativeFrontierVerdict {
   native_frontier_verdict_over(
-    standing: native_frontier_roster,
+    standing: v2.workflow.native_frontier_roster.native_frontier_roster,
     readings: native_frontier_readings(receipt: receipt),
     admission: admission,
     pattern: pattern,
@@ -494,22 +437,22 @@ fn native_frontier_verdict(
 }
 
 fn native_frontier_verdict_over(
-  standing: NativeFrontierRosterStanding,
-  readings: List<NativeProgressObservedReading>,
-  admission: NativeRouteAdmission,
-  pattern: TargetPattern,
+  standing: v2.workflow.native_frontier_debt.NativeFrontierRosterStanding,
+  readings: std.types.List<v2.workflow.native_route_progress_guard.NativeProgressObservedReading>,
+  admission: v2.workflow.v2_native_route.NativeRouteAdmission,
+  pattern: extdeps.bazel.target_pattern.TargetPattern,
   authority: NativeFrontierFlipAuthority
 ) -> NativeFrontierVerdict {
   let integrity = native_frontier_integrity_refusals(admission: admission)
   if native_frontier_pattern_is_whole(pattern: pattern) == false {
     FrontierNotAMeasurement { reasons: ["the adjudicated pattern does not cover the whole native universe"] }
-  } else if is_empty(xs: integrity) == false {
+  } else if std.algebra.is_empty(xs: integrity) == false {
     FrontierNotAMeasurement { reasons: integrity }
   } else {
     match standing {
-      RosterUnminted =>
-        FrontierUnminted { proposal: native_frontier_proposal_of(observed: native_progress_observed_rows(readings: readings)) }
-      RosterMinted { receipt: mr, universe: u, rows: rows, dispositions: ds, cause_transitions: ts } =>
+      v2.workflow.native_frontier_debt.RosterUnminted =>
+        FrontierUnminted { proposal: native_frontier_proposal_of(observed: v2.workflow.native_route_progress_guard.native_progress_observed_rows(readings: readings)) }
+      v2.workflow.native_frontier_debt.RosterMinted { receipt: mr, universe: u, rows: rows, dispositions: ds, cause_transitions: ts } =>
         native_frontier_judge_minted(minted_tree: mr.tested_tree, universe: u, rows: rows, dispositions: ds, cause_transitions: ts, readings: readings, authority: authority)
     }
   }
@@ -526,115 +469,101 @@ fn native_frontier_verdict_word(v: NativeFrontierVerdict) -> String {
   }
 }
 
-fn native_frontier_report_lines(v: NativeFrontierVerdict) -> List<String> {
+fn native_frontier_report_lines(v: NativeFrontierVerdict) -> std.types.List<String> {
   match v {
     FrontierHeld => ["held: the run's debt equals the roster"]
     FrontierAdvanced { advanced: a, proposal: _ } =>
-      list_append(
+      std.algebra.list_append(
         left: [join([
-          int_to_decimal_string(value: length(xs: a)),
+          std.integer.int_to_decimal_string(value: std.algebra.length(xs: a)),
           " roster change(s) the run supports, NOT YET APPLIED: the committed v2.workflow.native_frontier_roster stays authoritative until a reviewed pull request replaces it with the proposal below"
         ], "")],
         right: a
       )
     FrontierGrewByOwnedCorrectnessFlip { flips: fl, advanced: a, proposal: _ } =>
-      list_append(
+      std.algebra.list_append(
         left: [join([
-          int_to_decimal_string(value: length(xs: fl)),
+          std.integer.int_to_decimal_string(value: std.algebra.length(xs: fl)),
           " added identit(ies) owed debt under an owned correctness flip, NOT YET APPLIED: the committed v2.workflow.native_frontier_roster stays authoritative until a reviewed pull request replaces it with the proposal below"
         ], "")],
-        right: list_append(left: list_map(xs: fl, f: native_frontier_flip_text), right: a)
+        right: std.algebra.list_append(left: std.algebra.list_map(xs: fl, f: native_frontier_flip_text), right: a)
       )
     FrontierLost { findings: fs } => fs
     FrontierUnminted { proposal: p } =>
-      [join(["UNMINTED: v2.workflow.native_frontier_roster carries no roster; this complete run proposes a universe of ", int_to_decimal_string(value: length(xs: p.universe)), " identities and ", int_to_decimal_string(value: length(xs: p.rows)), " debt row(s) for review"], "")]
+      [join(["UNMINTED: v2.workflow.native_frontier_roster carries no roster; this complete run proposes a universe of ", std.integer.int_to_decimal_string(value: std.algebra.length(xs: p.universe)), " identities and ", std.integer.int_to_decimal_string(value: std.algebra.length(xs: p.rows)), " debt row(s) for review"], "")]
     FrontierNotAMeasurement { reasons: rs } =>
-      list_map(xs: rs, f: fn(r) { join(["NOT A MEASUREMENT ", r], "") })
+      std.algebra.list_map(xs: rs, f: fn(r) { join(["NOT A MEASUREMENT ", r], "") })
   }
 }
 
-fn native_frontier_proposal(v: NativeFrontierVerdict) -> Optional<NativeFrontierProposal> {
+fn native_frontier_proposal(v: NativeFrontierVerdict) -> std.optional.Optional<NativeFrontierProposal> {
   match v {
-    FrontierHeld => optional_absent()
-    FrontierAdvanced { advanced: _, proposal: p } => optional_present(value: p)
-    FrontierGrewByOwnedCorrectnessFlip { flips: _, advanced: _, proposal: p } => optional_present(value: p)
-    FrontierLost { findings: _ } => optional_absent()
-    FrontierUnminted { proposal: p } => optional_present(value: p)
-    FrontierNotAMeasurement { reasons: _ } => optional_absent()
+    FrontierHeld => std.optional.optional_absent()
+    FrontierAdvanced { advanced: _, proposal: p } => std.optional.optional_present(value: p)
+    FrontierGrewByOwnedCorrectnessFlip { flips: _, advanced: _, proposal: p } => std.optional.optional_present(value: p)
+    FrontierLost { findings: _ } => std.optional.optional_absent()
+    FrontierUnminted { proposal: p } => std.optional.optional_present(value: p)
+    FrontierNotAMeasurement { reasons: _ } => std.optional.optional_absent()
   }
 }
 
-fn native_frontier_stage_constructor(stage: NativeTestStage) -> String {
+fn native_frontier_stage_constructor(stage: v2.compiler.native_test_vocabulary.NativeTestStage) -> String {
   match stage {
-    NativeTestStageContext => "NativeTestStageContext"
-    NativeTestStagePrepare => "NativeTestStagePrepare"
-    NativeTestStageEntry => "NativeTestStageEntry"
-    NativeTestStageEval => "NativeTestStageEval"
-    NativeTestStageExecutionUnavailable => "NativeTestStageExecutionUnavailable"
+    v2.compiler.native_test_vocabulary.NativeTestStageContext => "v2.compiler.native_test_vocabulary.NativeTestStageContext"
+    v2.compiler.native_test_vocabulary.NativeTestStagePrepare => "v2.compiler.native_test_vocabulary.NativeTestStagePrepare"
+    v2.compiler.native_test_vocabulary.NativeTestStageEntry => "v2.compiler.native_test_vocabulary.NativeTestStageEntry"
+    v2.compiler.native_test_vocabulary.NativeTestStageEval => "v2.compiler.native_test_vocabulary.NativeTestStageEval"
+    v2.compiler.native_test_vocabulary.NativeTestStageExecutionUnavailable => "v2.compiler.native_test_vocabulary.NativeTestStageExecutionUnavailable"
   }
 }
 
-fn native_frontier_cause_constructor(cause: NativeRouteExclusionCause) -> String {
+fn native_frontier_cause_constructor(cause: v2.workflow.v2_native_route.NativeRouteExclusionCause) -> String {
   match cause {
-    CompilerFrontierAttributed { reason: r } => join(["CompilerFrontierAttributed { reason: ^", symbol_lexeme(sym: r), " }"], "")
-    NativeEntryResolutionLimit { reason: r } => join(["NativeEntryResolutionLimit { reason: ^", symbol_lexeme(sym: r), " }"], "")
-    NativeEvalBoundary { reason: r } => join(["NativeEvalBoundary { reason: ^", symbol_lexeme(sym: r), " }"], "")
-    UnattributedRefusal { reason: r } => join(["UnattributedRefusal { reason: ^", symbol_lexeme(sym: r), " }"], "")
+    v2.workflow.v2_native_route.CompilerFrontierAttributed { reason: r } => join(["v2.workflow.v2_native_route.CompilerFrontierAttributed { reason: ^", v2.std.node.symbol_lexeme(sym: r), " }"], "")
+    v2.workflow.v2_native_route.NativeEntryResolutionLimit { reason: r } => join(["v2.workflow.v2_native_route.NativeEntryResolutionLimit { reason: ^", v2.std.node.symbol_lexeme(sym: r), " }"], "")
+    v2.workflow.v2_native_route.NativeEvalBoundary { reason: r } => join(["v2.workflow.v2_native_route.NativeEvalBoundary { reason: ^", v2.std.node.symbol_lexeme(sym: r), " }"], "")
+    v2.workflow.v2_native_route.UnattributedRefusal { reason: r } => join(["v2.workflow.v2_native_route.UnattributedRefusal { reason: ^", v2.std.node.symbol_lexeme(sym: r), " }"], "")
   }
 }
 
-fn native_frontier_divergence_constructor(cause: NativeRouteDivergenceCause) -> String {
+fn native_frontier_divergence_constructor(cause: v2.workflow.v2_native_route.NativeRouteDivergenceCause) -> String {
   match cause {
-    NativePassedExpectedRed => "NativePassedExpectedRed"
-    NativeFalseExpectedPass => "NativeFalseExpectedPass"
-    NativeReturnedOtherVerdict => "NativeReturnedOtherVerdict"
-    NativeReachedRouteGap => "NativeReachedRouteGap"
+    v2.workflow.v2_native_route.NativePassedExpectedRed => "v2.workflow.v2_native_route.NativePassedExpectedRed"
+    v2.workflow.v2_native_route.NativeFalseExpectedPass => "v2.workflow.v2_native_route.NativeFalseExpectedPass"
+    v2.workflow.v2_native_route.NativeReturnedOtherVerdict => "v2.workflow.v2_native_route.NativeReturnedOtherVerdict"
+    v2.workflow.v2_native_route.NativeReachedRouteGap => "v2.workflow.v2_native_route.NativeReachedRouteGap"
   }
 }
 
-fn native_frontier_debt_constructor(debt: NativeFrontierDebt) -> String {
+fn native_frontier_debt_constructor(debt: v2.workflow.native_frontier_debt.NativeFrontierDebt) -> String {
   match debt {
-    DebtRefused { stage: s, cause: c } =>
-      join(["DebtRefused { stage: ", native_frontier_stage_constructor(stage: s), ", cause: ", native_frontier_cause_constructor(cause: c), " }"], "")
-    DebtDiverged { cause: c } =>
-      join(["DebtDiverged { cause: ", native_frontier_divergence_constructor(cause: c), " }"], "")
+    v2.workflow.native_frontier_debt.DebtRefused { stage: s, cause: c } =>
+      join(["v2.workflow.native_frontier_debt.DebtRefused { stage: ", native_frontier_stage_constructor(stage: s), ", cause: ", native_frontier_cause_constructor(cause: c), " }"], "")
+    v2.workflow.native_frontier_debt.DebtDiverged { cause: c } =>
+      join(["v2.workflow.native_frontier_debt.DebtDiverged { cause: ", native_frontier_divergence_constructor(cause: c), " }"], "")
   }
 }
 
-fn native_frontier_identity_line(i: NativeRouteTestIdentity) -> String {
-  join(["    NativeRouteTestIdentity { module: \"", i.module, "\", declaration: \"", i.declaration, "\" },"], "")
+fn native_frontier_identity_line(i: v2.compiler.native_test_vocabulary.NativeRouteTestIdentity) -> String {
+  join(["    v2.compiler.native_test_vocabulary.NativeRouteTestIdentity { module: \"", i.module, "\", declaration: \"", i.declaration, "\" },"], "")
 }
 
-fn native_frontier_row_line(row: NativeFrontierDebtRow) -> String {
+fn native_frontier_row_line(row: v2.workflow.native_frontier_debt.NativeFrontierDebtRow) -> String {
   join([
-    "    NativeFrontierDebtRow { identity: NativeRouteTestIdentity { module: \"", row.identity.module,
+    "    v2.workflow.native_frontier_debt.NativeFrontierDebtRow { identity: v2.compiler.native_test_vocabulary.NativeRouteTestIdentity { module: \"", row.identity.module,
     "\", declaration: \"", row.identity.declaration, "\" }, debt: ",
     native_frontier_debt_constructor(debt: row.debt), " },"
   ], "")
 }
 
-fn native_frontier_proposal_lines(receipt: NativeRouteReceipt, proposal: NativeFrontierProposal) -> List<String> {
-  list_flat_map(
+fn native_frontier_proposal_lines(receipt: v2.workflow.v2_native_route.NativeRouteReceipt, proposal: NativeFrontierProposal) -> std.types.List<String> {
+  std.algebra.list_flat_map(
     xs: [
       [
         "module v2.workflow.native_frontier_roster",
         "",
-        "import v2.compiler.native_test_vocabulary { NativeTestStageContext, NativeTestStagePrepare, NativeTestStageEntry, NativeTestStageEval }",
-        "import v2.workflow.v2_native_route {",
-        "  NativeRouteTestIdentity,",
-        "  CompilerFrontierAttributed, NativeEntryResolutionLimit, NativeEvalBoundary, UnattributedRefusal,",
-        "  NativePassedExpectedRed, NativeFalseExpectedPass, NativeReturnedOtherVerdict, NativeReachedRouteGap",
-        "}",
-        "import v2.workflow.native_frontier_debt {",
-        "  NativeFrontierRosterStanding, RosterMinted, NativeFrontierMintReceipt, NativeFrontierDebtRow, DebtRefused, DebtDiverged",
-        "}",
-        "",
-        "// Minted by v2.workflow.native_frontier_ratchet native_frontier_proposal_lines from one complete native",
-        "// run. The run receipt is below, and the host and command are in the minting pull request. The",
-        "// contract this file is, and what it cannot see, are stated on v2.workflow.native_frontier_debt and",
-        "// v2.workflow.native_frontier_ratchet. Never hand-edited: it is rewritten from a run.",
-        "data native_frontier_roster: NativeFrontierRosterStanding = RosterMinted {",
-        "  receipt: NativeFrontierMintReceipt {",
+        "data native_frontier_roster: v2.workflow.native_frontier_debt.NativeFrontierRosterStanding = v2.workflow.native_frontier_debt.RosterMinted {",
+        "  receipt: v2.workflow.native_frontier_debt.NativeFrontierMintReceipt {",
         join(["    tested_tree: \"", receipt.tested_tree, "\","], ""),
         join(["    preparation_seed_identity: \"", receipt.preparation_seed_identity, "\","], ""),
         join(["    emitted_closure_identity: \"", receipt.emitted_closure_identity, "\","], ""),
@@ -642,12 +571,12 @@ fn native_frontier_proposal_lines(receipt: NativeRouteReceipt, proposal: NativeF
         "  },",
         "  universe: ["
       ],
-      list_map(xs: proposal.universe, f: native_frontier_identity_line),
+      std.algebra.list_map(xs: proposal.universe, f: native_frontier_identity_line),
       [
         "  ],",
         "  rows: ["
       ],
-      list_map(xs: proposal.rows, f: native_frontier_row_line),
+      std.algebra.list_map(xs: proposal.rows, f: native_frontier_row_line),
       [
         "  ],",
         "  dispositions: [],",
@@ -659,9 +588,9 @@ fn native_frontier_proposal_lines(receipt: NativeRouteReceipt, proposal: NativeF
   )
 }
 
-fn native_frontier_proposal_file_lines(receipt: NativeRouteReceipt, v: NativeFrontierVerdict) -> List<String> {
+fn native_frontier_proposal_file_lines(receipt: v2.workflow.v2_native_route.NativeRouteReceipt, v: NativeFrontierVerdict) -> std.types.List<String> {
   match native_frontier_proposal(v: v) {
-    Absent => []
-    Present { value: p } => native_frontier_proposal_lines(receipt: receipt, proposal: p)
+    std.optional.Absent => []
+    std.optional.Present { value: p } => native_frontier_proposal_lines(receipt: receipt, proposal: p)
   }
 }

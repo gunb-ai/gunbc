@@ -1,39 +1,36 @@
 module test.claim.host_text_text_concat_interpreted_control
 
-import std.host_text { chars, text_concat, text_of_chars }
-import std.types { Bool }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn an_empty_left_leaves_the_right_holds() -> Bool {
-  text_concat(left: "", right: "b") == "b"
+  std.host_text.text_concat(left: "", right: "b") == "b"
 }
 
 test fn an_empty_right_leaves_the_left_holds() -> Bool {
-  text_concat(left: "a", right: "") == "a"
+  std.host_text.text_concat(left: "a", right: "") == "a"
 }
 
 test fn two_empty_texts_concatenate_to_the_empty_text_holds() -> Bool {
-  text_concat(left: "", right: "") == ""
+  std.host_text.text_concat(left: "", right: "") == ""
 }
 
 test fn order_is_kept_holds() -> Bool {
-  text_concat(left: "one", right: "two") == "onetwo"
+  std.host_text.text_concat(left: "one", right: "two") == "onetwo"
 }
 
 test fn non_ascii_on_the_right_survives_holds() -> Bool {
-  text_concat(left: "ab", right: "\u{00E9}") == "ab\u{00E9}"
+  std.host_text.text_concat(left: "ab", right: "\u{00E9}") == "ab\u{00E9}"
 }
 
 test fn multi_octet_text_on_the_left_survives_holds() -> Bool {
-  text_concat(left: "a\u{2192}", right: "b") == "a\u{2192}b"
+  std.host_text.text_concat(left: "a\u{2192}", right: "b") == "a\u{2192}b"
 }
 
 test fn reversed_label_order_binds_the_declared_formals_holds() -> Bool {
-  text_concat(right: "b", left: "a") == "ab"
+  std.host_text.text_concat(right: "b", left: "a") == "ab"
 }
 
 test fn operands_crossed_from_the_declared_unfold_join_holds() -> Bool {
-  text_concat(left: text_of_chars(scalars: chars(text: "ab")), right: text_of_chars(scalars: [99, 100])) == "abcd"
+  std.host_text.text_concat(left: std.host_text.text_of_chars(scalars: std.host_text.chars(text: "ab")), right: std.host_text.text_of_chars(scalars: [99, 100])) == "abcd"
 }

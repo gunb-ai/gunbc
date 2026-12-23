@@ -1,144 +1,132 @@
 module v2.test.claim.body_lowering.wildcard_pattern_form
 
-import v2.compiler.body_lowering_fold { body_lower_match_arms_optional, body_lower_unwrap_captured }
-import v2.compiler.parse { parse_module }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Authored, Node, Symbol, CoreEdgeLabel, MatchArmPatternEdge, edge_is_core }
-import v2.std.node_query { construct_tag_optional, is_wildcard_pattern, pattern_wildcard_name }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
-import std.algebra { Cons, Empty, FreeMonoid, list_append, length }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data wpf_source: String = "module m\n\ntype WpfT = WpfA | WpfB { r: Int } | WpfC | WpfD\n\nfn wpf_probe(t: WpfT, wpf_w: Int) -> Int {\n  match t {\n    WpfA => wpf_w\n    WpfB { r: _ } => wpf_w\n    wpf_bound => wpf_w\n    _ => wpf_w\n  }\n}\n"
 
-fn wpf_parsed() -> Optional<Node> {
-  let lm = dag_language_model()
-  match tokenize(text: wpf_source, file: ^wpf_file, rules: lm.lex) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: artifact, diagnostics: _ } => optional_present(value: artifact.tree)
+fn wpf_parsed() -> std.optional.Optional<v2.std.node.Node> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize(text: wpf_source, file: ^wpf_file, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => std.optional.optional_present(value: artifact.tree)
       }
   }
 }
 
-fn wpf_emitted(root: Node, production: Symbol) -> FreeMonoid<Node> {
-  let own = match parse_production_emitted_identity_optional(node: root) {
-    Present { value: e } => if e == production { Cons { head: root, tail: Empty } } else { Empty }
-    Absent => Empty
+fn wpf_emitted(root: v2.std.node.Node, production: v2.std.node.Symbol) -> std.algebra.FreeMonoid<v2.std.node.Node> {
+  let own = match v2.std.grammar.parse_production_emitted_identity_optional(node: root) {
+    std.optional.Present { value: e } => if e == production { std.algebra.Cons { head: root, tail: std.algebra.Empty } } else { std.algebra.Empty }
+    std.optional.Absent => std.algebra.Empty
   }
-  fold(root.children, init: own, f: fn(acc, e) { list_append(left: acc, right: wpf_emitted(root: e.target, production: production)) })
+  fold(root.children, init: own, f: fn(acc, e) { std.algebra.list_append(left: acc, right: wpf_emitted(root: e.target, production: production)) })
 }
 
-fn wpf_core_child(n: Node, marker: CoreEdgeLabel) -> Optional<Node> {
-  fold(n.children, init: optional_absent(), f: fn(acc, e) {
+fn wpf_core_child(n: v2.std.node.Node, marker: v2.std.node.CoreEdgeLabel) -> std.optional.Optional<v2.std.node.Node> {
+  fold(n.children, init: std.optional.optional_absent(), f: fn(acc, e) {
     match acc {
-      Present { value: _ } => acc
-      Absent => if edge_is_core(e: e, marker: marker) { optional_present(value: e.target) } else { acc }
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => if v2.std.node.edge_is_core(e: e, marker: marker) { std.optional.optional_present(value: e.target) } else { acc }
     }
   })
 }
 
-fn wpf_named_child(n: Node, name: Symbol) -> Optional<Node> {
-  fold(n.children, init: optional_absent(), f: fn(acc, e) {
+fn wpf_named_child(n: v2.std.node.Node, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  fold(n.children, init: std.optional.optional_absent(), f: fn(acc, e) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         match e.label {
-          Authored { name: l } => if l == name { optional_present(value: e.target) } else { acc }
+          v2.std.node.Authored { name: l } => if l == name { std.optional.optional_present(value: e.target) } else { acc }
           _ => acc
         }
     }
   })
 }
 
-fn wpf_patterns() -> FreeMonoid<Node> {
+fn wpf_patterns() -> std.algebra.FreeMonoid<v2.std.node.Node> {
   match wpf_parsed() {
-    Absent => Empty
-    Present { value: tree } =>
+    std.optional.Absent => std.algebra.Empty
+    std.optional.Present { value: tree } =>
       match wpf_emitted(root: tree, production: ^dag_surface_match_expr) {
-        Empty => Empty
-        Cons { head: shell, tail: _ } =>
-          match body_lower_unwrap_captured(shell: shell) {
-            Absent => Empty
-            Present { value: captured } =>
-              match body_lower_match_arms_optional(captured: captured) {
-                Accepted { value: Present { value: arms }, diagnostics: _ } =>
-                  fold(arms, init: Empty, f: fn(acc, arm) {
-                    match wpf_core_child(n: arm, marker: MatchArmPatternEdge) {
-                      Present { value: p } => list_append(left: acc, right: Cons { head: p, tail: Empty })
-                      Absent => acc
+        std.algebra.Empty => std.algebra.Empty
+        std.algebra.Cons { head: shell, tail: _ } =>
+          match v2.compiler.body_lowering_fold.body_lower_unwrap_captured(shell: shell) {
+            std.optional.Absent => std.algebra.Empty
+            std.optional.Present { value: captured } =>
+              match v2.compiler.body_lowering_fold.body_lower_match_arms_optional(captured: captured) {
+                v2.std.diagnostic.Accepted { value: std.optional.Present { value: arms }, diagnostics: _ } =>
+                  fold(arms, init: std.algebra.Empty, f: fn(acc, arm) {
+                    match wpf_core_child(n: arm, marker: v2.std.node.MatchArmPatternEdge) {
+                      std.optional.Present { value: p } => std.algebra.list_append(left: acc, right: std.algebra.Cons { head: p, tail: std.algebra.Empty })
+                      std.optional.Absent => acc
                     }
                   })
-                _ => Empty
+                _ => std.algebra.Empty
               }
           }
       }
   }
 }
 
-fn wpf_pattern_at(index: Int) -> Optional<Node> {
-  let seek = fold(wpf_patterns(), init: WpfSeek { at: 0, found: optional_absent() }, f: fn(acc, p) {
+fn wpf_pattern_at(index: Int) -> std.optional.Optional<v2.std.node.Node> {
+  let seek = fold(wpf_patterns(), init: WpfSeek { at: 0, found: std.optional.optional_absent() }, f: fn(acc, p) {
     WpfSeek {
       at: acc.at + 1,
-      found: if acc.at == index { optional_present(value: p) } else { acc.found }
+      found: if acc.at == index { std.optional.optional_present(value: p) } else { acc.found }
     }
   })
   seek.found
 }
 
-type WpfSeek { at: Int, found: Optional<Node> }
+type WpfSeek { at: Int, found: std.optional.Optional<v2.std.node.Node> }
 
-fn wpf_atom_is(n: Node, spelling: Symbol) -> Bool {
-  match node_atom_identity_optional(node: n) {
-    Present { value: id } => id == spelling
-    Absent => false
+fn wpf_atom_is(n: v2.std.node.Node, spelling: v2.std.node.Symbol) -> Bool {
+  match v2.std.grammar.node_atom_identity_optional(node: n) {
+    std.optional.Present { value: id } => id == spelling
+    std.optional.Absent => false
   }
 }
 
 test fn the_arm_list_lowers_all_four_arms() -> Bool {
-  length(wpf_patterns()) == 4
+  std.algebra.length(wpf_patterns()) == 4
 }
 
 test fn a_bare_wildcard_arm_lowers_to_the_wildcard_form() -> Bool {
   match wpf_pattern_at(index: 3) {
-    Present { value: p } => is_wildcard_pattern(pattern: p) && !wpf_atom_is(n: p, spelling: pattern_wildcard_name())
-    Absent => false
+    std.optional.Present { value: p } => v2.std.node_query.is_wildcard_pattern(pattern: p) && !wpf_atom_is(n: p, spelling: v2.std.node_query.pattern_wildcard_name())
+    std.optional.Absent => false
   }
 }
 
 test fn a_wildcard_constructor_field_lowers_to_the_wildcard_form() -> Bool {
   match wpf_pattern_at(index: 1) {
-    Present { value: p } =>
-      match construct_tag_optional(n: p) {
-        Present { value: _ } =>
+    std.optional.Present { value: p } =>
+      match v2.std.node_query.construct_tag_optional(n: p) {
+        std.optional.Present { value: _ } =>
           match wpf_named_child(n: p, name: ^r) {
-            Present { value: t } => is_wildcard_pattern(pattern: t)
-            Absent => false
+            std.optional.Present { value: t } => v2.std.node_query.is_wildcard_pattern(pattern: t)
+            std.optional.Absent => false
           }
-        Absent => false
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn a_nullary_constructor_arm_stays_its_named_atom() -> Bool {
   match wpf_pattern_at(index: 0) {
-    Present { value: p } => wpf_atom_is(n: p, spelling: ^WpfA) && !is_wildcard_pattern(pattern: p)
-    Absent => false
+    std.optional.Present { value: p } => wpf_atom_is(n: p, spelling: ^WpfA) && !v2.std.node_query.is_wildcard_pattern(pattern: p)
+    std.optional.Absent => false
   }
 }
 
 test fn a_binder_arm_stays_its_named_atom() -> Bool {
   match wpf_pattern_at(index: 2) {
-    Present { value: p } => wpf_atom_is(n: p, spelling: ^wpf_bound) && !is_wildcard_pattern(pattern: p)
-    Absent => false
+    std.optional.Present { value: p } => wpf_atom_is(n: p, spelling: ^wpf_bound) && !v2.std.node_query.is_wildcard_pattern(pattern: p)
+    std.optional.Absent => false
   }
 }

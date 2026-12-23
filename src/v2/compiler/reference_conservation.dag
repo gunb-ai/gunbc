@@ -1,96 +1,19 @@
 module v2.compiler.reference_conservation
 
-import v2.compiler.tokenize { PreparedLexRules, prepare_lex_rules }
-import std.types { List, Map }
-import v2.compiler.parse { parse_artifact_span_index, ParseArtifact, PreparedGrammar }
-import v2.compiler.normalized_tree { NormalizedTree }
-import v2.compiler.program_assembly {
-  program_assembly_phase_parse_seeded,
-  program_assembly_phase_tokenize
-}
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.extdeps.languages.dag {
-  dag_kernel_type_binding_optional,
-  dag_node_is_float_literal_atom,
-  dag_node_is_int_literal_atom,
-  dag_node_is_string_literal_atom,
-  dag_string_literal_value_symbol_optional,
-  dag_language_model,
-  qualified_name_from_module_node
-}
 
-import v2.std.compilers.lexing { ModeledLexRules, VoidLexRules, lex_rule_set_token_class_map }
-import v2.std.diagnostic {
-  Accepted,
-  ByteRange,
-  Diagnostic,
-  Diagnostics,
-  Extent,
-  Locus,
-  NodeLocus,
-  NonEmptyDiagnostics,
-  None,
-  Outcome,
-  Rejected,
-  Some,
-  Textual,
-  WholeFile,
-  bind_outcome,
-  diagnostics_fatal
-}
-import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_identity_optional }
-import v2.compiler.normalize { normalize_scoped }
-import std.occurrence_identity { scoped_occurrence_allocator }
-import v2.std.language_model { LanguageModel }
-import v2.std.node { Atom, Authored, DeclaresAt, NotADeclaration, StructuralLabel, Node, Positional, Symbol, TypeNode, content_hash, symbol_lexeme }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.lens_verdict { lens_verdict_diagnostic_located_text_in_spans }
-import v2.std.provenance { SpanIndex, span_index_empty, span_index_resolve_textual_locus }
-import v2.std.text { String }
-import std.integer { int_to_decimal_string }
-import v2.std.witness { Holds, Violates }
-import std.algebra { Cons, Empty, FreeMonoid, list_snoc_item, fold_list, length, empty_map, map_insert, map_lookup }
-import std.occurrence_identity {
-  NodeOccurrenceIdentity,
-  DeclarationRole,
-  OccurrenceCategoryModuleScopeExposed,
-  OccurrenceCategoryModuleScopeNotExposed,
-  OccurrenceId,
-  OccurrenceMinted,
-  OccurrencePending,
-  OccurrenceProjected,
-  OccurrenceSynthetic,
-  ReferenceRole,
-  authored_occurrence_of,
-  occurrence_category_module_scope_exposure_verdict,
-  occurrence_id_allocator_initial
-}
-import v2.compiler.occurrence_role {
-  AtomOccurrenceRole,
-  NameProductionTableAdmission,
-  dag_name_table_admission,
-  occurrence_roles_of_admitted,
-  OccurrenceRoleTableRefused,
-  OccurrenceRoles,
-  OccurrenceRolesRead,
-  dag_name_production_emitted_symbols,
-  occurrence_role_index
-}
-import v2.std.anonymous_binder { anonymous_param_label, is_anonymous_param_label }
-import v2.std.node_query { is_wildcard_pattern_identity, pattern_wildcard_name }
 
 type AuthoredAtom {
-  occurrence: OccurrenceId
-  identity: Symbol
-  locus: Locus
-  context: FreeMonoid<Symbol>
+  occurrence: std.occurrence_identity.OccurrenceId
+  identity: v2.std.node.Symbol
+  locus: v2.std.diagnostic.Locus
+  context: std.algebra.FreeMonoid<v2.std.node.Symbol>
   item: Int
 }
 
 type DroppedReferenceCause
   = AbsentFromNormalizedTree
-  | DeclarationAbsentFromNormalizedTree { declaration: Symbol }
-  | RespelledInNormalizedTree { found: Symbol }
+  | DeclarationAbsentFromNormalizedTree { declaration: v2.std.node.Symbol }
+  | RespelledInNormalizedTree { found: v2.std.node.Symbol }
   | RefusalNotAtOrAbove
 
 type DroppedReference {
@@ -99,13 +22,13 @@ type DroppedReference {
 }
 
 type ReferenceConservationUnmeasured
-  = TokenizeOrParseRefused { diagnostics: NonEmptyDiagnostics }
-  | AtomExtentUnreadable { occurrence: OccurrenceId }
-  | StringLiteralValueUncarried { occurrence: OccurrenceId }
-  | OccurrenceRoleTableUnadmitted { unlisted: List<Symbol>, unknown: List<Symbol>, unkeyed: List<Symbol> }
+  = TokenizeOrParseRefused { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
+  | AtomExtentUnreadable { occurrence: std.occurrence_identity.OccurrenceId }
+  | StringLiteralValueUncarried { occurrence: std.occurrence_identity.OccurrenceId }
+  | OccurrenceRoleTableUnadmitted { unlisted: std.types.List<v2.std.node.Symbol>, unknown: std.types.List<v2.std.node.Symbol>, unkeyed: std.types.List<v2.std.node.Symbol> }
 
 type ReferenceConservationNormalizeRefusal {
-  fatal: Diagnostic
+  fatal: v2.std.diagnostic.Diagnostic
   located: String
 }
 
@@ -120,13 +43,13 @@ type ReferenceConservationReport {
   role_reader_refused: Int
   refused: Int
   import_channel: Int
-  dropped: FreeMonoid<DroppedReference>
-  unmeasured: FreeMonoid<ReferenceConservationUnmeasured>
-  normalize_refusal: Optional<ReferenceConservationNormalizeRefusal>
-  advisories: Diagnostics
+  dropped: std.algebra.FreeMonoid<DroppedReference>
+  unmeasured: std.algebra.FreeMonoid<ReferenceConservationUnmeasured>
+  normalize_refusal: std.optional.Optional<ReferenceConservationNormalizeRefusal>
+  advisories: v2.std.diagnostic.Diagnostics
 }
 
-fn report_with_advisories(report: ReferenceConservationReport, advisories: Diagnostics) -> ReferenceConservationReport {
+fn report_with_advisories(report: ReferenceConservationReport, advisories: v2.std.diagnostic.Diagnostics) -> ReferenceConservationReport {
   ReferenceConservationReport {
     path: report.path,
     authored: report.authored,
@@ -146,7 +69,7 @@ fn report_with_advisories(report: ReferenceConservationReport, advisories: Diagn
 }
 
 fn reference_conservation_holds(report: ReferenceConservationReport) -> Bool {
-  length(xs: report.dropped) == 0 && length(xs: report.unmeasured) == 0
+  std.algebra.length(xs: report.dropped) == 0 && std.algebra.length(xs: report.unmeasured) == 0
 }
 
 fn reference_conservation_accepted(report: ReferenceConservationReport) -> Bool {
@@ -158,73 +81,73 @@ fn reference_conservation_admitted(report: ReferenceConservationReport) -> Bool 
 }
 
 type AuthoredAtomPopulation {
-  atoms: FreeMonoid<AuthoredAtom>
+  atoms: std.algebra.FreeMonoid<AuthoredAtom>
   import_channel: Int
-  unreadable: FreeMonoid<ReferenceConservationUnmeasured>
+  unreadable: std.algebra.FreeMonoid<ReferenceConservationUnmeasured>
   items: Int
-  item_names: Map<Int, Symbol>
+  item_names: std.types.Map<Int, v2.std.node.Symbol>
 }
 
 type PopulationFrame {
-  context: FreeMonoid<Symbol>
-  innermost: Symbol
+  context: std.algebra.FreeMonoid<v2.std.node.Symbol>
+  innermost: v2.std.node.Symbol
   item: Int
 }
 
 fn authored_atom_population_empty() -> AuthoredAtomPopulation {
-  AuthoredAtomPopulation { atoms: Empty, import_channel: 0, unreadable: Empty, items: 0, item_names: empty_map() }
+  AuthoredAtomPopulation { atoms: std.algebra.Empty, import_channel: 0, unreadable: std.algebra.Empty, items: 0, item_names: std.algebra.empty_map() }
 }
 
 fn population_snoc_unreadable(acc: AuthoredAtomPopulation, item: ReferenceConservationUnmeasured) -> AuthoredAtomPopulation {
   AuthoredAtomPopulation {
     atoms: acc.atoms,
     import_channel: acc.import_channel,
-    unreadable: list_snoc_item(xs: acc.unreadable, item: item),
+    unreadable: std.algebra.list_snoc_item(xs: acc.unreadable, item: item),
     items: acc.items,
     item_names: acc.item_names
   }
 }
 
-fn conserved_identity_of(node: Node) -> Optional<Symbol> {
-  match dag_string_literal_value_symbol_optional(node: node) {
-    Present { value: v } => Present { value: v }
-    Absent => node_atom_identity_optional(node: node)
+fn conserved_identity_of(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
+  match v2.extdeps.languages.dag.dag_string_literal_value_symbol_optional(node: node) {
+    std.optional.Present { value: v } => std.optional.Present { value: v }
+    std.optional.Absent => v2.std.grammar.node_atom_identity_optional(node: node)
   }
 }
 
 fn authored_atom_from_identity(
-  node: Node,
-  id: OccurrenceId,
-  identity: Symbol,
-  locus: Locus,
-  token_classes: Map<Symbol, Bool>,
+  node: v2.std.node.Node,
+  id: std.occurrence_identity.OccurrenceId,
+  identity: v2.std.node.Symbol,
+  locus: v2.std.diagnostic.Locus,
+  token_classes: std.types.Map<v2.std.node.Symbol, Bool>,
   frame: PopulationFrame
-) -> Optional<AuthoredAtom> {
-  let authored = match map_lookup(m: token_classes, key: identity) {
-    Absent => true
-    Present { value: _ } =>
-      dag_node_is_int_literal_atom(node: node)
-        || dag_node_is_float_literal_atom(node: node)
-        || dag_node_is_string_literal_atom(node: node)
+) -> std.optional.Optional<AuthoredAtom> {
+  let authored = match std.algebra.map_lookup(m: token_classes, key: identity) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } =>
+      v2.extdeps.languages.dag.dag_node_is_int_literal_atom(node: node)
+        || v2.extdeps.languages.dag.dag_node_is_float_literal_atom(node: node)
+        || v2.extdeps.languages.dag.dag_node_is_string_literal_atom(node: node)
   }
   match authored {
-    true => optional_present(value: AuthoredAtom { occurrence: id, identity: identity, locus: locus, context: frame.context, item: frame.item })
-    false => Absent
+    true => std.optional.optional_present(value: AuthoredAtom { occurrence: id, identity: identity, locus: locus, context: frame.context, item: frame.item })
+    false => std.optional.Absent
   }
 }
 
-fn declared_token_classes(lm: LanguageModel) -> Map<Symbol, Bool> {
+fn declared_token_classes(lm: v2.std.language_model.LanguageModel) -> std.types.Map<v2.std.node.Symbol, Bool> {
   match lm.lex {
-    VoidLexRules => empty_map()
-    ModeledLexRules { root: rule_set } => lex_rule_set_token_class_map(rules: rule_set)
+    v2.std.compilers.lexing.VoidLexRules => std.algebra.empty_map()
+    v2.std.compilers.lexing.ModeledLexRules { root: rule_set } => v2.std.compilers.lexing.lex_rule_set_token_class_map(rules: rule_set)
   }
 }
 
-fn population_name_item(acc: AuthoredAtomPopulation, frame: PopulationFrame, identity: Symbol) -> Map<Int, Symbol> {
+fn population_name_item(acc: AuthoredAtomPopulation, frame: PopulationFrame, identity: v2.std.node.Symbol) -> std.types.Map<Int, v2.std.node.Symbol> {
   if frame.item >= 0 {
-    match map_lookup(m: acc.item_names, key: frame.item) {
-      Present { value: _ } => acc.item_names
-      Absent => map_insert(m: acc.item_names, key: frame.item, value: identity)
+    match std.algebra.map_lookup(m: acc.item_names, key: frame.item) {
+      std.optional.Present { value: _ } => acc.item_names
+      std.optional.Absent => std.algebra.map_insert(m: acc.item_names, key: frame.item, value: identity)
     }
   } else {
     acc.item_names
@@ -233,28 +156,28 @@ fn population_name_item(acc: AuthoredAtomPopulation, frame: PopulationFrame, ide
 
 fn population_observe_atom(
   acc: AuthoredAtomPopulation,
-  node: Node,
-  id: OccurrenceId,
-  identity: Symbol,
-  span_index: SpanIndex,
-  token_classes: Map<Symbol, Bool>,
+  node: v2.std.node.Node,
+  id: std.occurrence_identity.OccurrenceId,
+  identity: v2.std.node.Symbol,
+  span_index: v2.std.provenance.SpanIndex,
+  token_classes: std.types.Map<v2.std.node.Symbol, Bool>,
   frame: PopulationFrame
 ) -> AuthoredAtomPopulation {
-  match span_index_resolve_textual_locus(index: span_index, id: id) {
-    Violates { diagnostic: _ } =>
+  match v2.std.provenance.span_index_resolve_textual_locus(index: span_index, id: id) {
+    v2.std.witness.Violates { diagnostic: _ } =>
       AuthoredAtomPopulation {
         atoms: acc.atoms,
         import_channel: acc.import_channel,
-        unreadable: list_snoc_item(xs: acc.unreadable, item: AtomExtentUnreadable { occurrence: id }),
+        unreadable: std.algebra.list_snoc_item(xs: acc.unreadable, item: AtomExtentUnreadable { occurrence: id }),
         items: acc.items,
         item_names: acc.item_names
       }
-    Holds { value: locus } =>
+    v2.std.witness.Holds { value: locus } =>
       match authored_atom_from_identity(node: node, id: id, identity: identity, locus: locus, token_classes: token_classes, frame: frame) {
-        Absent => acc
-        Present { value: atom } =>
+        std.optional.Absent => acc
+        std.optional.Present { value: atom } =>
           AuthoredAtomPopulation {
-            atoms: list_snoc_item(xs: acc.atoms, item: atom),
+            atoms: std.algebra.list_snoc_item(xs: acc.atoms, item: atom),
             import_channel: acc.import_channel,
             unreadable: acc.unreadable,
             items: acc.items,
@@ -264,15 +187,15 @@ fn population_observe_atom(
   }
 }
 
-fn population_enter_production(acc: AuthoredAtomPopulation, frame: PopulationFrame, emitted: Symbol) -> PopulationFrame {
+fn population_enter_production(acc: AuthoredAtomPopulation, frame: PopulationFrame, emitted: v2.std.node.Symbol) -> PopulationFrame {
   if emitted == ^dag_surface_top_level_item {
-    PopulationFrame { context: list_snoc_item(xs: frame.context, item: emitted), innermost: emitted, item: acc.items }
+    PopulationFrame { context: std.algebra.list_snoc_item(xs: frame.context, item: emitted), innermost: emitted, item: acc.items }
   } else {
-    PopulationFrame { context: list_snoc_item(xs: frame.context, item: emitted), innermost: emitted, item: frame.item }
+    PopulationFrame { context: std.algebra.list_snoc_item(xs: frame.context, item: emitted), innermost: emitted, item: frame.item }
   }
 }
 
-fn population_count_item(acc: AuthoredAtomPopulation, emitted: Symbol) -> AuthoredAtomPopulation {
+fn population_count_item(acc: AuthoredAtomPopulation, emitted: v2.std.node.Symbol) -> AuthoredAtomPopulation {
   if emitted == ^dag_surface_top_level_item {
     AuthoredAtomPopulation {
       atoms: acc.atoms,
@@ -288,13 +211,13 @@ fn population_count_item(acc: AuthoredAtomPopulation, emitted: Symbol) -> Author
 
 fn population_walk(
   acc: AuthoredAtomPopulation,
-  node: Node,
-  span_index: SpanIndex,
-  token_classes: Map<Symbol, Bool>,
+  node: v2.std.node.Node,
+  span_index: v2.std.provenance.SpanIndex,
+  token_classes: std.types.Map<v2.std.node.Symbol, Bool>,
   frame: PopulationFrame
 ) -> AuthoredAtomPopulation {
-  match parse_production_emitted_identity_optional(node: node) {
-    Present { value: emitted } =>
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
+    std.optional.Present { value: emitted } =>
       if emitted == ^dag_surface_import_decl {
         let inner = population_walk_children(
           acc: authored_atom_population_empty(),
@@ -305,8 +228,8 @@ fn population_walk(
         )
         AuthoredAtomPopulation {
           atoms: acc.atoms,
-          import_channel: acc.import_channel + length(xs: inner.atoms),
-          unreadable: fold_list(xs: inner.unreadable, empty: acc.unreadable, cons: fn(u, row) { list_snoc_item(xs: u, item: row) }),
+          import_channel: acc.import_channel + std.algebra.length(xs: inner.atoms),
+          unreadable: std.algebra.fold_list(xs: inner.unreadable, empty: acc.unreadable, cons: fn(u, row) { std.algebra.list_snoc_item(xs: u, item: row) }),
           items: acc.items,
           item_names: acc.item_names
         }
@@ -320,25 +243,25 @@ fn population_walk(
           frame: entered
         )
       }
-    Absent => population_walk_node(acc: acc, node: node, span_index: span_index, token_classes: token_classes, frame: frame)
+    std.optional.Absent => population_walk_node(acc: acc, node: node, span_index: span_index, token_classes: token_classes, frame: frame)
   }
 }
 
 fn population_walk_node(
   acc: AuthoredAtomPopulation,
-  node: Node,
-  span_index: SpanIndex,
-  token_classes: Map<Symbol, Bool>,
+  node: v2.std.node.Node,
+  span_index: v2.std.provenance.SpanIndex,
+  token_classes: std.types.Map<v2.std.node.Symbol, Bool>,
   frame: PopulationFrame
 ) -> AuthoredAtomPopulation {
   let observed = match conserved_identity_of(node: node) {
-    Absent => acc
-    Present { value: identity } =>
-      match authored_occurrence_of(identity: node.occurrence_id) {
-        Absent => acc
-        Present { value: id } =>
-          match dag_string_literal_value_symbol_optional(node: node) {
-            Present { value: _ } =>
+    std.optional.Absent => acc
+    std.optional.Present { value: identity } =>
+      match std.occurrence_identity.authored_occurrence_of(identity: node.occurrence_id) {
+        std.optional.Absent => acc
+        std.optional.Present { value: id } =>
+          match v2.extdeps.languages.dag.dag_string_literal_value_symbol_optional(node: node) {
+            std.optional.Present { value: _ } =>
               population_observe_atom(
                 acc: acc,
                 node: node,
@@ -348,8 +271,8 @@ fn population_walk_node(
                 token_classes: token_classes,
                 frame: frame
               )
-            Absent =>
-              if dag_node_is_string_literal_atom(node: node) {
+            std.optional.Absent =>
+              if v2.extdeps.languages.dag.dag_node_is_string_literal_atom(node: node) {
                 population_snoc_unreadable(acc: acc, item: StringLiteralValueUncarried { occurrence: id })
               } else {
           population_observe_atom(
@@ -370,9 +293,9 @@ fn population_walk_node(
 
 fn population_walk_children(
   acc: AuthoredAtomPopulation,
-  node: Node,
-  span_index: SpanIndex,
-  token_classes: Map<Symbol, Bool>,
+  node: v2.std.node.Node,
+  span_index: v2.std.provenance.SpanIndex,
+  token_classes: std.types.Map<v2.std.node.Symbol, Bool>,
   frame: PopulationFrame
 ) -> AuthoredAtomPopulation {
   fold(node.children, init: acc, f: fn(inner, edge) {
@@ -380,34 +303,34 @@ fn population_walk_children(
   })
 }
 
-fn authored_atom_population(artifact: ParseArtifact, span_index: SpanIndex, token_classes: Map<Symbol, Bool>) -> AuthoredAtomPopulation {
+fn authored_atom_population(artifact: v2.compiler.parse.ParseArtifact, span_index: v2.std.provenance.SpanIndex, token_classes: std.types.Map<v2.std.node.Symbol, Bool>) -> AuthoredAtomPopulation {
   population_walk(
     acc: authored_atom_population_empty(),
     node: artifact.tree,
     span_index: span_index,
     token_classes: token_classes,
-    frame: PopulationFrame { context: Empty, innermost: ^reference_conservation_outside_every_production, item: 0 - 1 }
+    frame: PopulationFrame { context: std.algebra.Empty, innermost: ^reference_conservation_outside_every_production, item: 0 - 1 }
   )
 }
 
-fn occurrence_identity_index(acc: Map<OccurrenceId, Symbol>, node: Node) -> Map<OccurrenceId, Symbol> {
+fn occurrence_identity_index(acc: std.types.Map<std.occurrence_identity.OccurrenceId, v2.std.node.Symbol>, node: v2.std.node.Node) -> std.types.Map<std.occurrence_identity.OccurrenceId, v2.std.node.Symbol> {
   let here = match conserved_identity_of(node: node) {
-    Absent => acc
-    Present { value: identity } =>
-      match authored_occurrence_of(identity: node.occurrence_id) {
-        Absent => acc
-        Present { value: id } => map_insert(m: acc, key: id, value: identity)
+    std.optional.Absent => acc
+    std.optional.Present { value: identity } =>
+      match std.occurrence_identity.authored_occurrence_of(identity: node.occurrence_id) {
+        std.optional.Absent => acc
+        std.optional.Present { value: id } => std.algebra.map_insert(m: acc, key: id, value: identity)
       }
   }
   fold(node.children, init: here, f: fn(inner, edge) {
     let declared = match edge.declaration {
-      NotADeclaration => inner
-      DeclaresAt { occurrence: occurrence } =>
-        match authored_occurrence_of(identity: occurrence) {
-          Absent => inner
-          Present { value: id } =>
+      v2.std.node.NotADeclaration => inner
+      v2.std.node.DeclaresAt { occurrence: occurrence } =>
+        match std.occurrence_identity.authored_occurrence_of(identity: occurrence) {
+          std.optional.Absent => inner
+          std.optional.Present { value: id } =>
             match edge.label {
-              Authored { name: name } => map_insert(m: inner, key: id, value: name)
+              v2.std.node.Authored { name: name } => std.algebra.map_insert(m: inner, key: id, value: name)
               _ => inner
             }
         }
@@ -417,29 +340,29 @@ fn occurrence_identity_index(acc: Map<OccurrenceId, Symbol>, node: Node) -> Map<
 }
 
 type RefusalCover {
-  anchored: Map<OccurrenceId, Bool>
-  ranges: FreeMonoid<Extent>
+  anchored: std.types.Map<std.occurrence_identity.OccurrenceId, Bool>
+  ranges: std.algebra.FreeMonoid<v2.std.diagnostic.Extent>
 }
 
-fn refusal_cover_anchor(acc: Map<OccurrenceId, Bool>, node: Node) -> Map<OccurrenceId, Bool> {
-  let here = match authored_occurrence_of(identity: node.occurrence_id) {
-    Absent => acc
-    Present { value: id } => map_insert(m: acc, key: id, value: true)
+fn refusal_cover_anchor(acc: std.types.Map<std.occurrence_identity.OccurrenceId, Bool>, node: v2.std.node.Node) -> std.types.Map<std.occurrence_identity.OccurrenceId, Bool> {
+  let here = match std.occurrence_identity.authored_occurrence_of(identity: node.occurrence_id) {
+    std.optional.Absent => acc
+    std.optional.Present { value: id } => std.algebra.map_insert(m: acc, key: id, value: true)
   }
   fold(node.children, init: here, f: fn(inner, edge) {
     refusal_cover_anchor(acc: inner, node: edge.target)
   })
 }
 
-fn refusal_cover_add(cover: RefusalCover, d: Diagnostic) -> RefusalCover {
+fn refusal_cover_add(cover: RefusalCover, d: v2.std.diagnostic.Diagnostic) -> RefusalCover {
   match d.at {
-    NodeLocus { anchor: anchor } =>
+    v2.std.diagnostic.NodeLocus { anchor: anchor } =>
       RefusalCover { anchored: refusal_cover_anchor(acc: cover.anchored, node: anchor.at.node), ranges: cover.ranges }
-    Textual { file: _, extent: extent } =>
+    v2.std.diagnostic.Textual { file: _, extent: extent } =>
       match extent {
-        ByteRange { start: s, end: e } =>
-          RefusalCover { anchored: cover.anchored, ranges: list_snoc_item(xs: cover.ranges, item: ByteRange { start: s, end: e }) }
-        WholeFile => cover
+        v2.std.diagnostic.ByteRange { start: s, end: e } =>
+          RefusalCover { anchored: cover.anchored, ranges: std.algebra.list_snoc_item(xs: cover.ranges, item: v2.std.diagnostic.ByteRange { start: s, end: e }) }
+        v2.std.diagnostic.WholeFile => cover
       }
     v2.std.diagnostic.Locus.SourcePortLocus { anchor: _, file: _, extent: _ } => cover
     v2.std.diagnostic.Locus.InvariantPortLocus { anchor: _, invariant: _ } => cover
@@ -447,47 +370,47 @@ fn refusal_cover_add(cover: RefusalCover, d: Diagnostic) -> RefusalCover {
   }
 }
 
-fn refusal_cover_from(diagnostics: NonEmptyDiagnostics) -> RefusalCover {
-  fold_list(
+fn refusal_cover_from(diagnostics: v2.std.diagnostic.NonEmptyDiagnostics) -> RefusalCover {
+  std.algebra.fold_list(
     xs: diagnostics.tail,
     empty: refusal_cover_add(
-      cover: RefusalCover { anchored: empty_map(), ranges: Empty },
+      cover: RefusalCover { anchored: std.algebra.empty_map(), ranges: std.algebra.Empty },
       d: diagnostics.head
     ),
     cons: fn(acc, d) { refusal_cover_add(cover: acc, d: d) }
   )
 }
 
-fn range_encloses_atom(range: Extent, atom: AuthoredAtom) -> Bool {
+fn range_encloses_atom(range: v2.std.diagnostic.Extent, atom: AuthoredAtom) -> Bool {
   match range {
-    ByteRange { start: rs, end: re } =>
+    v2.std.diagnostic.ByteRange { start: rs, end: re } =>
       match atom.locus {
-        Textual { file: _, extent: extent } =>
+        v2.std.diagnostic.Textual { file: _, extent: extent } =>
           match extent {
-            ByteRange { start: s, end: e } => rs <= s && e <= re
-            WholeFile => false
+            v2.std.diagnostic.ByteRange { start: s, end: e } => rs <= s && e <= re
+            v2.std.diagnostic.WholeFile => false
           }
-        NodeLocus { anchor: _ } => false
+        v2.std.diagnostic.NodeLocus { anchor: _ } => false
         v2.std.diagnostic.Locus.SourcePortLocus { anchor: _, file: _, extent: _ } => false
         v2.std.diagnostic.Locus.InvariantPortLocus { anchor: _, invariant: _ } => false
         v2.std.diagnostic.Locus.DeclarationLocus { declaration: _ } => false
       }
-    WholeFile => false
+    v2.std.diagnostic.WholeFile => false
   }
 }
 
 fn refusal_covers(cover: RefusalCover, atom: AuthoredAtom) -> Bool {
-  match map_lookup(m: cover.anchored, key: atom.occurrence) {
-    Present { value: _ } => true
-    Absent =>
-      fold_list(xs: cover.ranges, empty: false, cons: fn(acc, r) { acc || range_encloses_atom(range: r, atom: atom) })
+  match std.algebra.map_lookup(m: cover.anchored, key: atom.occurrence) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent =>
+      std.algebra.fold_list(xs: cover.ranges, empty: false, cons: fn(acc, r) { acc || range_encloses_atom(range: r, atom: atom) })
   }
 }
 
 fn report_from_population(path: String, population: AuthoredAtomPopulation) -> ReferenceConservationReport {
   ReferenceConservationReport {
     path: path,
-    authored: length(xs: population.atoms),
+    authored: std.algebra.length(xs: population.atoms),
     conserved: 0,
     locus_erased: 0,
     role_excluded: 0,
@@ -496,10 +419,10 @@ fn report_from_population(path: String, population: AuthoredAtomPopulation) -> R
     role_reader_refused: 0,
     refused: 0,
     import_channel: population.import_channel,
-    dropped: Empty,
+    dropped: std.algebra.Empty,
     unmeasured: population.unreadable,
-    normalize_refusal: optional_absent(),
-    advisories: None
+    normalize_refusal: std.optional.optional_absent(),
+    advisories: v2.std.diagnostic.None
   }
 }
 
@@ -515,7 +438,7 @@ fn report_snoc_drop(report: ReferenceConservationReport, atom: AuthoredAtom, cau
     role_reader_refused: report.role_reader_refused,
     refused: report.refused,
     import_channel: report.import_channel,
-    dropped: list_snoc_item(xs: report.dropped, item: DroppedReference { atom: atom, cause: cause }),
+    dropped: std.algebra.list_snoc_item(xs: report.dropped, item: DroppedReference { atom: atom, cause: cause }),
     unmeasured: report.unmeasured,
     normalize_refusal: report.normalize_refusal,
     advisories: report.advisories
@@ -579,139 +502,139 @@ fn report_count_locus_erased(report: ReferenceConservationReport) -> ReferenceCo
   }
 }
 
-fn pool_add(pool: Map<Symbol, Int>, sym: Symbol) -> Map<Symbol, Int> {
-  match map_lookup(m: pool, key: sym) {
-    Present { value: n } => map_insert(m: pool, key: sym, value: n + 1)
-    Absent => map_insert(m: pool, key: sym, value: 1)
+fn pool_add(pool: std.types.Map<v2.std.node.Symbol, Int>, sym: v2.std.node.Symbol) -> std.types.Map<v2.std.node.Symbol, Int> {
+  match std.algebra.map_lookup(m: pool, key: sym) {
+    std.optional.Present { value: n } => std.algebra.map_insert(m: pool, key: sym, value: n + 1)
+    std.optional.Absent => std.algebra.map_insert(m: pool, key: sym, value: 1)
   }
 }
 
-fn anonymous_slot_pool_key() -> Symbol {
-  anonymous_param_label(slot: 0)
+fn anonymous_slot_pool_key() -> v2.std.node.Symbol {
+  v2.std.anonymous_binder.anonymous_param_label(slot: 0)
 }
 
-fn pool_key_of_label(label: Symbol) -> Symbol {
-  if is_anonymous_param_label(sym: label) { anonymous_slot_pool_key() } else { label }
+fn pool_key_of_label(label: v2.std.node.Symbol) -> v2.std.node.Symbol {
+  if v2.std.anonymous_binder.is_anonymous_param_label(sym: label) { anonymous_slot_pool_key() } else { label }
 }
 
-fn rebuilt_spelling_pool(acc: Map<Symbol, Int>, node: Node) -> Map<Symbol, Int> {
-  let here = match node_atom_identity_optional(node: node) {
-    Absent => acc
-    Present { value: identity } =>
-      match authored_occurrence_of(identity: node.occurrence_id) {
-        Present { value: _ } => acc
-        Absent => pool_add(pool: acc, sym: identity)
+fn rebuilt_spelling_pool(acc: std.types.Map<v2.std.node.Symbol, Int>, node: v2.std.node.Node) -> std.types.Map<v2.std.node.Symbol, Int> {
+  let here = match v2.std.grammar.node_atom_identity_optional(node: node) {
+    std.optional.Absent => acc
+    std.optional.Present { value: identity } =>
+      match std.occurrence_identity.authored_occurrence_of(identity: node.occurrence_id) {
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => pool_add(pool: acc, sym: identity)
       }
   }
   fold(node.children, init: here, f: fn(inner, edge) {
     let labelled = match edge.label {
-      Authored { name: name } => pool_add(pool: inner, sym: pool_key_of_label(label: name))
-      StructuralLabel { label: _ } => inner
-      Positional => inner
+      v2.std.node.Authored { name: name } => pool_add(pool: inner, sym: pool_key_of_label(label: name))
+      v2.std.node.StructuralLabel { label: _ } => inner
+      v2.std.node.Positional => inner
     }
     rebuilt_spelling_pool(acc: labelled, node: edge.target)
   })
 }
 
-fn named_child_optional(node: Node, label: Symbol) -> Optional<Node> {
-  fold(node.children, init: Absent, f: fn(acc, edge) {
+fn named_child_optional(node: v2.std.node.Node, label: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  fold(node.children, init: std.optional.Absent, f: fn(acc, edge) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         match edge.label {
-          Authored { name: name } => if name == label { optional_present(value: edge.target) } else { acc }
-          StructuralLabel { label: _ } => acc
-          Positional => acc
+          v2.std.node.Authored { name: name } => if name == label { std.optional.optional_present(value: edge.target) } else { acc }
+          v2.std.node.StructuralLabel { label: _ } => acc
+          v2.std.node.Positional => acc
         }
     }
   })
 }
 
-fn module_body_optional(root: Node, module_qn: FreeMonoid<Symbol>) -> Optional<Node> {
+fn module_body_optional(root: v2.std.node.Node, module_qn: std.algebra.FreeMonoid<v2.std.node.Symbol>) -> std.optional.Optional<v2.std.node.Node> {
   let start = match named_child_optional(node: root, label: ^grammar_production_captured_node_projection) {
-    Present { value: captured } => captured
-    Absent => root
+    std.optional.Present { value: captured } => captured
+    std.optional.Absent => root
   }
-  fold_list(xs: module_qn, empty: optional_present(value: start), cons: fn(acc, seg) {
+  std.algebra.fold_list(xs: module_qn, empty: std.optional.optional_present(value: start), cons: fn(acc, seg) {
     match acc {
-      Absent => Absent
-      Present { value: n } => named_child_optional(node: n, label: seg)
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: n } => named_child_optional(node: n, label: seg)
     }
   })
 }
 
-fn declaration_pools(tree: NormalizedTree, module_qn: Outcome<FreeMonoid<Symbol>>) -> Map<Symbol, Map<Symbol, Int>> {
+fn declaration_pools(tree: v2.compiler.normalized_tree.NormalizedTree, module_qn: v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.std.node.Symbol>>) -> std.types.Map<v2.std.node.Symbol, std.types.Map<v2.std.node.Symbol, Int>> {
   match module_qn {
-    Rejected { diagnostics: _ } => empty_map()
-    Accepted { value: qn, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.empty_map()
+    v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } =>
       match module_body_optional(root: tree.root, module_qn: qn) {
-        Absent => empty_map()
-        Present { value: body } =>
-          fold(body.children, init: empty_map(), f: fn(acc, edge) {
+        std.optional.Absent => std.algebra.empty_map()
+        std.optional.Present { value: body } =>
+          fold(body.children, init: std.algebra.empty_map(), f: fn(acc, edge) {
             match edge.label {
-              Authored { name: name } =>
-                map_insert(m: acc, key: name, value: rebuilt_spelling_pool(acc: pool_add(pool: empty_map(), sym: name), node: edge.target))
-              StructuralLabel { label: _ } => acc
-              Positional => acc
+              v2.std.node.Authored { name: name } =>
+                std.algebra.map_insert(m: acc, key: name, value: rebuilt_spelling_pool(acc: pool_add(pool: std.algebra.empty_map(), sym: name), node: edge.target))
+              v2.std.node.StructuralLabel { label: _ } => acc
+              v2.std.node.Positional => acc
             }
           })
       }
   }
 }
 
-fn header_pool(module_qn: Outcome<FreeMonoid<Symbol>>) -> Map<Symbol, Int> {
+fn header_pool(module_qn: v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.std.node.Symbol>>) -> std.types.Map<v2.std.node.Symbol, Int> {
   match module_qn {
-    Rejected { diagnostics: _ } => empty_map()
-    Accepted { value: qn, diagnostics: _ } =>
-      fold_list(xs: qn, empty: empty_map(), cons: fn(acc, seg) { pool_add(pool: acc, sym: seg) })
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.empty_map()
+    v2.std.diagnostic.Accepted { value: qn, diagnostics: _ } =>
+      std.algebra.fold_list(xs: qn, empty: std.algebra.empty_map(), cons: fn(acc, seg) { pool_add(pool: acc, sym: seg) })
   }
 }
 
 type ItemPools {
-  pools: Map<Int, Map<Symbol, Int>>
+  pools: std.types.Map<Int, std.types.Map<v2.std.node.Symbol, Int>>
 }
 
 fn item_pool(
   state: ItemPools,
   item: Int,
-  item_names: Map<Int, Symbol>,
-  declarations: Map<Symbol, Map<Symbol, Int>>,
-  header: Map<Symbol, Int>
-) -> Map<Symbol, Int> {
-  match map_lookup(m: state.pools, key: item) {
-    Present { value: pool } => pool
-    Absent =>
+  item_names: std.types.Map<Int, v2.std.node.Symbol>,
+  declarations: std.types.Map<v2.std.node.Symbol, std.types.Map<v2.std.node.Symbol, Int>>,
+  header: std.types.Map<v2.std.node.Symbol, Int>
+) -> std.types.Map<v2.std.node.Symbol, Int> {
+  match std.algebra.map_lookup(m: state.pools, key: item) {
+    std.optional.Present { value: pool } => pool
+    std.optional.Absent =>
       if item < 0 {
         header
       } else {
-        match map_lookup(m: item_names, key: item) {
-          Absent => empty_map()
-          Present { value: name } =>
-            match map_lookup(m: declarations, key: name) {
-              Present { value: pool } => pool
-              Absent => empty_map()
+        match std.algebra.map_lookup(m: item_names, key: item) {
+          std.optional.Absent => std.algebra.empty_map()
+          std.optional.Present { value: name } =>
+            match std.algebra.map_lookup(m: declarations, key: name) {
+              std.optional.Present { value: pool } => pool
+              std.optional.Absent => std.algebra.empty_map()
             }
         }
       }
   }
 }
 
-fn kernel_type_spelling_of(sym: Symbol) -> Symbol {
-  match dag_kernel_type_binding_optional(sym: sym) {
-    Present { value: canonical } => canonical
-    Absent => sym
+fn kernel_type_spelling_of(sym: v2.std.node.Symbol) -> v2.std.node.Symbol {
+  match v2.extdeps.languages.dag.dag_kernel_type_binding_optional(sym: sym) {
+    std.optional.Present { value: canonical } => canonical
+    std.optional.Absent => sym
   }
 }
 
-fn pool_spelling_of(pool: Map<Symbol, Int>, identity: Symbol) -> Symbol {
-  match map_lookup(m: pool, key: identity) {
-    Present { value: n } => if n > 0 { identity } else { pool_fallback_spelling_of(identity: identity) }
-    Absent => pool_fallback_spelling_of(identity: identity)
+fn pool_spelling_of(pool: std.types.Map<v2.std.node.Symbol, Int>, identity: v2.std.node.Symbol) -> v2.std.node.Symbol {
+  match std.algebra.map_lookup(m: pool, key: identity) {
+    std.optional.Present { value: n } => if n > 0 { identity } else { pool_fallback_spelling_of(identity: identity) }
+    std.optional.Absent => pool_fallback_spelling_of(identity: identity)
   }
 }
 
-fn pool_fallback_spelling_of(identity: Symbol) -> Symbol {
-  if identity == pattern_wildcard_name() {
+fn pool_fallback_spelling_of(identity: v2.std.node.Symbol) -> v2.std.node.Symbol {
+  if identity == v2.std.node_query.pattern_wildcard_name() {
     anonymous_slot_pool_key()
   } else {
     kernel_type_spelling_of(sym: identity)
@@ -720,22 +643,22 @@ fn pool_fallback_spelling_of(identity: Symbol) -> Symbol {
 
 type ItemDeclarationStanding
   = ItemDeclarationFound
-  | ItemDeclarationMissing { declaration: Symbol }
+  | ItemDeclarationMissing { declaration: v2.std.node.Symbol }
 
 fn item_declaration_found(
   item: Int,
-  item_names: Map<Int, Symbol>,
-  declarations: Map<Symbol, Map<Symbol, Int>>
+  item_names: std.types.Map<Int, v2.std.node.Symbol>,
+  declarations: std.types.Map<v2.std.node.Symbol, std.types.Map<v2.std.node.Symbol, Int>>
 ) -> ItemDeclarationStanding {
   if item < 0 {
     ItemDeclarationFound
   } else {
-    match map_lookup(m: item_names, key: item) {
-      Absent => ItemDeclarationFound
-      Present { value: name } =>
-        match map_lookup(m: declarations, key: name) {
-          Present { value: _ } => ItemDeclarationFound
-          Absent => ItemDeclarationMissing { declaration: name }
+    match std.algebra.map_lookup(m: item_names, key: item) {
+      std.optional.Absent => ItemDeclarationFound
+      std.optional.Present { value: name } =>
+        match std.algebra.map_lookup(m: declarations, key: name) {
+          std.optional.Present { value: _ } => ItemDeclarationFound
+          std.optional.Absent => ItemDeclarationMissing { declaration: name }
         }
     }
   }
@@ -748,11 +671,11 @@ fn absent_cause(declared: ItemDeclarationStanding) -> DroppedReferenceCause {
   }
 }
 
-fn occurrence_spelling_conserved(found: Symbol, identity: Symbol) -> Bool {
+fn occurrence_spelling_conserved(found: v2.std.node.Symbol, identity: v2.std.node.Symbol) -> Bool {
   found == identity
     || found == kernel_type_spelling_of(sym: identity)
-    || ((identity == pattern_wildcard_name()) && is_wildcard_pattern_identity(sym: found))
-    || ((identity == pattern_wildcard_name()) && is_anonymous_param_label(sym: found))
+    || ((identity == v2.std.node_query.pattern_wildcard_name()) && v2.std.node_query.is_wildcard_pattern_identity(sym: found))
+    || ((identity == v2.std.node_query.pattern_wildcard_name()) && v2.std.anonymous_binder.is_anonymous_param_label(sym: found))
 }
 
 type ErasedAtomDisposition
@@ -760,26 +683,26 @@ type ErasedAtomDisposition
   | ErasedOutsidePopulation
   | ErasedReference
 
-fn erased_atom_disposition(atom: AuthoredAtom, role_index: Map<OccurrenceId, AtomOccurrenceRole>) -> ErasedAtomDisposition {
+fn erased_atom_disposition(atom: AuthoredAtom, role_index: std.types.Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>) -> ErasedAtomDisposition {
   if atom.item < 0 {
     ErasedHeaderSegment
   } else {
-    match map_lookup(m: role_index, key: atom.occurrence) {
-      Absent => ErasedReference
-      Present { value: r } =>
+    match std.algebra.map_lookup(m: role_index, key: atom.occurrence) {
+      std.optional.Absent => ErasedReference
+      std.optional.Present { value: r } =>
         match r.role {
-          DeclarationRole => ErasedOutsidePopulation
-          ReferenceRole =>
-            match occurrence_category_module_scope_exposure_verdict(category: r.category) {
-              OccurrenceCategoryModuleScopeExposed => ErasedReference
-              OccurrenceCategoryModuleScopeNotExposed { category: _ } => ErasedOutsidePopulation
+          std.occurrence_identity.DeclarationRole => ErasedOutsidePopulation
+          std.occurrence_identity.ReferenceRole =>
+            match std.occurrence_identity.occurrence_category_module_scope_exposure_verdict(category: r.category) {
+              std.occurrence_identity.OccurrenceCategoryModuleScopeExposed => ErasedReference
+              std.occurrence_identity.OccurrenceCategoryModuleScopeNotExposed { category: _ } => ErasedOutsidePopulation
             }
         }
     }
   }
 }
 
-fn report_count_erased_atom(report: ReferenceConservationReport, atom: AuthoredAtom, role_index: Map<OccurrenceId, AtomOccurrenceRole>) -> ReferenceConservationReport {
+fn report_count_erased_atom(report: ReferenceConservationReport, atom: AuthoredAtom, role_index: std.types.Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>) -> ReferenceConservationReport {
   match erased_atom_disposition(atom: atom, role_index: role_index) {
     ErasedReference => report_count_locus_erased(report: report)
     ErasedOutsidePopulation => report_with_channels(report: report, role_excluded: report.role_excluded + 1, header_channel: report.header_channel)
@@ -806,17 +729,17 @@ fn report_with_channels(report: ReferenceConservationReport, role_excluded: Int,
   }
 }
 
-fn map_int_total(m: Map<Symbol, Int>, keys: List<Symbol>) -> Int {
+fn map_int_total(m: std.types.Map<v2.std.node.Symbol, Int>, keys: std.types.List<v2.std.node.Symbol>) -> Int {
   fold(keys, init: 0, f: fn(acc, k) {
-    match map_lookup(m: m, key: k) {
-      Present { value: n } => acc + n
-      Absent => acc
+    match std.algebra.map_lookup(m: m, key: k) {
+      std.optional.Present { value: n } => acc + n
+      std.optional.Absent => acc
     }
   })
 }
 
-fn report_with_role_gaps(report: ReferenceConservationReport, roles: OccurrenceRoles) -> ReferenceConservationReport {
-  let productions = dag_name_production_emitted_symbols()
+fn report_with_role_gaps(report: ReferenceConservationReport, roles: v2.compiler.occurrence_role.OccurrenceRoles) -> ReferenceConservationReport {
+  let productions = v2.compiler.occurrence_role.dag_name_production_emitted_symbols()
   ReferenceConservationReport {
     path: report.path,
     authored: report.authored,
@@ -840,21 +763,21 @@ type TreeConservationState {
   pools: ItemPools
 }
 
-fn conservation_against_tree(path: String, population: AuthoredAtomPopulation, tree: NormalizedTree, roles: OccurrenceRoles) -> ReferenceConservationReport {
-  let index = occurrence_identity_index(acc: empty_map(), node: tree.root)
-  let role_index = occurrence_role_index(roles: roles)
-  let module_qn = qualified_name_from_module_node(root: tree.root)
+fn conservation_against_tree(path: String, population: AuthoredAtomPopulation, tree: v2.compiler.normalized_tree.NormalizedTree, roles: v2.compiler.occurrence_role.OccurrenceRoles) -> ReferenceConservationReport {
+  let index = occurrence_identity_index(acc: std.algebra.empty_map(), node: tree.root)
+  let role_index = v2.compiler.occurrence_role.occurrence_role_index(roles: roles)
+  let module_qn = v2.extdeps.languages.dag.qualified_name_from_module_node(root: tree.root)
   let declarations = declaration_pools(tree: tree, module_qn: module_qn)
   let header = header_pool(module_qn: module_qn)
-  fold_list(
+  std.algebra.fold_list(
     xs: population.atoms,
     empty: TreeConservationState {
       report: report_with_role_gaps(report: report_from_population(path: path, population: population), roles: roles),
-      pools: ItemPools { pools: empty_map() }
+      pools: ItemPools { pools: std.algebra.empty_map() }
     },
     cons: fn(state, atom) {
-      match map_lookup(m: index, key: atom.occurrence) {
-        Present { value: found } =>
+      match std.algebra.map_lookup(m: index, key: atom.occurrence) {
+        std.optional.Present { value: found } =>
           if occurrence_spelling_conserved(found: found, identity: atom.identity) {
             TreeConservationState { report: report_count_conserved(report: state.report), pools: state.pools }
           } else {
@@ -863,16 +786,16 @@ fn conservation_against_tree(path: String, population: AuthoredAtomPopulation, t
               pools: state.pools
             }
           }
-        Absent =>
+        std.optional.Absent =>
           let declared = item_declaration_found(item: atom.item, item_names: population.item_names, declarations: declarations)
           let pool = item_pool(state: state.pools, item: atom.item, item_names: population.item_names, declarations: declarations, header: header)
           let rebuilt = pool_spelling_of(pool: pool, identity: atom.identity)
-          match map_lookup(m: pool, key: rebuilt) {
-            Present { value: n } =>
+          match std.algebra.map_lookup(m: pool, key: rebuilt) {
+            std.optional.Present { value: n } =>
               if n > 0 {
                 TreeConservationState {
                   report: report_count_erased_atom(report: state.report, atom: atom, role_index: role_index),
-                  pools: ItemPools { pools: map_insert(m: state.pools.pools, key: atom.item, value: map_insert(m: pool, key: rebuilt, value: n - 1)) }
+                  pools: ItemPools { pools: std.algebra.map_insert(m: state.pools.pools, key: atom.item, value: std.algebra.map_insert(m: pool, key: rebuilt, value: n - 1)) }
                 }
               } else {
                 TreeConservationState {
@@ -880,7 +803,7 @@ fn conservation_against_tree(path: String, population: AuthoredAtomPopulation, t
                   pools: state.pools
                 }
               }
-            Absent =>
+            std.optional.Absent =>
               TreeConservationState {
                 report: report_snoc_drop(report: state.report, atom: atom, cause: absent_cause(declared: declared)),
                 pools: state.pools
@@ -891,14 +814,14 @@ fn conservation_against_tree(path: String, population: AuthoredAtomPopulation, t
   ).report
 }
 
-fn conservation_normalize_refusal_of(diagnostics: NonEmptyDiagnostics, spans: SpanIndex) -> ReferenceConservationNormalizeRefusal {
-  let fatal = diagnostics_fatal(d: diagnostics)
-  ReferenceConservationNormalizeRefusal { fatal: fatal, located: lens_verdict_diagnostic_located_text_in_spans(d: fatal, index: spans) }
+fn conservation_normalize_refusal_of(diagnostics: v2.std.diagnostic.NonEmptyDiagnostics, spans: v2.std.provenance.SpanIndex) -> ReferenceConservationNormalizeRefusal {
+  let fatal = v2.std.diagnostic.diagnostics_fatal(d: diagnostics)
+  ReferenceConservationNormalizeRefusal { fatal: fatal, located: v2.std.lens_verdict.lens_verdict_diagnostic_located_text_in_spans(d: fatal, index: spans) }
 }
 
-fn conservation_against_refusal(path: String, population: AuthoredAtomPopulation, diagnostics: NonEmptyDiagnostics, spans: SpanIndex) -> ReferenceConservationReport {
+fn conservation_against_refusal(path: String, population: AuthoredAtomPopulation, diagnostics: v2.std.diagnostic.NonEmptyDiagnostics, spans: v2.std.provenance.SpanIndex) -> ReferenceConservationReport {
   let cover = refusal_cover_from(diagnostics: diagnostics)
-  fold_list(
+  std.algebra.fold_list(
     xs: population.atoms,
     empty: report_with_normalize_refusal(
       report: report_from_population(path: path, population: population),
@@ -914,7 +837,7 @@ fn conservation_against_refusal(path: String, population: AuthoredAtomPopulation
   )
 }
 
-fn reference_conservation_unmeasured(path: String, diagnostics: NonEmptyDiagnostics) -> ReferenceConservationReport {
+fn reference_conservation_unmeasured(path: String, diagnostics: v2.std.diagnostic.NonEmptyDiagnostics) -> ReferenceConservationReport {
   ReferenceConservationReport {
     path: path,
     authored: 0,
@@ -926,50 +849,50 @@ fn reference_conservation_unmeasured(path: String, diagnostics: NonEmptyDiagnost
     role_reader_refused: 0,
     refused: 0,
     import_channel: 0,
-    dropped: Empty,
-    unmeasured: Cons { head: TokenizeOrParseRefused { diagnostics: diagnostics }, tail: Empty },
-    normalize_refusal: optional_absent(),
-    advisories: None
+    dropped: std.algebra.Empty,
+    unmeasured: std.algebra.Cons { head: TokenizeOrParseRefused { diagnostics: diagnostics }, tail: std.algebra.Empty },
+    normalize_refusal: std.optional.optional_absent(),
+    advisories: v2.std.diagnostic.None
   }
 }
 
 type ReferenceConservationSubject {
   path: String
-  parsed: Outcome<ParseArtifact>
-  normalized: Outcome<NormalizedTree>
+  parsed: v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact>
+  normalized: v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree>
 }
 
 fn reference_conservation_subject_of_read(
-  read: DagSourceReadWitness,
-  lex: PreparedLexRules,
-  prepared: PreparedGrammar
+  read: v2.compiler.source_authority.DagSourceReadWitness,
+  lex: v2.compiler.tokenize.PreparedLexRules,
+  prepared: v2.compiler.parse.PreparedGrammar
 ) -> ReferenceConservationSubject {
-  let parsed = program_assembly_phase_parse_seeded(
-    tokens: program_assembly_phase_tokenize(read: read, lex: lex),
+  let parsed = v2.compiler.program_assembly.program_assembly_phase_parse_seeded(
+    tokens: v2.compiler.program_assembly.program_assembly_phase_tokenize(read: read, lex: lex),
     prepared: prepared,
-    seed: occurrence_id_allocator_initial()
+    seed: std.occurrence_identity.occurrence_id_allocator_initial()
   )
   ReferenceConservationSubject {
     path: read.artifact.file_path,
     parsed: parsed,
-    normalized: bind_outcome(o: parsed, f: fn(artifact) {
-      match normalize_scoped(
+    normalized: v2.std.diagnostic.bind_outcome(o: parsed, f: fn(artifact) {
+      match v2.compiler.normalize.normalize_scoped(
         parse_tree: artifact.tree,
-        allocator: scoped_occurrence_allocator(alloc: artifact.alloc, scope: content_hash(n: artifact.tree)),
-        spans: parse_artifact_span_index(artifact: artifact)
+        allocator: std.occurrence_identity.scoped_occurrence_allocator(alloc: artifact.alloc, scope: v2.std.node.content_hash(n: artifact.tree)),
+        spans: v2.compiler.parse.parse_artifact_span_index(artifact: artifact)
       ) {
-        Rejected { diagnostics: r } => Rejected { diagnostics: r }
-        Accepted { value: scoped, diagnostics: d } => Accepted { value: scoped.tree, diagnostics: d }
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: scoped, diagnostics: d } => v2.std.diagnostic.Accepted { value: scoped.tree, diagnostics: d }
       }
     })
   }
 }
 
-fn dag_declared_token_classes() -> Map<Symbol, Bool> {
-  declared_token_classes(lm: dag_language_model())
+fn dag_declared_token_classes() -> std.types.Map<v2.std.node.Symbol, Bool> {
+  declared_token_classes(lm: v2.extdeps.languages.dag.dag_language_model())
 }
 
-fn reference_conservation_role_table_unadmitted(path: String, unlisted: List<Symbol>, unknown: List<Symbol>, unkeyed: List<Symbol>) -> ReferenceConservationReport {
+fn reference_conservation_role_table_unadmitted(path: String, unlisted: std.types.List<v2.std.node.Symbol>, unknown: std.types.List<v2.std.node.Symbol>, unkeyed: std.types.List<v2.std.node.Symbol>) -> ReferenceConservationReport {
   ReferenceConservationReport {
     path: path,
     authored: 0,
@@ -981,44 +904,44 @@ fn reference_conservation_role_table_unadmitted(path: String, unlisted: List<Sym
     role_reader_refused: 0,
     refused: 0,
     import_channel: 0,
-    dropped: Empty,
-    unmeasured: Cons { head: OccurrenceRoleTableUnadmitted { unlisted: unlisted, unknown: unknown, unkeyed: unkeyed }, tail: Empty },
-    normalize_refusal: optional_absent(),
-    advisories: None
+    dropped: std.algebra.Empty,
+    unmeasured: std.algebra.Cons { head: OccurrenceRoleTableUnadmitted { unlisted: unlisted, unknown: unknown, unkeyed: unkeyed }, tail: std.algebra.Empty },
+    normalize_refusal: std.optional.optional_absent(),
+    advisories: v2.std.diagnostic.None
   }
 }
 
-fn reference_conservation_of_subject(subject: ReferenceConservationSubject, token_classes: Map<Symbol, Bool>) -> ReferenceConservationReport {
-  reference_conservation_of_subject_admitted(subject: subject, token_classes: token_classes, admission: dag_name_table_admission())
+fn reference_conservation_of_subject(subject: ReferenceConservationSubject, token_classes: std.types.Map<v2.std.node.Symbol, Bool>) -> ReferenceConservationReport {
+  reference_conservation_of_subject_admitted(subject: subject, token_classes: token_classes, admission: v2.compiler.occurrence_role.dag_name_table_admission())
 }
 
 fn reference_conservation_of_subject_admitted(
   subject: ReferenceConservationSubject,
-  token_classes: Map<Symbol, Bool>,
-  admission: NameProductionTableAdmission
+  token_classes: std.types.Map<v2.std.node.Symbol, Bool>,
+  admission: v2.compiler.occurrence_role.NameProductionTableAdmission
 ) -> ReferenceConservationReport {
   match subject.parsed {
-    Rejected { diagnostics: d } => reference_conservation_unmeasured(path: subject.path, diagnostics: d)
-    Accepted { value: artifact, diagnostics: _ } =>
-      let spans = parse_artifact_span_index(artifact: artifact)
+    v2.std.diagnostic.Rejected { diagnostics: d } => reference_conservation_unmeasured(path: subject.path, diagnostics: d)
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+      let spans = v2.compiler.parse.parse_artifact_span_index(artifact: artifact)
       let population = authored_atom_population(artifact: artifact, span_index: spans, token_classes: token_classes)
-      let roles = occurrence_roles_of_admitted(tree: artifact.tree, admission: admission)
+      let roles = v2.compiler.occurrence_role.occurrence_roles_of_admitted(tree: artifact.tree, admission: admission)
       match subject.normalized {
-        Accepted { value: tree, diagnostics: advisories } =>
+        v2.std.diagnostic.Accepted { value: tree, diagnostics: advisories } =>
           report_with_advisories(
             report: match roles {
-              OccurrenceRolesRead { roles: r } =>
+              v2.compiler.occurrence_role.OccurrenceRolesRead { roles: r } =>
                 conservation_against_tree(path: subject.path, population: population, tree: tree, roles: r)
-              OccurrenceRoleTableRefused { unlisted: u, unknown: k, unkeyed: x } =>
+              v2.compiler.occurrence_role.OccurrenceRoleTableRefused { unlisted: u, unknown: k, unkeyed: x } =>
                 reference_conservation_role_table_unadmitted(path: subject.path, unlisted: u, unknown: k, unkeyed: x)
             },
             advisories: advisories
           )
-        Rejected { diagnostics: d } =>
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
           let refused = conservation_against_refusal(path: subject.path, population: population, diagnostics: d, spans: spans)
           match roles {
-            OccurrenceRolesRead { roles: r } => report_with_role_gaps(report: refused, roles: r)
-            OccurrenceRoleTableRefused { unlisted: u, unknown: k, unkeyed: x } =>
+            v2.compiler.occurrence_role.OccurrenceRolesRead { roles: r } => report_with_role_gaps(report: refused, roles: r)
+            v2.compiler.occurrence_role.OccurrenceRoleTableRefused { unlisted: u, unknown: k, unkeyed: x } =>
               report_snoc_unmeasured(report: refused, item: OccurrenceRoleTableUnadmitted { unlisted: u, unknown: k, unkeyed: x })
           }
       }
@@ -1039,7 +962,7 @@ fn report_with_normalize_refusal(report: ReferenceConservationReport, refusal: R
     import_channel: report.import_channel,
     dropped: report.dropped,
     unmeasured: report.unmeasured,
-    normalize_refusal: optional_present(value: refusal),
+    normalize_refusal: std.optional.optional_present(value: refusal),
     advisories: report.advisories
   }
 }
@@ -1057,17 +980,17 @@ fn report_snoc_unmeasured(report: ReferenceConservationReport, item: ReferenceCo
     refused: report.refused,
     import_channel: report.import_channel,
     dropped: report.dropped,
-    unmeasured: list_snoc_item(xs: report.unmeasured, item: item),
+    unmeasured: std.algebra.list_snoc_item(xs: report.unmeasured, item: item),
     normalize_refusal: report.normalize_refusal,
     advisories: report.advisories
   }
 }
 
 fn reference_conservation_of_read(
-  read: DagSourceReadWitness,
-  lm: LanguageModel,
-  lex: PreparedLexRules,
-  prepared: PreparedGrammar
+  read: v2.compiler.source_authority.DagSourceReadWitness,
+  lm: v2.std.language_model.LanguageModel,
+  lex: v2.compiler.tokenize.PreparedLexRules,
+  prepared: v2.compiler.parse.PreparedGrammar
 ) -> ReferenceConservationReport {
   reference_conservation_of_subject(
     subject: reference_conservation_subject_of_read(read: read, lex: lex, prepared: prepared),
@@ -1076,16 +999,16 @@ fn reference_conservation_of_read(
 }
 
 fn reference_conservation_of_ingest(
-  ingest: SourceRootIngest,
-  lm: LanguageModel,
-  prepared: PreparedGrammar
-) -> FreeMonoid<ReferenceConservationReport> {
-  let lex = prepare_lex_rules(rules: lm.lex)
-  fold_list(
+  ingest: v2.compiler.source_authority.SourceRootIngest,
+  lm: v2.std.language_model.LanguageModel,
+  prepared: v2.compiler.parse.PreparedGrammar
+) -> std.algebra.FreeMonoid<ReferenceConservationReport> {
+  let lex = v2.compiler.tokenize.prepare_lex_rules(rules: lm.lex)
+  std.algebra.fold_list(
     xs: ingest,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, read) {
-      list_snoc_item(
+      std.algebra.list_snoc_item(
         xs: acc,
         item: reference_conservation_of_read(read: read, lm: lm, lex: lex, prepared: prepared)
       )
@@ -1096,21 +1019,21 @@ fn reference_conservation_of_ingest(
 fn dropped_reference_cause_word(cause: DroppedReferenceCause) -> String {
   match cause {
     AbsentFromNormalizedTree => "absent"
-    DeclarationAbsentFromNormalizedTree { declaration: d } => "declaration-absent:" + symbol_lexeme(sym: d)
-    RespelledInNormalizedTree { found: found } => "respelled:" + symbol_lexeme(sym: found)
+    DeclarationAbsentFromNormalizedTree { declaration: d } => "declaration-absent:" + v2.std.node.symbol_lexeme(sym: d)
+    RespelledInNormalizedTree { found: found } => "respelled:" + v2.std.node.symbol_lexeme(sym: found)
     RefusalNotAtOrAbove => "refusal-not-at-or-above"
   }
 }
 
 fn authored_atom_extent_text(atom: AuthoredAtom) -> String {
   match atom.locus {
-    Textual { file: _, extent: extent } =>
+    v2.std.diagnostic.Textual { file: _, extent: extent } =>
       match extent {
-        ByteRange { start: s, end: e } =>
-          int_to_decimal_string(value: s) + "-" + int_to_decimal_string(value: e)
-        WholeFile => "whole-file"
+        v2.std.diagnostic.ByteRange { start: s, end: e } =>
+          std.integer.int_to_decimal_string(value: s) + "-" + std.integer.int_to_decimal_string(value: e)
+        v2.std.diagnostic.WholeFile => "whole-file"
       }
-    NodeLocus { anchor: _ } => "unlocated"
+    v2.std.diagnostic.NodeLocus { anchor: _ } => "unlocated"
     v2.std.diagnostic.Locus.SourcePortLocus { anchor: _, file: _, extent: _ } => "unlocated"
     v2.std.diagnostic.Locus.InvariantPortLocus { anchor: _, invariant: _ } => "unlocated"
     v2.std.diagnostic.Locus.DeclarationLocus { declaration: _ } => "unlocated"
@@ -1118,15 +1041,15 @@ fn authored_atom_extent_text(atom: AuthoredAtom) -> String {
 }
 
 fn authored_atom_context_text(atom: AuthoredAtom) -> String {
-  fold_list(
+  std.algebra.fold_list(
     xs: atom.context,
     empty: "",
-    cons: fn(acc, production) { acc + "/" + symbol_lexeme(sym: production) }
+    cons: fn(acc, production) { acc + "/" + v2.std.node.symbol_lexeme(sym: production) }
   )
 }
 
 fn dropped_reference_line(path: String, row: DroppedReference) -> String {
-  path + ":" + authored_atom_extent_text(atom: row.atom) + " " + symbol_lexeme(sym: row.atom.identity) + " " + dropped_reference_cause_word(cause: row.cause) + " " + authored_atom_context_text(atom: row.atom)
+  path + ":" + authored_atom_extent_text(atom: row.atom) + " " + v2.std.node.symbol_lexeme(sym: row.atom.identity) + " " + dropped_reference_cause_word(cause: row.cause) + " " + authored_atom_context_text(atom: row.atom)
 }
 
 fn conservation_stage_refusal_text(stage: String, located: String) -> String {
@@ -1135,12 +1058,12 @@ fn conservation_stage_refusal_text(stage: String, located: String) -> String {
 
 fn reference_conservation_refusal_text(report: ReferenceConservationReport) -> String {
   match report.normalize_refusal {
-    Present { value: r } => conservation_stage_refusal_text(stage: "normalize", located: r.located)
-    Absent =>
-      fold_list(xs: report.unmeasured, empty: "none", cons: fn(acc, item) {
+    std.optional.Present { value: r } => conservation_stage_refusal_text(stage: "normalize", located: r.located)
+    std.optional.Absent =>
+      std.algebra.fold_list(xs: report.unmeasured, empty: "none", cons: fn(acc, item) {
         match item {
           TokenizeOrParseRefused { diagnostics: d } =>
-            conservation_stage_refusal_text(stage: "tokenize_or_parse", located: lens_verdict_diagnostic_located_text_in_spans(d: diagnostics_fatal(d: d), index: span_index_empty()))
+            conservation_stage_refusal_text(stage: "tokenize_or_parse", located: v2.std.lens_verdict.lens_verdict_diagnostic_located_text_in_spans(d: v2.std.diagnostic.diagnostics_fatal(d: d), index: v2.std.provenance.span_index_empty()))
           AtomExtentUnreadable { occurrence: _ } => acc
           StringLiteralValueUncarried { occurrence: _ } => acc
           OccurrenceRoleTableUnadmitted { unlisted: _, unknown: _, unkeyed: _ } => acc
@@ -1149,20 +1072,20 @@ fn reference_conservation_refusal_text(report: ReferenceConservationReport) -> S
   }
 }
 
-fn reference_conservation_report_lines(report: ReferenceConservationReport) -> FreeMonoid<String> {
-  let summary = "module " + report.path + " authored=" + int_to_decimal_string(value: report.authored) + " conserved=" + int_to_decimal_string(value: report.conserved) + " locus_erased=" + int_to_decimal_string(value: report.locus_erased) + " role_excluded=" + int_to_decimal_string(value: report.role_excluded) + " header_channel=" + int_to_decimal_string(value: report.header_channel) + " role_not_yet_read=" + int_to_decimal_string(value: report.role_not_yet_read) + " role_reader_refused=" + int_to_decimal_string(value: report.role_reader_refused) + " refused=" + int_to_decimal_string(value: report.refused) + " import_channel=" + int_to_decimal_string(value: report.import_channel) + " dropped=" + int_to_decimal_string(value: length(xs: report.dropped)) + " unmeasured=" + int_to_decimal_string(value: length(xs: report.unmeasured)) + " refusal=" + reference_conservation_refusal_text(report: report)
-  let with_dropped = fold_list(
+fn reference_conservation_report_lines(report: ReferenceConservationReport) -> std.algebra.FreeMonoid<String> {
+  let summary = "module " + report.path + " authored=" + std.integer.int_to_decimal_string(value: report.authored) + " conserved=" + std.integer.int_to_decimal_string(value: report.conserved) + " locus_erased=" + std.integer.int_to_decimal_string(value: report.locus_erased) + " role_excluded=" + std.integer.int_to_decimal_string(value: report.role_excluded) + " header_channel=" + std.integer.int_to_decimal_string(value: report.header_channel) + " role_not_yet_read=" + std.integer.int_to_decimal_string(value: report.role_not_yet_read) + " role_reader_refused=" + std.integer.int_to_decimal_string(value: report.role_reader_refused) + " refused=" + std.integer.int_to_decimal_string(value: report.refused) + " import_channel=" + std.integer.int_to_decimal_string(value: report.import_channel) + " dropped=" + std.integer.int_to_decimal_string(value: std.algebra.length(xs: report.dropped)) + " unmeasured=" + std.integer.int_to_decimal_string(value: std.algebra.length(xs: report.unmeasured)) + " refusal=" + reference_conservation_refusal_text(report: report)
+  let with_dropped = std.algebra.fold_list(
     xs: report.dropped,
-    empty: Cons { head: summary, tail: Empty },
-    cons: fn(acc, row) { list_snoc_item(xs: acc, item: dropped_reference_line(path: report.path, row: row)) }
+    empty: std.algebra.Cons { head: summary, tail: std.algebra.Empty },
+    cons: fn(acc, row) { std.algebra.list_snoc_item(xs: acc, item: dropped_reference_line(path: report.path, row: row)) }
   )
   match report.advisories {
-    None => with_dropped
-    Some { diagnostics: d } =>
-      fold_list(
+    v2.std.diagnostic.None => with_dropped
+    v2.std.diagnostic.Some { diagnostics: d } =>
+      std.algebra.fold_list(
         xs: d.tail,
-        empty: list_snoc_item(xs: with_dropped, item: "advisory " + report.path + " " + symbol_lexeme(sym: d.head.reason)),
-        cons: fn(acc, x) { list_snoc_item(xs: acc, item: "advisory " + report.path + " " + symbol_lexeme(sym: x.reason)) }
+        empty: std.algebra.list_snoc_item(xs: with_dropped, item: "advisory " + report.path + " " + v2.std.node.symbol_lexeme(sym: d.head.reason)),
+        cons: fn(acc, x) { std.algebra.list_snoc_item(xs: acc, item: "advisory " + report.path + " " + v2.std.node.symbol_lexeme(sym: x.reason)) }
       )
   }
 }

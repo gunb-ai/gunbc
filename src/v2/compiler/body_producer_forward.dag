@@ -1,16 +1,8 @@
 module v2.compiler.body_producer_forward
 
-import std.types { List }
-import v2.extdeps.languages.dag { dag_translation_rules_node }
-import std.algebra { list_append, fold_list, length }
-import v2.std.diagnostic { Accepted, Diagnostic, ExternalContractUnknown, Outcome, Rejected, Unavailable, node_locus }
-import v2.std.grammar { grammar_relation_row_forward_production_selection, parse_production_emitted_identity_optional }
-import v2.std.node { Disj, Instantiation, Conj, Arrow, Atom, ComputationNode, Node, Symbol, TypeNode, node_synthetic }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
 
 type BodyProducerForwardRow {
-  surface_identity: Symbol
+  surface_identity: v2.std.node.Symbol
 }
 
 data body_producer_forward_row_fn_decl: BodyProducerForwardRow = BodyProducerForwardRow {
@@ -45,7 +37,7 @@ data body_producer_forward_row_loop_expr: BodyProducerForwardRow = BodyProducerF
   surface_identity: ^dag_surface_loop_expr
 }
 
-fn body_producer_forward_rows() -> List<BodyProducerForwardRow> {
+fn body_producer_forward_rows() -> std.types.List<BodyProducerForwardRow> {
   [
     body_producer_forward_row_fn_decl,
     body_producer_forward_row_test_fn_decl,
@@ -59,81 +51,81 @@ fn body_producer_forward_rows() -> List<BodyProducerForwardRow> {
 }
 
 fn body_producer_forward_row_count() -> Int {
-  length(xs: body_producer_forward_rows())
+  std.algebra.length(xs: body_producer_forward_rows())
 }
 
-fn body_producer_forward_surface_identities() -> List<Symbol> {
-  fold_list(
+fn body_producer_forward_surface_identities() -> std.types.List<v2.std.node.Symbol> {
+  std.algebra.fold_list(
     xs: body_producer_forward_rows(),
     empty: std.algebra.Empty,
     cons: fn(acc, row) {
-      list_append(left: acc, right: [row.surface_identity])
+      std.algebra.list_append(left: acc, right: [row.surface_identity])
     }
   )
 }
 
-fn body_producer_forward_is_registered_surface_identity(surface_identity: Symbol) -> Bool {
+fn body_producer_forward_is_registered_surface_identity(surface_identity: v2.std.node.Symbol) -> Bool {
   fold(body_producer_forward_rows(), init: false, f: fn(acc, row) {
     acc || (row.surface_identity == surface_identity)
   })
 }
 
-fn body_producer_forward_is_behavior_surface_identity(surface_identity: Symbol) -> Bool {
+fn body_producer_forward_is_behavior_surface_identity(surface_identity: v2.std.node.Symbol) -> Bool {
   body_producer_forward_is_registered_surface_identity(surface_identity: surface_identity)
 }
 
-fn body_producer_forward_grammar_rules() -> Node {
-  dag_translation_rules_node()
+fn body_producer_forward_grammar_rules() -> v2.std.node.Node {
+  v2.extdeps.languages.dag.dag_translation_rules_node()
 }
 
-fn body_producer_forward_select_row(surface_identity: Symbol) -> Outcome<Node> {
-  grammar_relation_row_forward_production_selection(
+fn body_producer_forward_select_row(surface_identity: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.grammar.grammar_relation_row_forward_production_selection(
     rules: body_producer_forward_grammar_rules(),
     surface_identity: surface_identity
   )
 }
 
-fn body_producer_forward_is_core_substrate(node: Node) -> Bool {
+fn body_producer_forward_is_core_substrate(node: v2.std.node.Node) -> Bool {
   match node.kind {
-    ComputationNode { behavior: _ } => true
-    TypeNode { connective: Arrow } => true
-    TypeNode { connective: Atom { identity: _ } } => false
-    TypeNode { connective: Conj } => false
-    TypeNode { connective: Disj } => false
-    TypeNode { connective: Instantiation } => false
+    v2.std.node.ComputationNode { behavior: _ } => true
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } => true
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: _ } } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => false
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => false
   }
 }
 
-fn body_producer_forward_diagnostic(reason: Symbol, n: Node) -> Diagnostic {
-  Diagnostic {
+fn body_producer_forward_diagnostic(reason: v2.std.node.Symbol, n: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: reason,
-    at: node_locus(node: n),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: n),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn body_producer_forward_row_for_behavior_identity(surface_identity: Symbol) -> Optional<Node> {
+fn body_producer_forward_row_for_behavior_identity(surface_identity: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   match body_producer_forward_select_row(surface_identity: surface_identity) {
-    Accepted { value: row, diagnostics: _ } => optional_present(value: row)
-    Rejected { diagnostics: _ } => optional_absent()
+    v2.std.diagnostic.Accepted { value: row, diagnostics: _ } => std.optional.optional_present(value: row)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
   }
 }
 
-fn body_producer_forward_row_selected_optional(shell: Node) -> Optional<Node> {
-  match parse_production_emitted_identity_optional(node: shell) {
-    Present { value: surface_identity } =>
+fn body_producer_forward_row_selected_optional(shell: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: shell) {
+    std.optional.Present { value: surface_identity } =>
       if body_producer_forward_is_behavior_surface_identity(surface_identity: surface_identity) {
         body_producer_forward_row_for_behavior_identity(surface_identity: surface_identity)
       } else {
-        optional_absent()
+        std.optional.optional_absent()
       }
-    Absent => optional_absent()
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
-fn body_producer_forward_row_obligation_witness_shell(surface_identity: Symbol) -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Atom { identity: surface_identity } },
+fn body_producer_forward_row_obligation_witness_shell(surface_identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: surface_identity } },
     children: []
   )
 }

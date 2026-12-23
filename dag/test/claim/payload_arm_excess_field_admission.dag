@@ -1,31 +1,7 @@
 module test.claim.payload_arm_excess_field_admission
 
-import std.types { String, Int }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  census_relation_blocking_histograms_equal,
-  census_relation_count_delta,
-  census_relation_differ_by_exactly_key,
-  census_relation_histograms_equal,
-  cmp_eq,
-  delta_cmp_eq,
-  inline_fixture_module,
-  measure_occurrences,
-  row_census_pair,
-  row_count,
-  rows_all,
-  selector_all_blocking,
-  selector_all_rows,
-  selector_classes,
-  selector_located,
-  severity_blocking,
-  severity_either,
-  single_module_fixture,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 fn payload_arm_probe_source(fields: String) -> String {
   join([
@@ -55,84 +31,84 @@ data plain_product_clean_source: String = "module probe_plain_product_clean\nimp
 data census_plain_product_sentinel_src: String = plain_product_with_sentinel_source
 data census_plain_product_clean_src: String = plain_product_clean_source
 
-fn fx(source: String) -> RunnerFixtureManifest {
-  single_module_fixture(source: inline_fixture_module(content: source))
+fn fx(source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source))
 }
 
-fn field_not_found_row(source: String, field: String, k: Int) -> CompileFixtureRow {
-  row_count(
+fn field_not_found_row(source: String, field: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: fx(source: source),
-    selector: selector_located(diagnostic_class: "FieldNotFound", subject_name: field, severity: severity_blocking()),
-    cmp: cmp_eq(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "FieldNotFound", subject_name: field, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: k,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-fn located_blocking_row(source: String, diagnostic_class: String, subject_name: String, k: Int) -> CompileFixtureRow {
-  row_count(
+fn located_blocking_row(source: String, diagnostic_class: String, subject_name: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: fx(source: source),
-    selector: selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: severity_blocking()),
-    cmp: cmp_eq(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: k,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-fn blocking_total_row(source: String, k: Int) -> CompileFixtureRow {
-  row_count(
+fn blocking_total_row(source: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: fx(source: source),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: k,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-fn class_absent_row(source: String, diagnostic_class: String) -> CompileFixtureRow {
-  row_count(
+fn class_absent_row(source: String, diagnostic_class: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: fx(source: source),
-    selector: selector_classes(classes: [diagnostic_class], severity: severity_either()),
-    cmp: cmp_eq(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: [diagnostic_class], severity: gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-fn total_delta_row(source_a: String, source_b: String, k: Int) -> CompileFixtureRow {
-  row_census_pair(
+fn total_delta_row(source_a: String, source_b: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
     fixture: fx(source: source_a),
     source_b: source_b,
-    relation: census_relation_count_delta(selector: selector_all_rows(), cmp: delta_cmp_eq(), k: k,
-  measure: measure_occurrences())
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: k,
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   )
 }
 
-fn blocking_delta_row(source_a: String, source_b: String, k: Int) -> CompileFixtureRow {
-  row_census_pair(
+fn blocking_delta_row(source_a: String, source_b: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
     fixture: fx(source: source_a),
     source_b: source_b,
-    relation: census_relation_count_delta(selector: selector_all_blocking(), cmp: delta_cmp_eq(), k: k,
-  measure: measure_occurrences())
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_count_delta(selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_eq(), k: k,
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   )
 }
 
-fn unchanged_except_row(source_plus: String, source_base: String, diagnostic_class: String, subject_name: String) -> CompileFixtureRow {
-  row_census_pair(
+fn unchanged_except_row(source_plus: String, source_base: String, diagnostic_class: String, subject_name: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
     fixture: fx(source: source_plus),
     source_b: source_base,
-    relation: census_relation_differ_by_exactly_key(diagnostic_class: diagnostic_class, subject_name: subject_name)
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_differ_by_exactly_key(diagnostic_class: diagnostic_class, subject_name: subject_name)
   )
 }
 
-fn admitted_with_no_diagnostic_change(source: String, census_valid_src: String, inserted_field: String) -> CompileFixtureRow {
-  rows_all([
-    row_census_pair(fixture: fx(source: source), source_b: census_valid_src, relation: census_relation_histograms_equal()),
-    row_census_pair(fixture: fx(source: source), source_b: census_valid_src, relation: census_relation_blocking_histograms_equal()),
+fn admitted_with_no_diagnostic_change(source: String, census_valid_src: String, inserted_field: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(fixture: fx(source: source), source_b: census_valid_src, relation: gunbc.instruments.multi_module_compile_fixture.census_relation_histograms_equal()),
+    gunbc.instruments.multi_module_compile_fixture.row_census_pair(fixture: fx(source: source), source_b: census_valid_src, relation: gunbc.instruments.multi_module_compile_fixture.census_relation_blocking_histograms_equal()),
     field_not_found_row(source: source, field: inserted_field, k: 0),
   ])
 }
 
 data sentinel_field: String = "__payload_arm_excess_field_probe"
 
-test fn the_census_can_see_fieldnotfound_on_a_plain_product_literal() -> CompileFixtureRow {
-  rows_all([
+test fn the_census_can_see_fieldnotfound_on_a_plain_product_literal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     blocking_total_row(source: plain_product_with_sentinel_source, k: 1),
     located_blocking_row(
       source: plain_product_with_sentinel_source,
@@ -144,8 +120,8 @@ test fn the_census_can_see_fieldnotfound_on_a_plain_product_literal() -> Compile
   ])
 }
 
-test fn omitting_a_required_field_adds_exactly_one_missing_field_and_nothing_else() -> CompileFixtureRow {
-  rows_all([
+test fn omitting_a_required_field_adds_exactly_one_missing_field_and_nothing_else() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     total_delta_row(source_a: census_missing_required_src, source_b: census_valid_src, k: 1),
     blocking_delta_row(source_a: census_missing_required_src, source_b: census_valid_src, k: 1),
     located_blocking_row(source: census_valid_src, diagnostic_class: "MissingField", subject_name: "probe_carrier_members", k: 0),
@@ -159,31 +135,31 @@ test fn omitting_a_required_field_adds_exactly_one_missing_field_and_nothing_els
   ])
 }
 
-test fn the_admissible_payload_arm_constructor_is_accepted() -> CompileFixtureRow {
-  rows_all([
+test fn the_admissible_payload_arm_constructor_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     class_absent_row(source: census_valid_src, diagnostic_class: "FieldNotFound"),
     class_absent_row(source: census_valid_src, diagnostic_class: "MissingField"),
   ])
 }
 
-test fn a_payload_arm_literal_carrying_one_excess_field_is_admitted_with_no_diagnostic_change() -> CompileFixtureRow {
+test fn a_payload_arm_literal_carrying_one_excess_field_is_admitted_with_no_diagnostic_change() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   admitted_with_no_diagnostic_change(source: census_one_excess_src, census_valid_src: census_valid_src, inserted_field: "excess_alpha")
 }
 
-test fn a_second_distinct_excess_field_name_is_admitted_the_same_way() -> CompileFixtureRow {
+test fn a_second_distinct_excess_field_name_is_admitted_the_same_way() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   admitted_with_no_diagnostic_change(source: census_second_excess_src, census_valid_src: census_valid_src, inserted_field: "excess_beta")
 }
 
-test fn a_third_distinct_excess_field_name_is_admitted_the_same_way() -> CompileFixtureRow {
+test fn a_third_distinct_excess_field_name_is_admitted_the_same_way() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   admitted_with_no_diagnostic_change(source: census_third_excess_src, census_valid_src: census_valid_src, inserted_field: "excess_gamma")
 }
 
-test fn a_fourth_distinct_excess_field_name_is_admitted_the_same_way() -> CompileFixtureRow {
+test fn a_fourth_distinct_excess_field_name_is_admitted_the_same_way() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   admitted_with_no_diagnostic_change(source: census_fourth_excess_src, census_valid_src: census_valid_src, inserted_field: "excess_delta")
 }
 
-test fn four_excess_fields_at_once_are_admitted_with_no_diagnostic_change() -> CompileFixtureRow {
-  rows_all([
+test fn four_excess_fields_at_once_are_admitted_with_no_diagnostic_change() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     admitted_with_no_diagnostic_change(source: census_four_at_once_src, census_valid_src: census_valid_src, inserted_field: "excess_alpha"),
     field_not_found_row(source: census_four_at_once_src, field: "excess_beta", k: 0),
     field_not_found_row(source: census_four_at_once_src, field: "excess_gamma", k: 0),
@@ -191,12 +167,12 @@ test fn four_excess_fields_at_once_are_admitted_with_no_diagnostic_change() -> C
   ])
 }
 
-test fn an_arbitrary_nowhere_declared_field_on_the_payload_arm_is_also_admitted() -> CompileFixtureRow {
+test fn an_arbitrary_nowhere_declared_field_on_the_payload_arm_is_also_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   admitted_with_no_diagnostic_change(source: census_sentinel_src, census_valid_src: census_valid_src, inserted_field: "__payload_arm_excess_field_probe")
 }
 
-test fn an_excess_field_initializer_is_analysed_even_though_the_field_is_discarded() -> CompileFixtureRow {
-  rows_all([
+test fn an_excess_field_initializer_is_analysed_even_though_the_field_is_discarded() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     field_not_found_row(source: census_undefined_initializer_src, field: sentinel_field, k: 0),
     located_blocking_row(
       source: census_valid_src,

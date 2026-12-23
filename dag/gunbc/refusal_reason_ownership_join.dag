@@ -1,26 +1,14 @@
 module gunbc.refusal_reason_ownership_join
 
-import v2.std.node { Symbol }
-import std.algebra { Empty, list_snoc_item, fold_list, length }
-import std.types { List }
-import v2.std.logic { Bool }
-import v2.std.text { String }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.node_reflection { coproduct_nullary_inhabitants }
-import v2.workflow.compile_door_cause_ownership {
-  CauseOwnership,
-  known_frontier_causes
-}
-import v2.compiler.resolve { ResolveRefusalReason, resolve_refusal_reason_symbol }
 
 type StageRefusalVocabulary {
   stage: String
-  reasons: List<Symbol>
+  reasons: std.types.List<v2.std.node.Symbol>
 }
 
 type StageVocabularyObservation
   = StageVocabularyReflected(StageRefusalVocabulary)
-  | StageVocabularyUnreflectable { stage: String, type_name: Symbol }
+  | StageVocabularyUnreflectable { stage: String, type_name: v2.std.node.Symbol }
 
 type ReasonDebtStanding
   = DebtOpen
@@ -28,65 +16,65 @@ type ReasonDebtStanding
   | DischargedByProducerDeletion
 
 type ReasonOwnershipDebt {
-  reason: Symbol
+  reason: v2.std.node.Symbol
   standing: ReasonDebtStanding
 }
 
 type ReasonOwnershipFinding
-  = UnownedProducibleReason { stage: String, reason: Symbol }
-  | ReasonDeclaredByTwoStages { reason: Symbol }
-  | VocabularyUnreflectable { stage: String, type_name: Symbol }
-  | DebtOpenButOwned { reason: Symbol }
-  | DebtOpenButNotProducible { reason: Symbol }
-  | DebtDischargedByRowWithoutRow { reason: Symbol }
-  | DebtDischargedByDeletionStillProducible { reason: Symbol }
-  | DebtRowDuplicated { reason: Symbol }
+  = UnownedProducibleReason { stage: String, reason: v2.std.node.Symbol }
+  | ReasonDeclaredByTwoStages { reason: v2.std.node.Symbol }
+  | VocabularyUnreflectable { stage: String, type_name: v2.std.node.Symbol }
+  | DebtOpenButOwned { reason: v2.std.node.Symbol }
+  | DebtOpenButNotProducible { reason: v2.std.node.Symbol }
+  | DebtDischargedByRowWithoutRow { reason: v2.std.node.Symbol }
+  | DebtDischargedByDeletionStillProducible { reason: v2.std.node.Symbol }
+  | DebtRowDuplicated { reason: v2.std.node.Symbol }
   | DebtUniverseResized { pinned: Int, observed: Int }
 
-fn reason_is_fatal_owned(reason: Symbol, owners: List<CauseOwnership>) -> Bool {
+fn reason_is_fatal_owned(reason: v2.std.node.Symbol, owners: std.types.List<v2.workflow.compile_door_cause_ownership.CauseOwnership>) -> Bool {
   any(xs: owners, predicate: fn(row) {
     row.cause == reason
   })
 }
 
-fn debt_rows_for(reason: Symbol, debt: List<ReasonOwnershipDebt>) -> List<ReasonOwnershipDebt> {
-  fold_list(xs: debt, empty: Empty, cons: fn(acc, row) {
-    if row.reason == reason { list_snoc_item(xs: acc, item: row) } else { acc }
+fn debt_rows_for(reason: v2.std.node.Symbol, debt: std.types.List<ReasonOwnershipDebt>) -> std.types.List<ReasonOwnershipDebt> {
+  std.algebra.fold_list(xs: debt, empty: std.algebra.Empty, cons: fn(acc, row) {
+    if row.reason == reason { std.algebra.list_snoc_item(xs: acc, item: row) } else { acc }
   })
 }
 
-fn reason_has_open_debt(reason: Symbol, debt: List<ReasonOwnershipDebt>) -> Bool {
+fn reason_has_open_debt(reason: v2.std.node.Symbol, debt: std.types.List<ReasonOwnershipDebt>) -> Bool {
   any(xs: debt, predicate: fn(row) {
     row.reason == reason && discriminant(v: row.standing) == discriminant(v: DebtOpen)
   })
 }
 
-fn stages_declaring(reason: Symbol, vocabularies: List<StageRefusalVocabulary>) -> Int {
-  fold_list(xs: vocabularies, empty: 0, cons: fn(acc, v) {
+fn stages_declaring(reason: v2.std.node.Symbol, vocabularies: std.types.List<StageRefusalVocabulary>) -> Int {
+  std.algebra.fold_list(xs: vocabularies, empty: 0, cons: fn(acc, v) {
     if any(xs: v.reasons, predicate: fn(r) { r == reason }) { acc + 1 } else { acc }
   })
 }
 
-fn reason_is_producible(reason: Symbol, vocabularies: List<StageRefusalVocabulary>) -> Bool {
+fn reason_is_producible(reason: v2.std.node.Symbol, vocabularies: std.types.List<StageRefusalVocabulary>) -> Bool {
   stages_declaring(reason: reason, vocabularies: vocabularies) > 0
 }
 
 fn producible_reason_findings(
-  vocabularies: List<StageRefusalVocabulary>,
-  owners: List<CauseOwnership>,
-  debt: List<ReasonOwnershipDebt>
-) -> List<ReasonOwnershipFinding> {
-  fold_list(xs: vocabularies, empty: Empty, cons: fn(acc, v) {
-    fold_list(xs: v.reasons, empty: acc, cons: fn(acc2, reason) {
+  vocabularies: std.types.List<StageRefusalVocabulary>,
+  owners: std.types.List<v2.workflow.compile_door_cause_ownership.CauseOwnership>,
+  debt: std.types.List<ReasonOwnershipDebt>
+) -> std.types.List<ReasonOwnershipFinding> {
+  std.algebra.fold_list(xs: vocabularies, empty: std.algebra.Empty, cons: fn(acc, v) {
+    std.algebra.fold_list(xs: v.reasons, empty: acc, cons: fn(acc2, reason) {
       let with_owner =
         if reason_is_fatal_owned(reason: reason, owners: owners)
             || reason_has_open_debt(reason: reason, debt: debt) {
           acc2
         } else {
-          list_snoc_item(xs: acc2, item: UnownedProducibleReason { stage: v.stage, reason: reason })
+          std.algebra.list_snoc_item(xs: acc2, item: UnownedProducibleReason { stage: v.stage, reason: reason })
         }
       if stages_declaring(reason: reason, vocabularies: vocabularies) > 1 {
-        list_snoc_item(xs: with_owner, item: ReasonDeclaredByTwoStages { reason: reason })
+        std.algebra.list_snoc_item(xs: with_owner, item: ReasonDeclaredByTwoStages { reason: reason })
       } else {
         with_owner
       }
@@ -96,10 +84,10 @@ fn producible_reason_findings(
 
 fn debt_row_findings(
   row: ReasonOwnershipDebt,
-  vocabularies: List<StageRefusalVocabulary>,
-  owners: List<CauseOwnership>,
-  debt: List<ReasonOwnershipDebt>
-) -> List<ReasonOwnershipFinding> {
+  vocabularies: std.types.List<StageRefusalVocabulary>,
+  owners: std.types.List<v2.workflow.compile_door_cause_ownership.CauseOwnership>,
+  debt: std.types.List<ReasonOwnershipDebt>
+) -> std.types.List<ReasonOwnershipFinding> {
   let owned = reason_is_fatal_owned(reason: row.reason, owners: owners)
   let producible = reason_is_producible(reason: row.reason, vocabularies: vocabularies)
   let standing_findings = match row.standing {
@@ -116,48 +104,48 @@ fn debt_row_findings(
     DischargedByProducerDeletion =>
       if producible { [DebtDischargedByDeletionStillProducible { reason: row.reason }] } else { [] }
   }
-  if length(xs: debt_rows_for(reason: row.reason, debt: debt)) > 1 {
-    list_snoc_item(xs: standing_findings, item: DebtRowDuplicated { reason: row.reason })
+  if std.algebra.length(xs: debt_rows_for(reason: row.reason, debt: debt)) > 1 {
+    std.algebra.list_snoc_item(xs: standing_findings, item: DebtRowDuplicated { reason: row.reason })
   } else {
     standing_findings
   }
 }
 
 fn refusal_reason_ownership_findings(
-  vocabularies: List<StageRefusalVocabulary>,
-  owners: List<CauseOwnership>,
-  debt: List<ReasonOwnershipDebt>,
+  vocabularies: std.types.List<StageRefusalVocabulary>,
+  owners: std.types.List<v2.workflow.compile_door_cause_ownership.CauseOwnership>,
+  debt: std.types.List<ReasonOwnershipDebt>,
   universe_size: Int
-) -> List<ReasonOwnershipFinding> {
+) -> std.types.List<ReasonOwnershipFinding> {
   let producer_side = producible_reason_findings(vocabularies: vocabularies, owners: owners, debt: debt)
-  let debt_side = fold_list(xs: debt, empty: producer_side, cons: fn(acc, row) {
+  let debt_side = std.algebra.fold_list(xs: debt, empty: producer_side, cons: fn(acc, row) {
     concat(acc, debt_row_findings(row: row, vocabularies: vocabularies, owners: owners, debt: debt))
   })
-  let observed = length(xs: debt)
+  let observed = std.algebra.length(xs: debt)
   if observed == universe_size {
     debt_side
   } else {
-    list_snoc_item(xs: debt_side, item: DebtUniverseResized { pinned: universe_size, observed: observed })
+    std.algebra.list_snoc_item(xs: debt_side, item: DebtUniverseResized { pinned: universe_size, observed: observed })
   }
 }
 
 fn observations_findings(
-  observations: List<StageVocabularyObservation>,
-  owners: List<CauseOwnership>,
-  debt: List<ReasonOwnershipDebt>,
+  observations: std.types.List<StageVocabularyObservation>,
+  owners: std.types.List<v2.workflow.compile_door_cause_ownership.CauseOwnership>,
+  debt: std.types.List<ReasonOwnershipDebt>,
   universe_size: Int
-) -> List<ReasonOwnershipFinding> {
-  let reflected = fold_list(xs: observations, empty: Empty, cons: fn(acc, o) {
+) -> std.types.List<ReasonOwnershipFinding> {
+  let reflected = std.algebra.fold_list(xs: observations, empty: std.algebra.Empty, cons: fn(acc, o) {
     match o {
-      StageVocabularyReflected(v) => list_snoc_item(xs: acc, item: v)
+      StageVocabularyReflected(v) => std.algebra.list_snoc_item(xs: acc, item: v)
       StageVocabularyUnreflectable { stage: _, type_name: _ } => acc
     }
   })
-  let unreflectable = fold_list(xs: observations, empty: Empty, cons: fn(acc, o) {
+  let unreflectable = std.algebra.fold_list(xs: observations, empty: std.algebra.Empty, cons: fn(acc, o) {
     match o {
       StageVocabularyReflected(_) => acc
       StageVocabularyUnreflectable { stage: s, type_name: t } =>
-        list_snoc_item(xs: acc, item: VocabularyUnreflectable { stage: s, type_name: t })
+        std.algebra.list_snoc_item(xs: acc, item: VocabularyUnreflectable { stage: s, type_name: t })
     }
   })
   concat(
@@ -166,34 +154,34 @@ fn observations_findings(
   )
 }
 
-fn resolve_refusal_reason_discriminant(value: ResolveRefusalReason) -> Symbol {
+fn resolve_refusal_reason_discriminant(value: v2.compiler.resolve.ResolveRefusalReason) -> v2.std.node.Symbol {
   discriminant(v: value)
 }
 
 fn resolve_vocabulary_observation() -> StageVocabularyObservation {
-  match coproduct_nullary_inhabitants(
+  match v2.std.node_reflection.coproduct_nullary_inhabitants(
     type_name: ^ResolveRefusalReason,
     discriminant_of: resolve_refusal_reason_discriminant
   ) {
-    Accepted { value: inhabitants, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: inhabitants, diagnostics: _ } =>
       StageVocabularyReflected(StageRefusalVocabulary {
         stage: "v2.compiler.resolve",
-        reasons: fold_list(xs: inhabitants, empty: Empty, cons: fn(acc, r) {
-          list_snoc_item(xs: acc, item: resolve_refusal_reason_symbol(reason: r))
+        reasons: std.algebra.fold_list(xs: inhabitants, empty: std.algebra.Empty, cons: fn(acc, r) {
+          std.algebra.list_snoc_item(xs: acc, item: v2.compiler.resolve.resolve_refusal_reason_symbol(reason: r))
         })
       })
-    Rejected { diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
       StageVocabularyUnreflectable { stage: "v2.compiler.resolve", type_name: ^ResolveRefusalReason }
   }
 }
 
-fn stage_vocabulary_observations() -> List<StageVocabularyObservation> {
+fn stage_vocabulary_observations() -> std.types.List<StageVocabularyObservation> {
   [resolve_vocabulary_observation()]
 }
 
 data refusal_reason_ownership_debt_universe_size: Int = 9
 
-data refusal_reason_ownership_debt: List<ReasonOwnershipDebt> = [
+data refusal_reason_ownership_debt: std.types.List<ReasonOwnershipDebt> = [
   ReasonOwnershipDebt { reason: ^resolve_reason_malformed_tree, standing: DebtOpen },
   ReasonOwnershipDebt { reason: ^resolve_reason_anonymous_parameter_referenced, standing: DebtOpen },
   ReasonOwnershipDebt { reason: ^resolve_reason_type_parameter_in_value_position, standing: DebtOpen },
@@ -205,10 +193,10 @@ data refusal_reason_ownership_debt: List<ReasonOwnershipDebt> = [
   ReasonOwnershipDebt { reason: ^resolve_reason_generated_reference_declaration_absent, standing: DebtOpen }
 ]
 
-fn refusal_reason_ownership_live_findings() -> List<ReasonOwnershipFinding> {
+fn refusal_reason_ownership_live_findings() -> std.types.List<ReasonOwnershipFinding> {
   observations_findings(
     observations: stage_vocabulary_observations(),
-    owners: known_frontier_causes,
+    owners: v2.workflow.compile_door_cause_ownership.known_frontier_causes,
     debt: refusal_reason_ownership_debt,
     universe_size: refusal_reason_ownership_debt_universe_size
   )

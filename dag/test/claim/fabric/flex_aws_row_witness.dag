@@ -1,72 +1,54 @@
 module test.claim.fabric.flex_aws_row_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, String, NonEmptyStr, Int, List }
-import std.optional { Present, Absent }
-import std.decimal { ExactDecimal }
-import std.measure { mebibyte, gigabyte, hardware_thread_count, MoneyPerHour, money_amount_micro }
-import extdeps.currency.currency { Usd }
-import extdeps.cloud.aws_ec2 {
-  AwsEc2InstanceTypeOffering, AwsEc2LocationAvailabilityZone, AwsEc2InstanceTypeInfo, AwsEc2GpuDeviceInfo,
-  AwsEc2GpuDeviceMemoryInfo, AwsEc2GpuInfo, AwsEc2VCpuInfo, AwsEc2MemoryInfo,
-  AwsEc2InstanceStorageInfo, AwsEc2DiskInfo, AwsEc2SpotPrice,
-}
-import product.fabric.flex_vast_shadow { flex_serving_recipe }
-import product.fabric.flex_aws_row {
-  FlexAwsRegionObserved, FlexAwsCandidate, FlexAwsGpuNameRow, FlexAwsSpot, FlexAwsOnDemand,
-  FlexAwsQuotaBelowVcpus, FlexAwsNoLocalNvme, FlexAwsHostRamBelowFloor, FlexAwsGpuNameUnmapped,
-  FlexAwsSpotPriceUnobserved, FlexAwsOnDemandPriceUnobserved,
-  flex_aws_candidates, flex_aws_wall_wire, flex_aws_floor_int, flex_aws_gpu_names,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn w_type(name: String, vcpus: Int, ram_mib: Int, gpus: Int, nvme_gb: Int?) -> AwsEc2InstanceTypeInfo {
-  AwsEc2InstanceTypeInfo {
-    instance_type: name as NonEmptyStr,
-    v_cpu_info: AwsEc2VCpuInfo { default_vcpus: hardware_thread_count(count: vcpus) },
-    memory_info: AwsEc2MemoryInfo { size_in_mib: mebibyte(count: ram_mib) },
-    gpu_info: Present { value: AwsEc2GpuInfo {
-      gpus: [AwsEc2GpuDeviceInfo { name: "RTX PRO Server 6000" as NonEmptyStr, manufacturer: "NVIDIA" as NonEmptyStr, count: gpus, memory_info: AwsEc2GpuDeviceMemoryInfo { size_in_mib: mebibyte(count: 98304) } }],
-      total_gpu_memory_in_mib: mebibyte(count: 98304 * gpus),
+fn w_type(name: String, vcpus: Int, ram_mib: Int, gpus: Int, nvme_gb: Int?) -> extdeps.cloud.aws_ec2.AwsEc2InstanceTypeInfo {
+  extdeps.cloud.aws_ec2.AwsEc2InstanceTypeInfo {
+    instance_type: name as std.types.NonEmptyStr,
+    v_cpu_info: extdeps.cloud.aws_ec2.AwsEc2VCpuInfo { default_vcpus: std.measure.hardware_thread_count(count: vcpus) },
+    memory_info: extdeps.cloud.aws_ec2.AwsEc2MemoryInfo { size_in_mib: std.measure.mebibyte(count: ram_mib) },
+    gpu_info: std.optional.Present { value: extdeps.cloud.aws_ec2.AwsEc2GpuInfo {
+      gpus: [extdeps.cloud.aws_ec2.AwsEc2GpuDeviceInfo { name: "RTX PRO Server 6000" as std.types.NonEmptyStr, manufacturer: "NVIDIA" as std.types.NonEmptyStr, count: gpus, memory_info: extdeps.cloud.aws_ec2.AwsEc2GpuDeviceMemoryInfo { size_in_mib: std.measure.mebibyte(count: 98304) } }],
+      total_gpu_memory_in_mib: std.measure.mebibyte(count: 98304 * gpus),
     } },
-    instance_storage_supported: match nvme_gb { Present { value: _ } => true  Absent => false },
+    instance_storage_supported: match nvme_gb { std.optional.Present { value: _ } => true  std.optional.Absent => false },
     instance_storage_info: match nvme_gb {
-      Present { value: g } => Present { value: AwsEc2InstanceStorageInfo { total_size_in_gb: gigabyte(count: g), disks: [AwsEc2DiskInfo { size_in_gb: gigabyte(count: g), count: 1, disk_type: "ssd" as NonEmptyStr }], nvme_support: "required" as NonEmptyStr } }
-      Absent => none
+      std.optional.Present { value: g } => std.optional.Present { value: extdeps.cloud.aws_ec2.AwsEc2InstanceStorageInfo { total_size_in_gb: std.measure.gigabyte(count: g), disks: [extdeps.cloud.aws_ec2.AwsEc2DiskInfo { size_in_gb: std.measure.gigabyte(count: g), count: 1, disk_type: "ssd" as std.types.NonEmptyStr }], nvme_support: "required" as std.types.NonEmptyStr } }
+      std.optional.Absent => none
     },
-    supported_usage_classes: ["on-demand" as NonEmptyStr, "spot" as NonEmptyStr],
+    supported_usage_classes: ["on-demand" as std.types.NonEmptyStr, "spot" as std.types.NonEmptyStr],
   }
 }
 
-fn w_offer(t: String) -> AwsEc2InstanceTypeOffering {
-  AwsEc2InstanceTypeOffering { instance_type: t as NonEmptyStr, location_type: AwsEc2LocationAvailabilityZone, location: "us-east-1a" as NonEmptyStr }
+fn w_offer(t: String) -> extdeps.cloud.aws_ec2.AwsEc2InstanceTypeOffering {
+  extdeps.cloud.aws_ec2.AwsEc2InstanceTypeOffering { instance_type: t as std.types.NonEmptyStr, location_type: extdeps.cloud.aws_ec2.AwsEc2LocationAvailabilityZone, location: "us-east-1a" as std.types.NonEmptyStr }
 }
 
-data w_names: List<FlexAwsGpuNameRow> = flex_aws_gpu_names
+data w_names: std.types.List<product.fabric.flex_aws_row.FlexAwsGpuNameRow> = product.fabric.flex_aws_row.flex_aws_gpu_names
 
-fn w_candidates(names: List<FlexAwsGpuNameRow>) -> List<FlexAwsCandidate> {
-  flex_aws_candidates(
-    observation: FlexAwsRegionObserved {
-      region: "us-east-1" as NonEmptyStr,
+fn w_candidates(names: std.types.List<product.fabric.flex_aws_row.FlexAwsGpuNameRow>) -> std.types.List<product.fabric.flex_aws_row.FlexAwsCandidate> {
+  product.fabric.flex_aws_row.flex_aws_candidates(
+    observation: product.fabric.flex_aws_row.FlexAwsRegionObserved {
+      region: "us-east-1" as std.types.NonEmptyStr,
       offerings: [w_offer(t: "g7e.2xlarge"), w_offer(t: "x.small")],
-      types: [w_type(name: "g7e.2xlarge", vcpus: 8, ram_mib: 65536, gpus: 1, nvme_gb: Present { value: 1900 }), w_type(name: "x.small", vcpus: 4, ram_mib: 16384, gpus: 1, nvme_gb: none)],
-      prices: [AwsEc2SpotPrice { availability_zone: "us-east-1a" as NonEmptyStr, instance_type: "g7e.2xlarge" as NonEmptyStr, product_description: "Linux/UNIX" as NonEmptyStr, spot_price: MoneyPerHour { amount: money_amount_micro(count: 1234500), currency: Usd }, timestamp: "2026-10-23T09:00:00+00:00" }],
+      types: [w_type(name: "g7e.2xlarge", vcpus: 8, ram_mib: 65536, gpus: 1, nvme_gb: std.optional.Present { value: 1900 }), w_type(name: "x.small", vcpus: 4, ram_mib: 16384, gpus: 1, nvme_gb: none)],
+      prices: [extdeps.cloud.aws_ec2.AwsEc2SpotPrice { availability_zone: "us-east-1a" as std.types.NonEmptyStr, instance_type: "g7e.2xlarge" as std.types.NonEmptyStr, product_description: "Linux/UNIX" as std.types.NonEmptyStr, spot_price: std.measure.MoneyPerHour { amount: std.measure.money_amount_micro(count: 1234500), currency: extdeps.currency.currency.Usd }, timestamp: "2026-10-23T09:00:00+00:00" }],
       spot_quota_vcpus: 64,
       on_demand_quota_vcpus: 0,
       owned: [],
     },
-    recipe: flex_serving_recipe,
+    recipe: product.fabric.flex_vast_shadow.flex_serving_recipe,
     names: names,
   )
 }
 
-fn w_find(cs: List<FlexAwsCandidate>, t: String, spot: Bool) -> FlexAwsCandidate? {
-  cs |> filter(c => ((c.instance_type as String) == t) && (match c.market { FlexAwsSpot => spot  FlexAwsOnDemand => !spot })) |> first()
+fn w_find(cs: std.types.List<product.fabric.flex_aws_row.FlexAwsCandidate>, t: String, spot: Bool) -> product.fabric.flex_aws_row.FlexAwsCandidate? {
+  cs |> filter(c => ((c.instance_type as String) == t) && (match c.market { product.fabric.flex_aws_row.FlexAwsSpot => spot  product.fabric.flex_aws_row.FlexAwsOnDemand => !spot })) |> first()
 }
 
-fn w_walls(c: FlexAwsCandidate?) -> String {
-  match c { Present { value: x } => join(map(x.walls, w => flex_aws_wall_wire(w: w)), ",")  Absent => "MISSING" }
+fn w_walls(c: product.fabric.flex_aws_row.FlexAwsCandidate?) -> String {
+  match c { std.optional.Present { value: x } => join(map(x.walls, w => product.fabric.flex_aws_row.flex_aws_wall_wire(w: w)), ",")  std.optional.Absent => "MISSING" }
 }
 
 test fn each_offering_is_a_spot_and_an_on_demand_candidate() -> Bool {
@@ -75,8 +57,8 @@ test fn each_offering_is_a_spot_and_an_on_demand_candidate() -> Bool {
 
 test fn a_conforming_spot_size_is_clear_and_priced_per_gpu() -> Bool {
   match w_find(cs: w_candidates(names: w_names), t: "g7e.2xlarge", spot: true) {
-    Present { value: c } => (length(c.walls) == 0) && (match c.per_gpu_hour_micros { Present { value: m } => m == 1234500  Absent => false })
-    Absent => false
+    std.optional.Present { value: c } => (length(c.walls) == 0) && (match c.per_gpu_hour_micros { std.optional.Present { value: m } => m == 1234500  std.optional.Absent => false })
+    std.optional.Absent => false
   }
 }
 
@@ -87,6 +69,6 @@ test fn every_unmet_constraint_is_a_named_wall() -> Bool {
 }
 
 test fn a_fractional_quota_floors() -> Bool {
-  (flex_aws_floor_int(d: ExactDecimal { units: 640, fraction_digits: 1 }) == 64)
-    && (flex_aws_floor_int(d: ExactDecimal { units: 6450, fraction_digits: 2 }) == 64)
+  (product.fabric.flex_aws_row.flex_aws_floor_int(d: std.decimal.ExactDecimal { units: 640, fraction_digits: 1 }) == 64)
+    && (product.fabric.flex_aws_row.flex_aws_floor_int(d: std.decimal.ExactDecimal { units: 6450, fraction_digits: 2 }) == 64)
 }

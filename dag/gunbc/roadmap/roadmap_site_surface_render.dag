@@ -1,52 +1,36 @@
 module gunbc.roadmap.roadmap_site_surface_render
 
-import std.types { String, NonEmptyStr, List, CommitSha }
-import std.content_hash { Fnv1a64Structural, content_hash_atom }
-import gunbc.running_release_identity { running_release_healthz_members }
-import std.markup { Fragment }
-import gunbc.site.markup { page_render_refusal_body }
-import extdeps.languages.html { EmitOk, EmitRejected, try_serialize_html_source }
-import extdeps.languages.json.emit {
-  serialize_json,
-  json_object,
-  json_kv,
-  json_string,
-  JsonKeyValue,
-}
-import gunbc.roadmap.roadmap_component { roadmap_dispatch_asset_path }
-import gunbc.roadmap.roadmap_site_surface_types { RoadmapSiteSurfaceArtifact }
-import std.algebra { list_append }
 
-data roadmap_site_health_path: NonEmptyStr = "/healthz"
-data roadmap_site_dispatch_url_path: NonEmptyStr = "/target/roadmap-dispatch.json"
-data roadmap_site_daily_url_path: NonEmptyStr = "/"
+data roadmap_site_health_path: std.types.NonEmptyStr = "/healthz"
+data roadmap_site_dispatch_url_path: std.types.NonEmptyStr = "/target/roadmap-dispatch.json"
+data roadmap_site_daily_url_path: std.types.NonEmptyStr = "/"
 data roadmap_site_service_name: String = "gunbc-roadmap"
 
-fn site_artifact_digest(body: String) -> Fnv1a64Structural {
-  content_hash_atom(value: body as NonEmptyStr)
+fn site_artifact_digest(body: String) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_atom(value: body as std.types.NonEmptyStr)
 }
 
-fn served_page_body(page: Fragment) -> String {
-  match try_serialize_html_source(node: page) {
-    EmitOk { html: h } => h
-    EmitRejected { reason: r } => page_render_refusal_body(reason: r)
+fn served_page_body(page: std.markup.Fragment) -> String {
+  match extdeps.languages.html.try_serialize_html_source(node: page) {
+    extdeps.languages.html.EmitOk { html: h } => h
+    extdeps.languages.html.EmitRejected { reason: r } => gunbc.site.markup.page_render_refusal_body(reason: r)
   }
 }
 
-fn served_surface_digest_kv(url_path: NonEmptyStr, body: String) -> JsonKeyValue {
-  json_kv(key: url_path as String, value: json_string(s: site_artifact_digest(body: body).digest as String))
+fn served_surface_digest_kv(url_path: std.types.NonEmptyStr, body: String) -> extdeps.languages.json.emit.JsonKeyValue {
+  extdeps.languages.json.emit.json_kv(key: url_path as String, value: extdeps.languages.json.emit.json_string(s: site_artifact_digest(body: body).digest as String))
 }
 
 fn healthz_surface_members(
-  dispatch: RoadmapSiteSurfaceArtifact,
-  daily: RoadmapSiteSurfaceArtifact,
-  dispatch_js: RoadmapSiteSurfaceArtifact,
-) -> List<JsonKeyValue> {
+  dispatch: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceArtifact,
+  daily: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceArtifact,
+  dispatch_js: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceArtifact,
+) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   [
-    json_kv(key: "status", value: json_string(s: "ok")),
-    json_kv(key: "service", value: json_string(s: roadmap_site_service_name)),
-    json_kv(key: "artifacts", value: json_object(members: [
-      json_kv(key: dispatch.url_path as String, value: json_string(s: dispatch.digest.digest as String)),
+    extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_string(s: "ok")),
+    extdeps.languages.json.emit.json_kv(key: "service", value: extdeps.languages.json.emit.json_string(s: roadmap_site_service_name)),
+    extdeps.languages.json.emit.json_kv(key: "artifacts", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: dispatch.url_path as String, value: extdeps.languages.json.emit.json_string(s: dispatch.digest.digest as String)),
       served_surface_digest_kv(url_path: daily.url_path, body: daily.body),
       served_surface_digest_kv(url_path: dispatch_js.url_path, body: dispatch_js.body),
     ])),
@@ -54,11 +38,11 @@ fn healthz_surface_members(
 }
 
 fn healthz_body_from_surface_artifacts(
-  dispatch: RoadmapSiteSurfaceArtifact,
-  daily: RoadmapSiteSurfaceArtifact,
-  dispatch_js: RoadmapSiteSurfaceArtifact,
+  dispatch: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceArtifact,
+  daily: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceArtifact,
+  dispatch_js: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceArtifact,
 ) -> String {
-  serialize_json(v: json_object(members: healthz_surface_members(
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: healthz_surface_members(
     dispatch: dispatch,
     daily: daily,
     dispatch_js: dispatch_js,
@@ -66,19 +50,19 @@ fn healthz_body_from_surface_artifacts(
 }
 
 fn healthz_body_with_release_identity(
-  dispatch: RoadmapSiteSurfaceArtifact,
-  daily: RoadmapSiteSurfaceArtifact,
-  dispatch_js: RoadmapSiteSurfaceArtifact,
-  release_revision: CommitSha,
-  surface_bundle_identity: Fnv1a64Structural,
+  dispatch: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceArtifact,
+  daily: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceArtifact,
+  dispatch_js: gunbc.roadmap.roadmap_site_surface_types.RoadmapSiteSurfaceArtifact,
+  release_revision: std.types.CommitSha,
+  surface_bundle_identity: std.content_hash.Fnv1a64Structural,
 ) -> String {
-  serialize_json(v: json_object(members: list_append(
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: std.algebra.list_append(
     healthz_surface_members(
         dispatch: dispatch,
       daily: daily,
         dispatch_js: dispatch_js,
     ),
-    running_release_healthz_members(
+    gunbc.running_release_identity.running_release_healthz_members(
       revision: release_revision,
       surface_bundle_identity: surface_bundle_identity,
     ),

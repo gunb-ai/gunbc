@@ -1,44 +1,24 @@
 module v2.lens.complexity_accumulator_copy.corpus_gate
 
-import std.types { List }
-import std.algebra { Cons, Empty, fold_list, list_reverse }
-import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
-import std.disposition { SubstrateMandatoryTag }
-import v2.lens.common.source_analysis_standing { SourceAnalysisNotEstablishedCause }
-import v2.lens.complexity_accumulator_copy { Finding }
-import v2.lens.complexity_accumulator_copy.analyze {
-  finding_is_refusal,
-  finding_is_suspect,
-  finding_refusal_cause
-}
-import v2.lens.complexity_accumulator_copy.roster_gate {
-  SourceFindingsEstablished,
-  SourceFindingsNotEstablished,
-  count_matching,
-  ingest_findings
-}
-import v2.std.node { Symbol }
-import std.optional { Absent, Present }
-import v2.std.text { String }
 
 type RefusalCauseCount {
-  cause: Symbol
+  cause: v2.std.node.Symbol
   count: Int
 }
 
 type CorpusFileStanding
-  = CorpusFileScanned { suspects: Int, refusals: Int, causes: List<RefusalCauseCount> }
-  | CorpusFileNotEstablished { cause: SourceAnalysisNotEstablishedCause }
+  = CorpusFileScanned { suspects: Int, refusals: Int, causes: std.types.List<RefusalCauseCount> }
+  | CorpusFileNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceAnalysisNotEstablishedCause }
 
 type CorpusFileRow {
   path: String
   standing: CorpusFileStanding
 }
 
-fn add_cause(counts: List<RefusalCauseCount>, cause: Symbol, n: Int) -> List<RefusalCauseCount> {
+fn add_cause(counts: std.types.List<RefusalCauseCount>, cause: v2.std.node.Symbol, n: Int) -> std.types.List<RefusalCauseCount> {
   if any(xs: counts, predicate: fn(row) { row.cause == cause }) {
-    list_reverse(xs: fold_list(xs: counts, empty: Empty, cons: fn(acc, row) {
-      Cons {
+    std.algebra.list_reverse(xs: std.algebra.fold_list(xs: counts, empty: std.algebra.Empty, cons: fn(acc, row) {
+      std.algebra.Cons {
         head: if row.cause == cause {
             RefusalCauseCount { cause: row.cause, count: row.count + n }
           } else {
@@ -48,36 +28,36 @@ fn add_cause(counts: List<RefusalCauseCount>, cause: Symbol, n: Int) -> List<Ref
       }
     }))
   } else {
-    Cons { head: RefusalCauseCount { cause: cause, count: n }, tail: counts }
+    std.algebra.Cons { head: RefusalCauseCount { cause: cause, count: n }, tail: counts }
   }
 }
 
-fn refusal_cause_counts(fs: List<Finding>) -> List<RefusalCauseCount> {
-  fold_list(xs: fs, empty: Empty, cons: fn(acc, f) {
-    match finding_refusal_cause(f: f) {
-      Present { value: cause } => add_cause(counts: acc, cause: cause, n: 1)
-      Absent => acc
+fn refusal_cause_counts(fs: std.types.List<v2.lens.complexity_accumulator_copy.Finding>) -> std.types.List<RefusalCauseCount> {
+  std.algebra.fold_list(xs: fs, empty: std.algebra.Empty, cons: fn(acc, f) {
+    match v2.lens.complexity_accumulator_copy.analyze.finding_refusal_cause(f: f) {
+      std.optional.Present { value: cause } => add_cause(counts: acc, cause: cause, n: 1)
+      std.optional.Absent => acc
     }
   })
 }
 
 fn merge_cause_counts(
-  left: List<RefusalCauseCount>,
-  right: List<RefusalCauseCount>
-) -> List<RefusalCauseCount> {
-  fold_list(xs: right, empty: left, cons: fn(acc, row) {
+  left: std.types.List<RefusalCauseCount>,
+  right: std.types.List<RefusalCauseCount>
+) -> std.types.List<RefusalCauseCount> {
+  std.algebra.fold_list(xs: right, empty: left, cons: fn(acc, row) {
     add_cause(counts: acc, cause: row.cause, n: row.count)
   })
 }
 
 fn corpus_file_standing(path: String) -> CorpusFileStanding {
-  match ingest_findings(path: path) {
-    SourceFindingsNotEstablished { cause: cause } =>
+  match v2.lens.complexity_accumulator_copy.roster_gate.ingest_findings(path: path) {
+    v2.lens.complexity_accumulator_copy.roster_gate.SourceFindingsNotEstablished { cause: cause } =>
       CorpusFileNotEstablished { cause: cause }
-    SourceFindingsEstablished { findings: fs } =>
+    v2.lens.complexity_accumulator_copy.roster_gate.SourceFindingsEstablished { findings: fs } =>
       CorpusFileScanned {
-        suspects: count_matching(fs: fs, pred: finding_is_suspect),
-        refusals: count_matching(fs: fs, pred: finding_is_refusal),
+        suspects: v2.lens.complexity_accumulator_copy.roster_gate.count_matching(fs: fs, pred: v2.lens.complexity_accumulator_copy.analyze.finding_is_suspect),
+        refusals: v2.lens.complexity_accumulator_copy.roster_gate.count_matching(fs: fs, pred: v2.lens.complexity_accumulator_copy.analyze.finding_is_refusal),
         causes: refusal_cause_counts(fs: fs)
       }
   }
@@ -87,43 +67,43 @@ fn corpus_file_row(path: String) -> CorpusFileRow {
   CorpusFileRow { path: path, standing: corpus_file_standing(path: path) }
 }
 
-fn corpus_rows_for_paths(paths: List<String>) -> List<CorpusFileRow> {
-  list_reverse(xs: fold_list(
+fn corpus_rows_for_paths(paths: std.types.List<String>) -> std.types.List<CorpusFileRow> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(
     xs: paths,
-    empty: Empty,
-    cons: fn(acc, path) { Cons { head: corpus_file_row(path: path), tail: acc } }
+    empty: std.algebra.Empty,
+    cons: fn(acc, path) { std.algebra.Cons { head: corpus_file_row(path: path), tail: acc } }
   ))
 }
 
-fn corpus_suspect_paths(rows: List<CorpusFileRow>) -> List<String> {
-  list_reverse(xs: fold_list(
+fn corpus_suspect_paths(rows: std.types.List<CorpusFileRow>) -> std.types.List<String> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(
     xs: rows,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, row) {
       match row.standing {
         CorpusFileScanned { suspects: s, refusals: _, causes: _ } =>
-          if s > 0 { Cons { head: row.path, tail: acc } } else { acc }
+          if s > 0 { std.algebra.Cons { head: row.path, tail: acc } } else { acc }
         CorpusFileNotEstablished { cause: _ } => acc
       }
     }
   ))
 }
 
-fn corpus_not_established_rows(rows: List<CorpusFileRow>) -> List<CorpusFileRow> {
-  list_reverse(xs: fold_list(
+fn corpus_not_established_rows(rows: std.types.List<CorpusFileRow>) -> std.types.List<CorpusFileRow> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(
     xs: rows,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, row) {
       match row.standing {
         CorpusFileScanned { suspects: _, refusals: _, causes: _ } => acc
-        CorpusFileNotEstablished { cause: _ } => Cons { head: row, tail: acc }
+        CorpusFileNotEstablished { cause: _ } => std.algebra.Cons { head: row, tail: acc }
       }
     }
   ))
 }
 
-fn corpus_suspect_site_count(rows: List<CorpusFileRow>) -> Int {
-  fold_list(xs: rows, empty: 0, cons: fn(acc, row) {
+fn corpus_suspect_site_count(rows: std.types.List<CorpusFileRow>) -> Int {
+  std.algebra.fold_list(xs: rows, empty: 0, cons: fn(acc, row) {
     match row.standing {
       CorpusFileScanned { suspects: s, refusals: _, causes: _ } => acc + s
       CorpusFileNotEstablished { cause: _ } => acc
@@ -131,8 +111,8 @@ fn corpus_suspect_site_count(rows: List<CorpusFileRow>) -> Int {
   })
 }
 
-fn corpus_refusal_site_count(rows: List<CorpusFileRow>) -> Int {
-  fold_list(xs: rows, empty: 0, cons: fn(acc, row) {
+fn corpus_refusal_site_count(rows: std.types.List<CorpusFileRow>) -> Int {
+  std.algebra.fold_list(xs: rows, empty: 0, cons: fn(acc, row) {
     match row.standing {
       CorpusFileScanned { suspects: _, refusals: r, causes: _ } => acc + r
       CorpusFileNotEstablished { cause: _ } => acc
@@ -140,8 +120,8 @@ fn corpus_refusal_site_count(rows: List<CorpusFileRow>) -> Int {
   })
 }
 
-fn corpus_refusal_causes(rows: List<CorpusFileRow>) -> List<RefusalCauseCount> {
-  fold_list(xs: rows, empty: Empty, cons: fn(acc, row) {
+fn corpus_refusal_causes(rows: std.types.List<CorpusFileRow>) -> std.types.List<RefusalCauseCount> {
+  std.algebra.fold_list(xs: rows, empty: std.algebra.Empty, cons: fn(acc, row) {
     match row.standing {
       CorpusFileScanned { suspects: _, refusals: _, causes: cs } =>
         merge_cause_counts(left: acc, right: cs)
@@ -153,14 +133,14 @@ fn corpus_refusal_causes(rows: List<CorpusFileRow>) -> List<RefusalCauseCount> {
 type CorpusReport {
   files: Int
   scanned: Int
-  suspect_files: List<String>
+  suspect_files: std.types.List<String>
   suspect_sites: Int
   refusal_sites: Int
-  refusal_causes: List<RefusalCauseCount>
-  not_established: List<CorpusFileRow>
+  refusal_causes: std.types.List<RefusalCauseCount>
+  not_established: std.types.List<CorpusFileRow>
 }
 
-fn corpus_report_from_rows(rows: List<CorpusFileRow>) -> CorpusReport {
+fn corpus_report_from_rows(rows: std.types.List<CorpusFileRow>) -> CorpusReport {
   let unreadable = corpus_not_established_rows(rows: rows)
   CorpusReport {
     files: length(xs: rows),
@@ -173,30 +153,30 @@ fn corpus_report_from_rows(rows: List<CorpusFileRow>) -> CorpusReport {
   }
 }
 
-fn row_path_list(rows: List<CorpusFileRow>) -> List<String> {
-  list_reverse(xs: fold_list(
+fn row_path_list(rows: std.types.List<CorpusFileRow>) -> std.types.List<String> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(
     xs: rows,
-    empty: Empty,
-    cons: fn(acc, row) { Cons { head: row.path, tail: acc } }
+    empty: std.algebra.Empty,
+    cons: fn(acc, row) { std.algebra.Cons { head: row.path, tail: acc } }
   ))
 }
 
 type CoverageWalk
   = WalkAligned
-  | WalkMissing { missing: List<String> }
-  | WalkSurplus { extra: List<String> }
+  | WalkMissing { missing: std.types.List<String> }
+  | WalkSurplus { extra: std.types.List<String> }
 
-fn coverage_walk(discovered: List<String>, rows: List<CorpusFileRow>) -> CoverageWalk {
+fn coverage_walk(discovered: std.types.List<String>, rows: std.types.List<CorpusFileRow>) -> CoverageWalk {
   match discovered {
-    Empty =>
+    std.algebra.Empty =>
       match rows {
-        Empty => WalkAligned
-        Cons { head: _, tail: _ } => WalkSurplus { extra: row_path_list(rows: rows) }
+        std.algebra.Empty => WalkAligned
+        std.algebra.Cons { head: _, tail: _ } => WalkSurplus { extra: row_path_list(rows: rows) }
       }
-    Cons { head: d, tail: dt } =>
+    std.algebra.Cons { head: d, tail: dt } =>
       match rows {
-        Empty => WalkMissing { missing: discovered }
-        Cons { head: r, tail: rt } =>
+        std.algebra.Empty => WalkMissing { missing: discovered }
+        std.algebra.Cons { head: r, tail: rt } =>
           if r.path == d {
             coverage_walk(discovered: dt, rows: rt)
           } else {
@@ -207,31 +187,31 @@ fn coverage_walk(discovered: List<String>, rows: List<CorpusFileRow>) -> Coverag
 }
 
 type NewlyRedWalk
-  = NewlyRedComplete { newly_red: List<String>, unmeasured: List<String> }
+  = NewlyRedComplete { newly_red: std.types.List<String>, unmeasured: std.types.List<String> }
   | NewlyRedPathMismatch { before_path: String, after_path: String }
   | NewlyRedBeforeSurplus { path: String }
   | NewlyRedAfterSurplus { path: String }
 
 fn newly_red_walk(
-  before: List<CorpusFileRow>,
-  after: List<CorpusFileRow>,
-  newly: List<String>,
-  unmeasured: List<String>
+  before: std.types.List<CorpusFileRow>,
+  after: std.types.List<CorpusFileRow>,
+  newly: std.types.List<String>,
+  unmeasured: std.types.List<String>
 ) -> NewlyRedWalk {
   match before {
-    Empty =>
+    std.algebra.Empty =>
       match after {
-        Empty =>
+        std.algebra.Empty =>
           NewlyRedComplete {
-            newly_red: list_reverse(xs: newly),
-            unmeasured: list_reverse(xs: unmeasured)
+            newly_red: std.algebra.list_reverse(xs: newly),
+            unmeasured: std.algebra.list_reverse(xs: unmeasured)
           }
-        Cons { head: a, tail: _ } => NewlyRedAfterSurplus { path: a.path }
+        std.algebra.Cons { head: a, tail: _ } => NewlyRedAfterSurplus { path: a.path }
       }
-    Cons { head: b, tail: bt } =>
+    std.algebra.Cons { head: b, tail: bt } =>
       match after {
-        Empty => NewlyRedBeforeSurplus { path: b.path }
-        Cons { head: a, tail: at } =>
+        std.algebra.Empty => NewlyRedBeforeSurplus { path: b.path }
+        std.algebra.Cons { head: a, tail: at } =>
           if b.path != a.path {
             NewlyRedPathMismatch { before_path: b.path, after_path: a.path }
           } else {
@@ -241,7 +221,7 @@ fn newly_red_walk(
                   before: bt,
                   after: at,
                   newly: newly,
-                  unmeasured: Cons { head: b.path, tail: unmeasured }
+                  unmeasured: std.algebra.Cons { head: b.path, tail: unmeasured }
                 )
               CorpusFileScanned { suspects: bs, refusals: _, causes: _ } =>
                 match a.standing {
@@ -250,14 +230,14 @@ fn newly_red_walk(
                       before: bt,
                       after: at,
                       newly: newly,
-                      unmeasured: Cons { head: a.path, tail: unmeasured }
+                      unmeasured: std.algebra.Cons { head: a.path, tail: unmeasured }
                     )
                   CorpusFileScanned { suspects: after_suspects, refusals: _, causes: _ } =>
                     if (after_suspects > 0) && (bs == 0) {
                       newly_red_walk(
                         before: bt,
                         after: at,
-                        newly: Cons { head: a.path, tail: newly },
+                        newly: std.algebra.Cons { head: a.path, tail: newly },
                         unmeasured: unmeasured
                       )
                     } else {
@@ -275,16 +255,16 @@ fn newly_red_walk(
   }
 }
 
-fn newly_red_difference(before: List<CorpusFileRow>, after: List<CorpusFileRow>) -> NewlyRedWalk {
-  newly_red_walk(before: before, after: after, newly: Empty, unmeasured: Empty)
+fn newly_red_difference(before: std.types.List<CorpusFileRow>, after: std.types.List<CorpusFileRow>) -> NewlyRedWalk {
+  newly_red_walk(before: before, after: after, newly: std.algebra.Empty, unmeasured: std.algebra.Empty)
 }
 
 type CorpusCoverage
   = CorpusCoverageComplete { covered: Int }
-  | CorpusCoverageShort { discovered: Int, reported: Int, missing: List<String> }
-  | CorpusCoverageExtra { discovered: Int, reported: Int, extra: List<String> }
+  | CorpusCoverageShort { discovered: Int, reported: Int, missing: std.types.List<String> }
+  | CorpusCoverageExtra { discovered: Int, reported: Int, extra: std.types.List<String> }
 
-fn corpus_coverage(discovered: List<String>, rows: List<CorpusFileRow>) -> CorpusCoverage {
+fn corpus_coverage(discovered: std.types.List<String>, rows: std.types.List<CorpusFileRow>) -> CorpusCoverage {
   match coverage_walk(discovered: discovered, rows: rows) {
     WalkAligned => CorpusCoverageComplete { covered: length(xs: rows) }
     WalkMissing { missing: missing } =>
@@ -306,26 +286,26 @@ type CorpusGateDisposition
   = CorpusNoSuspectsObserved {
       files: Int,
       refusal_sites: Int,
-      refusal_causes: List<RefusalCauseCount>
+      refusal_causes: std.types.List<RefusalCauseCount>
     }
-  | CorpusSuspectObserved { paths: List<String>, sites: Int }
-  | CorpusNotEstablishedObserved { rows: List<CorpusFileRow> }
+  | CorpusSuspectObserved { paths: std.types.List<String>, sites: Int }
+  | CorpusNotEstablishedObserved { rows: std.types.List<CorpusFileRow> }
   | CorpusPopulationBelowFloor { files: Int, floor: Int }
-  | CorpusCoverageIncomplete { discovered: Int, reported: Int, missing: List<String> }
-  | CorpusCoverageSurplus { discovered: Int, reported: Int, extra: List<String> }
+  | CorpusCoverageIncomplete { discovered: Int, reported: Int, missing: std.types.List<String> }
+  | CorpusCoverageSurplus { discovered: Int, reported: Int, extra: std.types.List<String> }
 
 fn corpus_gate_disposition(report: CorpusReport, population_floor: Int) -> CorpusGateDisposition {
   if report.files < population_floor {
     CorpusPopulationBelowFloor { files: report.files, floor: population_floor }
   } else {
     match report.suspect_files {
-      Cons { head: _, tail: _ } =>
+      std.algebra.Cons { head: _, tail: _ } =>
         CorpusSuspectObserved { paths: report.suspect_files, sites: report.suspect_sites }
-      Empty =>
+      std.algebra.Empty =>
         match report.not_established {
-          Cons { head: _, tail: _ } =>
+          std.algebra.Cons { head: _, tail: _ } =>
             CorpusNotEstablishedObserved { rows: report.not_established }
-          Empty =>
+          std.algebra.Empty =>
             CorpusNoSuspectsObserved {
               files: report.files,
               refusal_sites: report.refusal_sites,
@@ -337,8 +317,8 @@ fn corpus_gate_disposition(report: CorpusReport, population_floor: Int) -> Corpu
 }
 
 fn corpus_gate_disposition_over(
-  discovered: List<String>,
-  rows: List<CorpusFileRow>,
+  discovered: std.types.List<String>,
+  rows: std.types.List<CorpusFileRow>,
   population_floor: Int
 ) -> CorpusGateDisposition {
   match corpus_coverage(discovered: discovered, rows: rows) {
@@ -354,6 +334,6 @@ fn corpus_gate_disposition_over(
   }
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallAfterGrounding { dissolves_to: SubstrateMandatoryTag }
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.SubstrateMandatoryTag }
 }

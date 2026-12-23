@@ -1,106 +1,71 @@
 module v2.compiler.self_host.frontier_probe_types
 
-import std.dissolution { DissolutionCondition, dissolution_description, unbound_dissolution }
 
-import extdeps.git.inspect
-import extdeps.git.object_store {
-  GitObjectId,
-  git_object_id_eq,
-  git_object_id_from_untagged_hex
-}
-import v2.compiler.source_authority {
-  SourceRef,
-  SourceRootCoverage,
-  SourceRootCoverageComplete,
-  SourceRootManifestAbsent,
-  SourceRootManifestElided,
-  SourceRootRowsMissing
-}
-import std.algebra { FreeMonoid, FreeSemigroup, fold_list }
-import std.content_hash {
-  ContentHash,
-  ContentHashComparison,
-  ContentHashEqual,
-  Fnv1a64,
-  Fnv1a64Structural,
-  Sha256Digest,
-  as_content_hash_structural,
-  compare_content_hash,
-  content_hash_atom,
-  content_hash_combine_structural,
-  content_hash_validate_lower_hex_length
-}
-import std.types { CommitSha, GitRef, List }
-import v2.std.diagnostic { DeclarationLocus, Extent, InvariantPortLocus, Locus, NodeLocus, SourcePortLocus, Textual }
-import v2.std.node { Symbol, symbol_lexeme }
-import std.optional { Absent, Optional, Present }
-import v2.std.qualified_name { QualifiedName, qualified_name_to_dotted_string }
-import v2.std.text { String }
 
 type FrontierBlockerClass
   = SelfEmitReady
   | UpstreamSemanticRefusal {
-      diagnostic_class: Symbol,
-      diagnostic_name: Symbol
+      diagnostic_class: v2.std.node.Symbol,
+      diagnostic_name: v2.std.node.Symbol
     }
   | NameResolutionGap
   | EmitSurfaceGap
   | RealizationGap
   | FixtureCemented
-  | UnknownProbeCause { reason: Symbol }
+  | UnknownProbeCause { reason: v2.std.node.Symbol }
 
 type FrontierProbeStage
   = ProbeStageAssemble
   | ProbeStageSemanticDerivation
   | ProbeStageEmit
 
-data frontier_probe_pre_emit_upstream_semantic_scan_dissolve_trigger: DissolutionCondition = unbound_dissolution(description: "migrate_when_frontier_probe_pre_emit_upstream_semantic_scan — infer-tree walk binds CompilerError message into UpstreamSemanticRefusal.diagnostic_name before emit; UNRESOLVED_CompilerError becomes a consistency control only after this lands.")
+data frontier_probe_pre_emit_upstream_semantic_scan_dissolve_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "migrate_when_frontier_probe_pre_emit_upstream_semantic_scan — infer-tree walk binds CompilerError message into UpstreamSemanticRefusal.diagnostic_name before emit; UNRESOLVED_CompilerError becomes a consistency control only after this lands.")
 
-data upstream_semantic_compiler_error_class: Symbol = ^CompilerError
+data upstream_semantic_compiler_error_class: v2.std.node.Symbol = ^CompilerError
 
 type FrontierProbeDetail
   = FrontierProbeDetailAbsent
-  | MissingModule { requested: QualifiedName }
+  | MissingModule { requested: v2.std.qualified_name.QualifiedName }
   | SourceRootManifestElidedProbe { read_count: Int, cap: Int }
-  | FrontierProbeClosurePopulationRefused { cause: Symbol }
-  | FrontierProbeCoverageRefused { coverage: SourceRootCoverage }
-  | SourceRefReadRefused { source_ref: SourceRef, error: String }
+  | FrontierProbeClosurePopulationRefused { cause: v2.std.node.Symbol }
+  | FrontierProbeCoverageRefused { coverage: v2.compiler.source_authority.SourceRootCoverage }
+  | SourceRefReadRefused { source_ref: v2.compiler.source_authority.SourceRef, error: String }
   | SourceRefContentHashMismatch {
-      source_ref: SourceRef,
-      expected: ContentHash,
-      observed: ContentHash
+      source_ref: v2.compiler.source_authority.SourceRef,
+      expected: std.content_hash.ContentHash,
+      observed: std.content_hash.ContentHash
     }
 
 type AssembleRejectionCause
-  = AssembleMissingModule { requested: QualifiedName }
+  = AssembleMissingModule { requested: v2.std.qualified_name.QualifiedName }
   | MissingModuleIdentityUnavailable
-  | OtherAssembleRefusal { reason: Symbol }
+  | OtherAssembleRefusal { reason: v2.std.node.Symbol }
 
 type FrontierProbeCauseLocation
-  = CauseLocationTextual { file: String, extent: Extent }
-  | CauseLocationSourcePort { port: Symbol, file: String, extent: Extent }
-  | CauseLocationInvariantPort { port: Symbol, invariant: Symbol }
+  = CauseLocationTextual { file: String, extent: v2.std.diagnostic.Extent }
+  | CauseLocationSourcePort { port: v2.std.node.Symbol, file: String, extent: v2.std.diagnostic.Extent }
+  | CauseLocationInvariantPort { port: v2.std.node.Symbol, invariant: v2.std.node.Symbol }
   | CauseLocationDeclaration { declaration: String }
   | CauseLocationNodeNotSerializable
 
-fn frontier_probe_cause_location_from_locus(at: Locus) -> FrontierProbeCauseLocation {
+fn frontier_probe_cause_location_from_locus(at: v2.std.diagnostic.Locus) -> FrontierProbeCauseLocation {
   match at {
-    Textual { file: f, extent: e } =>
-      CauseLocationTextual { file: symbol_lexeme(sym: f), extent: e }
-    NodeLocus { anchor: _ } => CauseLocationNodeNotSerializable
-    SourcePortLocus { anchor: p, file: f, extent: e } =>
-      CauseLocationSourcePort { port: p.at, file: symbol_lexeme(sym: f), extent: e }
-    InvariantPortLocus { anchor: p, invariant: invariant } =>
+    v2.std.diagnostic.Textual { file: f, extent: e } =>
+      CauseLocationTextual { file: v2.std.node.symbol_lexeme(sym: f), extent: e }
+    v2.std.diagnostic.NodeLocus { anchor: _ } => CauseLocationNodeNotSerializable
+    v2.std.diagnostic.SourcePortLocus { anchor: p, file: f, extent: e } =>
+      CauseLocationSourcePort { port: p.at, file: v2.std.node.symbol_lexeme(sym: f), extent: e }
+    v2.std.diagnostic.InvariantPortLocus { anchor: p, invariant: invariant } =>
       CauseLocationInvariantPort { port: p.at, invariant: invariant }
-    DeclarationLocus { declaration: declaration } =>
-      CauseLocationDeclaration { declaration: qualified_name_to_dotted_string(qn: declaration) }
+    v2.std.diagnostic.DeclarationLocus { declaration: declaration } =>
+      CauseLocationDeclaration { declaration: v2.std.qualified_name.qualified_name_to_dotted_string(qn: declaration) }
   }
 }
 
 type FrontierProbeAssembleDetail
   = NoFrontierProbeDetail
   | AssembleRejectionDetail {
-      rejection_chain: FreeSemigroup<Symbol>,
+      rejection_chain: std.algebra.FreeSemigroup<v2.std.node.Symbol>,
       cause: AssembleRejectionCause,
       at: FrontierProbeCauseLocation
     }
@@ -109,7 +74,7 @@ type FrontierProbeReceipt {
   module_path: String
   blocker_class: FrontierBlockerClass
   located_stage: FrontierProbeStage
-  located_reason: Symbol
+  located_reason: v2.std.node.Symbol
   detail: FrontierProbeDetail
   assemble_detail: FrontierProbeAssembleDetail
 }
@@ -122,7 +87,7 @@ fn frontier_probe_receipt_blocker_class(receipt: FrontierProbeReceipt) -> Fronti
   receipt.blocker_class
 }
 
-fn frontier_probe_receipt_located_reason(receipt: FrontierProbeReceipt) -> Symbol {
+fn frontier_probe_receipt_located_reason(receipt: FrontierProbeReceipt) -> v2.std.node.Symbol {
   receipt.located_reason
 }
 
@@ -130,7 +95,7 @@ fn frontier_probe_receipt_without_assemble_detail(
   module_path: String,
   blocker: FrontierBlockerClass,
   located_stage: FrontierProbeStage,
-  located_reason: Symbol,
+  located_reason: v2.std.node.Symbol,
   detail: FrontierProbeDetail
 ) -> FrontierProbeReceipt {
   FrontierProbeReceipt {
@@ -144,53 +109,53 @@ fn frontier_probe_receipt_without_assemble_detail(
 }
 
 type FrontierSurveySubject {
-  source_commit: CommitSha
-  source_tree: GitObjectId
-  survey_executable: Sha256Digest
-  source_roots_digest: Fnv1a64Structural
-  probe_policy_revision: ContentHash
+  source_commit: std.types.CommitSha
+  source_tree: extdeps.git.object_store.GitObjectId
+  survey_executable: std.content_hash.Sha256Digest
+  source_roots_digest: std.content_hash.Fnv1a64Structural
+  probe_policy_revision: std.content_hash.ContentHash
 }
 
 type FrontierSurveyManifest {
   subject: FrontierSurveySubject
-  receipts: List<FrontierProbeReceipt>
+  receipts: std.types.List<FrontierProbeReceipt>
 }
 
-data frontier_probe_policy_revision_atom: Fnv1a64Structural = content_hash_atom(value: "frontier-probe-survey-policy-v1")
+data frontier_probe_policy_revision_atom: std.content_hash.Fnv1a64Structural = std.content_hash.content_hash_atom(value: "frontier-probe-survey-policy-v1")
 
-fn frontier_probe_policy_revision() -> ContentHash {
-  as_content_hash_structural(structural: frontier_probe_policy_revision_atom)
+fn frontier_probe_policy_revision() -> std.content_hash.ContentHash {
+  std.content_hash.as_content_hash_structural(structural: frontier_probe_policy_revision_atom)
 }
 
-fn frontier_probe_source_roots_digest(source_roots: List<String>) -> Fnv1a64Structural {
-  fold_list(
+fn frontier_probe_source_roots_digest(source_roots: std.types.List<String>) -> std.content_hash.Fnv1a64Structural {
+  std.algebra.fold_list(
     xs: source_roots,
-    empty: content_hash_atom(value: "frontier-probe-source-roots"),
+    empty: std.content_hash.content_hash_atom(value: "frontier-probe-source-roots"),
     cons: fn(acc, root) {
-      content_hash_combine_structural(left: acc, right: content_hash_atom(value: root))
+      std.content_hash.content_hash_combine_structural(left: acc, right: std.content_hash.content_hash_atom(value: root))
     }
   )
 }
 
-fn frontier_survey_executable_sha256_holds(digest: Sha256Digest) -> Bool {
-  content_hash_validate_lower_hex_length(text: digest.hex, expected_hex_digits: 64)
+fn frontier_survey_executable_sha256_holds(digest: std.content_hash.Sha256Digest) -> Bool {
+  std.content_hash.content_hash_validate_lower_hex_length(text: digest.hex, expected_hex_digits: 64)
 }
 
-fn frontier_survey_source_roots_digest_holds(digest: Fnv1a64Structural) -> Bool {
-  content_hash_validate_lower_hex_length(text: digest.digest, expected_hex_digits: 16)
+fn frontier_survey_source_roots_digest_holds(digest: std.content_hash.Fnv1a64Structural) -> Bool {
+  std.content_hash.content_hash_validate_lower_hex_length(text: digest.digest, expected_hex_digits: 16)
 }
 
 fn frontier_survey_commit_tree_binding_holds(
-  commit: CommitSha,
-  tree: GitObjectId
+  commit: std.types.CommitSha,
+  tree: extdeps.git.object_store.GitObjectId
 ) -> Bool {
-  let result = git.Inspect.ShowTree(ref: commit as GitRef)
+  let result = extdeps.git.inspect.git.Inspect.ShowTree(ref: commit as std.types.GitRef)
   if !result.success {
     false
   } else {
-    match git_object_id_from_untagged_hex(hex: result.tree) {
-      Present { value: observed } => git_object_id_eq(left: observed, right: tree)
-      Absent => false
+    match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: result.tree) {
+      std.optional.Present { value: observed } => extdeps.git.object_store.git_object_id_eq(left: observed, right: tree)
+      std.optional.Absent => false
     }
   }
 }
@@ -200,17 +165,17 @@ fn frontier_survey_subject_eq(
   right: FrontierSurveySubject
 ) -> Bool {
   (left.source_commit == right.source_commit)
-    && git_object_id_eq(left: left.source_tree, right: right.source_tree)
+    && extdeps.git.object_store.git_object_id_eq(left: left.source_tree, right: right.source_tree)
     && (left.survey_executable.hex == right.survey_executable.hex)
     && (left.source_roots_digest.digest == right.source_roots_digest.digest)
-    && match compare_content_hash(left: left.probe_policy_revision, right: right.probe_policy_revision) {
-      ContentHashEqual => true
+    && match std.content_hash.compare_content_hash(left: left.probe_policy_revision, right: right.probe_policy_revision) {
+      std.content_hash.ContentHashEqual => true
       ContentHashDifferent => false
       ContentHashCrossFamilyIncomparable => false
     }
 }
 
-fn frontier_blocker_is_name_resolution_reason(reason: Symbol) -> Bool {
+fn frontier_blocker_is_name_resolution_reason(reason: v2.std.node.Symbol) -> Bool {
   reason == ^resolve_reason_unbound_symbol
     || reason == ^resolve_ambiguous_export
     || reason == ^resolve_reason_malformed_imported_root
@@ -223,7 +188,7 @@ fn frontier_blocker_is_name_resolution_reason(reason: Symbol) -> Bool {
     || reason == ^normalize_rejected
 }
 
-fn frontier_blocker_is_emit_surface_reason(reason: Symbol) -> Bool {
+fn frontier_blocker_is_emit_surface_reason(reason: v2.std.node.Symbol) -> Bool {
   reason == ^translate_target_bundle_malformed
     || reason == ^translate_target_bundle_duplicate_edge
     || reason == ^translate_grammar_relation_row_not_found
@@ -236,18 +201,18 @@ fn frontier_blocker_is_emit_surface_reason(reason: Symbol) -> Bool {
     || reason == ^target_use_site_ownership_lookup_ambiguous
 }
 
-fn frontier_blocker_is_realization_reason(reason: Symbol) -> Bool {
+fn frontier_blocker_is_realization_reason(reason: v2.std.node.Symbol) -> Bool {
   reason == ^compiler_import_closure_cyclic
     || reason == ^self_host_runner_not_realized
     || reason == ^emit_host_run_transport_unrealized
 }
 
-fn frontier_blocker_is_upstream_semantic_marker_reason(reason: Symbol) -> Bool {
+fn frontier_blocker_is_upstream_semantic_marker_reason(reason: v2.std.node.Symbol) -> Bool {
   reason == gate_a_flip_probe_unresolved_compiler_error_reason
 }
 
 fn frontier_upstream_semantic_refusal_from_marker_reason(
-  reason: Symbol
+  reason: v2.std.node.Symbol
 ) -> FrontierBlockerClass {
   UpstreamSemanticRefusal {
     diagnostic_class: upstream_semantic_compiler_error_class,
@@ -289,39 +254,39 @@ fn frontier_probe_located_stage_for_emit_outcome(
   }
 }
 
-fn frontier_blocker_is_probe_survey_host_reason(reason: Symbol) -> Bool {
+fn frontier_blocker_is_probe_survey_host_reason(reason: v2.std.node.Symbol) -> Bool {
   reason == frontier_probe_survey_host_runtime_error_reason
     || reason == frontier_probe_survey_host_oom_or_budget_reason
     || reason == ^probe_emit_accept_self_host_bar_unbound
 }
 
-data frontier_probe_survey_host_runtime_error_reason: Symbol = ^frontier_probe_runtime_error
+data frontier_probe_survey_host_runtime_error_reason: v2.std.node.Symbol = ^frontier_probe_runtime_error
 
-data frontier_probe_survey_host_oom_or_budget_reason: Symbol = ^frontier_probe_oom_or_budget
+data frontier_probe_survey_host_oom_or_budget_reason: v2.std.node.Symbol = ^frontier_probe_oom_or_budget
 
-data gate_a_flip_probe_unresolved_compiler_error_reason: Symbol = ^gate_a_flip_probe_unresolved_compiler_error
+data gate_a_flip_probe_unresolved_compiler_error_reason: v2.std.node.Symbol = ^gate_a_flip_probe_unresolved_compiler_error
 
-data gate_a_flip_probe_witness_std_dup_reason: Symbol = ^gate_a_flip_probe_witness_std_dup
+data gate_a_flip_probe_witness_std_dup_reason: v2.std.node.Symbol = ^gate_a_flip_probe_witness_std_dup
 
-data gate_a_flip_probe_formal_nonterminal_btree_set_ord_reason: Symbol = ^gate_a_flip_probe_formal_nonterminal_btree_set_ord
+data gate_a_flip_probe_formal_nonterminal_btree_set_ord_reason: v2.std.node.Symbol = ^gate_a_flip_probe_formal_nonterminal_btree_set_ord
 
-data curated_cargo_probe_namespace_qualified_rust_emit_reason: Symbol = ^curated_cargo_probe_namespace_qualified_rust_emit
+data curated_cargo_probe_namespace_qualified_rust_emit_reason: v2.std.node.Symbol = ^curated_cargo_probe_namespace_qualified_rust_emit
 
-data curated_cargo_probe_import_closure_cargo_refuse_reason: Symbol = ^curated_cargo_probe_import_closure_cargo_refuse
+data curated_cargo_probe_import_closure_cargo_refuse_reason: v2.std.node.Symbol = ^curated_cargo_probe_import_closure_cargo_refuse
 
-data curated_cargo_probe_emit_assemble_refuse_reason: Symbol = ^curated_cargo_probe_emit_assemble_refuse
+data curated_cargo_probe_emit_assemble_refuse_reason: v2.std.node.Symbol = ^curated_cargo_probe_emit_assemble_refuse
 
-data curated_cargo_probe_generic_type_render_reason: Symbol = ^curated_cargo_probe_generic_type_render
+data curated_cargo_probe_generic_type_render_reason: v2.std.node.Symbol = ^curated_cargo_probe_generic_type_render
 
-data curated_cargo_probe_type_ref_import_missing_reason: Symbol = ^curated_cargo_probe_type_ref_import_missing
+data curated_cargo_probe_type_ref_import_missing_reason: v2.std.node.Symbol = ^curated_cargo_probe_type_ref_import_missing
 
-data curated_cargo_probe_emit_shape_reason: Symbol = ^curated_cargo_probe_emit_shape
+data curated_cargo_probe_emit_shape_reason: v2.std.node.Symbol = ^curated_cargo_probe_emit_shape
 
-data curated_cargo_probe_struct_literal_body_reason: Symbol = ^curated_cargo_probe_struct_literal_body
+data curated_cargo_probe_struct_literal_body_reason: v2.std.node.Symbol = ^curated_cargo_probe_struct_literal_body
 
-data curated_cargo_probe_record_fold_accumulator_reason: Symbol = ^curated_cargo_probe_record_fold_accumulator
+data curated_cargo_probe_record_fold_accumulator_reason: v2.std.node.Symbol = ^curated_cargo_probe_record_fold_accumulator
 
-fn frontier_probe_survey_host_failure_reason(is_oom_or_budget: Bool) -> Symbol {
+fn frontier_probe_survey_host_failure_reason(is_oom_or_budget: Bool) -> v2.std.node.Symbol {
   if is_oom_or_budget {
     frontier_probe_survey_host_oom_or_budget_reason
   } else {
@@ -329,7 +294,7 @@ fn frontier_probe_survey_host_failure_reason(is_oom_or_budget: Bool) -> Symbol {
   }
 }
 
-fn frontier_classify_rejection_reason(reason: Symbol) -> FrontierBlockerClass {
+fn frontier_classify_rejection_reason(reason: v2.std.node.Symbol) -> FrontierBlockerClass {
   if frontier_blocker_is_name_resolution_reason(reason: reason) {
     NameResolutionGap
   } else if frontier_blocker_is_upstream_semantic_marker_reason(reason: reason) {
@@ -357,6 +322,6 @@ fn frontier_probe_blocker_rank(blocker: FrontierBlockerClass) -> Int {
   }
 }
 
-fn frontier_located_reason_is_stale_knowledge_attributed(symbol: Symbol) -> Bool {
+fn frontier_located_reason_is_stale_knowledge_attributed(symbol: v2.std.node.Symbol) -> Bool {
   symbol == gate_a_flip_probe_witness_std_dup_reason
 }

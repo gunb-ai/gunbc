@@ -1,26 +1,19 @@
 module extdeps.container.oci.reference
 
-import extdeps.container.oci.digest { OciContentDigest, render_oci_content_digest_wire }
-import extdeps.dns.domain_name { HostName, domain_name_wire }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import std.error_primitives { Result, Ok, Err }
-import std.types { Bool, Int, List, Port, String }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/opencontainers/distribution-spec/blob/main/spec.md"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.container.oci.reference",
       decl_name: "OciImageReference",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.container.oci.reference.extdeps_external_authority_anchor,
@@ -127,16 +120,16 @@ fn oci_tag_syntax(value: String) -> Bool {
 type OciTag = String where oci_tag_syntax
 
 type OciRegistry {
-  host: HostName
-  port: Port?
+  host: extdeps.dns.domain_name.HostName
+  port: std.types.Port?
 }
 
 type OciRepositoryName {
-  components: List<OciPathComponent>
+  components: std.types.List<OciPathComponent>
 }
 
 type OciReferenceIdentifier
-  = ReferenceByDigest(OciContentDigest)
+  = ReferenceByDigest(extdeps.container.oci.digest.OciContentDigest)
   | ReferenceByTag(OciTag)
 
 type OciImageReference {
@@ -150,36 +143,36 @@ type OciReferenceRejectReason
   | BadPathComponent { raw: String }
   | BadTag { raw: String }
 
-fn oci_path_component(raw: String) -> Result<OciPathComponent, OciReferenceRejectReason> {
+fn oci_path_component(raw: String) -> std.error_primitives.Result<OciPathComponent, OciReferenceRejectReason> {
   if oci_path_component_syntax(value: raw) {
-    Ok { value: raw as OciPathComponent }
+    std.error_primitives.Ok { value: raw as OciPathComponent }
   } else {
-    Err { value: BadPathComponent { raw: raw } }
+    std.error_primitives.Err { value: BadPathComponent { raw: raw } }
   }
 }
 
-fn oci_tag(raw: String) -> Result<OciTag, OciReferenceRejectReason> {
+fn oci_tag(raw: String) -> std.error_primitives.Result<OciTag, OciReferenceRejectReason> {
   if oci_tag_syntax(value: raw) {
-    Ok { value: raw as OciTag }
+    std.error_primitives.Ok { value: raw as OciTag }
   } else {
-    Err { value: BadTag { raw: raw } }
+    std.error_primitives.Err { value: BadTag { raw: raw } }
   }
 }
 
 fn oci_repository_path_components(
-  segments: List<String>,
+  segments: std.types.List<String>,
   index: Int,
-  acc: List<OciPathComponent>,
-) -> Result<List<OciPathComponent>, OciReferenceRejectReason> {
+  acc: std.types.List<OciPathComponent>,
+) -> std.error_primitives.Result<std.types.List<OciPathComponent>, OciReferenceRejectReason> {
   if index >= count(segments) {
-    Ok { value: acc }
+    std.error_primitives.Ok { value: acc }
   } else {
     match segments |> get(index) {
-      Absent => Err { value: EmptyRepositoryName }
+      Absent => std.error_primitives.Err { value: EmptyRepositoryName }
       Present { value: segment } =>
         match oci_path_component(raw: segment) {
-          Err { value: e } => Err { value: e }
-          Ok { value: component } =>
+          std.error_primitives.Err { value: e } => std.error_primitives.Err { value: e }
+          std.error_primitives.Ok { value: component } =>
             oci_repository_path_components(
               segments: segments,
               index: index + 1,
@@ -190,14 +183,14 @@ fn oci_repository_path_components(
   }
 }
 
-fn oci_repository_name(raw: String) -> Result<OciRepositoryName, OciReferenceRejectReason> {
+fn oci_repository_name(raw: String) -> std.error_primitives.Result<OciRepositoryName, OciReferenceRejectReason> {
   let segments = split(s: raw, delimiter: "/")
   if count(segments) == 0 {
-    Err { value: EmptyRepositoryName }
+    std.error_primitives.Err { value: EmptyRepositoryName }
   } else {
     match oci_repository_path_components(segments: segments, index: 0, acc: []) {
-      Err { value: e } => Err { value: e }
-      Ok { value: components } => Ok { value: OciRepositoryName { components: components } }
+      std.error_primitives.Err { value: e } => std.error_primitives.Err { value: e }
+      std.error_primitives.Ok { value: components } => std.error_primitives.Ok { value: OciRepositoryName { components: components } }
     }
   }
 }
@@ -208,9 +201,9 @@ fn oci_repository_name_wire(name: OciRepositoryName) -> String {
 
 fn oci_registry_wire(registry: OciRegistry) -> String {
   match registry.port {
-    Absent => domain_name_wire(name: registry.host.name)
+    Absent => extdeps.dns.domain_name.domain_name_wire(name: registry.host.name)
     Present { value: port } =>
-      join([domain_name_wire(name: registry.host.name), ":", to_string(port)], "")
+      join([extdeps.dns.domain_name.domain_name_wire(name: registry.host.name), ":", to_string(port)], "")
   }
 }
 
@@ -221,7 +214,7 @@ fn render_oci_image_reference(reference: OciImageReference) -> String {
       join([oci_registry_wire(registry: registry), "/", oci_repository_name_wire(name: reference.repository)], "")
   }
   match reference.identifier {
-    ReferenceByDigest(digest) => join([named, "@", render_oci_content_digest_wire(d: digest)], "")
+    ReferenceByDigest(digest) => join([named, "@", extdeps.container.oci.digest.render_oci_content_digest_wire(d: digest)], "")
     ReferenceByTag(tag) => join([named, ":", tag as String], "")
   }
 }

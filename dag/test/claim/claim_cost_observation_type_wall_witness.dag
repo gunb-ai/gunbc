@@ -1,57 +1,46 @@
 module test.claim.claim_cost_observation_type_wall_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_refused,
-  row_with_emitted_text,
-  rows_all,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn censored_population_refuses_to_compile() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module fixture.cost_censored\nimport std.types { List }\nimport v2.workflow.claim_cost_observation { RightCensoredCost, RemedyPartition, remedy_partition }\nfn size(xs: List<RightCensoredCost>) -> RemedyPartition { remedy_partition(exact: xs) }\n"))
+fn censored_population_refuses_to_compile() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fixture.cost_censored\nimport std.types { List }\nimport v2.workflow.claim_cost_observation { RightCensoredCost, RemedyPartition, remedy_partition }\nfn size(xs: List<RightCensoredCost>) -> RemedyPartition { remedy_partition(exact: xs) }\n"))
 }
 
-fn exact_population_compiles() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module fixture.cost_exact\nimport std.types { List }\nimport v2.workflow.claim_cost_observation { ExactCompletionCost, RemedyPartition, remedy_partition }\nfn size(xs: List<ExactCompletionCost>) -> RemedyPartition { remedy_partition(exact: xs) }\n"))
+fn exact_population_compiles() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fixture.cost_exact\nimport std.types { List }\nimport v2.workflow.claim_cost_observation { ExactCompletionCost, RemedyPartition, remedy_partition }\nfn size(xs: List<ExactCompletionCost>) -> RemedyPartition { remedy_partition(exact: xs) }\n"))
 }
 
-fn undefined_name_refuses_to_compile() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module fixture.cost_calibration
+fn undefined_name_refuses_to_compile() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fixture.cost_calibration
 import v2.workflow.claim_cost_observation { RemedyPartition }
 fn size() -> RemedyPartition { this_name_does_not_exist_anywhere }
 "))
 }
 
-test data probe_calibration_undefined_name_only: CompileFixtureRow =
-  row_refused(undefined_name_refuses_to_compile(), "src/fixture_cost_calibration.rs")
+test data probe_calibration_undefined_name_only: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(undefined_name_refuses_to_compile(), "src/fixture_cost_calibration.rs")
 
-fn wrong_scalar_argument_refuses_to_compile() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module fixture.cost_scalar_calibration
+fn wrong_scalar_argument_refuses_to_compile() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fixture.cost_scalar_calibration
 import v2.std.text { String }
 fn takes_int(n: Int) -> Int { n }
 fn passes_string(s: String) -> Int { takes_int(n: s) }
 "))
 }
 
-test data probe_calibration_wrong_scalar_only: CompileFixtureRow =
-  row_refused(wrong_scalar_argument_refuses_to_compile(), "src/fixture_cost_scalar_calibration.rs")
+test data probe_calibration_wrong_scalar_only: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(wrong_scalar_argument_refuses_to_compile(), "src/fixture_cost_scalar_calibration.rs")
 
-test data remedy_sizing_admits_exact_completions_and_refuses_censored_bounds: CompileFixtureRow =
-  rows_all([
-    row_refused(undefined_name_refuses_to_compile(), "src/fixture_cost_calibration.rs"),
-    row_refused(wrong_scalar_argument_refuses_to_compile(), "src/fixture_cost_scalar_calibration.rs"),
-    row_with_emitted_text(exact_population_compiles(), "src/fixture_cost_exact.rs", [], []),
-    row_refused(censored_population_refuses_to_compile(), "src/fixture_cost_censored.rs")
+test data remedy_sizing_admits_exact_completions_and_refuses_censored_bounds: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_refused(undefined_name_refuses_to_compile(), "src/fixture_cost_calibration.rs"),
+    gunbc.instruments.multi_module_compile_fixture.row_refused(wrong_scalar_argument_refuses_to_compile(), "src/fixture_cost_scalar_calibration.rs"),
+    gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(exact_population_compiles(), "src/fixture_cost_exact.rs", [], []),
+    gunbc.instruments.multi_module_compile_fixture.row_refused(censored_population_refuses_to_compile(), "src/fixture_cost_censored.rs")
   ])
 
-test data probe_exact_arm_only: CompileFixtureRow =
-  row_with_emitted_text(exact_population_compiles(), "src/fixture_cost_exact.rs", [], [])
-test data probe_censored_arm_only: CompileFixtureRow =
-  row_refused(censored_population_refuses_to_compile(), "src/fixture_cost_censored.rs")
+test data probe_exact_arm_only: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(exact_population_compiles(), "src/fixture_cost_exact.rs", [], [])
+test data probe_censored_arm_only: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(censored_population_refuses_to_compile(), "src/fixture_cost_censored.rs")

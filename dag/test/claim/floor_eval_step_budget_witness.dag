@@ -1,93 +1,49 @@
 module test.claim.floor_eval_step_budget_witness
 
-import v2.std.integer { int_gt }
-import v2.std.text { String }
-import std.types { NonEmptyStr, List }
-import std.measure { Millisecond, millisecond_count, EvalStepCount, eval_step_count, eval_step_count_value }
-import v2.workflow.required_floor {
-  ClaimSafetyOutcome, CompletedWithinSafetyLimits, SafetyInterrupted, CompletedPastSafetyLimit,
-  ClaimPreemptionReachability, CooperativelyPollable,
-  ClaimEvalStepStanding, EvalStepsWithinBudget, EvalStepsOverBudget, EvalStepsOverBudgetUnderDeclaredDrop,
-  claim_eval_step_standing, claim_eval_step_standing_blocks, claim_eval_step_standing_for_identity,
-  claim_safety_outcome, claim_safety_outcome_blocks,
-  ClaimCeilingTier, GrandfatheredTier, NewWitnessTier,
-  claim_ceiling_tier, claim_ceiling_envelope_ms, claim_ceiling_eval_step_budget,
-  claim_eval_step_budget_for_identity,
-  required_floor_claim_work_envelope_ms, required_floor_per_subject_cpu_line_ms,
-  required_floor_new_witness_envelope_ms,
-  required_floor_claim_cost_line_ms,
-  required_floor_claim_wall_safety_limit_ms,
-  required_floor_eval_step_rate_grounding,
-  new_witness_over_budget_first_remedy,
-}
-import v2.workflow.floor_eval_step_calibration {
-  EvalStepRateGrounding, RateIsTheFlooredRatio,
-  RateAboveMeasuredRatio, RateBelowMeasuredRatio,
-  eval_step_rate_grounding_holds,
-  SpecimenStepsGrounding, SpecimenStepsMatchThePin, SpecimenStepsDiffer,
-  specimen_steps_grounding, specimen_steps_grounding_holds,
-  floor_eval_step_calibration, calibration_specimen_eval_steps,
-}
-import v2.workflow.floor_eval_step_cost_drop {
-  floor_eval_step_cost_drop_holds, floor_eval_step_cost_drop_has_duplicate,
-}
-import v2.workflow.floor_grandfathered_roster {
-  GrandfatheredRemoval, WitnessDeleted, WitnessRenamed, WitnessNowInsideNewTier,
-  RosterChangeVerdict, RosterChangeAdmitted, RosterAdditionRefused, RosterRemovalWithoutDisposition,
-  roster_change_verdict, roster_change_admitted, removal_identity,
-  first_addition, first_undisposed_removal,
-  floor_grandfathered_holds, grandfathered_cut_holds, floor_grandfathered_cut_size,
-  floor_grandfathered_cut, floor_grandfathered_removals,
-  floor_grandfathered_chunk_000, floor_grandfathered_chunk_001, floor_grandfathered_chunk_002,
-  floor_grandfathered_chunk_003, floor_grandfathered_chunk_004, floor_grandfathered_chunk_005,
-  floor_grandfathered_chunk_006, floor_grandfathered_chunk_007,
-}
-import std.algebra { Cons, Empty, list_flat_map }
-import std.optional { Optional, Absent, Present }
 
-fn tier_probe_steps() -> Int {
+fn tier_probe_steps() -> std.nat.Nat {
   150000
 }
 
 test fn a_cost_between_the_ceilings_passes_for_a_grandfathered_identity() -> Bool {
-  int_gt(a: tier_probe_steps(), b: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: NewWitnessTier {})))
-    && int_gt(a: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: GrandfatheredTier {})), b: tier_probe_steps())
-    && match claim_safety_outcome(
+  v2.std.integer.int_gt(a: tier_probe_steps(), b: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})))
+    && v2.std.integer.int_gt(a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.GrandfatheredTier {})), b: tier_probe_steps())
+    && match v2.workflow.required_floor.claim_safety_outcome(
       identity: "test.claim.fixture.an_identity_in_no_floor_roster",
       reached_verdict: true,
       observed_cpu_ms: 3,
       observed_wall_ms: 42,
-      observed_eval_steps: eval_step_count(count: tier_probe_steps()),
-      eval_step_budget: claim_ceiling_eval_step_budget(tier: GrandfatheredTier {}),
-      wall_limit_ms: required_floor_claim_wall_safety_limit_ms(),
+      observed_eval_steps: std.measure.eval_step_count(count: tier_probe_steps()),
+      eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.GrandfatheredTier {})),
+      wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
       raised_by: "",
-      preemption: CooperativelyPollable,
+      preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
     ) {
-      CompletedWithinSafetyLimits => true
-      SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
-      CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => false
+      v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits => true
+      v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
+      v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => false
     }
 }
 
 test fn a_cost_between_the_ceilings_refuses_for_a_new_identity() -> Bool {
-  match claim_safety_outcome(
+  match v2.workflow.required_floor.claim_safety_outcome(
     identity: "test.claim.fixture.an_identity_in_no_floor_roster",
     reached_verdict: true,
     observed_cpu_ms: 3,
     observed_wall_ms: 42,
-    observed_eval_steps: eval_step_count(count: tier_probe_steps()),
-    eval_step_budget: claim_ceiling_eval_step_budget(tier: NewWitnessTier {}),
-    wall_limit_ms: required_floor_claim_wall_safety_limit_ms(),
+    observed_eval_steps: std.measure.eval_step_count(count: tier_probe_steps()),
+    eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {})),
+    wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
     raised_by: "",
-    preemption: CooperativelyPollable,
+    preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
   ) {
-    CompletedWithinSafetyLimits => false
-    SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
-    CompletedPastSafetyLimit { observed_cpu: cpu, observed_wall: _, preemption: _ } =>
+    v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits => false
+    v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
+    v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: cpu, observed_wall: _, preemption: _ } =>
       (cpu == 3)
-        && claim_safety_outcome_blocks(
-             CompletedPastSafetyLimit {
-               observed_cpu: 3, observed_wall: 42, preemption: CooperativelyPollable,
+        && v2.workflow.required_floor.claim_safety_outcome_blocks(
+             v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit {
+               observed_cpu: 3, observed_wall: 42, preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
              }
            )
   }
@@ -98,220 +54,220 @@ fn a_real_grandfathered_identity() -> String {
 }
 
 test fn a_renamed_grandfathered_identity_is_classified_new() -> Bool {
-  match claim_ceiling_tier(identity: a_real_grandfathered_identity()) {
-    NewWitnessTier => false
-    GrandfatheredTier =>
-      match claim_ceiling_tier(identity: "test.claim.arity_zero_import_refusal_witness.an_arity_zero_import_member_list_refuses_at_parse_renamed") {
-        GrandfatheredTier => false
-        NewWitnessTier =>
-          (claim_eval_step_budget_for_identity(identity: a_real_grandfathered_identity())
-             == claim_ceiling_eval_step_budget(tier: GrandfatheredTier {}))
-            && (claim_eval_step_budget_for_identity(identity: "test.claim.arity_zero_import_refusal_witness.an_arity_zero_import_member_list_refuses_at_parse_renamed")
-             == claim_ceiling_eval_step_budget(tier: NewWitnessTier {}))
+  match v2.workflow.required_floor.claim_ceiling_tier(identity: a_real_grandfathered_identity()) {
+    v2.workflow.required_floor.NewWitnessTier => false
+    v2.workflow.required_floor.GrandfatheredTier =>
+      match v2.workflow.required_floor.claim_ceiling_tier(identity: "test.claim.arity_zero_import_refusal_witness.an_arity_zero_import_member_list_refuses_at_parse_renamed") {
+        v2.workflow.required_floor.GrandfatheredTier => false
+        v2.workflow.required_floor.NewWitnessTier =>
+          (v2.workflow.required_floor.claim_eval_step_budget_for_identity(identity: a_real_grandfathered_identity())
+             == v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.GrandfatheredTier {}))
+            && (v2.workflow.required_floor.claim_eval_step_budget_for_identity(identity: "test.claim.arity_zero_import_refusal_witness.an_arity_zero_import_member_list_refuses_at_parse_renamed")
+             == v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {}))
       }
   }
 }
 
 test fn the_roster_identity_join_is_exact_in_both_directions() -> Bool {
-  floor_grandfathered_holds(name: a_real_grandfathered_identity())
-    && (floor_grandfathered_holds(name: "test.claim.this.identity.was.never.on.the.floor") == false)
+  v2.workflow.floor_grandfathered_roster.floor_grandfathered_holds(name: a_real_grandfathered_identity())
+    && (v2.workflow.floor_grandfathered_roster.floor_grandfathered_holds(name: "test.claim.this.identity.was.never.on.the.floor") == false)
 }
 
 test fn the_roster_is_not_truncated() -> Bool {
-  int_gt(a: floor_grandfathered_cut_size(), b: 3000)
+  v2.std.integer.int_gt(a: v2.workflow.floor_grandfathered_roster.floor_grandfathered_cut_size(), b: 3000)
 }
 
 test fn the_withdrawn_structural_fixture_identity_is_no_longer_grandfathered() -> Bool {
-  (floor_grandfathered_holds(name: "v2.test.claim.self_host.production_qualification_origin_probe_witness.witness_structural_fixture_module_reached_by_symbol_reference") == false)
-    && (match claim_ceiling_tier(identity: "v2.test.claim.self_host.production_qualification_origin_probe_witness.witness_structural_fixture_module_reached_by_symbol_reference") {
-          GrandfatheredTier => false
-          NewWitnessTier => (claim_eval_step_budget_for_identity(identity: "v2.test.claim.self_host.production_qualification_origin_probe_witness.witness_structural_fixture_module_reached_by_symbol_reference") == claim_ceiling_eval_step_budget(tier: NewWitnessTier {}))
+  (v2.workflow.floor_grandfathered_roster.floor_grandfathered_holds(name: "v2.test.claim.self_host.production_qualification_origin_probe_witness.witness_structural_fixture_module_reached_by_symbol_reference") == false)
+    && (match v2.workflow.required_floor.claim_ceiling_tier(identity: "v2.test.claim.self_host.production_qualification_origin_probe_witness.witness_structural_fixture_module_reached_by_symbol_reference") {
+          v2.workflow.required_floor.GrandfatheredTier => false
+          v2.workflow.required_floor.NewWitnessTier => (v2.workflow.required_floor.claim_eval_step_budget_for_identity(identity: "v2.test.claim.self_host.production_qualification_origin_probe_witness.witness_structural_fixture_module_reached_by_symbol_reference") == v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {}))
         })
 }
 
-fn fixture_current_roster() -> List<String> {
-  Cons { head: "m.a", tail: Cons { head: "m.b", tail: Cons { head: "m.c", tail: Empty {} } } }
+fn fixture_current_roster() -> std.types.List<String> {
+  std.algebra.Cons { head: "m.a", tail: std.algebra.Cons { head: "m.b", tail: std.algebra.Cons { head: "m.c", tail: std.algebra.Empty {} } } }
 }
 
 test fn a_roster_addition_refuses() -> Bool {
-  match roster_change_verdict(
+  match v2.workflow.floor_grandfathered_roster.roster_change_verdict(
     current: fixture_current_roster(),
-    proposed: Cons { head: "m.a", tail: Cons { head: "m.b", tail: Cons { head: "m.c", tail: Cons { head: "m.NEW", tail: Empty {} } } } },
+    proposed: (std.algebra.Cons { head: "m.a", tail: (std.algebra.Cons { head: "m.b", tail: (std.algebra.Cons { head: "m.c", tail: (std.algebra.Cons { head: "m.NEW", tail: (std.algebra.Empty {}) }) }) }) }),
     removals: [],
   ) {
-    RosterChangeAdmitted => false
-    RosterRemovalWithoutDisposition { removed: _ } => false
-    RosterAdditionRefused { added: a } => (a == "m.NEW")
+    v2.workflow.floor_grandfathered_roster.RosterChangeAdmitted => false
+    v2.workflow.floor_grandfathered_roster.RosterRemovalWithoutDisposition { removed: _ } => false
+    v2.workflow.floor_grandfathered_roster.RosterAdditionRefused { added: a } => (a == "m.NEW")
   }
 }
 
 test fn a_removal_without_a_typed_disposition_refuses() -> Bool {
-  match roster_change_verdict(
+  match v2.workflow.floor_grandfathered_roster.roster_change_verdict(
     current: fixture_current_roster(),
-    proposed: Cons { head: "m.a", tail: Cons { head: "m.c", tail: Empty {} } },
+    proposed: (std.algebra.Cons { head: "m.a", tail: (std.algebra.Cons { head: "m.c", tail: (std.algebra.Empty {}) }) }),
     removals: [],
   ) {
-    RosterChangeAdmitted => false
-    RosterAdditionRefused { added: _ } => false
-    RosterRemovalWithoutDisposition { removed: r } => (r == "m.b")
+    v2.workflow.floor_grandfathered_roster.RosterChangeAdmitted => false
+    v2.workflow.floor_grandfathered_roster.RosterAdditionRefused { added: _ } => false
+    v2.workflow.floor_grandfathered_roster.RosterRemovalWithoutDisposition { removed: r } => (r == "m.b")
   }
 }
 
 test fn a_removal_with_a_typed_disposition_is_admitted() -> Bool {
-  roster_change_admitted(
-    verdict: roster_change_verdict(
+  v2.workflow.floor_grandfathered_roster.roster_change_admitted(
+    verdict: v2.workflow.floor_grandfathered_roster.roster_change_verdict(
       current: fixture_current_roster(),
-      proposed: Cons { head: "m.a", tail: Cons { head: "m.c", tail: Empty {} } },
-      removals: Cons {
-        head: WitnessDeleted {
-          identity: "m.b" as NonEmptyStr,
-          deleted_in: "the change that deleted the witness" as NonEmptyStr,
+      proposed: std.algebra.Cons { head: "m.a", tail: std.algebra.Cons { head: "m.c", tail: std.algebra.Empty {} } },
+      removals: std.algebra.Cons {
+        head: v2.workflow.floor_grandfathered_roster.WitnessDeleted {
+          identity: "m.b" as std.types.NonEmptyStr,
+          deleted_in: "the change that deleted the witness" as std.types.NonEmptyStr,
         },
-        tail: Empty {},
+        tail: std.algebra.Empty {},
       },
     )
   )
 }
 
 test fn a_rename_disposition_retires_the_old_row_and_does_not_admit_the_new_one() -> Bool {
-  roster_change_admitted(
-    verdict: roster_change_verdict(
+  v2.workflow.floor_grandfathered_roster.roster_change_admitted(
+    verdict: v2.workflow.floor_grandfathered_roster.roster_change_verdict(
       current: fixture_current_roster(),
-      proposed: Cons { head: "m.a", tail: Cons { head: "m.c", tail: Empty {} } },
-      removals: Cons {
-        head: WitnessRenamed {
-          previous_identity: "m.b" as NonEmptyStr,
-          new_identity: "m.b_renamed" as NonEmptyStr,
-          renamed_in: "the change that renamed the witness" as NonEmptyStr,
+      proposed: std.algebra.Cons { head: "m.a", tail: std.algebra.Cons { head: "m.c", tail: std.algebra.Empty {} } },
+      removals: std.algebra.Cons {
+        head: v2.workflow.floor_grandfathered_roster.WitnessRenamed {
+          previous_identity: "m.b" as std.types.NonEmptyStr,
+          new_identity: "m.b_renamed" as std.types.NonEmptyStr,
+          renamed_in: "the change that renamed the witness" as std.types.NonEmptyStr,
         },
-        tail: Empty {},
+        tail: std.algebra.Empty {},
       },
     )
-  ) && (roster_change_admitted(
-    verdict: roster_change_verdict(
+  ) && (v2.workflow.floor_grandfathered_roster.roster_change_admitted(
+    verdict: v2.workflow.floor_grandfathered_roster.roster_change_verdict(
       current: fixture_current_roster(),
-      proposed: Cons { head: "m.a", tail: Cons { head: "m.b_renamed", tail: Cons { head: "m.c", tail: Empty {} } } },
-      removals: Cons {
-        head: WitnessRenamed {
-          previous_identity: "m.b" as NonEmptyStr,
-          new_identity: "m.b_renamed" as NonEmptyStr,
-          renamed_in: "the change that renamed the witness" as NonEmptyStr,
+      proposed: std.algebra.Cons { head: "m.a", tail: std.algebra.Cons { head: "m.b_renamed", tail: std.algebra.Cons { head: "m.c", tail: std.algebra.Empty {} } } },
+      removals: std.algebra.Cons {
+        head: v2.workflow.floor_grandfathered_roster.WitnessRenamed {
+          previous_identity: "m.b" as std.types.NonEmptyStr,
+          new_identity: "m.b_renamed" as std.types.NonEmptyStr,
+          renamed_in: "the change that renamed the witness" as std.types.NonEmptyStr,
         },
-        tail: Empty {},
+        tail: std.algebra.Empty {},
       },
     )
   ) == false)
 }
 
 test fn a_claim_far_over_the_cpu_line_with_in_budget_steps_passes_on_either_tier() -> Bool {
-  cpu_does_not_gate(budget: claim_ceiling_eval_step_budget(tier: GrandfatheredTier {}))
-    && cpu_does_not_gate(budget: claim_ceiling_eval_step_budget(tier: NewWitnessTier {}))
+  cpu_does_not_gate(budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.GrandfatheredTier {}))
+    && cpu_does_not_gate(budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {}))
 }
 
-fn cpu_does_not_gate(budget: EvalStepCount) -> Bool {
-  match claim_safety_outcome(
+fn cpu_does_not_gate(budget: std.measure.EvalStepCount) -> Bool {
+  match v2.workflow.required_floor.claim_safety_outcome(
     identity: "test.claim.fixture.an_identity_in_no_floor_roster",
     reached_verdict: true,
     observed_cpu_ms: 4000,
     observed_wall_ms: 4200,
-    observed_eval_steps: eval_step_count(count: 2884),
+    observed_eval_steps: std.measure.eval_step_count(count: 2884),
     eval_step_budget: budget,
-    wall_limit_ms: required_floor_claim_wall_safety_limit_ms(),
+    wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
     raised_by: "",
-    preemption: CooperativelyPollable,
+    preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
   ) {
-    SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
-    CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => false
-    CompletedWithinSafetyLimits =>
-      int_gt(a: 4000, b: required_floor_claim_cost_line_ms())
-        && int_gt(a: 4000, b: millisecond_count(m: required_floor_per_subject_cpu_line_ms()))
+    v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
+    v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => false
+    v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits =>
+      v2.std.integer.int_gt(a: 4000, b: v2.workflow.required_floor.required_floor_claim_cost_line_ms())
+        && v2.std.integer.int_gt(a: 4000, b: std.measure.millisecond_count(m: v2.workflow.required_floor.required_floor_per_subject_cpu_line_ms()))
   }
 }
 
 test fn the_cpu_observation_is_still_carried_when_another_limit_fires() -> Bool {
-  match claim_safety_outcome(
+  match v2.workflow.required_floor.claim_safety_outcome(
     identity: "test.claim.fixture.an_identity_in_no_floor_roster",
     reached_verdict: true,
     observed_cpu_ms: 4000,
-    observed_wall_ms: std.integer.int_add(a: required_floor_claim_wall_safety_limit_ms(), b: 1),
-    observed_eval_steps: eval_step_count(count: 2884),
-    eval_step_budget: claim_ceiling_eval_step_budget(tier: GrandfatheredTier {}),
-    wall_limit_ms: required_floor_claim_wall_safety_limit_ms(),
+    observed_wall_ms: v2.std.integer.int_add(a: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(), b: 1),
+    observed_eval_steps: std.measure.eval_step_count(count: 2884),
+    eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.GrandfatheredTier {})),
+    wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
     raised_by: "",
-    preemption: CooperativelyPollable,
+    preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
   ) {
-    CompletedWithinSafetyLimits => false
-    SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
-    CompletedPastSafetyLimit { observed_cpu: cpu, observed_wall: wall, preemption: _ } =>
-      (cpu == 4000) && (wall == std.integer.int_add(a: required_floor_claim_wall_safety_limit_ms(), b: 1))
+    v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits => false
+    v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
+    v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: cpu, observed_wall: wall, preemption: _ } =>
+      (cpu == 4000) && (wall == v2.std.integer.int_add(a: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(), b: 1))
   }
 }
 
 test fn the_pinned_rate_is_the_floored_ratio_of_its_own_sample() -> Bool {
-  eval_step_rate_grounding_holds(grounding: required_floor_eval_step_rate_grounding())
+  v2.workflow.floor_eval_step_calibration.eval_step_rate_grounding_holds(grounding: v2.workflow.required_floor.required_floor_eval_step_rate_grounding())
 }
 
 test fn both_ceilings_are_the_same_conversion_over_different_policy_inputs() -> Bool {
-  (millisecond_count(m: claim_ceiling_envelope_ms(tier: GrandfatheredTier {}))
-     == millisecond_count(m: required_floor_claim_work_envelope_ms()))
-    && (millisecond_count(m: claim_ceiling_envelope_ms(tier: NewWitnessTier {}))
-     == millisecond_count(m: required_floor_new_witness_envelope_ms()))
-    && int_gt(
-         a: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: GrandfatheredTier {})),
-         b: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: NewWitnessTier {})),
+  (std.measure.millisecond_count(m: v2.workflow.required_floor.claim_ceiling_envelope_ms(tier: v2.workflow.required_floor.GrandfatheredTier {}))
+     == std.measure.millisecond_count(m: v2.workflow.required_floor.required_floor_claim_work_envelope_ms()))
+    && (std.measure.millisecond_count(m: v2.workflow.required_floor.claim_ceiling_envelope_ms(tier: v2.workflow.required_floor.NewWitnessTier {}))
+     == std.measure.millisecond_count(m: v2.workflow.required_floor.required_floor_new_witness_envelope_ms()))
+    && v2.std.integer.int_gt(
+         a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.GrandfatheredTier {})),
+         b: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})),
        )
 }
 
 test fn the_eval_step_standing_carries_both_figures_in_its_refusing_arm() -> Bool {
-  match claim_eval_step_standing(
-    observed_eval_steps: eval_step_count(
-      count: std.integer.int_add(
-        a: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: NewWitnessTier {})),
+  match v2.workflow.required_floor.claim_eval_step_standing(
+    observed_eval_steps: std.measure.eval_step_count(
+      count: std.nat.nat_add(
+        a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {}))),
         b: 1,
       ),
     ),
-    budget_steps: claim_ceiling_eval_step_budget(tier: NewWitnessTier {}),
+    budget_steps: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {})),
   ) {
-    EvalStepsWithinBudget { observed_steps: _, budget_steps: _ } => false
-    EvalStepsOverBudgetUnderDeclaredDrop { observed_steps: _, budget_steps: _ } => false
-    EvalStepsOverBudget { observed_steps: observed, budget_steps: budget } =>
-      (eval_step_count_value(s: observed)
-         == std.integer.int_add(
-              a: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: NewWitnessTier {})),
+    v2.workflow.required_floor.EvalStepsWithinBudget { observed_steps: _, budget_steps: _ } => false
+    v2.workflow.required_floor.EvalStepsOverBudgetUnderDeclaredDrop { observed_steps: _, budget_steps: _ } => false
+    v2.workflow.required_floor.EvalStepsOverBudget { observed_steps: observed, budget_steps: budget } =>
+      (std.measure.eval_step_count_value(s: observed)
+         == v2.std.integer.int_add(
+              a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})),
               b: 1,
             ))
-        && (eval_step_count_value(s: budget)
-         == eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: NewWitnessTier {})))
-        && claim_eval_step_standing_blocks(
-             standing: EvalStepsOverBudget { observed_steps: observed, budget_steps: budget }
+        && (std.measure.eval_step_count_value(s: budget)
+         == std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})))
+        && v2.workflow.required_floor.claim_eval_step_standing_blocks(
+             standing: v2.workflow.required_floor.EvalStepsOverBudget { observed_steps: observed, budget_steps: budget }
            )
   }
 }
 
 test fn the_new_witness_remedy_names_the_primitive_by_symbol() -> Bool {
-  string_contains(s: new_witness_over_budget_first_remedy(), pattern: "map_insert")
-    && string_contains(s: new_witness_over_budget_first_remedy(), pattern: "map_lookup")
-    && (string_contains(s: new_witness_over_budget_first_remedy(), pattern: "CHECK n") == false)
+  string_contains(s: v2.workflow.required_floor.new_witness_over_budget_first_remedy(), pattern: "map_insert")
+    && string_contains(s: v2.workflow.required_floor.new_witness_over_budget_first_remedy(), pattern: "map_lookup")
+    && (string_contains(s: v2.workflow.required_floor.new_witness_over_budget_first_remedy(), pattern: "CHECK n") == false)
 }
 
 test fn every_declared_removal_names_a_cut_row_and_has_left_the_roster() -> Bool {
-  removals_are_present(removals: floor_grandfathered_removals)
-    && all_removals_name_cut_members(removals: floor_grandfathered_removals)
-    && all_removals_have_left(removals: floor_grandfathered_removals)
+  removals_are_present(removals: v2.workflow.floor_grandfathered_roster.floor_grandfathered_removals)
+    && all_removals_name_cut_members(removals: v2.workflow.floor_grandfathered_roster.floor_grandfathered_removals)
+    && all_removals_have_left(removals: v2.workflow.floor_grandfathered_roster.floor_grandfathered_removals)
 }
 
-fn removals_are_present(removals: List<GrandfatheredRemoval>) -> Bool {
+fn removals_are_present(removals: std.types.List<v2.workflow.floor_grandfathered_roster.GrandfatheredRemoval>) -> Bool {
   match removals {
-    Empty {} => false
-    Cons { head: _, tail: _ } => true
+    std.algebra.Empty {} => false
+    std.algebra.Cons { head: _, tail: _ } => true
   }
 }
 
-fn all_removals_name_cut_members(removals: List<GrandfatheredRemoval>) -> Bool {
+fn all_removals_name_cut_members(removals: std.types.List<v2.workflow.floor_grandfathered_roster.GrandfatheredRemoval>) -> Bool {
   match removals {
-    Empty {} => true
-    Cons { head: r, tail: rest } =>
-      if grandfathered_cut_holds(name: removal_identity(removal: r)) {
+    std.algebra.Empty {} => true
+    std.algebra.Cons { head: r, tail: rest } =>
+      if v2.workflow.floor_grandfathered_roster.grandfathered_cut_holds(name: v2.workflow.floor_grandfathered_roster.removal_identity(removal: r)) {
         all_removals_name_cut_members(removals: rest)
       } else {
         false
@@ -319,11 +275,11 @@ fn all_removals_name_cut_members(removals: List<GrandfatheredRemoval>) -> Bool {
   }
 }
 
-fn all_removals_have_left(removals: List<GrandfatheredRemoval>) -> Bool {
+fn all_removals_have_left(removals: std.types.List<v2.workflow.floor_grandfathered_roster.GrandfatheredRemoval>) -> Bool {
   match removals {
-    Empty {} => true
-    Cons { head: r, tail: rest } =>
-      if floor_grandfathered_holds(name: removal_identity(removal: r)) {
+    std.algebra.Empty {} => true
+    std.algebra.Cons { head: r, tail: rest } =>
+      if v2.workflow.floor_grandfathered_roster.floor_grandfathered_holds(name: v2.workflow.floor_grandfathered_roster.removal_identity(removal: r)) {
         false
       } else {
         all_removals_have_left(removals: rest)
@@ -332,23 +288,23 @@ fn all_removals_have_left(removals: List<GrandfatheredRemoval>) -> Bool {
 }
 
 test fn the_observed_specimen_step_count_matching_the_pin_holds() -> Bool {
-  specimen_steps_grounding_holds(
-    grounding: specimen_steps_grounding(
-      calibration: floor_eval_step_calibration,
-      observed_eval_steps: eval_step_count_value(
-        s: calibration_specimen_eval_steps(calibration: floor_eval_step_calibration)
+  v2.workflow.floor_eval_step_calibration.specimen_steps_grounding_holds(
+    grounding: v2.workflow.floor_eval_step_calibration.specimen_steps_grounding(
+      calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration,
+      observed_eval_steps: std.measure.eval_step_count_value(
+        s: v2.workflow.floor_eval_step_calibration.calibration_specimen_eval_steps(calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration)
       ),
     )
   )
 }
 
 test fn an_observed_specimen_step_count_that_moved_refuses() -> Bool {
-  !specimen_steps_grounding_holds(
-    grounding: specimen_steps_grounding(
-      calibration: floor_eval_step_calibration,
-      observed_eval_steps: std.integer.int_add(
-        a: eval_step_count_value(
-          s: calibration_specimen_eval_steps(calibration: floor_eval_step_calibration)
+  !v2.workflow.floor_eval_step_calibration.specimen_steps_grounding_holds(
+    grounding: v2.workflow.floor_eval_step_calibration.specimen_steps_grounding(
+      calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration,
+      observed_eval_steps: v2.std.integer.int_add(
+        a: std.measure.eval_step_count_value(
+          s: v2.workflow.floor_eval_step_calibration.calibration_specimen_eval_steps(calibration: v2.workflow.floor_eval_step_calibration.floor_eval_step_calibration)
         ),
         b: 1,
       ),
@@ -357,29 +313,29 @@ test fn an_observed_specimen_step_count_that_moved_refuses() -> Bool {
 }
 
 test fn the_calibration_specimen_is_not_grandfathered() -> Bool {
-  floor_grandfathered_holds(
+  v2.workflow.floor_grandfathered_roster.floor_grandfathered_holds(
     name: "test.claim.floor_eval_step_calibration_specimen.calibration_specimen_performs_its_declared_work",
   ) == false
 }
 
 test fn the_eval_step_standing_witness_is_not_grandfathered() -> Bool {
-  floor_grandfathered_holds(
+  v2.workflow.floor_grandfathered_roster.floor_grandfathered_holds(
     name: "test.claim.floor_eval_step_budget_witness.the_eval_step_standing_carries_both_figures_in_its_refusing_arm",
   ) == false
 }
 
 test fn the_cpu_observation_witness_is_not_grandfathered() -> Bool {
-  floor_grandfathered_holds(
+  v2.workflow.floor_grandfathered_roster.floor_grandfathered_holds(
     name: "test.claim.floor_eval_step_budget_witness.the_cpu_observation_is_still_carried_when_another_limit_fires",
   ) == false
 }
 
 test fn a_struck_identity_selects_the_new_witness_tier() -> Bool {
-  match claim_ceiling_tier(
+  match v2.workflow.required_floor.claim_ceiling_tier(
     identity: "test.claim.floor_eval_step_calibration_specimen.calibration_specimen_performs_its_declared_work",
   ) {
-    GrandfatheredTier => false
-    NewWitnessTier => true
+    v2.workflow.required_floor.GrandfatheredTier => false
+    v2.workflow.required_floor.NewWitnessTier => true
   }
 }
 
@@ -387,110 +343,110 @@ fn drop_member_identity() -> String {
   "test.claim.roadmap.roadmap_authority.witness_projected_dependency_edges_include_active_edges"
 }
 
-fn drop_probe_steps() -> EvalStepCount {
-  eval_step_count(
-    count: std.integer.int_add(a: eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: NewWitnessTier {})), b: 1),
+fn drop_probe_steps() -> std.measure.EvalStepCount {
+  std.measure.eval_step_count(
+    count: std.nat.nat_add(a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})), b: 1),
   )
 }
 
 test fn an_over_budget_identity_outside_the_declared_drop_still_refuses() -> Bool {
-  (floor_eval_step_cost_drop_holds(name: "test.claim.fixture.an_identity_in_no_floor_roster") == false)
-    && match claim_safety_outcome(
+  (v2.workflow.floor_eval_step_cost_drop.floor_eval_step_cost_drop_holds(name: "test.claim.fixture.an_identity_in_no_floor_roster") == false)
+    && match v2.workflow.required_floor.claim_safety_outcome(
       identity: "test.claim.fixture.an_identity_in_no_floor_roster",
       reached_verdict: true,
       observed_cpu_ms: 3,
       observed_wall_ms: 42,
       observed_eval_steps: drop_probe_steps(),
-      eval_step_budget: claim_ceiling_eval_step_budget(tier: NewWitnessTier {}),
-      wall_limit_ms: required_floor_claim_wall_safety_limit_ms(),
+      eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {})),
+      wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
       raised_by: "",
-      preemption: CooperativelyPollable,
+      preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
     ) {
-      CompletedWithinSafetyLimits => false
-      SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
-      CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => true
+      v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits => false
+      v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
+      v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => true
     }
 }
 
 test fn an_over_budget_member_of_the_declared_drop_is_reported_not_refused() -> Bool {
-  match claim_eval_step_standing_for_identity(
+  match v2.workflow.required_floor.claim_eval_step_standing_for_identity(
     identity: drop_member_identity(),
     observed_eval_steps: drop_probe_steps(),
-    budget_steps: claim_ceiling_eval_step_budget(tier: NewWitnessTier {}),
+    budget_steps: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {})),
   ) {
-    EvalStepsWithinBudget { observed_steps: _, budget_steps: _ } => false
-    EvalStepsOverBudget { observed_steps: _, budget_steps: _ } => false
-    EvalStepsOverBudgetUnderDeclaredDrop { observed_steps: o, budget_steps: b } =>
-      (eval_step_count_value(s: o) == eval_step_count_value(s: drop_probe_steps()))
-        && (eval_step_count_value(s: b) == eval_step_count_value(s: claim_ceiling_eval_step_budget(tier: NewWitnessTier {})))
-        && match claim_safety_outcome(
+    v2.workflow.required_floor.EvalStepsWithinBudget { observed_steps: _, budget_steps: _ } => false
+    v2.workflow.required_floor.EvalStepsOverBudget { observed_steps: _, budget_steps: _ } => false
+    v2.workflow.required_floor.EvalStepsOverBudgetUnderDeclaredDrop { observed_steps: o, budget_steps: b } =>
+      (std.measure.eval_step_count_value(s: o) == std.measure.eval_step_count_value(s: drop_probe_steps()))
+        && (std.measure.eval_step_count_value(s: b) == std.measure.eval_step_count_value(s: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: v2.workflow.required_floor.NewWitnessTier {})))
+        && match v2.workflow.required_floor.claim_safety_outcome(
           identity: drop_member_identity(),
           reached_verdict: true,
           observed_cpu_ms: 3,
           observed_wall_ms: 42,
           observed_eval_steps: drop_probe_steps(),
-          eval_step_budget: claim_ceiling_eval_step_budget(tier: NewWitnessTier {}),
-          wall_limit_ms: required_floor_claim_wall_safety_limit_ms(),
+          eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {})),
+          wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
           raised_by: "",
-          preemption: CooperativelyPollable,
+          preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
         ) {
-          CompletedWithinSafetyLimits => true
-          SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
-          CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => false
+          v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits => true
+          v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
+          v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => false
         }
   }
 }
 
 test fn a_member_of_the_declared_drop_still_blocks_on_the_wall() -> Bool {
-  match claim_safety_outcome(
+  match v2.workflow.required_floor.claim_safety_outcome(
     identity: drop_member_identity(),
     reached_verdict: true,
     observed_cpu_ms: 3,
-    observed_wall_ms: std.integer.int_add(a: required_floor_claim_wall_safety_limit_ms(), b: 1),
+    observed_wall_ms: v2.std.integer.int_add(a: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(), b: 1),
     observed_eval_steps: drop_probe_steps(),
-    eval_step_budget: claim_ceiling_eval_step_budget(tier: NewWitnessTier {}),
-    wall_limit_ms: required_floor_claim_wall_safety_limit_ms(),
+    eval_step_budget: v2.workflow.required_floor.claim_ceiling_eval_step_budget(tier: (v2.workflow.required_floor.NewWitnessTier {})),
+    wall_limit_ms: v2.workflow.required_floor.required_floor_claim_wall_safety_limit_ms(),
     raised_by: "",
-    preemption: CooperativelyPollable,
+    preemption: v2.workflow.floor_terminal_ledger.CooperativelyPollable,
   ) {
-    CompletedWithinSafetyLimits => false
-    SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
-    CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => true
+    v2.workflow.floor_terminal_ledger.CompletedWithinSafetyLimits => false
+    v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: _, elapsed_cpu_at_least: _, elapsed_wall_at_least: _ } => false
+    v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: _, observed_wall: _, preemption: _ } => true
   }
 }
 
 test fn the_declared_drop_roster_has_no_duplicate_identity() -> Bool {
-  floor_eval_step_cost_drop_has_duplicate() == false
+  v2.workflow.floor_eval_step_cost_drop.floor_eval_step_cost_drop_has_duplicate() == false
 }
 
 
-fn struck_live_identities() -> List<String> {
-  Cons {
+fn struck_live_identities() -> std.types.List<String> {
+  std.algebra.Cons {
     head: "test.claim.floor_eval_step_budget_witness.the_cpu_observation_is_still_carried_when_another_limit_fires",
-    tail: Cons {
+    tail: std.algebra.Cons {
       head: "test.claim.floor_eval_step_budget_witness.the_eval_step_standing_carries_both_figures_in_its_refusing_arm",
-      tail: Cons {
+      tail: std.algebra.Cons {
         head: "test.claim.floor_eval_step_calibration_specimen.calibration_specimen_performs_its_declared_work",
-        tail: Empty {},
+        tail: std.algebra.Empty {},
       },
     },
   }
 }
 
-fn every_identity_refused_as_an_addition(xs: List<String>) -> Bool {
+fn every_identity_refused_as_an_addition(xs: std.types.List<String>) -> Bool {
   match xs {
-    Empty {} => true
-    Cons { head: name, tail: rest } =>
-      let verdict = roster_change_verdict(
-        current: floor_grandfathered_cut(),
-        proposed: Cons { head: name, tail: Empty {} },
-        removals: floor_grandfathered_removals,
+    std.algebra.Empty {} => true
+    std.algebra.Cons { head: name, tail: rest } =>
+      let verdict = v2.workflow.floor_grandfathered_roster.roster_change_verdict(
+        current: v2.workflow.floor_grandfathered_roster.floor_grandfathered_cut(),
+        proposed: std.algebra.Cons { head: name, tail: std.algebra.Empty {} },
+        removals: v2.workflow.floor_grandfathered_roster.floor_grandfathered_removals,
       )
       match verdict {
-        RosterAdditionRefused { added: a } =>
-          (a == name) && (roster_change_admitted(verdict: verdict) == false) && every_identity_refused_as_an_addition(xs: rest)
-        RosterChangeAdmitted => false
-        RosterRemovalWithoutDisposition { removed: _ } => false
+        v2.workflow.floor_grandfathered_roster.RosterAdditionRefused { added: a } =>
+          (a == name) && (v2.workflow.floor_grandfathered_roster.roster_change_admitted(verdict: verdict) == false) && every_identity_refused_as_an_addition(xs: rest)
+        v2.workflow.floor_grandfathered_roster.RosterChangeAdmitted => false
+        v2.workflow.floor_grandfathered_roster.RosterRemovalWithoutDisposition { removed: _ } => false
       }
   }
 }
@@ -503,40 +459,40 @@ fn retired_live_identity() -> String {
   "v2.test.claim.cross_tree_import_model.witness_closure_denied_on_less_fundamental_holds"
 }
 
-fn live_disposition_rows_except(name: String) -> List<GrandfatheredRemoval> {
+fn live_disposition_rows_except(name: String) -> std.types.List<v2.workflow.floor_grandfathered_roster.GrandfatheredRemoval> {
   filter(
-    xs: floor_grandfathered_removals,
-    predicate: fn(r) { removal_identity(removal: r) != name },
+    xs: v2.workflow.floor_grandfathered_roster.floor_grandfathered_removals,
+    predicate: fn(r) { v2.workflow.floor_grandfathered_roster.removal_identity(removal: r) != name },
   )
 }
 
 test fn the_live_roster_does_not_refuse_a_row_its_cut_holds() -> Bool {
-  match first_addition(
-    current: floor_grandfathered_cut(),
-    proposed: Cons { head: retired_live_identity(), tail: Empty {} },
+  match v2.workflow.floor_grandfathered_roster.first_addition(
+    current: v2.workflow.floor_grandfathered_roster.floor_grandfathered_cut(),
+    proposed: (std.algebra.Cons { head: retired_live_identity(), tail: (std.algebra.Empty {}) }),
   ) {
-    Present { value: _ } => false
-    Absent {} => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent {} => true
   }
 }
 
-fn eight_live_chunks_of_the_roster() -> List<String> {
-  list_flat_map(
-    xs: Cons {
-      head: floor_grandfathered_chunk_000(),
-      tail: Cons {
-        head: floor_grandfathered_chunk_001(),
-        tail: Cons {
-          head: floor_grandfathered_chunk_002(),
-          tail: Cons {
-            head: floor_grandfathered_chunk_003(),
-            tail: Cons {
-              head: floor_grandfathered_chunk_004(),
-              tail: Cons {
-                head: floor_grandfathered_chunk_005(),
-                tail: Cons {
-                  head: floor_grandfathered_chunk_006(),
-                  tail: Cons { head: floor_grandfathered_chunk_007(), tail: Empty {} },
+fn eight_live_chunks_of_the_roster() -> std.types.List<String> {
+  std.algebra.list_flat_map(
+    xs: std.algebra.Cons {
+      head: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunk_000(),
+      tail: std.algebra.Cons {
+        head: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunk_001(),
+        tail: std.algebra.Cons {
+          head: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunk_002(),
+          tail: std.algebra.Cons {
+            head: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunk_003(),
+            tail: std.algebra.Cons {
+              head: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunk_004(),
+              tail: std.algebra.Cons {
+                head: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunk_005(),
+                tail: std.algebra.Cons {
+                  head: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunk_006(),
+                  tail: std.algebra.Cons { head: v2.workflow.floor_grandfathered_roster.floor_grandfathered_chunk_007(), tail: std.algebra.Empty {} },
                 },
               },
             },
@@ -549,23 +505,23 @@ fn eight_live_chunks_of_the_roster() -> List<String> {
 }
 
 test fn a_live_row_that_left_the_roster_with_its_disposition_withheld_refuses_the_fold() -> Bool {
-  match first_undisposed_removal(
-    current: Cons { head: retired_live_identity(), tail: Empty {} },
+  match v2.workflow.floor_grandfathered_roster.first_undisposed_removal(
+    current: (std.algebra.Cons { head: retired_live_identity(), tail: (std.algebra.Empty {}) }),
     proposed: eight_live_chunks_of_the_roster(),
     removals: live_disposition_rows_except(name: retired_live_identity()),
   ) {
-    Present { value: name } => name == retired_live_identity()
-    Absent {} => false
+    std.optional.Present { value: name } => name == retired_live_identity()
+    std.optional.Absent {} => false
   }
 }
 
 test fn the_live_disposition_rows_dispose_the_live_row_they_name() -> Bool {
-  match first_undisposed_removal(
-    current: Cons { head: retired_live_identity(), tail: Empty {} },
+  match v2.workflow.floor_grandfathered_roster.first_undisposed_removal(
+    current: (std.algebra.Cons { head: retired_live_identity(), tail: (std.algebra.Empty {}) }),
     proposed: eight_live_chunks_of_the_roster(),
-    removals: floor_grandfathered_removals,
+    removals: v2.workflow.floor_grandfathered_roster.floor_grandfathered_removals,
   ) {
-    Present { value: _ } => false
-    Absent {} => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent {} => true
   }
 }

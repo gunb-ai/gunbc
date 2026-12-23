@@ -1,39 +1,29 @@
 module v2.std.operation_declaration
 
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.types { Bool, List, Map }
-import std.optional { Absent, Optional, Present }
-import std.algebra { Cons, Empty, empty_map, fold_list, length, list_snoc_item, map_insert, map_lookup }
-import std.effects { EffectShape, KeySource, ReadEffect, ExecuteEffect }
-import v2.std.text { String }
-import v2.std.node { Symbol, symbol_intern_lexeme, symbol_lexeme }
-import v2.std.qualified_name { QualifiedName, qualified_name_from_string_segments, qualified_name_init, qualified_name_last_segment, qualified_name_to_dotted_string }
-import std.primitive_projection { primitive_projection_roster, HostRealizedSeam, ModeledProjection, DivergentProjection }
-import v2.compiler.dependency_demand { RequirementClass, RequiresNone, RequiresResources, RequiresOpaque, RequiresUndeclared }
 
 type PrimitiveExecutionSemantics
   = Pure
-  | ReadsBoundInput { input_identity: Symbol }
-  | ObservesHost { operation_identity: Symbol }
-  | ActuatesHost { operation_identity: Symbol }
+  | ReadsBoundInput { input_identity: v2.std.node.Symbol }
+  | ObservesHost { operation_identity: v2.std.node.Symbol }
+  | ActuatesHost { operation_identity: v2.std.node.Symbol }
   | ExecutionSemanticsUnknown
 
 type EffectOperationDisposition
-  = BoundCompilerInput { input_identity: Symbol }
-  | NativeDerivedComputation { derived_from: Symbol }
-  | NativeHostObservation { operation_identity: Symbol }
-  | NativeHostActuation { operation_identity: Symbol }
-  | OperationRetired { consumer: DeclarationRef }
-  | OperationDispositionUnclassified { blocking_question: Symbol }
+  = BoundCompilerInput { input_identity: v2.std.node.Symbol }
+  | NativeDerivedComputation { derived_from: v2.std.node.Symbol }
+  | NativeHostObservation { operation_identity: v2.std.node.Symbol }
+  | NativeHostActuation { operation_identity: v2.std.node.Symbol }
+  | OperationRetired { consumer: std.decl_ref.DeclarationRef }
+  | OperationDispositionUnclassified { blocking_question: v2.std.node.Symbol }
 
 type DeclaredAccessShape
-  = DeclaredShape { shape: EffectShape<KeySource> }
+  = DeclaredShape { shape: std.effects.EffectShape<std.effects.KeySource> }
   | NoResourceAccess
-  | AccessShapeNotYetDeclared { reason: Symbol }
+  | AccessShapeNotYetDeclared { reason: v2.std.node.Symbol }
 
 type OperationDeclaration {
-  declaration: DeclarationRef
-  requirement: RequirementClass
+  declaration: std.decl_ref.DeclarationRef
+  requirement: v2.compiler.dependency_demand.RequirementClass
   semantics: PrimitiveExecutionSemantics
   disposition: EffectOperationDisposition
   shape: DeclaredAccessShape
@@ -42,13 +32,13 @@ type OperationDeclaration {
 fn operation_declaration_row(
   module_path: String,
   decl_name: String,
-  requirement: RequirementClass,
+  requirement: v2.compiler.dependency_demand.RequirementClass,
   semantics: PrimitiveExecutionSemantics,
   disposition: EffectOperationDisposition,
   shape: DeclaredAccessShape
 ) -> OperationDeclaration {
   OperationDeclaration {
-    declaration: decl_ref(module_path: module_path, decl_name: decl_name),
+    declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name),
     requirement: requirement,
     semantics: semantics,
     disposition: disposition,
@@ -56,217 +46,217 @@ fn operation_declaration_row(
   }
 }
 
-data operation_declaration_roster: List<OperationDeclaration> = [
+data operation_declaration_roster: std.types.List<OperationDeclaration> = [
   operation_declaration_row(
     module_path: "v2.std.live_read",
     decl_name: "filesystem_read",
-    requirement: RequiresResources { resources: [qualified_name_from_string_segments(segments: ["std", "resources", "Filesystem"])] },
-    semantics: ObservesHost { operation_identity: symbol_intern_lexeme(lexeme: "read_named_file") },
-    disposition: NativeHostObservation { operation_identity: symbol_intern_lexeme(lexeme: "read_named_file") },
-    shape: DeclaredShape { shape: ReadEffect }
+    requirement: v2.compiler.dependency_demand.RequiresResources { resources: [v2.std.qualified_name.qualified_name_from_string_segments(segments: ["std", "resources", "Filesystem"])] },
+    semantics: ObservesHost { operation_identity: v2.std.node.symbol_intern_lexeme(lexeme: "read_named_file") },
+    disposition: NativeHostObservation { operation_identity: v2.std.node.symbol_intern_lexeme(lexeme: "read_named_file") },
+    shape: DeclaredShape { shape: std.effects.ReadEffect }
   ),
   operation_declaration_row(
     module_path: "std.error_primitives",
     decl_name: "pure_dag_seam_unreachable",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "seam_sentinel_construction") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "seam_sentinel_construction") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.host_text",
     decl_name: "chars",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "text_decomposition") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "text_decomposition") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.host_text",
     decl_name: "text_of_chars",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "scalar_list_assembly") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "scalar_list_assembly") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.host_text",
     decl_name: "char_at",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "text_scalar_selection") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "text_scalar_selection") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.host_text",
     decl_name: "substring",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "text_scalar_window") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "text_scalar_window") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.host_text",
     decl_name: "string_length",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "text_decomposition") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "text_decomposition") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.host_text",
     decl_name: "starts_with",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "text_prefix_test") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "text_prefix_test") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.host_text",
     decl_name: "concat_separated",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "separator_join") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "separator_join") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.host_text",
     decl_name: "text_concat",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "text_concatenation") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "text_concatenation") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.bytes",
     decl_name: "bytes_octets",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "bytes_decomposition") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "bytes_decomposition") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.bytes",
     decl_name: "octets_bytes",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "octets_assembly") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "octets_assembly") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.bytes",
     decl_name: "utf8_encode_bytes",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "utf8_encoding") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "utf8_encoding") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.machine_word",
     decl_name: "machine_word_native_operate",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "machine_word_algebra") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "machine_word_algebra") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.algebra",
     decl_name: "trim",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "text_whitespace_window") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "text_whitespace_window") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.algebra",
     decl_name: "list_push",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "list_assembly") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "list_assembly") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.algebra",
     decl_name: "string_contains",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "string_predication") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "string_predication") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.content_hash",
     decl_name: "sha256_hex_of_text",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "text_digest") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "text_digest") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.operation_argv",
     decl_name: "shell_materialize_operation_argv",
-    requirement: RequiresResources { resources: [qualified_name_from_string_segments(segments: ["std", "resources", "Filesystem"])] },
-    semantics: ObservesHost { operation_identity: symbol_intern_lexeme(lexeme: "read_extdeps_operation_declaration") },
-    disposition: OperationDispositionUnclassified { blocking_question: symbol_intern_lexeme(lexeme: "does_argv_materialization_bind_a_corpus_snapshot") },
-    shape: AccessShapeNotYetDeclared { reason: symbol_intern_lexeme(lexeme: "extdeps_module_read_has_no_effect_shape_arm_d16_part_3") }
+    requirement: v2.compiler.dependency_demand.RequiresResources { resources: [v2.std.qualified_name.qualified_name_from_string_segments(segments: ["std", "resources", "Filesystem"])] },
+    semantics: ObservesHost { operation_identity: v2.std.node.symbol_intern_lexeme(lexeme: "read_extdeps_operation_declaration") },
+    disposition: OperationDispositionUnclassified { blocking_question: v2.std.node.symbol_intern_lexeme(lexeme: "does_argv_materialization_bind_a_corpus_snapshot") },
+    shape: AccessShapeNotYetDeclared { reason: v2.std.node.symbol_intern_lexeme(lexeme: "extdeps_module_read_has_no_effect_shape_arm_d16_part_3") }
   ),
   operation_declaration_row(
     module_path: "std.algebra",
     decl_name: "empty_map_primitive_delegate",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "map_construction") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "map_construction") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.algebra",
     decl_name: "map_insert_primitive_delegate",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "map_extension") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "map_extension") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.algebra",
     decl_name: "map_lookup_primitive_delegate",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "map_selection") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "map_selection") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "std.algebra",
     decl_name: "list_at_primitive_delegate",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "indexed_selection") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "indexed_selection") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "v2.std.node",
     decl_name: "symbol_lexeme",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "symbol_decomposition") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "symbol_decomposition") },
     shape: NoResourceAccess
   ),
   operation_declaration_row(
     module_path: "v2.std.node",
     decl_name: "symbol_intern_lexeme",
-    requirement: RequiresNone,
+    requirement: v2.compiler.dependency_demand.RequiresNone,
     semantics: Pure,
-    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "symbol_construction") },
+    disposition: NativeDerivedComputation { derived_from: v2.std.node.symbol_intern_lexeme(lexeme: "symbol_construction") },
     shape: NoResourceAccess
   ),
     ]
 
-data operation_declaration_index: Map<QualifiedName, List<OperationDeclaration>> = fold_list(
+data operation_declaration_index: std.types.Map<v2.std.qualified_name.QualifiedName, std.types.List<OperationDeclaration>> = std.algebra.fold_list(
   xs: operation_declaration_roster,
-  empty: empty_map(),
+  empty: std.algebra.empty_map(),
   cons: fn(m, row) {
-    map_insert(
+    std.algebra.map_insert(
       m: m,
       key: operation_declaration_path(declaration: row.declaration),
-      value: list_snoc_item(
+      value: std.algebra.list_snoc_item(
         xs: operation_declaration_rows_at(index: m, declaration: row.declaration),
         item: row
       )
@@ -274,50 +264,50 @@ data operation_declaration_index: Map<QualifiedName, List<OperationDeclaration>>
   }
 )
 
-data host_seam_projection_index: Map<QualifiedName, DeclarationRef> = fold_list(
-  xs: primitive_projection_roster(),
-  empty: empty_map(),
+data host_seam_projection_index: std.types.Map<v2.std.qualified_name.QualifiedName, std.decl_ref.DeclarationRef> = std.algebra.fold_list(
+  xs: std.primitive_projection.primitive_projection_roster(),
+  empty: std.algebra.empty_map(),
   cons: fn(m, row) {
     match row.fidelity {
-      HostRealizedSeam => map_insert(m: m, key: operation_declaration_path(declaration: row.declaration), value: row.declaration)
-      ModeledProjection => m
-      DivergentProjection { divergence: _ } => m
+      std.primitive_projection.HostRealizedSeam => std.algebra.map_insert(m: m, key: operation_declaration_path(declaration: row.declaration), value: row.declaration)
+      std.primitive_projection.ModeledProjection => m
+      std.primitive_projection.DivergentProjection { divergence: _ } => m
     }
   }
 )
 
-fn operation_declaration_projected_host_seam_at(declaration: DeclarationRef) -> Optional<DeclarationRef> {
-  map_lookup(m: host_seam_projection_index, key: operation_declaration_path(declaration: declaration))
+fn operation_declaration_projected_host_seam_at(declaration: std.decl_ref.DeclarationRef) -> std.optional.Optional<std.decl_ref.DeclarationRef> {
+  std.algebra.map_lookup(m: host_seam_projection_index, key: operation_declaration_path(declaration: declaration))
 }
 
 fn operation_declaration_rows_at(
-  index: Map<QualifiedName, List<OperationDeclaration>>,
-  declaration: DeclarationRef
-) -> List<OperationDeclaration> {
-  match map_lookup(m: index, key: operation_declaration_path(declaration: declaration)) {
-    Present { value: rows } => rows
-    Absent => Empty
+  index: std.types.Map<v2.std.qualified_name.QualifiedName, std.types.List<OperationDeclaration>>,
+  declaration: std.decl_ref.DeclarationRef
+) -> std.types.List<OperationDeclaration> {
+  match std.algebra.map_lookup(m: index, key: operation_declaration_path(declaration: declaration)) {
+    std.optional.Present { value: rows } => rows
+    std.optional.Absent => std.algebra.Empty
   }
 }
 
 fn operation_declaration_for(
-  declaration: DeclarationRef
-) -> Optional<OperationDeclaration> {
+  declaration: std.decl_ref.DeclarationRef
+) -> std.optional.Optional<OperationDeclaration> {
   match operation_declaration_rows_at(index: operation_declaration_index, declaration: declaration) {
-    Cons { head: row, tail: Empty } => Present { value: row }
-    Cons { head: _, tail: _ } => Absent
-    Empty => Absent
+    std.algebra.Cons { head: row, tail: std.algebra.Empty } => std.optional.Present { value: row }
+    std.algebra.Cons { head: _, tail: _ } => std.optional.Absent
+    std.algebra.Empty => std.optional.Absent
   }
 }
 
 fn operation_declaration_row_count_for(
-  declaration: DeclarationRef
+  declaration: std.decl_ref.DeclarationRef
 ) -> Int {
-  length(xs: operation_declaration_rows_at(index: operation_declaration_index, declaration: declaration))
+  std.algebra.length(xs: operation_declaration_rows_at(index: operation_declaration_index, declaration: declaration))
 }
 
 fn operation_declaration_ambiguous_row_count() -> Int {
-  fold_list(
+  std.algebra.fold_list(
     xs: operation_declaration_roster,
     empty: 0,
     cons: fn(n, row) {
@@ -327,43 +317,43 @@ fn operation_declaration_ambiguous_row_count() -> Int {
 }
 
 fn operation_declaration_path(
-  declaration: DeclarationRef
-) -> QualifiedName {
-  qualified_name_from_string_segments(segments: [declaration.module_path, declaration.decl_name])
+  declaration: std.decl_ref.DeclarationRef
+) -> v2.std.qualified_name.QualifiedName {
+  v2.std.qualified_name.qualified_name_from_string_segments(segments: [declaration.module_path, declaration.decl_name])
 }
 
 fn declaration_ref_of_qualified_name(
-  path: QualifiedName
-) -> Optional<DeclarationRef> {
-  match qualified_name_last_segment(qn: path) {
-    Present { value: decl_sym } =>
-      Present {
-        value: decl_ref(
-          module_path: qualified_name_to_dotted_string(qn: qualified_name_init(qn: path)),
-          decl_name: symbol_lexeme(sym: decl_sym)
+  path: v2.std.qualified_name.QualifiedName
+) -> std.optional.Optional<std.decl_ref.DeclarationRef> {
+  match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
+    std.optional.Present { value: decl_sym } =>
+      std.optional.Present {
+        value: std.decl_ref.decl_ref(
+          module_path: v2.std.qualified_name.qualified_name_to_dotted_string(qn: v2.std.qualified_name.qualified_name_init(qn: path)),
+          decl_name: v2.std.node.symbol_lexeme(sym: decl_sym)
         )
       }
-    Absent => Absent
+    std.optional.Absent => std.optional.Absent
   }
 }
 
 fn operation_declaration_for_path(
-  path: QualifiedName
-) -> Optional<OperationDeclaration> {
+  path: v2.std.qualified_name.QualifiedName
+) -> std.optional.Optional<OperationDeclaration> {
   match declaration_ref_of_qualified_name(path: path) {
-    Present { value: declaration } => operation_declaration_for(declaration: declaration)
-    Absent => Absent
+    std.optional.Present { value: declaration } => operation_declaration_for(declaration: declaration)
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn operation_declaration_m2v_population() -> List<OperationDeclaration> {
-  fold_list(
+fn operation_declaration_m2v_population() -> std.types.List<OperationDeclaration> {
+  std.algebra.fold_list(
     xs: operation_declaration_roster,
     empty: [],
     cons: fn(acc, row) {
       match row.semantics {
-        ObservesHost { operation_identity: _ } => list_snoc_item(xs: acc, item: row)
-        ActuatesHost { operation_identity: _ } => list_snoc_item(xs: acc, item: row)
+        ObservesHost { operation_identity: _ } => std.algebra.list_snoc_item(xs: acc, item: row)
+        ActuatesHost { operation_identity: _ } => std.algebra.list_snoc_item(xs: acc, item: row)
         Pure => acc
         ReadsBoundInput { input_identity: _ } => acc
         ExecutionSemanticsUnknown => acc
@@ -373,7 +363,7 @@ fn operation_declaration_m2v_population() -> List<OperationDeclaration> {
 }
 
 type EffectOperationClassification {
-  declaration: DeclarationRef
+  declaration: std.decl_ref.DeclarationRef
   semantics: PrimitiveExecutionSemantics
   disposition: EffectOperationDisposition
 }
@@ -385,18 +375,18 @@ fn effect_demand_operation_classification(
   disposition: EffectOperationDisposition
 ) -> EffectOperationClassification {
   EffectOperationClassification {
-    declaration: decl_ref(module_path: module_path, decl_name: decl_name),
+    declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name),
     semantics: semantics,
     disposition: disposition
   }
 }
 
-fn effect_demand_operation_classifications() -> List<EffectOperationClassification> {
-  fold_list(
+fn effect_demand_operation_classifications() -> std.types.List<EffectOperationClassification> {
+  std.algebra.fold_list(
     xs: operation_declaration_m2v_population(),
     empty: [],
     cons: fn(acc, row) {
-      list_snoc_item(
+      std.algebra.list_snoc_item(
         xs: acc,
         item: EffectOperationClassification {
           declaration: row.declaration,

@@ -1,108 +1,84 @@
 module v2.lens.complexity_accumulator_copy.analyze
 
-import std.algebra { Cons, list_at_optional, length }
-import std.types { List }
-import std.optional { Absent, Optional, Present, optional_present }
-import v2.std.grammar { parse_production_emitted_identity_optional }
-import v2.std.node { Node, Symbol, loop_edge_role }
-import v2.extdeps.languages.dag {
-  ParseSubtreeAbsent,
-  ParseSubtreeFound,
-  parse_subtree_find_production_captured,
-  parse_production_captured_child_optional,
-  dag_lex_token_symbol,
-  dag_named_arg_value_optional
-}
-import v2.std.compilers.sugar { sugar_unwrap_surface_shell }
-import v2.compiler.body_lowering_fold {
-  OperandRefAbsent,
-  OperandRefLowered,
-  OperandRefRefused,
-  body_lower_operand_ref_read,
-  body_lower_postfix_projection_call_suffix_capture,
-  body_lower_postfix_projection_has_call_suffix,
-  body_lower_postfix_projection_step_name,
-  body_lower_postfix_repeat_head_optional
-}
 
-fn named_child_optional(cap: Node, name: Symbol) -> Optional<Node> {
+fn named_child_optional(cap: v2.std.node.Node, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   match v2.std.node_query.find_named_child(root: cap, name: name) {
-    Accepted { value: c, diagnostics: _ } => Present { value: c }
-    Rejected { diagnostics: _ } => Absent
+    Accepted { value: c, diagnostics: _ } => std.optional.Present { value: c }
+    Rejected { diagnostics: _ } => std.optional.Absent
   }
 }
 
-fn sequence_left_node(cap: Node) -> Optional<Node> {
+fn sequence_left_node(cap: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   named_child_optional(cap: cap, name: ^grammar_sequence_left_node_projection)
 }
 
-fn sequence_right_node(cap: Node) -> Optional<Node> {
+fn sequence_right_node(cap: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   named_child_optional(cap: cap, name: ^grammar_sequence_right_node_projection)
 }
 
-fn sequence_left_symbol(cap: Node) -> Optional<Symbol> {
+fn sequence_left_symbol(cap: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   match sequence_left_node(cap: cap) {
-    Absent => Absent
-    Present { value: left } => v2.std.grammar.node_atom_identity_optional(node: left)
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: left } => v2.std.grammar.node_atom_identity_optional(node: left)
   }
 }
 
-fn find_capture(root: Node, emitted: Symbol) -> Optional<Node> {
-  match parse_subtree_find_production_captured(root: root, emitted: emitted) {
-    ParseSubtreeFound { captured: c } => Present { value: c }
-    ParseSubtreeAbsent => Absent
+fn find_capture(root: v2.std.node.Node, emitted: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.extdeps.languages.dag.parse_subtree_find_production_captured(root: root, emitted: emitted) {
+    v2.extdeps.languages.dag.ParseSubtreeFound { captured: c } => std.optional.Present { value: c }
+    v2.extdeps.languages.dag.ParseSubtreeAbsent => std.optional.Absent
   }
 }
 
-fn capture_list_prepend(item: Node, xs: List<Node>) -> List<Node> {
-  Cons { head: item, tail: xs }
+fn capture_list_prepend(item: v2.std.node.Node, xs: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
+  std.algebra.Cons { head: item, tail: xs }
 }
 
-fn collect_direct_captures(n: Node, emitted: Symbol, acc: List<Node>) -> List<Node> {
-  match parse_production_emitted_identity_optional(node: n) {
-    Present { value: id } =>
+fn collect_direct_captures(n: v2.std.node.Node, emitted: v2.std.node.Symbol, acc: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
+    std.optional.Present { value: id } =>
       if id == emitted {
-        match parse_production_captured_child_optional(node: n) {
-          Present { value: c } => capture_list_prepend(item: c, xs: acc)
-          Absent => acc
+        match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: n) {
+          std.optional.Present { value: c } => capture_list_prepend(item: c, xs: acc)
+          std.optional.Absent => acc
         }
       } else {
         fold(n.children, init: acc, f: fn(a, e) {
           collect_direct_captures(n: e.target, emitted: emitted, acc: a)
         })
       }
-    Absent =>
+    std.optional.Absent =>
       fold(n.children, init: acc, f: fn(a, e) {
         collect_direct_captures(n: e.target, emitted: emitted, acc: a)
       })
   }
 }
 
-fn primary_expr_capture(node: Node) -> Optional<Node> {
-  match parse_production_emitted_identity_optional(node: node) {
-    Present { value: id } =>
+fn primary_expr_capture(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
+    std.optional.Present { value: id } =>
       if id == ^dag_surface_primary_expr {
-        parse_production_captured_child_optional(node: node)
+        v2.extdeps.languages.dag.parse_production_captured_child_optional(node: node)
       } else {
-        Absent
+        std.optional.Absent
       }
-    Absent => Absent
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn postfix_expr_capture(node: Node) -> Optional<Node> {
-  match parse_production_emitted_identity_optional(node: node) {
-    Present { value: id } =>
+fn postfix_expr_capture(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
+    std.optional.Present { value: id } =>
       if id == ^dag_surface_postfix_expr {
-        parse_production_captured_child_optional(node: node)
+        v2.extdeps.languages.dag.parse_production_captured_child_optional(node: node)
       } else {
-        Absent
+        std.optional.Absent
       }
-    Absent => Absent
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn edge_skips_identifier_count(e: Edge) -> Bool {
+fn edge_skips_identifier_count(e: v2.std.node.Edge) -> Bool {
   match e.label {
     Authored { name: nm } => nm == ^grammar_production_identity_node_projection
     StructuralLabel { label: _ } => false
@@ -110,16 +86,16 @@ fn edge_skips_identifier_count(e: Edge) -> Bool {
   }
 }
 
-fn symbol_list_prepend(item: Symbol, xs: List<Symbol>) -> List<Symbol> {
-  Cons { head: item, tail: xs }
+fn symbol_list_prepend(item: v2.std.node.Symbol, xs: std.types.List<v2.std.node.Symbol>) -> std.types.List<v2.std.node.Symbol> {
+  std.algebra.Cons { head: item, tail: xs }
 }
 
 
-fn collect_value_identifiers_into(n: Node, acc: List<Symbol>) -> List<Symbol> {
+fn collect_value_identifiers_into(n: v2.std.node.Node, acc: std.types.List<v2.std.node.Symbol>) -> std.types.List<v2.std.node.Symbol> {
   let here = match v2.std.grammar.node_atom_identity_optional(node: n) {
-    Present { value: id } =>
-      if dag_lex_token_symbol(sym: id) { acc } else { symbol_list_prepend(item: id, xs: acc) }
-    Absent => acc
+    std.optional.Present { value: id } =>
+      if v2.extdeps.languages.dag.dag_lex_token_symbol(sym: id) { acc } else { symbol_list_prepend(item: id, xs: acc) }
+    std.optional.Absent => acc
   }
   fold(n.children, init: here, f: fn(a, e) {
     if edge_skips_identifier_count(e: e) {
@@ -130,42 +106,42 @@ fn collect_value_identifiers_into(n: Node, acc: List<Symbol>) -> List<Symbol> {
   })
 }
 
-fn collect_value_identifiers(n: Node) -> List<Symbol> {
+fn collect_value_identifiers(n: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
   collect_value_identifiers_into(n: n, acc: std.algebra.Empty)
 }
 
-fn arg_value_capture_optional(arg_capture: Node) -> Optional<Node> {
+fn arg_value_capture_optional(arg_capture: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   find_capture(root: arg_capture, emitted: ^dag_surface_primary_expr)
 }
 
-fn arg_value_symbol(arg_capture: Node) -> Optional<Symbol> {
+fn arg_value_symbol(arg_capture: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   match arg_value_capture_optional(arg_capture: arg_capture) {
-    Absent => Absent
-    Present { value: value_expr } => sequence_left_symbol(cap: value_expr)
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: value_expr } => sequence_left_symbol(cap: value_expr)
   }
 }
 
-fn arg_value_node(arg_capture: Node) -> Node {
-  match dag_named_arg_value_optional(arg_capture: arg_capture) {
-    Present { value: value_node } => value_node
-    Absent => arg_capture
+fn arg_value_node(arg_capture: v2.std.node.Node) -> v2.std.node.Node {
+  match v2.extdeps.languages.dag.dag_named_arg_value_optional(arg_capture: arg_capture) {
+    std.optional.Present { value: value_node } => value_node
+    std.optional.Absent => arg_capture
   }
 }
 
-fn arg_value_mentions(arg_capture: Node) -> List<Symbol> {
+fn arg_value_mentions(arg_capture: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
   collect_value_identifiers(n: arg_value_node(arg_capture: arg_capture))
 }
 
-fn port_reading(arg_capture: Node) -> v2.lens.complexity_accumulator_copy.PortReading {
+fn port_reading(arg_capture: v2.std.node.Node) -> v2.lens.complexity_accumulator_copy.PortReading {
   let mentions = arg_value_mentions(arg_capture: arg_capture)
-  let idents = length(xs: mentions)
+  let idents = std.algebra.length(xs: mentions)
   if idents == 0 {
     v2.lens.complexity_accumulator_copy.PortPureLiteral
   } else {
     if idents == 1 {
       match v2.lens.complexity_accumulator_copy.analyze.arg_value_symbol(arg_capture: arg_capture) {
-        Present { value: sym } => v2.lens.complexity_accumulator_copy.PortBareName { name: sym }
-        Absent => v2.lens.complexity_accumulator_copy.PortComputedExpression { mentions: mentions }
+        std.optional.Present { value: sym } => v2.lens.complexity_accumulator_copy.PortBareName { name: sym }
+        std.optional.Absent => v2.lens.complexity_accumulator_copy.PortComputedExpression { mentions: mentions }
       }
     } else {
       v2.lens.complexity_accumulator_copy.PortComputedExpression { mentions: mentions }
@@ -173,7 +149,7 @@ fn port_reading(arg_capture: Node) -> v2.lens.complexity_accumulator_copy.PortRe
   }
 }
 
-fn call_port_readings(call_capture: Node) -> List<v2.lens.complexity_accumulator_copy.PortReading> {
+fn call_port_readings(call_capture: v2.std.node.Node) -> std.types.List<v2.lens.complexity_accumulator_copy.PortReading> {
   std.algebra.list_map(
     xs: std.algebra.list_reverse(
       xs: collect_direct_captures(n: call_capture, emitted: ^dag_surface_arg, acc: std.algebra.Empty)
@@ -182,111 +158,111 @@ fn call_port_readings(call_capture: Node) -> List<v2.lens.complexity_accumulator
   )
 }
 
-fn fold_family_carrier(call_capture: Node) -> Optional<Symbol> {
+fn fold_family_carrier(call_capture: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   v2.compiler.fold_lowering.fold_call_step_carrier(fold_call: call_capture)
 }
 
-fn append_findings(fresh: List<v2.lens.complexity_accumulator_copy.Finding>, acc: List<v2.lens.complexity_accumulator_copy.Finding>) -> List<v2.lens.complexity_accumulator_copy.Finding> {
+fn append_findings(fresh: std.types.List<v2.lens.complexity_accumulator_copy.Finding>, acc: std.types.List<v2.lens.complexity_accumulator_copy.Finding>) -> std.types.List<v2.lens.complexity_accumulator_copy.Finding> {
   std.algebra.list_append(left: acc, right: fresh)
 }
 
-fn let_expr_capture(node: Node) -> Optional<Node> {
-  match parse_production_emitted_identity_optional(node: node) {
-    Present { value: id } =>
+fn let_expr_capture(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
+    std.optional.Present { value: id } =>
       if id == ^dag_surface_let_expr {
-        parse_production_captured_child_optional(node: node)
+        v2.extdeps.languages.dag.parse_production_captured_child_optional(node: node)
       } else {
-        match parse_production_captured_child_optional(node: node) {
-          Present { value: inner } => let_expr_capture(node: inner)
-          Absent => Absent
+        match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: node) {
+          std.optional.Present { value: inner } => let_expr_capture(node: inner)
+          std.optional.Absent => std.optional.Absent
         }
       }
-    Absent => Absent
+    std.optional.Absent => std.optional.Absent
   }
 }
 
 type LetSpine {
-  let_wrapper: Node
-  let_capture: Node
-  rest: Node
+  let_wrapper: v2.std.node.Node
+  let_capture: v2.std.node.Node
+  rest: v2.std.node.Node
 }
 
-fn let_spine_of(node: Node) -> Optional<LetSpine> {
+fn let_spine_of(node: v2.std.node.Node) -> std.optional.Optional<LetSpine> {
   match sequence_left_node(cap: node) {
-    Absent => Absent
-    Present { value: left } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: left } =>
       match let_expr_capture(node: left) {
-        Absent => Absent
-        Present { value: cap } =>
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: cap } =>
           match sequence_right_node(cap: node) {
-            Absent => Absent
-            Present { value: rest } =>
-              Present { value: LetSpine { let_wrapper: left, let_capture: cap, rest: rest } }
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: rest } =>
+              std.optional.Present { value: LetSpine { let_wrapper: left, let_capture: cap, rest: rest } }
           }
       }
   }
 }
 
-fn let_binder_symbol(let_capture: Node) -> Optional<Symbol> {
+fn let_binder_symbol(let_capture: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   match sequence_right_node(cap: let_capture) {
-    Absent => Absent
-    Present { value: after_kw } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: after_kw } =>
       match sequence_left_node(cap: after_kw) {
-        Absent => Absent
-        Present { value: binder } => v2.std.grammar.node_atom_identity_optional(node: binder)
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: binder } => v2.std.grammar.node_atom_identity_optional(node: binder)
       }
   }
 }
 
-fn let_rhs_node(let_capture: Node) -> Optional<Node> {
+fn let_rhs_node(let_capture: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match sequence_right_node(cap: let_capture) {
-    Absent => Absent
-    Present { value: after_kw } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: after_kw } =>
       match sequence_right_node(cap: after_kw) {
-        Absent => Absent
-        Present { value: after_binder } => sequence_right_node(cap: after_binder)
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: after_binder } => sequence_right_node(cap: after_binder)
       }
   }
 }
 
 type LetResolution
-  = LetJoinsCarriers { name: Symbol }
+  = LetJoinsCarriers { name: v2.std.node.Symbol }
   | LetBindsFact { binding: v2.lens.complexity_accumulator_copy.LetBinding }
   | LetUndecided
 
 fn let_resolution(
-  let_capture: Node,
-  carriers: List<Symbol>,
-  bindings: List<v2.lens.complexity_accumulator_copy.LetBinding>
+  let_capture: v2.std.node.Node,
+  carriers: std.types.List<v2.std.node.Symbol>,
+  bindings: std.types.List<v2.lens.complexity_accumulator_copy.LetBinding>
 ) -> LetResolution {
   match let_binder_symbol(let_capture: let_capture) {
-    Absent => LetUndecided
-    Present { value: binder } =>
+    std.optional.Absent => LetUndecided
+    std.optional.Present { value: binder } =>
       match let_rhs_node(let_capture: let_capture) {
-        Absent => LetUndecided
-        Present { value: rhs } =>
+        std.optional.Absent => LetUndecided
+        std.optional.Present { value: rhs } =>
           let mentions = collect_value_identifiers(n: rhs)
-          let idents = length(xs: mentions)
+          let idents = std.algebra.length(xs: mentions)
           if idents == 0 {
             LetBindsFact { binding: v2.lens.complexity_accumulator_copy.LetBinding { name: binder, fact: v2.lens.complexity_accumulator_copy.BindsFresh } }
           } else {
             if idents == 1 {
               match v2.lens.complexity_accumulator_copy.analyze.arg_value_symbol(arg_capture: rhs) {
-                Absent =>
+                std.optional.Absent =>
                   LetBindsFact {
                     binding: v2.lens.complexity_accumulator_copy.LetBinding {
                       name: binder,
                       fact: v2.lens.complexity_accumulator_copy.BindsComputed { mentions: mentions }
                     }
                   }
-                Present { value: s } =>
+                std.optional.Present { value: s } =>
                   if v2.lens.complexity_accumulator_copy.symbol_in(needle: s, xs: carriers) {
                     LetJoinsCarriers { name: binder }
                   } else {
                     match v2.lens.complexity_accumulator_copy.let_binding_fact_for(name: s, bindings: bindings) {
-                      Present { value: fact } =>
+                      std.optional.Present { value: fact } =>
                         LetBindsFact { binding: v2.lens.complexity_accumulator_copy.LetBinding { name: binder, fact: fact } }
-                      Absent => LetUndecided
+                      std.optional.Absent => LetUndecided
                     }
                   }
               }
@@ -304,12 +280,12 @@ fn let_resolution(
 }
 
 fn analyze_children(
-  n: Node,
-  carriers: List<Symbol>,
-  bindings: List<v2.lens.complexity_accumulator_copy.LetBinding>,
+  n: v2.std.node.Node,
+  carriers: std.types.List<v2.std.node.Symbol>,
+  bindings: std.types.List<v2.lens.complexity_accumulator_copy.LetBinding>,
   iterating: Bool,
-  here: List<v2.lens.complexity_accumulator_copy.Finding>
-) -> List<v2.lens.complexity_accumulator_copy.Finding> {
+  here: std.types.List<v2.lens.complexity_accumulator_copy.Finding>
+) -> std.types.List<v2.lens.complexity_accumulator_copy.Finding> {
   fold(n.children, init: here, f: fn(acc, e) {
     append_findings(
       fresh: analyze(node: e.target, carriers: carriers, bindings: bindings, iterating: iterating),
@@ -320,10 +296,10 @@ fn analyze_children(
 
 fn analyze_let_spine(
   spine: LetSpine,
-  carriers: List<Symbol>,
-  bindings: List<v2.lens.complexity_accumulator_copy.LetBinding>,
+  carriers: std.types.List<v2.std.node.Symbol>,
+  bindings: std.types.List<v2.lens.complexity_accumulator_copy.LetBinding>,
   iterating: Bool
-) -> List<v2.lens.complexity_accumulator_copy.Finding> {
+) -> std.types.List<v2.lens.complexity_accumulator_copy.Finding> {
   let left_findings = analyze(
     node: spine.let_wrapper, carriers: carriers, bindings: bindings, iterating: iterating
   )
@@ -332,7 +308,7 @@ fn analyze_let_spine(
       append_findings(
         fresh: analyze(
           node: spine.rest,
-          carriers: Cons { head: nm, tail: carriers },
+          carriers: std.algebra.Cons { head: nm, tail: carriers },
           bindings: bindings,
           iterating: iterating
         ),
@@ -343,7 +319,7 @@ fn analyze_let_spine(
         fresh: analyze(
           node: spine.rest,
           carriers: carriers,
-          bindings: Cons { head: b, tail: bindings },
+          bindings: std.algebra.Cons { head: b, tail: bindings },
           iterating: iterating
         ),
         acc: left_findings
@@ -358,46 +334,46 @@ fn analyze_let_spine(
   }
 }
 
-fn resolved_port_readings(call_capture: Node, bindings: List<v2.lens.complexity_accumulator_copy.LetBinding>) -> List<v2.lens.complexity_accumulator_copy.PortReading> {
+fn resolved_port_readings(call_capture: v2.std.node.Node, bindings: std.types.List<v2.lens.complexity_accumulator_copy.LetBinding>) -> std.types.List<v2.lens.complexity_accumulator_copy.PortReading> {
   std.algebra.list_map(
     xs: call_port_readings(call_capture: call_capture),
     f: fn(reading) { v2.lens.complexity_accumulator_copy.resolve_port_reading(reading: reading, bindings: bindings) }
   )
 }
 
-fn projection_sequence_cap_optional(cap: Node) -> Optional<Node> {
-  let stripped = sugar_unwrap_surface_shell(node: cap)
+fn projection_sequence_cap_optional(cap: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  let stripped = v2.std.compilers.sugar.sugar_unwrap_surface_shell(node: cap)
   match v2.std.compilers.sugar.sugar_sequence_pair_optional(node: stripped) {
-    Present { value: _ } => Present { value: stripped }
-    Absent => Absent
+    std.optional.Present { value: _ } => std.optional.Present { value: stripped }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-fn projection_method_call_optional(cap: Node) -> Optional<Symbol> {
+fn projection_method_call_optional(cap: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   match projection_sequence_cap_optional(cap: cap) {
-    Absent => Absent
-    Present { value: seq_cap } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: seq_cap } =>
       match sequence_right_node(cap: seq_cap) {
-        Absent => Absent
-        Present { value: repeat_capture } =>
-          match body_lower_postfix_repeat_head_optional(repeat_capture: repeat_capture) {
-            Absent => Absent
-            Present { value: repeat_elem } =>
-              if body_lower_postfix_projection_has_call_suffix(repeat_elem: repeat_elem) {
-                body_lower_postfix_projection_step_name(repeat_elem: repeat_elem)
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: repeat_capture } =>
+          match v2.compiler.body_lowering_fold.body_lower_postfix_repeat_head_optional(repeat_capture: repeat_capture) {
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: repeat_elem } =>
+              if v2.compiler.body_lowering_fold.body_lower_postfix_projection_has_call_suffix(repeat_elem: repeat_elem) {
+                v2.compiler.body_lowering_fold.body_lower_postfix_projection_step_name(repeat_elem: repeat_elem)
               } else {
-                Absent
+                std.optional.Absent
               }
           }
       }
   }
 }
 
-fn projection_arg_port_readings(repeat_elem: Node) -> List<v2.lens.complexity_accumulator_copy.PortReading> {
+fn projection_arg_port_readings(repeat_elem: v2.std.node.Node) -> std.types.List<v2.lens.complexity_accumulator_copy.PortReading> {
   std.algebra.list_map(
     xs: std.algebra.list_reverse(
       xs: collect_direct_captures(
-        n: body_lower_postfix_projection_call_suffix_capture(repeat_elem: repeat_elem),
+        n: v2.compiler.body_lowering_fold.body_lower_postfix_projection_call_suffix_capture(repeat_elem: repeat_elem),
         emitted: ^dag_surface_arg,
         acc: std.algebra.Empty
       )
@@ -406,27 +382,27 @@ fn projection_arg_port_readings(repeat_elem: Node) -> List<v2.lens.complexity_ac
   )
 }
 
-fn projection_receiver_port_reading(left: Node) -> v2.lens.complexity_accumulator_copy.PortReading {
-  match body_lower_operand_ref_read(node: left) {
-    OperandRefLowered { lowered: receiver } => lowered_arg_port_reading(arg: receiver)
-    OperandRefAbsent => lowered_arg_port_reading(arg: left)
-    OperandRefRefused { diagnostics: _ } => lowered_arg_port_reading(arg: left)
+fn projection_receiver_port_reading(left: v2.std.node.Node) -> v2.lens.complexity_accumulator_copy.PortReading {
+  match v2.compiler.body_lowering_fold.body_lower_operand_ref_read(node: left) {
+    v2.compiler.body_lowering_fold.OperandRefLowered { lowered: receiver } => lowered_arg_port_reading(arg: receiver)
+    v2.compiler.body_lowering_fold.OperandRefAbsent => lowered_arg_port_reading(arg: left)
+    v2.compiler.body_lowering_fold.OperandRefRefused { diagnostics: _ } => lowered_arg_port_reading(arg: left)
   }
 }
 
-fn projection_call_port_readings(cap: Node) -> List<v2.lens.complexity_accumulator_copy.PortReading> {
+fn projection_call_port_readings(cap: v2.std.node.Node) -> std.types.List<v2.lens.complexity_accumulator_copy.PortReading> {
   match projection_sequence_cap_optional(cap: cap) {
-    Absent => std.algebra.Empty
-    Present { value: seq_cap } =>
+    std.optional.Absent => std.algebra.Empty
+    std.optional.Present { value: seq_cap } =>
       match sequence_left_node(cap: seq_cap) {
-        Absent => std.algebra.Empty
-        Present { value: left } =>
+        std.optional.Absent => std.algebra.Empty
+        std.optional.Present { value: left } =>
           match sequence_right_node(cap: seq_cap) {
-            Absent => std.algebra.Empty
-            Present { value: repeat_capture } =>
-              match body_lower_postfix_repeat_head_optional(repeat_capture: repeat_capture) {
-                Absent => std.algebra.Empty
-                Present { value: repeat_elem } =>
+            std.optional.Absent => std.algebra.Empty
+            std.optional.Present { value: repeat_capture } =>
+              match v2.compiler.body_lowering_fold.body_lower_postfix_repeat_head_optional(repeat_capture: repeat_capture) {
+                std.optional.Absent => std.algebra.Empty
+                std.optional.Present { value: repeat_elem } =>
                   std.algebra.list_append(
                     left: [projection_receiver_port_reading(left: left)],
                     right: projection_arg_port_readings(repeat_elem: repeat_elem)
@@ -437,7 +413,7 @@ fn projection_call_port_readings(cap: Node) -> List<v2.lens.complexity_accumulat
   }
 }
 
-fn resolved_projection_call_port_readings(cap: Node, bindings: List<v2.lens.complexity_accumulator_copy.LetBinding>) -> List<v2.lens.complexity_accumulator_copy.PortReading> {
+fn resolved_projection_call_port_readings(cap: v2.std.node.Node, bindings: std.types.List<v2.lens.complexity_accumulator_copy.LetBinding>) -> std.types.List<v2.lens.complexity_accumulator_copy.PortReading> {
   std.algebra.list_map(
     xs: projection_call_port_readings(cap: cap),
     f: fn(reading) { v2.lens.complexity_accumulator_copy.resolve_port_reading(reading: reading, bindings: bindings) }
@@ -445,30 +421,30 @@ fn resolved_projection_call_port_readings(cap: Node, bindings: List<v2.lens.comp
 }
 
 fn analyze_postfix_projection_call(
-  node: Node,
-  cap: Node,
-  carriers: List<Symbol>,
-  bindings: List<v2.lens.complexity_accumulator_copy.LetBinding>,
+  node: v2.std.node.Node,
+  cap: v2.std.node.Node,
+  carriers: std.types.List<v2.std.node.Symbol>,
+  bindings: std.types.List<v2.lens.complexity_accumulator_copy.LetBinding>,
   iterating: Bool
-) -> List<v2.lens.complexity_accumulator_copy.Finding> {
+) -> std.types.List<v2.lens.complexity_accumulator_copy.Finding> {
   if iterating {
     match projection_method_call_optional(cap: cap) {
-      Present { value: method } =>
+      std.optional.Present { value: method } =>
         match v2.lens.complexity_accumulator_copy.classify_call(
           at: node,
           combiner: method,
           ports: resolved_projection_call_port_readings(cap: cap, bindings: bindings),
           carriers: carriers
         ) {
-          Present { value: f } =>
+          std.optional.Present { value: f } =>
             analyze_children(
               n: node,
               carriers: carriers,
               bindings: bindings,
               iterating: iterating,
-              here: Cons { head: f, tail: std.algebra.Empty }
+              here: std.algebra.Cons { head: f, tail: std.algebra.Empty }
             )
-          Absent =>
+          std.optional.Absent =>
             analyze_children(
               n: node,
               carriers: carriers,
@@ -477,7 +453,7 @@ fn analyze_postfix_projection_call(
               here: std.algebra.Empty
             )
         }
-      Absent =>
+      std.optional.Absent =>
         analyze_children(n: node, carriers: carriers, bindings: bindings, iterating: iterating, here: std.algebra.Empty)
     }
   } else {
@@ -485,61 +461,61 @@ fn analyze_postfix_projection_call(
   }
 }
 
-fn lowered_transform_combiner_optional(node: Node) -> Optional<Symbol> {
+fn lowered_transform_combiner_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   match node.kind {
     ComputationNode { behavior: Transform } =>
-      match list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: node), index: 0) {
-        Absent => Absent
-        Present { value: head } =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: node), index: 0) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: head } =>
           match v2.std.grammar.node_atom_identity_optional(node: head) {
-            Present { value: id } => optional_present(value: id)
-            Absent =>
+            std.optional.Present { value: id } => std.optional.optional_present(value: id)
+            std.optional.Absent =>
               match lowered_callee_path_optional(head: head) {
-                Absent => Absent
-                Present { value: path } =>
+                std.optional.Absent => std.optional.Absent
+                std.optional.Present { value: path } =>
                   let dotted = v2.std.qualified_name.qualified_name_to_dotted_string(qn: path)
                   match v2.lens.cost.copied_port_citations.copied_port_citation_combiner_for_declaration(dotted: dotted) {
-                    Present { value: cited } => optional_present(value: cited)
-                    Absent => optional_present(value: v2.std.node.symbol_intern_lexeme(lexeme: dotted))
+                    std.optional.Present { value: cited } => std.optional.optional_present(value: cited)
+                    std.optional.Absent => std.optional.optional_present(value: v2.std.node.symbol_intern_lexeme(lexeme: dotted))
                   }
               }
           }
       }
-    ComputationNode { behavior: _ } => Absent
-    TypeNode { connective: _ } => Absent
+    ComputationNode { behavior: _ } => std.optional.Absent
+    TypeNode { connective: _ } => std.optional.Absent
   }
 }
 
-fn lowered_callee_path_optional(head: Node) -> Optional<v2.std.qualified_name.QualifiedName> {
+fn lowered_callee_path_optional(head: v2.std.node.Node) -> std.optional.Optional<v2.std.qualified_name.QualifiedName> {
   match v2.std.qualified_name.declaration_reference_path_optional(node: head) {
-    Present { value: path } => optional_present(value: path)
-    Absent =>
+    std.optional.Present { value: path } => std.optional.optional_present(value: path)
+    std.optional.Absent =>
       if v2.std.qualified_name.qualified_name_spine_shape_present(root: head) {
         match v2.std.qualified_name.qualified_name_from_node(root: head) {
-          Accepted { value: qn, diagnostics: _ } => optional_present(value: qn)
-          Rejected { diagnostics: _ } => Absent
+          Accepted { value: qn, diagnostics: _ } => std.optional.optional_present(value: qn)
+          Rejected { diagnostics: _ } => std.optional.Absent
         }
       } else {
-        Absent
+        std.optional.Absent
       }
   }
 }
 
-fn lowered_arg_port_reading(arg: Node) -> v2.lens.complexity_accumulator_copy.PortReading {
+fn lowered_arg_port_reading(arg: v2.std.node.Node) -> v2.lens.complexity_accumulator_copy.PortReading {
   let mentions = collect_value_identifiers(n: arg)
-  let idents = length(xs: mentions)
+  let idents = std.algebra.length(xs: mentions)
   if idents == 0 {
     v2.lens.complexity_accumulator_copy.PortPureLiteral
   } else {
     if idents == 1 {
       match v2.std.grammar.node_atom_identity_optional(node: arg) {
-        Present { value: sym } =>
-          if dag_lex_token_symbol(sym: sym) {
+        std.optional.Present { value: sym } =>
+          if v2.extdeps.languages.dag.dag_lex_token_symbol(sym: sym) {
             v2.lens.complexity_accumulator_copy.PortPureLiteral
           } else {
             v2.lens.complexity_accumulator_copy.PortBareName { name: sym }
           }
-        Absent => v2.lens.complexity_accumulator_copy.PortComputedExpression { mentions: mentions }
+        std.optional.Absent => v2.lens.complexity_accumulator_copy.PortComputedExpression { mentions: mentions }
       }
     } else {
       v2.lens.complexity_accumulator_copy.PortComputedExpression { mentions: mentions }
@@ -547,15 +523,15 @@ fn lowered_arg_port_reading(arg: Node) -> v2.lens.complexity_accumulator_copy.Po
   }
 }
 
-fn lowered_transform_actuals(node: Node) -> List<Edge> {
+fn lowered_transform_actuals(node: v2.std.node.Node) -> std.types.List<v2.std.node.Edge> {
   std.algebra.list_reverse(xs: fold(node.children, init: LoweredActualsWalk { saw_operator: false, reversed: std.algebra.Empty }, f: fn(acc, e) {
     if acc.saw_operator {
-      LoweredActualsWalk { saw_operator: true, reversed: Cons { head: e, tail: acc.reversed } }
+      LoweredActualsWalk { saw_operator: true, reversed: std.algebra.Cons { head: e, tail: acc.reversed } }
     } else {
       match e.label {
         Positional => LoweredActualsWalk { saw_operator: true, reversed: acc.reversed }
-        Authored { name: _ } => LoweredActualsWalk { saw_operator: false, reversed: Cons { head: e, tail: acc.reversed } }
-        StructuralLabel { label: _ } => LoweredActualsWalk { saw_operator: false, reversed: Cons { head: e, tail: acc.reversed } }
+        Authored { name: _ } => LoweredActualsWalk { saw_operator: false, reversed: std.algebra.Cons { head: e, tail: acc.reversed } }
+        StructuralLabel { label: _ } => LoweredActualsWalk { saw_operator: false, reversed: std.algebra.Cons { head: e, tail: acc.reversed } }
       }
     }
   }).reversed)
@@ -563,29 +539,29 @@ fn lowered_transform_actuals(node: Node) -> List<Edge> {
 
 type LoweredActualsWalk {
   saw_operator: Bool
-  reversed: List<Edge>
+  reversed: std.types.List<v2.std.node.Edge>
 }
 
-fn lowered_actual_port_readings(actuals: List<Edge>) -> List<v2.lens.complexity_accumulator_copy.PortReading> {
+fn lowered_actual_port_readings(actuals: std.types.List<v2.std.node.Edge>) -> std.types.List<v2.lens.complexity_accumulator_copy.PortReading> {
   std.algebra.list_reverse(xs: fold(actuals, init: std.algebra.Empty, f: fn(acc, e) {
-    Cons { head: lowered_arg_port_reading(arg: e.target), tail: acc }
+    std.algebra.Cons { head: lowered_arg_port_reading(arg: e.target), tail: acc }
   }))
 }
 
-fn lowered_transform_port_readings(node: Node, combiner: Symbol) -> List<v2.lens.complexity_accumulator_copy.PortReading> {
+fn lowered_transform_port_readings(node: v2.std.node.Node, combiner: v2.std.node.Symbol) -> std.types.List<v2.lens.complexity_accumulator_copy.PortReading> {
   match node.kind {
     ComputationNode { behavior: Transform } =>
       let actuals = lowered_transform_actuals(node: node)
       match v2.lens.cost.copied_port_citations.copied_port_citation_arrow_of(combiner: combiner) {
-        Absent => lowered_actual_port_readings(actuals: actuals)
-        Present { value: arrow } =>
+        std.optional.Absent => lowered_actual_port_readings(actuals: actuals)
+        std.optional.Present { value: arrow } =>
           match v2.std.arrow_signature.application_binding_plan(arrow: arrow, actuals: actuals) {
             v2.std.arrow_signature.ApplicationBindingRefused { reason: _, at: _ } => std.algebra.Empty
             v2.std.arrow_signature.ApplicationBound { slots: slots } =>
               std.algebra.list_map(xs: slots, f: fn(slot) {
-                match list_at_optional(xs: actuals, index: slot.actual_index) {
-                  Present { value: e } => lowered_arg_port_reading(arg: e.target)
-                  Absent => v2.lens.complexity_accumulator_copy.PortMissing
+                match std.algebra.list_at_optional(xs: actuals, index: slot.actual_index) {
+                  std.optional.Present { value: e } => lowered_arg_port_reading(arg: e.target)
+                  std.optional.Absent => v2.lens.complexity_accumulator_copy.PortMissing
                 }
               })
           }
@@ -595,38 +571,38 @@ fn lowered_transform_port_readings(node: Node, combiner: Symbol) -> List<v2.lens
   }
 }
 
-fn resolved_lowered_transform_port_readings(node: Node, combiner: Symbol, bindings: List<v2.lens.complexity_accumulator_copy.LetBinding>) -> List<v2.lens.complexity_accumulator_copy.PortReading> {
+fn resolved_lowered_transform_port_readings(node: v2.std.node.Node, combiner: v2.std.node.Symbol, bindings: std.types.List<v2.lens.complexity_accumulator_copy.LetBinding>) -> std.types.List<v2.lens.complexity_accumulator_copy.PortReading> {
   std.algebra.list_map(
     xs: lowered_transform_port_readings(node: node, combiner: combiner),
     f: fn(reading) { v2.lens.complexity_accumulator_copy.resolve_port_reading(reading: reading, bindings: bindings) }
   )
 }
 
-fn lowered_loop_carrier_optional(node: Node) -> Optional<Symbol> {
+fn lowered_loop_carrier_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   match node.kind {
     ComputationNode { behavior: Loop } =>
       match v2.compiler.fold_lowering.fold_loop_step(loop_node: node) {
-        Absent => Absent
-        Present { value: step } =>
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: step } =>
           match v2.compiler.fold_lowering.fold_step_carrier_formal(step: step) {
-            Absent => Absent
-            Present { value: carrier } => optional_present(value: carrier.formal.name)
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: carrier } => std.optional.optional_present(value: carrier.formal.name)
           }
       }
-    ComputationNode { behavior: _ } => Absent
-    TypeNode { connective: _ } => Absent
+    ComputationNode { behavior: _ } => std.optional.Absent
+    TypeNode { connective: _ } => std.optional.Absent
   }
 }
 
 fn analyze_loop_children(
-  n: Node,
-  carriers: List<Symbol>,
-  bindings: List<v2.lens.complexity_accumulator_copy.LetBinding>,
+  n: v2.std.node.Node,
+  carriers: std.types.List<v2.std.node.Symbol>,
+  bindings: std.types.List<v2.lens.complexity_accumulator_copy.LetBinding>,
   enclosing: Bool,
-  here: List<v2.lens.complexity_accumulator_copy.Finding>
-) -> List<v2.lens.complexity_accumulator_copy.Finding> {
+  here: std.types.List<v2.lens.complexity_accumulator_copy.Finding>
+) -> std.types.List<v2.lens.complexity_accumulator_copy.Finding> {
   fold(n.children, init: here, f: fn(acc, e) {
-    let iterating = match loop_edge_role(e: e) {
+    let iterating = match v2.std.node.loop_edge_role(e: e) {
       LoopIteratedBody => true
       LoopDomainValue => enclosing
       LoopBoundMeasure => enclosing
@@ -641,12 +617,12 @@ fn analyze_loop_children(
   })
 }
 
-fn loop_edge_analyzed_target(e: Edge) -> Node {
-  match loop_edge_role(e: e) {
+fn loop_edge_analyzed_target(e: v2.std.node.Edge) -> v2.std.node.Node {
+  match v2.std.node.loop_edge_role(e: e) {
     LoopIteratedBody =>
       match v2.compiler.fold_lowering.fold_step_body_node(step: e.target) {
-        Present { value: body } => body
-        Absent => e.target
+        std.optional.Present { value: body } => body
+        std.optional.Absent => e.target
       }
     LoopDomainValue => e.target
     LoopBoundMeasure => e.target
@@ -657,27 +633,27 @@ fn loop_edge_analyzed_target(e: Edge) -> Node {
 }
 
 fn analyze_lowered_loop(
-  node: Node,
-  carriers: List<Symbol>,
-  bindings: List<v2.lens.complexity_accumulator_copy.LetBinding>,
+  node: v2.std.node.Node,
+  carriers: std.types.List<v2.std.node.Symbol>,
+  bindings: std.types.List<v2.lens.complexity_accumulator_copy.LetBinding>,
   iterating: Bool
-) -> List<v2.lens.complexity_accumulator_copy.Finding> {
+) -> std.types.List<v2.lens.complexity_accumulator_copy.Finding> {
   match lowered_loop_carrier_optional(node: node) {
-    Present { value: carrier } =>
+    std.optional.Present { value: carrier } =>
       analyze_loop_children(
         n: node,
-        carriers: Cons { head: carrier, tail: carriers },
+        carriers: std.algebra.Cons { head: carrier, tail: carriers },
         bindings: bindings,
         enclosing: iterating,
         here: std.algebra.Empty
       )
-    Absent =>
+    std.optional.Absent =>
       analyze_loop_children(
         n: node,
         carriers: carriers,
         bindings: bindings,
         enclosing: iterating,
-        here: Cons {
+        here: std.algebra.Cons {
           head: v2.lens.complexity_accumulator_copy.Unclassifiable { at: node, cause: ^fold_accumulator_unread },
           tail: std.algebra.Empty
         }
@@ -686,12 +662,12 @@ fn analyze_lowered_loop(
 }
 
 fn analyze_lowered_transform_call(
-  node: Node,
-  combiner: Symbol,
-  carriers: List<Symbol>,
-  bindings: List<v2.lens.complexity_accumulator_copy.LetBinding>,
+  node: v2.std.node.Node,
+  combiner: v2.std.node.Symbol,
+  carriers: std.types.List<v2.std.node.Symbol>,
+  bindings: std.types.List<v2.lens.complexity_accumulator_copy.LetBinding>,
   iterating: Bool
-) -> List<v2.lens.complexity_accumulator_copy.Finding> {
+) -> std.types.List<v2.lens.complexity_accumulator_copy.Finding> {
   let here = if iterating {
     match v2.lens.complexity_accumulator_copy.classify_call(
       at: node,
@@ -699,8 +675,8 @@ fn analyze_lowered_transform_call(
       ports: resolved_lowered_transform_port_readings(node: node, combiner: combiner, bindings: bindings),
       carriers: carriers
     ) {
-      Present { value: f } => Cons { head: f, tail: std.algebra.Empty }
-      Absent => std.algebra.Empty
+      std.optional.Present { value: f } => std.algebra.Cons { head: f, tail: std.algebra.Empty }
+      std.optional.Absent => std.algebra.Empty
     }
   } else {
     std.algebra.Empty
@@ -709,17 +685,17 @@ fn analyze_lowered_transform_call(
 }
 
 fn analyze_absent_primary_expr(
-  node: Node,
-  carriers: List<Symbol>,
-  bindings: List<v2.lens.complexity_accumulator_copy.LetBinding>,
+  node: v2.std.node.Node,
+  carriers: std.types.List<v2.std.node.Symbol>,
+  bindings: std.types.List<v2.lens.complexity_accumulator_copy.LetBinding>,
   iterating: Bool
-) -> List<v2.lens.complexity_accumulator_copy.Finding> {
+) -> std.types.List<v2.lens.complexity_accumulator_copy.Finding> {
   match node.kind {
     ComputationNode { behavior: Loop } =>
       analyze_lowered_loop(node: node, carriers: carriers, bindings: bindings, iterating: iterating)
     ComputationNode { behavior: Transform } =>
       match lowered_transform_combiner_optional(node: node) {
-        Present { value: combiner } =>
+        std.optional.Present { value: combiner } =>
           analyze_lowered_transform_call(
             node: node,
             combiner: combiner,
@@ -727,7 +703,7 @@ fn analyze_absent_primary_expr(
             bindings: bindings,
             iterating: iterating
           )
-        Absent =>
+        std.optional.Absent =>
           let here = if iterating {
             if v2.lens.complexity_accumulator_copy.any_port_carries_carrier(
               ports: std.algebra.list_map(
@@ -736,7 +712,7 @@ fn analyze_absent_primary_expr(
               ),
               carriers: carriers
             ) {
-              Cons {
+              std.algebra.Cons {
                 head: v2.lens.complexity_accumulator_copy.Unclassifiable { at: node, cause: ^call_head_unreadable },
                 tail: std.algebra.Empty
               }
@@ -764,16 +740,16 @@ fn analyze_absent_primary_expr(
 
 fn analyze_lowered_bind(
   view: v2.std.compilers.body_lowering.BindView,
-  carriers: List<Symbol>,
-  bindings: List<v2.lens.complexity_accumulator_copy.LetBinding>,
+  carriers: std.types.List<v2.std.node.Symbol>,
+  bindings: std.types.List<v2.lens.complexity_accumulator_copy.LetBinding>,
   iterating: Bool
-) -> List<v2.lens.complexity_accumulator_copy.Finding> {
+) -> std.types.List<v2.lens.complexity_accumulator_copy.Finding> {
   let value_findings = analyze(node: view.value, carriers: carriers, bindings: bindings, iterating: iterating)
   let body_findings = match lowered_let_resolution(binder: view.key_identity, value: view.value, carriers: carriers, bindings: bindings) {
     LetJoinsCarriers { name: nm } =>
-      analyze(node: view.body, carriers: Cons { head: nm, tail: carriers }, bindings: bindings, iterating: iterating)
+      analyze(node: view.body, carriers: std.algebra.Cons { head: nm, tail: carriers }, bindings: bindings, iterating: iterating)
     LetBindsFact { binding: b } =>
-      analyze(node: view.body, carriers: carriers, bindings: Cons { head: b, tail: bindings }, iterating: iterating)
+      analyze(node: view.body, carriers: carriers, bindings: std.algebra.Cons { head: b, tail: bindings }, iterating: iterating)
     LetUndecided =>
       analyze(node: view.body, carriers: carriers, bindings: bindings, iterating: iterating)
   }
@@ -781,10 +757,10 @@ fn analyze_lowered_bind(
 }
 
 fn lowered_let_resolution(
-  binder: Symbol,
-  value: Node,
-  carriers: List<Symbol>,
-  bindings: List<v2.lens.complexity_accumulator_copy.LetBinding>
+  binder: v2.std.node.Symbol,
+  value: v2.std.node.Node,
+  carriers: std.types.List<v2.std.node.Symbol>,
+  bindings: std.types.List<v2.lens.complexity_accumulator_copy.LetBinding>
 ) -> LetResolution {
   match lowered_arg_port_reading(arg: value) {
     v2.lens.complexity_accumulator_copy.PortPureLiteral =>
@@ -796,9 +772,9 @@ fn lowered_let_resolution(
         LetJoinsCarriers { name: binder }
       } else {
         match v2.lens.complexity_accumulator_copy.let_binding_fact_for(name: s, bindings: bindings) {
-          Present { value: fact } =>
+          std.optional.Present { value: fact } =>
             LetBindsFact { binding: v2.lens.complexity_accumulator_copy.LetBinding { name: binder, fact: fact } }
-          Absent => LetUndecided
+          std.optional.Absent => LetUndecided
         }
       }
     v2.lens.complexity_accumulator_copy.PortMissing => LetUndecided
@@ -806,24 +782,24 @@ fn lowered_let_resolution(
 }
 
 fn analyze_absent_primary_expr_let_spine(
-  node: Node,
-  carriers: List<Symbol>,
-  bindings: List<v2.lens.complexity_accumulator_copy.LetBinding>,
+  node: v2.std.node.Node,
+  carriers: std.types.List<v2.std.node.Symbol>,
+  bindings: std.types.List<v2.lens.complexity_accumulator_copy.LetBinding>,
   iterating: Bool
-) -> List<v2.lens.complexity_accumulator_copy.Finding> {
+) -> std.types.List<v2.lens.complexity_accumulator_copy.Finding> {
   match let_spine_of(node: node) {
-    Present { value: spine } =>
+    std.optional.Present { value: spine } =>
       analyze_let_spine(spine: spine, carriers: carriers, bindings: bindings, iterating: iterating)
-    Absent =>
+    std.optional.Absent =>
       analyze_children(n: node, carriers: carriers, bindings: bindings, iterating: iterating, here: std.algebra.Empty)
   }
 }
 
-fn analyze(node: Node, carriers: List<Symbol>, bindings: List<v2.lens.complexity_accumulator_copy.LetBinding>, iterating: Bool) -> List<v2.lens.complexity_accumulator_copy.Finding> {
+fn analyze(node: v2.std.node.Node, carriers: std.types.List<v2.std.node.Symbol>, bindings: std.types.List<v2.lens.complexity_accumulator_copy.LetBinding>, iterating: Bool) -> std.types.List<v2.lens.complexity_accumulator_copy.Finding> {
   match primary_expr_capture(node: node) {
-    Absent =>
+    std.optional.Absent =>
       match postfix_expr_capture(node: node) {
-        Present { value: cap } =>
+        std.optional.Present { value: cap } =>
           analyze_postfix_projection_call(
             node: node,
             cap: cap,
@@ -831,7 +807,7 @@ fn analyze(node: Node, carriers: List<Symbol>, bindings: List<v2.lens.complexity
             bindings: bindings,
             iterating: iterating
           )
-        Absent =>
+        std.optional.Absent =>
           analyze_absent_primary_expr(
             node: node,
             carriers: carriers,
@@ -839,54 +815,54 @@ fn analyze(node: Node, carriers: List<Symbol>, bindings: List<v2.lens.complexity
             iterating: iterating
           )
       }
-    Present { value: cap } =>
+    std.optional.Present { value: cap } =>
       match sequence_left_symbol(cap: cap) {
-        Present { value: head } =>
+        std.optional.Present { value: head } =>
           match v2.compiler.fold_lowering.fold_family_authored_step_realization(head: head) {
-            Present { value: _ } =>
+            std.optional.Present { value: _ } =>
             match fold_family_carrier(call_capture: cap) {
-              Present { value: carrier } =>
+              std.optional.Present { value: carrier } =>
                 analyze_children(
                   n: node,
-                  carriers: Cons { head: carrier, tail: carriers },
+                  carriers: std.algebra.Cons { head: carrier, tail: carriers },
                   bindings: bindings,
                   iterating: true,
                   here: std.algebra.Empty
                 )
-              Absent =>
+              std.optional.Absent =>
                 analyze_children(
                   n: node,
                   carriers: carriers,
                   bindings: bindings,
                   iterating: true,
-                  here: Cons {
+                  here: std.algebra.Cons {
                     head: v2.lens.complexity_accumulator_copy.Unclassifiable { at: node, cause: ^fold_accumulator_unread },
                     tail: std.algebra.Empty
                   }
                 )
             }
-            Absent =>
+            std.optional.Absent =>
             let here = if iterating {
               match projection_method_call_optional(cap: cap) {
-                Present { value: method } =>
+                std.optional.Present { value: method } =>
                   match v2.lens.complexity_accumulator_copy.classify_call(
                     at: node,
                     combiner: method,
                     ports: resolved_projection_call_port_readings(cap: cap, bindings: bindings),
                     carriers: carriers
                   ) {
-                    Present { value: f } => Cons { head: f, tail: std.algebra.Empty }
-                    Absent => std.algebra.Empty
+                    std.optional.Present { value: f } => std.algebra.Cons { head: f, tail: std.algebra.Empty }
+                    std.optional.Absent => std.algebra.Empty
                   }
-                Absent =>
+                std.optional.Absent =>
                   match v2.lens.complexity_accumulator_copy.classify_call(
                     at: node,
                     combiner: head,
                     ports: resolved_port_readings(call_capture: cap, bindings: bindings),
                     carriers: carriers
                   ) {
-                    Present { value: f } => Cons { head: f, tail: std.algebra.Empty }
-                    Absent => std.algebra.Empty
+                    std.optional.Present { value: f } => std.algebra.Cons { head: f, tail: std.algebra.Empty }
+                    std.optional.Absent => std.algebra.Empty
                   }
               }
             } else {
@@ -894,13 +870,13 @@ fn analyze(node: Node, carriers: List<Symbol>, bindings: List<v2.lens.complexity
             }
             analyze_children(n: node, carriers: carriers, bindings: bindings, iterating: iterating, here: here)
           }
-        Absent =>
+        std.optional.Absent =>
           let here = if iterating {
             if v2.lens.complexity_accumulator_copy.any_port_carries_carrier(
               ports: resolved_port_readings(call_capture: cap, bindings: bindings),
               carriers: carriers
             ) {
-              Cons {
+              std.algebra.Cons {
                 head: v2.lens.complexity_accumulator_copy.Unclassifiable { at: node, cause: ^call_head_unreadable },
                 tail: std.algebra.Empty
               }
@@ -918,16 +894,16 @@ fn analyze(node: Node, carriers: List<Symbol>, bindings: List<v2.lens.complexity
 type AccumulatorCopyReport {
   folds_seen: Int,
   carriers_bound: Int,
-  findings: List<v2.lens.complexity_accumulator_copy.Finding>
+  findings: std.types.List<v2.lens.complexity_accumulator_copy.Finding>
 }
 
-fn count_fold_sites(n: Node, bound_only: Bool) -> Int {
+fn count_fold_sites(n: v2.std.node.Node, bound_only: Bool) -> Int {
   let lowered_here = match n.kind {
     ComputationNode { behavior: Loop } =>
       if bound_only {
         match lowered_loop_carrier_optional(node: n) {
-          Present { value: _ } => 1
-          Absent => 0
+          std.optional.Present { value: _ } => 1
+          std.optional.Absent => 0
         }
       } else {
         1
@@ -936,22 +912,22 @@ fn count_fold_sites(n: Node, bound_only: Bool) -> Int {
     TypeNode { connective: _ } => 0
   }
   let surface_here = match primary_expr_capture(node: n) {
-    Absent => 0
-    Present { value: cap } =>
+    std.optional.Absent => 0
+    std.optional.Present { value: cap } =>
       match sequence_left_symbol(cap: cap) {
-        Absent => 0
-        Present { value: head } =>
+        std.optional.Absent => 0
+        std.optional.Present { value: head } =>
           match v2.compiler.fold_lowering.fold_family_authored_step_realization(head: head) {
-            Present { value: _ } =>
+            std.optional.Present { value: _ } =>
             if bound_only {
               match fold_family_carrier(call_capture: cap) {
-                Present { value: _ } => 1
-                Absent => 0
+                std.optional.Present { value: _ } => 1
+                std.optional.Absent => 0
               }
             } else {
               1
             }
-            Absent =>
+            std.optional.Absent =>
             0
           }
       }
@@ -962,11 +938,11 @@ fn count_fold_sites(n: Node, bound_only: Bool) -> Int {
   })
 }
 
-fn accumulator_copy_findings(root: Node) -> List<v2.lens.complexity_accumulator_copy.Finding> {
+fn accumulator_copy_findings(root: v2.std.node.Node) -> std.types.List<v2.lens.complexity_accumulator_copy.Finding> {
   analyze(node: root, carriers: std.algebra.Empty, bindings: std.algebra.Empty, iterating: false)
 }
 
-fn tree_contains_lowered_loop(root: Node) -> Bool {
+fn tree_contains_lowered_loop(root: v2.std.node.Node) -> Bool {
   match root.kind {
     ComputationNode { behavior: Loop } => true
     TypeNode { connective: _ } => tree_contains_lowered_loop_children(root: root)
@@ -978,7 +954,7 @@ fn tree_contains_lowered_loop(root: Node) -> Bool {
   }
 }
 
-fn tree_contains_lowered_loop_children(root: Node) -> Bool {
+fn tree_contains_lowered_loop_children(root: v2.std.node.Node) -> Bool {
   fold(root.children, init: false, f: fn(found, e) {
     if found {
       true
@@ -988,27 +964,27 @@ fn tree_contains_lowered_loop_children(root: Node) -> Bool {
   })
 }
 
-fn primary_expr_fold_head_optional(node: Node) -> Optional<Symbol> {
+fn primary_expr_fold_head_optional(node: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
   match primary_expr_capture(node: node) {
-    Absent => Absent
-    Present { value: cap } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: cap } =>
       match sequence_left_symbol(cap: cap) {
-        Present { value: head } =>
+        std.optional.Present { value: head } =>
           match v2.compiler.fold_lowering.fold_family_authored_step_realization(head: head) {
-            Present { value: _ } =>
-            optional_present(value: head)
-            Absent =>
-            Absent
+            std.optional.Present { value: _ } =>
+            std.optional.optional_present(value: head)
+            std.optional.Absent =>
+            std.optional.Absent
           }
-        Absent => Absent
+        std.optional.Absent => std.optional.Absent
       }
   }
 }
 
-fn tree_contains_surface_fold_call(root: Node) -> Bool {
+fn tree_contains_surface_fold_call(root: v2.std.node.Node) -> Bool {
   match primary_expr_fold_head_optional(node: root) {
-    Present { value: _ } => true
-    Absent =>
+    std.optional.Present { value: _ } => true
+    std.optional.Absent =>
       fold(root.children, init: false, f: fn(found, e) {
         if found {
           true
@@ -1019,7 +995,7 @@ fn tree_contains_surface_fold_call(root: Node) -> Bool {
   }
 }
 
-fn accumulator_copy_report(root: Node) -> AccumulatorCopyReport {
+fn accumulator_copy_report(root: v2.std.node.Node) -> AccumulatorCopyReport {
   AccumulatorCopyReport {
     folds_seen: count_fold_sites(n: root, bound_only: false),
     carriers_bound: count_fold_sites(n: root, bound_only: true),
@@ -1041,30 +1017,30 @@ fn finding_is_refusal(f: v2.lens.complexity_accumulator_copy.Finding) -> Bool {
   }
 }
 
-fn finding_refusal_cause(f: v2.lens.complexity_accumulator_copy.Finding) -> Optional<Symbol> {
+fn finding_refusal_cause(f: v2.lens.complexity_accumulator_copy.Finding) -> std.optional.Optional<v2.std.node.Symbol> {
   match f {
-    v2.lens.complexity_accumulator_copy.Poly2Suspect { at: _, cost: _ } => Absent
-    v2.lens.complexity_accumulator_copy.Unclassifiable { at: _, cause: c } => Present { value: c }
+    v2.lens.complexity_accumulator_copy.Poly2Suspect { at: _, cost: _ } => std.optional.Absent
+    v2.lens.complexity_accumulator_copy.Unclassifiable { at: _, cause: c } => std.optional.Present { value: c }
   }
 }
 
-fn findings_any(fs: List<v2.lens.complexity_accumulator_copy.Finding>, pred: fn(v2.lens.complexity_accumulator_copy.Finding) -> Bool) -> Bool {
+fn findings_any(fs: std.types.List<v2.lens.complexity_accumulator_copy.Finding>, pred: fn(v2.lens.complexity_accumulator_copy.Finding) -> Bool) -> Bool {
   fold(fs, init: false, f: fn(acc, x) { if acc { true } else { pred(x) } })
 }
 
-fn findings_have_suspect(fs: List<v2.lens.complexity_accumulator_copy.Finding>) -> Bool {
+fn findings_have_suspect(fs: std.types.List<v2.lens.complexity_accumulator_copy.Finding>) -> Bool {
   findings_any(fs: fs, pred: finding_is_suspect)
 }
 
-fn findings_have_refusal(fs: List<v2.lens.complexity_accumulator_copy.Finding>) -> Bool {
+fn findings_have_refusal(fs: std.types.List<v2.lens.complexity_accumulator_copy.Finding>) -> Bool {
   findings_any(fs: fs, pred: finding_is_refusal)
 }
 
-fn findings_have_refusal_cause(fs: List<v2.lens.complexity_accumulator_copy.Finding>, cause: Symbol) -> Bool {
+fn findings_have_refusal_cause(fs: std.types.List<v2.lens.complexity_accumulator_copy.Finding>, cause: v2.std.node.Symbol) -> Bool {
   findings_any(fs: fs, pred: fn(f) {
     match v2.lens.complexity_accumulator_copy.analyze.finding_refusal_cause(f: f) {
-      Present { value: c } => c == cause
-      Absent => false
+      std.optional.Present { value: c } => c == cause
+      std.optional.Absent => false
     }
   })
 }

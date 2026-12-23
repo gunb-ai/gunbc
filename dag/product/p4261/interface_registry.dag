@@ -1,13 +1,5 @@
 module product.p4261.interface_registry
 
-import std.types { List, NonEmptyStr, String }
-import std.optional { Absent, Present }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.electronic_component.types { Designator, designator_of, designator_eq, designator_text }
-import product.p4261.e1_position_receipts { PositionReceipt, e1_position_receipts }
-import extdeps.nvidia.ranger_tray { RangerCable, ranger_management_cables, ranger_power_cable, ranger_cable_text, is_high_speed_link, ranger_tray }
-import extdeps.nvidia.p4261_k1_chassis { K1ChassisRiser, k1_chassis_riser }
 
 type InterfaceKind
   = PowerInput
@@ -20,75 +12,75 @@ type InterfaceKind
   | KindUnknown
 
 type FunctionStanding
-  = FunctionEstablished { function: NonEmptyStr, basis: NonEmptyStr }
-  | FunctionCandidate { candidates: NonEmptyStr, basis: NonEmptyStr }
-  | FunctionInExternalIntegration { cable: RangerCable }
-  | FunctionKnownOnlyOnAnotherRevision { riser: K1ChassisRiser }
+  = FunctionEstablished { function: std.types.NonEmptyStr, basis: std.types.NonEmptyStr }
+  | FunctionCandidate { candidates: std.types.NonEmptyStr, basis: std.types.NonEmptyStr }
+  | FunctionInExternalIntegration { cable: extdeps.nvidia.ranger_tray.RangerCable }
+  | FunctionKnownOnlyOnAnotherRevision { riser: extdeps.nvidia.p4261_k1_chassis.K1ChassisRiser }
   | FunctionUnread
 
 type BoardInterface {
-  designator: Designator
-  part: NonEmptyStr?
+  designator: extdeps.electronic_component.types.Designator
+  part: std.types.NonEmptyStr?
   kind: InterfaceKind
-  form: NonEmptyStr?
+  form: std.types.NonEmptyStr?
   function: FunctionStanding
-  observed: NonEmptyStr?
-  next_discriminator: NonEmptyStr?
-  not_to_infer: NonEmptyStr?
+  observed: std.types.NonEmptyStr?
+  next_discriminator: std.types.NonEmptyStr?
+  not_to_infer: std.types.NonEmptyStr?
 }
 
-fn unread(name: NonEmptyStr) -> BoardInterface {
-  BoardInterface { designator: designator_of(verbatim: name), part: Absent, kind: KindUnknown, form: Absent, function: FunctionUnread, observed: Absent, next_discriminator: Absent, not_to_infer: Absent }
+fn unread(name: std.types.NonEmptyStr) -> BoardInterface {
+  BoardInterface { designator: extdeps.electronic_component.types.designator_of(verbatim: name), part: std.optional.Absent, kind: KindUnknown, form: std.optional.Absent, function: FunctionUnread, observed: std.optional.Absent, next_discriminator: std.optional.Absent, not_to_infer: std.optional.Absent }
 }
 
-fn form_only(name: NonEmptyStr, form: NonEmptyStr) -> BoardInterface {
-  BoardInterface { designator: designator_of(verbatim: name), part: Absent, kind: KindUnknown, form: Present { value: form }, function: FunctionUnread, observed: Absent, next_discriminator: Absent, not_to_infer: Absent }
+fn form_only(name: std.types.NonEmptyStr, form: std.types.NonEmptyStr) -> BoardInterface {
+  BoardInterface { designator: extdeps.electronic_component.types.designator_of(verbatim: name), part: std.optional.Absent, kind: KindUnknown, form: std.optional.Present { value: form }, function: FunctionUnread, observed: std.optional.Absent, next_discriminator: std.optional.Absent, not_to_infer: std.optional.Absent }
 }
 
-fn ranger_socket(cable: RangerCable, form: NonEmptyStr) -> BoardInterface {
+fn ranger_socket(cable: extdeps.nvidia.ranger_tray.RangerCable, form: std.types.NonEmptyStr) -> BoardInterface {
   BoardInterface {
-    designator: cable.baseboard.designator, part: Absent, kind: if is_high_speed_link(c: cable) { HighSpeedData } else { ManagementControl }, form: Present { value: form },
+    designator: cable.baseboard.designator, part: std.optional.Absent, kind: if extdeps.nvidia.ranger_tray.is_high_speed_link(c: cable) { HighSpeedData } else { ManagementControl }, form: std.optional.Present { value: form },
     function: FunctionInExternalIntegration { cable: cable },
-    observed: Absent,
-    next_discriminator: Present { value: "where each non-ground contact first lands on an unpowered bare board, the standby lines first" },
-    not_to_infer: Present { value: "which contact carries which of the controller's lines, or their signalling voltage" },
+    observed: std.optional.Absent,
+    next_discriminator: std.optional.Present { value: "where each non-ground contact first lands on an unpowered bare board, the standby lines first" },
+    not_to_infer: std.optional.Present { value: "which contact carries which of the controller's lines, or their signalling voltage" },
   }
 }
 
-fn ranger_socket_form(cable: RangerCable) -> NonEmptyStr {
-  let d = designator_text(designator: cable.baseboard.designator) as String
+fn ranger_socket_form(cable: extdeps.nvidia.ranger_tray.RangerCable) -> std.types.NonEmptyStr {
+  let d = extdeps.electronic_component.types.designator_text(designator: cable.baseboard.designator) as String
   if d == "J7" { "fine-pitch connector with hold-down pegs, the same type as J8" } else { if d == "J8" { "fine-pitch connector with hold-down pegs" } else { if d == "J13" { "tall fine-pitch two-row vertical receptacle, the same type as J14" } else { "tall fine-pitch two-row vertical receptacle" } } }
 }
 
-data s1_seen_on_e1b: NonEmptyStr = "E1-b, 2026-10-20, no 48 V stage on: pole 2 toward ON started the sequence from 38 mA to about 94 mA with the lamps settling; before S2 was set, neither S1 pole did anything"
+data s1_seen_on_e1b: std.types.NonEmptyStr = "E1-b, 2026-10-20, no 48 V stage on: pole 2 toward ON started the sequence from 38 mA to about 94 mA with the lamps settling; before S2 was set, neither S1 pole did anything"
 
-data s1_seen_on_218: NonEmptyStr = "S/N 1583323120218, 2026-11-16, override held, module with heatsink and fan fitted: each S1 pole lowers the draw from 0.33 A (one combination about 0.25 A, toward the 0.09 A standby figure) and lamps go out; which pole gives which figure was not recorded, and no position raised the draw"
+data s1_seen_on_218: std.types.NonEmptyStr = "S/N 1583323120218, 2026-11-16, override held, module with heatsink and fan fitted: each S1 pole lowers the draw from 0.33 A (one combination about 0.25 A, toward the 0.09 A standby figure) and lamps go out; which pole gives which figure was not recorded, and no position raised the draw"
 
-data s2_seen: NonEmptyStr = "E1-b, 2026-10-20: pole 1 toward ON with pole 2 away took the draw from 13 mA to 38 mA, no lamps. S/N 1583323120218, 2026-11-16, override held and a module fitted: no effect seen from either pole, which is scoped to that state"
+data s2_seen: std.types.NonEmptyStr = "E1-b, 2026-10-20: pole 1 toward ON with pole 2 away took the draw from 13 mA to 38 mA, no lamps. S/N 1583323120218, 2026-11-16, override held and a module fitted: no effect seen from either pole, which is scoped to that state"
 
-fn switch_pole(package: NonEmptyStr, pole: NonEmptyStr, seen: NonEmptyStr) -> BoardInterface {
+fn switch_pole(package: std.types.NonEmptyStr, pole: std.types.NonEmptyStr, seen: std.types.NonEmptyStr) -> BoardInterface {
   BoardInterface {
-    designator: designator_of(verbatim: package), part: Present { value: pole }, kind: LocalControl, form: Present { value: "one pole of a two-pole switch package" },
+    designator: extdeps.electronic_component.types.designator_of(verbatim: package), part: std.optional.Present { value: pole }, kind: LocalControl, form: std.optional.Present { value: "one pole of a two-pole switch package" },
     function: FunctionCandidate { candidates: "gates a carrier-side domain or strap", basis: "the draw and the lamps change with it" },
-    observed: Present { value: seen },
-    next_discriminator: Absent,
-    not_to_infer: Present { value: "that a pole with no effect in one state is inert, or sampled at any particular time" },
+    observed: std.optional.Present { value: seen },
+    next_discriminator: std.optional.Absent,
+    not_to_infer: std.optional.Present { value: "that a pole with no effect in one state is inert, or sampled at any particular time" },
   }
 }
 
-data p4261_e1_interfaces: List<BoardInterface> = concat(map(ranger_management_cables, c => ranger_socket(cable: c, form: ranger_socket_form(cable: c))), [
-  BoardInterface { designator: designator_of(verbatim: "J20"), part: Absent, kind: PowerInput, form: Present { value: "two-row input housing" }, function: FunctionEstablished { function: "the carrier's 48 to 54 V input and return", basis: "every powered run since 2026-10-20 has been through it (product.p4261.e1_b e1_j20_housing)" }, observed: Present { value: join(["in the Ranger tray (extdeps.nvidia.ranger_tray): ", ranger_cable_text(c: ranger_power_cable), ", the power board fed with 48 V"], "") as NonEmptyStr }, next_discriminator: Absent, not_to_infer: Absent },
-  BoardInterface { designator: designator_of(verbatim: "J3"), part: Absent, kind: ModuleReceptacle, form: Present { value: "long module receptacle" }, function: FunctionEstablished { function: "one of the carrier's two module receptacles", basis: "the module site, read 2026-10-20 (product.p4261.e1_b)" }, observed: Absent, next_discriminator: Absent, not_to_infer: Absent },
-  BoardInterface { designator: designator_of(verbatim: "J4"), part: Absent, kind: ModuleReceptacle, form: Present { value: "long module receptacle" }, function: FunctionEstablished { function: "one of the carrier's two module receptacles", basis: "the module site, read 2026-10-20 (product.p4261.e1_b)" }, observed: Absent, next_discriminator: Absent, not_to_infer: Absent },
-  BoardInterface { designator: designator_of(verbatim: "J68"), part: Absent, kind: ServiceOrDebug, form: Present { value: "2x5 pin header" }, function: FunctionEstablished { function: "JTAG to U4, the carrier's FPGA", basis: "U4 identified and sampled read-only over a USB Blaster on S/N 1583323120148, 2026-11-13; it was running a design" }, observed: Absent, next_discriminator: Present { value: "only a controlled comparison with one change between captures (one S1 pole, or the module fitted) asks it anything new" }, not_to_infer: Present { value: "that one board's scan is another board's, or that a changed FPGA pin names the board net it reaches" } },
-  BoardInterface { designator: designator_of(verbatim: "J24"), part: Absent, kind: ServiceOrDebug, form: Present { value: "keyed two-row five-position shrouded female receptacle beside U53" }, function: FunctionCandidate { candidates: "an I2C or SMBus port, or another debug port", basis: "PCA9617A bus repeaters are identified beside it (U53 among them); its ten positions were read in ohms on 2026-10-21 (product.p4261.e1_b e1_j24_positions)" }, observed: Absent, next_discriminator: Present { value: "trace it to the repeaters from the photographs, then capture passively through power-on, the override and one S1 change; no active master before its voltage and pin roles are known" }, not_to_infer: Present { value: "that it is a management controller's bus or a console" } },
-  BoardInterface { designator: designator_of(verbatim: "J30"), part: Absent, kind: LocalControl, form: Present { value: "three-position header" }, function: FunctionCandidate { candidates: "a reset or restart control", basis: "bridging two of its positions restarted the board's phases on the E1-b (product.p4261.e1_b j30_bridge)" }, observed: Present { value: "E1-b, 2026-10-20, standby: a bridge across two positions restarted the sequence" }, next_discriminator: Present { value: "trace its circuit or watch it passively; it is not bridged with a module fitted" }, not_to_infer: Present { value: "that it is a power button, a reset or a presence input by name" } },
-  BoardInterface { designator: designator_of(verbatim: "J31"), part: Absent, kind: KindUnknown, form: Present { value: "small five-pad footprint beside Q530; its pad pattern resembles a SOT-23-5 and no part type is read" }, function: FunctionUnread, observed: Absent, next_discriminator: Absent, not_to_infer: Absent },
-  BoardInterface { designator: designator_of(verbatim: "J620"), part: Absent, kind: ServiceOrDebug, form: Present { value: "2x5 receptacle housing, one top-row position plugged as a key; pin 1 marked" }, function: FunctionUnread, observed: Absent, next_discriminator: Absent, not_to_infer: Absent },
-  BoardInterface { designator: designator_of(verbatim: "J190"), part: Absent, kind: UsbCandidate, form: Present { value: "metal-shell receptacle at the board edge, stamped Amphenol 1502, that takes a Micro-USB plug" }, function: FunctionCandidate { candidates: "a USB SuperSpeed Micro-B port", basis: "the atlas reads the Amphenol 1502 shell at J190, the plug fit was read on 2026-10-16 (product.p4261.e1_b management_io), and a TI TUSB8042A hub is read at U816" }, observed: Present { value: "2026-11-16, the operator: 'i already plugged in a usb cable to j190, it provides no interface here'; which board, its power state and the host were not said" }, next_discriminator: Present { value: "nothing more at the bench for now: no enumeration fits a hub that is unpowered or held in reset in the state tried, as well as a port that is not the hub's upstream" }, not_to_infer: Present { value: "that J190 is the hub's upstream port, or from one silent try that the port is dead" } },
-  BoardInterface { designator: designator_of(verbatim: "J5"), part: Absent, kind: KindUnknown, form: Present { value: "long fine-pitch vertical connector" }, function: FunctionKnownOnlyOnAnotherRevision { riser: k1_chassis_riser }, observed: Absent, next_discriminator: Absent, not_to_infer: Present { value: "its protocol or its sideband signals" } },
-  BoardInterface { designator: designator_of(verbatim: "J6"), part: Absent, kind: KindUnknown, form: Absent, function: FunctionKnownOnlyOnAnotherRevision { riser: k1_chassis_riser }, observed: Absent, next_discriminator: Absent, not_to_infer: Present { value: "its protocol or its sideband signals" } },
-  BoardInterface { designator: designator_of(verbatim: "J22"), part: Absent, kind: KindUnknown, form: Present { value: "1x3 pin header" }, function: FunctionUnread, observed: Absent, next_discriminator: Absent, not_to_infer: Absent },
+data p4261_e1_interfaces: std.types.List<BoardInterface> = concat(map(extdeps.nvidia.ranger_tray.ranger_management_cables, c => ranger_socket(cable: c, form: ranger_socket_form(cable: c))), [
+  BoardInterface { designator: extdeps.electronic_component.types.designator_of(verbatim: "J20"), part: std.optional.Absent, kind: PowerInput, form: std.optional.Present { value: "two-row input housing" }, function: FunctionEstablished { function: "the carrier's 48 to 54 V input and return", basis: "every powered run since 2026-10-20 has been through it (product.p4261.e1_b e1_j20_housing)" }, observed: std.optional.Present { value: join(["in the Ranger tray (extdeps.nvidia.ranger_tray): ", extdeps.nvidia.ranger_tray.ranger_cable_text(c: extdeps.nvidia.ranger_tray.ranger_power_cable), ", the power board fed with 48 V"], "") as std.types.NonEmptyStr }, next_discriminator: std.optional.Absent, not_to_infer: std.optional.Absent },
+  BoardInterface { designator: extdeps.electronic_component.types.designator_of(verbatim: "J3"), part: std.optional.Absent, kind: ModuleReceptacle, form: std.optional.Present { value: "long module receptacle" }, function: FunctionEstablished { function: "one of the carrier's two module receptacles", basis: "the module site, read 2026-10-20 (product.p4261.e1_b)" }, observed: std.optional.Absent, next_discriminator: std.optional.Absent, not_to_infer: std.optional.Absent },
+  BoardInterface { designator: extdeps.electronic_component.types.designator_of(verbatim: "J4"), part: std.optional.Absent, kind: ModuleReceptacle, form: std.optional.Present { value: "long module receptacle" }, function: FunctionEstablished { function: "one of the carrier's two module receptacles", basis: "the module site, read 2026-10-20 (product.p4261.e1_b)" }, observed: std.optional.Absent, next_discriminator: std.optional.Absent, not_to_infer: std.optional.Absent },
+  BoardInterface { designator: extdeps.electronic_component.types.designator_of(verbatim: "J68"), part: std.optional.Absent, kind: ServiceOrDebug, form: std.optional.Present { value: "2x5 pin header" }, function: FunctionEstablished { function: "JTAG to U4, the carrier's FPGA", basis: "U4 identified and sampled read-only over a USB Blaster on S/N 1583323120148, 2026-11-13; it was running a design" }, observed: std.optional.Absent, next_discriminator: std.optional.Present { value: "only a controlled comparison with one change between captures (one S1 pole, or the module fitted) asks it anything new" }, not_to_infer: std.optional.Present { value: "that one board's scan is another board's, or that a changed FPGA pin names the board net it reaches" } },
+  BoardInterface { designator: extdeps.electronic_component.types.designator_of(verbatim: "J24"), part: std.optional.Absent, kind: ServiceOrDebug, form: std.optional.Present { value: "keyed two-row five-position shrouded female receptacle beside U53" }, function: FunctionCandidate { candidates: "an I2C or SMBus port, or another debug port", basis: "PCA9617A bus repeaters are identified beside it (U53 among them); its ten positions were read in ohms on 2026-10-21 (product.p4261.e1_b e1_j24_positions)" }, observed: std.optional.Absent, next_discriminator: std.optional.Present { value: "trace it to the repeaters from the photographs, then capture passively through power-on, the override and one S1 change; no active master before its voltage and pin roles are known" }, not_to_infer: std.optional.Present { value: "that it is a management controller's bus or a console" } },
+  BoardInterface { designator: extdeps.electronic_component.types.designator_of(verbatim: "J30"), part: std.optional.Absent, kind: LocalControl, form: std.optional.Present { value: "three-position header" }, function: FunctionCandidate { candidates: "a reset or restart control", basis: "bridging two of its positions restarted the board's phases on the E1-b (product.p4261.e1_b j30_bridge)" }, observed: std.optional.Present { value: "E1-b, 2026-10-20, standby: a bridge across two positions restarted the sequence" }, next_discriminator: std.optional.Present { value: "trace its circuit or watch it passively; it is not bridged with a module fitted" }, not_to_infer: std.optional.Present { value: "that it is a power button, a reset or a presence input by name" } },
+  BoardInterface { designator: extdeps.electronic_component.types.designator_of(verbatim: "J31"), part: std.optional.Absent, kind: KindUnknown, form: std.optional.Present { value: "small five-pad footprint beside Q530; its pad pattern resembles a SOT-23-5 and no part type is read" }, function: FunctionUnread, observed: std.optional.Absent, next_discriminator: std.optional.Absent, not_to_infer: std.optional.Absent },
+  BoardInterface { designator: extdeps.electronic_component.types.designator_of(verbatim: "J620"), part: std.optional.Absent, kind: ServiceOrDebug, form: std.optional.Present { value: "2x5 receptacle housing, one top-row position plugged as a key; pin 1 marked" }, function: FunctionUnread, observed: std.optional.Absent, next_discriminator: std.optional.Absent, not_to_infer: std.optional.Absent },
+  BoardInterface { designator: extdeps.electronic_component.types.designator_of(verbatim: "J190"), part: std.optional.Absent, kind: UsbCandidate, form: std.optional.Present { value: "metal-shell receptacle at the board edge, stamped Amphenol 1502, that takes a Micro-USB plug" }, function: FunctionCandidate { candidates: "a USB SuperSpeed Micro-B port", basis: "the atlas reads the Amphenol 1502 shell at J190, the plug fit was read on 2026-10-16 (product.p4261.e1_b management_io), and a TI TUSB8042A hub is read at U816" }, observed: std.optional.Present { value: "2026-11-16, the operator: 'i already plugged in a usb cable to j190, it provides no interface here'; which board, its power state and the host were not said" }, next_discriminator: std.optional.Present { value: "nothing more at the bench for now: no enumeration fits a hub that is unpowered or held in reset in the state tried, as well as a port that is not the hub's upstream" }, not_to_infer: std.optional.Present { value: "that J190 is the hub's upstream port, or from one silent try that the port is dead" } },
+  BoardInterface { designator: extdeps.electronic_component.types.designator_of(verbatim: "J5"), part: std.optional.Absent, kind: KindUnknown, form: std.optional.Present { value: "long fine-pitch vertical connector" }, function: FunctionKnownOnlyOnAnotherRevision { riser: extdeps.nvidia.p4261_k1_chassis.k1_chassis_riser }, observed: std.optional.Absent, next_discriminator: std.optional.Absent, not_to_infer: std.optional.Present { value: "its protocol or its sideband signals" } },
+  BoardInterface { designator: extdeps.electronic_component.types.designator_of(verbatim: "J6"), part: std.optional.Absent, kind: KindUnknown, form: std.optional.Absent, function: FunctionKnownOnlyOnAnotherRevision { riser: extdeps.nvidia.p4261_k1_chassis.k1_chassis_riser }, observed: std.optional.Absent, next_discriminator: std.optional.Absent, not_to_infer: std.optional.Present { value: "its protocol or its sideband signals" } },
+  BoardInterface { designator: extdeps.electronic_component.types.designator_of(verbatim: "J22"), part: std.optional.Absent, kind: KindUnknown, form: std.optional.Present { value: "1x3 pin header" }, function: FunctionUnread, observed: std.optional.Absent, next_discriminator: std.optional.Absent, not_to_infer: std.optional.Absent },
   form_only(name: "J1", form: "dark grey housing with rectangular contact openings"),
   form_only(name: "J2", form: "connector with a moulded logo resembling TE"),
   form_only(name: "J9", form: "large fine-pitch two-row board-to-board receptacle"),
@@ -99,25 +91,25 @@ data p4261_e1_interfaces: List<BoardInterface> = concat(map(ranger_management_ca
   form_only(name: "J540", form: "2x5 shrouded box header, one top-row position without a pin"),
   form_only(name: "J740", form: "FPC/FFC connector with a flip actuator, at the board edge"),
   form_only(name: "J741", form: "FPC/FFC connector"),
-  switch_pole(package: "S1", pole: "pole 1", seen: join([s1_seen_on_e1b as String, ". ", s1_seen_on_218 as String], "") as NonEmptyStr),
-  switch_pole(package: "S1", pole: "pole 2", seen: join([s1_seen_on_e1b as String, ". ", s1_seen_on_218 as String], "") as NonEmptyStr),
+  switch_pole(package: "S1", pole: "pole 1", seen: join([s1_seen_on_e1b as String, ". ", s1_seen_on_218 as String], "") as std.types.NonEmptyStr),
+  switch_pole(package: "S1", pole: "pole 2", seen: join([s1_seen_on_e1b as String, ". ", s1_seen_on_218 as String], "") as std.types.NonEmptyStr),
   switch_pole(package: "S2", pole: "pole 1", seen: s2_seen),
   switch_pole(package: "S2", pole: "pole 2", seen: s2_seen),
 ])
 
-fn admitted(receipts: List<PositionReceipt>, d: Designator) -> Bool {
-  any(receipts, r => designator_eq(a: r.designator, b: d))
+fn admitted(receipts: std.types.List<product.p4261.e1_position_receipts.PositionReceipt>, d: extdeps.electronic_component.types.Designator) -> Bool {
+  any(receipts, r => extdeps.electronic_component.types.designator_eq(a: r.designator, b: d))
 }
 
-fn has_row(rows: List<BoardInterface>, d: Designator) -> Bool {
-  any(rows, i => designator_eq(a: i.designator, b: d))
+fn has_row(rows: std.types.List<BoardInterface>, d: extdeps.electronic_component.types.Designator) -> Bool {
+  any(rows, i => extdeps.electronic_component.types.designator_eq(a: i.designator, b: d))
 }
 
-fn names_without_rows(rows: List<BoardInterface>, names: List<NonEmptyStr>) -> List<NonEmptyStr> {
-  filter(names, n => !has_row(rows: rows, d: designator_of(verbatim: n)))
+fn names_without_rows(rows: std.types.List<BoardInterface>, names: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
+  filter(names, n => !has_row(rows: rows, d: extdeps.electronic_component.types.designator_of(verbatim: n)))
 }
 
-fn rows_not_admitted(rows: List<BoardInterface>, receipts: List<PositionReceipt>) -> List<BoardInterface> {
+fn rows_not_admitted(rows: std.types.List<BoardInterface>, receipts: std.types.List<product.p4261.e1_position_receipts.PositionReceipt>) -> std.types.List<BoardInterface> {
   filter(rows, i => !admitted(receipts: receipts, d: i.designator))
 }
 
@@ -141,10 +133,10 @@ fn is_in_external_integration(i: BoardInterface) -> Bool {
   }
 }
 
-fn optional_words(label: String, v: NonEmptyStr?) -> String {
+fn optional_words(label: String, v: std.types.NonEmptyStr?) -> String {
   match v {
-    Present { value: w } => join(["; ", label, ": ", w as String], "")
-    Absent => ""
+    std.optional.Present { value: w } => join(["; ", label, ": ", w as String], "")
+    std.optional.Absent => ""
   }
 }
 
@@ -152,7 +144,7 @@ fn function_words(f: FunctionStanding) -> String {
   match f {
     FunctionEstablished { function, basis } => join(["ESTABLISHED: ", function as String, " (", basis as String, ")"], "")
     FunctionCandidate { candidates, basis } => join(["CANDIDATE: ", candidates as String, " (", basis as String, ")"], "")
-    FunctionInExternalIntegration { cable } => join(["IN THE RANGER TRAY (", ranger_tray.name as String, "): ", ranger_cable_text(c: cable), "; not read on a board held here"], "")
+    FunctionInExternalIntegration { cable } => join(["IN THE RANGER TRAY (", extdeps.nvidia.ranger_tray.ranger_tray.name as String, "): ", extdeps.nvidia.ranger_tray.ranger_cable_text(c: cable), "; not read on a board held here"], "")
     FunctionKnownOnlyOnAnotherRevision { riser } => join(["UNREAD ON AN E1; on a K1 in its original chassis, riser ", riser.riser_part_number as String, " by cable ", riser.cable_part_number as String], "")
     FunctionUnread => "UNREAD"
   }
@@ -160,8 +152,8 @@ fn function_words(f: FunctionStanding) -> String {
 
 fn interface_line(i: BoardInterface) -> String {
   join([
-    designator_text(designator: i.designator) as String,
-    match i.part { Present { value: p } => join([" ", p as String], ""), Absent => "" },
+    extdeps.electronic_component.types.designator_text(designator: i.designator) as String,
+    match i.part { std.optional.Present { value: p } => join([" ", p as String], ""), std.optional.Absent => "" },
     " -- ", function_words(f: i.function),
     optional_words(label: "form", v: i.form),
     optional_words(label: "seen", v: i.observed),
@@ -170,11 +162,11 @@ fn interface_line(i: BoardInterface) -> String {
   ], "")
 }
 
-fn interface_lines() -> List<String> {
+fn interface_lines() -> std.types.List<String> {
   map(p4261_e1_interfaces, i => interface_line(i: i))
 }
 
-fn write_interface_registry(path: NonEmptyStr) -> ProcessExit {
-  let written = Filesystem.Write(path: path as String, content: join(concat(interface_lines(), [""]), "\n"))
-  if written.success { ExitSuccess } else { exit_failure(reason: written.error) }
+fn write_interface_registry(path: std.types.NonEmptyStr) -> std.process.ProcessExit {
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path as String, content: join(concat(interface_lines(), [""]), "\n"))
+  if written.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: written.error) }
 }

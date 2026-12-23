@@ -1,97 +1,68 @@
 module v2.test.claim.occurrence_role.occurrence_role
 
-import std.types { List, Map }
-import std.occurrence_identity { CallableOccurrence, DeclarationRole, FieldOccurrence, LexicalValueOccurrence, OccurrenceCategory, OccurrenceRole, ReferenceRole, TypeOccurrence }
-import v2.compiler.occurrence_role {
-  NameProductionRow,
-  NameProductionTableAdmitted,
-  NameProductionTableRefused,
-  NameRoleRead,
-  NamesAreReferences,
-  OccurrenceRoleOutcome,
-  OccurrenceRoles,
-  OccurrenceRoleTableRefused,
-  OccurrenceRolesRead,
-  ReadKwThenIdent,
-  dag_name_production_emitted_symbols,
-  dag_name_production_rows,
-  name_production_table_admission,
-  name_row,
-  occurrence_roles_of_tree
-}
-import v2.test.claim.namespace_xl0.reference_conservation { conservation_subject }
-import v2.extdeps.languages.dag { dag_grammar_root }
-import std.algebra { Empty, fold_list, length, list_snoc_item, map_lookup }
 
-import std.optional { Absent, Present }
-import v2.std.node { Atom, Conj, Edge, Authored, Node, TypeNode, node_with_occurrence_id, symbol_intern_lexeme, NotADeclaration }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.grammar { GrammarProduction, GrammarRoot, grammar_atom, grammar_expr_terminal_lexeme }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn the_dag_name_table_covers_the_dag_grammar_holds() -> Bool {
-  match name_production_table_admission(root: dag_grammar_root(), rows: dag_name_production_rows()) {
-    NameProductionTableAdmitted { by_emitted: _ } => true
-    NameProductionTableRefused { unlisted: _, unknown: _, unkeyed: _ } => false
+  match v2.compiler.occurrence_role.name_production_table_admission(root: v2.extdeps.languages.dag.dag_grammar_root(), rows: v2.compiler.occurrence_role.dag_name_production_rows()) {
+    v2.compiler.occurrence_role.NameProductionTableAdmitted { by_emitted: _ } => true
+    v2.compiler.occurrence_role.NameProductionTableRefused { unlisted: _, unknown: _, unkeyed: _ } => false
   }
 }
 
-fn planted_grammar() -> GrammarRoot {
-  let root = dag_grammar_root()
-  GrammarRoot {
+fn planted_grammar() -> v2.std.grammar.GrammarRoot {
+  let root = v2.extdeps.languages.dag.dag_grammar_root()
+  v2.std.grammar.GrammarRoot {
     start: root.start,
-    productions: list_snoc_item(xs: root.productions, item: GrammarProduction {
+    productions: std.algebra.list_snoc_item(xs: root.productions, item: v2.std.grammar.GrammarProduction {
       name: ^occurrence_role_planted_binder_production,
-      expression: grammar_expr_terminal_lexeme(token_class: ^dag_token_ident),
-      emitted: grammar_atom(identity: ^occurrence_role_planted_binder_surface)
+      expression: v2.std.grammar.grammar_expr_terminal_lexeme(token_class: ^dag_token_ident),
+      emitted: v2.std.grammar.grammar_atom(identity: ^occurrence_role_planted_binder_surface)
     }),
     sync_tokens: root.sync_tokens
   }
 }
 
 test fn a_planted_unlisted_binder_production_refuses_by_name_holds() -> Bool {
-  match name_production_table_admission(root: planted_grammar(), rows: dag_name_production_rows()) {
-    NameProductionTableAdmitted { by_emitted: _ } => false
-    NameProductionTableRefused { unlisted: u, unknown: k, unkeyed: x } => u == [^occurrence_role_planted_binder_production] && length(xs: k) == 0 && length(xs: x) == 0
+  match v2.compiler.occurrence_role.name_production_table_admission(root: planted_grammar(), rows: v2.compiler.occurrence_role.dag_name_production_rows()) {
+    v2.compiler.occurrence_role.NameProductionTableAdmitted { by_emitted: _ } => false
+    v2.compiler.occurrence_role.NameProductionTableRefused { unlisted: u, unknown: k, unkeyed: x } => u == [^occurrence_role_planted_binder_production] && std.algebra.length(xs: k) == 0 && std.algebra.length(xs: x) == 0
   }
 }
 
-fn rows_without(production: Symbol) -> List<NameProductionRow> {
-  fold(dag_name_production_rows(), init: [], f: fn(acc, row) { if row.production == production { acc } else { list_snoc_item(xs: acc, item: row) } })
+fn rows_without(production: v2.std.node.Symbol) -> std.types.List<v2.compiler.occurrence_role.NameProductionRow> {
+  fold(v2.compiler.occurrence_role.dag_name_production_rows(), init: [], f: fn(acc, row) { if row.production == production { acc } else { std.algebra.list_snoc_item(xs: acc, item: row) } })
 }
 
 test fn a_missing_row_refuses_by_name_holds() -> Bool {
-  match name_production_table_admission(root: dag_grammar_root(), rows: rows_without(production: ^dag_production_fn_decl)) {
-    NameProductionTableAdmitted { by_emitted: _ } => false
-    NameProductionTableRefused { unlisted: u, unknown: k, unkeyed: x } => u == [^dag_production_fn_decl] && length(xs: k) == 0 && length(xs: x) == 0
+  match v2.compiler.occurrence_role.name_production_table_admission(root: v2.extdeps.languages.dag.dag_grammar_root(), rows: rows_without(production: ^dag_production_fn_decl)) {
+    v2.compiler.occurrence_role.NameProductionTableAdmitted { by_emitted: _ } => false
+    v2.compiler.occurrence_role.NameProductionTableRefused { unlisted: u, unknown: k, unkeyed: x } => u == [^dag_production_fn_decl] && std.algebra.length(xs: k) == 0 && std.algebra.length(xs: x) == 0
   }
 }
 
 test fn a_row_for_an_absent_production_refuses_as_unknown_holds() -> Bool {
-  let rows = list_snoc_item(xs: dag_name_production_rows(), item: name_row(production: ^occurrence_role_absent_production, disposition: NamesAreReferences))
-  match name_production_table_admission(root: dag_grammar_root(), rows: rows) {
-    NameProductionTableAdmitted { by_emitted: _ } => false
-    NameProductionTableRefused { unlisted: u, unknown: k, unkeyed: x } => length(xs: u) == 0 && k == [^occurrence_role_absent_production] && length(xs: x) == 0
+  let rows = std.algebra.list_snoc_item(xs: v2.compiler.occurrence_role.dag_name_production_rows(), item: v2.compiler.occurrence_role.name_row(production: ^occurrence_role_absent_production, disposition: v2.compiler.occurrence_role.NamesAreReferences))
+  match v2.compiler.occurrence_role.name_production_table_admission(root: v2.extdeps.languages.dag.dag_grammar_root(), rows: rows) {
+    v2.compiler.occurrence_role.NameProductionTableAdmitted { by_emitted: _ } => false
+    v2.compiler.occurrence_role.NameProductionTableRefused { unlisted: u, unknown: k, unkeyed: x } => std.algebra.length(xs: u) == 0 && k == [^occurrence_role_absent_production] && std.algebra.length(xs: x) == 0
   }
 }
 
-fn unkeyed_grammar() -> GrammarRoot {
-  let root = dag_grammar_root()
-  GrammarRoot {
+fn unkeyed_grammar() -> v2.std.grammar.GrammarRoot {
+  let root = v2.extdeps.languages.dag.dag_grammar_root()
+  v2.std.grammar.GrammarRoot {
     start: root.start,
     productions: fold(root.productions, init: [], f: fn(acc, p) {
       if p.name == ^dag_production_fn_decl {
-        list_snoc_item(xs: acc, item: GrammarProduction {
+        std.algebra.list_snoc_item(xs: acc, item: v2.std.grammar.GrammarProduction {
           name: p.name,
           expression: p.expression,
-          emitted: node_with_occurrence_id(kind: TypeNode { connective: Conj }, children: [], occurrence_id: OccurrenceSynthetic)
+          emitted: v2.std.node.node_with_occurrence_id(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
         })
       } else {
-        list_snoc_item(xs: acc, item: p)
+        std.algebra.list_snoc_item(xs: acc, item: p)
       }
     }),
     sync_tokens: root.sync_tokens
@@ -99,110 +70,110 @@ fn unkeyed_grammar() -> GrammarRoot {
 }
 
 test fn a_row_whose_production_has_no_atom_identity_refuses_as_unkeyed_holds() -> Bool {
-  match name_production_table_admission(root: unkeyed_grammar(), rows: dag_name_production_rows()) {
-    NameProductionTableAdmitted { by_emitted: _ } => false
-    NameProductionTableRefused { unlisted: u, unknown: k, unkeyed: x } => length(xs: u) == 0 && length(xs: k) == 0 && x == [^dag_production_fn_decl]
+  match v2.compiler.occurrence_role.name_production_table_admission(root: unkeyed_grammar(), rows: v2.compiler.occurrence_role.dag_name_production_rows()) {
+    v2.compiler.occurrence_role.NameProductionTableAdmitted { by_emitted: _ } => false
+    v2.compiler.occurrence_role.NameProductionTableRefused { unlisted: u, unknown: k, unkeyed: x } => std.algebra.length(xs: u) == 0 && std.algebra.length(xs: k) == 0 && x == [^dag_production_fn_decl]
   }
 }
 
 data roles_fixture_source: String = "module v2.test.occurrence_role_fixture\n\ntype RcRow {\n  v: Int\n}\n\nfn rc_callee(k: Int) -> Int { k }\n\nfn rc_make(n: Int) -> RcRow { RcRow { v: rc_callee(k: n) } }\n\nfn rc_positional(n: Int) -> Int { rc_callee(n) }\n\ndata rc_row: Int = 3\n"
 
-fn roles_fixture_outcome() -> OccurrenceRoleOutcome {
-  let subject = conservation_subject(id_tail: "occurrence_role", source: roles_fixture_source)
+fn roles_fixture_outcome() -> v2.compiler.occurrence_role.OccurrenceRoleOutcome {
+  let subject = v2.test.claim.namespace_xl0.reference_conservation.conservation_subject(id_tail: "occurrence_role", source: roles_fixture_source)
   match subject.parsed {
-    Rejected { diagnostics: _ } => OccurrenceRoleTableRefused { unlisted: [^occurrence_role_fixture_unparsed], unknown: [], unkeyed: [] }
-    Accepted { value: artifact, diagnostics: _ } => occurrence_roles_of_tree(tree: artifact.tree, root: dag_grammar_root(), rows: dag_name_production_rows())
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.compiler.occurrence_role.OccurrenceRoleTableRefused { unlisted: [^occurrence_role_fixture_unparsed], unknown: [], unkeyed: [] }
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => v2.compiler.occurrence_role.occurrence_roles_of_tree(tree: artifact.tree, root: v2.extdeps.languages.dag.dag_grammar_root(), rows: v2.compiler.occurrence_role.dag_name_production_rows())
   }
 }
 
-fn roles_count(outcome: OccurrenceRoleOutcome, role: OccurrenceRole, category: OccurrenceCategory) -> Int {
+fn roles_count(outcome: v2.compiler.occurrence_role.OccurrenceRoleOutcome, role: std.occurrence_identity.OccurrenceRole, category: std.occurrence_identity.OccurrenceCategory) -> Int {
   match outcome {
-    OccurrenceRoleTableRefused { unlisted: _, unknown: _, unkeyed: _ } => 0 - 1
-    OccurrenceRolesRead { roles: r } =>
-      fold_list(xs: r.roles, empty: 0, cons: fn(acc, a) { if a.role == role && a.category == category { acc + 1 } else { acc } })
+    v2.compiler.occurrence_role.OccurrenceRoleTableRefused { unlisted: _, unknown: _, unkeyed: _ } => 0 - 1
+    v2.compiler.occurrence_role.OccurrenceRolesRead { roles: r } =>
+      std.algebra.fold_list(xs: r.roles, empty: 0, cons: fn(acc, a) { if a.role == role && a.category == category { acc + 1 } else { acc } })
   }
 }
 
 test fn the_fixture_declarations_and_labels_are_recorded_holds() -> Bool {
   let o = roles_fixture_outcome()
-  roles_count(outcome: o, role: DeclarationRole, category: TypeOccurrence) == 1
-    && roles_count(outcome: o, role: DeclarationRole, category: CallableOccurrence) == 3
-    && roles_count(outcome: o, role: DeclarationRole, category: LexicalValueOccurrence) == 4
-    && roles_count(outcome: o, role: DeclarationRole, category: FieldOccurrence) == 1
-    && roles_count(outcome: o, role: ReferenceRole, category: FieldOccurrence) == 1
-    && roles_count(outcome: o, role: ReferenceRole, category: LexicalValueOccurrence) == 1
+  roles_count(outcome: o, role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.TypeOccurrence) == 1
+    && roles_count(outcome: o, role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.CallableOccurrence) == 3
+    && roles_count(outcome: o, role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.LexicalValueOccurrence) == 4
+    && roles_count(outcome: o, role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.FieldOccurrence) == 1
+    && roles_count(outcome: o, role: std.occurrence_identity.ReferenceRole, category: std.occurrence_identity.FieldOccurrence) == 1
+    && roles_count(outcome: o, role: std.occurrence_identity.ReferenceRole, category: std.occurrence_identity.LexicalValueOccurrence) == 1
 }
 
 test fn the_fixture_records_no_reference_to_a_module_scope_name_holds() -> Bool {
   match roles_fixture_outcome() {
-    OccurrenceRoleTableRefused { unlisted: _, unknown: _, unkeyed: _ } => false
-    OccurrenceRolesRead { roles: r } =>
-      length(xs: r.roles) == 11 && r.unminted == 0
+    v2.compiler.occurrence_role.OccurrenceRoleTableRefused { unlisted: _, unknown: _, unkeyed: _ } => false
+    v2.compiler.occurrence_role.OccurrenceRolesRead { roles: r } =>
+      std.algebra.length(xs: r.roles) == 11 && r.unminted == 0
         && refused_at(roles: r, emitted: ^dag_surface_arg) == 0
         && refused_at(roles: r, emitted: ^dag_surface_fn_decl) == 0
         && refused_at(roles: r, emitted: ^dag_surface_field_init) == 0
   }
 }
 
-fn refused_at(roles: OccurrenceRoles, emitted: Symbol) -> Int {
-  match map_lookup(m: roles.reader_refused, key: emitted) {
-    Present { value: n } => n
-    Absent => 0
+fn refused_at(roles: v2.compiler.occurrence_role.OccurrenceRoles, emitted: v2.std.node.Symbol) -> Int {
+  match std.algebra.map_lookup(m: roles.reader_refused, key: emitted) {
+    std.optional.Present { value: n } => n
+    std.optional.Absent => 0
   }
 }
 
-fn planted_unreadable_fn_decl() -> Node {
-  node_with_occurrence_id(
-    kind: TypeNode { connective: Conj },
+fn planted_unreadable_fn_decl() -> v2.std.node.Node {
+  v2.std.node.node_with_occurrence_id(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Authored { name: ^grammar_production_identity_node_projection }, target: grammar_atom(identity: ^dag_surface_fn_decl), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^grammar_production_captured_node_projection }, target: grammar_atom(identity: ^occurrence_role_planted_not_a_spine), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^grammar_production_identity_node_projection }, target: v2.std.grammar.grammar_atom(identity: ^dag_surface_fn_decl), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^grammar_production_captured_node_projection }, target: v2.std.grammar.grammar_atom(identity: ^occurrence_role_planted_not_a_spine), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   )
 }
 
 test fn an_unreadable_binder_is_counted_as_a_reader_refusal_holds() -> Bool {
-  match occurrence_roles_of_tree(tree: planted_unreadable_fn_decl(), root: dag_grammar_root(), rows: dag_name_production_rows()) {
-    OccurrenceRoleTableRefused { unlisted: _, unknown: _, unkeyed: _ } => false
-    OccurrenceRolesRead { roles: r } => refused_at(roles: r, emitted: ^dag_surface_fn_decl) == 1 && length(xs: r.roles) == 0
+  match v2.compiler.occurrence_role.occurrence_roles_of_tree(tree: planted_unreadable_fn_decl(), root: v2.extdeps.languages.dag.dag_grammar_root(), rows: v2.compiler.occurrence_role.dag_name_production_rows()) {
+    v2.compiler.occurrence_role.OccurrenceRoleTableRefused { unlisted: _, unknown: _, unkeyed: _ } => false
+    v2.compiler.occurrence_role.OccurrenceRolesRead { roles: r } => refused_at(roles: r, emitted: ^dag_surface_fn_decl) == 1 && std.algebra.length(xs: r.roles) == 0
   }
 }
 
 data binders_fixture_source: String = "module v2.test.occurrence_role_binder_fixture\n\ntype BfRow<T> {\n  bf_v: T\n}\n\nfn bf_id<U>(bf_x: U) -> U {\n  let bf_y = bf_x\n  bf_y\n}\n\nfn bf_apply(bf_f: Int) -> Int { bf_run(bf_g: bf_p => bf_p, bf_h: fn(bf_a, bf_b) { bf_a }) }\n\nservice bf.Svc {\n  operation BfOp {\n    input { bf_q: Int }\n    output { bf_r: Int }\n    transport shell { bf_argv: [] }\n  }\n}\n"
 
-fn binders_fixture_outcome() -> OccurrenceRoleOutcome {
-  let subject = conservation_subject(id_tail: "occurrence_role_binders", source: binders_fixture_source)
+fn binders_fixture_outcome() -> v2.compiler.occurrence_role.OccurrenceRoleOutcome {
+  let subject = v2.test.claim.namespace_xl0.reference_conservation.conservation_subject(id_tail: "occurrence_role_binders", source: binders_fixture_source)
   match subject.parsed {
-    Rejected { diagnostics: _ } => OccurrenceRoleTableRefused { unlisted: [^occurrence_role_binder_fixture_unparsed], unknown: [], unkeyed: [] }
-    Accepted { value: artifact, diagnostics: _ } => occurrence_roles_of_tree(tree: artifact.tree, root: dag_grammar_root(), rows: dag_name_production_rows())
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.compiler.occurrence_role.OccurrenceRoleTableRefused { unlisted: [^occurrence_role_binder_fixture_unparsed], unknown: [], unkeyed: [] }
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } => v2.compiler.occurrence_role.occurrence_roles_of_tree(tree: artifact.tree, root: v2.extdeps.languages.dag.dag_grammar_root(), rows: v2.compiler.occurrence_role.dag_name_production_rows())
   }
 }
 
 test fn every_binder_production_records_its_binders_holds() -> Bool {
   let o = binders_fixture_outcome()
-  roles_count(outcome: o, role: DeclarationRole, category: TypeOccurrence) == 3
-    && roles_count(outcome: o, role: DeclarationRole, category: CallableOccurrence) == 3
-    && roles_count(outcome: o, role: DeclarationRole, category: LexicalValueOccurrence) == 6
-    && roles_count(outcome: o, role: DeclarationRole, category: FieldOccurrence) == 3
-    && roles_count(outcome: o, role: ReferenceRole, category: LexicalValueOccurrence) == 2
-    && roles_count(outcome: o, role: ReferenceRole, category: FieldOccurrence) == 1
+  roles_count(outcome: o, role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.TypeOccurrence) == 3
+    && roles_count(outcome: o, role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.CallableOccurrence) == 3
+    && roles_count(outcome: o, role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.LexicalValueOccurrence) == 6
+    && roles_count(outcome: o, role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.FieldOccurrence) == 3
+    && roles_count(outcome: o, role: std.occurrence_identity.ReferenceRole, category: std.occurrence_identity.LexicalValueOccurrence) == 2
+    && roles_count(outcome: o, role: std.occurrence_identity.ReferenceRole, category: std.occurrence_identity.FieldOccurrence) == 1
 }
 
-fn count_total(m: Map<Symbol, Int>) -> Int {
-  fold(dag_name_production_emitted_symbols(), init: 0, f: fn(acc, k) {
-    match map_lookup(m: m, key: k) {
-      Present { value: n } => acc + n
-      Absent => acc
+fn count_total(m: std.types.Map<v2.std.node.Symbol, Int>) -> Int {
+  fold(v2.compiler.occurrence_role.dag_name_production_emitted_symbols(), init: 0, f: fn(acc, k) {
+    match std.algebra.map_lookup(m: m, key: k) {
+      std.optional.Present { value: n } => acc + n
+      std.optional.Absent => acc
     }
   })
 }
 
 test fn the_binder_productions_are_neither_unread_nor_refused_holds() -> Bool {
   match binders_fixture_outcome() {
-    OccurrenceRoleTableRefused { unlisted: _, unknown: _, unkeyed: _ } => false
-    OccurrenceRolesRead { roles: r } =>
-      length(xs: r.roles) == 18 && r.unminted == 0
+    v2.compiler.occurrence_role.OccurrenceRoleTableRefused { unlisted: _, unknown: _, unkeyed: _ } => false
+    v2.compiler.occurrence_role.OccurrenceRolesRead { roles: r } =>
+      std.algebra.length(xs: r.roles) == 18 && r.unminted == 0
         && count_total(m: r.not_yet_read) == 0
         && count_total(m: r.reader_refused) == 0
   }
@@ -210,54 +181,54 @@ test fn the_binder_productions_are_neither_unread_nor_refused_holds() -> Bool {
 
 data mixed_param_list_source: String = "module v2.test.occurrence_role_mixed_params\n\nfn rc_mixed(a: Int, zz_plant: Int) -> Int { a }\n"
 
-fn plant_unreadable_binder(n: Node) -> Node {
+fn plant_unreadable_binder(n: v2.std.node.Node) -> v2.std.node.Node {
   let kind = match n.kind {
-    TypeNode { connective: Atom { identity: s } } =>
-      if s == symbol_intern_lexeme(lexeme: "zz_plant") { TypeNode { connective: Atom { identity: ^dag_token_ident } } } else { n.kind }
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } } =>
+      if s == v2.std.node.symbol_intern_lexeme(lexeme: "zz_plant") { v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^dag_token_ident } } } else { n.kind }
     _ => n.kind
   }
-  node_with_occurrence_id(
+  v2.std.node.node_with_occurrence_id(
     kind: kind,
-    children: fold(n.children, init: Empty, f: fn(acc, e) { list_snoc_item(xs: acc, item: Edge { label: e.label, target: plant_unreadable_binder(n: e.target), declaration: e.declaration }) }),
+    children: fold(n.children, init: std.algebra.Empty, f: fn(acc, e) { std.algebra.list_snoc_item(xs: acc, item: v2.std.node.Edge { label: e.label, target: plant_unreadable_binder(n: e.target), declaration: e.declaration }) }),
     occurrence_id: n.occurrence_id
   )
 }
 
-fn mixed_param_list_parsed() -> OccurrenceRoleOutcome {
+fn mixed_param_list_parsed() -> v2.compiler.occurrence_role.OccurrenceRoleOutcome {
   mixed_param_list_walk(plant: false)
 }
 
-fn mixed_param_list_planted() -> OccurrenceRoleOutcome {
+fn mixed_param_list_planted() -> v2.compiler.occurrence_role.OccurrenceRoleOutcome {
   mixed_param_list_walk(plant: true)
 }
 
-fn mixed_param_list_walk(plant: Bool) -> OccurrenceRoleOutcome {
-  let subject = conservation_subject(id_tail: "occurrence_role_mixed_params", source: mixed_param_list_source)
+fn mixed_param_list_walk(plant: Bool) -> v2.compiler.occurrence_role.OccurrenceRoleOutcome {
+  let subject = v2.test.claim.namespace_xl0.reference_conservation.conservation_subject(id_tail: "occurrence_role_mixed_params", source: mixed_param_list_source)
   match subject.parsed {
-    Rejected { diagnostics: _ } => OccurrenceRoleTableRefused { unlisted: [^occurrence_role_mixed_fixture_unparsed], unknown: [], unkeyed: [] }
-    Accepted { value: artifact, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.compiler.occurrence_role.OccurrenceRoleTableRefused { unlisted: [^occurrence_role_mixed_fixture_unparsed], unknown: [], unkeyed: [] }
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
       if plant {
-        occurrence_roles_of_tree(tree: plant_unreadable_binder(n: artifact.tree), root: dag_grammar_root(), rows: dag_name_production_rows())
+        v2.compiler.occurrence_role.occurrence_roles_of_tree(tree: plant_unreadable_binder(n: artifact.tree), root: v2.extdeps.languages.dag.dag_grammar_root(), rows: v2.compiler.occurrence_role.dag_name_production_rows())
       } else {
-        occurrence_roles_of_tree(tree: artifact.tree, root: dag_grammar_root(), rows: dag_name_production_rows())
+        v2.compiler.occurrence_role.occurrence_roles_of_tree(tree: artifact.tree, root: v2.extdeps.languages.dag.dag_grammar_root(), rows: v2.compiler.occurrence_role.dag_name_production_rows())
       }
   }
 }
 
 test fn the_unplanted_mixed_fixture_reads_both_parameters_holds() -> Bool {
   match mixed_param_list_parsed() {
-    OccurrenceRoleTableRefused { unlisted: _, unknown: _, unkeyed: _ } => false
-    OccurrenceRolesRead { roles: r } =>
-      roles_count(outcome: OccurrenceRolesRead { roles: r }, role: DeclarationRole, category: LexicalValueOccurrence) == 2
+    v2.compiler.occurrence_role.OccurrenceRoleTableRefused { unlisted: _, unknown: _, unkeyed: _ } => false
+    v2.compiler.occurrence_role.OccurrenceRolesRead { roles: r } =>
+      roles_count(outcome: v2.compiler.occurrence_role.OccurrenceRolesRead { roles: r }, role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.LexicalValueOccurrence) == 2
         && refused_at(roles: r, emitted: ^dag_surface_param_list) == 0
   }
 }
 
 test fn a_param_list_with_one_unreadable_binder_refuses_whole_holds() -> Bool {
   match mixed_param_list_planted() {
-    OccurrenceRoleTableRefused { unlisted: _, unknown: _, unkeyed: _ } => false
-    OccurrenceRolesRead { roles: r } =>
-      roles_count(outcome: OccurrenceRolesRead { roles: r }, role: DeclarationRole, category: LexicalValueOccurrence) == 0
+    v2.compiler.occurrence_role.OccurrenceRoleTableRefused { unlisted: _, unknown: _, unkeyed: _ } => false
+    v2.compiler.occurrence_role.OccurrenceRolesRead { roles: r } =>
+      roles_count(outcome: v2.compiler.occurrence_role.OccurrenceRolesRead { roles: r }, role: std.occurrence_identity.DeclarationRole, category: std.occurrence_identity.LexicalValueOccurrence) == 0
         && refused_at(roles: r, emitted: ^dag_surface_param_list) == 1
   }
 }

@@ -1,16 +1,5 @@
 module gunbc.scm.log
 
-import std.types { Bool, List, String }
-import gunbc.scm.object_store {
-  CorpusManifestAbsent,
-  CorpusManifestFound,
-  CorpusManifestIsAuthoredSource,
-  CorpusManifestIsSemanticNode,
-  CorpusManifestObjectRef,
-  ObjectStore,
-  find_corpus_manifest_record,
-}
-import gunbc.scm.repository_envelope { RepositoryEnvelope, RepositoryCommit }
 
 type LoggedCommitStanding
   = LoggedCommitManifestHeld
@@ -20,29 +9,29 @@ type LoggedCommitStanding
 
 type CommitLogRow {
   reference: RepositoryCommitRef
-  root: CorpusManifestObjectRef
+  root: gunbc.scm.object_store.CorpusManifestObjectRef
   message: String
   standing: LoggedCommitStanding
 }
 
 type CommitLog
   = NoCommitsYet
-  | CommitLogRows { rows: List<CommitLogRow> }
+  | CommitLogRows { rows: std.types.List<CommitLogRow> }
 
 type CommitLogAcc {
-  rows: List<CommitLogRow>
+  rows: std.types.List<CommitLogRow>
 }
 
-fn logged_commit_standing(store: ObjectStore, root: CorpusManifestObjectRef) -> LoggedCommitStanding {
-  match find_corpus_manifest_record(store: store, identity: root.locator) {
-    CorpusManifestFound(_) => LoggedCommitManifestHeld
-    CorpusManifestAbsent { identity: _ } => LoggedCommitRootMissingFromStore
-    CorpusManifestIsAuthoredSource { identity: _ } => LoggedCommitRootIsAuthoredSource
-    CorpusManifestIsSemanticNode { identity: _ } => LoggedCommitRootIsSemanticNode
+fn logged_commit_standing(store: gunbc.scm.object_store.ObjectStore, root: gunbc.scm.object_store.CorpusManifestObjectRef) -> LoggedCommitStanding {
+  match gunbc.scm.object_store.find_corpus_manifest_record(store: store, identity: root.locator) {
+    gunbc.scm.object_store.CorpusManifestFound(_) => LoggedCommitManifestHeld
+    gunbc.scm.object_store.CorpusManifestAbsent { identity: _ } => LoggedCommitRootMissingFromStore
+    gunbc.scm.object_store.CorpusManifestIsAuthoredSource { identity: _ } => LoggedCommitRootIsAuthoredSource
+    gunbc.scm.object_store.CorpusManifestIsSemanticNode { identity: _ } => LoggedCommitRootIsSemanticNode
   }
 }
 
-fn commit_log_step(store: ObjectStore, acc: CommitLogAcc, commit: RepositoryCommit) -> CommitLogAcc {
+fn commit_log_step(store: gunbc.scm.object_store.ObjectStore, acc: CommitLogAcc, commit: gunbc.scm.repository_envelope.RepositoryCommit) -> CommitLogAcc {
   CommitLogAcc {
     rows: concat(
       [
@@ -58,7 +47,7 @@ fn commit_log_step(store: ObjectStore, acc: CommitLogAcc, commit: RepositoryComm
   }
 }
 
-fn repository_log(envelope: RepositoryEnvelope) -> CommitLog {
+fn repository_log(envelope: gunbc.scm.repository_envelope.RepositoryEnvelope) -> CommitLog {
   if count(envelope.commits) == 0 {
     NoCommitsYet
   } else {

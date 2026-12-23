@@ -1,48 +1,28 @@
 module gunbc.compute.host_occupancy
 
-import std.types { String, Bool, Int, NonEmptyStr, List }
-import std.nat { Nat }
-import std.algebra { trim }
-import std.measure { Kibibyte, kibibyte_count, Mebibyte, mebibyte, mebibyte_count }
-import extdeps.linux.proc_meminfo { MeminfoParsed, MeminfoFieldAbsent, parse_proc_meminfo }
-import extdeps.nvidia.system_management_interface {
-  NvidiaComputeApp, ComputeAppUsedMemory, UsedMemoryReported, UsedMemoryWithheld,
-  NvidiaComputeAppsRead, ComputeAppsParsed, ComputeAppsUnparsed, parse_compute_apps,
-}
-import std.operation_argv { ArgvMaterialized, ArgvMaterializationRefused }
-import gunbc.host.host_operation_exec {
-  HostOperation, SystemctlIsActive, ProcfsReadMeminfo, NvidiaSmiQueryComputeApps,
-  host_operation_materialize_argv, host_operation_label,
-}
-import extdeps.systemd {
-  SystemctlIsActiveExit, IsActiveStateReported, IsActiveNoSuchUnit, systemctl_is_active_exit,
-  SystemdUnitActiveState, Active, Inactive, Activating, Deactivating, Reloading, Failed,
-  parse_systemd_unit_active_state, systemd_unit_active_state_wire_label,
-}
-import gunbc.spark.host_effect_quiescence { ArgvRun, ArgvRan, ArgvLegDidNotRun, ArgvLegMayHaveRun }
 
 type HostOccupant
-  = ServingUnitActive { unit: NonEmptyStr, state: SystemdUnitActiveState }
-  | GpuComputeProcess { pid: Nat, process_name: String, used: ComputeAppUsedMemory }
+  = ServingUnitActive { unit: std.types.NonEmptyStr, state: extdeps.systemd.SystemdUnitActiveState }
+  | GpuComputeProcess { pid: std.nat.Nat, process_name: String, used: extdeps.nvidia.system_management_interface.ComputeAppUsedMemory }
 
 type HostOccupancyReading
-  = HostOccupancyRead { occupants: List<HostOccupant>, available: Kibibyte }
+  = HostOccupancyRead { occupants: std.types.List<HostOccupant>, available: std.measure.Kibibyte }
   | HostOccupancyUnread { cause: String }
 
 type HostOccupancyAdmission
-  = HostUnoccupied { available: Kibibyte }
-  | HostOccupiedBy { occupant: HostOccupant, others: List<HostOccupant>, gpu_used: Mebibyte }
-  | HostMemoryShort { available: Kibibyte, need: Kibibyte }
+  = HostUnoccupied { available: std.measure.Kibibyte }
+  | HostOccupiedBy { occupant: HostOccupant, others: std.types.List<HostOccupant>, gpu_used: std.measure.Mebibyte }
+  | HostMemoryShort { available: std.measure.Kibibyte, need: std.measure.Kibibyte }
   | HostOccupancyNotRead { cause: String }
 
-fn unit_state_occupies(state: SystemdUnitActiveState) -> Bool {
+fn unit_state_occupies(state: extdeps.systemd.SystemdUnitActiveState) -> Bool {
   match state {
-    Inactive => false
-    Failed => false
-    Active => true
-    Activating => true
-    Deactivating => true
-    Reloading => true
+    extdeps.systemd.Inactive => false
+    extdeps.systemd.Failed => false
+    extdeps.systemd.Active => true
+    extdeps.systemd.Activating => true
+    extdeps.systemd.Deactivating => true
+    extdeps.systemd.Reloading => true
   }
 }
 
@@ -55,23 +35,23 @@ type HostOperationRan
   | HostOperationNotRun { cause: String }
   | HostOperationResultUnreceived { cause: String }
 
-fn host_operation_ran(run: fn(List<String>) -> ArgvRun, operation: HostOperation) -> HostOperationRan {
-  match host_operation_materialize_argv(operation: operation) {
-    ArgvMaterializationRefused { at: _, cause: _ } => HostOperationNotRun { cause: join([host_operation_label(operation: operation), " could not be materialized as an argv"], "") }
-    ArgvMaterialized { argv: argv } =>
+fn host_operation_ran(run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun, operation: gunbc.host.host_operation_exec.HostOperation) -> HostOperationRan {
+  match gunbc.host.host_operation_exec.host_operation_materialize_argv(operation: operation) {
+    std.operation_argv.ArgvMaterializationRefused { at: _, cause: _ } => HostOperationNotRun { cause: join([gunbc.host.host_operation_exec.host_operation_label(operation: operation), " could not be materialized as an argv"], "") }
+    std.operation_argv.ArgvMaterialized { argv: argv } =>
       match run(argv) {
-        ArgvLegDidNotRun { cause: c } => HostOperationNotRun { cause: join([host_operation_label(operation: operation), " did not run: ", c], "") }
-        ArgvLegMayHaveRun { cause: c } => HostOperationResultUnreceived { cause: join([host_operation_label(operation: operation), " may have run, no result received: ", c], "") }
-        ArgvRan { exit_code: code, stdout: out, stderr: err } => HostOperationExited { exit_code: code, stdout: out, stderr: err }
+        gunbc.spark.host_effect_quiescence.ArgvLegDidNotRun { cause: c } => HostOperationNotRun { cause: join([gunbc.host.host_operation_exec.host_operation_label(operation: operation), " did not run: ", c], "") }
+        gunbc.spark.host_effect_quiescence.ArgvLegMayHaveRun { cause: c } => HostOperationResultUnreceived { cause: join([gunbc.host.host_operation_exec.host_operation_label(operation: operation), " may have run, no result received: ", c], "") }
+        gunbc.spark.host_effect_quiescence.ArgvRan { exit_code: code, stdout: out, stderr: err } => HostOperationExited { exit_code: code, stdout: out, stderr: err }
       }
   }
 }
 
-fn host_operation_exit_unread(operation: HostOperation, code: Int, err: String) -> String {
-  join([host_operation_label(operation: operation), " exited ", to_string(code), ": ", trim(s: err)], "")
+fn host_operation_exit_unread(operation: gunbc.host.host_operation_exec.HostOperation, code: Int, err: String) -> String {
+  join([gunbc.host.host_operation_exec.host_operation_label(operation: operation), " exited ", to_string(code), ": ", std.algebra.trim(s: err)], "")
 }
 
-fn host_operation_leg(run: fn(List<String>) -> ArgvRun, operation: HostOperation, accepted_exits: List<Int>) -> HostOperationLeg {
+fn host_operation_leg(run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun, operation: gunbc.host.host_operation_exec.HostOperation, accepted_exits: std.types.List<Int>) -> HostOperationLeg {
   match host_operation_ran(run: run, operation: operation) {
     HostOperationNotRun { cause: c } => HostOperationLegUnread { cause: c }
     HostOperationResultUnreceived { cause: c } => HostOperationLegUnread { cause: c }
@@ -87,18 +67,18 @@ type UnitActivity
   | UnitAbsent
   | UnitUnread { cause: String }
 
-fn read_unit_activity(run: fn(List<String>) -> ArgvRun, unit: NonEmptyStr) -> UnitActivity {
-  let operation = SystemctlIsActive { unit: unit }
+fn read_unit_activity(run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun, unit: std.types.NonEmptyStr) -> UnitActivity {
+  let operation = gunbc.host.host_operation_exec.SystemctlIsActive { unit: unit }
   match host_operation_ran(run: run, operation: operation) {
     HostOperationNotRun { cause: c } => UnitUnread { cause: c }
     HostOperationResultUnreceived { cause: c } => UnitUnread { cause: c }
     HostOperationExited { exit_code: code, stdout: out, stderr: err } =>
-      match systemctl_is_active_exit(code: code) {
+      match extdeps.systemd.systemctl_is_active_exit(code: code) {
         Absent => UnitUnread { cause: host_operation_exit_unread(operation: operation, code: code, err: err) }
-        Present { value: IsActiveNoSuchUnit } => UnitAbsent
-        Present { value: IsActiveStateReported } => {
-          let word = trim(s: out)
-          match parse_systemd_unit_active_state(raw: word) {
+        Present { value: extdeps.systemd.IsActiveNoSuchUnit } => UnitAbsent
+        Present { value: extdeps.systemd.IsActiveStateReported } => {
+          let word = std.algebra.trim(s: out)
+          match extdeps.systemd.parse_systemd_unit_active_state(raw: word) {
             Absent => UnitUnread { cause: join(["systemctl is-active ", unit as String, " answered a state extdeps.systemd does not model: `", word, "`"], "") }
             Present { value: state } =>
               if unit_state_occupies(state: state) { UnitOccupies { occupant: ServingUnitActive { unit: unit, state: state } } } else { UnitVacant }
@@ -108,25 +88,25 @@ fn read_unit_activity(run: fn(List<String>) -> ArgvRun, unit: NonEmptyStr) -> Un
   }
 }
 
-fn read_host_occupancy(run: fn(List<String>) -> ArgvRun, units: List<NonEmptyStr>) -> HostOccupancyReading {
+fn read_host_occupancy(run: fn(std.types.List<String>) -> gunbc.spark.host_effect_quiescence.ArgvRun, units: std.types.List<std.types.NonEmptyStr>) -> HostOccupancyReading {
   let unit_reads = map(units, u => read_unit_activity(run: run, unit: u))
-  let unit_unread = flat_map(unit_reads, r => match r { UnitUnread { cause: c } => [c]  UnitOccupies { occupant: _ } => [] as List<String>  UnitVacant => [] as List<String>  UnitAbsent => [] as List<String> })
+  let unit_unread = flat_map(unit_reads, r => match r { UnitUnread { cause: c } => [c]  UnitOccupies { occupant: _ } => [] as std.types.List<String>  UnitVacant => [] as std.types.List<String>  UnitAbsent => [] as std.types.List<String> })
   if length(unit_unread) != 0 {
     HostOccupancyUnread { cause: join(unit_unread, "; ") }
   } else {
-    let unit_occupants = flat_map(unit_reads, r => match r { UnitOccupies { occupant: o } => [o]  UnitVacant => [] as List<HostOccupant>  UnitAbsent => [] as List<HostOccupant>  UnitUnread { cause: _ } => [] as List<HostOccupant> })
-    match host_operation_leg(run: run, operation: NvidiaSmiQueryComputeApps, accepted_exits: [0]) {
+    let unit_occupants = flat_map(unit_reads, r => match r { UnitOccupies { occupant: o } => [o]  UnitVacant => [] as std.types.List<HostOccupant>  UnitAbsent => [] as std.types.List<HostOccupant>  UnitUnread { cause: _ } => [] as std.types.List<HostOccupant> })
+    match host_operation_leg(run: run, operation: gunbc.host.host_operation_exec.NvidiaSmiQueryComputeApps, accepted_exits: [0]) {
       HostOperationLegUnread { cause: c } => HostOccupancyUnread { cause: c }
       HostOperationLegRead { stdout: apps_text } =>
-        match parse_compute_apps(text: apps_text) {
-          ComputeAppsUnparsed { line: l } => HostOccupancyUnread { cause: join(["nvidia-smi listed a compute process this reader cannot parse: `", l, "`"], "") }
-          ComputeAppsParsed { apps: apps } =>
-            match host_operation_leg(run: run, operation: ProcfsReadMeminfo, accepted_exits: [0]) {
+        match extdeps.nvidia.system_management_interface.parse_compute_apps(text: apps_text) {
+          extdeps.nvidia.system_management_interface.ComputeAppsUnparsed { line: l } => HostOccupancyUnread { cause: join(["nvidia-smi listed a compute process this reader cannot parse: `", l, "`"], "") }
+          extdeps.nvidia.system_management_interface.ComputeAppsParsed { apps: apps } =>
+            match host_operation_leg(run: run, operation: gunbc.host.host_operation_exec.ProcfsReadMeminfo, accepted_exits: [0]) {
               HostOperationLegUnread { cause: c } => HostOccupancyUnread { cause: c }
               HostOperationLegRead { stdout: meminfo } =>
-                match parse_proc_meminfo(text: meminfo) {
-                  MeminfoFieldAbsent { field: f } => HostOccupancyUnread { cause: join(["/proc/meminfo carries no readable ", f as String, " line"], "") }
-                  MeminfoParsed { meminfo: m } =>
+                match extdeps.linux.proc_meminfo.parse_proc_meminfo(text: meminfo) {
+                  extdeps.linux.proc_meminfo.MeminfoFieldAbsent { field: f } => HostOccupancyUnread { cause: join(["/proc/meminfo carries no readable ", f as String, " line"], "") }
+                  extdeps.linux.proc_meminfo.MeminfoParsed { meminfo: m } =>
                     HostOccupancyRead {
                       occupants: concat(unit_occupants, map(apps, a => GpuComputeProcess { pid: a.pid, process_name: a.process_name, used: a.used })),
                       available: m.mem_available,
@@ -138,15 +118,15 @@ fn read_host_occupancy(run: fn(List<String>) -> ArgvRun, units: List<NonEmptyStr
   }
 }
 
-fn occupant_reported_mebibytes(o: HostOccupant) -> Nat {
+fn occupant_reported_mebibytes(o: HostOccupant) -> std.nat.Nat {
   match o {
-    GpuComputeProcess { pid: _, process_name: _, used: UsedMemoryReported { used: m } } => mebibyte_count(m: m)
-    GpuComputeProcess { pid: _, process_name: _, used: UsedMemoryWithheld { marker: _ } } => 0
+    GpuComputeProcess { pid: _, process_name: _, used: extdeps.nvidia.system_management_interface.UsedMemoryReported { used: m } } => std.measure.mebibyte_count(m: m)
+    GpuComputeProcess { pid: _, process_name: _, used: extdeps.nvidia.system_management_interface.UsedMemoryWithheld { marker: _ } } => 0
     ServingUnitActive { unit: _, state: _ } => 0
   }
 }
 
-fn admit_host_occupancy(reading: HostOccupancyReading, need: Kibibyte) -> HostOccupancyAdmission {
+fn admit_host_occupancy(reading: HostOccupancyReading, need: std.measure.Kibibyte) -> HostOccupancyAdmission {
   match reading {
     HostOccupancyUnread { cause: c } => HostOccupancyNotRead { cause: c }
     HostOccupancyRead { occupants: occ, available: avail } =>
@@ -155,10 +135,10 @@ fn admit_host_occupancy(reading: HostOccupancyReading, need: Kibibyte) -> HostOc
           HostOccupiedBy {
             occupant: o,
             others: occ |> skip(n: 1),
-            gpu_used: mebibyte(count: fold(occ, init: 0, f: (acc, x) => acc + occupant_reported_mebibytes(o: x))),
+            gpu_used: std.measure.mebibyte(count: fold(occ, init: 0, f: (acc, x) => acc + occupant_reported_mebibytes(o: x))),
           }
         Absent =>
-          if kibibyte_count(k: avail) < kibibyte_count(k: need) { HostMemoryShort { available: avail, need: need } }
+          if std.measure.kibibyte_count(k: avail) < std.measure.kibibyte_count(k: need) { HostMemoryShort { available: avail, need: need } }
           else { HostUnoccupied { available: avail } }
       }
   }
@@ -166,9 +146,9 @@ fn admit_host_occupancy(reading: HostOccupancyReading, need: Kibibyte) -> HostOc
 
 fn host_occupant_wire(o: HostOccupant) -> String {
   match o {
-    ServingUnitActive { unit: u, state: s } => join([u as String, " is ", systemd_unit_active_state_wire_label(s: s)], "")
-    GpuComputeProcess { pid: p, process_name: n, used: UsedMemoryReported { used: m } } => join(["pid ", to_string(p), " (", n, ") holds ", to_string(mebibyte_count(m: m)), " MiB of GPU memory"], "")
-    GpuComputeProcess { pid: p, process_name: n, used: UsedMemoryWithheld { marker: k } } => join(["pid ", to_string(p), " (", n, ") holds a GPU context whose memory nvidia-smi withheld as ", k as String], "")
+    ServingUnitActive { unit: u, state: s } => join([u as String, " is ", extdeps.systemd.systemd_unit_active_state_wire_label(s: s)], "")
+    GpuComputeProcess { pid: p, process_name: n, used: extdeps.nvidia.system_management_interface.UsedMemoryReported { used: m } } => join(["pid ", to_string(p), " (", n, ") holds ", to_string(std.measure.mebibyte_count(m: m)), " MiB of GPU memory"], "")
+    GpuComputeProcess { pid: p, process_name: n, used: extdeps.nvidia.system_management_interface.UsedMemoryWithheld { marker: k } } => join(["pid ", to_string(p), " (", n, ") holds a GPU context whose memory nvidia-smi withheld as ", k as String], "")
   }
 }
 
@@ -176,9 +156,9 @@ fn host_occupancy_refusal(host: String, purpose: String, a: HostOccupancyAdmissi
   match a {
     HostUnoccupied { available: _ } => none
     HostOccupiedBy { occupant: o, others: rest, gpu_used: g } =>
-      Present { value: join([host, " is occupied, so ", purpose, " is not admitted: ", join(map(concat([o], rest), x => host_occupant_wire(o: x)), "; "), " (", to_string(mebibyte_count(m: g)), " MiB of GPU memory reported in use); vacate it through the modeled pair vacate before admitting a GPU or memory effect"], "") }
+      Present { value: join([host, " is occupied, so ", purpose, " is not admitted: ", join(map(concat([o], rest), x => host_occupant_wire(o: x)), "; "), " (", to_string(std.measure.mebibyte_count(m: g)), " MiB of GPU memory reported in use); vacate it through the modeled pair vacate before admitting a GPU or memory effect"], "") }
     HostMemoryShort { available: av, need: nd } =>
-      Present { value: join([host, " has ", to_string(kibibyte_count(k: av)), " KiB available and ", purpose, " declares ", to_string(kibibyte_count(k: nd)), " KiB, so it is not admitted"], "") }
+      Present { value: join([host, " has ", to_string(std.measure.kibibyte_count(k: av)), " KiB available and ", purpose, " declares ", to_string(std.measure.kibibyte_count(k: nd)), " KiB, so it is not admitted"], "") }
     HostOccupancyNotRead { cause: c } =>
       Present { value: join([host, " could not be read for occupancy, so ", purpose, " is not admitted: ", c], "") }
   }

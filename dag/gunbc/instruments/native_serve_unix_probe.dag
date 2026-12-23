@@ -1,19 +1,12 @@
 module gunbc.instruments.native_serve_unix_probe
 
-import std.types { Int, List, String, Bool }
-import std.algebra { Cons, Empty }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.native_serve_probe_plan {
-  NativeServePhase, NativeServeUnixSocket, NativeServeRefusedLaunch, native_serve_phase_refusals, no_observation, native_serve_probe_not_held_code,
-  native_serve_probe_launch, native_serve_probe_unix_launch, native_serve_wire_parse, native_serve_first_status, native_serve_first_text,
+
+fn native_serve_probe_phases() -> std.types.List<gunbc.native_serve_probe_plan.NativeServePhase> {
+  [gunbc.native_serve_probe_plan.NativeServeUnixSocket, gunbc.native_serve_probe_plan.NativeServeRefusedLaunch]
 }
 
-fn native_serve_probe_phases() -> List<NativeServePhase> {
-  [NativeServeUnixSocket, NativeServeRefusedLaunch]
-}
-
-fn native_serve_probe_phases_refused(declared: List<String>) -> List<String> {
-  native_serve_phase_refusals(declared: declared, judged: native_serve_probe_phases())
+fn native_serve_probe_phases_refused(declared: std.types.List<String>) -> std.types.List<String> {
+  gunbc.native_serve_probe_plan.native_serve_phase_refusals(declared: declared, judged: native_serve_probe_phases())
 }
 
 fn native_serve_probe_release_revision() -> String {
@@ -22,28 +15,28 @@ fn native_serve_probe_release_revision() -> String {
 
 data native_serve_unix_probe_handler: String = "native_serve_unix_fixture_handle"
 
-fn native_serve_probe_launch_argv() -> List<String> {
-  native_serve_probe_launch(handler: native_serve_unix_probe_handler, release_revision: native_serve_probe_release_revision(), cpu_limit_ms: 5000, wall_limit_ms: 5000)
+fn native_serve_probe_launch_argv() -> std.types.List<String> {
+  gunbc.native_serve_probe_plan.native_serve_probe_launch(handler: native_serve_unix_probe_handler, release_revision: native_serve_probe_release_revision(), cpu_limit_ms: 5000, wall_limit_ms: 5000)
 }
 
-fn native_serve_probe_unix_launch_argv(socket_path: String) -> List<String> {
-  native_serve_probe_unix_launch(handler: native_serve_unix_probe_handler, socket_path: socket_path, release_revision: native_serve_probe_release_revision(), cpu_limit_ms: 5000, wall_limit_ms: 5000)
+fn native_serve_probe_unix_launch_argv(socket_path: String) -> std.types.List<String> {
+  gunbc.native_serve_probe_plan.native_serve_probe_unix_launch(handler: native_serve_unix_probe_handler, socket_path: socket_path, release_revision: native_serve_probe_release_revision(), cpu_limit_ms: 5000, wall_limit_ms: 5000)
 }
 
-fn native_serve_probe_refused_launches() -> List<List<String>> {
+fn native_serve_probe_refused_launches() -> std.types.List<std.types.List<String>> {
   [native_serve_probe_launch_argv()]
 }
 
 data native_serve_unix_probe_refusal_marker: String = "handler declares `peer_user`, but only a unix-socket listener attests a peer"
 
-data native_serve_unix_probe_contended_markers: List<String> = [
+data native_serve_unix_probe_contended_markers: std.types.List<String> = [
   "has a live listener; refusing to displace it",
   "is held by another realization",
 ]
 
 data native_serve_unix_probe_claimed: String = "mallory@example"
 
-fn native_serve_probe_requests(peer_port: Int) -> List<String> {
+fn native_serve_probe_requests(peer_port: Int) -> std.types.List<String> {
   [
     concat("GET /whoami HTTP/1.1\r\nTailscale-User-Login: ", concat(native_serve_unix_probe_claimed, "\r\nX-Peer-User: mallory\r\n\r\n")),
     "GET /whoami HTTP/1.1\r\n\r\n",
@@ -51,7 +44,7 @@ fn native_serve_probe_requests(peer_port: Int) -> List<String> {
 }
 
 fn native_serve_unix_whoami_failure(response: String, account: String) -> String {
-  match native_serve_wire_parse(response: response) {
+  match gunbc.native_serve_probe_plan.native_serve_wire_parse(response: response) {
     Absent => concat("a /whoami response is not an HTTP/1.1 status line and body: ", response)
     Present { value: w } =>
       if w.status != 200 { concat("/whoami answered status ", concat(to_string(value: w.status), concat(" [", concat(w.body, "]")))) }
@@ -60,19 +53,19 @@ fn native_serve_unix_whoami_failure(response: String, account: String) -> String
   }
 }
 
-fn native_serve_unix_contended_failures(statuses: List<Int>, stderrs: List<String>, kept: List<Bool>, markers: List<String>, acc: List<String>) -> List<String> {
+fn native_serve_unix_contended_failures(statuses: std.types.List<Int>, stderrs: std.types.List<String>, kept: std.types.List<Bool>, markers: std.types.List<String>, acc: std.types.List<String>) -> std.types.List<String> {
   match markers {
-    Empty => acc
-    Cons { head: marker, tail: more } =>
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: marker, tail: more } =>
       match statuses {
-        Empty => acc
-        Cons { head: status, tail: ss } =>
+        std.algebra.Empty => acc
+        std.algebra.Cons { head: status, tail: ss } =>
           match stderrs {
-            Empty => acc
-            Cons { head: err, tail: es } =>
+            std.algebra.Empty => acc
+            std.algebra.Cons { head: err, tail: es } =>
               match kept {
-                Empty => acc
-                Cons { head: k, tail: ks } =>
+                std.algebra.Empty => acc
+                std.algebra.Cons { head: k, tail: ks } =>
                   let refused = status == 2 && starts_with(s: err, prefix: "REFUSED: ") && (split(s: err, delimiter: marker) |> count) >= 2
                   let found = concat(
                     if refused { [] } else { [concat("a launch on a contended path did not refuse with [", concat(marker, concat("] (status ", concat(to_string(value: status), concat("): ", err)))))] },
@@ -85,19 +78,19 @@ fn native_serve_unix_contended_failures(statuses: List<Int>, stderrs: List<Strin
   }
 }
 
-fn native_serve_probe_standing(announcement: String, peer_announcement: String, peer_port: Int, responses: List<String>, refused_statuses: List<Int>, refused_stderrs: List<String>, deadline_announcements: List<String>, deadline_responses: List<String>, deadline_exit_statuses: List<Int>, unix_peer_account: String, unix_contended_statuses: List<Int>, unix_contended_stderrs: List<String>, unix_contended_kept: List<Bool>) -> ProcessExit {
-  let refused_status = native_serve_first_status(statuses: refused_statuses)
-  let refused_stderr = native_serve_first_text(items: refused_stderrs)
+fn native_serve_probe_standing(announcement: String, peer_announcement: String, peer_port: Int, responses: std.types.List<String>, refused_statuses: std.types.List<Int>, refused_stderrs: std.types.List<String>, deadline_announcements: std.types.List<String>, deadline_responses: std.types.List<String>, deadline_exit_statuses: std.types.List<Int>, unix_peer_account: String, unix_contended_statuses: std.types.List<Int>, unix_contended_stderrs: std.types.List<String>, unix_contended_kept: std.types.List<Bool>) -> std.process.ProcessExit {
+  let refused_status = gunbc.native_serve_probe_plan.native_serve_first_status(statuses: refused_statuses)
+  let refused_stderr = gunbc.native_serve_probe_plan.native_serve_first_text(items: refused_stderrs)
   if unix_peer_account == "" {
-    no_observation(reason: "the host reported no account for its own uid, so there is nothing to compare the attested peer with")
+    gunbc.native_serve_probe_plan.no_observation(reason: "the host reported no account for its own uid, so there is nothing to compare the attested peer with")
   } else if !starts_with(s: announcement, prefix: "native-serve listening on unix:") {
-    no_observation(reason: concat("the service did not announce a unix listener: ", announcement))
+    gunbc.native_serve_probe_plan.no_observation(reason: concat("the service did not announce a unix listener: ", announcement))
   } else if (responses |> count) != 2 {
-    no_observation(reason: "the two /whoami requests were not each answered")
+    gunbc.native_serve_probe_plan.no_observation(reason: "the two /whoami requests were not each answered")
   } else if (refused_statuses |> count) != 1 {
-    no_observation(reason: "the TCP launch was not run")
+    gunbc.native_serve_probe_plan.no_observation(reason: "the TCP launch was not run")
   } else if (unix_contended_statuses |> count) != (native_serve_unix_probe_contended_markers |> count) || (unix_contended_stderrs |> count) != (unix_contended_statuses |> count) || (unix_contended_kept |> count) != (unix_contended_statuses |> count) {
-    no_observation(reason: "the contended launches do not join the declared contentions one for one")
+    gunbc.native_serve_probe_plan.no_observation(reason: "the contended launches do not join the declared contentions one for one")
   } else {
     let failures = concat(
       responses |> map(r => native_serve_unix_whoami_failure(response: r, account: unix_peer_account)) |> filter(f => f != ""),
@@ -107,7 +100,7 @@ fn native_serve_probe_standing(announcement: String, peer_announcement: String, 
     let live_failures = native_serve_unix_contended_failures(statuses: unix_contended_statuses, stderrs: unix_contended_stderrs, kept: unix_contended_kept, markers: native_serve_unix_probe_contended_markers, acc: [])
     let all_failures = concat(failures, live_failures)
     if (all_failures |> count) > 0 {
-      ExitFailure { code: native_serve_probe_not_held_code, reason: concat("not held: ", all_failures |> join(separator: "; ")) }
-    } else { ExitSuccess }
+      std.process.ExitFailure { code: gunbc.native_serve_probe_plan.native_serve_probe_not_held_code, reason: concat("not held: ", all_failures |> join(separator: "; ")) }
+    } else { std.process.ExitSuccess }
   }
 }

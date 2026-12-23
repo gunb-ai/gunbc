@@ -1,168 +1,147 @@
 module gunbc.build_cache.build_cache_unit
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.measure { ByteSize, byte_size_count }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import gunbc.build_cache.build_cache_instance { BuildCacheInstance }
-import extdeps.systemd.unit_file {
-  SystemdUnitFile, ServiceUnitFile, SliceUnitFile,
-  SystemdServiceDirective, SystemdDropIn, DropInUnitSection,
-  SystemdInstallSection, Installable, NotInstallable,
-  Description, After, Before, Requires,
-  ServiceType, SimpleMode, ExecStart, Restart, Environment, ServiceUser, ServiceGroup, ServiceSlice,
-  slice_memory_max, slice_memory_high,
-  WantedBy,
-  serialize_systemd_unit_file,
-  systemd_unit_file_lines, systemd_drop_in_lines,
-}
-import extdeps.cache.sccache {
-  SccacheServerTcpPort, SccacheServerUnixSocket, sccache_installed_binary_path,
-  sccache_start_server_env_assignment, sccache_no_daemon_env_assignment,
-  sccache_idle_timeout_never_env_assignment,
-  sccache_cache_dir_env_var, sccache_cache_size_env_var, sccache_server_uds_env_var,
-}
 
-data build_cache_unit_scope_disposition: ConstructionMechanism = SingleAuthority
+data build_cache_unit_scope_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
-fn sccache_endpoint_env_assignment(instance: BuildCacheInstance) -> NonEmptyStr {
+fn sccache_endpoint_env_assignment(instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance) -> std.types.NonEmptyStr {
   match instance.endpoint {
-    SccacheServerUnixSocket { path: p } =>
-      concat(concat(sccache_server_uds_env_var as String, "="), p as String) as NonEmptyStr
-    SccacheServerTcpPort { port: n } =>
-      concat("SCCACHE_SERVER_PORT=", to_string(n)) as NonEmptyStr
+    extdeps.cache.sccache.SccacheServerUnixSocket { path: p } =>
+      concat(concat(extdeps.cache.sccache.sccache_server_uds_env_var as String, "="), p as String) as std.types.NonEmptyStr
+    extdeps.cache.sccache.SccacheServerTcpPort { port: n } =>
+      concat("SCCACHE_SERVER_PORT=", to_string(n)) as std.types.NonEmptyStr
   }
 }
 
-fn sccache_error_log_env_assignment(instance: BuildCacheInstance) -> NonEmptyStr {
-  concat(concat("SCCACHE_ERROR_LOG=", instance.intended_storage as String), "/sccache-server.log") as NonEmptyStr
+fn sccache_error_log_env_assignment(instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance) -> std.types.NonEmptyStr {
+  concat(concat("SCCACHE_ERROR_LOG=", instance.intended_storage as String), "/sccache-server.log") as std.types.NonEmptyStr
 }
 
-fn sccache_cache_dir_env_assignment(instance: BuildCacheInstance) -> NonEmptyStr {
-  concat(concat(sccache_cache_dir_env_var as String, "="), instance.intended_storage as String) as NonEmptyStr
+fn sccache_cache_dir_env_assignment(instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance) -> std.types.NonEmptyStr {
+  concat(concat(extdeps.cache.sccache.sccache_cache_dir_env_var as String, "="), instance.intended_storage as String) as std.types.NonEmptyStr
 }
 
-fn capacity_env_directives(instance: BuildCacheInstance) -> List<SystemdServiceDirective> {
+fn capacity_env_directives(instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance) -> std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective> {
   match instance.intended_capacity {
     Absent => []
     Present { value: b } => [
-      Environment {
-        assignment: concat(concat(sccache_cache_size_env_var as String, "="), to_string(byte_size_count(b: b))) as NonEmptyStr,
+      extdeps.systemd.unit_file.Environment {
+        assignment: concat(concat(extdeps.cache.sccache.sccache_cache_size_env_var as String, "="), to_string(std.measure.byte_size_count(b: b))) as std.types.NonEmptyStr,
       },
     ]
   }
 }
 
-fn build_cache_unit_name(instance: BuildCacheInstance) -> NonEmptyStr {
+fn build_cache_unit_name(instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance) -> std.types.NonEmptyStr {
   instance.intended_unit
 }
 
-fn runner_ordering_drop_in(instance: BuildCacheInstance) -> SystemdDropIn {
-  SystemdDropIn {
+fn runner_ordering_drop_in(instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance) -> extdeps.systemd.unit_file.SystemdDropIn {
+  extdeps.systemd.unit_file.SystemdDropIn {
     sections: [
-      DropInUnitSection {
+      extdeps.systemd.unit_file.DropInUnitSection {
         directives: [
-          Requires { target: instance.intended_unit },
-          After { target: instance.intended_unit },
+          extdeps.systemd.unit_file.Requires { target: instance.intended_unit },
+          extdeps.systemd.unit_file.After { target: instance.intended_unit },
         ],
       },
     ],
   }
 }
 
-fn runner_ordering_dropin_lines(instance: BuildCacheInstance) -> List<String> {
-  systemd_drop_in_lines(drop_in: runner_ordering_drop_in(instance: instance))
+fn runner_ordering_dropin_lines(instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance) -> std.types.List<String> {
+  extdeps.systemd.unit_file.systemd_drop_in_lines(drop_in: runner_ordering_drop_in(instance: instance))
 }
 
-fn compile_pool_service_directives(placement: CompilePoolPlacement) -> List<SystemdServiceDirective> {
+fn compile_pool_service_directives(placement: CompilePoolPlacement) -> std.types.List<extdeps.systemd.unit_file.SystemdServiceDirective> {
   match placement {
-    CompilePoolSliceDeclared { slice_unit: u } => [ServiceSlice { name: u as NonEmptyStr }]
+    CompilePoolSliceDeclared { slice_unit: u } => [extdeps.systemd.unit_file.ServiceSlice { name: u as std.types.NonEmptyStr }]
     CompilePoolInRunnerSlots => []
   }
 }
 
-fn build_cache_unit_file(instance: BuildCacheInstance) -> SystemdUnitFile {
-  ServiceUnitFile {
+fn build_cache_unit_file(instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.ServiceUnitFile {
     unit: [
-      Description {
+      extdeps.systemd.unit_file.Description {
         text: concat(
           "gunbc managed build cache: ",
           instance.identity.instance_name as String,
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       },
-      After { target: "network.target" as NonEmptyStr },
+      extdeps.systemd.unit_file.After { target: "network.target" as std.types.NonEmptyStr },
     ],
     service: concat(
       compile_pool_service_directives(placement: instance.intended_compile_pool),
       concat(
       [
-        ServiceType { mode: SimpleMode },
-        ServiceUser { name: instance.intended_principal },
-        ServiceGroup { name: instance.intended_principal },
-        Environment {
+        extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.SimpleMode },
+        extdeps.systemd.unit_file.ServiceUser { name: instance.intended_principal },
+        extdeps.systemd.unit_file.ServiceGroup { name: instance.intended_principal },
+        extdeps.systemd.unit_file.Environment {
           assignment: sccache_cache_dir_env_assignment(instance: instance),
         },
-        Environment {
+        extdeps.systemd.unit_file.Environment {
           assignment: sccache_error_log_env_assignment(instance: instance),
         },
-        Environment { assignment: sccache_start_server_env_assignment() as NonEmptyStr },
-        Environment { assignment: sccache_no_daemon_env_assignment() as NonEmptyStr },
-        Environment { assignment: sccache_idle_timeout_never_env_assignment() as NonEmptyStr },
-        Environment { assignment: sccache_endpoint_env_assignment(instance: instance) },
+        extdeps.systemd.unit_file.Environment { assignment: extdeps.cache.sccache.sccache_start_server_env_assignment() as std.types.NonEmptyStr },
+        extdeps.systemd.unit_file.Environment { assignment: extdeps.cache.sccache.sccache_no_daemon_env_assignment() as std.types.NonEmptyStr },
+        extdeps.systemd.unit_file.Environment { assignment: extdeps.cache.sccache.sccache_idle_timeout_never_env_assignment() as std.types.NonEmptyStr },
+        extdeps.systemd.unit_file.Environment { assignment: sccache_endpoint_env_assignment(instance: instance) },
       ],
       concat(
         capacity_env_directives(instance: instance),
         [
-          ExecStart { command: sccache_installed_binary_path as NonEmptyStr },
-          Restart { policy: "on-failure" as NonEmptyStr },
+          extdeps.systemd.unit_file.ExecStart { command: extdeps.cache.sccache.sccache_installed_binary_path as std.types.NonEmptyStr },
+          extdeps.systemd.unit_file.Restart { policy: "on-failure" as std.types.NonEmptyStr },
         ],
       ),
     ),
     ),
-    install: Installable { directives: [WantedBy { target: "multi-user.target" as NonEmptyStr }] },
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "multi-user.target" as std.types.NonEmptyStr }] },
   }
 }
 
-fn build_cache_unit_system_path(instance: BuildCacheInstance) -> String {
+fn build_cache_unit_system_path(instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance) -> String {
   concat("/etc/systemd/system/", instance.intended_unit as String)
 }
 
-fn build_cache_unit_text(instance: BuildCacheInstance) -> String {
-  serialize_systemd_unit_file(file: build_cache_unit_file(instance: instance))
+fn build_cache_unit_text(instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance) -> String {
+  extdeps.systemd.unit_file.serialize_systemd_unit_file(file: build_cache_unit_file(instance: instance))
 }
 
-fn render_build_cache_unit(instance: BuildCacheInstance) -> List<String> {
-  systemd_unit_file_lines(file: build_cache_unit_file(instance: instance))
+fn render_build_cache_unit(instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance) -> std.types.List<String> {
+  extdeps.systemd.unit_file.systemd_unit_file_lines(file: build_cache_unit_file(instance: instance))
 }
 
-fn compile_pool_slice_unit_file(slice_unit: NonEmptyStr, sized: ByteSize) -> SystemdUnitFile {
-  SliceUnitFile {
+fn compile_pool_slice_unit_file(slice_unit: std.types.NonEmptyStr, sized: std.measure.ByteSize) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.SliceUnitFile {
     unit: [
-      Description {
+      extdeps.systemd.unit_file.Description {
         text: concat(
           concat("gunbc managed compile pool ", slice_unit as String),
           " (parents every cache-miss compiler)",
-        ) as NonEmptyStr,
+        ) as std.types.NonEmptyStr,
       },
-      Before { target: "slices.target" as NonEmptyStr },
+      extdeps.systemd.unit_file.Before { target: "slices.target" as std.types.NonEmptyStr },
     ],
     slice: [
-      slice_memory_max(bytes: sized),
-      slice_memory_high(bytes: sized),
+      extdeps.systemd.unit_file.slice_memory_max(bytes: sized),
+      extdeps.systemd.unit_file.slice_memory_high(bytes: sized),
     ],
-    install: NotInstallable,
+    install: extdeps.systemd.unit_file.NotInstallable,
   }
 }
 
-fn render_compile_pool_slice(slice_unit: NonEmptyStr, sized: ByteSize) -> List<String> {
-  systemd_unit_file_lines(
+fn render_compile_pool_slice(slice_unit: std.types.NonEmptyStr, sized: std.measure.ByteSize) -> std.types.List<String> {
+  extdeps.systemd.unit_file.systemd_unit_file_lines(
     file: compile_pool_slice_unit_file(slice_unit: slice_unit, sized: sized),
   )
 }
 
-fn unit_declares_line(lines: List<String>, needle: String) -> Bool {
+fn unit_declares_line(lines: std.types.List<String>, needle: String) -> Bool {
   lines |> any(l => l == needle)
 }
 
-fn unit_mentions_prefix(lines: List<String>, prefix: String) -> Bool {
+fn unit_mentions_prefix(lines: std.types.List<String>, prefix: String) -> Bool {
   lines |> any(l => starts_with(s: l, prefix: prefix))
 }

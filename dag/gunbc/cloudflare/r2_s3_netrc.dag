@@ -1,104 +1,82 @@
 module gunbc.cloudflare.r2_s3_netrc
 
-import std.types { String, NonEmptyStr, Secret, Bool, FilePath }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.crypto.hash
-import extdeps.crypto.hash { sha256sum_line_digest }
-import extdeps.cloud.gcp.secret_ref { SecretRef }
-import gunbc.auth.access_token_source { AccessTokenSource }
-import gunbc.auth.secret_ref_credential {
-  fetch_secret_ref_credential,
-  SecretCredentialReady,
-  SecretCredentialAccessUpsertRequired,
-  SecretCredentialWireDecodeRefused,
-  SecretCredentialFetchRefused,
-  SecretCredentialResolvedVersionMismatch,
-}
-import gunbc.auth.netrc_binding {
-  NetrcBinding,
-  NetrcBindingPlaced,
-  NetrcBindingRefused,
-  NetrcBindingRefusedResidueRemains,
-  place_netrc_binding,
-}
 
 type R2S3NetrcPlacement
-  = R2S3NetrcPlaced { binding: NetrcBinding, workspace: FilePath }
-  | R2S3NetrcRefused { cause: NonEmptyStr }
-  | R2S3NetrcRefusedResidueRemains { cause: NonEmptyStr }
+  = R2S3NetrcPlaced { binding: gunbc.auth.netrc_binding.NetrcBinding, workspace: std.types.FilePath }
+  | R2S3NetrcRefused { cause: std.types.NonEmptyStr }
+  | R2S3NetrcRefusedResidueRemains { cause: std.types.NonEmptyStr }
 
 fn r2_s3_netrc_fetch_refusal(cause: String) -> R2S3NetrcPlacement {
-  R2S3NetrcRefused { cause: concat("THE ORIGIN TOKEN COULD NOT BE READ FROM CUSTODY: ", cause) as NonEmptyStr }
+  R2S3NetrcRefused { cause: concat("THE ORIGIN TOKEN COULD NOT BE READ FROM CUSTODY: ", cause) as std.types.NonEmptyStr }
 }
 
 fn r2_s3_netrc_workspace_refusal(cause: String, removed: Bool) -> R2S3NetrcPlacement {
   if removed {
-    R2S3NetrcRefused { cause: cause as NonEmptyStr }
+    R2S3NetrcRefused { cause: cause as std.types.NonEmptyStr }
   } else {
     R2S3NetrcRefusedResidueRemains {
-      cause: concat(cause, "; AND the private directory could not be removed, so credential material may remain and requires cleanup") as NonEmptyStr,
+      cause: concat(cause, "; AND the private directory could not be removed, so credential material may remain and requires cleanup") as std.types.NonEmptyStr,
     }
   }
 }
 
 fn place_r2_s3_netrc(
-  host: NonEmptyStr,
-  access_key_id: NonEmptyStr,
-  token_value: SecretRef,
-  token_source: AccessTokenSource,
+  host: std.types.NonEmptyStr,
+  access_key_id: std.types.NonEmptyStr,
+  token_value: extdeps.cloud.gcp.secret_ref.SecretRef,
+  token_source: gunbc.auth.access_token_source.AccessTokenSource,
 ) -> R2S3NetrcPlacement {
-  match fetch_secret_ref_credential(secret_ref: token_value, token_source: token_source) {
-    SecretCredentialAccessUpsertRequired { plan: _ } =>
+  match gunbc.auth.secret_ref_credential.fetch_secret_ref_credential(secret_ref: token_value, token_source: token_source) {
+    gunbc.auth.secret_ref_credential.SecretCredentialAccessUpsertRequired { plan: _ } =>
       r2_s3_netrc_fetch_refusal(cause: "the access ensure requires an interactive authentication this run cannot perform")
-    SecretCredentialFetchRefused { reason: reason } =>
+    gunbc.auth.secret_ref_credential.SecretCredentialFetchRefused { reason: reason } =>
       r2_s3_netrc_fetch_refusal(cause: reason as String)
-    SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } =>
+    gunbc.auth.secret_ref_credential.SecretCredentialWireDecodeRefused { identity_cause: _, payload_cause: _ } =>
       r2_s3_netrc_fetch_refusal(cause: "the access response did not decode")
-    SecretCredentialResolvedVersionMismatch { requested: requested, resolved: resolved } =>
+    gunbc.auth.secret_ref_credential.SecretCredentialResolvedVersionMismatch { requested: requested, resolved: resolved } =>
       r2_s3_netrc_fetch_refusal(cause: join(["asked for version ", requested, ", answered about ", resolved], ""))
-    SecretCredentialReady { credential: token, resolved_version: _ } => {
-      let created = shell.Mktemp.Dir()
+    gunbc.auth.secret_ref_credential.SecretCredentialReady { credential: token, resolved_version: _ } => {
+      let created = extdeps.shell.shell.Mktemp.Dir()
       if created.success == false {
         R2S3NetrcRefused { cause: "no private directory could be created for the origin credential, so none was placed" }
       } else {
         let workspace = created.path
-        let token_path = concat(workspace as String, "/token") as FilePath
-        if Filesystem.WriteOwnerOnly(path: token_path as String, content: token as String).success == false {
+        let token_path = concat(workspace as String, "/token") as std.types.FilePath
+        if extdeps.filesystem.filesystem_io.Filesystem.WriteOwnerOnly(path: token_path as String, content: token as String).success == false {
           r2_s3_netrc_workspace_refusal(
             cause: "the token value could not be written owner-only for digesting",
-            removed: shell.Remove.RecursiveForce(path: workspace).success)
+            removed: extdeps.shell.shell.Remove.RecursiveForce(path: workspace).success)
         } else {
-          let digested = crypto.Sha256Sum.File(path: token_path as String)
-          let token_file_removed = shell.Remove.FileForce(path: token_path).success
+          let digested = extdeps.crypto.hash.crypto.Sha256Sum.File(path: token_path as String)
+          let token_file_removed = extdeps.shell.shell.Remove.FileForce(path: token_path).success
           if token_file_removed == false {
             r2_s3_netrc_workspace_refusal(
               cause: "the token file could not be removed after digesting",
-              removed: shell.Remove.RecursiveForce(path: workspace).success)
+              removed: extdeps.shell.shell.Remove.RecursiveForce(path: workspace).success)
           } else if digested.success == false {
             r2_s3_netrc_workspace_refusal(
               cause: "sha256sum could not digest the token value, so no S3 secret could be derived",
-              removed: shell.Remove.RecursiveForce(path: workspace).success)
+              removed: extdeps.shell.shell.Remove.RecursiveForce(path: workspace).success)
           } else {
-            match sha256sum_line_digest(line: digested.line) {
+            match extdeps.crypto.hash.sha256sum_line_digest(line: digested.line) {
               Absent =>
                 r2_s3_netrc_workspace_refusal(
                   cause: "sha256sum printed no digest field for the token value, so no S3 secret could be derived",
-                  removed: shell.Remove.RecursiveForce(path: workspace).success)
+                  removed: extdeps.shell.shell.Remove.RecursiveForce(path: workspace).success)
               Present { value: d } =>
-                match place_netrc_binding(
-                  path: concat(workspace as String, "/netrc") as FilePath,
+                match gunbc.auth.netrc_binding.place_netrc_binding(
+                  path: concat(workspace as String, "/netrc") as std.types.FilePath,
                   machine: host,
                   login: access_key_id,
                   password: (d.hex as String) as Secret,
                 ) {
-                  NetrcBindingPlaced { binding: binding } =>
+                  gunbc.auth.netrc_binding.NetrcBindingPlaced { binding: binding } =>
                     R2S3NetrcPlaced { binding: binding, workspace: workspace }
-                  NetrcBindingRefused { cause: cause } =>
+                  gunbc.auth.netrc_binding.NetrcBindingRefused { cause: cause } =>
                     r2_s3_netrc_workspace_refusal(
                       cause: cause as String,
-                      removed: shell.Remove.RecursiveForce(path: workspace).success)
-                  NetrcBindingRefusedResidueRemains { cause: cause } =>
+                      removed: extdeps.shell.shell.Remove.RecursiveForce(path: workspace).success)
+                  gunbc.auth.netrc_binding.NetrcBindingRefusedResidueRemains { cause: cause } =>
                     R2S3NetrcRefusedResidueRemains { cause: cause }
                 }
             }
@@ -109,6 +87,6 @@ fn place_r2_s3_netrc(
   }
 }
 
-fn shred_r2_s3_netrc(workspace: FilePath) -> Bool {
-  shell.Remove.RecursiveForce(path: workspace).success
+fn shred_r2_s3_netrc(workspace: std.types.FilePath) -> Bool {
+  extdeps.shell.shell.Remove.RecursiveForce(path: workspace).success
 }

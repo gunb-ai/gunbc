@@ -1,42 +1,28 @@
 module test.claim.route_gap_partition_witness
 
-import std.types { List, Bool, Int }
-import v2.workflow.floor_route_gap {
-  FloorRouteGapAdmissionRow,
-  FloorRouteGapAdmissionMeasuredRow,
-  FloorRouteGapAdmissionRefusedRow,
-  FloorRouteGapSuppressionGround,
-  floor_route_gap_admission_partition,
-}
-import v2.test.fixture.route_gap_admission_partition {
-  route_gap_partition_fixture_suppressed,
-  route_gap_partition_fixture_expected,
-  partition_fixture_declared,
-  partition_fixture_decided,
-}
 
 fn measured_row_holds(
-  row: FloorRouteGapAdmissionRow,
+  row: v2.workflow.floor_route_gap.FloorRouteGapAdmissionRow,
   identity: String,
-  ground: FloorRouteGapSuppressionGround
+  ground: v2.workflow.floor_route_gap.FloorRouteGapSuppressionGround
 ) -> Bool {
   match row {
-    FloorRouteGapAdmissionMeasuredRow { identity: i, ground: g } => i == identity && g == ground
-    FloorRouteGapAdmissionRefusedRow { identity: _ } => false
+    v2.workflow.floor_route_gap.FloorRouteGapAdmissionMeasuredRow { identity: i, ground: g } => i == identity && g == ground
+    v2.workflow.floor_route_gap.FloorRouteGapAdmissionRefusedRow { identity: _ } => false
   }
 }
 
-fn refused_row_holds(row: FloorRouteGapAdmissionRow, identity: String) -> Bool {
+fn refused_row_holds(row: v2.workflow.floor_route_gap.FloorRouteGapAdmissionRow, identity: String) -> Bool {
   match row {
-    FloorRouteGapAdmissionMeasuredRow { identity: _, ground: _ } => false
-    FloorRouteGapAdmissionRefusedRow { identity: i } => i == identity
+    v2.workflow.floor_route_gap.FloorRouteGapAdmissionMeasuredRow { identity: _, ground: _ } => false
+    v2.workflow.floor_route_gap.FloorRouteGapAdmissionRefusedRow { identity: i } => i == identity
   }
 }
 
 fn count_measured_holding(
-  rows: List<FloorRouteGapAdmissionRow>,
+  rows: std.types.List<v2.workflow.floor_route_gap.FloorRouteGapAdmissionRow>,
   identity: String,
-  ground: FloorRouteGapSuppressionGround,
+  ground: v2.workflow.floor_route_gap.FloorRouteGapSuppressionGround,
 ) -> Int {
   fold(rows, init: 0, f: fn(acc, r) {
     if measured_row_holds(row: r, identity: identity, ground: ground) {
@@ -47,7 +33,7 @@ fn count_measured_holding(
   })
 }
 
-fn count_refused_naming(rows: List<FloorRouteGapAdmissionRow>, identity: String) -> Int {
+fn count_refused_naming(rows: std.types.List<v2.workflow.floor_route_gap.FloorRouteGapAdmissionRow>, identity: String) -> Int {
   fold(rows, init: 0, f: fn(acc, r) {
     if refused_row_holds(row: r, identity: identity) {
       std.integer.int_add(a: acc, b: 1)
@@ -58,9 +44,9 @@ fn count_refused_naming(rows: List<FloorRouteGapAdmissionRow>, identity: String)
 }
 
 test fn the_partition_measures_a_declared_suppressed_row_with_its_ground_kept() -> Bool {
-  let decided = floor_route_gap_admission_partition(
-    suppressed: route_gap_partition_fixture_suppressed,
-    declared: partition_fixture_declared(),
+  let decided = v2.workflow.floor_route_gap.floor_route_gap_admission_partition(
+    suppressed: v2.test.fixture.route_gap_admission_partition.route_gap_partition_fixture_suppressed,
+    declared: v2.test.fixture.route_gap_admission_partition.partition_fixture_declared(),
   )
   count(decided) == 4
     && count_measured_holding(
@@ -81,9 +67,9 @@ test fn the_partition_measures_a_declared_suppressed_row_with_its_ground_kept() 
 }
 
 test fn the_partition_refuses_an_enrollment_the_tree_does_not_declare() -> Bool {
-  let decided = floor_route_gap_admission_partition(
-    suppressed: route_gap_partition_fixture_suppressed,
-    declared: partition_fixture_declared(),
+  let decided = v2.workflow.floor_route_gap.floor_route_gap_admission_partition(
+    suppressed: v2.test.fixture.route_gap_admission_partition.route_gap_partition_fixture_suppressed,
+    declared: v2.test.fixture.route_gap_admission_partition.partition_fixture_declared(),
   )
   count(decided) == 4
     && count_refused_naming(
@@ -93,16 +79,16 @@ test fn the_partition_refuses_an_enrollment_the_tree_does_not_declare() -> Bool 
 }
 
 test fn the_decided_rows_agree_with_the_expected_rows_at_identity_grain() -> Bool {
-  let decided = partition_fixture_decided()
-  count(decided) == count(route_gap_partition_fixture_expected)
+  let decided = v2.test.fixture.route_gap_admission_partition.partition_fixture_decided()
+  count(decided) == count(v2.test.fixture.route_gap_admission_partition.route_gap_partition_fixture_expected)
     && fold(
-      route_gap_partition_fixture_expected,
+      v2.test.fixture.route_gap_admission_partition.route_gap_partition_fixture_expected,
       init: true,
       f: fn(acc, exp) {
         acc && match exp {
-          FloorRouteGapAdmissionMeasuredRow { identity: i, ground: g } =>
+          v2.workflow.floor_route_gap.FloorRouteGapAdmissionMeasuredRow { identity: i, ground: g } =>
             count_measured_holding(rows: decided, identity: i, ground: g) == 1
-          FloorRouteGapAdmissionRefusedRow { identity: i } =>
+          v2.workflow.floor_route_gap.FloorRouteGapAdmissionRefusedRow { identity: i } =>
             count_refused_naming(rows: decided, identity: i) == 1
         }
       }

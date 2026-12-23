@@ -1,10 +1,5 @@
 module v2.std.source_position
 
-import std.algebra { Cons, Empty, FreeMonoid, fold_list, list_reverse, list_at_optional }
-import std.optional { Absent, Present }
-import v2.std.sorted_floor { SortedFloorStrides, sorted_floor_position, sorted_floor_strides_empty, sorted_floor_strides_grown }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import v2.std.text { String }
 
 type SourceByteColumn {
   value: Int
@@ -17,37 +12,37 @@ type SourceLineCol {
 
 type OctetScan {
   index: Int
-  found: FreeMonoid<Int>
+  found: std.algebra.FreeMonoid<Int>
 }
 
-fn source_newline_byte_offsets(text: String) -> FreeMonoid<Int> {
-  list_reverse(xs: fold_list(xs: bytes_octets(b: utf8_encode_bytes(s: text)), empty: OctetScan { index: 0, found: Empty }, cons: fn(acc, o) {
-    OctetScan { index: acc.index + 1, found: if o == 10 { Cons { head: acc.index, tail: acc.found } } else { acc.found } }
+fn source_newline_byte_offsets(text: String) -> std.algebra.FreeMonoid<Int> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(xs: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: text)), empty: OctetScan { index: 0, found: std.algebra.Empty }, cons: fn(acc, o) {
+    OctetScan { index: acc.index + 1, found: if o == 10 { std.algebra.Cons { head: acc.index, tail: acc.found } } else { acc.found } }
   }).found)
 }
 
 type SourcePositionIndex {
-  line_starts: FreeMonoid<Int>
+  line_starts: std.algebra.FreeMonoid<Int>
   line_count: Int
-  strides: SortedFloorStrides
+  strides: v2.std.sorted_floor.SortedFloorStrides
 }
 
 fn source_position_index(text: String) -> SourcePositionIndex {
-  let starts = Cons { head: 0, tail: list_reverse(xs: fold_list(xs: source_newline_byte_offsets(text: text), empty: Empty, cons: fn(acc, nl) {
-    Cons { head: nl + 1, tail: acc }
+  let starts = std.algebra.Cons { head: 0, tail: std.algebra.list_reverse(xs: std.algebra.fold_list(xs: source_newline_byte_offsets(text: text), empty: std.algebra.Empty, cons: fn(acc, nl) {
+    std.algebra.Cons { head: nl + 1, tail: acc }
   })) }
-  let strides = fold_list(xs: starts, empty: sorted_floor_strides_empty(), cons: fn(acc, _) { sorted_floor_strides_grown(s: acc) })
+  let strides = std.algebra.fold_list(xs: starts, empty: v2.std.sorted_floor.sorted_floor_strides_empty(), cons: fn(acc, _) { v2.std.sorted_floor.sorted_floor_strides_grown(s: acc) })
   SourcePositionIndex { line_starts: starts, line_count: strides.count, strides: strides }
 }
 
 fn source_line_col_in(index: SourcePositionIndex, offset: Int) -> SourceLineCol {
-  let line = match sorted_floor_position(strides: index.strides, key: offset, key_at: fn(i) { list_at_optional(xs: index.line_starts, index: i) }) {
-    Present { value: at } => at
-    Absent => 0
+  let line = match v2.std.sorted_floor.sorted_floor_position(strides: index.strides, key: offset, key_at: fn(i) { std.algebra.list_at_optional(xs: index.line_starts, index: i) }) {
+    std.optional.Present { value: at } => at
+    std.optional.Absent => 0
   }
-  let start = match list_at_optional(xs: index.line_starts, index: line) {
-    Present { value: at } => at
-    Absent => 0
+  let start = match std.algebra.list_at_optional(xs: index.line_starts, index: line) {
+    std.optional.Present { value: at } => at
+    std.optional.Absent => 0
   }
   SourceLineCol { line: line + 1, byte_column: SourceByteColumn { value: offset - start + 1 } }
 }

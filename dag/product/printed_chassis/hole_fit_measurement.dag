@@ -1,19 +1,5 @@
 module product.printed_chassis.hole_fit_measurement
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { Micrometer, micrometer, micrometer_count }
-import extdeps.climbing_holds.types { FastenerThread, MetricCoarseThread }
-import extdeps.iso.iso_273 {
-  IsoClearanceSeries, FineSeries, MediumSeries, CoarseSeries,
-  IsoClearanceFound, IsoClearanceThreadNotPublished, iso_273_clearance_hole,
-}
-import product.placement_supply { PhysicalAssetIdentity }
-import product.printed_chassis.coupon {
-  CouponSpecimenIdentity, LengthLadder, LadderConstruction, LadderReady, LadderStepIsZero,
-  LadderTooFewRungs, ladder_base, ladder_step, ladder_rung_count,
-  hole_ladder_spec, HoleDiameterLadderR1,
-}
 
 type FastenerFitGrade
   = FitFree
@@ -22,54 +8,54 @@ type FastenerFitGrade
   | FitRefused
 
 type HoleFitObservation {
-  specimen: CouponSpecimenIdentity
-  rung_ordinal: Nat
-  fastener: FastenerThread
+  specimen: product.printed_chassis.coupon.CouponSpecimenIdentity
+  rung_ordinal: std.nat.Nat
+  fastener: extdeps.climbing_holds.types.FastenerThread
   grade: FastenerFitGrade
-  observer: NonEmptyStr
+  observer: std.types.NonEmptyStr
 }
 
 type HoleFitThresholdStanding
   = ThresholdBracketed {
-      above_nominal: Micrometer
-      at_or_below_nominal: Micrometer
-      from_observations: Nat
+      above_nominal: std.measure.Micrometer
+      at_or_below_nominal: std.measure.Micrometer
+      from_observations: std.nat.Nat
     }
   | ThresholdLowerBoundUnestablished {
-      smallest_passing_rung: Nat
-      passing_nominal: Micrometer
-      missing: NonEmptyStr
+      smallest_passing_rung: std.nat.Nat
+      passing_nominal: std.measure.Micrometer
+      missing: std.types.NonEmptyStr
     }
   | ThresholdUpperBoundUnestablished {
-      largest_refusing_rung: Nat
-      missing: NonEmptyStr
+      largest_refusing_rung: std.nat.Nat
+      missing: std.types.NonEmptyStr
     }
   | ThresholdUnobserved
   | ThresholdObservationsNonMonotone {
-      passing_rung: Nat
-      refusing_rung: Nat
+      passing_rung: std.nat.Nat
+      refusing_rung: std.nat.Nat
     }
   | ThresholdLadderUnavailable
   | ThresholdObservationOutOfLadder {
-      ordinal: Nat
-      rung_count: Nat
+      ordinal: std.nat.Nat
+      rung_count: std.nat.Nat
     }
   | ThresholdObservationsHeterogeneous {
-      differing: NonEmptyStr
+      differing: std.types.NonEmptyStr
     }
 
 fn entry_threshold_from_observations(
-  construction: LadderConstruction,
-  observations: List<HoleFitObservation>,
+  construction: product.printed_chassis.coupon.LadderConstruction,
+  observations: std.types.List<HoleFitObservation>,
 ) -> HoleFitThresholdStanding {
   match construction {
-    LadderStepIsZero => ThresholdLadderUnavailable
-    LadderTooFewRungs { supplied: n } => ThresholdLadderUnavailable
-    LadderReady { ladder: ladder } => entry_threshold_against_ladder(ladder: ladder, observations: observations)
+    product.printed_chassis.coupon.LadderStepIsZero => ThresholdLadderUnavailable
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: n } => ThresholdLadderUnavailable
+    product.printed_chassis.coupon.LadderReady { ladder: ladder } => entry_threshold_against_ladder(ladder: ladder, observations: observations)
   }
 }
 
-fn observations_share_a_subject(observations: List<HoleFitObservation>) -> Bool {
+fn observations_share_a_subject(observations: std.types.List<HoleFitObservation>) -> Bool {
   match observations.first() {
     Absent => true
     Present { value: h } => fold(observations, init: true, f: fn(acc, o) {
@@ -78,11 +64,11 @@ fn observations_share_a_subject(observations: List<HoleFitObservation>) -> Bool 
   }
 }
 
-type RangeScan sole_constructor { first_bad_plus_one: Nat }
+type RangeScan sole_constructor { first_bad_plus_one: std.nat.Nat }
 
-fn first_out_of_ladder(ladder: LengthLadder, observations: List<HoleFitObservation>) -> Nat {
+fn first_out_of_ladder(ladder: product.printed_chassis.coupon.LengthLadder, observations: std.types.List<HoleFitObservation>) -> std.nat.Nat {
   let r = fold(observations, init: RangeScan { first_bad_plus_one: 0 }, f: fn(acc, o) {
-    if acc.first_bad_plus_one == 0 && (o.rung_ordinal == 0 || o.rung_ordinal > ladder_rung_count(l: ladder)) {
+    if acc.first_bad_plus_one == 0 && (o.rung_ordinal == 0 || o.rung_ordinal > product.printed_chassis.coupon.ladder_rung_count(l: ladder)) {
       RangeScan { first_bad_plus_one: o.rung_ordinal + 1 }
     } else { acc }
   })
@@ -90,14 +76,14 @@ fn first_out_of_ladder(ladder: LengthLadder, observations: List<HoleFitObservati
 }
 
 fn entry_threshold_against_ladder(
-  ladder: LengthLadder,
-  observations: List<HoleFitObservation>,
+  ladder: product.printed_chassis.coupon.LengthLadder,
+  observations: std.types.List<HoleFitObservation>,
 ) -> HoleFitThresholdStanding {
   let bad = first_out_of_ladder(ladder: ladder, observations: observations)
   if bad > 0 {
     ThresholdObservationOutOfLadder {
       ordinal: bad - 1,
-      rung_count: ladder_rung_count(l: ladder),
+      rung_count: product.printed_chassis.coupon.ladder_rung_count(l: ladder),
     }
   } else {
   if observations_share_a_subject(observations: observations) == false {
@@ -165,32 +151,32 @@ fn entry_threshold_against_ladder(
   }
 }
 
-type FitScan sole_constructor { count: Nat, smallest_pass: Nat, largest_refuse: Nat }
+type FitScan sole_constructor { count: std.nat.Nat, smallest_pass: std.nat.Nat, largest_refuse: std.nat.Nat }
 
-fn rung_diameter(ladder: LengthLadder, ordinal: Nat) -> Micrometer {
-  micrometer(count: micrometer_count(m: ladder_base(l: ladder))
-                    + ((ordinal - 1) * micrometer_count(m: ladder_step(l: ladder))))
+fn rung_diameter(ladder: product.printed_chassis.coupon.LengthLadder, ordinal: std.nat.Nat) -> std.measure.Micrometer {
+  std.measure.micrometer(count: std.measure.micrometer_count(m: product.printed_chassis.coupon.ladder_base(l: ladder))
+                    + ((ordinal - 1) * std.measure.micrometer_count(m: product.printed_chassis.coupon.ladder_step(l: ladder))))
 }
 
-data m3_fastener: FastenerThread = MetricCoarseThread { designation: "M3" }
+data m3_fastener: extdeps.climbing_holds.types.FastenerThread = extdeps.climbing_holds.types.MetricCoarseThread { designation: "M3" }
 
-data operator_ladder_reading_2026_09_04: List<HoleFitObservation> = [
+data operator_ladder_reading_2026_09_04: std.types.List<HoleFitObservation> = [
   HoleFitObservation {
-    specimen: HoleDiameterLadderR1 {},
+    specimen: product.printed_chassis.coupon.HoleDiameterLadderR1 {},
     rung_ordinal: 1,
     fastener: m3_fastener,
     grade: FitInterference,
     observer: "operator, coupon in hand: goes in all the way, needed real force",
   },
   HoleFitObservation {
-    specimen: HoleDiameterLadderR1 {},
+    specimen: product.printed_chassis.coupon.HoleDiameterLadderR1 {},
     rung_ordinal: 2,
     fastener: m3_fastener,
     grade: FitTight,
     observer: "operator, coupon in hand",
   },
   HoleFitObservation {
-    specimen: HoleDiameterLadderR1 {},
+    specimen: product.printed_chassis.coupon.HoleDiameterLadderR1 {},
     rung_ordinal: 3,
     fastener: m3_fastener,
     grade: FitFree,
@@ -204,32 +190,32 @@ type BoreOrientation
   | BoreOrientationUnstated
 
 type PrinterAttribution
-  = AttributedToPrinter { printer: PhysicalAssetIdentity }
+  = AttributedToPrinter { printer: product.placement_supply.PhysicalAssetIdentity }
   | PrinterUnattributed
 
 type BedPositionCoverage
   = SinglePositionPerDiameter
-  | MultiplePositionsSampled { specimen_count: Nat }
+  | MultiplePositionsSampled { specimen_count: std.nat.Nat }
 
 type FitPolicyScope sole_constructor {
-  fastener: FastenerThread
+  fastener: extdeps.climbing_holds.types.FastenerThread
   orientation: BoreOrientation
-  wall_depth: Micrometer
+  wall_depth: std.measure.Micrometer
   attribution: PrinterAttribution
   position_coverage: BedPositionCoverage
 }
 
 type FitPolicyRequest {
-  fastener: FastenerThread
+  fastener: extdeps.climbing_holds.types.FastenerThread
   orientation: BoreOrientation
-  wall_depth: Micrometer
+  wall_depth: std.measure.Micrometer
 }
 
 type FitScopeAdmission
   = FitScopeCovers
   | FitScopeFastenerDiffers
   | FitScopeOrientationDiffers
-  | FitScopeWallDepthOutsideEvidence { requested: Micrometer, evidenced: Micrometer }
+  | FitScopeWallDepthOutsideEvidence { requested: std.measure.Micrometer, evidenced: std.measure.Micrometer }
   | FitScopeOrientationUnstated
 
 fn fit_scope_admits(scope: FitPolicyScope, request: FitPolicyRequest) -> FitScopeAdmission {
@@ -246,7 +232,7 @@ fn fit_scope_admits(scope: FitPolicyScope, request: FitPolicyRequest) -> FitScop
 
 fn fit_scope_admits_geometry(scope: FitPolicyScope, request: FitPolicyRequest) -> FitScopeAdmission {
   if scope.orientation == request.orientation {
-    if micrometer_count(m: scope.wall_depth) == micrometer_count(m: request.wall_depth) {
+    if std.measure.micrometer_count(m: scope.wall_depth) == std.measure.micrometer_count(m: request.wall_depth) {
       FitScopeCovers
     } else {
       FitScopeWallDepthOutsideEvidence { requested: request.wall_depth, evidenced: scope.wall_depth }
@@ -258,29 +244,29 @@ fn fit_scope_admits_geometry(scope: FitPolicyScope, request: FitPolicyRequest) -
 
 type FreePassSelection
   = FreePassNominalSelected {
-      nominal: Micrometer
-      basis_rung: Nat
+      nominal: std.measure.Micrometer
+      basis_rung: std.nat.Nat
       scope: FitPolicyScope
     }
-  | FreePassUnobserved { missing: NonEmptyStr }
+  | FreePassUnobserved { missing: std.types.NonEmptyStr }
   | FreePassLadderUnavailable
-  | FreePassObservationOutOfLadder { ordinal: Nat, rung_count: Nat }
-  | FreePassObservationsHeterogeneous { differing: NonEmptyStr }
+  | FreePassObservationOutOfLadder { ordinal: std.nat.Nat, rung_count: std.nat.Nat }
+  | FreePassObservationsHeterogeneous { differing: std.types.NonEmptyStr }
 
-type FreeScan sole_constructor { smallest_free: Nat }
+type FreeScan sole_constructor { smallest_free: std.nat.Nat }
 
 fn select_free_pass_nominal(
-  construction: LadderConstruction,
-  observations: List<HoleFitObservation>,
+  construction: product.printed_chassis.coupon.LadderConstruction,
+  observations: std.types.List<HoleFitObservation>,
   scope: FitPolicyScope,
 ) -> FreePassSelection {
   match construction {
-    LadderStepIsZero => FreePassLadderUnavailable
-    LadderTooFewRungs { supplied: n } => FreePassLadderUnavailable
-    LadderReady { ladder: ladder } => {
+    product.printed_chassis.coupon.LadderStepIsZero => FreePassLadderUnavailable
+    product.printed_chassis.coupon.LadderTooFewRungs { supplied: n } => FreePassLadderUnavailable
+    product.printed_chassis.coupon.LadderReady { ladder: ladder } => {
       let bad = first_out_of_ladder(ladder: ladder, observations: observations)
       if bad > 0 {
-        FreePassObservationOutOfLadder { ordinal: bad - 1, rung_count: ladder_rung_count(l: ladder) }
+        FreePassObservationOutOfLadder { ordinal: bad - 1, rung_count: product.printed_chassis.coupon.ladder_rung_count(l: ladder) }
       } else {
       if observations_share_a_subject(observations: observations) == false {
         FreePassObservationsHeterogeneous {
@@ -319,40 +305,40 @@ fn select_free_pass_nominal(
 data m3_free_pass_scope: FitPolicyScope = FitPolicyScope {
   fastener: m3_fastener,
   orientation: VerticalThroughHole,
-  wall_depth: micrometer(count: 4000),
+  wall_depth: std.measure.micrometer(count: 4000),
   attribution: PrinterUnattributed,
   position_coverage: SinglePositionPerDiameter,
 }
 
 data m3_free_pass_selection: FreePassSelection = select_free_pass_nominal(
-  construction: hole_ladder_spec,
+  construction: product.printed_chassis.coupon.hole_ladder_spec,
   observations: operator_ladder_reading_2026_09_04,
   scope: m3_free_pass_scope,
 )
 
 type ClearanceTargetAgreement
   = FreePassMeetsPublishedClearance {
-      observed_nominal: Micrometer
-      published_nominal: Micrometer
-      series: IsoClearanceSeries
+      observed_nominal: std.measure.Micrometer
+      published_nominal: std.measure.Micrometer
+      series: extdeps.iso.iso_273.IsoClearanceSeries
     }
   | FreePassLooserThanPublishedClearance {
-      observed_nominal: Micrometer
-      published_nominal: Micrometer
-      series: IsoClearanceSeries
+      observed_nominal: std.measure.Micrometer
+      published_nominal: std.measure.Micrometer
+      series: extdeps.iso.iso_273.IsoClearanceSeries
     }
   | FreePassTighterThanPublishedClearance {
-      observed_nominal: Micrometer
-      published_nominal: Micrometer
-      series: IsoClearanceSeries
+      observed_nominal: std.measure.Micrometer
+      published_nominal: std.measure.Micrometer
+      series: extdeps.iso.iso_273.IsoClearanceSeries
     }
-  | ClearanceTargetUnpublished { series: IsoClearanceSeries }
-  | ClearanceComparisonHasNoObservation { cause: NonEmptyStr }
+  | ClearanceTargetUnpublished { series: extdeps.iso.iso_273.IsoClearanceSeries }
+  | ClearanceComparisonHasNoObservation { cause: std.types.NonEmptyStr }
 
 fn clearance_target_agreement(
   selection: FreePassSelection,
-  thread: FastenerThread,
-  series: IsoClearanceSeries
+  thread: extdeps.climbing_holds.types.FastenerThread,
+  series: extdeps.iso.iso_273.IsoClearanceSeries
 ) -> ClearanceTargetAgreement {
   match selection {
     FreePassUnobserved { missing: m } => ClearanceComparisonHasNoObservation { cause: m }
@@ -363,12 +349,12 @@ fn clearance_target_agreement(
     FreePassObservationsHeterogeneous { differing: d } =>
       ClearanceComparisonHasNoObservation { cause: d }
     FreePassNominalSelected { nominal: observed, basis_rung: r, scope: sc } =>
-      match iso_273_clearance_hole(thread: thread, series: series) {
-        IsoClearanceThreadNotPublished { requested: t, series: s } => ClearanceTargetUnpublished { series: series }
-        IsoClearanceFound { diameter: published, provenance: p } =>
-          if micrometer_count(m: observed) == micrometer_count(m: published) {
+      match extdeps.iso.iso_273.iso_273_clearance_hole(thread: thread, series: series) {
+        extdeps.iso.iso_273.IsoClearanceThreadNotPublished { requested: t, series: s } => ClearanceTargetUnpublished { series: series }
+        extdeps.iso.iso_273.IsoClearanceFound { diameter: published, provenance: p } =>
+          if std.measure.micrometer_count(m: observed) == std.measure.micrometer_count(m: published) {
             FreePassMeetsPublishedClearance { observed_nominal: observed, published_nominal: published, series: series }
-          } else if micrometer_count(m: observed) > micrometer_count(m: published) {
+          } else if std.measure.micrometer_count(m: observed) > std.measure.micrometer_count(m: published) {
             FreePassLooserThanPublishedClearance { observed_nominal: observed, published_nominal: published, series: series }
           } else {
             FreePassTighterThanPublishedClearance { observed_nominal: observed, published_nominal: published, series: series }

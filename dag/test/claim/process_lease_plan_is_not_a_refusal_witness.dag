@@ -1,9 +1,7 @@
 module test.claim.process_lease_plan_is_not_a_refusal_witness
 
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, selector_located, severity_blocking, cmp_eq }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data refusal_as_a_plan_source: String = "module process_lease_plan_negative\nimport gunbc.session_lease { ProcessLeasePlan }\nimport std.upsert_decision { UpsertDecision, Apply }\nfn f() -> UpsertDecision<ProcessLeasePlan> {\n  Apply { plan: RefuseForeignOwner }\n}\n"
 
@@ -13,10 +11,10 @@ data target_class: String = "InternalError"
 
 data target_subject: String = "variable:RefuseForeignOwner"
 
-test fn w_a_refusal_cannot_be_written_as_a_lease_plan() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: refusal_as_a_plan_source)), selector: selector_located(diagnostic_class: target_class, subject_name: target_subject, severity: severity_blocking()), cmp: cmp_eq(), k: 1, measure: measure_occurrences())
+test fn w_a_refusal_cannot_be_written_as_a_lease_plan() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: refusal_as_a_plan_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: target_class, subject_name: target_subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn w_a_real_plan_on_the_same_arm_is_admitted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: start_as_a_plan_source)), selector: selector_located(diagnostic_class: target_class, subject_name: target_subject, severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn w_a_real_plan_on_the_same_arm_is_admitted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: start_as_a_plan_source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: target_class, subject_name: target_subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

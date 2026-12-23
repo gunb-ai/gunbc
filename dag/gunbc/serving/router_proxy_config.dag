@@ -1,75 +1,64 @@
 module gunbc.serving.router_proxy_config
 
-import std.optional { Optional, Present, Absent }
-import std.types { String, Int, Bool, List, Milliseconds, Port, HttpStatus }
-import std.measure { ByteSize, byte_size }
-import extdeps.proxy.openresty {
-  OpenRestyVersion, openresty_1_27_1_1, NginxDirective, NginxToken, NginxVariable, WorkerProcesses, EventsBlock, HttpBlock, AccessLogOff,
-  ServerBlock, ListenOn, LocationBlock, PrefixMatch, ExactMatch, SetEmptyVariable, ProxyHttpVersion11, ProxyBufferingDirective,
-  ProxyRequestBufferingDirective, ProxyNextUpstreamDirective, ProxySetHeader, HeaderFromVariable, ProxyPassDirective,
-  ProxyTargetFromUpstreamVariable, ProxyPassToHost, InternalLocationOnly, ProxyMethodPost,
-  LuaPhaseBlock, LuaPhase, AccessPhase, LogPhase,
-  ProxyBufferingOff, ProxyRequestBufferingOff, ProxyNextUpstreamOff, ClientMaxBodySize, ClientBodyBufferSize, nginx_token, nginx_variable, render_nginx_directives,
-}
 
-fn router_proxy_pinned_version() -> OpenRestyVersion { openresty_1_27_1_1 }
+fn router_proxy_pinned_version() -> extdeps.proxy.openresty.OpenRestyVersion { extdeps.proxy.openresty.openresty_1_27_1_1 }
 
 type RouterBodyPolicy {
-  limit: ByteSize
-  buffer: ByteSize
+  limit: std.measure.ByteSize
+  buffer: std.measure.ByteSize
 }
 
-fn router_body_policy() -> RouterBodyPolicy { RouterBodyPolicy { limit: byte_size(count: 16777216), buffer: byte_size(count: 1048576) } }
+fn router_body_policy() -> RouterBodyPolicy { RouterBodyPolicy { limit: std.measure.byte_size(count: 16777216), buffer: std.measure.byte_size(count: 1048576) } }
 
-fn router_request_body_limit() -> ByteSize { router_body_policy().limit }
+fn router_request_body_limit() -> std.measure.ByteSize { router_body_policy().limit }
 
-fn router_request_body_buffer() -> ByteSize { router_body_policy().buffer }
+fn router_request_body_buffer() -> std.measure.ByteSize { router_body_policy().buffer }
 
 type RouterProxyVocabulary {
-  seat_permit_header: NginxToken
-  upstream_answer_header: NginxToken
-  authz_internal_path: NginxToken
-  authz_upstream_path: NginxToken
-  stream_end_path: NginxToken
-  v1_prefix: NginxToken
-  loopback_host: NginxToken
-  upstream_variable: NginxVariable
-  permit_variable: NginxVariable
+  seat_permit_header: extdeps.proxy.openresty.NginxToken
+  upstream_answer_header: extdeps.proxy.openresty.NginxToken
+  authz_internal_path: extdeps.proxy.openresty.NginxToken
+  authz_upstream_path: extdeps.proxy.openresty.NginxToken
+  stream_end_path: extdeps.proxy.openresty.NginxToken
+  v1_prefix: extdeps.proxy.openresty.NginxToken
+  loopback_host: extdeps.proxy.openresty.NginxToken
+  upstream_variable: extdeps.proxy.openresty.NginxVariable
+  permit_variable: extdeps.proxy.openresty.NginxVariable
 }
 
 type RouterProxyConfig
   = RouterProxyConfigRendered { text: String }
   | RouterProxyConfigRefused { token: String }
 
-fn router_proxy_vocabulary() -> Optional<RouterProxyVocabulary> {
-  match nginx_token(text: "x-seat-permit") {
-    Present { value: seat_permit_header } =>
-  match nginx_token(text: "x-upstream") {
-    Present { value: upstream_answer_header } =>
-  match nginx_token(text: "/_authz") {
-    Present { value: authz_internal_path } =>
-  match nginx_token(text: "/authz") {
-    Present { value: authz_upstream_path } =>
-  match nginx_token(text: "/stream-end") {
-    Present { value: stream_end_path } =>
-  match nginx_token(text: "/v1/") {
-    Present { value: v1_prefix } =>
-  match nginx_token(text: "127.0.0.1") {
-    Present { value: loopback_host } =>
-  match nginx_variable(text: "up") {
-    Present { value: upstream_variable } =>
-  match nginx_variable(text: "permit") {
-    Present { value: permit_variable } =>
-  Present { value: RouterProxyVocabulary { seat_permit_header: seat_permit_header, upstream_answer_header: upstream_answer_header, authz_internal_path: authz_internal_path, authz_upstream_path: authz_upstream_path, stream_end_path: stream_end_path, v1_prefix: v1_prefix, loopback_host: loopback_host, upstream_variable: upstream_variable, permit_variable: permit_variable } }
-  Absent => Absent }
-  Absent => Absent }
-  Absent => Absent }
-  Absent => Absent }
-  Absent => Absent }
-  Absent => Absent }
-  Absent => Absent }
-  Absent => Absent }
-  Absent => Absent }
+fn router_proxy_vocabulary() -> std.optional.Optional<RouterProxyVocabulary> {
+  match extdeps.proxy.openresty.nginx_token(text: "x-seat-permit") {
+    std.optional.Present { value: seat_permit_header } =>
+  match extdeps.proxy.openresty.nginx_token(text: "x-upstream") {
+    std.optional.Present { value: upstream_answer_header } =>
+  match extdeps.proxy.openresty.nginx_token(text: "/_authz") {
+    std.optional.Present { value: authz_internal_path } =>
+  match extdeps.proxy.openresty.nginx_token(text: "/authz") {
+    std.optional.Present { value: authz_upstream_path } =>
+  match extdeps.proxy.openresty.nginx_token(text: "/stream-end") {
+    std.optional.Present { value: stream_end_path } =>
+  match extdeps.proxy.openresty.nginx_token(text: "/v1/") {
+    std.optional.Present { value: v1_prefix } =>
+  match extdeps.proxy.openresty.nginx_token(text: "127.0.0.1") {
+    std.optional.Present { value: loopback_host } =>
+  match extdeps.proxy.openresty.nginx_variable(text: "up") {
+    std.optional.Present { value: upstream_variable } =>
+  match extdeps.proxy.openresty.nginx_variable(text: "permit") {
+    std.optional.Present { value: permit_variable } =>
+  std.optional.Present { value: RouterProxyVocabulary { seat_permit_header: seat_permit_header, upstream_answer_header: upstream_answer_header, authz_internal_path: authz_internal_path, authz_upstream_path: authz_upstream_path, stream_end_path: stream_end_path, v1_prefix: v1_prefix, loopback_host: loopback_host, upstream_variable: upstream_variable, permit_variable: permit_variable } }
+  std.optional.Absent => std.optional.Absent }
+  std.optional.Absent => std.optional.Absent }
+  std.optional.Absent => std.optional.Absent }
+  std.optional.Absent => std.optional.Absent }
+  std.optional.Absent => std.optional.Absent }
+  std.optional.Absent => std.optional.Absent }
+  std.optional.Absent => std.optional.Absent }
+  std.optional.Absent => std.optional.Absent }
+  std.optional.Absent => std.optional.Absent }
 }
 
 type HeaderShape
@@ -77,8 +66,8 @@ type HeaderShape
   | HostPortHeader
 
 type HeaderCopy {
-  header: NginxToken
-  variable: NginxVariable
+  header: extdeps.proxy.openresty.NginxToken
+  variable: extdeps.proxy.openresty.NginxVariable
   shape: HeaderShape
 }
 
@@ -89,7 +78,7 @@ fn header_shape_check(shape: HeaderShape) -> String {
   }
 }
 
-fn header_copy_lines(c: HeaderCopy, failure: String) -> List<String> {
+fn header_copy_lines(c: HeaderCopy, failure: String) -> std.types.List<String> {
   [
     "do local v = res.header['" + (c.header as String) + "']",
     "if type(v) ~= 'string' or not (" + header_shape_check(shape: c.shape) + ") then return ngx.exit(" + failure + ") end",
@@ -98,15 +87,15 @@ fn header_copy_lines(c: HeaderCopy, failure: String) -> List<String> {
 }
 
 type RouterCallout
-  = AuthzCapture { location: NginxToken, failure_status: HttpStatus, copies: List<HeaderCopy> }
-  | StreamEndPost { host: NginxToken, port: Port, path: NginxToken, timeout_ms: Milliseconds, only_when_set: NginxVariable, header: NginxToken, header_value: NginxVariable }
+  = AuthzCapture { location: extdeps.proxy.openresty.NginxToken, failure_status: std.types.HttpStatus, copies: std.types.List<HeaderCopy> }
+  | StreamEndPost { host: extdeps.proxy.openresty.NginxToken, port: std.types.Port, path: extdeps.proxy.openresty.NginxToken, timeout_ms: std.types.Milliseconds, only_when_set: extdeps.proxy.openresty.NginxVariable, header: extdeps.proxy.openresty.NginxToken, header_value: extdeps.proxy.openresty.NginxVariable }
 
 type RouterCalloutHook {
-  phase: LuaPhase
+  phase: extdeps.proxy.openresty.LuaPhase
   callout: RouterCallout
 }
 
-fn router_callout_lines(c: RouterCallout) -> List<String> {
+fn router_callout_lines(c: RouterCallout) -> std.types.List<String> {
   match c {
     AuthzCapture { location: l, failure_status: r, copies: cs } => concat([
       "ngx.req.read_body()",
@@ -128,12 +117,12 @@ fn router_callout_lines(c: RouterCallout) -> List<String> {
   }
 }
 
-fn router_callout_directive(h: RouterCalloutHook) -> NginxDirective {
-  LuaPhaseBlock { phase: h.phase, lines: router_callout_lines(c: h.callout) }
+fn router_callout_directive(h: RouterCalloutHook) -> extdeps.proxy.openresty.NginxDirective {
+  extdeps.proxy.openresty.LuaPhaseBlock { phase: h.phase, lines: router_callout_lines(c: h.callout) }
 }
 
 fn router_authz_hook(v: RouterProxyVocabulary) -> RouterCalloutHook {
-  RouterCalloutHook { phase: AccessPhase, callout: AuthzCapture {
+  RouterCalloutHook { phase: extdeps.proxy.openresty.AccessPhase, callout: AuthzCapture {
     location: v.authz_internal_path,
     failure_status: 503,
     copies: [
@@ -143,48 +132,48 @@ fn router_authz_hook(v: RouterProxyVocabulary) -> RouterCalloutHook {
   } }
 }
 
-fn router_stream_end_hook(v: RouterProxyVocabulary, stream_end_port: Port) -> RouterCalloutHook {
-  RouterCalloutHook { phase: LogPhase, callout: StreamEndPost {
+fn router_stream_end_hook(v: RouterProxyVocabulary, stream_end_port: std.types.Port) -> RouterCalloutHook {
+  RouterCalloutHook { phase: extdeps.proxy.openresty.LogPhase, callout: StreamEndPost {
     host: v.loopback_host, port: stream_end_port, path: v.stream_end_path, timeout_ms: 2000,
     only_when_set: v.permit_variable, header: v.seat_permit_header, header_value: v.permit_variable,
   } }
 }
 
-fn router_proxy_directives(v: RouterProxyVocabulary, listen_port: Port, authz_port: Port, stream_end_port: Port) -> List<NginxDirective> {
+fn router_proxy_directives(v: RouterProxyVocabulary, listen_port: std.types.Port, authz_port: std.types.Port, stream_end_port: std.types.Port) -> std.types.List<extdeps.proxy.openresty.NginxDirective> {
   [
-    WorkerProcesses { count: 1 },
-    EventsBlock,
-    HttpBlock { body: [
-      AccessLogOff,
-      ClientMaxBodySize { size: router_request_body_limit() },
-      ClientBodyBufferSize { size: router_request_body_buffer() },
-      ServerBlock { body: [
-        ListenOn { address: v.loopback_host, port: listen_port },
-        LocationBlock { matching: PrefixMatch { path: v.v1_prefix }, body: [
-          SetEmptyVariable { variable: v.upstream_variable },
-          SetEmptyVariable { variable: v.permit_variable },
+    extdeps.proxy.openresty.WorkerProcesses { count: 1 },
+    extdeps.proxy.openresty.EventsBlock,
+    extdeps.proxy.openresty.HttpBlock { body: [
+      extdeps.proxy.openresty.AccessLogOff,
+      extdeps.proxy.openresty.ClientMaxBodySize { size: router_request_body_limit() },
+      extdeps.proxy.openresty.ClientBodyBufferSize { size: router_request_body_buffer() },
+      extdeps.proxy.openresty.ServerBlock { body: [
+        extdeps.proxy.openresty.ListenOn { address: v.loopback_host, port: listen_port },
+        extdeps.proxy.openresty.LocationBlock { matching: extdeps.proxy.openresty.PrefixMatch { path: v.v1_prefix }, body: [
+          extdeps.proxy.openresty.SetEmptyVariable { variable: v.upstream_variable },
+          extdeps.proxy.openresty.SetEmptyVariable { variable: v.permit_variable },
           router_callout_directive(h: router_authz_hook(v: v)),
-          ProxyHttpVersion11,
-          ProxyBufferingDirective { value: ProxyBufferingOff },
-          ProxyRequestBufferingDirective { value: ProxyRequestBufferingOff },
-          ProxyNextUpstreamDirective { value: ProxyNextUpstreamOff },
-          ProxySetHeader { header: v.seat_permit_header, source: HeaderFromVariable { variable: v.permit_variable } },
-          ProxyPassDirective { target: ProxyTargetFromUpstreamVariable, variable: v.upstream_variable },
+          extdeps.proxy.openresty.ProxyHttpVersion11,
+          extdeps.proxy.openresty.ProxyBufferingDirective { value: extdeps.proxy.openresty.ProxyBufferingOff },
+          extdeps.proxy.openresty.ProxyRequestBufferingDirective { value: extdeps.proxy.openresty.ProxyRequestBufferingOff },
+          extdeps.proxy.openresty.ProxyNextUpstreamDirective { value: extdeps.proxy.openresty.ProxyNextUpstreamOff },
+          extdeps.proxy.openresty.ProxySetHeader { header: v.seat_permit_header, source: extdeps.proxy.openresty.HeaderFromVariable { variable: v.permit_variable } },
+          extdeps.proxy.openresty.ProxyPassDirective { target: extdeps.proxy.openresty.ProxyTargetFromUpstreamVariable, variable: v.upstream_variable },
           router_callout_directive(h: router_stream_end_hook(v: v, stream_end_port: stream_end_port)),
         ] },
-        LocationBlock { matching: ExactMatch { path: v.authz_internal_path }, body: [
-          InternalLocationOnly,
-          ProxyPassToHost { host: v.loopback_host, port: authz_port, path: v.authz_upstream_path },
-          ProxyMethodPost,
+        extdeps.proxy.openresty.LocationBlock { matching: extdeps.proxy.openresty.ExactMatch { path: v.authz_internal_path }, body: [
+          extdeps.proxy.openresty.InternalLocationOnly,
+          extdeps.proxy.openresty.ProxyPassToHost { host: v.loopback_host, port: authz_port, path: v.authz_upstream_path },
+          extdeps.proxy.openresty.ProxyMethodPost,
         ] },
       ] },
     ] },
   ]
 }
 
-fn router_proxy_config(listen_port: Port, authz_port: Port, stream_end_port: Port) -> RouterProxyConfig {
+fn router_proxy_config(listen_port: std.types.Port, authz_port: std.types.Port, stream_end_port: std.types.Port) -> RouterProxyConfig {
   match router_proxy_vocabulary() {
-    Present { value: v } => RouterProxyConfigRendered { text: render_nginx_directives(rows: router_proxy_directives(v: v, listen_port: listen_port, authz_port: authz_port, stream_end_port: stream_end_port)) }
-    Absent => RouterProxyConfigRefused { token: "vocabulary" }
+    std.optional.Present { value: v } => RouterProxyConfigRendered { text: extdeps.proxy.openresty.render_nginx_directives(rows: router_proxy_directives(v: v, listen_port: listen_port, authz_port: authz_port, stream_end_port: stream_end_port)) }
+    std.optional.Absent => RouterProxyConfigRefused { token: "vocabulary" }
   }
 }

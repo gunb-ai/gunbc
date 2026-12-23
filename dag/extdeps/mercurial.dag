@@ -1,71 +1,59 @@
 module extdeps.mercurial
 
-import std.types { NonEmptyStr, Bytes, Timestamp, brand }
-import std.integer { NonNegativeInt, UInt8, qualified_octet_members }
-import std.graph {
-  GraphEdge,
-  CallGraph,
-  graph_cycle_members,
-  graph_reverse_reachable_members,
-}
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.numeric.base16 { byte_hex_lower, base16_decode_lower, base16_is_digit_code_point, base16_is_upper_digit_code_point }
-import extdeps.uri { Uri, Https }
-import std.host_text { chars }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.mercurial-scm.org/release/mercurial-7.2.3.tar.gz#mercurial-7.2.3/mercurial/helptext/glossary.txt"
   }
 }
 
-data mercurial_revisions_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data mercurial_revisions_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.mercurial-scm.org/release/mercurial-7.2.3.tar.gz#mercurial-7.2.3/mercurial/helptext/revisions.txt"
   }
 }
 
-data mercurial_manifest_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data mercurial_manifest_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.mercurial-scm.org/release/mercurial-7.2.3.tar.gz#mercurial-7.2.3/mercurial/commands.py:hg-manifest"
   }
 }
 
-data mercurial_phases_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data mercurial_phases_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.mercurial-scm.org/release/mercurial-7.2.3.tar.gz#mercurial-7.2.3/mercurial/helptext/phases.txt"
   }
 }
 
-data mercurial_evolution_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data mercurial_evolution_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.mercurial-scm.org/release/mercurial-7.2.3.tar.gz#mercurial-7.2.3/mercurial/helptext/evolution.txt"
   }
 }
 
-data mercurial_subrepositories_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data mercurial_subrepositories_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.mercurial-scm.org/release/mercurial-7.2.3.tar.gz#mercurial-7.2.3/mercurial/helptext/subrepos.txt"
   }
 }
 
-data mercurial_closed_branch_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data mercurial_closed_branch_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.mercurial-scm.org/release/mercurial-7.2.3.tar.gz#mercurial-7.2.3/mercurial/commands.py:hg-commit-close-branch"
   }
 }
 
 type MercurialUpstreamVersion {
-  major: NonNegativeInt
-  minor: NonNegativeInt
-  patch: NonNegativeInt
+  major: std.integer.NonNegativeInt
+  minor: std.integer.NonNegativeInt
+  patch: std.integer.NonNegativeInt
 }
 
 data mercurial_upstream_version: MercurialUpstreamVersion = MercurialUpstreamVersion {
@@ -74,29 +62,29 @@ data mercurial_upstream_version: MercurialUpstreamVersion = MercurialUpstreamVer
   patch: 3
 }
 
-data mercurial_upstream_version_note: NonEmptyStr = "This R0 authority models Mercurial 7.2.3. Every external anchor above resolves into the immutable mercurial-7.2.3 release archive; mutable current-help pages are deliberately not the specification boundary."
+data mercurial_upstream_version_note: std.types.NonEmptyStr = "This R0 authority models Mercurial 7.2.3. Every external anchor above resolves into the immutable mercurial-7.2.3 release archive; mutable current-help pages are deliberately not the specification boundary."
 
 type MercurialNodeId {
-  octet00: UInt8
-  octet01: UInt8
-  octet02: UInt8
-  octet03: UInt8
-  octet04: UInt8
-  octet05: UInt8
-  octet06: UInt8
-  octet07: UInt8
-  octet08: UInt8
-  octet09: UInt8
-  octet10: UInt8
-  octet11: UInt8
-  octet12: UInt8
-  octet13: UInt8
-  octet14: UInt8
-  octet15: UInt8
-  octet16: UInt8
-  octet17: UInt8
-  octet18: UInt8
-  octet19: UInt8
+  octet00: std.integer.UInt8
+  octet01: std.integer.UInt8
+  octet02: std.integer.UInt8
+  octet03: std.integer.UInt8
+  octet04: std.integer.UInt8
+  octet05: std.integer.UInt8
+  octet06: std.integer.UInt8
+  octet07: std.integer.UInt8
+  octet08: std.integer.UInt8
+  octet09: std.integer.UInt8
+  octet10: std.integer.UInt8
+  octet11: std.integer.UInt8
+  octet12: std.integer.UInt8
+  octet13: std.integer.UInt8
+  octet14: std.integer.UInt8
+  octet15: std.integer.UInt8
+  octet16: std.integer.UInt8
+  octet17: std.integer.UInt8
+  octet18: std.integer.UInt8
+  octet19: std.integer.UInt8
 }
 
 type MercurialNodeIdentityRole
@@ -110,7 +98,7 @@ type MercurialNodeIdentityObservation {
 }
 
 type MercurialNodeIdentitySyntaxRefusal
-  = MercurialNodeIdentityWrongLength { observed: NonNegativeInt }
+  = MercurialNodeIdentityWrongLength { observed: std.integer.NonNegativeInt }
   | MercurialNodeIdentityNonHexadecimal
   | MercurialNodeIdentityNonCanonicalUppercase
 
@@ -121,7 +109,7 @@ type MercurialNodeIdentityDecodeOutcome
     }
 
 fn mercurial_node_id_from_octets(
-  octets: List<UInt8>,
+  octets: List<std.integer.UInt8>,
 ) -> MercurialNodeId? {
   match octets.first() {
     Absent => none
@@ -229,7 +217,7 @@ fn mercurial_node_id_from_octets(
 
 fn mercurial_node_id_octets(
   node: MercurialNodeId,
-) -> List<UInt8> {
+) -> List<std.integer.UInt8> {
   [
     node.octet00,
     node.octet01,
@@ -257,7 +245,7 @@ fn mercurial_node_id_octets(
 fn mercurial_node_id_text(
   node: MercurialNodeId,
 ) -> String {
-  map(mercurial_node_id_octets(node: node), octet => byte_hex_lower(v: octet)) |> join(separator: "")
+  map(mercurial_node_id_octets(node: node), octet => extdeps.numeric.base16.byte_hex_lower(v: octet)) |> join(separator: "")
 }
 
 fn mercurial_decode_node_identity(
@@ -268,21 +256,21 @@ fn mercurial_decode_node_identity(
     MercurialNodeIdentityDecodeRefused {
       cause: MercurialNodeIdentityWrongLength { observed: text.length() },
     }
-  } else if !all(chars(text: text), cp => base16_is_digit_code_point(cp: cp)) {
+  } else if !all(std.host_text.chars(text: text), cp => extdeps.numeric.base16.base16_is_digit_code_point(cp: cp)) {
     MercurialNodeIdentityDecodeRefused {
       cause: MercurialNodeIdentityNonHexadecimal,
     }
-  } else if any(chars(text: text), cp => base16_is_upper_digit_code_point(cp: cp)) {
+  } else if any(std.host_text.chars(text: text), cp => extdeps.numeric.base16.base16_is_upper_digit_code_point(cp: cp)) {
     MercurialNodeIdentityDecodeRefused {
       cause: MercurialNodeIdentityNonCanonicalUppercase,
     }
   } else {
-    match base16_decode_lower(hex: text) {
+    match extdeps.numeric.base16.base16_decode_lower(hex: text) {
       Absent => MercurialNodeIdentityDecodeRefused {
         cause: MercurialNodeIdentityNonHexadecimal,
       }
       Present { value: qualified } =>
-        let members = qualified_octet_members(q: qualified)
+        let members = std.integer.qualified_octet_members(q: qualified)
         match (if count(members) == 20 { mercurial_node_id_from_octets(octets: members) } else { none }) {
           Present { value: node } => MercurialNodeIdentityDecoded { node: node }
           Absent => MercurialNodeIdentityDecodeRefused {
@@ -295,16 +283,16 @@ fn mercurial_decode_node_identity(
   }
 }
 
-type MercurialBookmarkName = NonEmptyStr where brand("MercurialBookmarkName")
-type MercurialNamedBranchName = NonEmptyStr where brand("MercurialNamedBranchName")
-type MercurialTagName = NonEmptyStr where brand("MercurialTagName")
+type MercurialBookmarkName = std.types.NonEmptyStr where brand("MercurialBookmarkName")
+type MercurialNamedBranchName = std.types.NonEmptyStr where brand("MercurialNamedBranchName")
+type MercurialTagName = std.types.NonEmptyStr where brand("MercurialTagName")
 
 type MercurialLocalRevision {
-  value: NonNegativeInt
+  value: std.integer.NonNegativeInt
 }
 
 type MercurialPath {
-  octets: List<UInt8>
+  octets: List<std.integer.UInt8>
 }
 
 type MercurialManifestFlag
@@ -400,9 +388,9 @@ type MercurialChangeset {
   parents: MercurialRevisionParents
   branch: MercurialNamedBranchName
   branch_closure: MercurialBranchClosure
-  user: NonEmptyStr
-  authored_at: Timestamp
-  description: NonEmptyStr
+  user: std.types.NonEmptyStr
+  authored_at: std.types.Timestamp
+  description: std.types.NonEmptyStr
 }
 
 type MercurialLocalRevisionEntry {
@@ -449,14 +437,14 @@ type MercurialExchangeDisposition
 
 type MercurialSubrepository {
   path: MercurialPath
-  source: NonEmptyStr
-  revision: NonEmptyStr
+  source: std.types.NonEmptyStr
+  revision: std.types.NonEmptyStr
 }
 
 type MercurialObsolescenceMarker {
   predecessor: MercurialNodeId
   successors: List<MercurialNodeId>
-  operation: NonEmptyStr
+  operation: std.types.NonEmptyStr
 }
 
 type MercurialEvolutionMetadata
@@ -499,7 +487,7 @@ fn mercurial_repository_completeness_fold<R>(
 }
 
 type MercurialRepositoryRequirements {
-  tokens: List<NonEmptyStr>
+  tokens: List<std.types.NonEmptyStr>
 }
 
 type MercurialRepositoryContents {
@@ -535,7 +523,7 @@ type MercurialManifestWire {
 
 type MercurialPhaseWireEntry {
   changeset: MercurialNodeId
-  phase: NonEmptyStr
+  phase: std.types.NonEmptyStr
 }
 
 type MercurialRepositoryProjectionContents {
@@ -563,7 +551,7 @@ type MercurialRepositoryProjection
       missing_manifests: List<MercurialNodeId>,
       missing_file_revisions: List<MercurialNodeId>,
     }
-  | MercurialInaccessibleProjection { reason: NonEmptyStr }
+  | MercurialInaccessibleProjection { reason: std.types.NonEmptyStr }
 
 type MercurialRepositoryProjectionFold<R> {
   complete: fn(MercurialRepositoryProjectionContents) -> R
@@ -573,7 +561,7 @@ type MercurialRepositoryProjectionFold<R> {
     List<MercurialNodeId>,
     List<MercurialNodeId>,
   ) -> R
-  inaccessible: fn(NonEmptyStr) -> R
+  inaccessible: fn(std.types.NonEmptyStr) -> R
 }
 
 fn mercurial_repository_projection_fold<R>(
@@ -636,7 +624,7 @@ type MercurialProjectionRefusal
     }
   | MercurialUnknownPhase {
       changeset: MercurialNodeId,
-      phase: NonEmptyStr,
+      phase: std.types.NonEmptyStr,
     }
   | MercurialDuplicateLocalRevision { revision: MercurialLocalRevision }
   | MercurialDuplicateChangesetNode { changeset: MercurialNodeId }
@@ -910,7 +898,7 @@ fn mercurial_phase_for(
   }
 }
 
-fn mercurial_phase_rank(phase: MercurialPhase) -> NonNegativeInt {
+fn mercurial_phase_rank(phase: MercurialPhase) -> std.integer.NonNegativeInt {
   match phase {
     MercurialPublic => 0
     MercurialDraft => 1
@@ -1093,10 +1081,10 @@ fn mercurial_node_present(
 
 fn mercurial_first_cycle_node(
   nodes: List<MercurialNodeId>,
-  graph: CallGraph,
+  graph: std.graph.CallGraph,
 ) -> MercurialNodeId? {
   let names = nodes |> map(node => mercurial_node_id_text(node: node))
-  match graph_cycle_members(
+  match std.graph.graph_cycle_members(
     names: names,
     graph: graph,
   ) |> first {
@@ -1112,11 +1100,11 @@ fn mercurial_first_cycle_node(
 
 fn mercurial_changeset_parent_graph(
   changesets: List<MercurialChangeset>,
-) -> CallGraph {
-  CallGraph {
+) -> std.graph.CallGraph {
+  std.graph.CallGraph {
     edges: changesets |> flat_map(changeset =>
       mercurial_revision_parent_nodes(parents: changeset.parents)
-        |> map(parent => GraphEdge {
+        |> map(parent => std.graph.GraphEdge {
           caller: mercurial_node_id_text(node: changeset.node),
           callee: mercurial_node_id_text(node: parent),
         })
@@ -1126,11 +1114,11 @@ fn mercurial_changeset_parent_graph(
 
 fn mercurial_file_revision_parent_graph(
   file_revisions: List<MercurialFileRevision>,
-) -> CallGraph {
-  CallGraph {
+) -> std.graph.CallGraph {
+  std.graph.CallGraph {
     edges: file_revisions |> flat_map(file_revision =>
       mercurial_revision_parent_nodes(parents: file_revision.parents)
-        |> map(parent => GraphEdge {
+        |> map(parent => std.graph.GraphEdge {
           caller: mercurial_node_id_text(node: file_revision.node),
           callee: mercurial_node_id_text(node: parent),
         })
@@ -1247,7 +1235,7 @@ fn mercurial_derived_open_branch_heads(
   )
   changesets
     |> filter(candidate => {
-      let descendants = graph_reverse_reachable_members(
+      let descendants = std.graph.graph_reverse_reachable_members(
         names: names,
         graph: graph,
         start: mercurial_node_id_text(node: candidate.node),
@@ -1749,7 +1737,7 @@ fn mercurial_validate_references(
 type MercurialDecodeOutcome
   = MercurialDecoded { repository: MercurialRepositoryState }
   | MercurialDecodeRefused { cause: MercurialProjectionRefusal }
-  | MercurialRepositoryUnavailable { reason: NonEmptyStr }
+  | MercurialRepositoryUnavailable { reason: std.types.NonEmptyStr }
 
 fn mercurial_validate_partial_projection(
   projection: MercurialRepositoryProjectionContents,
@@ -1942,7 +1930,7 @@ fn mercurial_decode_partial_projection(
 }
 
 fn mercurial_decode_inaccessible_projection(
-  reason: NonEmptyStr,
+  reason: std.types.NonEmptyStr,
 ) -> MercurialDecodeOutcome {
   MercurialRepositoryUnavailable { reason: reason }
 }
@@ -1985,7 +1973,7 @@ fn mercurial_project_manifest(manifest: MercurialManifest) -> MercurialManifestW
   }
 }
 
-fn mercurial_phase_wire(phase: MercurialPhase) -> NonEmptyStr {
+fn mercurial_phase_wire(phase: MercurialPhase) -> std.types.NonEmptyStr {
   match phase {
     MercurialPublic => "public"
     MercurialDraft => "draft"
@@ -2036,23 +2024,23 @@ fn mercurial_project_repository(
 
 type MercurialReadBackObservation {
   projection: MercurialRepositoryProjection
-  observed_by: NonEmptyStr
+  observed_by: std.types.NonEmptyStr
 }
 
 type MercurialReadBackAssessment
-  = MercurialReadBackMatches { observed_by: NonEmptyStr }
+  = MercurialReadBackMatches { observed_by: std.types.NonEmptyStr }
   | MercurialReadBackMismatch {
-      observed_by: NonEmptyStr,
+      observed_by: std.types.NonEmptyStr,
       expected: MercurialRepositoryState,
       observed: MercurialRepositoryState,
     }
   | MercurialReadBackInvalid {
-      observed_by: NonEmptyStr,
+      observed_by: std.types.NonEmptyStr,
       cause: MercurialProjectionRefusal,
     }
   | MercurialReadBackUnavailable {
-      observed_by: NonEmptyStr,
-      reason: NonEmptyStr,
+      observed_by: std.types.NonEmptyStr,
+      reason: std.types.NonEmptyStr,
     }
 
 fn mercurial_assess_read_back(
@@ -2099,10 +2087,10 @@ fn mercurial_named_branch_changesets(
 }
 
 type MercurialConditionalAdvanceCapability
-  = MercurialConditionalAdvanceUnavailable { reason: NonEmptyStr }
+  = MercurialConditionalAdvanceUnavailable { reason: std.types.NonEmptyStr }
 
 data mercurial_r0_conditional_advance: MercurialConditionalAdvanceCapability = MercurialConditionalAdvanceUnavailable {
     reason: "R0 has no executing transaction transport that grounds the target policy's conditional-advance guarantee"
   }
 
-data mercurial_history_shape_boundary_note: NonEmptyStr = "MercurialRevisionParents makes the upstream zero/one/two-parent bound structural for both changelog and filelog revisions. Ancestry projects into std.graph's canonical cycle and reverse-reachability queries; Mercurial does not own a parallel graph walker. Decode refuses duplicate parents and self- or multi-revision ancestry cycles. Open named-branch heads have no same-branch descendant, including descendants reached through changesets on another named branch. Exact equality between observed and graph-derived heads is established only for complete captures; a partial projection retains declared-missing heads as an explicit insufficiency bound rather than inventing a mismatch. R0 exposes no caller-constructible grounded conditional-advance arm: that capability can enter only with the later executing transport and its typed read-back receipt."
+data mercurial_history_shape_boundary_note: std.types.NonEmptyStr = "MercurialRevisionParents makes the upstream zero/one/two-parent bound structural for both changelog and filelog revisions. Ancestry projects into std.graph's canonical cycle and reverse-reachability queries; Mercurial does not own a parallel graph walker. Decode refuses duplicate parents and self- or multi-revision ancestry cycles. Open named-branch heads have no same-branch descendant, including descendants reached through changesets on another named branch. Exact equality between observed and graph-derived heads is established only for complete captures; a partial projection retains declared-missing heads as an explicit insufficiency bound rather than inventing a mismatch. R0 exposes no caller-constructible grounded conditional-advance arm: that capability can enter only with the later executing transport and its typed read-back receipt."

@@ -1,190 +1,129 @@
 module v2.test.claim.callexec.foreign_callee_body_refusal_controls
 
-import std.algebra { Cons, Empty, PartialFunction }
-import v2.compiler.inferred_tree { DerivedGrounding, InferredFacts, InferredTree }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceId, OccurrenceMinted }
-import std.process { ExitFailure, ExitSuccess, ProcessExit }
-import std.types { List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.compiler.eval {
-  eval,
-  eval_callee_body_module,
-  eval_callee_declaration_optional,
-  eval_consulted_tree_module,
-  inputs_root_only
-}
-import v2.compiler.namespace_graft {
-  namespace_graft_build_body_conj,
-  namespace_graft_fold_spine,
-  namespace_graft_wrap_module_shell
-}
-import v2.extdeps.languages.dag { dag_string_literal_node }
-import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation }
-import v2.std.constraints { CanonicalGrounding, CanonicalGroundingWitness }
-import v2.std.diagnostic {
-  Accepted,
-  NonEmptyDiagnostics,
-  diagnostics_reason_lexemes,
-  DeclarerRefused,
-  Diagnostic,
-  NodeLocus,
-  Outcome,
-  Rejected,
-  Unavailable,
-  locus_eq,
-  node_locus
-}
-import v2.std.integer { integer_signed_i32_le_bytes_to_int }
-import v2.std.node {
-  Authored,
-  ComputationNode,
-  Conj,
-  Edge,
-  Node,
-  NotADeclaration,
-  Positional,
-  Symbol,
-  Transform,
-  TypeNode,
-  node_same_occurrence,
-  symbol_eq,
-  well_formed
-}
-import v2.std.qualified_name { QualifiedName, declaration_reference_node, qualified_name_last_segment }
-import v2.std.runtime { RuntimePrimitive, RuntimeValue }
-import v2.std.cardinality { RankingComponent }
-import v2.std.witness { Holds, StructuralPropertyWitness }
-import v2.test.lens_common.infer_fixture {
-  ClaimParam,
-  claim_callable_arrow,
-  claim_int_literal,
-  claim_minted_atom
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fc_caller_module() -> QualifiedName {
+fn fc_caller_module() -> v2.std.qualified_name.QualifiedName {
   [^fc_caller_module]
 }
 
-fn fc_other_module() -> QualifiedName {
+fn fc_other_module() -> v2.std.qualified_name.QualifiedName {
   [^fc_other_module]
 }
 
-fn fc_mint(n: Int) -> NodeOccurrenceIdentity {
-  OccurrenceMinted { id: OccurrenceId { value: 90000 + n } }
+fn fc_mint(n: Int) -> std.occurrence_identity.NodeOccurrenceIdentity {
+  std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: 90000 + n } }
 }
 
-fn fc_int_type() -> Node {
-  claim_minted_atom(identity: ^dag_binding_type_int, n: 3)
+fn fc_int_type() -> v2.std.node.Node {
+  v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^dag_binding_type_int, n: 3)
 }
 
-fn fc_declaration() -> Node {
-  claim_callable_arrow(
+fn fc_declaration() -> v2.std.node.Node {
+  v2.test.lens_common.infer_fixture.claim_callable_arrow(
     site: 1,
     params: [],
     codomain: fc_int_type(),
-    body: claim_int_literal(lexeme: "7", n: 4)
+    body: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "7", n: 4)
   )
 }
 
-fn fc_callee_reference(callee_path: QualifiedName) -> Node {
-  declaration_reference_node(qn: callee_path, occurrence_id: fc_mint(n: 21))
+fn fc_callee_reference(callee_path: v2.std.qualified_name.QualifiedName) -> v2.std.node.Node {
+  v2.std.qualified_name.declaration_reference_node(qn: callee_path, occurrence_id: fc_mint(n: 21))
 }
 
-fn fc_call_node(reference: Node) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
-    children: Cons {
-      head: Edge { label: Positional, target: reference, declaration: NotADeclaration },
+fn fc_call_node(reference: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: std.algebra.Cons {
+      head: v2.std.node.Edge { label: v2.std.node.Positional, target: reference, declaration: v2.std.node.NotADeclaration },
       tail: []
     },
     occurrence_id: fc_mint(n: 22)
   }
 }
 
-fn fc_grafted_root(members: List<Edge>) -> Node {
-  let source = claim_minted_atom(identity: ^fc_graft_source, n: 2)
-  let body = namespace_graft_build_body_conj(edges: members, source: source)
-  let spine = namespace_graft_fold_spine(qn: fc_caller_module(), body: body, source: source)
-  namespace_graft_wrap_module_shell(captured: spine, source: source)
+fn fc_grafted_root(members: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  let source = v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^fc_graft_source, n: 2)
+  let body = v2.compiler.namespace_graft.namespace_graft_build_body_conj(edges: members, source: source)
+  let spine = v2.compiler.namespace_graft.namespace_graft_fold_spine(qn: fc_caller_module(), body: body, source: source)
+  v2.compiler.namespace_graft.namespace_graft_wrap_module_shell(captured: spine, source: source)
 }
 
-fn fc_unnamed_root(members: List<Edge>) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn fc_unnamed_root(members: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: members,
     occurrence_id: fc_mint(n: 3)
   }
 }
 
-fn fc_member_edges(callee: Symbol, declaration: Node, call: Node) -> List<Edge> {
+fn fc_member_edges(callee: v2.std.node.Symbol, declaration: v2.std.node.Node, call: v2.std.node.Node) -> std.types.List<v2.std.node.Edge> {
   [
-    Edge { label: Authored { name: callee }, target: declaration, declaration: NotADeclaration },
-    Edge { label: Authored { name: ^fc_supplied_call }, target: call, declaration: NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.Authored { name: callee }, target: declaration, declaration: v2.std.node.NotADeclaration },
+    v2.std.node.Edge { label: v2.std.node.Authored { name: ^fc_supplied_call }, target: call, declaration: v2.std.node.NotADeclaration }
   ]
 }
 
-fn fc_facts_for(node: Node, reference: Node, declaration: Node) -> InferredFacts {
-  InferredFacts {
-    grounding: DerivedGrounding {
-      grounding: CanonicalGrounding {
+fn fc_facts_for(node: v2.std.node.Node, reference: v2.std.node.Node, declaration: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
+  v2.compiler.inferred_tree.InferredFacts {
+    grounding: v2.compiler.inferred_tree.DerivedGrounding {
+      grounding: v2.std.constraints.CanonicalGrounding {
         node: node,
-        witness: CanonicalGroundingWitness {
-          structural: StructuralPropertyWitness {
+        witness: v2.std.constraints.CanonicalGroundingWitness {
+          structural: v2.std.witness.StructuralPropertyWitness {
             property: ^constraint_property_being_canonical,
             evidence: node
           },
-          closedness: StructuralPropertyWitness {
+          closedness: v2.std.witness.StructuralPropertyWitness {
             property: ^constraint_property_candidate_set_closedness,
             evidence: node
           }
         }
       }
     },
-    descent: Holds {
+    descent: v2.std.witness.Holds {
       value: v2.std.cardinality.LexicographicDescent {
         non_increasing: [],
-        strictly_decreasing: RankingComponent { measured: ^fc_rank }
+        strictly_decreasing: v2.std.cardinality.RankingComponent { measured: ^fc_rank }
       }
     },
-    denotation: if node_same_occurrence(a: node, b: reference) {
-      optional_present(value: declaration)
+    denotation: if v2.std.node.node_same_occurrence(a: node, b: reference) {
+      std.optional.optional_present(value: declaration)
     } else {
-      optional_absent()
+      std.optional.optional_absent()
     },
     type_instances: [],
-    refinement_carrier: optional_present(value: v2.std.integer.integer_int_type_node())
+    refinement_carrier: std.optional.optional_present(value: v2.std.integer.integer_int_type_node())
   }
 }
 
-fn fc_facts_map(reference: Node, declaration: Node) -> PartialFunction<Node, InferredFacts> {
-  PartialFunction {
+fn fc_facts_map(reference: v2.std.node.Node, declaration: v2.std.node.Node) -> std.algebra.PartialFunction<v2.std.node.Node, v2.compiler.inferred_tree.InferredFacts> {
+  std.algebra.PartialFunction {
     lookup: fn(node) {
-      if well_formed(n: node) {
-        Present { value: fc_facts_for(node: node, reference: reference, declaration: declaration) }
+      if v2.std.node.well_formed(n: node) {
+        std.optional.Present { value: fc_facts_for(node: node, reference: reference, declaration: declaration) }
       } else {
-        Absent
+        std.optional.Absent
       }
     }
   }
 }
 
 type FcCase {
-  tree: InferredTree
-  reference: Node
-  call: Node
+  tree: v2.compiler.inferred_tree.InferredTree
+  reference: v2.std.node.Node
+  call: v2.std.node.Node
 }
 
-fn fc_case(grafted: Bool, callee_path: QualifiedName) -> FcCase {
+fn fc_case(grafted: Bool, callee_path: v2.std.qualified_name.QualifiedName) -> FcCase {
   let declaration = fc_declaration()
   let reference = fc_callee_reference(callee_path: callee_path)
   let call = fc_call_node(reference: reference)
   let members = fc_member_edges(callee: ^fc_callee, declaration: declaration, call: call)
   let root = if grafted { fc_grafted_root(members: members) } else { fc_unnamed_root(members: members) }
   FcCase {
-    tree: InferredTree { root: root, facts: fc_facts_map(reference: reference, declaration: declaration) },
+    tree: v2.compiler.inferred_tree.InferredTree { root: root, facts: fc_facts_map(reference: reference, declaration: declaration) },
     reference: reference,
     call: call
   }
@@ -204,25 +143,25 @@ fn fc_same_module() -> FcCase {
 
 fn fc_seam_case() -> FcCase {
   let seam_path = [^std, ^host_text, ^string_length]
-  let declaration = claim_callable_arrow(
+  let declaration = v2.test.lens_common.infer_fixture.claim_callable_arrow(
     site: 31,
-    params: [ClaimParam { name: ^text, type_node: claim_minted_atom(identity: ^fc_host_text, n: 32) }],
+    params: [v2.test.lens_common.infer_fixture.ClaimParam { name: ^text, type_node: v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^fc_host_text, n: 32) }],
     codomain: fc_int_type(),
-    body: claim_int_literal(lexeme: "7", n: 33)
+    body: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "7", n: 33)
   )
-  let reference = declaration_reference_node(qn: seam_path, occurrence_id: fc_mint(n: 34))
-  let actual = dag_string_literal_node(value: "abc", occurrence_id: fc_mint(n: 35))
-  let call = Node {
-    kind: ComputationNode { behavior: Transform },
-    children: Cons {
-      head: Edge { label: Positional, target: reference, declaration: NotADeclaration },
-      tail: [Edge { label: Authored { name: ^text }, target: actual, declaration: NotADeclaration }]
+  let reference = v2.std.qualified_name.declaration_reference_node(qn: seam_path, occurrence_id: fc_mint(n: 34))
+  let actual = v2.extdeps.languages.dag.dag_string_literal_node(value: "abc", occurrence_id: fc_mint(n: 35))
+  let call = v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: std.algebra.Cons {
+      head: v2.std.node.Edge { label: v2.std.node.Positional, target: reference, declaration: v2.std.node.NotADeclaration },
+      tail: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^text }, target: actual, declaration: v2.std.node.NotADeclaration }]
     },
     occurrence_id: fc_mint(n: 36)
   }
   let members = fc_member_edges(callee: ^string_length, declaration: declaration, call: call)
   FcCase {
-    tree: InferredTree {
+    tree: v2.compiler.inferred_tree.InferredTree {
       root: fc_grafted_root(members: members),
       facts: fc_facts_map(reference: reference, declaration: declaration)
     },
@@ -231,68 +170,68 @@ fn fc_seam_case() -> FcCase {
   }
 }
 
-fn fc_eval_of(subject: FcCase) -> Optional<Outcome<RuntimeValue>> {
-  optional_present(
-    value: eval(
+fn fc_eval_of(subject: FcCase) -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>> {
+  std.optional.optional_present(
+    value: v2.compiler.eval.eval(
       tree: subject.tree,
-      interpretation: v2_evaluator_interpretation(),
-      inputs: inputs_root_only(root: subject.call)
+      interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
+      inputs: v2.compiler.eval.inputs_root_only(root: subject.call)
     )
   )
 }
 
-fn fc_head_diagnostic_optional(o: Optional<Outcome<RuntimeValue>>) -> Optional<Diagnostic> {
+fn fc_head_diagnostic_optional(o: std.optional.Optional<v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>>) -> std.optional.Optional<v2.std.diagnostic.Diagnostic> {
   match o {
-    Absent => optional_absent()
-    Present { value: outcome } =>
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: outcome } =>
       match outcome {
-        Accepted { value: _, diagnostics: _ } => optional_absent()
-        Rejected { diagnostics: ds } => optional_present(value: ds.head)
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Rejected { diagnostics: ds } => std.optional.optional_present(value: ds.head)
       }
   }
 }
 
-fn fc_refused_with(o: Optional<Outcome<RuntimeValue>>, wanted: Symbol) -> Bool {
+fn fc_refused_with(o: std.optional.Optional<v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>>, wanted: v2.std.node.Symbol) -> Bool {
   match fc_head_diagnostic_optional(o: o) {
-    Absent => false
-    Present { value: d } => symbol_eq(a: d.reason, b: wanted)
+    std.optional.Absent => false
+    std.optional.Present { value: d } => v2.std.node.symbol_eq(a: d.reason, b: wanted)
   }
 }
 
-fn fc_anchored_on(o: Optional<Outcome<RuntimeValue>>, wanted: Node) -> Bool {
+fn fc_anchored_on(o: std.optional.Optional<v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>>, wanted: v2.std.node.Node) -> Bool {
   match fc_head_diagnostic_optional(o: o) {
-    Absent => false
-    Present { value: d } =>
+    std.optional.Absent => false
+    std.optional.Present { value: d } =>
       match d.at {
-        NodeLocus { anchor: a } => node_same_occurrence(a: a.at.node, b: wanted)
+        v2.std.diagnostic.NodeLocus { anchor: a } => v2.std.node.node_same_occurrence(a: a.at.node, b: wanted)
         _ => false
       }
   }
 }
 
-fn fc_names_declarer(o: Optional<Outcome<RuntimeValue>>, wanted: QualifiedName) -> Bool {
+fn fc_names_declarer(o: std.optional.Optional<v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>>, wanted: v2.std.qualified_name.QualifiedName) -> Bool {
   match fc_head_diagnostic_optional(o: o) {
-    Absent => false
-    Present { value: d } =>
+    std.optional.Absent => false
+    std.optional.Present { value: d } =>
       match d.correction {
-        Unavailable { reason: DeclarerRefused { declarer: m } } => m == wanted
+        v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.DeclarerRefused { declarer: m } } => m == wanted
         _ => false
       }
   }
 }
 
-fn fc_executes_to(o: Optional<Outcome<RuntimeValue>>, n: Int) -> Bool {
+fn fc_executes_to(o: std.optional.Optional<v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>>, n: Int) -> Bool {
   match o {
-    Absent => false
-    Present { value: outcome } =>
+    std.optional.Absent => false
+    std.optional.Present { value: outcome } =>
       match outcome {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: v, diagnostics: _ } =>
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: v, diagnostics: _ } =>
           match v {
-            RuntimePrimitive { value: p } =>
-              match integer_signed_i32_le_bytes_to_int(bytes: p.bytes) {
-                Accepted { value: magnitude, diagnostics: _ } => magnitude == n
-                Rejected { diagnostics: _ } => false
+            v2.std.runtime.RuntimePrimitive { value: p } =>
+              match v2.std.integer.integer_signed_i32_le_bytes_to_int(bytes: p.bytes) {
+                v2.std.diagnostic.Accepted { value: magnitude, diagnostics: _ } => magnitude == n
+                v2.std.diagnostic.Rejected { diagnostics: _ } => false
               }
             _ => false
           }
@@ -300,17 +239,17 @@ fn fc_executes_to(o: Optional<Outcome<RuntimeValue>>, n: Int) -> Bool {
   }
 }
 
-fn fc_path_leaf(qn: QualifiedName) -> Symbol {
-  match qualified_name_last_segment(qn: qn) {
-    Present { value: leaf } => leaf
-    Absent => ^fc_callee
+fn fc_path_leaf(qn: v2.std.qualified_name.QualifiedName) -> v2.std.node.Symbol {
+  match v2.std.qualified_name.qualified_name_last_segment(qn: qn) {
+    std.optional.Present { value: leaf } => leaf
+    std.optional.Absent => ^fc_callee
   }
 }
 
 fn fc_the_grafted_tree_derives_the_caller_module_claim() -> Bool {
-  match eval_consulted_tree_module(tree: fc_foreign().tree) {
-    Present { value: m } => m == fc_caller_module()
-    Absent => false
+  match v2.compiler.eval.eval_consulted_tree_module(tree: fc_foreign().tree) {
+    std.optional.Present { value: m } => m == fc_caller_module()
+    std.optional.Absent => false
   }
 }
 
@@ -319,9 +258,9 @@ test fn fc_the_grafted_tree_derives_the_caller_module_holds() -> Bool {
 }
 
 fn fc_the_unnamed_tree_derives_no_module_claim() -> Bool {
-  match eval_consulted_tree_module(tree: fc_foreign_unnamed().tree) {
-    Absent => true
-    Present { value: _ } => false
+  match v2.compiler.eval.eval_consulted_tree_module(tree: fc_foreign_unnamed().tree) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
@@ -330,9 +269,9 @@ test fn fc_the_unnamed_tree_derives_no_module_holds() -> Bool {
 }
 
 fn fc_the_foreign_callee_names_the_other_module_claim() -> Bool {
-  match eval_callee_body_module(callee_reference: fc_foreign().reference) {
-    Present { value: m } => m == fc_other_module()
-    Absent => false
+  match v2.compiler.eval.eval_callee_body_module(callee_reference: fc_foreign().reference) {
+    std.optional.Present { value: m } => m == fc_other_module()
+    std.optional.Absent => false
   }
 }
 
@@ -342,9 +281,9 @@ test fn fc_the_foreign_callee_names_the_other_module_holds() -> Bool {
 
 fn fc_the_foreign_callee_denotation_reaches_eval_claim() -> Bool {
   let subject = fc_foreign()
-  match eval_callee_declaration_optional(tree: subject.tree, callee: subject.reference) {
-    Present { value: _ } => true
-    Absent => false
+  match v2.compiler.eval.eval_callee_declaration_optional(tree: subject.tree, callee: subject.reference) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
@@ -354,11 +293,11 @@ test fn fc_the_foreign_callee_denotation_reaches_eval_holds() -> Bool {
 
 fn fc_the_fixture_supplies_a_call_eval_accepts_claim() -> Bool {
   match fc_eval_of(subject: fc_same_module()) {
-    Absent => false
-    Present { value: outcome } =>
+    std.optional.Absent => false
+    std.optional.Present { value: outcome } =>
       match outcome {
-        Rejected { diagnostics: ds } => !symbol_eq(a: ds.head.reason, b: ^eval_rejected_invalid_node)
-        Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: ds } => !v2.std.node.symbol_eq(a: ds.head.reason, b: ^eval_rejected_invalid_node)
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
       }
   }
 }
@@ -419,55 +358,55 @@ test fn fc_an_unnamed_supplied_tree_leaves_the_foreign_call_inert_holds() -> Boo
   fc_an_unnamed_supplied_tree_leaves_the_foreign_call_inert_claim()
 }
 
-fn fc_exit(holds: Bool) -> ProcessExit {
-  if holds { ExitSuccess } else { ExitFailure { code: 1, reason: "a foreign-callee-body control row did not hold" } }
+fn fc_exit(holds: Bool) -> std.process.ProcessExit {
+  if holds { std.process.ExitSuccess } else { std.process.ExitFailure { code: 1, reason: "a foreign-callee-body control row did not hold" } }
 }
 
-fn fc_the_grafted_tree_derives_the_caller_module_holds_exit() -> ProcessExit {
+fn fc_the_grafted_tree_derives_the_caller_module_holds_exit() -> std.process.ProcessExit {
   fc_exit(holds: fc_the_grafted_tree_derives_the_caller_module_claim())
 }
 
-fn fc_the_unnamed_tree_derives_no_module_holds_exit() -> ProcessExit {
+fn fc_the_unnamed_tree_derives_no_module_holds_exit() -> std.process.ProcessExit {
   fc_exit(holds: fc_the_unnamed_tree_derives_no_module_claim())
 }
 
-fn fc_the_foreign_callee_names_the_other_module_holds_exit() -> ProcessExit {
+fn fc_the_foreign_callee_names_the_other_module_holds_exit() -> std.process.ProcessExit {
   fc_exit(holds: fc_the_foreign_callee_names_the_other_module_claim())
 }
 
-fn fc_the_foreign_callee_denotation_reaches_eval_holds_exit() -> ProcessExit {
+fn fc_the_foreign_callee_denotation_reaches_eval_holds_exit() -> std.process.ProcessExit {
   fc_exit(holds: fc_the_foreign_callee_denotation_reaches_eval_claim())
 }
 
-fn fc_the_fixture_supplies_a_call_eval_accepts_holds_exit() -> ProcessExit {
+fn fc_the_fixture_supplies_a_call_eval_accepts_holds_exit() -> std.process.ProcessExit {
   fc_exit(holds: fc_the_fixture_supplies_a_call_eval_accepts_claim())
 }
 
-fn fc_a_foreign_callee_body_refuses_with_its_own_reason_holds_exit() -> ProcessExit {
+fn fc_a_foreign_callee_body_refuses_with_its_own_reason_holds_exit() -> std.process.ProcessExit {
   fc_exit(holds: fc_a_foreign_callee_body_refuses_with_its_own_reason_claim())
 }
 
-fn fc_a_foreign_callee_body_refusal_anchors_on_the_callee_reference_holds_exit() -> ProcessExit {
+fn fc_a_foreign_callee_body_refusal_anchors_on_the_callee_reference_holds_exit() -> std.process.ProcessExit {
   fc_exit(holds: fc_a_foreign_callee_body_refusal_anchors_on_the_callee_reference_claim())
 }
 
-fn fc_a_foreign_callee_body_refusal_names_the_callee_module_holds_exit() -> ProcessExit {
+fn fc_a_foreign_callee_body_refusal_names_the_callee_module_holds_exit() -> std.process.ProcessExit {
   fc_exit(holds: fc_a_foreign_callee_body_refusal_names_the_callee_module_claim())
 }
 
-fn fc_a_same_module_callee_still_evaluates_holds_exit() -> ProcessExit {
+fn fc_a_same_module_callee_still_evaluates_holds_exit() -> std.process.ProcessExit {
   fc_exit(holds: fc_a_same_module_callee_still_evaluates_claim())
 }
 
-fn fc_a_cross_module_host_seam_callee_still_realizes_holds_exit() -> ProcessExit {
+fn fc_a_cross_module_host_seam_callee_still_realizes_holds_exit() -> std.process.ProcessExit {
   fc_exit(holds: fc_a_cross_module_host_seam_callee_still_realizes_claim())
 }
 
-fn fc_an_unnamed_supplied_tree_leaves_the_foreign_call_inert_holds_exit() -> ProcessExit {
+fn fc_an_unnamed_supplied_tree_leaves_the_foreign_call_inert_holds_exit() -> std.process.ProcessExit {
   fc_exit(holds: fc_an_unnamed_supplied_tree_leaves_the_foreign_call_inert_claim())
 }
 
-fn fc_every_row_holds_exit() -> ProcessExit {
+fn fc_every_row_holds_exit() -> std.process.ProcessExit {
   fc_exit(
     holds: fc_the_grafted_tree_derives_the_caller_module_claim()
       && fc_the_unnamed_tree_derives_no_module_claim()

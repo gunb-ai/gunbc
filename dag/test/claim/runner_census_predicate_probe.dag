@@ -1,111 +1,100 @@
 module test.claim.runner_census_predicate_probe
 
-import std.types { String, Int, Bool, List }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, NonEmptyStr,
-  cmp_eq, cmp_at_least,
-  inline_fixture_module, single_module_fixture,
-  row_count, row_selector_counts_eq, row_primary_blocking_class,
-  selector_all_blocking, selector_classes, selector_classes_not_located,
-  selector_subject_contains, selector_subject_located, severity_blocking,
-  measure_occurrences, measure_rows
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data bad_source: String = "module probe_l1b_bad\nfn probe() -> Int { nosuch_fn_zzz() }\n"
 
 data ie_then_mf: String = "module probe_l1b_ie_mf\nfn probe() -> Int { nosuch_fn_zzz() }\ntype Pair { a: Int, b: Int }\nfn g() -> Pair { Pair { } }\n"
 
-test data primary_blocking_is_internal_error: CompileFixtureRow =
-  row_primary_blocking_class(
-    fixture: single_module_fixture(source: inline_fixture_module(content: bad_source)),
-    expected_class: "InternalError" as NonEmptyStr
+test data primary_blocking_is_internal_error: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bad_source)),
+    expected_class: "InternalError" as std.types.NonEmptyStr
   )
 
-test data all_blocking_equals_internal_error_count: CompileFixtureRow =
-  row_selector_counts_eq(
-    fixture: single_module_fixture(source: inline_fixture_module(content: bad_source)),
-    selector_a: selector_all_blocking(),
-    cmp: cmp_eq(),
-    selector_b: selector_classes(classes: ["InternalError"], severity: severity_blocking())
+test data all_blocking_equals_internal_error_count: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_selector_counts_eq(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bad_source)),
+    selector_a: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
+    selector_b: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking())
   )
 
-test data primary_blocking_first_when_other_class_follows: CompileFixtureRow =
-  row_primary_blocking_class(
-    fixture: single_module_fixture(source: inline_fixture_module(content: ie_then_mf)),
-    expected_class: "InternalError" as NonEmptyStr
+test data primary_blocking_first_when_other_class_follows: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_primary_blocking_class(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: ie_then_mf)),
+    expected_class: "InternalError" as std.types.NonEmptyStr
   )
 
 data mf_only: String = "module probe_l1c_mf_only\ntype Pair { a: Int, b: Int }\nfn g() -> Pair { Pair { } }\n"
 
-test data classes_not_located_counts_wanted_class_outside_key: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: bad_source)),
-    selector: selector_classes_not_located(diagnostic_class: "InternalError", subject_name: "zz_never_a_subject_key", severity: severity_blocking()),
-    cmp: cmp_at_least(),
+test data classes_not_located_counts_wanted_class_outside_key: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: bad_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes_not_located(diagnostic_class: "InternalError", subject_name: "zz_never_a_subject_key", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data classes_not_located_is_class_scoped_absent_class_is_zero: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: mf_only)),
-    selector: selector_classes_not_located(diagnostic_class: "InternalError", subject_name: "zz_never_a_subject_key", severity: severity_blocking()),
-    cmp: cmp_eq(),
+test data classes_not_located_is_class_scoped_absent_class_is_zero: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: mf_only)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes_not_located(diagnostic_class: "InternalError", subject_name: "zz_never_a_subject_key", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
 data string_at_concrete_position_source: String = "module probe_string_at_concrete\nimport std.types { Bool, String, Map }\n\nfn take_map(m: Map<String, Bool>) -> Bool { true }\nfn probe() -> Bool { take_map(m: \"definitely not a map\") }\n"
 
-test data subject_located_counts_blocking_rows_at_key: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: string_at_concrete_position_source)),
-    selector: selector_subject_located(subject_name: "Primitive(String)", severity: severity_blocking()),
-    cmp: cmp_at_least(),
+test data subject_located_counts_blocking_rows_at_key: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: string_at_concrete_position_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_subject_located(subject_name: "Primitive(String)", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data subject_located_is_subject_scoped_absent_key_is_zero: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: string_at_concrete_position_source)),
-    selector: selector_subject_located(subject_name: "zz_never_a_subject_key", severity: severity_blocking()),
-    cmp: cmp_eq(),
+test data subject_located_is_subject_scoped_absent_key_is_zero: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: string_at_concrete_position_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_subject_located(subject_name: "zz_never_a_subject_key", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data subject_contains_counts_rows_whose_key_carries_phrase: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: string_at_concrete_position_source)),
-    selector: selector_subject_contains(subject_substring: "String", severity: severity_blocking()),
-    cmp: cmp_at_least(),
+test data subject_contains_counts_rows_whose_key_carries_phrase: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: string_at_concrete_position_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_subject_contains(subject_substring: "String", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
-test data subject_contains_is_substring_scoped_absent_phrase_is_zero: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: string_at_concrete_position_source)),
-    selector: selector_subject_contains(subject_substring: "zz_never_a_subject_phrase", severity: severity_blocking()),
-    cmp: cmp_eq(),
+test data subject_contains_is_substring_scoped_absent_phrase_is_zero: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: string_at_concrete_position_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_subject_contains(subject_substring: "zz_never_a_subject_phrase", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 0,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 
 data double_same_call: String = "module probe_l1d_double_same\nfn probe() -> Int { nosuch_fn_zzz() }\nfn q() -> Int { nosuch_fn_zzz() }\n"
 
-test data rows_measure_counts_rows_not_occurrences: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: double_same_call)),
-    selector: selector_classes(classes: ["InternalError"], severity: severity_blocking()),
-    cmp: cmp_eq(),
+test data rows_measure_counts_rows_not_occurrences: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: double_same_call)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 3,
-    measure: measure_rows()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()
   )
 
-test data occurrences_measure_sums_the_grouped_counts: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(source: inline_fixture_module(content: double_same_call)),
-    selector: selector_classes(classes: ["InternalError"], severity: severity_blocking()),
-    cmp: cmp_eq(),
+test data occurrences_measure_sums_the_grouped_counts: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: double_same_call)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["InternalError"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 4,
-    measure: measure_occurrences()
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )

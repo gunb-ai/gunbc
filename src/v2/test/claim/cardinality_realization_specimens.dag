@@ -1,49 +1,29 @@
 module v2.test.claim.cardinality_realization_specimens
 
-import extdeps.languages.json.parse {
-  FieldAbsent,
-  FieldMalformed,
-  FieldRead,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  JsonMemberMissing,
-  JsonMemberNull,
-  JsonMemberPresence,
-  JsonMemberUnreadable,
-  JsonMemberValue,
-  json_field_string,
-  json_member_presence,
-  parse_json_document
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn specimen_absent() -> std.optional.Optional<Int> { std.optional.Absent }
+
+fn specimen_present_absent() -> std.optional.Optional<std.optional.Optional<Int>> { std.optional.Present { value: std.optional.Absent } }
+
+fn specimen_present_present() -> std.optional.Optional<std.optional.Optional<Int>> { std.optional.Present { value: std.optional.Present { value: 7 } } }
+
+fn specimen_absent_collection() -> std.optional.Optional<std.algebra.FreeMonoid<Int>> { std.optional.Absent }
+
+fn specimen_present_empty_collection() -> std.optional.Optional<std.algebra.FreeMonoid<Int>> { std.optional.Present { value: [] } }
+
+fn specimen_present_absent_entries() -> std.optional.Optional<std.algebra.FreeMonoid<std.optional.Optional<Int>>> { std.optional.Present { value: [std.optional.Absent] } }
+
+fn specimen_char_at_position() -> std.optional.Optional<std.host_text.HostText> {
+  std.host_text.char_at(text: "ab", pos: 1)
 }
 
-import std.algebra { FreeMonoid, fold_list, length }
-import std.host_text { HostText, char_at }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Optional, Present }
-import v2.std.text { String }
-
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn specimen_absent() -> Optional<Int> { Absent }
-
-fn specimen_present_absent() -> Optional<Optional<Int>> { Present { value: Absent } }
-
-fn specimen_present_present() -> Optional<Optional<Int>> { Present { value: Present { value: 7 } } }
-
-fn specimen_absent_collection() -> Optional<FreeMonoid<Int>> { Absent }
-
-fn specimen_present_empty_collection() -> Optional<FreeMonoid<Int>> { Present { value: [] } }
-
-fn specimen_present_absent_entries() -> Optional<FreeMonoid<Optional<Int>>> { Present { value: [Absent] } }
-
-fn specimen_char_at_position() -> Optional<HostText> {
-  char_at(text: "ab", pos: 1)
-}
-
-fn tag_position_read(x: Optional<HostText>) -> Int {
+fn tag_position_read(x: std.optional.Optional<std.host_text.HostText>) -> Int {
   match x {
-    Absent => 101
-    Present { value: _ } => 103
+    std.optional.Absent => 101
+    std.optional.Present { value: _ } => 103
   }
 }
 
@@ -53,100 +33,100 @@ data specimen_foreign_member_null_text: String = "{\"a\":null}"
 
 data specimen_foreign_member_invalid_text: String = "{\"a\":5}"
 
-fn tag_flat(x: Optional<Int>) -> Int {
+fn tag_flat(x: std.optional.Optional<Int>) -> Int {
   match x {
-    Absent => 1
-    Present { value: _ } => 3
+    std.optional.Absent => 1
+    std.optional.Present { value: _ } => 3
   }
 }
 
-fn tag_nested(x: Optional<Optional<Int>>) -> Int {
+fn tag_nested(x: std.optional.Optional<std.optional.Optional<Int>>) -> Int {
   match x {
-    Absent => 10
-    Present { value: inner } =>
+    std.optional.Absent => 10
+    std.optional.Present { value: inner } =>
       match inner {
-        Absent => 20
-        Present { value: v } => 30 + v
+        std.optional.Absent => 20
+        std.optional.Present { value: v } => 30 + v
       }
   }
 }
 
-fn tag_collection(x: Optional<FreeMonoid<Int>>) -> Int {
+fn tag_collection(x: std.optional.Optional<std.algebra.FreeMonoid<Int>>) -> Int {
   match x {
-    Absent => 40
-    Present { value: xs } => 50 + length(xs: xs)
+    std.optional.Absent => 40
+    std.optional.Present { value: xs } => 50 + std.algebra.length(xs: xs)
   }
 }
 
-fn entry_tag(e: Optional<Int>) -> Int {
+fn entry_tag(e: std.optional.Optional<Int>) -> Int {
   match e {
-    Absent => 1
-    Present { value: v } => 10 + v
+    std.optional.Absent => 1
+    std.optional.Present { value: v } => 10 + v
   }
 }
 
-fn entries_sum(xs: FreeMonoid<Optional<Int>>) -> Int {
-  fold_list(xs: xs, empty: 0, cons: fn(acc, e) { acc + entry_tag(e: e) })
+fn entries_sum(xs: std.algebra.FreeMonoid<std.optional.Optional<Int>>) -> Int {
+  std.algebra.fold_list(xs: xs, empty: 0, cons: fn(acc, e) { acc + entry_tag(e: e) })
 }
 
-fn tag_entries(x: Optional<FreeMonoid<Optional<Int>>>) -> Int {
+fn tag_entries(x: std.optional.Optional<std.algebra.FreeMonoid<std.optional.Optional<Int>>>) -> Int {
   match x {
-    Absent => 60
-    Present { value: xs } => 70 + entries_sum(xs: xs)
+    std.optional.Absent => 60
+    std.optional.Present { value: xs } => 70 + entries_sum(xs: xs)
   }
 }
 
-fn specimen_present_present_entry() -> Optional<FreeMonoid<Optional<Int>>> {
-  Present { value: [Present { value: 5 }] }
+fn specimen_present_present_entry() -> std.optional.Optional<std.algebra.FreeMonoid<std.optional.Optional<Int>>> {
+  std.optional.Present { value: [std.optional.Present { value: 5 }] }
 }
 
-fn specimen_present_mixed_entries() -> Optional<FreeMonoid<Optional<Int>>> {
-  Present { value: [Absent, Present { value: 5 }] }
+fn specimen_present_mixed_entries() -> std.optional.Optional<std.algebra.FreeMonoid<std.optional.Optional<Int>>> {
+  std.optional.Present { value: [std.optional.Absent, std.optional.Present { value: 5 }] }
 }
 
-fn tag_presence(p: JsonMemberPresence) -> Int {
+fn tag_presence(p: extdeps.languages.json.parse.JsonMemberPresence) -> Int {
   match p {
-    JsonMemberMissing => 80
-    JsonMemberNull => 81
-    JsonMemberValue { value: _ } => 82
-    JsonMemberUnreadable { cause: _ } => 83
+    extdeps.languages.json.parse.JsonMemberMissing => 80
+    extdeps.languages.json.parse.JsonMemberNull => 81
+    extdeps.languages.json.parse.JsonMemberValue { value: _ } => 82
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause: _ } => 83
   }
 }
 
 fn unreadable_tag() -> Int { 0 - 1 }
 
 fn tag_presence_text(text: String) -> Int {
-  match parse_json_document(s: text) {
-    JsonDocumentParsed { value: v } => tag_presence(p: json_member_presence(obj: v, key: "a"))
-    JsonDocumentUnreadable { gap: _ } => unreadable_tag()
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => tag_presence(p: extdeps.languages.json.parse.json_member_presence(obj: v, key: "a"))
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => unreadable_tag()
   }
 }
 
 fn tag_field_text(text: String) -> Int {
-  match parse_json_document(s: text) {
-    JsonDocumentParsed { value: v } =>
-      match json_field_string(obj: v, key: "a") {
-        FieldAbsent => 90
-        FieldRead { value: _ } => 91
-        FieldMalformed { cause: c } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
+      match extdeps.languages.json.parse.json_field_string(obj: v, key: "a") {
+        extdeps.languages.json.parse.FieldAbsent => 90
+        extdeps.languages.json.parse.FieldRead { value: _ } => 91
+        extdeps.languages.json.parse.FieldMalformed { cause: c } =>
           if c == "a is a number where a string was expected" { 92 } else { 93 }
       }
-    JsonDocumentUnreadable { gap: _ } => unreadable_tag()
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => unreadable_tag()
   }
 }
 
 fn field_string_payload(text: String) -> String {
-  match parse_json_document(s: text) {
-    JsonDocumentParsed { value: v } =>
-      match json_field_string(obj: v, key: "a") {
-        FieldRead { value: s } => s
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } =>
+      match extdeps.languages.json.parse.json_field_string(obj: v, key: "a") {
+        extdeps.languages.json.parse.FieldRead { value: s } => s
         _ => ""
       }
-    JsonDocumentUnreadable { gap: _ } => ""
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => ""
   }
 }
 
-fn specimen_tags() -> FreeMonoid<Int> {
+fn specimen_tags() -> std.algebra.FreeMonoid<Int> {
   [
     tag_flat(x: specimen_absent()),
     tag_nested(x: specimen_present_absent()),
@@ -183,11 +163,11 @@ test fn foreign_missing_null_and_invalid_stay_three_answers() -> Bool {
 }
 
 test fn a_position_read_inside_the_text_is_present() -> Bool {
-  tag_position_read(x: char_at(text: "ab", pos: 1)) == 103
+  tag_position_read(x: std.host_text.char_at(text: "ab", pos: 1)) == 103
 }
 
 test fn the_end_of_a_text_is_absent_under_resolved_target_dispatch() -> Bool {
-  tag_position_read(x: char_at(text: "ab", pos: 5)) == 101
+  tag_position_read(x: std.host_text.char_at(text: "ab", pos: 5)) == 101
 }
 
 test fn a_valid_foreign_string_retains_its_payload() -> Bool {
@@ -195,8 +175,8 @@ test fn a_valid_foreign_string_retains_its_payload() -> Bool {
 }
 
 test fn the_collapsing_readings_differ_from_the_specimens() -> Bool {
-  tag_nested(x: Absent) != tag_nested(x: specimen_present_absent())
-    && tag_collection(x: Absent) != tag_collection(x: specimen_present_empty_collection())
-    && tag_presence(p: JsonMemberMissing) != tag_presence(p: JsonMemberNull)
+  tag_nested(x: std.optional.Absent) != tag_nested(x: specimen_present_absent())
+    && tag_collection(x: std.optional.Absent) != tag_collection(x: specimen_present_empty_collection())
+    && tag_presence(p: extdeps.languages.json.parse.JsonMemberMissing) != tag_presence(p: extdeps.languages.json.parse.JsonMemberNull)
     && tag_field_text(text: "{\"a\":null}") == 90
 }

@@ -1,61 +1,47 @@
 module test.claim.variant_field_nested_pattern
 
-import v2.compiler.infer { infer }
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.extdeps.languages.dag { dag_language_model }
-import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty, contains, list_map }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic { Accepted, Diagnostics, NonEmptyDiagnostics, None, Outcome, Rejected, Some }
-import v2.std.node { Node, Symbol }
-import v2.std.text { String }
-import std.types { List }
 
 data vfn_positive_src: String = "module vfn_fixture\n\ntype Conn = Disj | Conj | Atom { identity: Int }\n\ntype Holder = TypeNode { connective: Conn }\n\nfn vfn_carries_nested_field_patterns(h: Holder) -> Bool {\n  match h {\n    TypeNode { connective: Disj } => true\n    TypeNode { connective: Conj } => false\n    TypeNode { connective: Atom { identity: i } } => i == 1\n  }\n}\n"
 
 data vfn_negative_src: String = "module vfn_fixture\n\ntype Conn = Disj | Conj | Atom { identity: Int }\n\ntype Holder = TypeNode { connective: Conn }\n\nfn vfn_carries_nested_field_patterns(h: Holder) -> Bool {\n  match h {\n    TypeNode { connective: Disj } => true\n    TypeNode { connective: TypeNode } => false\n    TypeNode { connective: Conj } => false\n    TypeNode { connective: Atom { identity: i } } => i == 1\n  }\n}\n"
 
-fn vfn_assemble(src: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
-      head: DagSourceReadWitness {
-        source: Medium { carried: src, fidelity: Lossless },
-        artifact: Artifact { kind: SourceFile, id: ^vfn_fixture, file_path: "src/v2/test/claim/vfn_fixture.dag" },
+fn vfn_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: v2.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
+        artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^vfn_fixture, file_path: "src/v2/test/claim/vfn_fixture.dag" },
         compilation_unit: ^vfn_fixture,
-        source_root: V2Tree
+        source_root: v2.std.cross_tree.import_model.V2Tree
       },
-      tail: Empty
+      tail: std.algebra.Empty
     },
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^vfn_fixture, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^vfn_fixture, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn vfn_reasons(r: NonEmptyDiagnostics) -> List<Symbol> {
-  Cons { head: r.head.reason, tail: list_map(xs: r.tail, f: fn(d) { d.reason }) }
+fn vfn_reasons(r: v2.std.diagnostic.NonEmptyDiagnostics) -> std.types.List<v2.std.node.Symbol> {
+  std.algebra.Cons { head: r.head.reason, tail: std.algebra.list_map(xs: r.tail, f: fn(d) { d.reason }) }
 }
 
 type VfnReading {
   accepted: Bool
-  reasons: List<Symbol>
+  reasons: std.types.List<v2.std.node.Symbol>
 }
 
 fn vfn_reading(src: String) -> VfnReading {
   match vfn_assemble(src: src) {
-    Rejected { diagnostics: r } => VfnReading { accepted: false, reasons: vfn_reasons(r: r) }
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer(tree: resolved) {
-        Rejected { diagnostics: r } => VfnReading { accepted: false, reasons: vfn_reasons(r: r) }
-        Accepted { value: _, diagnostics: d } =>
+    v2.std.diagnostic.Rejected { diagnostics: r } => VfnReading { accepted: false, reasons: vfn_reasons(r: r) }
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: r } => VfnReading { accepted: false, reasons: vfn_reasons(r: r) }
+        v2.std.diagnostic.Accepted { value: _, diagnostics: d } =>
           VfnReading {
             accepted: true,
             reasons: match d {
-              None => []
-              Some { diagnostics: r } => vfn_reasons(r: r)
+              v2.std.diagnostic.None => []
+              v2.std.diagnostic.Some { diagnostics: r } => vfn_reasons(r: r)
             }
           }
       }
@@ -66,8 +52,8 @@ fn vfn_positive_reading() -> VfnReading { vfn_reading(src: vfn_positive_src) }
 
 fn vfn_negative_reading() -> VfnReading { vfn_reading(src: vfn_negative_src) }
 
-fn vfn_reports(r: VfnReading, reason: Symbol) -> Bool {
-  contains(xs: r.reasons, item: reason, eq: fn(a, b) { a == b })
+fn vfn_reports(r: VfnReading, reason: v2.std.node.Symbol) -> Bool {
+  std.algebra.contains(xs: r.reasons, item: reason, eq: fn(a, b) { a == b })
 }
 
 test fn vfn_nested_field_patterns_of_a_declared_variant_are_accepted_holds() -> Bool {
@@ -146,7 +132,7 @@ test fn vfn_a_catch_all_binder_over_an_established_alternative_is_accepted_holds
     )
 }
 
-data vfn_bound_tags: List<String> = ["S0", "S1", "S2", "S3", "S4", "S5"]
+data vfn_bound_tags: std.types.List<String> = ["S0", "S1", "S2", "S3", "S4", "S5"]
 
 fn vfn_slot_arms(field: String) -> String {
   fold(vfn_bound_tags, init: "", f: fn(acc, tag) {
@@ -188,21 +174,21 @@ test fn vfn_a_nested_product_beyond_the_coverage_bound_refuses_as_undecidable_ho
     && !vfn_reports(r: vfn_beyond_bound_reading(), reason: ^infer_match_coverage_nested_incomplete)
 }
 
-fn vfn_join(tags: List<String>) -> String {
+fn vfn_join(tags: std.types.List<String>) -> String {
   fold(tags, init: "", f: fn(acc, t) { acc + (if acc == "" { "" } else { " | " }) + t })
 }
 
-data vfn_joint_outer_tags: List<String> = ["T0", "T1", "T2"]
+data vfn_joint_outer_tags: std.types.List<String> = ["T0", "T1", "T2"]
 
-data vfn_joint_slots: List<String> = ["a", "b", "c", "d"]
+data vfn_joint_slots: std.types.List<String> = ["a", "b", "c", "d"]
 
-fn vfn_slot_arms_of(tag: String, field: String, domain: List<String>) -> String {
+fn vfn_slot_arms_of(tag: String, field: String, domain: std.types.List<String>) -> String {
   fold(domain, init: "", f: fn(acc, slot_tag) {
     acc + "    " + tag + " { " + field + ": " + slot_tag + " } => true\n"
   })
 }
 
-fn vfn_pinned_arms(tag: String, last_domain: List<String>) -> String {
+fn vfn_pinned_arms(tag: String, last_domain: std.types.List<String>) -> String {
   fold(vfn_joint_slots, init: "", f: fn(acc, field) {
     acc + vfn_slot_arms_of(
       tag: tag,
@@ -228,11 +214,11 @@ test fn vfn_a_match_whose_alternatives_each_fit_the_bound_but_together_exceed_it
     && !vfn_reports(r: vfn_joint_reading(), reason: ^infer_match_coverage_nested_incomplete)
 }
 
-data vfn_flat_tags: List<String> = ["F0", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24", "F25", "F26", "F27", "F28", "F29", "F30", "F31", "F32", "F33", "F34", "F35", "F36", "F37", "F38", "F39", "F40", "F41", "F42", "F43", "F44", "F45", "F46", "F47", "F48", "F49", "F50", "F51", "F52", "F53", "F54", "F55", "F56", "F57", "F58", "F59", "F60", "F61", "F62", "F63", "F64", "F65", "F66", "F67", "F68", "F69", "F70", "F71", "F72", "F73", "F74", "F75", "F76", "F77", "F78", "F79", "F80", "F81", "F82", "F83", "F84", "F85", "F86", "F87", "F88", "F89", "F90", "F91", "F92", "F93", "F94", "F95", "F96", "F97", "F98", "F99", "F100", "F101", "F102", "F103", "F104", "F105", "F106", "F107", "F108", "F109", "F110", "F111", "F112", "F113", "F114", "F115", "F116", "F117", "F118", "F119"]
+data vfn_flat_tags: std.types.List<String> = ["F0", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24", "F25", "F26", "F27", "F28", "F29", "F30", "F31", "F32", "F33", "F34", "F35", "F36", "F37", "F38", "F39", "F40", "F41", "F42", "F43", "F44", "F45", "F46", "F47", "F48", "F49", "F50", "F51", "F52", "F53", "F54", "F55", "F56", "F57", "F58", "F59", "F60", "F61", "F62", "F63", "F64", "F65", "F66", "F67", "F68", "F69", "F70", "F71", "F72", "F73", "F74", "F75", "F76", "F77", "F78", "F79", "F80", "F81", "F82", "F83", "F84", "F85", "F86", "F87", "F88", "F89", "F90", "F91", "F92", "F93", "F94", "F95", "F96", "F97", "F98", "F99", "F100", "F101", "F102", "F103", "F104", "F105", "F106", "F107", "F108", "F109", "F110", "F111", "F112", "F113", "F114", "F115", "F116", "F117", "F118", "F119"]
 
-data vfn_seven_field_tags: List<String> = ["V0", "V1", "V2", "V3", "V4", "V5", "V6"]
+data vfn_seven_field_tags: std.types.List<String> = ["V0", "V1", "V2", "V3", "V4", "V5", "V6"]
 
-data vfn_wide_outer_tags: List<String> = ["WideFirst", "WideLast"]
+data vfn_wide_outer_tags: std.types.List<String> = ["WideFirst", "WideLast"]
 
 fn vfn_wide_flat_src() -> String {
   "module vfn_fixture\n\ntype Six = " + vfn_join(tags: vfn_bound_tags)

@@ -1,114 +1,49 @@
 module v2.test.claim.callexec.declaration_reference_eval
 
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.infer { infer }
-import v2.compiler.inferred_tree { InferredTree }
-import v2.compiler.eval {
-  arrow_body_admits_eval_entry,
-  empty_evaluation_environment,
-  eval_parameter_reference_value,
-  eval,
-  eval_callee_declaration_optional,
-  inputs_root_only
-}
-import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.extdeps.languages.dag { dag_language_model }
-import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty, contains, fold_list, list_map, list_at_optional }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic {
-  Accepted,
-  Diagnostic,
-  NonEmptyDiagnostics,
-  NodeLocus,
-  Outcome,
-  Rejected
-}
-import v2.std.node { node_same_occurrence, positional_child_target_nodes,
-  ParameterReferenceBody,
-  DeclarationReferenceKind,
-  Symbol,
-  symbol_eq,
-  Conj,
-  Authored,
-  Edge,
-  Positional,
-  Node,
-  NodeFold,
-  TypeNode,
-  ComputationNode,
-  Transform,
-  fold_node,
-  NotADeclaration
-}
-import v2.test.lens_common.infer_fixture {
-  ClaimParam,
-  claim_int_literal,
-  claim_minted,
-  claim_minted_atom,
-  claim_resolved_call_tree,
-  claim_resolved_tree_without_declarations
-}
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.qualified_name { declaration_reference_node }
-import v2.std.diagnostic { outcome_accepted }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.types { List }
 
-import v2.std.integer { integer_signed_i32_le_bytes_to_int }
 
-import v2.std.runtime { RuntimePrimitive, RuntimeValue }
-import v2.std.qualified_name {
-  parameter_reference_node, qualified_name_last_segment,
-  declaration_reference_path_optional,
-  resolved_reference_spine_optional
-}
 
-data cref_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data cref_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^declaration_reference_eval_artifact,
   file_path: "src/v2/pilot/declaration_reference_eval_pilot.dag"
 }
 
-fn cref_assemble(src: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
-      head: DagSourceReadWitness {
-        source: Medium { carried: src, fidelity: Lossless },
+fn cref_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: v2.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
         artifact: cref_artifact,
         compilation_unit: ^declaration_reference_eval_cu,
-        source_root: V2Tree
+        source_root: v2.std.cross_tree.import_model.V2Tree
       },
-      tail: Empty
+      tail: std.algebra.Empty
     },
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn cref_source() -> Outcome<ResolvedTree> {
+fn cref_source() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   cref_assemble(src: "module p\n\nfn callee(only_arg: Int) -> Int {\n  only_arg\n}\n\nfn consumer() -> Int {\n  callee(only_arg: 3)\n}\n")
 }
 
-fn cref_callee_path_is(callee: Node, name: Symbol) -> Bool {
-  match declaration_reference_path_optional(node: callee) {
-    Absent => false
-    Present { value: path } => path == Cons { head: ^p, tail: Cons { head: name, tail: Empty } }
+fn cref_callee_path_is(callee: v2.std.node.Node, name: v2.std.node.Symbol) -> Bool {
+  match v2.std.qualified_name.declaration_reference_path_optional(node: callee) {
+    std.optional.Absent => false
+    std.optional.Present { value: path } => path == std.algebra.Cons { head: ^p, tail: std.algebra.Cons { head: name, tail: std.algebra.Empty } }
   }
 }
 
-fn cref_calls_to(root: Node, name: Symbol) -> List<Node> {
-  fold_node(
+fn cref_calls_to(root: v2.std.node.Node, name: v2.std.node.Symbol) -> std.types.List<v2.std.node.Node> {
+  v2.std.node.fold_node(
     n: root,
-    algebra: NodeFold {
+    algebra: v2.std.node.NodeFold {
       init: fn(n0) {
         match infer_application_callee_use(node: n0) {
-          Absent => []
-          Present { value: callee } =>
+          std.optional.Absent => []
+          std.optional.Present { value: callee } =>
             if cref_callee_path_is(callee: callee, name: name) { [n0] } else { [] }
         }
       },
@@ -117,96 +52,96 @@ fn cref_calls_to(root: Node, name: Symbol) -> List<Node> {
   )
 }
 
-fn cref_the_call_to(root: Node, name: Symbol) -> Optional<Node> {
+fn cref_the_call_to(root: v2.std.node.Node, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   match cref_calls_to(root: root, name: name) {
-    Cons { head: call, tail: rest } =>
+    std.algebra.Cons { head: call, tail: rest } =>
       match rest {
-        Empty => optional_present(value: call)
-        Cons { head: _, tail: _ } => optional_absent()
+        std.algebra.Empty => std.optional.optional_present(value: call)
+        std.algebra.Cons { head: _, tail: _ } => std.optional.optional_absent()
       }
-    Empty => optional_absent()
+    std.algebra.Empty => std.optional.optional_absent()
   }
 }
 
-fn cref_callee_reference_optional(n: Node) -> Optional<Node> {
+fn cref_callee_reference_optional(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match infer_application_callee_use(node: n) {
-    Absent => optional_absent()
-    Present { value: callee } =>
-      match declaration_reference_path_optional(node: callee) {
-        Absent => optional_absent()
-        Present { value: _ } => optional_present(value: callee)
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: callee } =>
+      match v2.std.qualified_name.declaration_reference_path_optional(node: callee) {
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: _ } => std.optional.optional_present(value: callee)
       }
   }
 }
 
-fn cref_spine_nodes(reference: Node) -> List<Node> {
-  match resolved_reference_spine_optional(node: reference, kind: DeclarationReferenceKind) {
-    Absent => Empty
-    Present { value: spine } =>
-      fold_node(
+fn cref_spine_nodes(reference: v2.std.node.Node) -> std.types.List<v2.std.node.Node> {
+  match v2.std.qualified_name.resolved_reference_spine_optional(node: reference, kind: v2.std.node.DeclarationReferenceKind) {
+    std.optional.Absent => std.algebra.Empty
+    std.optional.Present { value: spine } =>
+      v2.std.node.fold_node(
         n: spine,
-        algebra: NodeFold {
-          init: fn(n0) { Cons { head: n0, tail: Empty } },
+        algebra: v2.std.node.NodeFold {
+          init: fn(n0) { std.algebra.Cons { head: n0, tail: std.algebra.Empty } },
           step: fn(acc, _e, child) { list_append_nodes(left: acc, right: child) }
         }
       )
   }
 }
 
-fn list_append_nodes(left: List<Node>, right: List<Node>) -> List<Node> {
-  fold_list(
+fn list_append_nodes(left: std.types.List<v2.std.node.Node>, right: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
+  std.algebra.fold_list(
     xs: left,
     empty: right,
-    cons: fn(rest, item) { Cons { head: item, tail: rest } }
+    cons: fn(rest, item) { std.algebra.Cons { head: item, tail: rest } }
   )
 }
 
-fn cref_node_in(xs: List<Node>, wanted: Node) -> Bool {
-  fold_list(
+fn cref_node_in(xs: std.types.List<v2.std.node.Node>, wanted: v2.std.node.Node) -> Bool {
+  std.algebra.fold_list(
     xs: xs,
     empty: false,
-    cons: fn(rest, item) { if node_same_occurrence(a: item, b: wanted) { true } else { rest } }
+    cons: fn(rest, item) { if v2.std.node.node_same_occurrence(a: item, b: wanted) { true } else { rest } }
   )
 }
 
-fn cref_diagnostic_node_optional(d: Diagnostic) -> Optional<Node> {
+fn cref_diagnostic_node_optional(d: v2.std.diagnostic.Diagnostic) -> std.optional.Optional<v2.std.node.Node> {
   match d.at {
-    NodeLocus { anchor: a } => optional_present(value: a.at.node)
-    _ => optional_absent()
+    v2.std.diagnostic.NodeLocus { anchor: a } => std.optional.optional_present(value: a.at.node)
+    _ => std.optional.optional_absent()
   }
 }
 
-fn cref_bool_pair_source() -> Outcome<ResolvedTree> {
+fn cref_bool_pair_source() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
   cref_assemble(src: "module p\n\nfn truth(only_arg: Int) -> Bool {\n  true\n}\n\nfn consumer() -> Bool {\n  truth(only_arg: 3)\n}\n")
 }
 
-fn cref_inferred_of(o: Outcome<ResolvedTree>) -> Optional<InferredTree> {
+fn cref_inferred_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.compiler.inferred_tree.InferredTree> {
   match o {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer(tree: resolved) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: inferred, diagnostics: _ } => optional_present(value: inferred)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } => std.optional.optional_present(value: inferred)
       }
   }
 }
 
-fn cref_eval_of(o: Outcome<ResolvedTree>) -> Optional<Outcome<RuntimeValue>> {
+fn cref_eval_of(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>> {
   cref_eval_of_call_to(o: o, name: ^callee)
 }
 
-fn cref_eval_of_call_to(o: Outcome<ResolvedTree>, name: Symbol) -> Optional<Outcome<RuntimeValue>> {
+fn cref_eval_of_call_to(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>> {
   match cref_inferred_of(o: o) {
-    Absent => optional_absent()
-    Present { value: inferred } =>
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: inferred } =>
       match cref_the_call_to(root: inferred.root, name: name) {
-        Absent => optional_absent()
-        Present { value: call } =>
-          optional_present(
-            value: eval(
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: call } =>
+          std.optional.optional_present(
+            value: v2.compiler.eval.eval(
               tree: inferred,
-              interpretation: v2_evaluator_interpretation(),
-              inputs: inputs_root_only(root: call)
+              interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
+              inputs: v2.compiler.eval.inputs_root_only(root: call)
             )
           )
       }
@@ -217,46 +152,46 @@ type CrefReading {
   call_found: Bool
   declaration_carried: Bool
   executed: Bool
-  int_result: Optional<Int>
-  result_bytes: Optional<List<Byte>>
+  int_result: std.optional.Optional<Int>
+  result_bytes: std.optional.Optional<std.types.List<Byte>>
 }
 
-fn cref_reading(o: Outcome<ResolvedTree>, name: Symbol) -> CrefReading {
-  let unfound = CrefReading { call_found: false, declaration_carried: false, executed: false, int_result: optional_absent(), result_bytes: optional_absent() }
+fn cref_reading(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, name: v2.std.node.Symbol) -> CrefReading {
+  let unfound = CrefReading { call_found: false, declaration_carried: false, executed: false, int_result: std.optional.optional_absent(), result_bytes: std.optional.optional_absent() }
   match cref_inferred_of(o: o) {
-    Absent => unfound
-    Present { value: inferred } =>
+    std.optional.Absent => unfound
+    std.optional.Present { value: inferred } =>
       match cref_the_call_to(root: inferred.root, name: name) {
-        Absent => unfound
-        Present { value: call } =>
+        std.optional.Absent => unfound
+        std.optional.Present { value: call } =>
           cref_reading_of_outcome(
             declaration_carried: cref_call_carries_declaration(inferred: inferred, call: call),
-            outcome: eval(
+            outcome: v2.compiler.eval.eval(
               tree: inferred,
-              interpretation: v2_evaluator_interpretation(),
-              inputs: inputs_root_only(root: call)
+              interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(),
+              inputs: v2.compiler.eval.inputs_root_only(root: call)
             )
           )
       }
   }
 }
 
-fn cref_call_carries_declaration(inferred: InferredTree, call: Node) -> Bool {
+fn cref_call_carries_declaration(inferred: v2.compiler.inferred_tree.InferredTree, call: v2.std.node.Node) -> Bool {
   match cref_callee_reference_optional(n: call) {
-    Absent => false
-    Present { value: reference } =>
-      match eval_callee_declaration_optional(tree: inferred, callee: reference) {
-        Present { value: _ } => true
-        Absent => false
+    std.optional.Absent => false
+    std.optional.Present { value: reference } =>
+      match v2.compiler.eval.eval_callee_declaration_optional(tree: inferred, callee: reference) {
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       }
   }
 }
 
-fn cref_reading_of_outcome(declaration_carried: Bool, outcome: Outcome<RuntimeValue>) -> CrefReading {
+fn cref_reading_of_outcome(declaration_carried: Bool, outcome: v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue>) -> CrefReading {
   match outcome {
-    Rejected { diagnostics: _ } =>
-      CrefReading { call_found: true, declaration_carried: declaration_carried, executed: false, int_result: optional_absent(), result_bytes: optional_absent() }
-    Accepted { value: v, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      CrefReading { call_found: true, declaration_carried: declaration_carried, executed: false, int_result: std.optional.optional_absent(), result_bytes: std.optional.optional_absent() }
+    v2.std.diagnostic.Accepted { value: v, diagnostics: _ } =>
       CrefReading { call_found: true, declaration_carried: declaration_carried, executed: true, int_result: cref_value_int_optional(v: v), result_bytes: cref_value_bytes(v: v) }
   }
 }
@@ -265,47 +200,47 @@ fn cref_source_reading() -> CrefReading {
   cref_reading(o: cref_source(), name: ^callee)
 }
 
-fn cref_int_type() -> Node {
-  claim_minted_atom(identity: ^dag_binding_type_int, n: 3)
+fn cref_int_type() -> v2.std.node.Node {
+  v2.test.lens_common.infer_fixture.claim_minted_atom(identity: ^dag_binding_type_int, n: 3)
 }
 
-fn cref_only_arg() -> List<ClaimParam> {
-  [ClaimParam { name: ^only_arg, type_node: cref_int_type() }]
+fn cref_only_arg() -> std.types.List<v2.test.lens_common.infer_fixture.ClaimParam> {
+  [v2.test.lens_common.infer_fixture.ClaimParam { name: ^only_arg, type_node: cref_int_type() }]
 }
 
-fn cref_supplied(callee: Symbol, params: List<ClaimParam>, codomain: Symbol, body: Node, actuals: List<Edge>) -> Outcome<ResolvedTree> {
-  outcome_accepted(value: claim_resolved_call_tree(
+fn cref_supplied(callee: v2.std.node.Symbol, params: std.types.List<v2.test.lens_common.infer_fixture.ClaimParam>, codomain: v2.std.node.Symbol, body: v2.std.node.Node, actuals: std.types.List<v2.std.node.Edge>) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.std.diagnostic.outcome_accepted(value: v2.test.lens_common.infer_fixture.claim_resolved_call_tree(
     callee_path: [^p, callee],
     callee: callee,
     params: params,
-    codomain: claim_minted_atom(identity: codomain, n: 2),
+    codomain: v2.test.lens_common.infer_fixture.claim_minted_atom(identity: codomain, n: 2),
     body: body,
     actuals: actuals,
     reference_site: 21
   ))
 }
 
-fn cref_actual(lexeme: String) -> List<Edge> {
-  [Edge { label: Authored { name: ^only_arg }, target: claim_int_literal(lexeme: lexeme, n: 23), declaration: NotADeclaration }]
+fn cref_actual(lexeme: String) -> std.types.List<v2.std.node.Edge> {
+  [v2.std.node.Edge { label: v2.std.node.Authored { name: ^only_arg }, target: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: lexeme, n: 23), declaration: v2.std.node.NotADeclaration }]
 }
 
 fn cref_zero_arg_reading() -> CrefReading {
   cref_reading(
-    o: cref_supplied(callee: ^callee, params: [], codomain: ^dag_binding_type_int, body: claim_int_literal(lexeme: "7", n: 4), actuals: []),
+    o: cref_supplied(callee: ^callee, params: [], codomain: ^dag_binding_type_int, body: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "7", n: 4), actuals: []),
     name: ^callee
   )
 }
 
 fn cref_one_arg_constant_body_reading() -> CrefReading {
   cref_reading(
-    o: cref_supplied(callee: ^callee, params: cref_only_arg(), codomain: ^dag_binding_type_int, body: claim_int_literal(lexeme: "7", n: 4), actuals: cref_actual(lexeme: "3")),
+    o: cref_supplied(callee: ^callee, params: cref_only_arg(), codomain: ^dag_binding_type_int, body: v2.test.lens_common.infer_fixture.claim_int_literal(lexeme: "7", n: 4), actuals: cref_actual(lexeme: "3")),
     name: ^callee
   )
 }
 
-fn cref_bool_reading(callee: Symbol, body: Symbol) -> CrefReading {
+fn cref_bool_reading(callee: v2.std.node.Symbol, body: v2.std.node.Symbol) -> CrefReading {
   cref_reading(
-    o: cref_supplied(callee: callee, params: cref_only_arg(), codomain: ^bool_node_symbol, body: claim_minted_atom(identity: body, n: 4), actuals: cref_actual(lexeme: "3")),
+    o: cref_supplied(callee: callee, params: cref_only_arg(), codomain: ^bool_node_symbol, body: v2.test.lens_common.infer_fixture.claim_minted_atom(identity: body, n: 4), actuals: cref_actual(lexeme: "3")),
     name: callee
   )
 }
@@ -316,7 +251,7 @@ fn cref_identity_reading(lexeme: String) -> CrefReading {
       callee: ^identity,
       params: cref_only_arg(),
       codomain: ^dag_binding_type_int,
-      body: parameter_reference_node(qn: [^p, ^identity, ^only_arg], occurrence_id: claim_minted(n: 4)),
+      body: v2.std.qualified_name.parameter_reference_node(qn: [^p, ^identity, ^only_arg], occurrence_id: v2.test.lens_common.infer_fixture.claim_minted(n: 4)),
       actuals: cref_actual(lexeme: lexeme)
     ),
     name: ^identity
@@ -325,18 +260,18 @@ fn cref_identity_reading(lexeme: String) -> CrefReading {
 
 fn cref_executes_to(r: CrefReading, n: Int) -> Bool {
   match r.int_result {
-    Absent => false
-    Present { value: magnitude } => magnitude == n
+    std.optional.Absent => false
+    std.optional.Present { value: magnitude } => magnitude == n
   }
 }
 
-fn cref_refusal_reason_is(o: Outcome<ResolvedTree>, wanted: Symbol, name: Symbol) -> Bool {
+fn cref_refusal_reason_is(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, wanted: v2.std.node.Symbol, name: v2.std.node.Symbol) -> Bool {
   match cref_eval_of_call_to(o: o, name: name) {
-    Absent => false
-    Present { value: outcome } =>
+    std.optional.Absent => false
+    std.optional.Present { value: outcome } =>
       match outcome {
-        Accepted { value: _, diagnostics: _ } => false
-        Rejected { diagnostics: ds } => symbol_eq(a: ds.head.reason, b: wanted)
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: ds } => v2.std.node.symbol_eq(a: ds.head.reason, b: wanted)
       }
   }
 }
@@ -366,18 +301,18 @@ test fn cref_a_bool_returning_call_executes_holds() -> Bool {
 }
 
 test fn cref_an_unresolved_callee_does_not_execute_holds() -> Bool {
-  contains(xs: cref_unbound_callee_route(), item: ^cref_route_eval_refused, eq: fn(a, b) { a == b })
-    && contains(xs: cref_unbound_callee_route(), item: ^eval_rejected_grounding_not_derived, eq: fn(a, b) { a == b })
+  std.algebra.contains(xs: cref_unbound_callee_route(), item: ^cref_route_eval_refused, eq: fn(a, b) { a == b })
+    && std.algebra.contains(xs: cref_unbound_callee_route(), item: ^eval_rejected_grounding_not_derived, eq: fn(a, b) { a == b })
 }
 
-fn cref_value_int_optional(v: RuntimeValue) -> Optional<Int> {
+fn cref_value_int_optional(v: v2.std.runtime.RuntimeValue) -> std.optional.Optional<Int> {
   match v {
-    RuntimePrimitive { value: p } =>
-      match integer_signed_i32_le_bytes_to_int(bytes: p.bytes) {
-        Accepted { value: magnitude, diagnostics: _ } => optional_present(value: magnitude)
-        Rejected { diagnostics: _ } => optional_absent()
+    v2.std.runtime.RuntimePrimitive { value: p } =>
+      match v2.std.integer.integer_signed_i32_le_bytes_to_int(bytes: p.bytes) {
+        v2.std.diagnostic.Accepted { value: magnitude, diagnostics: _ } => std.optional.optional_present(value: magnitude)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
       }
-    _ => optional_absent()
+    _ => std.optional.optional_absent()
   }
 }
 
@@ -393,103 +328,103 @@ test fn cref_the_bool_pair_separates_holds() -> Bool {
   cref_results_differ(a: cref_bool_reading(callee: ^truth, body: ^dag_token_kw_true), b: cref_bool_reading(callee: ^falsity, body: ^dag_token_kw_false))
 }
 
-fn cref_value_bytes(v: RuntimeValue) -> Optional<List<Byte>> {
+fn cref_value_bytes(v: v2.std.runtime.RuntimeValue) -> std.optional.Optional<std.types.List<Byte>> {
   match v {
-    RuntimePrimitive { value: p } => optional_present(value: p.bytes)
-    _ => optional_absent()
+    v2.std.runtime.RuntimePrimitive { value: p } => std.optional.optional_present(value: p.bytes)
+    _ => std.optional.optional_absent()
   }
 }
 
 fn cref_results_differ(a: CrefReading, b: CrefReading) -> Bool {
   match a.result_bytes {
-    Absent => false
-    Present { value: xs } =>
+    std.optional.Absent => false
+    std.optional.Present { value: xs } =>
       match b.result_bytes {
-        Absent => false
-        Present { value: ys } => !(xs == ys)
+        std.optional.Absent => false
+        std.optional.Present { value: ys } => !(xs == ys)
       }
   }
 }
 
-fn cref_fatal_locus_node(o: Outcome<ResolvedTree>, name: Symbol) -> Optional<Node> {
+fn cref_fatal_locus_node(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   match cref_eval_of_call_to(o: o, name: name) {
-    Absent => optional_absent()
-    Present { value: outcome } =>
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: outcome } =>
       match outcome {
-        Accepted { value: _, diagnostics: _ } => optional_absent()
-        Rejected { diagnostics: ds } =>
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Rejected { diagnostics: ds } =>
           match ds.head.at {
-            NodeLocus { anchor: a } => optional_present(value: a.at.node)
-            _ => optional_absent()
+            v2.std.diagnostic.NodeLocus { anchor: a } => std.optional.optional_present(value: a.at.node)
+            _ => std.optional.optional_absent()
           }
       }
   }
 }
 
-fn cref_callee_declaration(o: Outcome<ResolvedTree>) -> Optional<Node> {
+fn cref_callee_declaration(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<v2.std.node.Node> {
   match cref_inferred_of(o: o) {
-    Absent => optional_absent()
-    Present { value: inferred } =>
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: inferred } =>
       match cref_the_call_to(root: inferred.root, name: ^callee) {
-        Absent => optional_absent()
-        Present { value: call } =>
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: call } =>
           match cref_callee_reference_optional(n: call) {
-            Absent => optional_absent()
-            Present { value: ref } => eval_callee_declaration_optional(tree: inferred, callee: ref)
+            std.optional.Absent => std.optional.optional_absent()
+            std.optional.Present { value: ref } => v2.compiler.eval.eval_callee_declaration_optional(tree: inferred, callee: ref)
           }
       }
   }
 }
 
 test fn cref_the_entry_gate_admits_a_parameter_reference_body_holds() -> Bool {
-  arrow_body_admits_eval_entry(form: ParameterReferenceBody)
+  v2.std.node.arrow_body_admits_eval_entry(form: v2.std.node.ParameterReferenceBody)
 }
 
 test fn cref_a_parameter_reference_with_no_binding_refuses_holds() -> Bool {
-  match eval_parameter_reference_value(
-    node: parameter_reference_node(
-      qn: Cons { head: ^p, tail: Cons { head: ^nowhere, tail: Cons { head: ^x, tail: Empty } } },
-      occurrence_id: OccurrenceSynthetic
+  match v2.compiler.eval.eval_parameter_reference_value(
+    node: v2.std.qualified_name.parameter_reference_node(
+      qn: (std.algebra.Cons { head: ^p, tail: (std.algebra.Cons { head: ^nowhere, tail: (std.algebra.Cons { head: ^x, tail: std.algebra.Empty }) }) }),
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     ),
-    environment: empty_evaluation_environment()
+    environment: v2.compiler.eval.empty_evaluation_environment()
   ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: ds } => symbol_eq(a: ds.head.reason, b: ^eval_rejected_parameter_reference_unbound)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: ds } => v2.std.node.symbol_eq(a: ds.head.reason, b: ^eval_rejected_parameter_reference_unbound)
   }
 }
 
-fn cref_unbound_call() -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
+fn cref_unbound_call() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
     children: [
-      Edge { label: Positional, target: declaration_reference_node(qn: [^p, ^absent_callee], occurrence_id: OccurrenceSynthetic), declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: v2.std.qualified_name.declaration_reference_node(qn: [^p, ^absent_callee], occurrence_id: std.occurrence_identity.OccurrenceSynthetic), declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn cref_reason_list(head: Symbol, ds: NonEmptyDiagnostics) -> List<Symbol> {
-  Cons { head: head, tail: Cons { head: ds.head.reason, tail: list_map(xs: ds.tail, f: fn(d) { d.reason }) } }
+fn cref_reason_list(head: v2.std.node.Symbol, ds: v2.std.diagnostic.NonEmptyDiagnostics) -> std.types.List<v2.std.node.Symbol> {
+  std.algebra.Cons { head: head, tail: std.algebra.Cons { head: ds.head.reason, tail: std.algebra.list_map(xs: ds.tail, f: fn(d) { d.reason }) } }
 }
 
-fn cref_unbound_callee_route() -> List<Symbol> {
-  match infer(tree: claim_resolved_tree_without_declarations(root: cref_unbound_call())) {
-    Rejected { diagnostics: ds } => cref_reason_list(head: ^cref_route_infer_refused, ds: ds)
-    Accepted { value: _, diagnostics: _ } =>
+fn cref_unbound_callee_route() -> std.types.List<v2.std.node.Symbol> {
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: cref_unbound_call())) {
+    v2.std.diagnostic.Rejected { diagnostics: ds } => cref_reason_list(head: ^cref_route_infer_refused, ds: ds)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } =>
       match cref_supplied_inferred() {
-        Absent => [^cref_route_infer_refused]
-        Present { value: inferred } =>
-          match eval(tree: inferred, interpretation: v2_evaluator_interpretation(), inputs: inputs_root_only(root: inferred.root)) {
-            Rejected { diagnostics: ds } => cref_reason_list(head: ^cref_route_eval_refused, ds: ds)
-            Accepted { value: _, diagnostics: _ } => [^cref_route_executed]
+        std.optional.Absent => [^cref_route_infer_refused]
+        std.optional.Present { value: inferred } =>
+          match v2.compiler.eval.eval(tree: inferred, interpretation: v2.extdeps.runtimes.v2_evaluator.v2_evaluator_interpretation(), inputs: v2.compiler.eval.inputs_root_only(root: inferred.root)) {
+            v2.std.diagnostic.Rejected { diagnostics: ds } => cref_reason_list(head: ^cref_route_eval_refused, ds: ds)
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => [^cref_route_executed]
           }
       }
   }
 }
 
-fn cref_supplied_inferred() -> Optional<InferredTree> {
-  match infer(tree: claim_resolved_tree_without_declarations(root: cref_unbound_call())) {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: inferred, diagnostics: _ } => optional_present(value: inferred)
+fn cref_supplied_inferred() -> std.optional.Optional<v2.compiler.inferred_tree.InferredTree> {
+  match v2.compiler.infer.infer(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: cref_unbound_call())) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } => std.optional.optional_present(value: inferred)
   }
 }

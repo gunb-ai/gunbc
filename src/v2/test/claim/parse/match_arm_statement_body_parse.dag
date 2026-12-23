@@ -1,33 +1,26 @@
 module v2.test.claim.parse.match_arm_statement_body_parse
 
-import v2.test.claim.parse.expression_bodied_fn_decl_parse { g_tokenize_parse }
-import v2.test.claim.execution.dag_grammar_backward_round_trip { rt_stamp_of }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, Symbol }
-import std.optional { Absent, Present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data match_arm_statement_body_source: String = "module m\ndata d: Int = match t {\n  A =>\n    let w = v\n    w\n  B => v\n}\n"
 
-fn masb_stamp_count(node: Node, emitted: Symbol) -> Int {
-  let here = match rt_stamp_of(node: node) {
-    Present { value: s } => if s == emitted { 1 } else { 0 }
-    Absent => 0
+fn masb_stamp_count(node: v2.std.node.Node, emitted: v2.std.node.Symbol) -> Int {
+  let here = match v2.test.claim.execution.dag_grammar_backward_round_trip.rt_stamp_of(node: node) {
+    std.optional.Present { value: s } => if s == emitted { 1 } else { 0 }
+    std.optional.Absent => 0
   }
   fold(node.children, init: here, f: fn(acc, e) { acc + masb_stamp_count(node: e.target, emitted: emitted) })
 }
 
-fn match_arm_statement_body_parsed() -> Outcome<Node> {
-  g_tokenize_parse(text: match_arm_statement_body_source, file: ^probe_match_arm_statement_body)
+fn match_arm_statement_body_parsed() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.test.claim.parse.expression_bodied_fn_decl_parse.g_tokenize_parse(text: match_arm_statement_body_source, file: ^probe_match_arm_statement_body)
 }
 
 test fn a_match_arm_statement_body_is_stamped_and_stops_at_the_next_arm_holds() -> Bool {
   match match_arm_statement_body_parsed() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       (masb_stamp_count(node: tree, emitted: ^dag_surface_match_arm_stmt_body) == 2)
         && (masb_stamp_count(node: tree, emitted: ^dag_surface_match_arm) == 2)
   }

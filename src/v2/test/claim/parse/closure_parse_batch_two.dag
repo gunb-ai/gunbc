@@ -1,30 +1,19 @@
 module v2.test.claim.parse.closure_parse_batch_two
 
-import v2.std.compilers.lexing { Token, TokenStream, token_stream_new }
-import v2.compiler.normalized_tree { NormalizedTree }
-import v2.test.claim.parse.supplied_token_stream_support {
-  supplied_stream_matches_tokenize,
-  supplied_parsed_normalize,
-  supplied_stream_parse
-}
-import v2.std.diagnostic { Accepted, Outcome, Rejected, diagnostics_fatal_reason }
-import v2.std.node { Node, NodeFold, Symbol, fold_node, name_occurrences, node_subtree_nodes }
-import v2.extdeps.languages.dag { dag_node_is_int_literal_atom }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn cb2_parses(o: Outcome<Node>) -> Bool {
+fn cb2_parses(o: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn cb2_normalizes(o: Outcome<NormalizedTree>) -> Bool {
+fn cb2_normalizes(o: v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree>) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -32,13 +21,13 @@ test fn int_literal_generic_argument_parses_holds() -> Bool {
   cb2_parses(o: cb2_parsed_0())
 }
 
-fn cb2_int_literal_atoms(o: Outcome<Node>) -> Int {
+fn cb2_int_literal_atoms(o: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> Int {
   match o {
-    Accepted { value: tree, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: tree), init: 0, f: fn(acc, n) {
-        if dag_node_is_int_literal_atom(node: n) { acc + 1 } else { acc }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: tree), init: 0, f: fn(acc, n) {
+        if v2.extdeps.languages.dag.dag_node_is_int_literal_atom(node: n) { acc + 1 } else { acc }
       })
-    Rejected { diagnostics: _ } => -1
+    v2.std.diagnostic.Rejected { diagnostics: _ } => -1
   }
 }
 
@@ -85,16 +74,16 @@ test fn empty_admit_callers_refuses_as_in_v1_holds() -> Bool {
 
 test fn an_early_return_guard_parses_and_lowers_holds() -> Bool {
   match cb2_normalized_7() {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn named_edge_count_anywhere(root: Node, name: Symbol) -> Int {
-  fold_node(
+fn named_edge_count_anywhere(root: v2.std.node.Node, name: v2.std.node.Symbol) -> Int {
+  v2.std.node.fold_node(
     n: root,
-    algebra: NodeFold {
-      init: fn(n) { name_occurrences(name: name, children: n.children) },
+    algebra: v2.std.node.NodeFold {
+      init: fn(n) { v2.std.node.name_occurrences(name: name, children: n.children) },
       step: fn(acc, _, sub) { acc + sub }
     }
   )
@@ -106,415 +95,415 @@ test fn two_declarations_named_node_projection_normalize_holds() -> Bool {
 
 test fn declaration_named_node_projection_is_kept_holds() -> Bool {
   match cb2_normalized_9() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       named_edge_count_anywhere(root: tree.root, name: ^a_node_projection) == 1
   }
 }
 
 test fn ordinary_declaration_is_kept_once_holds() -> Bool {
   match cb2_normalized_10() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       named_edge_count_anywhere(root: tree.root, name: ^a) == 1
   }
 }
 
-fn cb2_parsed_0() -> Outcome<Node> {
-  supplied_stream_parse(tokens: cb2_stream_0())
+fn cb2_parsed_0() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: cb2_stream_0())
 }
 
-fn cb2_parsed_1() -> Outcome<Node> {
-  supplied_stream_parse(tokens: cb2_stream_1())
+fn cb2_parsed_1() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: cb2_stream_1())
 }
 
-fn cb2_parsed_2() -> Outcome<Node> {
-  supplied_stream_parse(tokens: cb2_stream_2())
+fn cb2_parsed_2() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: cb2_stream_2())
 }
 
-fn cb2_parsed_3() -> Outcome<Node> {
-  supplied_stream_parse(tokens: cb2_stream_3())
+fn cb2_parsed_3() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: cb2_stream_3())
 }
 
-fn cb2_parsed_4() -> Outcome<Node> {
-  supplied_stream_parse(tokens: cb2_stream_4())
+fn cb2_parsed_4() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: cb2_stream_4())
 }
 
-fn cb2_parsed_5() -> Outcome<Node> {
-  supplied_stream_parse(tokens: cb2_stream_5())
+fn cb2_parsed_5() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: cb2_stream_5())
 }
 
-fn cb2_normalized_5() -> Outcome<NormalizedTree> {
-  supplied_parsed_normalize(parsed: cb2_parsed_5())
+fn cb2_normalized_5() -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_parsed_normalize(parsed: cb2_parsed_5())
 }
 
-fn cb2_parsed_6() -> Outcome<Node> {
-  supplied_stream_parse(tokens: cb2_stream_6())
+fn cb2_parsed_6() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: cb2_stream_6())
 }
 
-fn cb2_parsed_7() -> Outcome<Node> {
-  supplied_stream_parse(tokens: cb2_stream_7())
+fn cb2_parsed_7() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: cb2_stream_7())
 }
 
-fn cb2_normalized_7() -> Outcome<NormalizedTree> {
-  supplied_parsed_normalize(parsed: cb2_parsed_7())
+fn cb2_normalized_7() -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_parsed_normalize(parsed: cb2_parsed_7())
 }
 
-fn cb2_parsed_8() -> Outcome<Node> {
-  supplied_stream_parse(tokens: cb2_stream_8())
+fn cb2_parsed_8() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: cb2_stream_8())
 }
 
-fn cb2_normalized_8() -> Outcome<NormalizedTree> {
-  supplied_parsed_normalize(parsed: cb2_parsed_8())
+fn cb2_normalized_8() -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_parsed_normalize(parsed: cb2_parsed_8())
 }
 
-fn cb2_parsed_9() -> Outcome<Node> {
-  supplied_stream_parse(tokens: cb2_stream_9())
+fn cb2_parsed_9() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: cb2_stream_9())
 }
 
-fn cb2_normalized_9() -> Outcome<NormalizedTree> {
-  supplied_parsed_normalize(parsed: cb2_parsed_9())
+fn cb2_normalized_9() -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_parsed_normalize(parsed: cb2_parsed_9())
 }
 
-fn cb2_parsed_10() -> Outcome<Node> {
-  supplied_stream_parse(tokens: cb2_stream_10())
+fn cb2_parsed_10() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: cb2_stream_10())
 }
 
-fn cb2_normalized_10() -> Outcome<NormalizedTree> {
-  supplied_parsed_normalize(parsed: cb2_parsed_10())
+fn cb2_normalized_10() -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
+  v2.test.claim.parse.supplied_token_stream_support.supplied_parsed_normalize(parsed: cb2_parsed_10())
 }
 
-fn cb2_stream_0() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_type, lexeme: "type", file: ^closure_parse_batch_two_probe, start: 12, end: 16 },
-    Token { class: ^dag_token_ident, lexeme: "I8", file: ^closure_parse_batch_two_probe, start: 17, end: 19 },
-    Token { class: ^dag_token_eq, lexeme: "=", file: ^closure_parse_batch_two_probe, start: 20, end: 21 },
-    Token { class: ^dag_token_ident, lexeme: "Compose", file: ^closure_parse_batch_two_probe, start: 22, end: 29 },
-    Token { class: ^dag_token_lt, lexeme: "<", file: ^closure_parse_batch_two_probe, start: 29, end: 30 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^closure_parse_batch_two_probe, start: 30, end: 33 },
-    Token { class: ^dag_token_comma, lexeme: ",", file: ^closure_parse_batch_two_probe, start: 33, end: 34 },
-    Token { class: ^dag_token_ident, lexeme: "W", file: ^closure_parse_batch_two_probe, start: 35, end: 36 },
-    Token { class: ^dag_token_lt, lexeme: "<", file: ^closure_parse_batch_two_probe, start: 36, end: 37 },
-    Token { class: ^dag_token_int_literal, lexeme: "8", file: ^closure_parse_batch_two_probe, start: 37, end: 38 },
-    Token { class: ^dag_token_gt, lexeme: ">", file: ^closure_parse_batch_two_probe, start: 38, end: 39 },
-    Token { class: ^dag_token_gt, lexeme: ">", file: ^closure_parse_batch_two_probe, start: 39, end: 40 }
+fn cb2_stream_0() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_type, lexeme: "type", file: ^closure_parse_batch_two_probe, start: 12, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "I8", file: ^closure_parse_batch_two_probe, start: 17, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_eq, lexeme: "=", file: ^closure_parse_batch_two_probe, start: 20, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Compose", file: ^closure_parse_batch_two_probe, start: 22, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lt, lexeme: "<", file: ^closure_parse_batch_two_probe, start: 29, end: 30 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^closure_parse_batch_two_probe, start: 30, end: 33 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_comma, lexeme: ",", file: ^closure_parse_batch_two_probe, start: 33, end: 34 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "W", file: ^closure_parse_batch_two_probe, start: 35, end: 36 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lt, lexeme: "<", file: ^closure_parse_batch_two_probe, start: 36, end: 37 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_int_literal, lexeme: "8", file: ^closure_parse_batch_two_probe, start: 37, end: 38 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_gt, lexeme: ">", file: ^closure_parse_batch_two_probe, start: 38, end: 39 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_gt, lexeme: ">", file: ^closure_parse_batch_two_probe, start: 39, end: 40 }
   ])
 }
 
 test fn cb2_fidelity_0() -> Bool {
-  supplied_stream_matches_tokenize(
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(
     text: "module m.t\n\ntype I8 = Compose<Int, W<8>>\n",
     file: ^closure_parse_batch_two_probe,
     supplied: cb2_stream_0()
   )
 }
-fn cb2_stream_1() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_type, lexeme: "type", file: ^closure_parse_batch_two_probe, start: 12, end: 16 },
-    Token { class: ^dag_token_ident, lexeme: "T", file: ^closure_parse_batch_two_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_eq, lexeme: "=", file: ^closure_parse_batch_two_probe, start: 19, end: 20 },
-    Token { class: ^dag_token_int_literal, lexeme: "8", file: ^closure_parse_batch_two_probe, start: 21, end: 22 }
+fn cb2_stream_1() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_type, lexeme: "type", file: ^closure_parse_batch_two_probe, start: 12, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "T", file: ^closure_parse_batch_two_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_eq, lexeme: "=", file: ^closure_parse_batch_two_probe, start: 19, end: 20 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_int_literal, lexeme: "8", file: ^closure_parse_batch_two_probe, start: 21, end: 22 }
   ])
 }
 
 test fn cb2_fidelity_1() -> Bool {
-  supplied_stream_matches_tokenize(
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(
     text: "module m.t\n\ntype T = 8\n",
     file: ^closure_parse_batch_two_probe,
     supplied: cb2_stream_1()
   )
 }
-fn cb2_stream_2() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^closure_parse_batch_two_probe, start: 12, end: 14 },
-    Token { class: ^dag_token_ident, lexeme: "f", file: ^closure_parse_batch_two_probe, start: 15, end: 16 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 16, end: 17 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_ident, lexeme: "Q", file: ^closure_parse_batch_two_probe, start: 20, end: 21 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 21, end: 22 },
-    Token { class: ^dag_token_arrow, lexeme: "->", file: ^closure_parse_batch_two_probe, start: 23, end: 25 },
-    Token { class: ^dag_token_ident, lexeme: "Q", file: ^closure_parse_batch_two_probe, start: 26, end: 27 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 32, end: 38 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 39, end: 40 }
+fn cb2_stream_2() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^closure_parse_batch_two_probe, start: 12, end: 14 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "f", file: ^closure_parse_batch_two_probe, start: 15, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 16, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Q", file: ^closure_parse_batch_two_probe, start: 20, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 21, end: 22 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_arrow, lexeme: "->", file: ^closure_parse_batch_two_probe, start: 23, end: 25 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Q", file: ^closure_parse_batch_two_probe, start: 26, end: 27 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 32, end: 38 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 39, end: 40 }
   ])
 }
 
 test fn cb2_fidelity_2() -> Bool {
-  supplied_stream_matches_tokenize(
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(
     text: "module m.t\n\nfn f(x: Q) -> Q {\n  module\n}\n",
     file: ^closure_parse_batch_two_probe,
     supplied: cb2_stream_2()
   )
 }
-fn cb2_stream_3() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^closure_parse_batch_two_probe, start: 12, end: 14 },
-    Token { class: ^dag_token_ident, lexeme: "f", file: ^closure_parse_batch_two_probe, start: 15, end: 16 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 16, end: 17 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_ident, lexeme: "Q", file: ^closure_parse_batch_two_probe, start: 20, end: 21 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 21, end: 22 },
-    Token { class: ^dag_token_arrow, lexeme: "->", file: ^closure_parse_batch_two_probe, start: 23, end: 25 },
-    Token { class: ^dag_token_ident, lexeme: "Q", file: ^closure_parse_batch_two_probe, start: 26, end: 27 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_kw_alias, lexeme: "alias", file: ^closure_parse_batch_two_probe, start: 32, end: 37 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 38, end: 39 }
+fn cb2_stream_3() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^closure_parse_batch_two_probe, start: 12, end: 14 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "f", file: ^closure_parse_batch_two_probe, start: 15, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 16, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Q", file: ^closure_parse_batch_two_probe, start: 20, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 21, end: 22 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_arrow, lexeme: "->", file: ^closure_parse_batch_two_probe, start: 23, end: 25 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Q", file: ^closure_parse_batch_two_probe, start: 26, end: 27 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_alias, lexeme: "alias", file: ^closure_parse_batch_two_probe, start: 32, end: 37 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 38, end: 39 }
   ])
 }
 
 test fn cb2_fidelity_3() -> Bool {
-  supplied_stream_matches_tokenize(
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(
     text: "module m.t\n\nfn f(x: Q) -> Q {\n  alias\n}\n",
     file: ^closure_parse_batch_two_probe,
     supplied: cb2_stream_3()
   )
 }
-fn cb2_stream_4() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_type, lexeme: "type", file: ^closure_parse_batch_two_probe, start: 12, end: 16 },
-    Token { class: ^dag_token_ident, lexeme: "S", file: ^closure_parse_batch_two_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_eq, lexeme: "=", file: ^closure_parse_batch_two_probe, start: 19, end: 20 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 21, end: 22 },
-    Token { class: ^dag_token_ident, lexeme: "p", file: ^closure_parse_batch_two_probe, start: 23, end: 24 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 24, end: 25 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^closure_parse_batch_two_probe, start: 26, end: 29 },
-    Token { class: ^dag_token_comma, lexeme: ",", file: ^closure_parse_batch_two_probe, start: 29, end: 30 },
-    Token { class: ^dag_token_ident, lexeme: "c", file: ^closure_parse_batch_two_probe, start: 31, end: 32 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 32, end: 33 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^closure_parse_batch_two_probe, start: 34, end: 37 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 38, end: 39 }
+fn cb2_stream_4() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_type, lexeme: "type", file: ^closure_parse_batch_two_probe, start: 12, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "S", file: ^closure_parse_batch_two_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_eq, lexeme: "=", file: ^closure_parse_batch_two_probe, start: 19, end: 20 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 21, end: 22 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "p", file: ^closure_parse_batch_two_probe, start: 23, end: 24 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 24, end: 25 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^closure_parse_batch_two_probe, start: 26, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_comma, lexeme: ",", file: ^closure_parse_batch_two_probe, start: 29, end: 30 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "c", file: ^closure_parse_batch_two_probe, start: 31, end: 32 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 32, end: 33 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^closure_parse_batch_two_probe, start: 34, end: 37 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 38, end: 39 }
   ])
 }
 
 test fn cb2_fidelity_4() -> Bool {
-  supplied_stream_matches_tokenize(
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(
     text: "module m.t\n\ntype S = { p: Int, c: Int }\n",
     file: ^closure_parse_batch_two_probe,
     supplied: cb2_stream_4()
   )
 }
-fn cb2_stream_5() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^closure_parse_batch_two_probe, start: 12, end: 14 },
-    Token { class: ^dag_token_ident, lexeme: "q", file: ^closure_parse_batch_two_probe, start: 15, end: 16 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 16, end: 17 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^closure_parse_batch_two_probe, start: 20, end: 23 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 23, end: 24 },
-    Token { class: ^dag_token_arrow, lexeme: "->", file: ^closure_parse_batch_two_probe, start: 25, end: 27 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^closure_parse_batch_two_probe, start: 28, end: 31 },
-    Token { class: ^dag_token_ident, lexeme: "admit_callers", file: ^closure_parse_batch_two_probe, start: 34, end: 47 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 47, end: 48 },
-    Token { class: ^dag_token_lbracket, lexeme: "[", file: ^closure_parse_batch_two_probe, start: 49, end: 50 },
-    Token { class: ^dag_token_ident, lexeme: "decl_ref", file: ^closure_parse_batch_two_probe, start: 50, end: 58 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 58, end: 59 },
-    Token { class: ^dag_token_ident, lexeme: "module_path", file: ^closure_parse_batch_two_probe, start: 59, end: 70 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 70, end: 71 },
-    Token { class: ^dag_token_string_literal, lexeme: "\"a\"", file: ^closure_parse_batch_two_probe, start: 72, end: 75 },
-    Token { class: ^dag_token_comma, lexeme: ",", file: ^closure_parse_batch_two_probe, start: 75, end: 76 },
-    Token { class: ^dag_token_ident, lexeme: "decl_name", file: ^closure_parse_batch_two_probe, start: 77, end: 86 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 86, end: 87 },
-    Token { class: ^dag_token_string_literal, lexeme: "\"c\"", file: ^closure_parse_batch_two_probe, start: 88, end: 91 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 91, end: 92 },
-    Token { class: ^dag_token_rbracket, lexeme: "]", file: ^closure_parse_batch_two_probe, start: 92, end: 93 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 94, end: 95 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 98, end: 99 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 100, end: 101 }
+fn cb2_stream_5() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^closure_parse_batch_two_probe, start: 12, end: 14 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "q", file: ^closure_parse_batch_two_probe, start: 15, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 16, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^closure_parse_batch_two_probe, start: 20, end: 23 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 23, end: 24 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_arrow, lexeme: "->", file: ^closure_parse_batch_two_probe, start: 25, end: 27 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^closure_parse_batch_two_probe, start: 28, end: 31 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "admit_callers", file: ^closure_parse_batch_two_probe, start: 34, end: 47 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 47, end: 48 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbracket, lexeme: "[", file: ^closure_parse_batch_two_probe, start: 49, end: 50 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "decl_ref", file: ^closure_parse_batch_two_probe, start: 50, end: 58 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 58, end: 59 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "module_path", file: ^closure_parse_batch_two_probe, start: 59, end: 70 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 70, end: 71 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_string_literal, lexeme: "\"a\"", file: ^closure_parse_batch_two_probe, start: 72, end: 75 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_comma, lexeme: ",", file: ^closure_parse_batch_two_probe, start: 75, end: 76 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "decl_name", file: ^closure_parse_batch_two_probe, start: 77, end: 86 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 86, end: 87 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_string_literal, lexeme: "\"c\"", file: ^closure_parse_batch_two_probe, start: 88, end: 91 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 91, end: 92 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbracket, lexeme: "]", file: ^closure_parse_batch_two_probe, start: 92, end: 93 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 94, end: 95 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 98, end: 99 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 100, end: 101 }
   ])
 }
 
 test fn cb2_fidelity_5() -> Bool {
-  supplied_stream_matches_tokenize(
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(
     text: "module m.t\n\nfn q(m: Int) -> Int\n  admit_callers: [decl_ref(module_path: \"a\", decl_name: \"c\")]\n{\n  m\n}\n",
     file: ^closure_parse_batch_two_probe,
     supplied: cb2_stream_5()
   )
 }
-fn cb2_stream_6() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^closure_parse_batch_two_probe, start: 12, end: 14 },
-    Token { class: ^dag_token_ident, lexeme: "q", file: ^closure_parse_batch_two_probe, start: 15, end: 16 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 16, end: 17 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^closure_parse_batch_two_probe, start: 20, end: 23 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 23, end: 24 },
-    Token { class: ^dag_token_arrow, lexeme: "->", file: ^closure_parse_batch_two_probe, start: 25, end: 27 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^closure_parse_batch_two_probe, start: 28, end: 31 },
-    Token { class: ^dag_token_ident, lexeme: "admit_callers", file: ^closure_parse_batch_two_probe, start: 34, end: 47 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 47, end: 48 },
-    Token { class: ^dag_token_lbracket, lexeme: "[", file: ^closure_parse_batch_two_probe, start: 49, end: 50 },
-    Token { class: ^dag_token_rbracket, lexeme: "]", file: ^closure_parse_batch_two_probe, start: 50, end: 51 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 52, end: 53 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 56, end: 57 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 58, end: 59 }
+fn cb2_stream_6() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^closure_parse_batch_two_probe, start: 12, end: 14 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "q", file: ^closure_parse_batch_two_probe, start: 15, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 16, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^closure_parse_batch_two_probe, start: 20, end: 23 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 23, end: 24 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_arrow, lexeme: "->", file: ^closure_parse_batch_two_probe, start: 25, end: 27 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^closure_parse_batch_two_probe, start: 28, end: 31 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "admit_callers", file: ^closure_parse_batch_two_probe, start: 34, end: 47 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 47, end: 48 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbracket, lexeme: "[", file: ^closure_parse_batch_two_probe, start: 49, end: 50 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbracket, lexeme: "]", file: ^closure_parse_batch_two_probe, start: 50, end: 51 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 52, end: 53 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 56, end: 57 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 58, end: 59 }
   ])
 }
 
 test fn cb2_fidelity_6() -> Bool {
-  supplied_stream_matches_tokenize(
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(
     text: "module m.t\n\nfn q(m: Int) -> Int\n  admit_callers: []\n{\n  m\n}\n",
     file: ^closure_parse_batch_two_probe,
     supplied: cb2_stream_6()
   )
 }
-fn cb2_stream_7() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^closure_parse_batch_two_probe, start: 12, end: 14 },
-    Token { class: ^dag_token_ident, lexeme: "f", file: ^closure_parse_batch_two_probe, start: 15, end: 16 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 16, end: 17 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_ident, lexeme: "Bool", file: ^closure_parse_batch_two_probe, start: 20, end: 24 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 24, end: 25 },
-    Token { class: ^dag_token_arrow, lexeme: "->", file: ^closure_parse_batch_two_probe, start: 26, end: 28 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^closure_parse_batch_two_probe, start: 29, end: 32 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 33, end: 34 },
-    Token { class: ^dag_token_kw_if, lexeme: "if", file: ^closure_parse_batch_two_probe, start: 37, end: 39 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 40, end: 41 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 42, end: 43 },
-    Token { class: ^dag_token_kw_return, lexeme: "return", file: ^closure_parse_batch_two_probe, start: 48, end: 54 },
-    Token { class: ^dag_token_int_literal, lexeme: "1", file: ^closure_parse_batch_two_probe, start: 55, end: 56 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 59, end: 60 },
-    Token { class: ^dag_token_int_literal, lexeme: "2", file: ^closure_parse_batch_two_probe, start: 63, end: 64 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 65, end: 66 }
+fn cb2_stream_7() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^closure_parse_batch_two_probe, start: 12, end: 14 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "f", file: ^closure_parse_batch_two_probe, start: 15, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 16, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Bool", file: ^closure_parse_batch_two_probe, start: 20, end: 24 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 24, end: 25 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_arrow, lexeme: "->", file: ^closure_parse_batch_two_probe, start: 26, end: 28 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^closure_parse_batch_two_probe, start: 29, end: 32 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 33, end: 34 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_if, lexeme: "if", file: ^closure_parse_batch_two_probe, start: 37, end: 39 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 40, end: 41 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 42, end: 43 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_return, lexeme: "return", file: ^closure_parse_batch_two_probe, start: 48, end: 54 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_int_literal, lexeme: "1", file: ^closure_parse_batch_two_probe, start: 55, end: 56 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 59, end: 60 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_int_literal, lexeme: "2", file: ^closure_parse_batch_two_probe, start: 63, end: 64 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 65, end: 66 }
   ])
 }
 
 test fn cb2_fidelity_7() -> Bool {
-  supplied_stream_matches_tokenize(
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(
     text: "module m.t\n\nfn f(x: Bool) -> Int {\n  if x {\n    return 1\n  }\n  2\n}\n",
     file: ^closure_parse_batch_two_probe,
     supplied: cb2_stream_7()
   )
 }
-fn cb2_stream_8() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^closure_parse_batch_two_probe, start: 12, end: 14 },
-    Token { class: ^dag_token_ident, lexeme: "a_value_node_projection", file: ^closure_parse_batch_two_probe, start: 15, end: 38 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 38, end: 39 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 39, end: 40 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 40, end: 41 },
-    Token { class: ^dag_token_ident, lexeme: "V", file: ^closure_parse_batch_two_probe, start: 42, end: 43 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 43, end: 44 },
-    Token { class: ^dag_token_arrow, lexeme: "->", file: ^closure_parse_batch_two_probe, start: 45, end: 47 },
-    Token { class: ^dag_token_ident, lexeme: "P", file: ^closure_parse_batch_two_probe, start: 48, end: 49 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 50, end: 51 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 54, end: 55 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 56, end: 57 },
-    Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^closure_parse_batch_two_probe, start: 59, end: 61 },
-    Token { class: ^dag_token_ident, lexeme: "b_node_projection", file: ^closure_parse_batch_two_probe, start: 62, end: 79 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 79, end: 80 },
-    Token { class: ^dag_token_ident, lexeme: "v", file: ^closure_parse_batch_two_probe, start: 80, end: 81 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 81, end: 82 },
-    Token { class: ^dag_token_ident, lexeme: "V", file: ^closure_parse_batch_two_probe, start: 83, end: 84 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 84, end: 85 },
-    Token { class: ^dag_token_arrow, lexeme: "->", file: ^closure_parse_batch_two_probe, start: 86, end: 88 },
-    Token { class: ^dag_token_ident, lexeme: "P", file: ^closure_parse_batch_two_probe, start: 89, end: 90 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 91, end: 92 },
-    Token { class: ^dag_token_ident, lexeme: "v", file: ^closure_parse_batch_two_probe, start: 95, end: 96 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 97, end: 98 }
+fn cb2_stream_8() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^closure_parse_batch_two_probe, start: 12, end: 14 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "a_value_node_projection", file: ^closure_parse_batch_two_probe, start: 15, end: 38 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 38, end: 39 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 39, end: 40 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 40, end: 41 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "V", file: ^closure_parse_batch_two_probe, start: 42, end: 43 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 43, end: 44 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_arrow, lexeme: "->", file: ^closure_parse_batch_two_probe, start: 45, end: 47 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "P", file: ^closure_parse_batch_two_probe, start: 48, end: 49 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 50, end: 51 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 54, end: 55 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 56, end: 57 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^closure_parse_batch_two_probe, start: 59, end: 61 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "b_node_projection", file: ^closure_parse_batch_two_probe, start: 62, end: 79 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 79, end: 80 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "v", file: ^closure_parse_batch_two_probe, start: 80, end: 81 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 81, end: 82 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "V", file: ^closure_parse_batch_two_probe, start: 83, end: 84 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 84, end: 85 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_arrow, lexeme: "->", file: ^closure_parse_batch_two_probe, start: 86, end: 88 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "P", file: ^closure_parse_batch_two_probe, start: 89, end: 90 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 91, end: 92 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "v", file: ^closure_parse_batch_two_probe, start: 95, end: 96 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 97, end: 98 }
   ])
 }
 
 test fn cb2_fidelity_8() -> Bool {
-  supplied_stream_matches_tokenize(
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(
     text: "module m.t\n\nfn a_value_node_projection(x: V) -> P {\n  x\n}\n\nfn b_node_projection(v: V) -> P {\n  v\n}\n",
     file: ^closure_parse_batch_two_probe,
     supplied: cb2_stream_8()
   )
 }
-fn cb2_stream_9() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^closure_parse_batch_two_probe, start: 12, end: 14 },
-    Token { class: ^dag_token_ident, lexeme: "a_node_projection", file: ^closure_parse_batch_two_probe, start: 15, end: 32 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 32, end: 33 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 33, end: 34 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 34, end: 35 },
-    Token { class: ^dag_token_ident, lexeme: "V", file: ^closure_parse_batch_two_probe, start: 36, end: 37 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 37, end: 38 },
-    Token { class: ^dag_token_arrow, lexeme: "->", file: ^closure_parse_batch_two_probe, start: 39, end: 41 },
-    Token { class: ^dag_token_ident, lexeme: "P", file: ^closure_parse_batch_two_probe, start: 42, end: 43 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 44, end: 45 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 48, end: 49 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 50, end: 51 }
+fn cb2_stream_9() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^closure_parse_batch_two_probe, start: 12, end: 14 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "a_node_projection", file: ^closure_parse_batch_two_probe, start: 15, end: 32 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 32, end: 33 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 33, end: 34 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 34, end: 35 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "V", file: ^closure_parse_batch_two_probe, start: 36, end: 37 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 37, end: 38 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_arrow, lexeme: "->", file: ^closure_parse_batch_two_probe, start: 39, end: 41 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "P", file: ^closure_parse_batch_two_probe, start: 42, end: 43 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 44, end: 45 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 48, end: 49 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 50, end: 51 }
   ])
 }
 
 test fn cb2_fidelity_9() -> Bool {
-  supplied_stream_matches_tokenize(
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(
     text: "module m.t\n\nfn a_node_projection(x: V) -> P {\n  x\n}\n",
     file: ^closure_parse_batch_two_probe,
     supplied: cb2_stream_9()
   )
 }
-fn cb2_stream_10() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
-    Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
-    Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^closure_parse_batch_two_probe, start: 12, end: 14 },
-    Token { class: ^dag_token_ident, lexeme: "a", file: ^closure_parse_batch_two_probe, start: 15, end: 16 },
-    Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 16, end: 17 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_ident, lexeme: "V", file: ^closure_parse_batch_two_probe, start: 20, end: 21 },
-    Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 21, end: 22 },
-    Token { class: ^dag_token_arrow, lexeme: "->", file: ^closure_parse_batch_two_probe, start: 23, end: 25 },
-    Token { class: ^dag_token_ident, lexeme: "P", file: ^closure_parse_batch_two_probe, start: 26, end: 27 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 28, end: 29 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 32, end: 33 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 34, end: 35 }
+fn cb2_stream_10() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^closure_parse_batch_two_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^closure_parse_batch_two_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^closure_parse_batch_two_probe, start: 8, end: 9 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "t", file: ^closure_parse_batch_two_probe, start: 9, end: 10 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_fn, lexeme: "fn", file: ^closure_parse_batch_two_probe, start: 12, end: 14 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "a", file: ^closure_parse_batch_two_probe, start: 15, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lparen, lexeme: "(", file: ^closure_parse_batch_two_probe, start: 16, end: 17 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^closure_parse_batch_two_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "V", file: ^closure_parse_batch_two_probe, start: 20, end: 21 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rparen, lexeme: ")", file: ^closure_parse_batch_two_probe, start: 21, end: 22 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_arrow, lexeme: "->", file: ^closure_parse_batch_two_probe, start: 23, end: 25 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "P", file: ^closure_parse_batch_two_probe, start: 26, end: 27 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^closure_parse_batch_two_probe, start: 28, end: 29 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^closure_parse_batch_two_probe, start: 32, end: 33 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^closure_parse_batch_two_probe, start: 34, end: 35 }
   ])
 }
 
 test fn cb2_fidelity_10() -> Bool {
-  supplied_stream_matches_tokenize(
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(
     text: "module m.t\n\nfn a(x: V) -> P {\n  x\n}\n",
     file: ^closure_parse_batch_two_probe,
     supplied: cb2_stream_10()

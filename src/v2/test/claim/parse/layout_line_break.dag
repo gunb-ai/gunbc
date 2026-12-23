@@ -1,124 +1,68 @@
 module v2.test.claim.parse.layout_line_break
 
-import v2.compiler.parse { ParseArtifact, parse_module, parse_module_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar }
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag { dag_lex }
-import std.algebra { length, list_at_optional }
-import std.types { List }
 
-import v2.std.compilers.lexing {
-  LineBreakAnswer,
-  LineBreakInGap,
-  LineBreakUnknownWithoutSource,
-  NoLineBreakInGap,
-  Token,
-  TokenStream,
-  token_stream_all,
-  token_stream_layout,
-  token_stream_line_break_before,
-  token_stream_new
-}
-import v2.std.diagnostic {
-  Accepted,
-  ByteRange,
-  DeclarationLocus,
-  InvariantPortLocus,
-  NodeLocus,
-  Outcome,
-  Rejected,
-  SourcePortLocus,
-  Textual,
-  WholeFile,
-  diagnostics_fatal
-}
-import v2.std.grammar {
-  AfterLineBreak,
-  GrammarExpr,
-  GrammarProduction,
-  GrammarRoot,
-  ModeledGrammar,
-  RefuseOnMatch,
-  Repeat,
-  Sequence,
-  Choice,
-  StampClass,
-  Terminal,
-  grammar_atom,
-  grammar_empty_sync_tokens
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol, content_hash }
-import std.optional { Absent, Present }
-import v2.std.parse_refusal_reason {
-  FnExpressionBodyMissingAfterEq,
-  LayoutUnknownWithoutSource,
-  ParseRefusalReason,
-  parse_refusal_reason_symbol
-}
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data same_line_text: String = "x - 1"
 
 data next_line_text: String = "x\n- 1"
 
-fn lexed(text: String, file: Symbol) -> Outcome<TokenStream> {
+fn lexed(text: String, file: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.compilers.lexing.TokenStream> {
   tokenize_prepared(text: text, file: file, prepared: dag_prepared_lex())
 }
 
-fn gap_before_second(stream: TokenStream) -> LineBreakAnswer {
-  match list_at_optional(xs: token_stream_all(stream: stream), index: 0) {
-    Absent => NoLineBreakInGap
-    Present { value: _ } =>
-      match list_at_optional(xs: token_stream_all(stream: stream), index: 1) {
-        Absent => NoLineBreakInGap
-        Present { value: second } =>
-          token_stream_line_break_before(layout: token_stream_layout(stream: stream), token_start: second.start)
+fn gap_before_second(stream: v2.std.compilers.lexing.TokenStream) -> v2.std.compilers.lexing.LineBreakAnswer {
+  match std.algebra.list_at_optional(xs: v2.std.compilers.lexing.token_stream_all(stream: stream), index: 0) {
+    std.optional.Absent => v2.std.compilers.lexing.NoLineBreakInGap
+    std.optional.Present { value: _ } =>
+      match std.algebra.list_at_optional(xs: v2.std.compilers.lexing.token_stream_all(stream: stream), index: 1) {
+        std.optional.Absent => v2.std.compilers.lexing.NoLineBreakInGap
+        std.optional.Present { value: second } =>
+          v2.std.compilers.lexing.token_stream_line_break_before(layout: v2.std.compilers.lexing.token_stream_layout(stream: stream), token_start: second.start)
       }
   }
 }
 
-fn token_at_same(a: List<Token>, b: List<Token>, index: Int) -> Bool {
-  match list_at_optional(xs: a, index: index) {
-    Absent => false
-    Present { value: ta } =>
-      match list_at_optional(xs: b, index: index) {
-        Absent => false
-        Present { value: tb } => token_same(a: ta, b: tb)
+fn token_at_same(a: std.types.List<v2.std.compilers.lexing.Token>, b: std.types.List<v2.std.compilers.lexing.Token>, index: Int) -> Bool {
+  match std.algebra.list_at_optional(xs: a, index: index) {
+    std.optional.Absent => false
+    std.optional.Present { value: ta } =>
+      match std.algebra.list_at_optional(xs: b, index: index) {
+        std.optional.Absent => false
+        std.optional.Present { value: tb } => token_same(a: ta, b: tb)
       }
   }
 }
 
-fn tokens_agree(a: List<Token>, b: List<Token>) -> Bool {
-  (length(xs: a) == 3) && (length(xs: b) == 3)
+fn tokens_agree(a: std.types.List<v2.std.compilers.lexing.Token>, b: std.types.List<v2.std.compilers.lexing.Token>) -> Bool {
+  (std.algebra.length(xs: a) == 3) && (std.algebra.length(xs: b) == 3)
     && token_at_same(a: a, b: b, index: 0)
     && token_at_same(a: a, b: b, index: 1)
     && token_at_same(a: a, b: b, index: 2)
 }
 
-fn token_same(a: Token, b: Token) -> Bool {
+fn token_same(a: v2.std.compilers.lexing.Token, b: v2.std.compilers.lexing.Token) -> Bool {
   (a.class == b.class) && (a.start == b.start) && (a.end == b.end)
 }
 
 test fn same_tokens_different_layout_is_told_apart_by_the_source_holds() -> Bool {
   match lexed(text: same_line_text, file: ^layout_same) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: same, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: same, diagnostics: _ } =>
       match lexed(text: next_line_text, file: ^layout_same) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: next, diagnostics: _ } =>
-          tokens_agree(a: token_stream_all(stream: same), b: token_stream_all(stream: next))
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: next, diagnostics: _ } =>
+          tokens_agree(a: v2.std.compilers.lexing.token_stream_all(stream: same), b: v2.std.compilers.lexing.token_stream_all(stream: next))
             && match gap_before_second(stream: same) {
-              NoLineBreakInGap => true
-              LineBreakInGap => false
-              LineBreakUnknownWithoutSource => false
+              v2.std.compilers.lexing.NoLineBreakInGap => true
+              v2.std.compilers.lexing.LineBreakInGap => false
+              v2.std.compilers.lexing.LineBreakUnknownWithoutSource => false
             }
             && match gap_before_second(stream: next) {
-              LineBreakInGap => true
-              NoLineBreakInGap => false
-              LineBreakUnknownWithoutSource => false
+              v2.std.compilers.lexing.LineBreakInGap => true
+              v2.std.compilers.lexing.NoLineBreakInGap => false
+              v2.std.compilers.lexing.LineBreakUnknownWithoutSource => false
             }
       }
   }
@@ -126,121 +70,121 @@ test fn same_tokens_different_layout_is_told_apart_by_the_source_holds() -> Bool
 
 test fn a_stream_without_source_answers_unknown_holds() -> Bool {
   match lexed(text: next_line_text, file: ^layout_unknown) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: next, diagnostics: _ } =>
-      match gap_before_second(stream: token_stream_new(all: token_stream_all(stream: next))) {
-        LineBreakUnknownWithoutSource => true
-        LineBreakInGap => false
-        NoLineBreakInGap => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: next, diagnostics: _ } =>
+      match gap_before_second(stream: v2.std.compilers.lexing.token_stream_new(all: v2.std.compilers.lexing.token_stream_all(stream: next))) {
+        v2.std.compilers.lexing.LineBreakUnknownWithoutSource => true
+        v2.std.compilers.lexing.LineBreakInGap => false
+        v2.std.compilers.lexing.NoLineBreakInGap => false
       }
   }
 }
 
 data identity_module_text: String = "module probe.layout_identity\n\ndata d: Int = x + 1\n"
 
-fn identity_parse(stream: TokenStream) -> Outcome<ParseArtifact> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: prepared, diagnostics: _ } =>
-      parse_module_prepared(tokens: stream, prepared: prepared)
+fn identity_parse(stream: v2.std.compilers.lexing.TokenStream) -> v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.compiler.parse.parse_module_prepared(tokens: stream, prepared: prepared)
   }
 }
 
 test fn carrying_the_source_changes_no_parse_tree_holds() -> Bool {
   match lexed(text: identity_module_text, file: ^layout_identity) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: with_source, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: with_source, diagnostics: _ } =>
       match identity_parse(stream: with_source) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: a, diagnostics: _ } =>
-          match identity_parse(stream: token_stream_new(all: token_stream_all(stream: with_source))) {
-            Rejected { diagnostics: _ } => false
-            Accepted { value: b, diagnostics: _ } => content_hash(n: a.tree) == content_hash(n: b.tree)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
+          match identity_parse(stream: v2.std.compilers.lexing.token_stream_new(all: v2.std.compilers.lexing.token_stream_all(stream: with_source))) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
+            v2.std.diagnostic.Accepted { value: b, diagnostics: _ } => v2.std.node.content_hash(n: a.tree) == v2.std.node.content_hash(n: b.tree)
           }
       }
   }
 }
 
-fn lb_terminal(class: Symbol) -> GrammarExpr {
-  Terminal { token_class: class, stamp: StampClass }
+fn lb_terminal(class: v2.std.node.Symbol) -> v2.std.grammar.GrammarExpr {
+  v2.std.grammar.Terminal { token_class: class, stamp: v2.std.grammar.StampClass }
 }
 
-fn lb_root() -> GrammarRoot {
-  GrammarRoot {
+fn lb_root() -> v2.std.grammar.GrammarRoot {
+  v2.std.grammar.GrammarRoot {
     start: ^lb_start,
     productions: [
-      GrammarProduction {
+      v2.std.grammar.GrammarProduction {
         name: ^lb_start,
-        expression: Sequence {
+        expression: v2.std.grammar.Sequence {
           left: lb_terminal(class: ^dag_token_ident),
-          right: Repeat {
-            element: Choice {
-              left: RefuseOnMatch {
-                element: AfterLineBreak { element: lb_terminal(class: ^dag_token_minus) },
-                reason: FnExpressionBodyMissingAfterEq
+          right: v2.std.grammar.Repeat {
+            element: v2.std.grammar.Choice {
+              left: v2.std.grammar.RefuseOnMatch {
+                element: v2.std.grammar.AfterLineBreak { element: lb_terminal(class: ^dag_token_minus) },
+                reason: v2.std.parse_refusal_reason.FnExpressionBodyMissingAfterEq
               },
-              right: Sequence { left: lb_terminal(class: ^dag_token_minus), right: lb_terminal(class: ^dag_token_int_literal) }
+              right: v2.std.grammar.Sequence { left: lb_terminal(class: ^dag_token_minus), right: lb_terminal(class: ^dag_token_int_literal) }
             }
           }
         },
-        emitted: grammar_atom(identity: ^lb_start)
+        emitted: v2.std.grammar.grammar_atom(identity: ^lb_start)
       }
     ],
-    sync_tokens: grammar_empty_sync_tokens()
+    sync_tokens: v2.std.grammar.grammar_empty_sync_tokens()
   }
 }
 
-fn lb_parse(stream: TokenStream) -> Outcome<ParseArtifact> {
-  parse_module(tokens: stream, grammar: ModeledGrammar { root: lb_root() })
+fn lb_parse(stream: v2.std.compilers.lexing.TokenStream) -> v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact> {
+  v2.compiler.parse.parse_module(tokens: stream, grammar: v2.std.grammar.ModeledGrammar { root: lb_root() })
 }
 
-fn fatal_is(parsed: Outcome<ParseArtifact>, reason: ParseRefusalReason, file: Symbol, start: Int, end: Int) -> Bool {
+fn fatal_is(parsed: v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact>, reason: v2.std.parse_refusal_reason.ParseRefusalReason, file: v2.std.node.Symbol, start: Int, end: Int) -> Bool {
   match parsed {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } =>
-      let fatal = diagnostics_fatal(d: d)
-      (fatal.reason == parse_refusal_reason_symbol(reason: reason))
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      let fatal = v2.std.diagnostic.diagnostics_fatal(d: d)
+      (fatal.reason == v2.std.parse_refusal_reason.parse_refusal_reason_symbol(reason: reason))
         && match fatal.at {
-          SourcePortLocus { anchor: _, file: f, extent: extent } =>
+          v2.std.diagnostic.SourcePortLocus { anchor: _, file: f, extent: extent } =>
             (f == file)
               && match extent {
-                ByteRange { start: s, end: e } => (s == start) && (e == end)
-                WholeFile => false
+                v2.std.diagnostic.ByteRange { start: s, end: e } => (s == start) && (e == end)
+                v2.std.diagnostic.WholeFile => false
               }
-          Textual { file: _, extent: _ } => false
-          NodeLocus { anchor: _ } => false
-          InvariantPortLocus { anchor: _, invariant: _ } => false
-          DeclarationLocus { declaration: _ } => false
+          v2.std.diagnostic.Textual { file: _, extent: _ } => false
+          v2.std.diagnostic.NodeLocus { anchor: _ } => false
+          v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => false
+          v2.std.diagnostic.DeclarationLocus { declaration: _ } => false
         }
   }
 }
 
 test fn a_same_line_minus_continues_holds() -> Bool {
   match lexed(text: same_line_text, file: ^lb_same) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: stream, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
       match lb_parse(stream: stream) {
-        Accepted { value: _, diagnostics: _ } => true
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
   }
 }
 
 test fn a_next_line_minus_refuses_at_the_minus_holds() -> Bool {
   match lexed(text: next_line_text, file: ^lb_next) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: stream, diagnostics: _ } =>
-      fatal_is(parsed: lb_parse(stream: stream), reason: FnExpressionBodyMissingAfterEq, file: ^lb_next, start: 2, end: 3)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
+      fatal_is(parsed: lb_parse(stream: stream), reason: v2.std.parse_refusal_reason.FnExpressionBodyMissingAfterEq, file: ^lb_next, start: 2, end: 3)
   }
 }
 
 test fn a_layout_question_without_source_refuses_holds() -> Bool {
   match lexed(text: same_line_text, file: ^lb_unknown) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: stream, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
       fatal_is(
-        parsed: lb_parse(stream: token_stream_new(all: token_stream_all(stream: stream))),
-        reason: LayoutUnknownWithoutSource,
+        parsed: lb_parse(stream: v2.std.compilers.lexing.token_stream_new(all: v2.std.compilers.lexing.token_stream_all(stream: stream))),
+        reason: v2.std.parse_refusal_reason.LayoutUnknownWithoutSource,
         file: ^lb_unknown,
         start: 2,
         end: 3
@@ -252,15 +196,15 @@ data string_line_feed_text: String = "x \"a\nb\" - 1"
 
 test fn a_line_feed_inside_a_token_is_not_layout_holds() -> Bool {
   match lexed(text: string_line_feed_text, file: ^layout_string) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: stream, diagnostics: _ } =>
-      match list_at_optional(xs: token_stream_all(stream: stream), index: 2) {
-        Absent => false
-        Present { value: minus } =>
-          match token_stream_line_break_before(layout: token_stream_layout(stream: stream), token_start: minus.start) {
-            NoLineBreakInGap => true
-            LineBreakInGap => false
-            LineBreakUnknownWithoutSource => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
+      match std.algebra.list_at_optional(xs: v2.std.compilers.lexing.token_stream_all(stream: stream), index: 2) {
+        std.optional.Absent => false
+        std.optional.Present { value: minus } =>
+          match v2.std.compilers.lexing.token_stream_line_break_before(layout: v2.std.compilers.lexing.token_stream_layout(stream: stream), token_start: minus.start) {
+            v2.std.compilers.lexing.NoLineBreakInGap => true
+            v2.std.compilers.lexing.LineBreakInGap => false
+            v2.std.compilers.lexing.LineBreakUnknownWithoutSource => false
           }
       }
   }

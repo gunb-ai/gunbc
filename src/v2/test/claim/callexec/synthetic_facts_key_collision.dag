@@ -1,32 +1,19 @@
 module v2.test.claim.callexec.synthetic_facts_key_collision
 
-import v2.test.claim.callexec.declaration_reference_eval {
-  cref_bool_pair_source,
-  cref_source
-}
-import v2.compiler.infer { infer_entries_for_tree, inferred_facts_grounding_derived }
-import v2.compiler.inferred_tree { InferredFacts }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.compiler.resolve { ResolvedTree }
-import v2.std.node { Node }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import std.algebra { Cons, Empty, fold_list, length, map_lookup, map_support_keys }
-import std.types { List, Map }
-import v2.std.runtime { runtime_value_conj_node }
 
-fn sfk_entries(o: Outcome<ResolvedTree>) -> Optional<Map<Node, List<InferredFacts>>> {
+fn sfk_entries(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> std.optional.Optional<std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>>> {
   match o {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer_entries_for_tree(tree: resolved) {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: entries, diagnostics: _ } => optional_present(value: entries)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer_entries_for_tree(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: entries, diagnostics: _ } => std.optional.optional_present(value: entries)
       }
   }
 }
 
-fn sfk_key() -> Node {
-  runtime_value_conj_node(children: Empty)
+fn sfk_key() -> v2.std.node.Node {
+  v2.std.runtime.runtime_value_conj_node(children: std.algebra.Empty)
 }
 
 type SfkCounts {
@@ -35,42 +22,42 @@ type SfkCounts {
   derived_under_key: Int
 }
 
-fn sfk_counts(o: Outcome<ResolvedTree>) -> SfkCounts {
+fn sfk_counts(o: v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree>) -> SfkCounts {
   match sfk_entries(o: o) {
-    Absent => SfkCounts { produced: false, under_key: 0, derived_under_key: 0 }
-    Present { value: entries } =>
+    std.optional.Absent => SfkCounts { produced: false, under_key: 0, derived_under_key: 0 }
+    std.optional.Present { value: entries } =>
       SfkCounts {
         produced: sfk_nonempty(entries: entries),
-        under_key: length(xs: sfk_facts_under_key(entries: entries)),
-        derived_under_key: fold_list(
+        under_key: std.algebra.length(xs: sfk_facts_under_key(entries: entries)),
+        derived_under_key: std.algebra.fold_list(
           xs: sfk_facts_under_key(entries: entries),
           empty: 0,
-          cons: fn(rest, facts) { if inferred_facts_grounding_derived(facts: facts) { rest + 1 } else { rest } }
+          cons: fn(rest, facts) { if v2.compiler.infer.inferred_facts_grounding_derived(facts: facts) { rest + 1 } else { rest } }
         )
       }
   }
 }
 
-fn sfk_facts_under_key(entries: Map<Node, List<InferredFacts>>) -> List<InferredFacts> {
-  match map_lookup(m: entries, key: sfk_key()) {
-    Present { value: xs } => xs
-    Absent => Empty
+fn sfk_facts_under_key(entries: std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>>) -> std.types.List<v2.compiler.inferred_tree.InferredFacts> {
+  match std.algebra.map_lookup(m: entries, key: sfk_key()) {
+    std.optional.Present { value: xs } => xs
+    std.optional.Absent => std.algebra.Empty
   }
 }
 
-fn sfk_nonempty(entries: Map<Node, List<InferredFacts>>) -> Bool {
-  match map_support_keys(m: entries) {
-    Cons { head: _, tail: _ } => true
-    Empty => false
+fn sfk_nonempty(entries: std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>>) -> Bool {
+  match std.algebra.map_support_keys(m: entries) {
+    std.algebra.Cons { head: _, tail: _ } => true
+    std.algebra.Empty => false
   }
 }
 
 fn sfk_cref_source_counts() -> SfkCounts {
-  sfk_counts(o: cref_source())
+  sfk_counts(o: v2.test.claim.callexec.declaration_reference_eval.cref_source())
 }
 
 fn sfk_bool_pair_counts() -> SfkCounts {
-  sfk_counts(o: cref_bool_pair_source())
+  sfk_counts(o: v2.test.claim.callexec.declaration_reference_eval.cref_bool_pair_source())
 }
 
 test fn sfk_infer_produces_entries_holds() -> Bool {

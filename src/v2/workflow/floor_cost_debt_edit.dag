@@ -1,22 +1,5 @@
 module v2.workflow.floor_cost_debt_edit
 
-import v2.compiler.tokenize { tokenize }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.compilers.lexing { LexRules, Token, token_stream_all }
-import std.algebra { Cons, Empty, contains, list_head, list_reverse, skip }
-import std.optional { Optional, Absent, Present, optional_absent, optional_present }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { Symbol }
-import v2.std.text { String }
-import std.measure { EvalStepCount }
-import std.types { GitRef, FilePath, List }
-import extdeps.git
-import v2.workflow.required_floor {
-  ClaimCeilingTier,
-  GrandfatheredTier,
-  NewWitnessTier,
-  claim_ceiling_eval_step_budget
-}
 
 type CostDebtEditReJudgeCause =
     WitnessNotDeclaredAtBase
@@ -30,10 +13,10 @@ type CostDebtWitnessEdit =
     PureConjunctRemoval { removed_conjuncts: Int }
   | ReJudgedAsNewWitness { cause: CostDebtEditReJudgeCause }
 
-fn cost_debt_edit_tier(edit: CostDebtWitnessEdit) -> ClaimCeilingTier {
+fn cost_debt_edit_tier(edit: CostDebtWitnessEdit) -> v2.workflow.required_floor.ClaimCeilingTier {
   match edit {
-    PureConjunctRemoval { removed_conjuncts: _ } => GrandfatheredTier {}
-    ReJudgedAsNewWitness { cause: _ } => NewWitnessTier {}
+    PureConjunctRemoval { removed_conjuncts: _ } => v2.workflow.required_floor.GrandfatheredTier {}
+    ReJudgedAsNewWitness { cause: _ } => v2.workflow.required_floor.NewWitnessTier {}
   }
 }
 
@@ -55,10 +38,10 @@ fn cost_debt_edit_label(edit: CostDebtWitnessEdit) -> String {
   }
 }
 
-fn cost_debt_edit_source_tokens(source: String, rules: LexRules) -> Optional<List<Token>> {
-  match tokenize(text: source, file: ^cost_debt_edit_source, rules: rules) {
-    Accepted { value: stream, diagnostics: _ } => optional_present(value: token_stream_all(stream: stream))
-    Rejected { diagnostics: _ } => optional_absent()
+fn cost_debt_edit_source_tokens(source: String, rules: v2.std.compilers.lexing.LexRules) -> std.optional.Optional<std.types.List<v2.std.compilers.lexing.Token>> {
+  match v2.compiler.tokenize.tokenize(text: source, file: ^cost_debt_edit_source, rules: rules) {
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } => std.optional.optional_present(value: v2.std.compilers.lexing.token_stream_all(stream: stream))
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
   }
 }
 
@@ -72,41 +55,41 @@ type DeclScanPhase =
 
 type DeclScan {
   phase: DeclScanPhase
-  tokens: List<Token>
+  tokens: std.types.List<v2.std.compilers.lexing.Token>
 }
 
-fn decl_scan_seek(tok: Token) -> DeclScan {
+fn decl_scan_seek(tok: v2.std.compilers.lexing.Token) -> DeclScan {
   if tok.class == ^dag_token_ident && tok.lexeme == "test" {
-    DeclScan { phase: DeclSawTest {}, tokens: Cons { head: tok, tail: Empty } }
+    DeclScan { phase: DeclSawTest {}, tokens: std.algebra.Cons { head: tok, tail: std.algebra.Empty } }
   } else {
     DeclScan { phase: DeclSeeking {}, tokens: [] }
   }
 }
 
-fn decl_scan_step(acc: DeclScan, tok: Token, function: String) -> DeclScan {
+fn decl_scan_step(acc: DeclScan, tok: v2.std.compilers.lexing.Token, function: String) -> DeclScan {
   match acc.phase {
     DeclDone => acc
     DeclSeeking => decl_scan_seek(tok: tok)
     DeclSawTest =>
       if tok.class == ^dag_token_kw_fn {
-        DeclScan { phase: DeclSawFn {}, tokens: Cons { head: tok, tail: acc.tokens } }
+        DeclScan { phase: DeclSawFn {}, tokens: std.algebra.Cons { head: tok, tail: acc.tokens } }
       } else {
         decl_scan_seek(tok: tok)
       }
     DeclSawFn =>
       if tok.class == ^dag_token_ident && tok.lexeme == function {
-        DeclScan { phase: DeclInSignature {}, tokens: Cons { head: tok, tail: acc.tokens } }
+        DeclScan { phase: DeclInSignature {}, tokens: std.algebra.Cons { head: tok, tail: acc.tokens } }
       } else {
         decl_scan_seek(tok: tok)
       }
     DeclInSignature =>
       if tok.class == ^dag_token_lbrace {
-        DeclScan { phase: DeclInBody { depth: 1 }, tokens: Cons { head: tok, tail: acc.tokens } }
+        DeclScan { phase: DeclInBody { depth: 1 }, tokens: std.algebra.Cons { head: tok, tail: acc.tokens } }
       } else {
-        DeclScan { phase: DeclInSignature {}, tokens: Cons { head: tok, tail: acc.tokens } }
+        DeclScan { phase: DeclInSignature {}, tokens: std.algebra.Cons { head: tok, tail: acc.tokens } }
       }
     DeclInBody { depth: d } => {
-      let tokens = Cons { head: tok, tail: acc.tokens }
+      let tokens = std.algebra.Cons { head: tok, tail: acc.tokens }
       if tok.class == ^dag_token_lbrace {
         DeclScan { phase: DeclInBody { depth: d + 1 }, tokens: tokens }
       } else if tok.class == ^dag_token_rbrace {
@@ -122,17 +105,17 @@ fn decl_scan_step(acc: DeclScan, tok: Token, function: String) -> DeclScan {
   }
 }
 
-fn cost_debt_edit_decl_tokens(tokens: List<Token>, function: String) -> Optional<List<Token>> {
+fn cost_debt_edit_decl_tokens(tokens: std.types.List<v2.std.compilers.lexing.Token>, function: String) -> std.optional.Optional<std.types.List<v2.std.compilers.lexing.Token>> {
   let scan = fold(tokens, init: DeclScan { phase: DeclSeeking {}, tokens: [] }, f: fn(acc, tok) {
     decl_scan_step(acc: acc, tok: tok, function: function)
   })
   match scan.phase {
-    DeclDone => optional_present(value: list_reverse(xs: scan.tokens))
-    DeclSeeking => optional_absent()
-    DeclSawTest => optional_absent()
-    DeclSawFn => optional_absent()
-    DeclInSignature => optional_absent()
-    DeclInBody { depth: _ } => optional_absent()
+    DeclDone => std.optional.optional_present(value: std.algebra.list_reverse(xs: scan.tokens))
+    DeclSeeking => std.optional.optional_absent()
+    DeclSawTest => std.optional.optional_absent()
+    DeclSawFn => std.optional.optional_absent()
+    DeclInSignature => std.optional.optional_absent()
+    DeclInBody { depth: _ } => std.optional.optional_absent()
   }
 }
 
@@ -150,14 +133,14 @@ type RemovalPhase =
   | WalkBroken
 
 type RemovalWalk {
-  head: List<Token>
+  head: std.types.List<v2.std.compilers.lexing.Token>
   phase: RemovalPhase
   removed: Int
-  prev_kept: Optional<Symbol>
+  prev_kept: std.optional.Optional<v2.std.node.Symbol>
   follower_pending: Bool
   call_path: String
   call_dotted: Bool
-  removed_calls: List<RemovedCall>
+  removed_calls: std.types.List<RemovedCall>
 }
 
 type RemovedCall {
@@ -165,11 +148,11 @@ type RemovedCall {
   dotted: Bool
 }
 
-fn removal_tokens_equal(a: Token, b: Token) -> Bool {
+fn removal_tokens_equal(a: v2.std.compilers.lexing.Token, b: v2.std.compilers.lexing.Token) -> Bool {
   a.class == b.class && a.lexeme == b.lexeme
 }
 
-fn removal_safe_follower(class: Symbol) -> Bool {
+fn removal_safe_follower(class: v2.std.node.Symbol) -> Bool {
   class == ^dag_token_and_and
     || class == ^dag_token_or_or
     || class == ^dag_token_rparen
@@ -179,10 +162,10 @@ fn removal_safe_follower(class: Symbol) -> Bool {
     || class == ^dag_token_ident
 }
 
-fn removal_operand_opener(prev: Optional<Symbol>) -> Bool {
+fn removal_operand_opener(prev: std.optional.Optional<v2.std.node.Symbol>) -> Bool {
   match prev {
-    Absent => true
-    Present { value: class } =>
+    std.optional.Absent => true
+    std.optional.Present { value: class } =>
       class == ^dag_token_and_and
         || class == ^dag_token_or_or
         || class == ^dag_token_lparen
@@ -211,25 +194,25 @@ fn removal_walk_extend_call(w: RemovalWalk, form: ConjunctForm, name: String) ->
 }
 
 fn removal_walk_commit_call(w: RemovalWalk, follower_pending: Bool) -> RemovalWalk {
-  RemovalWalk { head: w.head, phase: WalkAligned {}, removed: w.removed + 1, prev_kept: w.prev_kept, follower_pending: follower_pending, call_path: "", call_dotted: false, removed_calls: Cons { head: RemovedCall { path: w.call_path, dotted: w.call_dotted }, tail: w.removed_calls } }
+  RemovalWalk { head: w.head, phase: WalkAligned {}, removed: w.removed + 1, prev_kept: w.prev_kept, follower_pending: follower_pending, call_path: "", call_dotted: false, removed_calls: std.algebra.Cons { head: RemovedCall { path: w.call_path, dotted: w.call_dotted }, tail: w.removed_calls } }
 }
 
 fn removal_walk_broken(w: RemovalWalk) -> RemovalWalk {
   removal_walk_with_phase(w: w, phase: WalkBroken {})
 }
 
-fn removal_walk_aligned_step(w: RemovalWalk, b: Token) -> RemovalWalk {
+fn removal_walk_aligned_step(w: RemovalWalk, b: v2.std.compilers.lexing.Token) -> RemovalWalk {
   if w.follower_pending && !removal_safe_follower(class: b.class) {
     removal_walk_broken(w: w)
   } else {
     let cleared = RemovalWalk { head: w.head, phase: WalkAligned {}, removed: w.removed, prev_kept: w.prev_kept, follower_pending: false, call_path: w.call_path, call_dotted: w.call_dotted, removed_calls: w.removed_calls }
-    let head_matches = match list_head(xs: cleared.head) {
-      Absent => false
-      Present { value: h } => removal_tokens_equal(a: h, b: b)
+    let head_matches = match std.algebra.list_head(xs: cleared.head) {
+      std.optional.Absent => false
+      std.optional.Present { value: h } => removal_tokens_equal(a: h, b: b)
     }
     if head_matches {
-      let rest = skip(xs: cleared.head, n: 1)
-      RemovalWalk { head: rest, phase: WalkAligned {}, removed: cleared.removed, prev_kept: optional_present(value: b.class), follower_pending: false, call_path: cleared.call_path, call_dotted: cleared.call_dotted, removed_calls: cleared.removed_calls }
+      let rest = std.algebra.skip(xs: cleared.head, n: 1)
+      RemovalWalk { head: rest, phase: WalkAligned {}, removed: cleared.removed, prev_kept: std.optional.optional_present(value: b.class), follower_pending: false, call_path: cleared.call_path, call_dotted: cleared.call_dotted, removed_calls: cleared.removed_calls }
     } else if b.class == ^dag_token_and_and {
       removal_walk_with_phase(w: cleared, phase: WalkAfterAndAnd {})
     } else if b.class == ^dag_token_ident && removal_operand_opener(prev: cleared.prev_kept) {
@@ -248,7 +231,7 @@ fn removal_walk_call_closed(w: RemovalWalk, form: ConjunctForm) -> RemovalWalk {
   }
 }
 
-fn removal_walk_step(w: RemovalWalk, b: Token) -> RemovalWalk {
+fn removal_walk_step(w: RemovalWalk, b: v2.std.compilers.lexing.Token) -> RemovalWalk {
   match w.phase {
     WalkBroken => w
     WalkAligned => removal_walk_aligned_step(w: w, b: b)
@@ -294,17 +277,17 @@ fn removal_walk_step(w: RemovalWalk, b: Token) -> RemovalWalk {
 }
 
 fn cost_debt_edit_from_decl_tokens(
-  base: List<Token>,
-  head: List<Token>,
-  base_file: List<Token>,
-  test_fn_identities: List<String>
+  base: std.types.List<v2.std.compilers.lexing.Token>,
+  head: std.types.List<v2.std.compilers.lexing.Token>,
+  base_file: std.types.List<v2.std.compilers.lexing.Token>,
+  test_fn_identities: std.types.List<String>
 ) -> CostDebtWitnessEdit {
-  let walk = fold(base, init: RemovalWalk { head: head, phase: WalkAligned {}, removed: 0, prev_kept: optional_absent(), follower_pending: false, call_path: "", call_dotted: false, removed_calls: [] }, f: fn(acc, b) {
+  let walk = fold(base, init: RemovalWalk { head: head, phase: WalkAligned {}, removed: 0, prev_kept: std.optional.optional_absent(), follower_pending: false, call_path: "", call_dotted: false, removed_calls: [] }, f: fn(acc, b) {
     removal_walk_step(w: acc, b: b)
   })
-  let head_exhausted = match list_head(xs: walk.head) {
-    Absent => true
-    Present { value: _ } => false
+  let head_exhausted = match std.algebra.list_head(xs: walk.head) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
   let aligned = match walk.phase {
     WalkAligned => true
@@ -338,27 +321,27 @@ type ImportedName {
 
 type BaseResolution {
   module_path: String
-  imports: List<ImportedName>
+  imports: std.types.List<ImportedName>
 }
 
 type ImportScanPhase =
     ImportIdle
   | ImportModulePath { path: String, expect_segment: Bool }
-  | ImportItems { module_path: String, pending: Optional<String>, aliasing: Bool }
+  | ImportItems { module_path: String, pending: std.optional.Optional<String>, aliasing: Bool }
 
 type ImportScan {
   phase: ImportScanPhase
-  names: List<ImportedName>
+  names: std.types.List<ImportedName>
 }
 
-fn import_scan_commit(names: List<ImportedName>, module_path: String, pending: Optional<String>) -> List<ImportedName> {
+fn import_scan_commit(names: std.types.List<ImportedName>, module_path: String, pending: std.optional.Optional<String>) -> std.types.List<ImportedName> {
   match pending {
-    Absent => names
-    Present { value: local } => Cons { head: ImportedName { local: local, qualified: join([module_path, ".", local], "") }, tail: names }
+    std.optional.Absent => names
+    std.optional.Present { value: local } => std.algebra.Cons { head: ImportedName { local: local, qualified: join([module_path, ".", local], "") }, tail: names }
   }
 }
 
-fn import_scan_step(acc: ImportScan, tok: Token) -> ImportScan {
+fn import_scan_step(acc: ImportScan, tok: v2.std.compilers.lexing.Token) -> ImportScan {
   match acc.phase {
     ImportIdle =>
       if tok.class == ^dag_token_kw_import {
@@ -373,7 +356,7 @@ fn import_scan_step(acc: ImportScan, tok: Token) -> ImportScan {
       } else if tok.class == ^dag_token_dot && !expect_segment {
         ImportScan { phase: ImportModulePath { path: path, expect_segment: true }, names: acc.names }
       } else if tok.class == ^dag_token_lbrace && !expect_segment {
-        ImportScan { phase: ImportItems { module_path: path, pending: optional_absent(), aliasing: false }, names: acc.names }
+        ImportScan { phase: ImportItems { module_path: path, pending: std.optional.optional_absent(), aliasing: false }, names: acc.names }
       } else if tok.class == ^dag_token_kw_import {
         ImportScan { phase: ImportModulePath { path: "", expect_segment: true }, names: acc.names }
       } else {
@@ -382,14 +365,14 @@ fn import_scan_step(acc: ImportScan, tok: Token) -> ImportScan {
     ImportItems { module_path: m, pending: pending, aliasing: aliasing } =>
       if tok.class == ^dag_token_ident {
         if aliasing {
-          ImportScan { phase: ImportItems { module_path: m, pending: optional_absent(), aliasing: false }, names: acc.names }
+          ImportScan { phase: ImportItems { module_path: m, pending: std.optional.optional_absent(), aliasing: false }, names: acc.names }
         } else {
-          ImportScan { phase: ImportItems { module_path: m, pending: optional_present(value: tok.lexeme), aliasing: false }, names: import_scan_commit(names: acc.names, module_path: m, pending: pending) }
+          ImportScan { phase: ImportItems { module_path: m, pending: std.optional.optional_present(value: tok.lexeme), aliasing: false }, names: import_scan_commit(names: acc.names, module_path: m, pending: pending) }
         }
       } else if tok.class == ^dag_token_kw_as {
-        ImportScan { phase: ImportItems { module_path: m, pending: optional_absent(), aliasing: true }, names: acc.names }
+        ImportScan { phase: ImportItems { module_path: m, pending: std.optional.optional_absent(), aliasing: true }, names: acc.names }
       } else if tok.class == ^dag_token_comma {
-        ImportScan { phase: ImportItems { module_path: m, pending: optional_absent(), aliasing: false }, names: import_scan_commit(names: acc.names, module_path: m, pending: pending) }
+        ImportScan { phase: ImportItems { module_path: m, pending: std.optional.optional_absent(), aliasing: false }, names: import_scan_commit(names: acc.names, module_path: m, pending: pending) }
       } else if tok.class == ^dag_token_rbrace {
         ImportScan { phase: ImportIdle {}, names: import_scan_commit(names: acc.names, module_path: m, pending: pending) }
       } else {
@@ -403,7 +386,7 @@ type ModuleScan =
   | ModuleReading { path: String, expect_segment: Bool }
   | ModuleRead { path: String }
 
-fn module_scan_step(acc: ModuleScan, tok: Token) -> ModuleScan {
+fn module_scan_step(acc: ModuleScan, tok: v2.std.compilers.lexing.Token) -> ModuleScan {
   match acc {
     ModuleRead { path: _ } => acc
     ModuleSeeking =>
@@ -423,7 +406,7 @@ fn module_scan_step(acc: ModuleScan, tok: Token) -> ModuleScan {
   }
 }
 
-fn cost_debt_edit_base_resolution(tokens: List<Token>) -> BaseResolution {
+fn cost_debt_edit_base_resolution(tokens: std.types.List<v2.std.compilers.lexing.Token>) -> BaseResolution {
   let module_path = match fold(tokens, init: ModuleSeeking {}, f: fn(acc, tok) { module_scan_step(acc: acc, tok: tok) }) {
     ModuleSeeking => ""
     ModuleReading { path: p, expect_segment: _ } => p
@@ -435,11 +418,11 @@ fn cost_debt_edit_base_resolution(tokens: List<Token>) -> BaseResolution {
   BaseResolution { module_path: module_path, imports: imports.names }
 }
 
-fn identity_is_test_fn(identity: String, test_fn_identities: List<String>) -> Bool {
-  contains(xs: test_fn_identities, item: identity, eq: fn(a, b) { a == b })
+fn identity_is_test_fn(identity: String, test_fn_identities: std.types.List<String>) -> Bool {
+  std.algebra.contains(xs: test_fn_identities, item: identity, eq: fn(a, b) { a == b })
 }
 
-fn removed_call_is_test_fn(call: RemovedCall, resolution: BaseResolution, test_fn_identities: List<String>) -> Bool {
+fn removed_call_is_test_fn(call: RemovedCall, resolution: BaseResolution, test_fn_identities: std.types.List<String>) -> Bool {
   if call.dotted {
     identity_is_test_fn(identity: call.path, test_fn_identities: test_fn_identities)
   } else if resolution.module_path != "" && identity_is_test_fn(identity: join([resolution.module_path, ".", call.path], ""), test_fn_identities: test_fn_identities) {
@@ -455,9 +438,9 @@ fn cost_debt_edit_from_sources(
   base_source: String,
   head_source: String,
   function: String,
-  test_fn_identities: List<String>
+  test_fn_identities: std.types.List<String>
 ) -> CostDebtWitnessEdit {
-  let rules = dag_language_model().lex
+  let rules = v2.extdeps.languages.dag.dag_language_model().lex
   cost_debt_edit_from_file_tokens(
     base_tokens: cost_debt_edit_source_tokens(source: base_source, rules: rules),
     head_tokens: cost_debt_edit_source_tokens(source: head_source, rules: rules),
@@ -465,20 +448,20 @@ fn cost_debt_edit_from_sources(
 }
 
 fn cost_debt_edit_from_file_tokens(
-  base_tokens: Optional<List<Token>>,
-  head_tokens: Optional<List<Token>>,
+  base_tokens: std.optional.Optional<std.types.List<v2.std.compilers.lexing.Token>>,
+  head_tokens: std.optional.Optional<std.types.List<v2.std.compilers.lexing.Token>>,
   function: String,
-  test_fn_identities: List<String>
+  test_fn_identities: std.types.List<String>
 ) -> CostDebtWitnessEdit {
   match base_tokens {
-    Absent => ReJudgedAsNewWitness { cause: WitnessSourceDidNotTokenize {} }
-    Present { value: base_file } => match cost_debt_edit_decl_tokens(tokens: base_file, function: function) {
-      Absent => ReJudgedAsNewWitness { cause: WitnessNotDeclaredAtBase {} }
-      Present { value: base_decl } => match head_tokens {
-        Absent => ReJudgedAsNewWitness { cause: WitnessSourceDidNotTokenize {} }
-        Present { value: head_file } => match cost_debt_edit_decl_tokens(tokens: head_file, function: function) {
-          Absent => ReJudgedAsNewWitness { cause: WitnessNotDeclaredAtHead {} }
-          Present { value: head_decl } => cost_debt_edit_from_decl_tokens(
+    std.optional.Absent => ReJudgedAsNewWitness { cause: WitnessSourceDidNotTokenize {} }
+    std.optional.Present { value: base_file } => match cost_debt_edit_decl_tokens(tokens: base_file, function: function) {
+      std.optional.Absent => ReJudgedAsNewWitness { cause: WitnessNotDeclaredAtBase {} }
+      std.optional.Present { value: base_decl } => match head_tokens {
+        std.optional.Absent => ReJudgedAsNewWitness { cause: WitnessSourceDidNotTokenize {} }
+        std.optional.Present { value: head_file } => match cost_debt_edit_decl_tokens(tokens: head_file, function: function) {
+          std.optional.Absent => ReJudgedAsNewWitness { cause: WitnessNotDeclaredAtHead {} }
+          std.optional.Present { value: head_decl } => cost_debt_edit_from_decl_tokens(
             base: base_decl, head: head_decl,
             base_file: base_file,
             test_fn_identities: test_fn_identities)

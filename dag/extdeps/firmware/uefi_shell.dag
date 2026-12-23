@@ -1,24 +1,19 @@
 module extdeps.firmware.uefi_shell
 
-import std.types { NonEmptyStr, String, Int, Bool, List }
-import extdeps.firmware.kernel_cmdline { KernelCmdlineArg, kernel_cmdline_render }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "uefi.org/sites/default/files/resources/UEFI_Shell_2_2.pdf"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.firmware.uefi_shell",
       decl_name: "BcfgTarget",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -51,21 +46,21 @@ fn bcfg_target_word(target: BcfgTarget) -> String {
 
 type UefiIfconfigAction
   = IfconfigList
-  | IfconfigSetDhcp { interface: NonEmptyStr }
-  | IfconfigSetStatic { interface: NonEmptyStr, address: NonEmptyStr, netmask: NonEmptyStr, gateway: NonEmptyStr }
+  | IfconfigSetDhcp { interface: std.types.NonEmptyStr }
+  | IfconfigSetStatic { interface: std.types.NonEmptyStr, address: std.types.NonEmptyStr, netmask: std.types.NonEmptyStr, gateway: std.types.NonEmptyStr }
 
 type UefiShellCommand
   = BcfgDump { target: BcfgTarget }
-  | BcfgAdd { target: BcfgTarget, index: Int, file: NonEmptyStr, description: NonEmptyStr }
+  | BcfgAdd { target: BcfgTarget, index: Int, file: std.types.NonEmptyStr, description: std.types.NonEmptyStr }
   | BcfgMove { target: BcfgTarget, from_index: Int, to_index: Int }
   | BcfgRemove { target: BcfgTarget, index: Int }
   | MapDevices { refresh: Bool }
   | ConnectRecursive
   | ListDevices
   | Ifconfig { action: UefiIfconfigAction }
-  | Ping { host: NonEmptyStr }
-  | Tftp { interface: NonEmptyStr, server: NonEmptyStr, remote_file: NonEmptyStr, local_file: NonEmptyStr }
-  | ExecuteEfi { path: NonEmptyStr, cmdline: List<KernelCmdlineArg> }
+  | Ping { host: std.types.NonEmptyStr }
+  | Tftp { interface: std.types.NonEmptyStr, server: std.types.NonEmptyStr, remote_file: std.types.NonEmptyStr, local_file: std.types.NonEmptyStr }
+  | ExecuteEfi { path: std.types.NonEmptyStr, cmdline: std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg> }
   | Reset { mode: UefiResetMode }
 
 fn uefi_shell_command_line(cmd: UefiShellCommand) -> String {
@@ -95,7 +90,7 @@ fn uefi_shell_command_line(cmd: UefiShellCommand) -> String {
     Tftp { interface: i, server: s, remote_file: rf, local_file: lf } =>
       join(["tftp", "-i", i as String, s as String, rf as String, lf as String], " ")
     ExecuteEfi { path: p, cmdline: c } =>
-      join([p as String, kernel_cmdline_render(args: c)], " ")
+      join([p as String, extdeps.firmware.kernel_cmdline.kernel_cmdline_render(args: c)], " ")
     Ifconfig { action: a } =>
       match a {
         IfconfigList => "ifconfig -l"
@@ -117,14 +112,14 @@ type UefiMediaState
   | MediaDisconnected
 
 type UefiNetworkInterface {
-  name: NonEmptyStr
+  name: std.types.NonEmptyStr
   media: UefiMediaState
-  ipv4: NonEmptyStr
+  ipv4: std.types.NonEmptyStr
 }
 
 type UefiBootOption {
   index: Int
-  variable: NonEmptyStr
+  variable: std.types.NonEmptyStr
   description: String
   device_path: String
   optional: Bool
@@ -133,22 +128,22 @@ type UefiBootOption {
 type UefiDeviceMapping {
   fs_alias: String
   block_aliases: String
-  device_path: NonEmptyStr
+  device_path: std.types.NonEmptyStr
 }
 
 data uefi_ipv4_unspecified: String = "0.0.0.0"
 
 data uefi_ipv4_link_local_prefix: String = "169.254."
 
-data uefi_shell_removable_media_device_path_tokens: List<String> = ["CDROM", "CDDVD", "USB"]
+data uefi_shell_removable_media_device_path_tokens: std.types.List<String> = ["CDROM", "CDDVD", "USB"]
 
 type UefiShellEnvironment {
-  mappings: List<UefiDeviceMapping>
-  boot_options: List<UefiBootOption>
-  interfaces: List<UefiNetworkInterface>
+  mappings: std.types.List<UefiDeviceMapping>
+  boot_options: std.types.List<UefiBootOption>
+  interfaces: std.types.List<UefiNetworkInterface>
 }
 
-fn uefi_shell_script(commands: List<UefiShellCommand>) -> String {
+fn uefi_shell_script(commands: std.types.List<UefiShellCommand>) -> String {
   fold(
     commands,
     init: "",

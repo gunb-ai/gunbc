@@ -1,18 +1,15 @@
 module extdeps.exec.program
 
-import std.types { NonEmptyStr }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "pubs.opengroup.org/onlinepubs/9699919799/functions/exec.html"
   }
 }
 
 type ProgramIdentity sole_constructor {
-  invocation: NonEmptyStr
+  invocation: std.types.NonEmptyStr
   catalog: ProgramCatalogStanding
 }
 
@@ -20,7 +17,7 @@ type ProgramCatalogStanding
   = CatalogCarried
   | UncatalogedDebt
 
-fn cataloged_program(invocation: NonEmptyStr) -> ProgramIdentity
+fn cataloged_program(invocation: std.types.NonEmptyStr) -> ProgramIdentity
   admit_callers: [
     decl_ref(module_path: "extdeps.access.posix_acl", decl_name: "setfacl_program"),
     decl_ref(module_path: "extdeps.access.posix_acl", decl_name: "getfacl_program"),
@@ -64,7 +61,7 @@ fn cataloged_program(invocation: NonEmptyStr) -> ProgramIdentity
   ]
   = ProgramIdentity { invocation: invocation, catalog: CatalogCarried }
 
-fn uncataloged_program(invocation: NonEmptyStr) -> ProgramIdentity
+fn uncataloged_program(invocation: std.types.NonEmptyStr) -> ProgramIdentity
   admit_callers: [
     decl_ref(module_path: "extdeps.cache.sccache", decl_name: "sccache_stats_query_command"),
     decl_ref(module_path: "extdeps.languages.bash.invocation", decl_name: "bash_program"),

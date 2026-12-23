@@ -1,19 +1,5 @@
 module v2.workflow.wet_evidence
 
-import std.types { List, Map }
-import std.algebra { list_append, contains, empty_map, fold_list, length, map_insert, map_lookup }
-import std.optional { Absent, Present }
-import v2.std.text { String }
-import v2.workflow.floor2_prepared_subject { WitnessIdentity, witness_identity_qualified_name }
-import v2.workflow.floor_terminal_ledger {
-  ClaimAttemptTerminal, ClaimExpectation, ClaimTerminalRow, ClaimDisposition,
-  ExpectedToHold, ExpectedRed,
-  Passed, Failed, KnownRedHeld, KnownRedNowPassing, BudgetRefusedBeforeVerdict,
-  PassedOverBudget, BudgetTerminalWithoutSafetyCause, HostToolUnresolvedBeforeVerdict,
-  RouteGapBeforeVerdict, RuntimeErroredBeforeVerdict, PanickedBeforeVerdict,
-  NotAttemptedAfterAbort, ObservationUnreadableBeforeVerdict, SubjectUnresolvedBeforeVerdict,
-  claim_disposition
-}
 
 type WetRoute
   = LocalRepoCoResidentRoute
@@ -59,10 +45,10 @@ fn wet_route_of_requirement(requirement: WetEvidenceRequirement) -> WetRoute {
 }
 
 type WetScheduledClaim {
-  identity: WitnessIdentity
+  identity: v2.workflow.floor2_prepared_subject.WitnessIdentity
   entry: String
   function: String
-  expectation: ClaimExpectation
+  expectation: v2.workflow.floor_terminal_ledger.ClaimExpectation
 }
 
 type WetHostPremise
@@ -75,7 +61,7 @@ fn wet_host_premise_name(premise: WetHostPremise) -> String {
 }
 
 type WetPremisedClaim {
-  identity: WitnessIdentity
+  identity: v2.workflow.floor2_prepared_subject.WitnessIdentity
   premise: WetHostPremise
 }
 
@@ -84,12 +70,12 @@ type WetHostPremiseReading
   | WetHostPremiseUnmet { premise: WetHostPremise, words: String }
 
 type WetTerminal
-  = WetClaimAttempted { attempt: ClaimAttemptTerminal }
+  = WetClaimAttempted { attempt: v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal }
   | WetPremiseUnmetBeforeAttempt { premise: WetHostPremise, words: String }
 
 type WetTerminalRow {
   route: WetRoute
-  identity: WitnessIdentity
+  identity: v2.workflow.floor2_prepared_subject.WitnessIdentity
   observed_entry: String
   observed_function: String
   terminal: WetTerminal
@@ -102,7 +88,7 @@ type WetEvidenceRefusal
   | WetTerminalUnscheduled { identity: String }
   | WetTerminalForeignEntry { identity: String, observed: String, required: String }
   | WetTerminalForeignFunction { identity: String, observed: String, required: String }
-  | WetTerminalVerdictNotExpected { identity: String, disposition: ClaimDisposition }
+  | WetTerminalVerdictNotExpected { identity: String, disposition: v2.workflow.floor_terminal_ledger.ClaimDisposition }
   | WetTerminalHostPremiseUnmet { identity: String, premise: WetHostPremise, words: String }
   | WetTerminalForeignRoute { identity: String }
   | WetBindingPreparedSubjectDiffers { identity: String, observed: String, required: String }
@@ -113,10 +99,10 @@ type WetEvidenceRefusal
   | WetScheduledIdentityDuplicated { identity: String, occurrences: Int }
 
 type WetEvidenceValidation
-  = WetEvidenceAdmitted { binding: WetEvidenceBinding, terminals: List<WetTerminalRow> }
-  | WetEvidenceRefused { causes: List<WetEvidenceRefusal> }
+  = WetEvidenceAdmitted { binding: WetEvidenceBinding, terminals: std.types.List<WetTerminalRow> }
+  | WetEvidenceRefused { causes: std.types.List<WetEvidenceRefusal> }
 
-fn wet_binding_causes(identity: String, observed: WetEvidenceBinding, required: WetEvidenceBinding) -> List<WetEvidenceRefusal> {
+fn wet_binding_causes(identity: String, observed: WetEvidenceBinding, required: WetEvidenceBinding) -> std.types.List<WetEvidenceRefusal> {
   match required {
     CoResidentPreparedSubject { prepared_subject: r } =>
       match observed {
@@ -143,22 +129,22 @@ fn wet_binding_causes(identity: String, observed: WetEvidenceBinding, required: 
   }
 }
 
-fn wet_disposition_is_agreement(d: ClaimDisposition) -> Bool {
+fn wet_disposition_is_agreement(d: v2.workflow.floor_terminal_ledger.ClaimDisposition) -> Bool {
   match d {
-    Passed => true
-    KnownRedHeld => true
-    Failed => false
-    KnownRedNowPassing => false
-    BudgetRefusedBeforeVerdict => false
-    PassedOverBudget => false
-    BudgetTerminalWithoutSafetyCause => false
-    HostToolUnresolvedBeforeVerdict => false
-    RouteGapBeforeVerdict => false
-    RuntimeErroredBeforeVerdict => false
-    PanickedBeforeVerdict => false
-    NotAttemptedAfterAbort => false
-    ObservationUnreadableBeforeVerdict => false
-    SubjectUnresolvedBeforeVerdict => false
+    v2.workflow.floor_terminal_ledger.Passed => true
+    v2.workflow.floor_terminal_ledger.KnownRedHeld => true
+    v2.workflow.floor_terminal_ledger.Failed => false
+    v2.workflow.floor_terminal_ledger.KnownRedNowPassing => false
+    v2.workflow.floor_terminal_ledger.BudgetRefusedBeforeVerdict => false
+    v2.workflow.floor_terminal_ledger.PassedOverBudget => false
+    v2.workflow.floor_terminal_ledger.BudgetTerminalWithoutSafetyCause => false
+    v2.workflow.floor_terminal_ledger.HostToolUnresolvedBeforeVerdict => false
+    v2.workflow.floor_terminal_ledger.RouteGapBeforeVerdict => false
+    v2.workflow.floor_terminal_ledger.RuntimeErroredBeforeVerdict => false
+    v2.workflow.floor_terminal_ledger.PanickedBeforeVerdict => false
+    v2.workflow.floor_terminal_ledger.NotAttemptedAfterAbort => false
+    v2.workflow.floor_terminal_ledger.ObservationUnreadableBeforeVerdict => false
+    v2.workflow.floor_terminal_ledger.SubjectUnresolvedBeforeVerdict => false
   }
 }
 
@@ -171,62 +157,62 @@ fn wet_route_eq(a: WetRoute, b: WetRoute) -> Bool {
   }
 }
 
-fn wet_identity_name(identity: WitnessIdentity) -> String {
-  witness_identity_qualified_name(identity: identity)
+fn wet_identity_name(identity: v2.workflow.floor2_prepared_subject.WitnessIdentity) -> String {
+  v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: identity)
 }
 
-fn wet_terminals_for(name: String, terminals: List<WetTerminalRow>) -> List<WetTerminalRow> {
+fn wet_terminals_for(name: String, terminals: std.types.List<WetTerminalRow>) -> std.types.List<WetTerminalRow> {
   filter(xs: terminals, predicate: fn(t) { wet_identity_name(identity: t.identity) == name })
 }
 
 fn wet_forward_causes(
-  scheduled: List<WetScheduledClaim>,
-  terminals: List<WetTerminalRow>,
+  scheduled: std.types.List<WetScheduledClaim>,
+  terminals: std.types.List<WetTerminalRow>,
   requirement: WetEvidenceRequirement
-) -> List<WetEvidenceRefusal> {
+) -> std.types.List<WetEvidenceRefusal> {
   let required = wet_binding_of_requirement(requirement: requirement)
   let required_route = wet_route_of_requirement(requirement: requirement)
-  fold_list(
+  std.algebra.fold_list(
     xs: scheduled,
     empty: [],
     cons: fn(acc, s) {
       let name = wet_identity_name(identity: s.identity)
       let hits = wet_terminals_for(name: name, terminals: terminals)
-      let n = length(xs: hits)
+      let n = std.algebra.length(xs: hits)
       if n == 0 {
-        list_append(left: acc, right: [WetTerminalMissing { identity: name }])
+        std.algebra.list_append(left: acc, right: [WetTerminalMissing { identity: name }])
       } else {
         if n > 1 {
-          list_append(left: acc, right: [WetTerminalDuplicated { identity: name, occurrences: n }])
+          std.algebra.list_append(left: acc, right: [WetTerminalDuplicated { identity: name, occurrences: n }])
         } else {
-          fold_list(
+          std.algebra.fold_list(
             xs: hits,
             empty: acc,
             cons: fn(inner, t) {
               if !wet_route_eq(a: t.route, b: required_route) {
-                list_append(left: inner, right: [WetTerminalForeignRoute { identity: name }])
+                std.algebra.list_append(left: inner, right: [WetTerminalForeignRoute { identity: name }])
               } else {
                 let binding_causes = wet_binding_causes(identity: name, observed: t.binding, required: required)
-                if length(xs: binding_causes) != 0 {
-                  list_append(left: inner, right: binding_causes)
+                if std.algebra.length(xs: binding_causes) != 0 {
+                  std.algebra.list_append(left: inner, right: binding_causes)
                 } else {
                   if t.observed_entry != s.entry {
-                    list_append(left: inner, right: [WetTerminalForeignEntry { identity: name, observed: t.observed_entry, required: s.entry }])
+                    std.algebra.list_append(left: inner, right: [WetTerminalForeignEntry { identity: name, observed: t.observed_entry, required: s.entry }])
                   } else {
                     if t.observed_function != s.function {
-                      list_append(left: inner, right: [WetTerminalForeignFunction { identity: name, observed: t.observed_function, required: s.function }])
+                      std.algebra.list_append(left: inner, right: [WetTerminalForeignFunction { identity: name, observed: t.observed_function, required: s.function }])
                     } else {
                       match t.terminal {
                         WetPremiseUnmetBeforeAttempt { premise: p, words: w } =>
-                          list_append(left: inner, right: [WetTerminalHostPremiseUnmet { identity: name, premise: p, words: w }])
+                          std.algebra.list_append(left: inner, right: [WetTerminalHostPremiseUnmet { identity: name, premise: p, words: w }])
                         WetClaimAttempted { attempt: a } => {
-                          let disposition = claim_disposition(
-                            row: ClaimTerminalRow { identity: s.identity, expectation: s.expectation, terminal: a }
+                          let disposition = v2.workflow.floor_terminal_ledger.claim_disposition(
+                            row: v2.workflow.floor_terminal_ledger.ClaimTerminalRow { identity: s.identity, expectation: s.expectation, terminal: a }
                           )
                           if wet_disposition_is_agreement(d: disposition) {
                             inner
                           } else {
-                            list_append(left: inner, right: [WetTerminalVerdictNotExpected { identity: name, disposition: disposition }])
+                            std.algebra.list_append(left: inner, right: [WetTerminalVerdictNotExpected { identity: name, disposition: disposition }])
                           }
                         }
                       }
@@ -243,62 +229,62 @@ fn wet_forward_causes(
 }
 
 fn wet_reverse_causes(
-  scheduled: List<WetScheduledClaim>,
-  terminals: List<WetTerminalRow>
-) -> List<WetEvidenceRefusal> {
-  let scheduled_names = fold_list(
+  scheduled: std.types.List<WetScheduledClaim>,
+  terminals: std.types.List<WetTerminalRow>
+) -> std.types.List<WetEvidenceRefusal> {
+  let scheduled_names = std.algebra.fold_list(
     xs: scheduled,
     empty: [],
-    cons: fn(acc, s) { list_append(left: acc, right: [wet_identity_name(identity: s.identity)]) }
+    cons: fn(acc, s) { std.algebra.list_append(left: acc, right: [wet_identity_name(identity: s.identity)]) }
   )
-  fold_list(
+  std.algebra.fold_list(
     xs: terminals,
     empty: [],
     cons: fn(acc, t) {
       let name = wet_identity_name(identity: t.identity)
-      if contains(xs: scheduled_names, item: name, eq: wet_string_eq) {
+      if std.algebra.contains(xs: scheduled_names, item: name, eq: wet_string_eq) {
         acc
       } else {
-        list_append(left: acc, right: [WetTerminalUnscheduled { identity: name }])
+        std.algebra.list_append(left: acc, right: [WetTerminalUnscheduled { identity: name }])
       }
     }
   )
 }
 
 type WetScheduleDuplicateSweep {
-  causes: List<WetEvidenceRefusal>
-  emitted: List<String>
+  causes: std.types.List<WetEvidenceRefusal>
+  emitted: std.types.List<String>
 }
 
 fn wet_scheduled_identity_duplicate_causes(
-  scheduled: List<WetScheduledClaim>
-) -> List<WetEvidenceRefusal> {
-  let counts: Map<String, Int> = fold_list(
+  scheduled: std.types.List<WetScheduledClaim>
+) -> std.types.List<WetEvidenceRefusal> {
+  let counts: std.types.Map<String, Int> = std.algebra.fold_list(
     xs: scheduled,
-    empty: empty_map(),
+    empty: std.algebra.empty_map(),
     cons: fn(m, s) {
       let name = wet_identity_name(identity: s.identity)
-      match map_lookup(m: m, key: name) {
-        Absent => map_insert(m: m, key: name, value: 1)
-        Present { value: prior } => map_insert(m: m, key: name, value: prior + 1)
+      match std.algebra.map_lookup(m: m, key: name) {
+        std.optional.Absent => std.algebra.map_insert(m: m, key: name, value: 1)
+        std.optional.Present { value: prior } => std.algebra.map_insert(m: m, key: name, value: prior + 1)
       }
     }
   )
-  let swept = fold_list(
+  let swept = std.algebra.fold_list(
     xs: scheduled,
     empty: WetScheduleDuplicateSweep { causes: [], emitted: [] },
     cons: fn(acc, s) {
       let name = wet_identity_name(identity: s.identity)
-      match map_lookup(m: counts, key: name) {
-        Absent => acc
-        Present { value: n } =>
-          if n > 1 && !contains(xs: acc.emitted, item: name, eq: wet_string_eq) {
+      match std.algebra.map_lookup(m: counts, key: name) {
+        std.optional.Absent => acc
+        std.optional.Present { value: n } =>
+          if n > 1 && !std.algebra.contains(xs: acc.emitted, item: name, eq: wet_string_eq) {
             WetScheduleDuplicateSweep {
-              causes: list_append(
+              causes: std.algebra.list_append(
                 left: acc.causes,
                 right: [WetScheduledIdentityDuplicated { identity: name, occurrences: n }]
               ),
-              emitted: list_append(left: acc.emitted, right: [name])
+              emitted: std.algebra.list_append(left: acc.emitted, right: [name])
             }
           } else {
             acc
@@ -314,15 +300,15 @@ fn wet_string_eq(a: String, b: String) -> Bool {
 }
 
 fn wet_cross_route_overlap_causes(
-  local_identities: List<String>,
-  transported_identities: List<String>
-) -> List<WetEvidenceRefusal> {
-  fold_list(
+  local_identities: std.types.List<String>,
+  transported_identities: std.types.List<String>
+) -> std.types.List<WetEvidenceRefusal> {
+  std.algebra.fold_list(
     xs: local_identities,
     empty: [],
     cons: fn(acc, id) {
-      if contains(xs: transported_identities, item: id, eq: wet_string_eq) {
-        list_append(left: acc, right: [WetCrossRouteIdentityOverlap { identity: id }])
+      if std.algebra.contains(xs: transported_identities, item: id, eq: wet_string_eq) {
+        std.algebra.list_append(left: acc, right: [WetCrossRouteIdentityOverlap { identity: id }])
       } else {
         acc
       }
@@ -331,18 +317,18 @@ fn wet_cross_route_overlap_causes(
 }
 
 fn wet_evidence_validate(
-  scheduled: List<WetScheduledClaim>,
-  terminals: List<WetTerminalRow>,
+  scheduled: std.types.List<WetScheduledClaim>,
+  terminals: std.types.List<WetTerminalRow>,
   requirement: WetEvidenceRequirement
 ) -> WetEvidenceValidation {
-  let causes = list_append(
+  let causes = std.algebra.list_append(
     left: wet_forward_causes(scheduled: scheduled, terminals: terminals, requirement: requirement),
-    right: list_append(
+    right: std.algebra.list_append(
       left: wet_reverse_causes(scheduled: scheduled, terminals: terminals),
       right: wet_scheduled_identity_duplicate_causes(scheduled: scheduled)
     )
   )
-  if length(xs: causes) == 0 {
+  if std.algebra.length(xs: causes) == 0 {
     WetEvidenceAdmitted { binding: wet_binding_of_requirement(requirement: requirement), terminals: terminals }
   } else {
     WetEvidenceRefused { causes: causes }

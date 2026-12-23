@@ -1,117 +1,89 @@
 module gunbc.runner.runner_claim_set_receipt
 
-import std.types { Bool, Int, List, NonEmptyStr, String, Timestamp }
-import std.optional { Present, Absent }
-import std.algebra { FreeSemigroup }
-import std.nat { Nat, nat_ceil_div }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.measure { Second, second, micro_per_unit, ByteSize, byte_size, byte_size_count }
-import std.content_hash { ContentHash, serialize_content_hash, content_hash_of_value }
-import extdeps.bazel.label { Label }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.tools.stat { stat_size_bytes_command, stat_field_reading, StatFieldRead, StatFieldUnread }
-import extdeps.systemd { ExecMainStartTimestampMonotonic, ExecMainExitTimestampMonotonic }
-import gunbc.command_runner { run_shell_command_capture }
-import gunbc.compute.vm { read_result_drive }
-import extdeps.exec.command { LocalExec }
-import gunbc.host.host_effect { LocalShell }
-import gunbc.systemctl_show_read { SystemdPropertyCapture, SystemdPropertyCaptured, SystemdPropertyBlank, SystemdPropertyCaptureRefused, systemctl_show_property_read }
-import std.decimal { decimal_digits_only }
-import product.fabric.identity { FabricIdentity, WorkKey, OfferKey, ExecutionAttemptKey, ReceiptKey }
-import product.fabric.execution { Receipt, ExecutionReceipt, LeaseIdentity, lease_resource, lease_generation_count }
-import std.durable_fence { Fence }
-import product.fabric.sanitation { CellReadiness }
-import gunbc.fabric.fabric_witness_run { VerifiedGitCommitTree }
-import gunbc.fabric.fabric_cell_grant { CellGrantSettlement, settle_cell_grant }
-import gunbc.fabric.fabric_allocation_store { FabricAllocationStore }
-import gunbc.runner.runner_claim_set_results {
-  ClaimSetResultsDecode, ClaimSetResultsRefused, ResultsDriveSizeMismatch, ResultsDriveUnobserved, ClaimSetResultsAdmission,
-  ClaimSetResultsAdmitted, ClaimSetResult, decode_claim_set_results, admit_claim_set_results, claim_set_results_of_drive,
-}
 
 type UnitRuntimeReading
-  = UnitRuntimeMeasured { billable: Second }
+  = UnitRuntimeMeasured { billable: std.measure.Second }
   | UnitRuntimeUnread { detail: String }
 
 type ClaimSetNotReceipted
   = ResultsDriveUnreadable { path: String, detail: String }
-  | ResultsNotAdmitted { admission: ClaimSetResultsAdmission }
+  | ResultsNotAdmitted { admission: gunbc.runner.runner_claim_set_results.ClaimSetResultsAdmission }
   | RuntimeNotMeasured { detail: String }
 
 type ClaimSetReceiptOutcome
-  = ClaimSetReceipted { receipt: Receipt<NonEmptyStr>, outputs: ContentHash, results: List<ClaimSetResult> }
+  = ClaimSetReceipted { receipt: product.fabric.execution.Receipt<std.types.NonEmptyStr>, outputs: std.content_hash.ContentHash, results: std.types.List<gunbc.runner.runner_claim_set_results.ClaimSetResult> }
   | ClaimSetUnreceipted { cause: ClaimSetNotReceipted }
 
 fn unit_runtime_from_stamps(start_us: String, exit_us: String) -> UnitRuntimeReading {
-  if start_us == "" || exit_us == "" || !decimal_digits_only(s: start_us) || !decimal_digits_only(s: exit_us) {
+  if start_us == "" || exit_us == "" || !std.decimal.decimal_digits_only(s: start_us) || !std.decimal.decimal_digits_only(s: exit_us) {
     UnitRuntimeUnread { detail: join(["unit timestamps are not decimal: start=", start_us, " exit=", exit_us], "") }
   } else { match parse_int(s: start_us) {
-    Absent => UnitRuntimeUnread { detail: "start timestamp did not parse" }
-    Present { value: s } => match parse_int(s: exit_us) {
-      Absent => UnitRuntimeUnread { detail: "exit timestamp did not parse" }
-      Present { value: e } =>
+    std.optional.Absent => UnitRuntimeUnread { detail: "start timestamp did not parse" }
+    std.optional.Present { value: s } => match parse_int(s: exit_us) {
+      std.optional.Absent => UnitRuntimeUnread { detail: "exit timestamp did not parse" }
+      std.optional.Present { value: e } =>
         if s == 0 || e == 0 { UnitRuntimeUnread { detail: "the unit's main process has not both started and exited" } }
         else if e < s { UnitRuntimeUnread { detail: "the exit timestamp precedes the start timestamp" } }
-        else { match checked_int_to_nat(n: e - s) {
-          Absent => UnitRuntimeUnread { detail: "runtime is not a natural number" }
-          Present { value: micros } => match nat_ceil_div(a: micros, b: micro_per_unit()) {
-            Absent => UnitRuntimeUnread { detail: "runtime did not divide into seconds" }
-            Present { value: secs } => UnitRuntimeMeasured { billable: second(count: secs) }
+        else { match std.checked_arithmetic.checked_int_to_nat(n: e - s) {
+          std.optional.Absent => UnitRuntimeUnread { detail: "runtime is not a natural number" }
+          std.optional.Present { value: micros } => match std.nat.nat_ceil_div(a: micros, b: std.measure.micro_per_unit()) {
+            std.optional.Absent => UnitRuntimeUnread { detail: "runtime did not divide into seconds" }
+            std.optional.Present { value: secs } => UnitRuntimeMeasured { billable: std.measure.second(count: secs) }
           }
         } }
     }
   } }
 }
 
-fn property_value(capture: SystemdPropertyCapture) -> String? {
+fn property_value(capture: gunbc.systemctl_show_read.SystemdPropertyCapture) -> String? {
   match capture {
-    SystemdPropertyCaptured { value: v } => Present { value: v }
-    SystemdPropertyBlank => none
-    SystemdPropertyCaptureRefused { reason: _ } => none
+    gunbc.systemctl_show_read.SystemdPropertyCaptured { value: v } => std.optional.Present { value: v }
+    gunbc.systemctl_show_read.SystemdPropertyBlank => none
+    gunbc.systemctl_show_read.SystemdPropertyCaptureRefused { reason: _ } => none
   }
 }
 
-fn read_unit_runtime(unit: NonEmptyStr) -> UnitRuntimeReading {
-  match property_value(capture: systemctl_show_property_read(transport: LocalShell, unit: unit, property: ExecMainStartTimestampMonotonic)) {
-    Absent => UnitRuntimeUnread { detail: join(["ExecMainStartTimestampMonotonic unread for ", unit as String], "") }
-    Present { value: start } => match property_value(capture: systemctl_show_property_read(transport: LocalShell, unit: unit, property: ExecMainExitTimestampMonotonic)) {
-      Absent => UnitRuntimeUnread { detail: join(["ExecMainExitTimestampMonotonic unread for ", unit as String], "") }
-      Present { value: exit } => unit_runtime_from_stamps(start_us: start, exit_us: exit)
+fn read_unit_runtime(unit: std.types.NonEmptyStr) -> UnitRuntimeReading {
+  match property_value(capture: gunbc.systemctl_show_read.systemctl_show_property_read(transport: gunbc.host.host_effect.LocalShell, unit: unit, property: extdeps.systemd.ExecMainStartTimestampMonotonic)) {
+    std.optional.Absent => UnitRuntimeUnread { detail: join(["ExecMainStartTimestampMonotonic unread for ", unit as String], "") }
+    std.optional.Present { value: start } => match property_value(capture: gunbc.systemctl_show_read.systemctl_show_property_read(transport: gunbc.host.host_effect.LocalShell, unit: unit, property: extdeps.systemd.ExecMainExitTimestampMonotonic)) {
+      std.optional.Absent => UnitRuntimeUnread { detail: join(["ExecMainExitTimestampMonotonic unread for ", unit as String], "") }
+      std.optional.Present { value: exit } => unit_runtime_from_stamps(start_us: start, exit_us: exit)
     }
   }
 }
 
-fn read_results_drive(path: String, staged_bytes: ByteSize) -> ClaimSetResultsDecode {
-  claim_set_results_of_drive(read: read_result_drive(path: path, staged_bytes: staged_bytes))
+fn read_results_drive(path: String, staged_bytes: std.measure.ByteSize) -> gunbc.runner.runner_claim_set_results.ClaimSetResultsDecode {
+  gunbc.runner.runner_claim_set_results.claim_set_results_of_drive(read: gunbc.compute.vm.read_result_drive(path: path, staged_bytes: staged_bytes))
 }
 
-fn claim_set_receipt_key(attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>, lease: LeaseIdentity, outputs: ContentHash) -> ReceiptKey {
-  (serialize_content_hash(hash: content_hash_of_value(value: join([
+fn claim_set_receipt_key(attempt: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey>, lease: product.fabric.execution.LeaseIdentity, outputs: std.content_hash.ContentHash) -> product.fabric.identity.ReceiptKey {
+  (std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: join([
     "gunbc.claim-set-receipt:", attempt.principal as String, "/", attempt.key as String,
-    "@", lease_resource(lease: lease) as String, ".", to_string(lease_generation_count(lease: lease)), ":", serialize_content_hash(hash: outputs) as String,
-  ], "") as NonEmptyStr)) as String) as ReceiptKey
+    "@", product.fabric.execution.lease_resource(lease: lease) as String, ".", to_string(product.fabric.execution.lease_generation_count(lease: lease)), ":", std.content_hash.serialize_content_hash(hash: outputs) as String,
+  ], "") as std.types.NonEmptyStr)) as String) as product.fabric.identity.ReceiptKey
 }
 
 fn claim_set_receipt(
-  attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>,
-  lease: LeaseIdentity,
-  acquired_fence: Fence,
-  decode: ClaimSetResultsDecode,
-  claims: FreeSemigroup<Label>,
-  revision: VerifiedGitCommitTree,
+  attempt: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey>,
+  lease: product.fabric.execution.LeaseIdentity,
+  acquired_fence: std.durable_fence.Fence,
+  decode: gunbc.runner.runner_claim_set_results.ClaimSetResultsDecode,
+  claims: std.algebra.FreeSemigroup<extdeps.bazel.label.Label>,
+  revision: gunbc.fabric.fabric_witness_run.VerifiedGitCommitTree,
   runtime: UnitRuntimeReading,
-  completed_at: Timestamp,
+  completed_at: std.types.Timestamp,
 ) -> ClaimSetReceiptOutcome {
-  match admit_claim_set_results(decode: decode, claims: claims, revision: revision) {
-    ClaimSetResultsAdmitted { results: rs, outputs: o } => match runtime {
+  match gunbc.runner.runner_claim_set_results.admit_claim_set_results(decode: decode, claims: claims, revision: revision) {
+    gunbc.runner.runner_claim_set_results.ClaimSetResultsAdmitted { results: rs, outputs: o } => match runtime {
       UnitRuntimeUnread { detail: d } => ClaimSetUnreceipted { cause: RuntimeNotMeasured { detail: d } }
       UnitRuntimeMeasured { billable: b } => ClaimSetReceipted {
-        receipt: Receipt {
-          id: FabricIdentity { principal: attempt.principal, key: claim_set_receipt_key(attempt: attempt, lease: lease, outputs: o) },
+        receipt: product.fabric.execution.Receipt {
+          id: product.fabric.identity.FabricIdentity { principal: attempt.principal, key: claim_set_receipt_key(attempt: attempt, lease: lease, outputs: o) },
           attempt: attempt,
           lease: lease,
           acquired_fence: acquired_fence,
-          payload: ExecutionReceipt { step_id: "claim-set", outputs: o, billable: b, completed_at: completed_at },
+          payload: product.fabric.execution.ExecutionReceipt { step_id: "claim-set", outputs: o, billable: b, completed_at: completed_at },
         },
         outputs: o,
         results: rs,
@@ -122,22 +94,22 @@ fn claim_set_receipt(
 }
 
 type ClaimSetJobEnd
-  = ClaimSetJobSettled { receipt: Receipt<NonEmptyStr>, results: List<ClaimSetResult>, settlement: CellGrantSettlement }
+  = ClaimSetJobSettled { receipt: product.fabric.execution.Receipt<std.types.NonEmptyStr>, results: std.types.List<gunbc.runner.runner_claim_set_results.ClaimSetResult>, settlement: gunbc.fabric.fabric_cell_grant.CellGrantSettlement }
   | ClaimSetJobUnreceipted { cause: ClaimSetNotReceipted }
 
 fn claim_set_receipt_and_settle(
-  store: FabricAllocationStore,
-  work: FabricIdentity<NonEmptyStr, WorkKey>,
-  offer: FabricIdentity<NonEmptyStr, OfferKey>,
-  attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>,
-  lease: LeaseIdentity,
-  acquired_fence: Fence,
-  claims: FreeSemigroup<Label>,
-  revision: VerifiedGitCommitTree,
-  decode: ClaimSetResultsDecode,
+  store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore,
+  work: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey>,
+  offer: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey>,
+  attempt: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey>,
+  lease: product.fabric.execution.LeaseIdentity,
+  acquired_fence: std.durable_fence.Fence,
+  claims: std.algebra.FreeSemigroup<extdeps.bazel.label.Label>,
+  revision: gunbc.fabric.fabric_witness_run.VerifiedGitCommitTree,
+  decode: gunbc.runner.runner_claim_set_results.ClaimSetResultsDecode,
   runtime: UnitRuntimeReading,
-  readiness: CellReadiness,
-  completed_at: Timestamp,
+  readiness: product.fabric.sanitation.CellReadiness,
+  completed_at: std.types.Timestamp,
 ) -> ClaimSetJobEnd {
   match claim_set_receipt(
     attempt: attempt,
@@ -153,7 +125,7 @@ fn claim_set_receipt_and_settle(
     ClaimSetReceipted { receipt: r, outputs: _, results: rs } => ClaimSetJobSettled {
       receipt: r,
       results: rs,
-      settlement: settle_cell_grant(store: store, work: work, offer: offer, receipt: r, readiness: readiness),
+      settlement: gunbc.fabric.fabric_cell_grant.settle_cell_grant(store: store, work: work, offer: offer, receipt: r, readiness: readiness),
     }
   }
 }

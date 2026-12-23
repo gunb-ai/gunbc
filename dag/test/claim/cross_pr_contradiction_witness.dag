@@ -1,68 +1,7 @@
 module test.claim.cross_pr_contradiction_witness
 
-import std.types { Bool, Int, String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.cross_pr_contradiction {
-  EveryFileInDiff,
-  QuotedDottedName,
-  DiffFileHeader,
-  DiffAddedLine,
-  DiffRemovedLine,
-  DiffOtherLine,
-  NetAdd,
-  NetDelete,
-  NetBoth,
-  NetAbsent,
-  NetDirection,
-  PrIdentityDirection,
-  PrDiffObservation,
-  PrDiffRead,
-  PrDiffEmptyDerived,
-  PrDiffEmptyCorroborated,
-  PrDiffUnobserved,
-  DiffEmptyUnderived,
-  HeadRefStale,
-  changed_identities,
-  pr_identity_directions,
-  diff_line_class,
-  net_direction,
-  net_direction_text,
-  line_identity_keys,
-  cross_pr_contradictions,
-  ContradictionReport,
-  contradiction_report,
-  cross_pr_contradictions,
-  KeyMainPresence,
-  PresentOnMain,
-  AbsentFromMain,
-  MainPresenceUnobserved,
-  AddSideKeyPresentOnTarget,
-  DeleteSideKeyAbsentFromTarget,
-  StandingUndecided,
-  contradiction_standing,
-  contradiction_standing_text,
-  line_is_annotation,
-  content_identity_keys,
-  content_holds_identity,
-  diff_line_body,
-  contradiction_remedy,
-  contradiction_remedy_text,
-  ContradictionRemedy,
-  RebaseAddingBranch,
-  RebaseDeletingBranch,
-  RemedyUndecided,
-  ContradictionStanding,
-  ContradictionRow,
-  MainPresence,
-  report_undecided,
-  contradiction_report_text,
-  report_is_complete,
-  report_unobserved,
-  cross_pr_extraction_rule,
-  identity_lookup_pattern
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data adding_side_diff: String = "--- a/src/v2/workflow/floor_expected_red.dag\n+++ b/src/v2/workflow/floor_expected_red.dag\n+  Cons { head: \"test.fixture.contradiction_alpha.some_claim_holds\", tail: Empty {} }\n"
 
@@ -70,38 +9,38 @@ data deleting_side_diff: String = "--- a/src/v2/workflow/floor_expected_red.dag\
 
 data moved_line_diff: String = "--- a/src/v2/workflow/floor_expected_red.dag\n+++ b/src/v2/workflow/floor_expected_red.dag\n-  Cons { head: \"test.fixture.contradiction_beta.row_that_only_moved\", tail: Empty {} }\n+  Cons { head: \"test.fixture.contradiction_beta.row_that_only_moved\", tail: Empty {} }\n"
 
-fn observation_of(pull_number: Int, diff: String) -> PrDiffObservation {
-  PrDiffRead {
+fn observation_of(pull_number: Int, diff: String) -> gunbc.cross_pr_contradiction.PrDiffObservation {
+  gunbc.cross_pr_contradiction.PrDiffRead {
     pull_number: pull_number,
     head_oid: concat("oid-", to_string(pull_number)),
-    changed_lines: changed_identities(diff: diff, rule: cross_pr_extraction_rule).changed_lines,
-    directions: pr_identity_directions(
+    changed_lines: gunbc.cross_pr_contradiction.changed_identities(diff: diff, rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule).changed_lines,
+    directions: gunbc.cross_pr_contradiction.pr_identity_directions(
       pull_number: pull_number,
-      changed: changed_identities(diff: diff, rule: cross_pr_extraction_rule)
+      changed: gunbc.cross_pr_contradiction.changed_identities(diff: diff, rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule)
     )
   }
 }
 
 test fn single_pr_moving_a_line_is_not_a_contradiction() -> Bool {
   let observations = [observation_of(pull_number: 9999, diff: moved_line_diff)]
-  let directions = pr_identity_directions(
+  let directions = gunbc.cross_pr_contradiction.pr_identity_directions(
     pull_number: 9999,
-    changed: changed_identities(diff: moved_line_diff, rule: cross_pr_extraction_rule)
+    changed: gunbc.cross_pr_contradiction.changed_identities(diff: moved_line_diff, rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule)
   )
-  cross_pr_contradictions(observations: observations).length() == 0
+  gunbc.cross_pr_contradiction.cross_pr_contradictions(observations: observations).length() == 0
     && directions.length() == 1
-    && net_direction_text(direction: get_direction(directions: directions)) == "BOTH"
+    && gunbc.cross_pr_contradiction.net_direction_text(direction: get_direction(directions: directions)) == "BOTH"
 }
 
-fn get_direction(directions: List<PrIdentityDirection>) -> NetDirection {
+fn get_direction(directions: List<gunbc.cross_pr_contradiction.PrIdentityDirection>) -> gunbc.cross_pr_contradiction.NetDirection {
   match get(xs: directions, index: 0) {
-    Absent => NetAbsent
+    Absent => gunbc.cross_pr_contradiction.NetAbsent
     Present { value: row } => row.direction
   }
 }
 
 test fn opposite_net_directions_across_two_prs_contradict() -> Bool {
-  let found = cross_pr_contradictions(
+  let found = gunbc.cross_pr_contradiction.cross_pr_contradictions(
     observations: [
       observation_of(pull_number: 9569, diff: adding_side_diff),
       observation_of(pull_number: 9589, diff: deleting_side_diff)
@@ -112,7 +51,7 @@ test fn opposite_net_directions_across_two_prs_contradict() -> Bool {
 }
 
 test fn same_net_direction_across_two_prs_does_not_contradict() -> Bool {
-  cross_pr_contradictions(
+  gunbc.cross_pr_contradiction.cross_pr_contradictions(
     observations: [
       observation_of(pull_number: 9589, diff: deleting_side_diff),
       observation_of(pull_number: 9591, diff: deleting_side_diff)
@@ -121,104 +60,104 @@ test fn same_net_direction_across_two_prs_does_not_contradict() -> Bool {
 }
 
 test fn unread_pull_request_and_contentless_one_are_different_states() -> Bool {
-  let derived = contradiction_report(
-    file_scope: EveryFileInDiff,
-    extraction: cross_pr_extraction_rule,
-    observations: [PrDiffEmptyDerived { pull_number: 1, head_oid: "oid-1" }],
+  let derived = gunbc.cross_pr_contradiction.contradiction_report(
+    file_scope: gunbc.cross_pr_contradiction.EveryFileInDiff,
+    extraction: gunbc.cross_pr_contradiction.cross_pr_extraction_rule,
+    observations: [gunbc.cross_pr_contradiction.PrDiffEmptyDerived { pull_number: 1, head_oid: "oid-1" }],
     presences: []
   )
-  let corroborated = contradiction_report(
-    file_scope: EveryFileInDiff,
-    extraction: cross_pr_extraction_rule,
-    observations: [PrDiffEmptyCorroborated { pull_number: 3, head_oid: "oid-3" }],
+  let corroborated = gunbc.cross_pr_contradiction.contradiction_report(
+    file_scope: gunbc.cross_pr_contradiction.EveryFileInDiff,
+    extraction: gunbc.cross_pr_contradiction.cross_pr_extraction_rule,
+    observations: [gunbc.cross_pr_contradiction.PrDiffEmptyCorroborated { pull_number: 3, head_oid: "oid-3" }],
     presences: []
   )
-  let unread = contradiction_report(
-    file_scope: EveryFileInDiff,
-    extraction: cross_pr_extraction_rule,
+  let unread = gunbc.cross_pr_contradiction.contradiction_report(
+    file_scope: gunbc.cross_pr_contradiction.EveryFileInDiff,
+    extraction: gunbc.cross_pr_contradiction.cross_pr_extraction_rule,
     observations: [
-      PrDiffUnobserved {
+      gunbc.cross_pr_contradiction.PrDiffUnobserved {
         pull_number: 2,
-        cause: DiffEmptyUnderived { head_oid: "oid-2", forge_changed_files: 4 }
+        cause: gunbc.cross_pr_contradiction.DiffEmptyUnderived { head_oid: "oid-2", forge_changed_files: 4 }
       }
     ],
     presences: []
   )
-  report_is_complete(report: derived)
-    && report_is_complete(report: corroborated)
-    && !report_is_complete(report: unread)
-    && report_unobserved(report: unread).length() == 1
+  gunbc.cross_pr_contradiction.report_is_complete(report: derived)
+    && gunbc.cross_pr_contradiction.report_is_complete(report: corroborated)
+    && !gunbc.cross_pr_contradiction.report_is_complete(report: unread)
+    && gunbc.cross_pr_contradiction.report_unobserved(report: unread).length() == 1
 }
 
 test fn a_forge_disagreement_over_an_empty_diff_is_not_an_observation() -> Bool {
-  let disagreement = contradiction_report(
-    file_scope: EveryFileInDiff,
-    extraction: cross_pr_extraction_rule,
+  let disagreement = gunbc.cross_pr_contradiction.contradiction_report(
+    file_scope: gunbc.cross_pr_contradiction.EveryFileInDiff,
+    extraction: gunbc.cross_pr_contradiction.cross_pr_extraction_rule,
     observations: [
-      PrDiffUnobserved {
+      gunbc.cross_pr_contradiction.PrDiffUnobserved {
         pull_number: 7,
-        cause: DiffEmptyUnderived { head_oid: "oid-7", forge_changed_files: 12 }
+        cause: gunbc.cross_pr_contradiction.DiffEmptyUnderived { head_oid: "oid-7", forge_changed_files: 12 }
       }
     ],
     presences: []
   )
-  !report_is_complete(report: disagreement)
+  !gunbc.cross_pr_contradiction.report_is_complete(report: disagreement)
     && string_contains(
-         s: contradiction_report_text(report: disagreement),
+         s: gunbc.cross_pr_contradiction.contradiction_report_text(report: disagreement),
          pattern: "the forge reports 12 changed file(s)"
        )
 }
 
 test fn stale_head_ref_is_unobserved() -> Bool {
-  let report = contradiction_report(
-    file_scope: EveryFileInDiff,
-    extraction: cross_pr_extraction_rule,
+  let report = gunbc.cross_pr_contradiction.contradiction_report(
+    file_scope: gunbc.cross_pr_contradiction.EveryFileInDiff,
+    extraction: gunbc.cross_pr_contradiction.cross_pr_extraction_rule,
     observations: [
-      PrDiffUnobserved {
+      gunbc.cross_pr_contradiction.PrDiffUnobserved {
         pull_number: 3,
-        cause: HeadRefStale { ref_name: "origin/session/x", expected_oid: "aaa", local_oid: "bbb" }
+        cause: gunbc.cross_pr_contradiction.HeadRefStale { ref_name: "origin/session/x", expected_oid: "aaa", local_oid: "bbb" }
       }
     ],
     presences: []
   )
-  !report_is_complete(report: report) && report_unobserved(report: report).length() == 1
+  !gunbc.cross_pr_contradiction.report_is_complete(report: report) && gunbc.cross_pr_contradiction.report_unobserved(report: report).length() == 1
 }
 
 test fn diff_file_headers_are_not_changed_lines() -> Bool {
-  let changed = changed_identities(
+  let changed = gunbc.cross_pr_contradiction.changed_identities(
     diff: "--- a/dag/gunbc/a.b.c.dag\n+++ b/dag/gunbc/a.b.c.dag\n context\n",
-    rule: cross_pr_extraction_rule
+    rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule
   )
   changed.changed_lines == 0 && changed.added.length() == 0 && changed.removed.length() == 0
 }
 
 test fn diff_line_classes_are_assigned_by_the_longest_prefix() -> Bool {
-  match diff_line_class(line: "+++ b/x") { DiffFileHeader => true, DiffAddedLine => false, DiffRemovedLine => false, DiffOtherLine => false }
-    && match diff_line_class(line: "--- a/x") { DiffFileHeader => true, DiffAddedLine => false, DiffRemovedLine => false, DiffOtherLine => false }
-    && match diff_line_class(line: "+  row") { DiffAddedLine => true, DiffFileHeader => false, DiffRemovedLine => false, DiffOtherLine => false }
-    && match diff_line_class(line: "-  row") { DiffRemovedLine => true, DiffFileHeader => false, DiffAddedLine => false, DiffOtherLine => false }
-    && match diff_line_class(line: "@@ -1 +1 @@") { DiffOtherLine => true, DiffFileHeader => false, DiffAddedLine => false, DiffRemovedLine => false }
+  match gunbc.cross_pr_contradiction.diff_line_class(line: "+++ b/x") { gunbc.cross_pr_contradiction.DiffFileHeader => true, gunbc.cross_pr_contradiction.DiffAddedLine => false, gunbc.cross_pr_contradiction.DiffRemovedLine => false, gunbc.cross_pr_contradiction.DiffOtherLine => false }
+    && match gunbc.cross_pr_contradiction.diff_line_class(line: "--- a/x") { gunbc.cross_pr_contradiction.DiffFileHeader => true, gunbc.cross_pr_contradiction.DiffAddedLine => false, gunbc.cross_pr_contradiction.DiffRemovedLine => false, gunbc.cross_pr_contradiction.DiffOtherLine => false }
+    && match gunbc.cross_pr_contradiction.diff_line_class(line: "+  row") { gunbc.cross_pr_contradiction.DiffAddedLine => true, gunbc.cross_pr_contradiction.DiffFileHeader => false, gunbc.cross_pr_contradiction.DiffRemovedLine => false, gunbc.cross_pr_contradiction.DiffOtherLine => false }
+    && match gunbc.cross_pr_contradiction.diff_line_class(line: "-  row") { gunbc.cross_pr_contradiction.DiffRemovedLine => true, gunbc.cross_pr_contradiction.DiffFileHeader => false, gunbc.cross_pr_contradiction.DiffAddedLine => false, gunbc.cross_pr_contradiction.DiffOtherLine => false }
+    && match gunbc.cross_pr_contradiction.diff_line_class(line: "@@ -1 +1 @@") { gunbc.cross_pr_contradiction.DiffOtherLine => true, gunbc.cross_pr_contradiction.DiffFileHeader => false, gunbc.cross_pr_contradiction.DiffAddedLine => false, gunbc.cross_pr_contradiction.DiffRemovedLine => false }
 }
 
 test fn extraction_keeps_quoted_qualified_names_only() -> Bool {
-  line_identity_keys(line: "+ // see test.fixture.lookup.prose_mention in prose", rule: cross_pr_extraction_rule).length() == 0
-    && line_identity_keys(line: "+ \"gunbc.only_two\"", rule: cross_pr_extraction_rule).length() == 0
-    && line_identity_keys(line: "+ \"dag/gunbc/a.b.c\"", rule: cross_pr_extraction_rule).length() == 0
-    && line_identity_keys(line: "+ \"test.fixture.lookup.probe\"", rule: cross_pr_extraction_rule).length() == 1
+  gunbc.cross_pr_contradiction.line_identity_keys(line: "+ // see test.fixture.lookup.prose_mention in prose", rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule).length() == 0
+    && gunbc.cross_pr_contradiction.line_identity_keys(line: "+ \"gunbc.only_two\"", rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule).length() == 0
+    && gunbc.cross_pr_contradiction.line_identity_keys(line: "+ \"dag/gunbc/a.b.c\"", rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule).length() == 0
+    && gunbc.cross_pr_contradiction.line_identity_keys(line: "+ \"test.fixture.lookup.probe\"", rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule).length() == 1
 }
 
 test fn net_direction_is_total_over_the_two_observations() -> Bool {
-  net_direction_text(direction: net_direction(in_added: true, in_removed: false)) == "ADD"
-    && net_direction_text(direction: net_direction(in_added: false, in_removed: true)) == "DEL"
-    && net_direction_text(direction: net_direction(in_added: true, in_removed: true)) == "BOTH"
-    && net_direction_text(direction: net_direction(in_added: false, in_removed: false)) == "ABSENT"
+  gunbc.cross_pr_contradiction.net_direction_text(direction: gunbc.cross_pr_contradiction.net_direction(in_added: true, in_removed: false)) == "ADD"
+    && gunbc.cross_pr_contradiction.net_direction_text(direction: gunbc.cross_pr_contradiction.net_direction(in_added: false, in_removed: true)) == "DEL"
+    && gunbc.cross_pr_contradiction.net_direction_text(direction: gunbc.cross_pr_contradiction.net_direction(in_added: true, in_removed: true)) == "BOTH"
+    && gunbc.cross_pr_contradiction.net_direction_text(direction: gunbc.cross_pr_contradiction.net_direction(in_added: false, in_removed: false)) == "ABSENT"
 }
 
 test fn report_states_its_file_scope_and_extraction_rule() -> Bool {
-  let text = contradiction_report_text(
-    report: contradiction_report(
-      file_scope: EveryFileInDiff,
-      extraction: cross_pr_extraction_rule,
+  let text = gunbc.cross_pr_contradiction.contradiction_report_text(
+    report: gunbc.cross_pr_contradiction.contradiction_report(
+      file_scope: gunbc.cross_pr_contradiction.EveryFileInDiff,
+      extraction: gunbc.cross_pr_contradiction.cross_pr_extraction_rule,
       observations: [observation_of(pull_number: 9569, diff: adding_side_diff)],
       presences: []
     )
@@ -227,7 +166,7 @@ test fn report_states_its_file_scope_and_extraction_rule() -> Bool {
     && string_contains(s: text, pattern: "extraction\tdouble-quoted dotted name of at least 3 segments")
 }
 
-fn nine_five_six_nine_against_nine_five_eight_nine() -> List<PrDiffObservation> {
+fn nine_five_six_nine_against_nine_five_eight_nine() -> List<gunbc.cross_pr_contradiction.PrDiffObservation> {
   [
     observation_of(pull_number: 9569, diff: adding_side_diff),
     observation_of(pull_number: 9589, diff: deleting_side_diff)
@@ -238,66 +177,66 @@ fn contradiction_fixture_key() -> String {
   "test.fixture.contradiction_alpha.some_claim_holds"
 }
 
-fn report_with_presence(presence: MainPresence) -> ContradictionReport {
-  contradiction_report(
-    file_scope: EveryFileInDiff,
-    extraction: cross_pr_extraction_rule,
+fn report_with_presence(presence: gunbc.cross_pr_contradiction.MainPresence) -> gunbc.cross_pr_contradiction.ContradictionReport {
+  gunbc.cross_pr_contradiction.contradiction_report(
+    file_scope: gunbc.cross_pr_contradiction.EveryFileInDiff,
+    extraction: gunbc.cross_pr_contradiction.cross_pr_extraction_rule,
     observations: nine_five_six_nine_against_nine_five_eight_nine(),
-    presences: [KeyMainPresence { identity: contradiction_fixture_key(), presence: presence }]
+    presences: [gunbc.cross_pr_contradiction.KeyMainPresence { identity: contradiction_fixture_key(), presence: presence }]
   )
 }
 
-fn only_standing(report: ContradictionReport) -> ContradictionStanding {
+fn only_standing(report: gunbc.cross_pr_contradiction.ContradictionReport) -> gunbc.cross_pr_contradiction.ContradictionStanding {
   match get(xs: report.contradictions, index: 0) {
-    Absent => StandingUndecided
+    Absent => gunbc.cross_pr_contradiction.StandingUndecided
     Present { value: row } => row.standing
   }
 }
 
 test fn the_merge_target_decides_which_side_is_stale() -> Bool {
-  let present = report_with_presence(presence: PresentOnMain)
-  let absent = report_with_presence(presence: AbsentFromMain)
+  let present = report_with_presence(presence: gunbc.cross_pr_contradiction.PresentOnMain)
+  let absent = report_with_presence(presence: gunbc.cross_pr_contradiction.AbsentFromMain)
   match only_standing(report: present) {
-    AddSideKeyPresentOnTarget => true
-    DeleteSideKeyAbsentFromTarget => false
-    StandingUndecided => false
+    gunbc.cross_pr_contradiction.AddSideKeyPresentOnTarget => true
+    gunbc.cross_pr_contradiction.DeleteSideKeyAbsentFromTarget => false
+    gunbc.cross_pr_contradiction.StandingUndecided => false
   }
     && match only_standing(report: absent) {
-         DeleteSideKeyAbsentFromTarget => true
-         AddSideKeyPresentOnTarget => false
-         StandingUndecided => false
+         gunbc.cross_pr_contradiction.DeleteSideKeyAbsentFromTarget => true
+         gunbc.cross_pr_contradiction.AddSideKeyPresentOnTarget => false
+         gunbc.cross_pr_contradiction.StandingUndecided => false
        }
-    && report_is_complete(report: present)
-    && report_is_complete(report: absent)
+    && gunbc.cross_pr_contradiction.report_is_complete(report: present)
+    && gunbc.cross_pr_contradiction.report_is_complete(report: absent)
 }
 
 test fn an_undecided_standing_makes_the_report_incomplete() -> Bool {
   let unobserved = report_with_presence(
-    presence: MainPresenceUnobserved { detail: "the merge target could not be read" }
+    presence: gunbc.cross_pr_contradiction.MainPresenceUnobserved { detail: "the merge target could not be read" }
   )
   match only_standing(report: unobserved) {
-    StandingUndecided => true
-    AddSideKeyPresentOnTarget => false
-    DeleteSideKeyAbsentFromTarget => false
+    gunbc.cross_pr_contradiction.StandingUndecided => true
+    gunbc.cross_pr_contradiction.AddSideKeyPresentOnTarget => false
+    gunbc.cross_pr_contradiction.DeleteSideKeyAbsentFromTarget => false
   }
-    && !report_is_complete(report: unobserved)
-    && report_undecided(report: unobserved).length() == 1
+    && !gunbc.cross_pr_contradiction.report_is_complete(report: unobserved)
+    && gunbc.cross_pr_contradiction.report_undecided(report: unobserved).length() == 1
 }
 
 test fn a_missing_lookup_is_undecided_not_absent() -> Bool {
-  let no_lookup = contradiction_report(
-    file_scope: EveryFileInDiff,
-    extraction: cross_pr_extraction_rule,
+  let no_lookup = gunbc.cross_pr_contradiction.contradiction_report(
+    file_scope: gunbc.cross_pr_contradiction.EveryFileInDiff,
+    extraction: gunbc.cross_pr_contradiction.cross_pr_extraction_rule,
     observations: nine_five_six_nine_against_nine_five_eight_nine(),
     presences: []
   )
   no_lookup.contradictions.length() == 1
-    && !report_is_complete(report: no_lookup)
-    && string_contains(s: contradiction_report_text(report: no_lookup), pattern: "UNDECIDED")
+    && !gunbc.cross_pr_contradiction.report_is_complete(report: no_lookup)
+    && string_contains(s: gunbc.cross_pr_contradiction.contradiction_report_text(report: no_lookup), pattern: "UNDECIDED")
 }
 
 test fn the_report_row_carries_the_standing_beside_the_directions() -> Bool {
-  let text = contradiction_report_text(report: report_with_presence(presence: PresentOnMain))
+  let text = gunbc.cross_pr_contradiction.contradiction_report_text(report: report_with_presence(presence: gunbc.cross_pr_contradiction.PresentOnMain))
   string_contains(s: text, pattern: "net_add\t9569")
     && string_contains(s: text, pattern: "net_delete\t9589")
     && string_contains(s: text, pattern: "standing\tADD-SIDE-PRESENT-ON-TARGET")
@@ -305,34 +244,34 @@ test fn the_report_row_carries_the_standing_beside_the_directions() -> Bool {
 }
 
 test fn the_standing_asserts_no_remedy_and_the_remedy_carries_its_condition() -> Bool {
-  let present = contradiction_standing_text(standing: AddSideKeyPresentOnTarget)
-  let absent = contradiction_standing_text(standing: DeleteSideKeyAbsentFromTarget)
+  let present = gunbc.cross_pr_contradiction.contradiction_standing_text(standing: gunbc.cross_pr_contradiction.AddSideKeyPresentOnTarget)
+  let absent = gunbc.cross_pr_contradiction.contradiction_standing_text(standing: gunbc.cross_pr_contradiction.DeleteSideKeyAbsentFromTarget)
   !string_contains(s: present, pattern: "rebase")
     && !string_contains(s: absent, pattern: "rebase")
     && !string_contains(s: present, pattern: "stale")
-    && string_contains(s: contradiction_remedy_text(remedy: RebaseAddingBranch), pattern: "IF the two diffs touch the same row in the same file")
-    && string_contains(s: contradiction_remedy_text(remedy: RebaseAddingBranch), pattern: "does not establish row grain")
-    && string_contains(s: contradiction_remedy_text(remedy: RebaseDeletingBranch), pattern: "does not establish row grain")
+    && string_contains(s: gunbc.cross_pr_contradiction.contradiction_remedy_text(remedy: gunbc.cross_pr_contradiction.RebaseAddingBranch), pattern: "IF the two diffs touch the same row in the same file")
+    && string_contains(s: gunbc.cross_pr_contradiction.contradiction_remedy_text(remedy: gunbc.cross_pr_contradiction.RebaseAddingBranch), pattern: "does not establish row grain")
+    && string_contains(s: gunbc.cross_pr_contradiction.contradiction_remedy_text(remedy: gunbc.cross_pr_contradiction.RebaseDeletingBranch), pattern: "does not establish row grain")
 }
 
 test fn the_report_row_carries_the_remedy_and_its_caveat() -> Bool {
-  let text = contradiction_report_text(report: report_with_presence(presence: PresentOnMain))
+  let text = gunbc.cross_pr_contradiction.contradiction_report_text(report: report_with_presence(presence: gunbc.cross_pr_contradiction.PresentOnMain))
   string_contains(s: text, pattern: "standing\tADD-SIDE-PRESENT-ON-TARGET")
     && string_contains(s: text, pattern: "remedy\tIF the two diffs touch the same row")
     && string_contains(s: text, pattern: "rebase the ADDING branch")
 }
 
 test fn an_undecided_row_recommends_nothing() -> Bool {
-  match contradiction_remedy(standing: StandingUndecided) {
-    RemedyUndecided => true
-    RebaseAddingBranch => false
-    RebaseDeletingBranch => false
+  match gunbc.cross_pr_contradiction.contradiction_remedy(standing: gunbc.cross_pr_contradiction.StandingUndecided) {
+    gunbc.cross_pr_contradiction.RemedyUndecided => true
+    gunbc.cross_pr_contradiction.RebaseAddingBranch => false
+    gunbc.cross_pr_contradiction.RebaseDeletingBranch => false
   }
-    && !string_contains(s: contradiction_remedy_text(remedy: RemedyUndecided), pattern: "rebase the")
+    && !string_contains(s: gunbc.cross_pr_contradiction.contradiction_remedy_text(remedy: gunbc.cross_pr_contradiction.RemedyUndecided), pattern: "rebase the")
 }
 
 test fn the_merge_target_lookup_uses_the_extraction_semantics() -> Bool {
-  let pattern = identity_lookup_pattern(identity: "test.fixture.lookup.probe", rule: cross_pr_extraction_rule)
+  let pattern = gunbc.cross_pr_contradiction.identity_lookup_pattern(identity: "test.fixture.lookup.probe", rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule)
   let quoted_exact = "  Cons { head: \"test.fixture.lookup.probe\", tail: Empty {} }"
   let quoted_longer = "  Cons { head: \"test.fixture.lookup.probe_extended\", tail: Empty {} }"
   let unquoted_prose = "  // see test.fixture.lookup.probe for the reason"
@@ -343,14 +282,14 @@ test fn the_merge_target_lookup_uses_the_extraction_semantics() -> Bool {
 
 test fn extraction_and_lookup_agree_on_the_same_line() -> Bool {
   let line = "+  Cons { head: \"test.fixture.lookup.probe\", tail: Empty {} }"
-  let keys = line_identity_keys(line: line, rule: cross_pr_extraction_rule)
+  let keys = gunbc.cross_pr_contradiction.line_identity_keys(line: line, rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule)
   keys.length() == 1
     && match get(xs: keys, index: 0) {
          Absent => false
          Present { value: key } =>
            string_contains(
              s: line,
-             pattern: identity_lookup_pattern(identity: key, rule: cross_pr_extraction_rule)
+             pattern: gunbc.cross_pr_contradiction.identity_lookup_pattern(identity: key, rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule)
            )
        }
 }
@@ -358,40 +297,40 @@ test fn extraction_and_lookup_agree_on_the_same_line() -> Bool {
 test fn an_identity_cited_in_an_annotation_is_not_a_key() -> Bool {
   let annotated = "+  // see \"test.fixture.contradiction_alpha.some_claim_holds\" for the reason"
   let enrolled = "+  Cons { head: \"test.fixture.contradiction_alpha.some_claim_holds\", tail: Empty {} }"
-  changed_identities(diff: concat(annotated, "\n"), rule: cross_pr_extraction_rule).added.length() == 0
-    && changed_identities(diff: concat(enrolled, "\n"), rule: cross_pr_extraction_rule).added.length() == 1
-    && line_is_annotation(body: "  // a note")
-    && !line_is_annotation(body: "  Cons { head: \"a.b.c\" }")
+  gunbc.cross_pr_contradiction.changed_identities(diff: concat(annotated, "\n"), rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule).added.length() == 0
+    && gunbc.cross_pr_contradiction.changed_identities(diff: concat(enrolled, "\n"), rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule).added.length() == 1
+    && gunbc.cross_pr_contradiction.line_is_annotation(body: "  // a note")
+    && !gunbc.cross_pr_contradiction.line_is_annotation(body: "  Cons { head: \"a.b.c\" }")
 }
 
 test fn the_diff_marker_does_not_hide_an_annotation() -> Bool {
-  line_is_annotation(body: diff_line_body(line: "+  // a note"))
-    && line_is_annotation(body: diff_line_body(line: "-  // a note"))
-    && !line_is_annotation(body: diff_line_body(line: "+  Cons { head: \"a.b.c\" }"))
+  gunbc.cross_pr_contradiction.line_is_annotation(body: gunbc.cross_pr_contradiction.diff_line_body(line: "+  // a note"))
+    && gunbc.cross_pr_contradiction.line_is_annotation(body: gunbc.cross_pr_contradiction.diff_line_body(line: "-  // a note"))
+    && !gunbc.cross_pr_contradiction.line_is_annotation(body: gunbc.cross_pr_contradiction.diff_line_body(line: "+  Cons { head: \"a.b.c\" }"))
 }
 
 test fn merge_target_content_is_read_through_the_extraction() -> Bool {
   let annotation_only = "module a.b\n// cites \"test.fixture.contradiction_alpha.some_claim_holds\"\n"
   let enrolled = "module a.b\ndata rows: List<String> = [\"test.fixture.contradiction_alpha.some_claim_holds\"]\n"
-  !content_holds_identity(
+  !gunbc.cross_pr_contradiction.content_holds_identity(
       content: annotation_only,
       identity: contradiction_fixture_key(),
-      rule: cross_pr_extraction_rule
+      rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule
     )
-    && content_holds_identity(
+    && gunbc.cross_pr_contradiction.content_holds_identity(
          content: enrolled,
          identity: contradiction_fixture_key(),
-         rule: cross_pr_extraction_rule
+         rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule
        )
-    && content_identity_keys(content: annotation_only, rule: cross_pr_extraction_rule).length() == 0
+    && gunbc.cross_pr_contradiction.content_identity_keys(content: annotation_only, rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule).length() == 0
 }
 
 test fn the_fixtures_use_synthetic_identities_only() -> Bool {
   let keys = append(
-    content_identity_keys(content: adding_side_diff, rule: cross_pr_extraction_rule),
+    gunbc.cross_pr_contradiction.content_identity_keys(content: adding_side_diff, rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule),
     items: append(
-      content_identity_keys(content: deleting_side_diff, rule: cross_pr_extraction_rule),
-      items: content_identity_keys(content: moved_line_diff, rule: cross_pr_extraction_rule)
+      gunbc.cross_pr_contradiction.content_identity_keys(content: deleting_side_diff, rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule),
+      items: gunbc.cross_pr_contradiction.content_identity_keys(content: moved_line_diff, rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule)
     )
   )
   keys.length() > 0
@@ -403,18 +342,18 @@ test fn the_fixtures_use_synthetic_identities_only() -> Bool {
 test fn a_prose_sentence_quoting_an_identity_is_not_an_enrolment() -> Bool {
   let prose = "+data note: String = \"These six rows lived in test.fixture.contradiction_alpha.some_claim_holds until the lens died\""
   let enrolment = "+data rows: List<String> = [\"test.fixture.contradiction_alpha.some_claim_holds\"]"
-  changed_identities(diff: concat(prose, "\n"), rule: cross_pr_extraction_rule).added.length() == 0
-    && changed_identities(diff: concat(enrolment, "\n"), rule: cross_pr_extraction_rule).added.length() == 1
+  gunbc.cross_pr_contradiction.changed_identities(diff: concat(prose, "\n"), rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule).added.length() == 0
+    && gunbc.cross_pr_contradiction.changed_identities(diff: concat(enrolment, "\n"), rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule).added.length() == 1
 }
 
 test fn an_identity_valued_data_row_is_a_key() -> Bool {
-  changed_identities(
+  gunbc.cross_pr_contradiction.changed_identities(
     diff: "+data witness_module: String = \"test.fixture.lookup.probe\"\n",
-    rule: cross_pr_extraction_rule
+    rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule
   ).added.length() == 1
 }
 
 test fn an_escaped_quoted_identity_inside_prose_does_not_leak() -> Bool {
   let prose = "+data note: String = \"removed \\\"a\\\" and \\\"test.fixture.contradiction_beta.row_that_only_moved\\\" because both pass\""
-  changed_identities(diff: concat(prose, "\n"), rule: cross_pr_extraction_rule).added.length() == 0
+  gunbc.cross_pr_contradiction.changed_identities(diff: concat(prose, "\n"), rule: gunbc.cross_pr_contradiction.cross_pr_extraction_rule).added.length() == 0
 }

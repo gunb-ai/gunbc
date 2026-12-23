@@ -1,22 +1,7 @@
 module v2.test.claim.emit.closure_emit_arrow_body_refusal
 
-import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.self_host.compiler_closure_emit { emit_compiler_import_closure_from_ingest_located }
-import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
-import v2.compiler.translate { translate_diagnostic_reason_symbol }
-import v2.compiler.target_serialize { ModuleNotATypeExpression }
-import v2.extdeps.languages.rust { rust_target_model }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal, diagnostics_fatal_reason }
-import v2.std.lens_verdict { lens_verdict_diagnostic_locus_text_in_spans }
-import v2.std.node { Symbol }
-import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data arrow_body_probe_source: String = "module arrow_body_probe\n\nfn add(x: Int, y: Int) -> Int { x + y }\n"
 
@@ -24,37 +9,37 @@ data arrow_body_mixed_probe_source: String = "module arrow_body_probe\n\ntype Pa
 
 data arrow_body_empty_probe_source: String = "module arrow_body_probe\n\n"
 
-fn arrow_body_probe_ingest(source: String) -> SourceRootIngest {
-  Cons {
-    head: DagSourceReadWitness {
-      source: Medium { carried: source, fidelity: Lossless },
-      artifact: Artifact { kind: SourceFile, id: ^arrow_body_probe_artifact, file_path: "src/v2/arrow_body_probe.dag" },
+fn arrow_body_probe_ingest(source: String) -> v2.compiler.source_authority.SourceRootIngest {
+  std.algebra.Cons {
+    head: v2.compiler.source_authority.DagSourceReadWitness {
+      source: extdeps.communication.medium.Medium { carried: source, fidelity: extdeps.communication.medium.Lossless },
+      artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^arrow_body_probe_artifact, file_path: "src/v2/arrow_body_probe.dag" },
       compilation_unit: ^arrow_body_probe_cu,
-      source_root: V2Tree
+      source_root: v2.std.cross_tree.import_model.V2Tree
     },
-    tail: Empty
+    tail: std.algebra.Empty
   }
 }
 
 type ArrowBodyProbeVerdict
   = ArrowBodyProbeAccepted { text: String }
-  | ArrowBodyProbeRefused { reason: Symbol, locus: String }
+  | ArrowBodyProbeRefused { reason: v2.std.node.Symbol, locus: String }
 
 fn arrow_body_probe_verdict_of(source: String) -> ArrowBodyProbeVerdict {
-  let e = emit_compiler_import_closure_from_ingest_located(
+  let e = v2.compiler.self_host.compiler_closure_emit.emit_compiler_import_closure_from_ingest_located(
     ingest: arrow_body_probe_ingest(source: source),
-    admission: Admission {
-      subject: ResolutionSubject { name: Cons { head: ^arrow_body_probe, tail: Empty } },
-      imports: Empty
+    admission: v2.compiler.name_resolve.Admission {
+      subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^arrow_body_probe, tail: std.algebra.Empty } },
+      imports: std.algebra.Empty
     },
-    target: rust_target_model()
+    target: v2.extdeps.languages.rust.rust_target_model()
   )
   match e.outcome {
-    Accepted { value: receipt, diagnostics: _ } => ArrowBodyProbeAccepted { text: receipt.source.carried }
-    Rejected { diagnostics: d } =>
+    v2.std.diagnostic.Accepted { value: receipt, diagnostics: _ } => ArrowBodyProbeAccepted { text: receipt.source.carried }
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
       ArrowBodyProbeRefused {
-        reason: diagnostics_fatal_reason(d: d),
-        locus: lens_verdict_diagnostic_locus_text_in_spans(d: diagnostics_fatal(d: d), index: e.spans)
+        reason: v2.std.diagnostic.diagnostics_fatal_reason(d: d),
+        locus: v2.std.lens_verdict.lens_verdict_diagnostic_locus_text_in_spans(d: v2.std.diagnostic.diagnostics_fatal(d: d), index: e.spans)
       }
   }
 }
@@ -107,7 +92,7 @@ test fn a_module_declaring_nothing_refuses_rather_than_emitting_nothing_holds() 
   match arrow_body_empty_probe_verdict() {
     ArrowBodyProbeAccepted { text: _ } => false
     ArrowBodyProbeRefused { reason: reason, locus: locus } =>
-      (reason == translate_diagnostic_reason_symbol(reason: ModuleNotATypeExpression))
+      (reason == v2.compiler.translate.translate_diagnostic_reason_symbol(reason: v2.compiler.target_serialize.ModuleNotATypeExpression))
         && string_contains(s: locus, pattern: "arrow_body_probe_cu bytes ")
   }
 }

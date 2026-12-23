@@ -1,111 +1,6 @@
 module v2.std.integer
 
-import std.integer_interval {
-  IntegerBoundSign,
-  IntegerRangeEndpoint,
-  NonZeroDecimalDigit,
-  DecimalNonZeroMagnitude,
-  DecimalMagnitude,
-  IntegerIntervalBound,
-  IntegerExtent,
-  nonzero_decimal_digit_roster,
-  nonzero_decimal_digit_of_positive_units,
-  DecimalDigitStep,
-  decimal_digit_double,
-  decimal_digit_sub_borrow,
-  DecimalDigitsStep,
-  decimal_digits_double,
-  decimal_digits_sub_one,
-  decimal_digits_to_magnitude,
-  NonZeroDoubleLead,
-  nonzero_decimal_digit_double_lead,
-  decimal_nonzero_double,
-  nonzero_decimal_digit_minus_borrow,
-  decimal_nonzero_sub_one,
-  integer_pow2_ladder_loop,
-  integer_pow2_magnitude_widest_carried_exponent,
-  integer_pow2_magnitudes_carried,
-  integer_pow2_from_ladder,
-  integer_pow2_beyond_ladder,
-  integer_pow2_magnitude,
-  decimal_digit_compare,
-  decimal_digit_list_compare,
-  decimal_nonzero_magnitude_compare,
-  ordering_invert,
-  StandardIntegerType,
-  integer_standard_integer_type_signedness,
-  integer_standard_integer_type_width_bits,
-  integer_magnitude_upper_bound,
-  integer_machine_interval_spec,
-  integer_standard_integer_type_interval_spec,
-  integer_standard_integer_type_roster,
-  integer_pointer_width_bound_compare,
-  integer_concrete_zero_compare_to_pointer_width,
-  integer_concrete_bound_compare_to_pointer_width,
-  integer_interval_bound_compare,
-  integer_interval_bound_less_or_equal,
-  integer_interval_bound_is_pointer_width,
-  integer_interval_spec_is_pointer_width,
-  integer_interval_spec_is_concrete,
-  integer_interval_spec_contains,
-  integer_interval_spec_strictly_contains,
-  integer_interval,
-  integer_concrete_zero,
-  integer_concrete_bound,
-  integer_pointer_width_bound,
-  int8_interval_spec,
-  int16_interval_spec,
-  int32_interval_spec,
-  int64_interval_spec,
-  int128_interval_spec,
-  uint8_interval_spec,
-  uint16_interval_spec,
-  uint32_interval_spec,
-  uint64_interval_spec,
-  uint128_interval_spec,
-  int_platform_interval_spec,
-  uint_platform_interval_spec,
-  integer_nonzero_decimal_digit_widen,
-  IntegerBoundNegative,
-  IntegerBoundNonNegative,
-  IntegerRangeInclusiveMin,
-  IntegerRangeInclusiveMax,
-  NonZeroD1,
-  NonZeroD2,
-  NonZeroD3,
-  NonZeroD4,
-  NonZeroD5,
-  NonZeroD6,
-  NonZeroD7,
-  NonZeroD8,
-  NonZeroD9,
-  DecimalZero,
-  DecimalNonZero,
-  IntegerConcreteZero,
-  IntegerConcreteBound,
-  IntegerPointerWidthBound,
-  EmptyIntegerExtent,
-  UnboundedIntegers,
-  UnboundedNaturals,
-  BoundedIntegerInterval,
-  NonZeroDoubleStays,
-  NonZeroDoubleOverflows
-}
 
-import std.coercion { unicode_scalar_unfold }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.algebra { Cons, Empty, FreeMonoid, AbelianGroup, Less, Equal, Greater, list_snoc_item, fold_list, length, list_map, list_at_optional }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.diagnostic { Correction, Diagnostic, ExternalContractUnknown, Locus, NoCorrectionReason, Outcome, Accepted, None, Rejected, diagnostics_singleton, node_locus, outcome_accepted, outcome_rejected, invariant_port_locus, port_refusal_locus, Unavailable, AmbiguousIntent }
-import v2.std.node { node_same_occurrence, Arrow, Atom, ComputationNode, Conj, Disj, Edge, Instantiation, Authored, Node, Symbol, TypeNode, is_empty_conj_root, fold_list_node, NotADeclaration }
-import v2.std.node_query { find_named_child }
-import std.integer { Signedness, Signed, Unsigned, decimal_digit_of_units, int_to_decimal_string }
-import std.content_hash { Fnv1a64Structural, content_hash_atom, content_hash_tagged_structural }
-import std.types { Bool, NonEmptyStr, List }
-import v2.std.machine { Byte }
-import std.machine_constraints { Compose, MachineWidth, PointerWidth }
-import std.nat { Zero, Succ, NatQuotient, nat_div_rem_by_succ, DecimalDigit, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, decimal_digit_value }
-import v2.std.text { Char, CharAbsent, CharFound, String, string_head, string_tail }
 
 type Representation
   = TwosComplement
@@ -114,57 +9,57 @@ type Representation
 
 type OverflowDisposition = Wrapping | Saturating | UndefinedBehavior | Trapping
 
-fn integer_standard_integer_type_decode_invalid_diagnostic(source_carrier: Node) -> Diagnostic {
-  Diagnostic {
+fn integer_standard_integer_type_decode_invalid_diagnostic(source_carrier: v2.std.node.Node) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^integer_standard_integer_type_decode_invalid,
-    at: node_locus(node: source_carrier),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.node_locus(node: source_carrier),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn integer_signed_i32_le_decode_invalid_diagnostic() -> Diagnostic {
-  Diagnostic {
+fn integer_signed_i32_le_decode_invalid_diagnostic() -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^integer_standard_integer_type_decode_invalid,
-    at: invariant_port_locus(port: ^integer_signed_i32_le_decode_invalid, invariant: ^integer_standard_integer_type_decode_invalid),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    at: v2.std.diagnostic.invariant_port_locus(port: ^integer_signed_i32_le_decode_invalid, invariant: ^integer_standard_integer_type_decode_invalid),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
 type StandardIntegerTypeIntervalNode {
-  standard_integer_type: StandardIntegerType
-  node: Node
+  standard_integer_type: std.integer_interval.StandardIntegerType
+  node: v2.std.node.Node
 }
 
-fn integer_standard_integer_type_interval_node_row(t: StandardIntegerType) -> StandardIntegerTypeIntervalNode {
+fn integer_standard_integer_type_interval_node_row(t: std.integer_interval.StandardIntegerType) -> StandardIntegerTypeIntervalNode {
   StandardIntegerTypeIntervalNode {
     standard_integer_type: t,
-    node: integer_interval_spec_node(spec: integer_standard_integer_type_interval_spec(standard_integer_type: t))
+    node: integer_interval_spec_node(spec: std.integer_interval.integer_standard_integer_type_interval_spec(standard_integer_type: t))
   }
 }
 
-data integer_standard_integer_type_interval_nodes: List<StandardIntegerTypeIntervalNode> = list_map(xs: integer_standard_integer_type_roster, f: fn(t) { integer_standard_integer_type_interval_node_row(t: t) })
+data integer_standard_integer_type_interval_nodes: std.types.List<StandardIntegerTypeIntervalNode> = std.algebra.list_map(xs: std.integer_interval.integer_standard_integer_type_roster, f: fn(t) { integer_standard_integer_type_interval_node_row(t: t) })
 
 fn integer_standard_integer_type_from_node_step(
-  node: Node,
-  acc: Outcome<StandardIntegerType>,
+  node: v2.std.node.Node,
+  acc: v2.std.diagnostic.Outcome<std.integer_interval.StandardIntegerType>,
   candidate: StandardIntegerTypeIntervalNode
-) -> Outcome<StandardIntegerType> {
+) -> v2.std.diagnostic.Outcome<std.integer_interval.StandardIntegerType> {
   match acc {
-    Accepted { value: _, diagnostics: _ } => acc
-    Rejected { diagnostics: _ } =>
-      if node_same_occurrence(a: node, b: candidate.node) {
-        Accepted { value: candidate.standard_integer_type, diagnostics: None }
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => acc
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      if v2.std.node.node_same_occurrence(a: node, b: candidate.node) {
+        v2.std.diagnostic.Accepted { value: candidate.standard_integer_type, diagnostics: v2.std.diagnostic.None }
       } else {
         acc
       }
   }
 }
 
-fn integer_standard_integer_type_from_node(node: Node) -> Outcome<StandardIntegerType> {
-  fold_list(
+fn integer_standard_integer_type_from_node(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.integer_interval.StandardIntegerType> {
+  std.algebra.fold_list(
     xs: integer_standard_integer_type_interval_nodes,
-    empty: Rejected {
-      diagnostics: diagnostics_singleton(
+    empty: v2.std.diagnostic.Rejected {
+      diagnostics: v2.std.diagnostic.diagnostics_singleton(
         d: integer_standard_integer_type_decode_invalid_diagnostic(source_carrier: node)
       )
     },
@@ -174,122 +69,122 @@ fn integer_standard_integer_type_from_node(node: Node) -> Outcome<StandardIntege
   )
 }
 
-fn integer_interval_spec_contains_decoded_node(container: IntegerExtent, contained: StandardIntegerType) -> Bool {
-  integer_interval_spec_contains(
+fn integer_interval_spec_contains_decoded_node(container: std.integer_interval.IntegerExtent, contained: std.integer_interval.StandardIntegerType) -> Bool {
+  std.integer_interval.integer_interval_spec_contains(
     container: container,
-    contained: integer_standard_integer_type_interval_spec(standard_integer_type: contained)
+    contained: std.integer_interval.integer_standard_integer_type_interval_spec(standard_integer_type: contained)
   )
 }
 
-fn integer_interval_spec_node_contains(container: Node, contained: Node) -> Bool {
+fn integer_interval_spec_node_contains(container: v2.std.node.Node, contained: v2.std.node.Node) -> Bool {
   match integer_standard_integer_type_from_node(node: container) {
-    Accepted { value: decoded_container, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: decoded_container, diagnostics: _ } =>
       match integer_standard_integer_type_from_node(node: contained) {
-        Accepted { value: decoded_contained, diagnostics: _ } =>
+        v2.std.diagnostic.Accepted { value: decoded_contained, diagnostics: _ } =>
           integer_interval_spec_contains_decoded_node(
-            container: integer_standard_integer_type_interval_spec(standard_integer_type: decoded_container),
+            container: std.integer_interval.integer_standard_integer_type_interval_spec(standard_integer_type: decoded_container),
             contained: decoded_contained
           )
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
-fn integer_inhabitant_atom(id: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: id } },
+fn integer_inhabitant_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn integer_named_edge(name: Symbol, target: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
+fn integer_named_edge(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn integer_bound_sign_node(sign: IntegerBoundSign) -> Node {
+fn integer_bound_sign_node(sign: std.integer_interval.IntegerBoundSign) -> v2.std.node.Node {
   match sign {
-    IntegerBoundNegative => integer_inhabitant_atom(id: ^integer_tag_bound_negative)
-    IntegerBoundNonNegative => integer_inhabitant_atom(id: ^integer_tag_bound_nonnegative)
+    std.integer_interval.IntegerBoundNegative => integer_inhabitant_atom(id: ^integer_tag_bound_negative)
+    std.integer_interval.IntegerBoundNonNegative => integer_inhabitant_atom(id: ^integer_tag_bound_nonnegative)
   }
 }
 
-fn integer_signedness_node(signedness: Signedness) -> Node {
+fn integer_signedness_node(signedness: std.integer.Signedness) -> v2.std.node.Node {
   match signedness {
-    Signed => integer_inhabitant_atom(id: ^integer_tag_signed)
-    Unsigned => integer_inhabitant_atom(id: ^integer_tag_unsigned)
+    std.integer.Signed => integer_inhabitant_atom(id: ^integer_tag_signed)
+    std.integer.Unsigned => integer_inhabitant_atom(id: ^integer_tag_unsigned)
   }
 }
 
-fn integer_range_endpoint_node(endpoint: IntegerRangeEndpoint) -> Node {
+fn integer_range_endpoint_node(endpoint: std.integer_interval.IntegerRangeEndpoint) -> v2.std.node.Node {
   match endpoint {
-    IntegerRangeInclusiveMin => integer_inhabitant_atom(id: ^integer_tag_range_inclusive_min)
-    IntegerRangeInclusiveMax => integer_inhabitant_atom(id: ^integer_tag_range_inclusive_max)
+    std.integer_interval.IntegerRangeInclusiveMin => integer_inhabitant_atom(id: ^integer_tag_range_inclusive_min)
+    std.integer_interval.IntegerRangeInclusiveMax => integer_inhabitant_atom(id: ^integer_tag_range_inclusive_max)
   }
 }
 
-fn integer_int_type_node() -> Node {
+fn integer_int_type_node() -> v2.std.node.Node {
   integer_inhabitant_atom(id: ^dag_binding_type_int)
 }
 
-fn integer_decimal_digit_type_node() -> Node {
+fn integer_decimal_digit_type_node() -> v2.std.node.Node {
   integer_inhabitant_atom(id: ^integer_type_decimal_digit)
 }
 
-fn integer_decimal_digits_type_node() -> Node {
+fn integer_decimal_digits_type_node() -> v2.std.node.Node {
   integer_inhabitant_atom(id: ^integer_type_decimal_digits)
 }
 
-fn integer_decimal_digit_node(digit: DecimalDigit) -> Node {
+fn integer_decimal_digit_node(digit: std.nat.DecimalDigit) -> v2.std.node.Node {
   match digit {
-    D0 => integer_inhabitant_atom(id: ^integer_tag_digit_0)
-    D1 => integer_inhabitant_atom(id: ^integer_tag_digit_1)
-    D2 => integer_inhabitant_atom(id: ^integer_tag_digit_2)
-    D3 => integer_inhabitant_atom(id: ^integer_tag_digit_3)
-    D4 => integer_inhabitant_atom(id: ^integer_tag_digit_4)
-    D5 => integer_inhabitant_atom(id: ^integer_tag_digit_5)
-    D6 => integer_inhabitant_atom(id: ^integer_tag_digit_6)
-    D7 => integer_inhabitant_atom(id: ^integer_tag_digit_7)
-    D8 => integer_inhabitant_atom(id: ^integer_tag_digit_8)
-    D9 => integer_inhabitant_atom(id: ^integer_tag_digit_9)
+    std.nat.D0 => integer_inhabitant_atom(id: ^integer_tag_digit_0)
+    std.nat.D1 => integer_inhabitant_atom(id: ^integer_tag_digit_1)
+    std.nat.D2 => integer_inhabitant_atom(id: ^integer_tag_digit_2)
+    std.nat.D3 => integer_inhabitant_atom(id: ^integer_tag_digit_3)
+    std.nat.D4 => integer_inhabitant_atom(id: ^integer_tag_digit_4)
+    std.nat.D5 => integer_inhabitant_atom(id: ^integer_tag_digit_5)
+    std.nat.D6 => integer_inhabitant_atom(id: ^integer_tag_digit_6)
+    std.nat.D7 => integer_inhabitant_atom(id: ^integer_tag_digit_7)
+    std.nat.D8 => integer_inhabitant_atom(id: ^integer_tag_digit_8)
+    std.nat.D9 => integer_inhabitant_atom(id: ^integer_tag_digit_9)
   }
 }
 
-fn integer_decimal_nonzero_node(magnitude: DecimalNonZeroMagnitude) -> Node {
+fn integer_decimal_nonzero_node(magnitude: std.integer_interval.DecimalNonZeroMagnitude) -> v2.std.node.Node {
   match magnitude {
-    DecimalNonZeroMagnitude { lead, tail } =>
-      fold_list_node(
-        xs: Cons { head: integer_nonzero_decimal_digit_widen(digit: lead), tail: tail },
+    std.integer_interval.DecimalNonZeroMagnitude { lead, tail } =>
+      v2.std.node.fold_list_node(
+        xs: std.algebra.Cons { head: std.integer_interval.integer_nonzero_decimal_digit_widen(digit: lead), tail: tail },
         item_node: fn(digit) { integer_decimal_digit_node(digit: digit) }
       )
   }
 }
 
-fn integer_decimal_magnitude_node(magnitude: DecimalMagnitude) -> Node {
+fn integer_decimal_magnitude_node(magnitude: std.integer_interval.DecimalMagnitude) -> v2.std.node.Node {
   match magnitude {
-    DecimalZero =>
-      fold_list_node(
-        xs: Cons { head: D0, tail: Empty },
+    std.integer_interval.DecimalZero =>
+      v2.std.node.fold_list_node(
+        xs: std.algebra.Cons { head: std.nat.D0, tail: std.algebra.Empty },
         item_node: fn(digit) { integer_decimal_digit_node(digit: digit) }
       )
-    DecimalNonZero { magnitude: nonzero } => integer_decimal_nonzero_node(magnitude: nonzero)
+    std.integer_interval.DecimalNonZero { magnitude: nonzero } => integer_decimal_nonzero_node(magnitude: nonzero)
   }
 }
 
-fn integer_interval_bound_node(bound: IntegerIntervalBound) -> Node {
+fn integer_interval_bound_node(bound: std.integer_interval.IntegerIntervalBound) -> v2.std.node.Node {
   match bound {
-    IntegerConcreteZero => Node {
-      kind: TypeNode { connective: Conj },
+    std.integer_interval.IntegerConcreteZero => v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
       children: [
         integer_named_edge(
           name: ^integer_bound_field_kind,
           target: integer_inhabitant_atom(id: ^integer_tag_bound_zero)
         )
       ],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
-    IntegerConcreteBound { sign, magnitude } => Node {
-      kind: TypeNode { connective: Conj },
+    std.integer_interval.IntegerConcreteBound { sign, magnitude } => v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
       children: [
         integer_named_edge(
           name: ^integer_bound_field_kind,
@@ -304,10 +199,10 @@ fn integer_interval_bound_node(bound: IntegerIntervalBound) -> Node {
           target: integer_decimal_nonzero_node(magnitude: magnitude)
         )
       ],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
-    IntegerPointerWidthBound { signedness, endpoint } => Node {
-      kind: TypeNode { connective: Conj },
+    std.integer_interval.IntegerPointerWidthBound { signedness, endpoint } => v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
       children: [
         integer_named_edge(
           name: ^integer_bound_field_kind,
@@ -322,18 +217,18 @@ fn integer_interval_bound_node(bound: IntegerIntervalBound) -> Node {
           target: integer_range_endpoint_node(endpoint: endpoint)
         )
       ],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
   }
 }
 
-fn integer_interval_spec_node(spec: IntegerExtent) -> Node {
+fn integer_interval_spec_node(spec: std.integer_interval.IntegerExtent) -> v2.std.node.Node {
   match spec {
-    EmptyIntegerExtent => integer_inhabitant_atom(id: ^integer_extent_empty)
-    UnboundedIntegers => integer_inhabitant_atom(id: ^integer_extent_unbounded_integers)
-    UnboundedNaturals => integer_inhabitant_atom(id: ^integer_extent_unbounded_naturals)
-    BoundedIntegerInterval { inclusive_min: lo, inclusive_max: hi } => Node {
-    kind: TypeNode { connective: Conj },
+    std.integer_interval.EmptyIntegerExtent => integer_inhabitant_atom(id: ^integer_extent_empty)
+    std.integer_interval.UnboundedIntegers => integer_inhabitant_atom(id: ^integer_extent_unbounded_integers)
+    std.integer_interval.UnboundedNaturals => integer_inhabitant_atom(id: ^integer_extent_unbounded_naturals)
+    std.integer_interval.BoundedIntegerInterval { inclusive_min: lo, inclusive_max: hi } => v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       integer_named_edge(
         name: ^integer_interval_field_inclusive_min,
@@ -344,7 +239,7 @@ fn integer_interval_spec_node(spec: IntegerExtent) -> Node {
         target: integer_interval_bound_node(bound: hi)
       )
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 }
@@ -355,167 +250,167 @@ fn int_is_zero(a: std.integer.Int) -> Bool {
 
 fn int_lt(a: std.integer.Int, b: std.integer.Int) -> Bool {
   match std.integer.int_compare(a: a, b: b) {
-    Less => true
-    Equal => false
-    Greater => false
+    std.algebra.Less => true
+    std.algebra.Equal => false
+    std.algebra.Greater => false
   }
 }
 
 fn int_le(a: std.integer.Int, b: std.integer.Int) -> Bool {
   match std.integer.int_compare(a: a, b: b) {
-    Less => true
-    Equal => true
-    Greater => false
+    std.algebra.Less => true
+    std.algebra.Equal => true
+    std.algebra.Greater => false
   }
 }
 
 fn int_gt(a: std.integer.Int, b: std.integer.Int) -> Bool {
   match std.integer.int_compare(a: a, b: b) {
-    Less => false
-    Equal => false
-    Greater => true
+    std.algebra.Less => false
+    std.algebra.Equal => false
+    std.algebra.Greater => true
   }
 }
 
 fn int_ge(a: std.integer.Int, b: std.integer.Int) -> Bool {
   match std.integer.int_compare(a: a, b: b) {
-    Greater => true
-    Equal => true
-    Less => false
+    std.algebra.Greater => true
+    std.algebra.Equal => true
+    std.algebra.Less => false
   }
 }
 
-data int_abelian_group: AbelianGroup<std.integer.Int> = AbelianGroup {
+data int_abelian_group: std.algebra.AbelianGroup<std.integer.Int> = std.algebra.AbelianGroup {
   op: std.integer.int_add,
   identity: 0,
   inverse: std.integer.int_negate
 }
 
-fn integer_divide_by_zero_diagnostic(at: Locus) -> Diagnostic {
-  Diagnostic {
+fn integer_divide_by_zero_diagnostic(at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^integer_div_by_zero,
-    at: port_refusal_locus(at: at, port: ^integer_division_port, invariant: ^integer_div_by_zero),
-    correction: Unavailable { reason: AmbiguousIntent }
+    at: v2.std.diagnostic.port_refusal_locus(at: at, port: ^integer_division_port, invariant: ^integer_div_by_zero),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.AmbiguousIntent }
   }
 }
 
-fn integer_modulo_by_zero_diagnostic(at: Locus) -> Diagnostic {
-  Diagnostic {
+fn integer_modulo_by_zero_diagnostic(at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: ^integer_modulo_by_zero,
-    at: port_refusal_locus(at: at, port: ^integer_modulo_port, invariant: ^integer_modulo_by_zero),
-    correction: Unavailable { reason: AmbiguousIntent }
+    at: v2.std.diagnostic.port_refusal_locus(at: at, port: ^integer_modulo_port, invariant: ^integer_modulo_by_zero),
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.AmbiguousIntent }
   }
 }
-fn int_div(a: std.integer.Int, b: std.integer.Int, at: Locus) -> Outcome<std.integer.Int> {
+fn int_div(a: std.integer.Int, b: std.integer.Int, at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Outcome<std.integer.Int> {
   if int_is_zero(a: b) {
-    Rejected {
-      diagnostics: diagnostics_singleton(d: integer_divide_by_zero_diagnostic(at: at))
+    v2.std.diagnostic.Rejected {
+      diagnostics: v2.std.diagnostic.diagnostics_singleton(d: integer_divide_by_zero_diagnostic(at: at))
     }
   } else {
-    Accepted { value: a / b, diagnostics: None }
+    v2.std.diagnostic.Accepted { value: a / b, diagnostics: v2.std.diagnostic.None }
   }
 }
 
-fn int_mod(a: std.integer.Int, b: std.integer.Int, at: Locus) -> Outcome<std.integer.Int> {
+fn int_mod(a: std.integer.Int, b: std.integer.Int, at: v2.std.diagnostic.Locus) -> v2.std.diagnostic.Outcome<std.integer.Int> {
   if int_is_zero(a: b) {
-    Rejected {
-      diagnostics: diagnostics_singleton(d: integer_modulo_by_zero_diagnostic(at: at))
+    v2.std.diagnostic.Rejected {
+      diagnostics: v2.std.diagnostic.diagnostics_singleton(d: integer_modulo_by_zero_diagnostic(at: at))
     }
   } else {
-    Accepted { value: a % b, diagnostics: None }
+    v2.std.diagnostic.Accepted { value: a % b, diagnostics: v2.std.diagnostic.None }
   }
 }
 
-fn integer_char_code_to_decimal_digit_optional(c: Char) -> Optional<DecimalDigit> {
+fn integer_char_code_to_decimal_digit_optional(c: std.types.Char) -> std.optional.Optional<std.nat.DecimalDigit> {
   if c == 48 {
-    optional_present(value: D0)
+    std.optional.optional_present(value: std.nat.D0)
   } else if c == 49 {
-    optional_present(value: D1)
+    std.optional.optional_present(value: std.nat.D1)
   } else if c == 50 {
-    optional_present(value: D2)
+    std.optional.optional_present(value: std.nat.D2)
   } else if c == 51 {
-    optional_present(value: D3)
+    std.optional.optional_present(value: std.nat.D3)
   } else if c == 52 {
-    optional_present(value: D4)
+    std.optional.optional_present(value: std.nat.D4)
   } else if c == 53 {
-    optional_present(value: D5)
+    std.optional.optional_present(value: std.nat.D5)
   } else if c == 54 {
-    optional_present(value: D6)
+    std.optional.optional_present(value: std.nat.D6)
   } else if c == 55 {
-    optional_present(value: D7)
+    std.optional.optional_present(value: std.nat.D7)
   } else if c == 56 {
-    optional_present(value: D8)
+    std.optional.optional_present(value: std.nat.D8)
   } else if c == 57 {
-    optional_present(value: D9)
+    std.optional.optional_present(value: std.nat.D9)
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
 fn integer_decimal_digits_snoc(
-  xs: FreeMonoid<DecimalDigit>,
-  digit: DecimalDigit
-) -> FreeMonoid<DecimalDigit> {
+  xs: std.algebra.FreeMonoid<std.nat.DecimalDigit>,
+  digit: std.nat.DecimalDigit
+) -> std.algebra.FreeMonoid<std.nat.DecimalDigit> {
   match xs {
-    Empty => Cons { head: digit, tail: Empty }
-    Cons { head, tail } =>
-      Cons { head: head, tail: integer_decimal_digits_snoc(xs: tail, digit: digit) }
+    std.algebra.Empty => std.algebra.Cons { head: digit, tail: std.algebra.Empty }
+    std.algebra.Cons { head, tail } =>
+      std.algebra.Cons { head: head, tail: integer_decimal_digits_snoc(xs: tail, digit: digit) }
   }
 }
 
 fn integer_string_to_decimal_digits_step(
   s: v2.std.text.String,
-  acc: FreeMonoid<DecimalDigit>
-) -> Optional<FreeMonoid<DecimalDigit>> {
-  match string_head(s: s) {
-    CharAbsent => optional_present(value: acc)
-    CharFound { value: c } =>
+  acc: std.algebra.FreeMonoid<std.nat.DecimalDigit>
+) -> std.optional.Optional<std.algebra.FreeMonoid<std.nat.DecimalDigit>> {
+  match v2.std.text.string_head(s: s) {
+    v2.std.text.CharAbsent => std.optional.optional_present(value: acc)
+    v2.std.text.CharFound { value: c } =>
       match integer_char_code_to_decimal_digit_optional(c: c) {
-        Present { value: d } =>
-          match string_tail(s: s) {
-            Present { value: rest } =>
+        std.optional.Present { value: d } =>
+          match v2.std.text.string_tail(s: s) {
+            std.optional.Present { value: rest } =>
               integer_string_to_decimal_digits_step(
                 s: rest,
                 acc: integer_decimal_digits_snoc(xs: acc, digit: d)
               )
-            Absent => optional_absent()
+            std.optional.Absent => std.optional.optional_absent()
           }
-        Absent => optional_absent()
+        std.optional.Absent => std.optional.optional_absent()
       }
   }
 }
 
-fn integer_string_to_decimal_digits_optional(s: String) -> Optional<FreeMonoid<DecimalDigit>> {
-  integer_string_to_decimal_digits_step(s: unicode_scalar_unfold(s: s), acc: Empty)
+fn integer_string_to_decimal_digits_optional(s: String) -> std.optional.Optional<std.algebra.FreeMonoid<std.nat.DecimalDigit>> {
+  integer_string_to_decimal_digits_step(s: std.coercion.unicode_scalar_unfold(s: s), acc: std.algebra.Empty)
 }
 
-fn integer_decimal_nonzero_magnitude_to_int(m: DecimalNonZeroMagnitude) -> std.integer.Int {
-  fold_list(
+fn integer_decimal_nonzero_magnitude_to_int(m: std.integer_interval.DecimalNonZeroMagnitude) -> std.integer.Int {
+  std.algebra.fold_list(
     xs: m.tail,
-    empty: decimal_digit_value(d: integer_nonzero_decimal_digit_widen(digit: m.lead)),
+    empty: std.nat.decimal_digit_value(d: std.integer_interval.integer_nonzero_decimal_digit_widen(digit: m.lead)),
     cons: fn(acc, d) {
-      std.integer.int_add(a: std.integer.int_mul(a: acc, b: 10), b: decimal_digit_value(d: d))
+      std.integer.int_add(a: std.integer.int_mul(a: acc, b: 10), b: std.nat.decimal_digit_value(d: d))
     }
   )
 }
 
-fn integer_decimal_magnitude_to_int(m: DecimalMagnitude) -> std.integer.Int {
+fn integer_decimal_magnitude_to_int(m: std.integer_interval.DecimalMagnitude) -> std.integer.Int {
   match m {
-    DecimalZero => 0
-    DecimalNonZero { magnitude } =>
+    std.integer_interval.DecimalZero => 0
+    std.integer_interval.DecimalNonZero { magnitude } =>
       integer_decimal_nonzero_magnitude_to_int(m: magnitude)
   }
 }
 
-fn integer_lexeme_to_int_optional(lexeme: String) -> Optional<std.integer.Int> {
+fn integer_lexeme_to_int_optional(lexeme: String) -> std.optional.Optional<std.integer.Int> {
   match integer_string_to_decimal_digits_optional(s: lexeme) {
-    Present { value: digits } =>
-      optional_present(
+    std.optional.Present { value: digits } =>
+      std.optional.optional_present(
         value: integer_decimal_magnitude_to_int(
-          m: decimal_digits_to_magnitude(digits: digits)
+          m: std.integer_interval.decimal_digits_to_magnitude(digits: digits)
         )
       )
-    Absent => optional_absent()
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
@@ -523,8 +418,8 @@ fn integer_u8_unit_to_bit(value: std.integer.Int, shift: std.integer.Int) -> Boo
   (value / shift) % 2 == 1
 }
 
-fn integer_u8_to_byte(value: std.integer.Int) -> Byte {
-  Byte {
+fn integer_u8_to_byte(value: std.integer.Int) -> std.bit.Byte {
+  std.bit.Byte {
     bits: [
       integer_u8_unit_to_bit(value: value, shift: 1),
       integer_u8_unit_to_bit(value: value, shift: 2),
@@ -556,7 +451,7 @@ fn integer_int_normalize_i32_wire_unsigned(value: std.integer.Int) -> std.intege
   }
 }
 
-fn integer_int_to_signed_i32_le_bytes(value: std.integer.Int) -> List<Byte> {
+fn integer_int_to_signed_i32_le_bytes(value: std.integer.Int) -> std.types.List<std.bit.Byte> {
   let wire = integer_int_normalize_i32_wire_unsigned(value: value)
   [
     integer_u8_to_byte(value: wire % 256),
@@ -566,14 +461,14 @@ fn integer_int_to_signed_i32_le_bytes(value: std.integer.Int) -> List<Byte> {
   ]
 }
 
-fn integer_byte_bit_at(b: Byte, shift: std.integer.Int) -> std.integer.Int {
-  match list_at_optional(xs: b.bits, index: shift) {
-    Present { value: bit } => if bit { 1 } else { 0 }
-    Absent => 0
+fn integer_byte_bit_at(b: std.bit.Byte, shift: std.integer.Int) -> std.integer.Int {
+  match std.algebra.list_at_optional(xs: b.bits, index: shift) {
+    std.optional.Present { value: bit } => if bit { 1 } else { 0 }
+    std.optional.Absent => 0
   }
 }
 
-fn integer_u8_from_byte(b: Byte) -> std.integer.Int {
+fn integer_u8_from_byte(b: std.bit.Byte) -> std.integer.Int {
   std.integer.int_add(
     a: std.integer.int_add(
       a: std.integer.int_add(
@@ -613,96 +508,96 @@ fn integer_signed_i32_le_bytes_to_int_value(b0: std.integer.Int, b1: std.integer
   }
 }
 
-fn integer_decimal_digit_from_tag_atom(id: Symbol) -> Optional<DecimalDigit> {
+fn integer_decimal_digit_from_tag_atom(id: v2.std.node.Symbol) -> std.optional.Optional<std.nat.DecimalDigit> {
   if id == ^integer_tag_digit_0 {
-    optional_present(value: D0)
+    std.optional.optional_present(value: std.nat.D0)
   } else if id == ^integer_tag_digit_1 {
-    optional_present(value: D1)
+    std.optional.optional_present(value: std.nat.D1)
   } else if id == ^integer_tag_digit_2 {
-    optional_present(value: D2)
+    std.optional.optional_present(value: std.nat.D2)
   } else if id == ^integer_tag_digit_3 {
-    optional_present(value: D3)
+    std.optional.optional_present(value: std.nat.D3)
   } else if id == ^integer_tag_digit_4 {
-    optional_present(value: D4)
+    std.optional.optional_present(value: std.nat.D4)
   } else if id == ^integer_tag_digit_5 {
-    optional_present(value: D5)
+    std.optional.optional_present(value: std.nat.D5)
   } else if id == ^integer_tag_digit_6 {
-    optional_present(value: D6)
+    std.optional.optional_present(value: std.nat.D6)
   } else if id == ^integer_tag_digit_7 {
-    optional_present(value: D7)
+    std.optional.optional_present(value: std.nat.D7)
   } else if id == ^integer_tag_digit_8 {
-    optional_present(value: D8)
+    std.optional.optional_present(value: std.nat.D8)
   } else if id == ^integer_tag_digit_9 {
-    optional_present(value: D9)
+    std.optional.optional_present(value: std.nat.D9)
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
-fn integer_decimal_digit_from_node_optional(node: Node) -> Optional<DecimalDigit> {
+fn integer_decimal_digit_from_node_optional(node: v2.std.node.Node) -> std.optional.Optional<std.nat.DecimalDigit> {
   match node.kind {
-    TypeNode { connective: c } =>
+    v2.std.node.TypeNode { connective: c } =>
       match c {
-        Atom { identity: id } => integer_decimal_digit_from_tag_atom(id: id)
-        Conj => optional_absent()
-        Disj => optional_absent()
-        Arrow => optional_absent()
-        Instantiation => optional_absent()
+        v2.std.node.Atom { identity: id } => integer_decimal_digit_from_tag_atom(id: id)
+        v2.std.node.Conj => std.optional.optional_absent()
+        v2.std.node.Disj => std.optional.optional_absent()
+        v2.std.node.Arrow => std.optional.optional_absent()
+        v2.std.node.Instantiation => std.optional.optional_absent()
       }
-    ComputationNode { behavior: _ } => optional_absent()
+    v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
   }
 }
 
-fn integer_fold_list_node_digits_optional(node: Node) -> Optional<FreeMonoid<DecimalDigit>> {
-  if is_empty_conj_root(n: node) {
-    optional_present(value: Empty)
+fn integer_fold_list_node_digits_optional(node: v2.std.node.Node) -> std.optional.Optional<std.algebra.FreeMonoid<std.nat.DecimalDigit>> {
+  if v2.std.node.is_empty_conj_root(n: node) {
+    std.optional.optional_present(value: std.algebra.Empty)
   } else {
-    match find_named_child(root: node, name: ^fold_list_node_head) {
-      Accepted { value: head_node, diagnostics: _ } =>
+    match v2.std.node_query.find_named_child(root: node, name: ^fold_list_node_head) {
+      v2.std.diagnostic.Accepted { value: head_node, diagnostics: _ } =>
         match integer_decimal_digit_from_node_optional(node: head_node) {
-          Present { value: digit } =>
-            match find_named_child(root: node, name: ^fold_list_node_tail) {
-              Accepted { value: tail_node, diagnostics: _ } =>
+          std.optional.Present { value: digit } =>
+            match v2.std.node_query.find_named_child(root: node, name: ^fold_list_node_tail) {
+              v2.std.diagnostic.Accepted { value: tail_node, diagnostics: _ } =>
                 match integer_fold_list_node_digits_optional(node: tail_node) {
-                  Present { value: tail_digits } =>
-                    optional_present(value: Cons { head: digit, tail: tail_digits })
-                  Absent => optional_absent()
+                  std.optional.Present { value: tail_digits } =>
+                    std.optional.optional_present(value: std.algebra.Cons { head: digit, tail: tail_digits })
+                  std.optional.Absent => std.optional.optional_absent()
                 }
-              Rejected { diagnostics: _ } => optional_absent()
+              v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
             }
-          Absent => optional_absent()
+          std.optional.Absent => std.optional.optional_absent()
         }
-      Rejected { diagnostics: _ } => optional_absent()
+      v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
     }
   }
 }
 
-fn integer_decimal_magnitude_node_to_int(node: Node) -> Outcome<std.integer.Int> {
+fn integer_decimal_magnitude_node_to_int(node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<std.integer.Int> {
   match integer_fold_list_node_digits_optional(node: node) {
-    Present { value: digits } =>
-      outcome_accepted(
+    std.optional.Present { value: digits } =>
+      v2.std.diagnostic.outcome_accepted(
         value: integer_decimal_magnitude_to_int(
-          m: decimal_digits_to_magnitude(digits: digits)
+          m: std.integer_interval.decimal_digits_to_magnitude(digits: digits)
         )
       )
-    Absent =>
-      outcome_rejected(
+    std.optional.Absent =>
+      v2.std.diagnostic.outcome_rejected(
         d: integer_standard_integer_type_decode_invalid_diagnostic(source_carrier: node)
       )
   }
 }
 
-fn integer_signed_i32_le_bytes_to_int(bytes: List<Byte>) -> Outcome<std.integer.Int> {
-  if length(xs: bytes) == 4 {
-    match list_at_optional(xs: bytes, index: 0) {
-      Present { value: b0 } =>
-        match list_at_optional(xs: bytes, index: 1) {
-          Present { value: b1 } =>
-            match list_at_optional(xs: bytes, index: 2) {
-              Present { value: b2 } =>
-                match list_at_optional(xs: bytes, index: 3) {
-                  Present { value: b3 } =>
-                    outcome_accepted(
+fn integer_signed_i32_le_bytes_to_int(bytes: std.types.List<std.bit.Byte>) -> v2.std.diagnostic.Outcome<std.integer.Int> {
+  if std.algebra.length(xs: bytes) == 4 {
+    match std.algebra.list_at_optional(xs: bytes, index: 0) {
+      std.optional.Present { value: b0 } =>
+        match std.algebra.list_at_optional(xs: bytes, index: 1) {
+          std.optional.Present { value: b1 } =>
+            match std.algebra.list_at_optional(xs: bytes, index: 2) {
+              std.optional.Present { value: b2 } =>
+                match std.algebra.list_at_optional(xs: bytes, index: 3) {
+                  std.optional.Present { value: b3 } =>
+                    v2.std.diagnostic.outcome_accepted(
                       value: integer_signed_i32_le_bytes_to_int_value(
                         b0: integer_u8_from_byte(b: b0),
                         b1: integer_u8_from_byte(b: b1),
@@ -710,32 +605,32 @@ fn integer_signed_i32_le_bytes_to_int(bytes: List<Byte>) -> Outcome<std.integer.
                         b3: integer_u8_from_byte(b: b3)
                       )
                     )
-                  Absent =>
-                    outcome_rejected(d: integer_signed_i32_le_decode_invalid_diagnostic())
+                  std.optional.Absent =>
+                    v2.std.diagnostic.outcome_rejected(d: integer_signed_i32_le_decode_invalid_diagnostic())
                 }
-              Absent =>
-                outcome_rejected(d: integer_signed_i32_le_decode_invalid_diagnostic())
+              std.optional.Absent =>
+                v2.std.diagnostic.outcome_rejected(d: integer_signed_i32_le_decode_invalid_diagnostic())
             }
-          Absent =>
-            outcome_rejected(d: integer_signed_i32_le_decode_invalid_diagnostic())
+          std.optional.Absent =>
+            v2.std.diagnostic.outcome_rejected(d: integer_signed_i32_le_decode_invalid_diagnostic())
         }
-      Absent =>
-        outcome_rejected(d: integer_signed_i32_le_decode_invalid_diagnostic())
+      std.optional.Absent =>
+        v2.std.diagnostic.outcome_rejected(d: integer_signed_i32_le_decode_invalid_diagnostic())
     }
   } else {
-    outcome_rejected(d: integer_signed_i32_le_decode_invalid_diagnostic())
+    v2.std.diagnostic.outcome_rejected(d: integer_signed_i32_le_decode_invalid_diagnostic())
   }
 }
 
-fn integer_int_content_digest(value: std.integer.Int) -> Fnv1a64Structural {
-  content_hash_tagged_structural(
+fn integer_int_content_digest(value: std.integer.Int) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_tagged_structural(
     tag: "integer-int-decimal",
-    payload: content_hash_atom(value: int_to_decimal_string(value: value) as NonEmptyStr)
+    payload: std.content_hash.content_hash_atom(value: std.integer.int_to_decimal_string(value: value) as std.types.NonEmptyStr)
   )
 }
 
-fn integer_width_domain(width: StandardIntegerType) -> IntegerExtent {
-  integer_standard_integer_type_interval_spec(standard_integer_type: width)
+fn integer_width_domain(width: std.integer_interval.StandardIntegerType) -> std.integer_interval.IntegerExtent {
+  std.integer_interval.integer_standard_integer_type_interval_spec(standard_integer_type: width)
 }
 
 fn integer_width_default_overflow() -> OverflowDisposition { Trapping }

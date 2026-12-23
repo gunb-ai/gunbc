@@ -1,204 +1,147 @@
 module v2.test.claim.match_binder.match_binder_typing
 
-import v2.std.member_declaration_kind { no_member_declaration_kinds }
-import v2.compiler.body_lowering_fold { type_declaration_modifiers_covering_no_modules }
-import v2.compiler.resolve { empty_module_outcome_index, ResolvedTree }
-import v2.compiler.infer { infer, inferred_facts_resolved_type }
-import v2.std.qualified_name { declaration_reference_path_optional, lexical_reference_label_optional, qualified_name_last_segment }
-import v2.std.witness { Holds, Violates }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.extdeps.languages.dag { dag_language_model }
-import extdeps.communication.medium { Lossless, Medium }
-import std.algebra { Cons, Empty, contains, list_map, list_append, empty_map }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.diagnostic { Accepted, Diagnostic, Diagnostics, NodeLocus, NonEmptyDiagnostics, None, Outcome, Rejected, Some, node_locus }
-import v2.std.node { node_equal_ignoring_provenance, node_same_occurrence,
-  Atom,
-  ComputationNode,
-  Conj,
-  Disj,
-  Edge,
-  Instantiation,
-  Match,
-  Authored,
-  MatchArmBodyEdge,
-  MatchArmPatternEdge,
-  Node,
-  Positional,
-  Symbol,
-  TypeNode,
-  core_edge_label,
-  host_text_type_node,
-  NotADeclaration
-}
-import v2.std.node_query { binder_node, construct_node, field_projection_optional }
-import v2.std.type_binder { type_binder_set_children }
-import v2.std.symbol_index {
-  SymbolIndex,
-  empty_symbol_index,
-  symbol_index_insert,
-  symbol_index_mark_declared_type_params
-}
-import v2.std.qualified_name { QualifiedName, declaration_reference_node }
-import v2.compiler.infer {
-  concat_inferred_facts_entries,
-  infer_descent_witness_for_node,
-  infer_match_coproduct,
-  inferred_facts_from_derived_type,
-  inferred_facts_grounding_derived,
-  inferred_facts_index_enter,
-  inferred_facts_not_derived
-}
-import v2.compiler.inferred_tree { LexicalReferenceUntyped, InferredFacts, InferredFactsEntry, ObligatedInferredTree }
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.types { List, Map }
 
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
 
-data mbp_artifact: Artifact = Artifact {
-  kind: SourceFile,
+data mbp_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact {
+  kind: v2.std.artifact.SourceFile,
   id: ^match_binder_probe_artifact,
   file_path: "src/v2/pilot/match_binder_probe_pilot.dag"
 }
 
-fn mbp_assemble(src: String) -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
-    ingest: Cons {
-      head: DagSourceReadWitness {
-        source: Medium { carried: src, fidelity: Lossless },
+fn mbp_assemble(src: String) -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
+    ingest: std.algebra.Cons {
+      head: v2.compiler.source_authority.DagSourceReadWitness {
+        source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
         artifact: mbp_artifact,
         compilation_unit: ^match_binder_probe_cu,
-        source_root: V2Tree
+        source_root: v2.std.cross_tree.import_model.V2Tree
       },
-      tail: Empty
+      tail: std.algebra.Empty
     },
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn mbp_reasons(r: NonEmptyDiagnostics) -> List<Symbol> {
-  Cons { head: r.head.reason, tail: list_map(xs: r.tail, f: fn(d) { d.reason }) }
+fn mbp_reasons(r: v2.std.diagnostic.NonEmptyDiagnostics) -> std.types.List<v2.std.node.Symbol> {
+  std.algebra.Cons { head: r.head.reason, tail: std.algebra.list_map(xs: r.tail, f: fn(d) { d.reason }) }
 }
 
-fn mbp_last(xs: List<Symbol>) -> Symbol {
+fn mbp_last(xs: std.types.List<v2.std.node.Symbol>) -> v2.std.node.Symbol {
   fold(xs, init: ^mbp_no_reason, f: fn(acc, x) { x })
 }
 
-fn mbp_find_match(n: Node) -> Optional<Node> {
+fn mbp_find_match(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match n.kind {
-    ComputationNode { behavior: Match } => Present { value: n }
-    _ => fold(n.children, init: Absent, f: fn(acc, e) {
+    v2.std.node.ComputationNode { behavior: v2.std.node.Match } => std.optional.Present { value: n }
+    _ => fold(n.children, init: std.optional.Absent, f: fn(acc, e) {
       match acc {
-        Present { value: _ } => acc
-        Absent => mbp_find_match(n: e.target)
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => mbp_find_match(n: e.target)
       }
     })
   }
 }
 
-fn mbp_find_atom(n: Node, id: Symbol) -> Optional<Node> {
+fn mbp_find_atom(n: v2.std.node.Node, id: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   match n.kind {
-    TypeNode { connective: Atom { identity: s } } => if s == id { optional_present(value: n) } else { optional_absent() }
-    _ => fold(n.children, init: Absent, f: fn(acc, e) {
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } } => if s == id { std.optional.optional_present(value: n) } else { std.optional.optional_absent() }
+    _ => fold(n.children, init: std.optional.Absent, f: fn(acc, e) {
       match acc {
-        Present { value: _ } => acc
-        Absent => mbp_find_atom(n: e.target, id: id)
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => mbp_find_atom(n: e.target, id: id)
       }
     })
   }
 }
 
-fn mbp_type_name(t: Node) -> Symbol {
-  match declaration_reference_path_optional(node: t) {
-    Present { value: path } =>
-      match qualified_name_last_segment(qn: path) {
-        Present { value: s } => s
-        Absent => ^mbp_empty_path
+fn mbp_type_name(t: v2.std.node.Node) -> v2.std.node.Symbol {
+  match v2.std.qualified_name.declaration_reference_path_optional(node: t) {
+    std.optional.Present { value: path } =>
+      match v2.std.qualified_name.qualified_name_last_segment(qn: path) {
+        std.optional.Present { value: s } => s
+        std.optional.Absent => ^mbp_empty_path
       }
-    Absent =>
+    std.optional.Absent =>
       match t.kind {
-        TypeNode { connective: Atom { identity: s } } => s
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } } => s
         _ => ^mbp_type_not_named
       }
   }
 }
 
-fn mbp_binder_projection(n: Node) -> Optional<Node> {
-  match field_projection_optional(n: n) {
-    Present { value: proj } =>
-      if (proj.field == ^tree) && (mbp_binder_name_of(n: proj.base) == optional_present(value: ^artifact)) {
-        optional_present(value: n)
+fn mbp_binder_projection(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.node_query.field_projection_optional(n: n) {
+    std.optional.Present { value: proj } =>
+      if (proj.field == ^tree) && (mbp_binder_name_of(n: proj.base) == std.optional.optional_present(value: ^artifact)) {
+        std.optional.optional_present(value: n)
       } else {
         mbp_binder_projection_in_children(n: n)
       }
-    Absent => mbp_binder_projection_in_children(n: n)
+    std.optional.Absent => mbp_binder_projection_in_children(n: n)
   }
 }
 
-fn mbp_binder_name_of(n: Node) -> Optional<Symbol> {
-  match lexical_reference_label_optional(node: n) {
-    Present { value: label } => optional_present(value: label)
-    Absent =>
+fn mbp_binder_name_of(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
+  match v2.std.qualified_name.lexical_reference_label_optional(node: n) {
+    std.optional.Present { value: label } => std.optional.optional_present(value: label)
+    std.optional.Absent =>
       match n.kind {
-        TypeNode { connective: Atom { identity: id } } => optional_present(value: id)
-        TypeNode { connective: _ } => optional_absent()
-        ComputationNode { behavior: _ } => optional_absent()
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => std.optional.optional_present(value: id)
+        v2.std.node.TypeNode { connective: _ } => std.optional.optional_absent()
+        v2.std.node.ComputationNode { behavior: _ } => std.optional.optional_absent()
       }
   }
 }
 
-fn mbp_binder_projection_in_children(n: Node) -> Optional<Node> {
-  fold(n.children, init: Absent, f: fn(acc, e) {
+fn mbp_binder_projection_in_children(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  fold(n.children, init: std.optional.Absent, f: fn(acc, e) {
     match acc {
-      Present { value: _ } => acc
-      Absent => mbp_binder_projection(n: e.target)
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => mbp_binder_projection(n: e.target)
     }
   })
 }
 
-fn mbp_binder_projection_base(n: Node) -> Optional<Node> {
+fn mbp_binder_projection_base(n: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match mbp_binder_projection(n: n) {
-    Absent => optional_absent()
-    Present { value: proj_node } =>
-      match field_projection_optional(n: proj_node) {
-        Present { value: proj } => optional_present(value: proj.base)
-        Absent => optional_absent()
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: proj_node } =>
+      match v2.std.node_query.field_projection_optional(n: proj_node) {
+        std.optional.Present { value: proj } => std.optional.optional_present(value: proj.base)
+        std.optional.Absent => std.optional.optional_absent()
       }
   }
 }
 
 type MbtReading {
-  reasons: List<Symbol>
-  binder_base_fact: Symbol
-  match_fact: Symbol
+  reasons: std.types.List<v2.std.node.Symbol>
+  binder_base_fact: v2.std.node.Symbol
+  match_fact: v2.std.node.Symbol
   arm_body_underived_at_binder_projection: Bool
 }
 
 fn mbp_reading(src: String) -> MbtReading {
   match mbp_assemble(src: src) {
-    Rejected { diagnostics: r } => MbtReading {
+    v2.std.diagnostic.Rejected { diagnostics: r } => MbtReading {
       reasons: mbp_reasons(r: r),
       binder_base_fact: r.head.reason,
       match_fact: r.head.reason,
       arm_body_underived_at_binder_projection: false
     }
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer(tree: resolved) {
-        Rejected { diagnostics: r } => MbtReading {
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: r } => MbtReading {
           reasons: mbp_reasons(r: r),
           binder_base_fact: mbp_last(xs: mbp_reasons(r: r)),
           match_fact: mbp_last(xs: mbp_reasons(r: r)),
           arm_body_underived_at_binder_projection: false
         }
-        Accepted { value: inferred, diagnostics: d } => MbtReading {
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: d } => MbtReading {
           reasons: match d {
-            None => [^infers]
-            Some { diagnostics: r } => Cons { head: ^infers, tail: mbp_reasons(r: r) }
+            v2.std.diagnostic.None => [^infers]
+            v2.std.diagnostic.Some { diagnostics: r } => std.algebra.Cons { head: ^infers, tail: mbp_reasons(r: r) }
           },
           binder_base_fact: mbp_fact_in(inferred: inferred, subject: mbp_binder_projection_base(n: resolved.root)),
           match_fact: mbp_fact_in(inferred: inferred, subject: mbp_find_match(n: resolved.root)),
@@ -212,31 +155,31 @@ fn mbp_reading(src: String) -> MbtReading {
   }
 }
 
-fn mbp_fact_in(inferred: ObligatedInferredTree, subject: Optional<Node>) -> Symbol {
+fn mbp_fact_in(inferred: v2.compiler.inferred_tree.ObligatedInferredTree, subject: std.optional.Optional<v2.std.node.Node>) -> v2.std.node.Symbol {
   match subject {
-    Absent => ^mbp_subject_absent
-    Present { value: s } =>
+    std.optional.Absent => ^mbp_subject_absent
+    std.optional.Present { value: s } =>
       match inferred.facts.lookup(s) {
-        Absent => ^mbp_no_facts
-        Present { value: facts } =>
-          match inferred_facts_resolved_type(facts: facts) {
-            Violates { diagnostic: _ } => ^mbp_underived
-            Holds { value: t } => mbp_type_name(t: t)
+        std.optional.Absent => ^mbp_no_facts
+        std.optional.Present { value: facts } =>
+          match v2.compiler.infer.inferred_facts_resolved_type(facts: facts) {
+            v2.std.witness.Violates { diagnostic: _ } => ^mbp_underived
+            v2.std.witness.Holds { value: t } => mbp_type_name(t: t)
           }
       }
   }
 }
 
-fn mbp_reported_at(d: Diagnostics, reason: Symbol, at: Optional<Node>) -> Bool {
+fn mbp_reported_at(d: v2.std.diagnostic.Diagnostics, reason: v2.std.node.Symbol, at: std.optional.Optional<v2.std.node.Node>) -> Bool {
   match at {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match d {
-        None => false
-        Some { diagnostics: r } =>
-          ((r.head.reason == reason) && (r.head.at == node_locus(node: n)))
-            || contains(
-              xs: list_map(xs: r.tail, f: fn(x) { (x.reason == reason) && (x.at == node_locus(node: n)) }),
+        v2.std.diagnostic.None => false
+        v2.std.diagnostic.Some { diagnostics: r } =>
+          ((r.head.reason == reason) && (r.head.at == v2.std.diagnostic.node_locus(node: n)))
+            || std.algebra.contains(
+              xs: std.algebra.list_map(xs: r.tail, f: fn(x) { (x.reason == reason) && (x.at == v2.std.diagnostic.node_locus(node: n)) }),
               item: true,
               eq: fn(a, b) { a == b }
             )
@@ -244,14 +187,14 @@ fn mbp_reported_at(d: Diagnostics, reason: Symbol, at: Optional<Node>) -> Bool {
   }
 }
 
-fn mbp_reports(reading: MbtReading, reason: Symbol) -> Bool {
-  contains(xs: reading.reasons, item: reason, eq: fn(a, b) { a == b })
+fn mbp_reports(reading: MbtReading, reason: v2.std.node.Symbol) -> Bool {
+  std.algebra.contains(xs: reading.reasons, item: reason, eq: fn(a, b) { a == b })
 }
 
 fn mbp_infers(reading: MbtReading) -> Bool {
   match reading.reasons {
-    Cons { head: h, tail: _ } => h == ^infers
-    Empty => false
+    std.algebra.Cons { head: h, tail: _ } => h == ^infers
+    std.algebra.Empty => false
   }
 }
 
@@ -289,9 +232,9 @@ test fn mbt_a_variant_the_coproduct_does_not_declare_refuses_holds() -> Bool {
   mbt_supplied_refuses_with(
     o: mbt_supplied_match(
       scrutinee_type: mbt_outcome_of(args: [mbt_ref(segs: [^p, ^ParseArtifact])]),
-      arms: list_append(
+      arms: std.algebra.list_append(
         left: mbt_supplied_arms(),
-        right: [mbt_arm(pattern: mbt_variant_pattern(tag: ^None, fields: Empty), body: mbt_body_a())]
+        right: [mbt_arm(pattern: mbt_variant_pattern(tag: ^None, fields: std.algebra.Empty), body: mbt_body_a())]
       )
     ),
     reason: ^infer_match_pattern_variant_not_declared
@@ -360,7 +303,7 @@ test fn mbt_a_record_scrutinee_refuses_holds() -> Bool {
 test fn mbt_a_host_text_scrutinee_refuses_holds() -> Bool {
   mbt_supplied_refuses_with(
     o: mbt_supplied_match(
-      scrutinee_type: host_text_type_node(),
+      scrutinee_type: v2.std.node.host_text_type_node(),
       arms: mbt_supplied_arms()
     ),
     reason: ^infer_match_scrutinee_not_coproduct
@@ -374,9 +317,9 @@ data mbt_program_src: String = mbt_decls
 
 type MbtDeclReading {
   match_is_outcome_of_parse_tree: Bool
-  reasons_within: List<Symbol>
-  binder_base_fact: Symbol
-  match_fact: Symbol
+  reasons_within: std.types.List<v2.std.node.Symbol>
+  binder_base_fact: v2.std.node.Symbol
+  match_fact: v2.std.node.Symbol
   arm_body_underived_at_binder_projection: Bool
 }
 
@@ -387,60 +330,60 @@ type MbtProgramReading {
   seven: MbtDeclReading
 }
 
-fn mbp_declaration_named(n: Node, name: Symbol) -> Optional<Node> {
-  fold(n.children, init: optional_absent(), f: fn(acc, e) {
+fn mbp_declaration_named(n: v2.std.node.Node, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  fold(n.children, init: std.optional.optional_absent(), f: fn(acc, e) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         match e.label {
-          Authored { name: k } =>
-            if k == name { optional_present(value: e.target) } else { mbp_declaration_named(n: e.target, name: name) }
+          v2.std.node.Authored { name: k } =>
+            if k == name { std.optional.optional_present(value: e.target) } else { mbp_declaration_named(n: e.target, name: name) }
           _ => mbp_declaration_named(n: e.target, name: name)
         }
     }
   })
 }
 
-fn mbp_node_within(root: Node, wanted: Node) -> Bool {
-  if node_same_occurrence(a: root, b: wanted) {
+fn mbp_node_within(root: v2.std.node.Node, wanted: v2.std.node.Node) -> Bool {
+  if v2.std.node.node_same_occurrence(a: root, b: wanted) {
     true
   } else {
     fold(root.children, init: false, f: fn(acc, e) { acc || mbp_node_within(root: e.target, wanted: wanted) })
   }
 }
 
-fn mbp_reason_within(x: Diagnostic, declaration: Node) -> List<Symbol> {
+fn mbp_reason_within(x: v2.std.diagnostic.Diagnostic, declaration: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
   match x.at {
-    NodeLocus { anchor: a } => if mbp_node_within(root: declaration, wanted: a.at.node) { [x.reason] } else { Empty }
-    _ => Empty
+    v2.std.diagnostic.NodeLocus { anchor: a } => if mbp_node_within(root: declaration, wanted: a.at.node) { [x.reason] } else { std.algebra.Empty }
+    _ => std.algebra.Empty
   }
 }
 
-fn mbp_reasons_within(d: Diagnostics, declaration: Node) -> List<Symbol> {
+fn mbp_reasons_within(d: v2.std.diagnostic.Diagnostics, declaration: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
   match d {
-    None => Empty
-    Some { diagnostics: r } =>
-      list_append(
+    v2.std.diagnostic.None => std.algebra.Empty
+    v2.std.diagnostic.Some { diagnostics: r } =>
+      std.algebra.list_append(
         left: mbp_reason_within(x: r.head, declaration: declaration),
-        right: fold(r.tail, init: Empty, f: fn(acc, x) { list_append(left: acc, right: mbp_reason_within(x: x, declaration: declaration)) })
+        right: fold(r.tail, init: std.algebra.Empty, f: fn(acc, x) { std.algebra.list_append(left: acc, right: mbp_reason_within(x: x, declaration: declaration)) })
       )
   }
 }
 
-fn mbp_unread_declaration(fact: Symbol) -> MbtDeclReading {
-  MbtDeclReading { match_is_outcome_of_parse_tree: false, reasons_within: Empty, binder_base_fact: fact, match_fact: fact, arm_body_underived_at_binder_projection: false }
+fn mbp_unread_declaration(fact: v2.std.node.Symbol) -> MbtDeclReading {
+  MbtDeclReading { match_is_outcome_of_parse_tree: false, reasons_within: std.algebra.Empty, binder_base_fact: fact, match_fact: fact, arm_body_underived_at_binder_projection: false }
 }
 
-fn mbp_match_is_outcome_of_parse_tree(inferred: ObligatedInferredTree, declaration: Node) -> Bool {
+fn mbp_match_is_outcome_of_parse_tree(inferred: v2.compiler.inferred_tree.ObligatedInferredTree, declaration: v2.std.node.Node) -> Bool {
   match mbp_find_match(n: declaration) {
-    Absent => false
-    Present { value: n } =>
+    std.optional.Absent => false
+    std.optional.Present { value: n } =>
       match inferred.facts.lookup(n) {
-        Absent => false
-        Present { value: facts } =>
-          match inferred_facts_resolved_type(facts: facts) {
-            Violates { diagnostic: _ } => false
-            Holds { value: t } => node_equal_ignoring_provenance(
+        std.optional.Absent => false
+        std.optional.Present { value: facts } =>
+          match v2.compiler.infer.inferred_facts_resolved_type(facts: facts) {
+            v2.std.witness.Violates { diagnostic: _ } => false
+            v2.std.witness.Holds { value: t } => v2.std.node.node_equal_ignoring_provenance(
               a: t,
               b: mbt_outcome_of(args: [mbt_ref(segs: [^p, ^ParseTree])])
             )
@@ -449,10 +392,10 @@ fn mbp_match_is_outcome_of_parse_tree(inferred: ObligatedInferredTree, declarati
   }
 }
 
-fn mbp_declaration_reading(inferred: ObligatedInferredTree, d: Diagnostics, root: Node, name: Symbol) -> MbtDeclReading {
+fn mbp_declaration_reading(inferred: v2.compiler.inferred_tree.ObligatedInferredTree, d: v2.std.diagnostic.Diagnostics, root: v2.std.node.Node, name: v2.std.node.Symbol) -> MbtDeclReading {
   match mbp_declaration_named(n: root, name: name) {
-    Absent => mbp_unread_declaration(fact: ^mbp_subject_absent)
-    Present { value: declaration } => MbtDeclReading {
+    std.optional.Absent => mbp_unread_declaration(fact: ^mbp_subject_absent)
+    std.optional.Present { value: declaration } => MbtDeclReading {
       match_is_outcome_of_parse_tree: mbp_match_is_outcome_of_parse_tree(inferred: inferred, declaration: declaration),
       reasons_within: mbp_reasons_within(d: d, declaration: declaration),
       binder_base_fact: mbp_fact_in(inferred: inferred, subject: mbp_binder_projection_base(n: declaration)),
@@ -468,21 +411,21 @@ fn mbp_declaration_reading(inferred: ObligatedInferredTree, d: Diagnostics, root
 
 fn mbt_program_reading() -> MbtProgramReading {
   match mbp_assemble(src: mbt_program_src) {
-    Rejected { diagnostics: r } => MbtProgramReading {
+    v2.std.diagnostic.Rejected { diagnostics: r } => MbtProgramReading {
       infers: false,
       positive: mbp_unread_declaration(fact: r.head.reason),
       constructor_body: mbp_unread_declaration(fact: r.head.reason),
       seven: mbp_unread_declaration(fact: r.head.reason)
     }
-    Accepted { value: resolved, diagnostics: _ } =>
-      match infer(tree: resolved) {
-        Rejected { diagnostics: r } => MbtProgramReading {
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+      match v2.compiler.infer.infer(tree: resolved) {
+        v2.std.diagnostic.Rejected { diagnostics: r } => MbtProgramReading {
           infers: false,
           positive: mbp_unread_declaration(fact: mbp_last(xs: mbp_reasons(r: r))),
           constructor_body: mbp_unread_declaration(fact: mbp_last(xs: mbp_reasons(r: r))),
           seven: mbp_unread_declaration(fact: mbp_last(xs: mbp_reasons(r: r)))
         }
-        Accepted { value: inferred, diagnostics: d } => MbtProgramReading {
+        v2.std.diagnostic.Accepted { value: inferred, diagnostics: d } => MbtProgramReading {
           infers: true,
           positive: mbp_declaration_reading(inferred: inferred, d: d, root: resolved.root, name: ^g),
           constructor_body: mbp_declaration_reading(inferred: inferred, d: d, root: resolved.root, name: ^g_constructor),
@@ -492,8 +435,8 @@ fn mbt_program_reading() -> MbtProgramReading {
   }
 }
 
-fn mbt_reports_within(r: MbtDeclReading, reason: Symbol) -> Bool {
-  contains(xs: r.reasons_within, item: reason, eq: fn(a, b) { a == b })
+fn mbt_reports_within(r: MbtDeclReading, reason: v2.std.node.Symbol) -> Bool {
+  std.algebra.contains(xs: r.reasons_within, item: reason, eq: fn(a, b) { a == b })
 }
 
 test fn mbt_the_sevens_call_and_constructor_result_are_typed_holds() -> Bool {
@@ -506,26 +449,26 @@ test fn mbt_the_sevens_call_and_constructor_result_are_typed_holds() -> Bool {
 
 test fn mbt_the_frontier_arm_accepts_and_reports_the_underived_scrutinee_holds() -> Bool {
   mbt_supplied_accepts_reporting(
-    o: infer_match_coproduct(
+    o: v2.compiler.infer.infer_match_coproduct(
       node: mbt_match_node(scrutinee: mbt_scrutinee(), arms: mbt_supplied_arms()),
-      partials: Empty,
-      entries: concat_inferred_facts_entries(a: mbt_underived_scrutinee_entry(), b: mbt_typed_bodies()),
+      partials: std.algebra.Empty,
+      entries: v2.compiler.infer.concat_inferred_facts_entries(a: mbt_underived_scrutinee_entry(), b: mbt_typed_bodies()),
       resolved: mbt_resolved(),
-      expected: Absent,
-      rigid_binders: Empty
+      expected: std.optional.Absent,
+      rigid_binders: std.algebra.Empty
     ),
     reason: ^infer_match_scrutinee_type_underived
   )
 }
 
-fn mbt_underived_scrutinee_entry() -> Map<Node, List<InferredFacts>> {
-  match inferred_facts_not_derived(
-    site: LexicalReferenceUntyped,
+fn mbt_underived_scrutinee_entry() -> std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>> {
+  match v2.compiler.infer.inferred_facts_not_derived(
+    site: v2.compiler.inferred_tree.LexicalReferenceUntyped,
     node: mbt_scrutinee(),
-    descent: infer_descent_witness_for_node(n: mbt_scrutinee())
+    descent: v2.compiler.infer.infer_descent_witness_for_node(n: mbt_scrutinee())
   ) {
-    Rejected { diagnostics: _ } => empty_map()
-    Accepted { value: facts, diagnostics: _ } => inferred_facts_index_enter(index: empty_map(), entry: InferredFactsEntry { node: mbt_scrutinee(), facts: facts })
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.empty_map()
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } => v2.compiler.infer.inferred_facts_index_enter(index: std.algebra.empty_map(), entry: v2.compiler.inferred_tree.InferredFactsEntry { node: mbt_scrutinee(), facts: facts })
   }
 }
 
@@ -536,37 +479,37 @@ test fn mbt_a_generic_constructor_match_has_its_expected_instantiation_holds() -
     && (mbt_program_reading().constructor_body.binder_base_fact == ^ParseArtifact)
 }
 
-fn mbt_qn(segs: List<Symbol>) -> QualifiedName {
+fn mbt_qn(segs: std.types.List<v2.std.node.Symbol>) -> v2.std.qualified_name.QualifiedName {
   segs
 }
 
-fn mbt_ref(segs: List<Symbol>) -> Node {
-  declaration_reference_node(qn: mbt_qn(segs: segs), occurrence_id: OccurrenceSynthetic)
+fn mbt_ref(segs: std.types.List<v2.std.node.Symbol>) -> v2.std.node.Node {
+  v2.std.qualified_name.declaration_reference_node(qn: mbt_qn(segs: segs), occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
 }
 
-fn mbt_atom(s: Symbol) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: s } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn mbt_atom(s: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: s } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn mbt_conj(fields: List<Edge>) -> Node {
-  Node { kind: TypeNode { connective: Conj }, children: fields, occurrence_id: OccurrenceSynthetic }
+fn mbt_conj(fields: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: fields, occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn mbt_field(name: Symbol, type_node: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: binder_node(type_node: type_node, default: optional_absent()), declaration: NotADeclaration }
+fn mbt_field(name: v2.std.node.Symbol, type_node: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: v2.std.node_query.binder_node(type_node: type_node, default: std.optional.optional_absent()), declaration: v2.std.node.NotADeclaration }
 }
 
-fn mbt_named(name: Symbol, target: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
+fn mbt_named(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn mbt_pos(target: Node) -> Edge {
-  Edge { label: Positional, target: target, declaration: NotADeclaration }
+fn mbt_pos(target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Positional, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn mbt_outcome_declaration() -> Node {
-  Node {
-    kind: TypeNode { connective: Disj },
+fn mbt_outcome_declaration() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Disj },
     children: [
       mbt_named(
         name: ^Accepted,
@@ -582,19 +525,19 @@ fn mbt_outcome_declaration() -> Node {
         ])
       )
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn mbt_parse_artifact_declaration() -> Node {
+fn mbt_parse_artifact_declaration() -> v2.std.node.Node {
   mbt_conj(fields: [mbt_field(name: ^tree, type_node: mbt_ref(segs: [^p, ^ParseTree]))])
 }
 
-fn mbt_index() -> SymbolIndex {
-  symbol_index_mark_declared_type_params(
-    index: symbol_index_insert(
-      index: symbol_index_insert(
-        index: empty_symbol_index(),
+fn mbt_index() -> v2.std.symbol_index.SymbolIndex {
+  v2.std.symbol_index.symbol_index_mark_declared_type_params(
+    index: v2.std.symbol_index.symbol_index_insert(
+      index: v2.std.symbol_index.symbol_index_insert(
+        index: v2.std.symbol_index.empty_symbol_index(),
         qualified_path: mbt_qn(segs: [^p, ^Outcome]),
         resolved: mbt_outcome_declaration()
       ),
@@ -602,77 +545,77 @@ fn mbt_index() -> SymbolIndex {
       resolved: mbt_parse_artifact_declaration()
     ),
     qualified_path: mbt_qn(segs: [^p, ^Outcome]),
-    params: mbt_conj(fields: type_binder_set_children(binders: [Edge { label: Authored { name: ^T }, target: Node { kind: TypeNode { connective: Atom { identity: ^T } }, children: [], occurrence_id: OccurrenceSynthetic }, declaration: NotADeclaration }], source: mbt_conj(fields: [])))
+    params: mbt_conj(fields: v2.std.type_binder.type_binder_set_children(binders: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^T }, target: v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^T } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }, declaration: v2.std.node.NotADeclaration }], source: mbt_conj(fields: [])))
   )
 }
 
-fn mbt_resolved() -> ResolvedTree {
-  ResolvedTree {
+fn mbt_resolved() -> v2.compiler.resolve.ResolvedTree {
+  v2.compiler.resolve.ResolvedTree {
     root: mbt_atom(s: ^mbt_unused_root),
     symbol_index: mbt_index(),
     resolved_declarations: mbt_index(),
-    occurrence_resolutions: empty_map(), duplicate_binding_records: [],
-    module_outcomes: [], outcome_index: empty_module_outcome_index(),
-    member_kinds: no_member_declaration_kinds(),
-    type_declaration_modifiers: type_declaration_modifiers_covering_no_modules(),
-    constructing_module: optional_absent()
+    occurrence_resolutions: std.algebra.empty_map(), duplicate_binding_records: [],
+    module_outcomes: [], outcome_index: v2.compiler.resolve.empty_module_outcome_index(),
+    member_kinds: v2.std.member_declaration_kind.no_member_declaration_kinds(),
+    type_declaration_modifiers: v2.compiler.body_lowering_fold.type_declaration_modifiers_covering_no_modules(),
+    constructing_module: std.optional.optional_absent()
   }
 }
 
-fn mbt_instantiation(head: Node, args: List<Node>) -> Node {
-  Node {
-    kind: TypeNode { connective: Instantiation },
-    children: list_append(left: [mbt_pos(target: head)], right: list_map(xs: args, f: fn(a) { mbt_pos(target: a) })),
-    occurrence_id: OccurrenceSynthetic
+fn mbt_instantiation(head: v2.std.node.Node, args: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Instantiation },
+    children: std.algebra.list_append(left: [mbt_pos(target: head)], right: std.algebra.list_map(xs: args, f: fn(a) { mbt_pos(target: a) })),
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn mbt_outcome_of(args: List<Node>) -> Node {
+fn mbt_outcome_of(args: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
   mbt_instantiation(head: mbt_ref(segs: [^p, ^Outcome]), args: args)
 }
 
-fn mbt_scrutinee() -> Node {
+fn mbt_scrutinee() -> v2.std.node.Node {
   mbt_atom(s: ^mbt_scrutinee_operand)
 }
 
-fn mbt_facts_typed(node: Node, ty: Node) -> Optional<InferredFacts> {
-  match inferred_facts_from_derived_type(
+fn mbt_facts_typed(node: v2.std.node.Node, ty: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  match v2.compiler.infer.inferred_facts_from_derived_type(
     node: node,
     derived_type: ty,
-    descent: infer_descent_witness_for_node(n: node)
+    descent: v2.compiler.infer.infer_descent_witness_for_node(n: node)
   ) {
-    Accepted { value: facts, diagnostics: _ } => optional_present(value: facts)
-    Rejected { diagnostics: _ } => optional_absent()
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } => std.optional.optional_present(value: facts)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
   }
 }
 
-fn mbt_entry(node: Node, ty: Node) -> Map<Node, List<InferredFacts>> {
+fn mbt_entry(node: v2.std.node.Node, ty: v2.std.node.Node) -> std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>> {
   match mbt_facts_typed(node: node, ty: ty) {
-    Absent => empty_map()
-    Present { value: facts } => inferred_facts_index_enter(index: empty_map(), entry: InferredFactsEntry { node: node, facts: facts })
+    std.optional.Absent => std.algebra.empty_map()
+    std.optional.Present { value: facts } => v2.compiler.infer.inferred_facts_index_enter(index: std.algebra.empty_map(), entry: v2.compiler.inferred_tree.InferredFactsEntry { node: node, facts: facts })
   }
 }
 
-fn mbt_arm(pattern: Node, body: Node) -> Node {
+fn mbt_arm(pattern: v2.std.node.Node, body: v2.std.node.Node) -> v2.std.node.Node {
   mbt_conj(fields: [
-    Edge { label: core_edge_label(marker: MatchArmPatternEdge), target: pattern, declaration: NotADeclaration },
-    Edge { label: core_edge_label(marker: MatchArmBodyEdge), target: body, declaration: NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.MatchArmPatternEdge), target: pattern, declaration: v2.std.node.NotADeclaration },
+    v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.MatchArmBodyEdge), target: body, declaration: v2.std.node.NotADeclaration }
   ])
 }
 
-fn mbt_variant_pattern(tag: Symbol, fields: List<Edge>) -> Node {
-  construct_node(
+fn mbt_variant_pattern(tag: v2.std.node.Symbol, fields: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node_query.construct_node(
     reference: mbt_ref(segs: [^p, tag]),
     field_edges: fields,
     source: mbt_atom(s: ^mbt_pattern_site)
   )
 }
 
-fn mbt_binder(name: Symbol) -> Node {
+fn mbt_binder(name: v2.std.node.Symbol) -> v2.std.node.Node {
   mbt_atom(s: name)
 }
 
-fn mbt_accepted_arm(body: Node) -> Node {
+fn mbt_accepted_arm(body: v2.std.node.Node) -> v2.std.node.Node {
   mbt_arm(
     pattern: mbt_variant_pattern(tag: ^Accepted, fields: [
       mbt_named(name: ^value, target: mbt_binder(name: ^artifact)),
@@ -682,7 +625,7 @@ fn mbt_accepted_arm(body: Node) -> Node {
   )
 }
 
-fn mbt_rejected_arm(body: Node) -> Node {
+fn mbt_rejected_arm(body: v2.std.node.Node) -> v2.std.node.Node {
   mbt_arm(
     pattern: mbt_variant_pattern(tag: ^Rejected, fields: [
       mbt_named(name: ^diagnostics, target: mbt_binder(name: ^r))
@@ -691,69 +634,69 @@ fn mbt_rejected_arm(body: Node) -> Node {
   )
 }
 
-fn mbt_match_node(scrutinee: Node, arms: List<Node>) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Match },
-    children: list_append(left: [mbt_pos(target: scrutinee)], right: list_map(xs: arms, f: fn(a) { mbt_pos(target: a) })),
-    occurrence_id: OccurrenceSynthetic
+fn mbt_match_node(scrutinee: v2.std.node.Node, arms: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Match },
+    children: std.algebra.list_append(left: [mbt_pos(target: scrutinee)], right: std.algebra.list_map(xs: arms, f: fn(a) { mbt_pos(target: a) })),
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn mbt_body_a() -> Node {
+fn mbt_body_a() -> v2.std.node.Node {
   mbt_atom(s: ^mbt_body_a)
 }
 
-fn mbt_body_b() -> Node {
+fn mbt_body_b() -> v2.std.node.Node {
   mbt_atom(s: ^mbt_body_b)
 }
 
-fn mbt_parse_tree_type() -> Node {
+fn mbt_parse_tree_type() -> v2.std.node.Node {
   mbt_ref(segs: [^p, ^ParseTree])
 }
 
-fn mbt_typed_bodies() -> Map<Node, List<InferredFacts>> {
-  concat_inferred_facts_entries(
+fn mbt_typed_bodies() -> std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>> {
+  v2.compiler.infer.concat_inferred_facts_entries(
     a: mbt_entry(node: mbt_body_a(), ty: mbt_parse_tree_type()),
     b: mbt_entry(node: mbt_body_b(), ty: mbt_parse_tree_type())
   )
 }
 
-fn mbt_entries_for(scrutinee_type: Node) -> Map<Node, List<InferredFacts>> {
-  concat_inferred_facts_entries(
+fn mbt_entries_for(scrutinee_type: v2.std.node.Node) -> std.types.Map<v2.std.node.Node, std.types.List<v2.compiler.inferred_tree.InferredFacts>> {
+  v2.compiler.infer.concat_inferred_facts_entries(
     a: mbt_entry(node: mbt_scrutinee(), ty: scrutinee_type),
     b: mbt_typed_bodies()
   )
 }
 
-fn mbt_supplied_arms() -> List<Node> {
+fn mbt_supplied_arms() -> std.types.List<v2.std.node.Node> {
   [mbt_rejected_arm(body: mbt_body_a()), mbt_accepted_arm(body: mbt_body_b())]
 }
 
-fn mbt_supplied_match(scrutinee_type: Node, arms: List<Node>) -> Outcome<InferredFacts> {
-  infer_match_coproduct(
+fn mbt_supplied_match(scrutinee_type: v2.std.node.Node, arms: std.types.List<v2.std.node.Node>) -> v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredFacts> {
+  v2.compiler.infer.infer_match_coproduct(
     node: mbt_match_node(scrutinee: mbt_scrutinee(), arms: arms),
-    partials: Empty,
+    partials: std.algebra.Empty,
     entries: mbt_entries_for(scrutinee_type: scrutinee_type),
     resolved: mbt_resolved(),
-    expected: Absent,
-    rigid_binders: Empty
+    expected: std.optional.Absent,
+    rigid_binders: std.algebra.Empty
   )
 }
 
-fn mbt_supplied_refuses_with(o: Outcome<InferredFacts>, reason: Symbol) -> Bool {
+fn mbt_supplied_refuses_with(o: v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredFacts>, reason: v2.std.node.Symbol) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: r } => contains(xs: mbp_reasons(r: r), item: reason, eq: fn(a, b) { a == b })
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: r } => std.algebra.contains(xs: mbp_reasons(r: r), item: reason, eq: fn(a, b) { a == b })
   }
 }
 
-fn mbt_supplied_accepts_reporting(o: Outcome<InferredFacts>, reason: Symbol) -> Bool {
+fn mbt_supplied_accepts_reporting(o: v2.std.diagnostic.Outcome<v2.compiler.inferred_tree.InferredFacts>, reason: v2.std.node.Symbol) -> Bool {
   match o {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: _, diagnostics: d } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: d } =>
       match d {
-        None => false
-        Some { diagnostics: r } => contains(xs: mbp_reasons(r: r), item: reason, eq: fn(a, b) { a == b })
+        v2.std.diagnostic.None => false
+        v2.std.diagnostic.Some { diagnostics: r } => std.algebra.contains(xs: mbp_reasons(r: r), item: reason, eq: fn(a, b) { a == b })
       }
   }
 }
@@ -763,8 +706,8 @@ test fn mbt_the_supplied_match_is_accepted_and_typed_holds() -> Bool {
     scrutinee_type: mbt_outcome_of(args: [mbt_ref(segs: [^p, ^ParseArtifact])]),
     arms: mbt_supplied_arms()
   ) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: facts, diagnostics: _ } => inferred_facts_grounding_derived(facts: facts)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } => v2.compiler.infer.inferred_facts_grounding_derived(facts: facts)
   }
 }
 
@@ -821,23 +764,23 @@ test fn mbt_r_an_intended_catch_all_over_a_singleton_or_payload_remainder_infers
 data mbt_wrong_constructor_instantiation_src: String = mbt_decls
   + "fn g(h: Outcome<ParseArtifact>) -> Outcome<ParseTree> {\n  match h {\n    Rejected { diagnostics: r } => Rejected { diagnostics: r }\n    Accepted { value: artifact, diagnostics: d } => Accepted { value: artifact, diagnostics: d }\n  }\n}\n"
 
-fn mbt_wrong_constructor_refusal_reasons_within_g() -> List<Symbol> {
+fn mbt_wrong_constructor_refusal_reasons_within_g() -> std.types.List<v2.std.node.Symbol> {
   match mbp_assemble(src: mbt_wrong_constructor_instantiation_src) {
-    Rejected { diagnostics: _ } => Empty
-    Accepted { value: resolved, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.Empty
+    v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
       match mbp_declaration_named(n: resolved.root, name: ^g) {
-        Absent => Empty
-        Present { value: declaration } =>
-          match infer(tree: resolved) {
-            Accepted { value: _, diagnostics: _ } => Empty
-            Rejected { diagnostics: r } => mbp_reasons_within(d: Some { diagnostics: r }, declaration: declaration)
+        std.optional.Absent => std.algebra.Empty
+        std.optional.Present { value: declaration } =>
+          match v2.compiler.infer.infer(tree: resolved) {
+            v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => std.algebra.Empty
+            v2.std.diagnostic.Rejected { diagnostics: r } => mbp_reasons_within(d: v2.std.diagnostic.Some { diagnostics: r }, declaration: declaration)
           }
       }
   }
 }
 
 test fn mbt_a_constructor_at_the_wrong_instantiation_refuses_holds() -> Bool {
-  contains(
+  std.algebra.contains(
     xs: mbt_wrong_constructor_refusal_reasons_within_g(),
     item: ^record_field_value_does_not_inhabit,
     eq: fn(a, b) { a == b }

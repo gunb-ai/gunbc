@@ -1,30 +1,25 @@
 module v2.std.member_declaration_kind
 
-import std.types { List, Map }
-import std.algebra { FreeMonoid, fold_list, empty_map, map_contains_key, map_insert }
 
-import v2.std.node { Symbol }
-import v2.std.qualified_name { QualifiedName, qualified_name_to_dotted_string }
-import v2.std.text { String }
 
 type MemberDeclarationKind
   = DeclaredDataMember
   | DeclaredFnMember
 
 type DeclaredMember {
-  name: Symbol
+  name: v2.std.node.Symbol
   kind: MemberDeclarationKind
 }
 
 type QualifiedDeclaredMember {
-  module: QualifiedName
-  name: Symbol
+  module: v2.std.qualified_name.QualifiedName
+  name: v2.std.node.Symbol
   kind: MemberDeclarationKind
 }
 
 type MemberKindChannel
   = MemberKindsUnavailable
-  | MemberKindsCaptured { covered: List<QualifiedName>, members: List<QualifiedDeclaredMember> }
+  | MemberKindsCaptured { covered: std.types.List<v2.std.qualified_name.QualifiedName>, members: std.types.List<QualifiedDeclaredMember> }
 
 fn no_member_declaration_kinds() -> MemberKindChannel {
   MemberKindsUnavailable
@@ -35,11 +30,11 @@ type MemberKindLookup
   | MemberKindNotDeclared
   | MemberKindDeclared { kind: MemberDeclarationKind }
 
-fn member_kind_module_is(module: QualifiedName, wanted: String) -> Bool {
-  qualified_name_to_dotted_string(qn: module) == wanted
+fn member_kind_module_is(module: v2.std.qualified_name.QualifiedName, wanted: String) -> Bool {
+  v2.std.qualified_name.qualified_name_to_dotted_string(qn: module) == wanted
 }
 
-fn member_kind_lookup(channel: MemberKindChannel, module: String, name: Symbol) -> MemberKindLookup {
+fn member_kind_lookup(channel: MemberKindChannel, module: String, name: v2.std.node.Symbol) -> MemberKindLookup {
   match channel {
     MemberKindsUnavailable => MemberKindProvenanceUnavailable
     MemberKindsCaptured { covered: covered, members: members } =>
@@ -58,18 +53,18 @@ fn member_kind_lookup(channel: MemberKindChannel, module: String, name: Symbol) 
 }
 
 type MemberNamesSeen {
-  seen: Map<Symbol, Bool>
+  seen: std.types.Map<v2.std.node.Symbol, Bool>
   duplicate: Bool
 }
 
-fn declared_members_have_duplicate(members: FreeMonoid<DeclaredMember>) -> Bool {
-  fold_list(
+fn declared_members_have_duplicate(members: std.algebra.FreeMonoid<DeclaredMember>) -> Bool {
+  std.algebra.fold_list(
     xs: members,
-    empty: MemberNamesSeen { seen: empty_map(), duplicate: false },
+    empty: MemberNamesSeen { seen: std.algebra.empty_map(), duplicate: false },
     cons: fn(acc, m) {
       MemberNamesSeen {
-        seen: map_insert(m: acc.seen, key: m.name, value: true),
-        duplicate: acc.duplicate || map_contains_key(m: acc.seen, key: m.name)
+        seen: std.algebra.map_insert(m: acc.seen, key: m.name, value: true),
+        duplicate: acc.duplicate || std.algebra.map_contains_key(m: acc.seen, key: m.name)
       }
     }
   ).duplicate

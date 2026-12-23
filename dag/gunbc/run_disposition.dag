@@ -1,44 +1,14 @@
 module gunbc.run_disposition
 
-import std.types { Bool, Int, String }
-import extdeps.github.actions_runs {
-  WorkflowRunRecord,
-  RunConclusion,
-  RunSettlement,
-  RunSettlementInFlight,
-  RunSettled,
-  RunSuccess,
-  RunFailure,
-  RunCancelled,
-  RunSkipped,
-  RunTimedOut,
-  RunActionRequired,
-  RunNeutral,
-  RunStale,
-  RunStartupFailure,
-  RunConclusionUnknown,
-  run_conclusion_wire,
-  workflow_run_settlement
-}
-import gunbc.witness.witness_floor_workflow {
-  WitnessFloorConcurrencyPolicy,
-  PendingReplacementPolicy,
-  ReplaceExistingPending,
-  RetainPendingQueue,
-  RunningSupersessionPolicy,
-  NeverSupersedeRunning,
-  SupersedeRunningForEvent,
-  witness_floor_running_supersession_policy
-}
 
 fn supersession_available_for_event(event: String) -> Bool {
-  supersession_available_under(policy: witness_floor_running_supersession_policy, event: event)
+  supersession_available_under(policy: gunbc.witness.witness_floor_workflow.witness_floor_running_supersession_policy, event: event)
 }
 
-fn supersession_available_under(policy: RunningSupersessionPolicy, event: String) -> Bool {
+fn supersession_available_under(policy: gunbc.witness.witness_floor_workflow.RunningSupersessionPolicy, event: String) -> Bool {
   match policy {
-    NeverSupersedeRunning => false
-    SupersedeRunningForEvent { event: e } => e == event
+    gunbc.witness.witness_floor_workflow.NeverSupersedeRunning => false
+    gunbc.witness.witness_floor_workflow.SupersedeRunningForEvent { event: e } => e == event
   }
 }
 
@@ -47,7 +17,7 @@ type CancellationExecutionStanding
   | CancelledAfterExecutionStarted
   | CancellationStandingUnobserved { cause: String }
 
-fn cancellation_execution_standing(record: WorkflowRunRecord) -> CancellationExecutionStanding {
+fn cancellation_execution_standing(record: extdeps.github.actions_runs.WorkflowRunRecord) -> CancellationExecutionStanding {
   if record.run_started_at_epoch_s > record.created_at_epoch_s {
     CancelledAfterExecutionStarted
   } else {
@@ -71,23 +41,23 @@ type RunDisposition
   | DispositionSuperseded { lag_seconds: Int }
   | DispositionExternallyCancelled { supersession_was_available: Bool }
   | DispositionCancelAttributionUnestablished { cause: String }
-  | DispositionOtherSettlement { conclusion: RunConclusion }
+  | DispositionOtherSettlement { conclusion: extdeps.github.actions_runs.RunConclusion }
 
 type GoverningPolicyProvenance
-  = PolicyKnownForRun { policy: WitnessFloorConcurrencyPolicy }
+  = PolicyKnownForRun { policy: gunbc.witness.witness_floor_workflow.WitnessFloorConcurrencyPolicy }
   | PolicyProvenanceUnestablished { cause: String }
 
 data live_policy_provenance: GoverningPolicyProvenance = PolicyProvenanceUnestablished {
   cause: "a WorkflowRunRecord does not carry the concurrency policy or workflow revision that governed it, and this classifier will not judge a cancellation under a policy that may postdate the run"
 }
 
-fn classify_run(record: WorkflowRunRecord, replacement: ReplacementObservation) -> RunDisposition {
+fn classify_run(record: extdeps.github.actions_runs.WorkflowRunRecord, replacement: ReplacementObservation) -> RunDisposition {
   classify_run_with_provenance(provenance: live_policy_provenance, record: record, replacement: replacement)
 }
 
 fn classify_run_with_provenance(
   provenance: GoverningPolicyProvenance,
-  record: WorkflowRunRecord,
+  record: extdeps.github.actions_runs.WorkflowRunRecord,
   replacement: ReplacementObservation
 ) -> RunDisposition {
   match provenance {
@@ -98,54 +68,54 @@ fn classify_run_with_provenance(
   }
 }
 
-fn classify_run_without_policy(cause: String, record: WorkflowRunRecord, replacement: ReplacementObservation) -> RunDisposition {
-  match workflow_run_settlement(record: record) {
-    RunSettlementInFlight => DispositionInFlight
-    RunSettled { conclusion: c } =>
+fn classify_run_without_policy(cause: String, record: extdeps.github.actions_runs.WorkflowRunRecord, replacement: ReplacementObservation) -> RunDisposition {
+  match extdeps.github.actions_runs.workflow_run_settlement(record: record) {
+    extdeps.github.actions_runs.RunSettlementInFlight => DispositionInFlight
+    extdeps.github.actions_runs.RunSettled { conclusion: c } =>
       match c {
-        RunSuccess => DispositionVerdictGreen
-        RunFailure => DispositionVerdictRed
-        RunCancelled => DispositionCancelAttributionUnestablished { cause: cause }
-        RunSkipped => DispositionOtherSettlement { conclusion: c }
-        RunTimedOut => DispositionOtherSettlement { conclusion: c }
-        RunActionRequired => DispositionOtherSettlement { conclusion: c }
-        RunNeutral => DispositionOtherSettlement { conclusion: c }
-        RunStale => DispositionOtherSettlement { conclusion: c }
-        RunStartupFailure => DispositionOtherSettlement { conclusion: c }
-        RunConclusionUnknown { spelling: _ } => DispositionOtherSettlement { conclusion: c }
+        extdeps.github.actions_runs.RunSuccess => DispositionVerdictGreen
+        extdeps.github.actions_runs.RunFailure => DispositionVerdictRed
+        extdeps.github.actions_runs.RunCancelled => DispositionCancelAttributionUnestablished { cause: cause }
+        extdeps.github.actions_runs.RunSkipped => DispositionOtherSettlement { conclusion: c }
+        extdeps.github.actions_runs.RunTimedOut => DispositionOtherSettlement { conclusion: c }
+        extdeps.github.actions_runs.RunActionRequired => DispositionOtherSettlement { conclusion: c }
+        extdeps.github.actions_runs.RunNeutral => DispositionOtherSettlement { conclusion: c }
+        extdeps.github.actions_runs.RunStale => DispositionOtherSettlement { conclusion: c }
+        extdeps.github.actions_runs.RunStartupFailure => DispositionOtherSettlement { conclusion: c }
+        extdeps.github.actions_runs.RunConclusionUnknown { spelling: _ } => DispositionOtherSettlement { conclusion: c }
       }
   }
 }
 
-fn classify_run_under(spec: RunningSupersessionPolicy, pending: PendingReplacementPolicy, record: WorkflowRunRecord, replacement: ReplacementObservation) -> RunDisposition {
-  match workflow_run_settlement(record: record) {
-    RunSettlementInFlight => DispositionInFlight
-    RunSettled { conclusion: c } => classify_settled(spec: spec, pending: pending, record: record, conclusion: c, replacement: replacement)
+fn classify_run_under(spec: gunbc.witness.witness_floor_workflow.RunningSupersessionPolicy, pending: gunbc.witness.witness_floor_workflow.PendingReplacementPolicy, record: extdeps.github.actions_runs.WorkflowRunRecord, replacement: ReplacementObservation) -> RunDisposition {
+  match extdeps.github.actions_runs.workflow_run_settlement(record: record) {
+    extdeps.github.actions_runs.RunSettlementInFlight => DispositionInFlight
+    extdeps.github.actions_runs.RunSettled { conclusion: c } => classify_settled(spec: spec, pending: pending, record: record, conclusion: c, replacement: replacement)
   }
 }
 
 fn classify_settled(
-  spec: RunningSupersessionPolicy,
-  pending: PendingReplacementPolicy,
-  record: WorkflowRunRecord,
-  conclusion: RunConclusion,
+  spec: gunbc.witness.witness_floor_workflow.RunningSupersessionPolicy,
+  pending: gunbc.witness.witness_floor_workflow.PendingReplacementPolicy,
+  record: extdeps.github.actions_runs.WorkflowRunRecord,
+  conclusion: extdeps.github.actions_runs.RunConclusion,
   replacement: ReplacementObservation
 ) -> RunDisposition {
   match conclusion {
-    RunSuccess => DispositionVerdictGreen
-    RunFailure => DispositionVerdictRed
-    RunCancelled => classify_cancellation(spec: spec, pending: pending, record: record, replacement: replacement)
-    RunSkipped => DispositionOtherSettlement { conclusion: conclusion }
-    RunTimedOut => DispositionOtherSettlement { conclusion: conclusion }
-    RunActionRequired => DispositionOtherSettlement { conclusion: conclusion }
-    RunNeutral => DispositionOtherSettlement { conclusion: conclusion }
-    RunStale => DispositionOtherSettlement { conclusion: conclusion }
-    RunStartupFailure => DispositionOtherSettlement { conclusion: conclusion }
-    RunConclusionUnknown { spelling: _ } => DispositionOtherSettlement { conclusion: conclusion }
+    extdeps.github.actions_runs.RunSuccess => DispositionVerdictGreen
+    extdeps.github.actions_runs.RunFailure => DispositionVerdictRed
+    extdeps.github.actions_runs.RunCancelled => classify_cancellation(spec: spec, pending: pending, record: record, replacement: replacement)
+    extdeps.github.actions_runs.RunSkipped => DispositionOtherSettlement { conclusion: conclusion }
+    extdeps.github.actions_runs.RunTimedOut => DispositionOtherSettlement { conclusion: conclusion }
+    extdeps.github.actions_runs.RunActionRequired => DispositionOtherSettlement { conclusion: conclusion }
+    extdeps.github.actions_runs.RunNeutral => DispositionOtherSettlement { conclusion: conclusion }
+    extdeps.github.actions_runs.RunStale => DispositionOtherSettlement { conclusion: conclusion }
+    extdeps.github.actions_runs.RunStartupFailure => DispositionOtherSettlement { conclusion: conclusion }
+    extdeps.github.actions_runs.RunConclusionUnknown { spelling: _ } => DispositionOtherSettlement { conclusion: conclusion }
   }
 }
 
-fn classify_cancellation(spec: RunningSupersessionPolicy, pending: PendingReplacementPolicy, record: WorkflowRunRecord, replacement: ReplacementObservation) -> RunDisposition {
+fn classify_cancellation(spec: gunbc.witness.witness_floor_workflow.RunningSupersessionPolicy, pending: gunbc.witness.witness_floor_workflow.PendingReplacementPolicy, record: extdeps.github.actions_runs.WorkflowRunRecord, replacement: ReplacementObservation) -> RunDisposition {
   classify_cancellation_under(
     spec: spec,
     pending: pending,
@@ -156,10 +126,10 @@ fn classify_cancellation(spec: RunningSupersessionPolicy, pending: PendingReplac
 }
 
 fn classify_cancellation_under(
-  spec: RunningSupersessionPolicy,
-  pending: PendingReplacementPolicy,
+  spec: gunbc.witness.witness_floor_workflow.RunningSupersessionPolicy,
+  pending: gunbc.witness.witness_floor_workflow.PendingReplacementPolicy,
   standing: CancellationExecutionStanding,
-  record: WorkflowRunRecord,
+  record: extdeps.github.actions_runs.WorkflowRunRecord,
   replacement: ReplacementObservation
 ) -> RunDisposition {
   match standing {
@@ -169,10 +139,10 @@ fn classify_cancellation_under(
   }
 }
 
-fn classify_pending_cancellation(pending: PendingReplacementPolicy, replacement: ReplacementObservation) -> RunDisposition {
+fn classify_pending_cancellation(pending: gunbc.witness.witness_floor_workflow.PendingReplacementPolicy, replacement: ReplacementObservation) -> RunDisposition {
   match pending {
-    RetainPendingQueue => DispositionExternallyCancelled { supersession_was_available: false }
-    ReplaceExistingPending => classify_cancellation_replacement(replacement: replacement)
+    gunbc.witness.witness_floor_workflow.RetainPendingQueue => DispositionExternallyCancelled { supersession_was_available: false }
+    gunbc.witness.witness_floor_workflow.ReplaceExistingPending => classify_cancellation_replacement(replacement: replacement)
   }
 }
 
@@ -189,7 +159,7 @@ fn classify_cancellation_replacement(replacement: ReplacementObservation) -> Run
   }
 }
 
-fn classify_started_cancellation(spec: RunningSupersessionPolicy, record: WorkflowRunRecord, replacement: ReplacementObservation) -> RunDisposition {
+fn classify_started_cancellation(spec: gunbc.witness.witness_floor_workflow.RunningSupersessionPolicy, record: extdeps.github.actions_runs.WorkflowRunRecord, replacement: ReplacementObservation) -> RunDisposition {
   if !supersession_available_under(policy: spec, event: record.event) {
     DispositionExternallyCancelled { supersession_was_available: false }
   } else {
@@ -241,7 +211,7 @@ fn disposition_reached_verdict(disposition: RunDisposition) -> Bool {
 type VerdictLossJudgement
   = VerdictLost
   | VerdictNotLost
-  | VerdictLossUnestablished { conclusion: RunConclusion }
+  | VerdictLossUnestablished { conclusion: extdeps.github.actions_runs.RunConclusion }
 
 fn disposition_lost_a_verdict(disposition: RunDisposition) -> VerdictLossJudgement {
   match disposition {
@@ -250,7 +220,7 @@ fn disposition_lost_a_verdict(disposition: RunDisposition) -> VerdictLossJudgeme
     DispositionVerdictRed => VerdictNotLost
     DispositionSuperseded { lag_seconds: _ } => VerdictNotLost
     DispositionExternallyCancelled { supersession_was_available: _ } => VerdictLost
-    DispositionCancelAttributionUnestablished { cause: _ } => VerdictLossUnestablished { conclusion: RunCancelled }
+    DispositionCancelAttributionUnestablished { cause: _ } => VerdictLossUnestablished { conclusion: extdeps.github.actions_runs.RunCancelled }
     DispositionOtherSettlement { conclusion: c } => VerdictLossUnestablished { conclusion: c }
   }
 }
@@ -280,14 +250,14 @@ fn disposition_in_verdict_bearing_denominator(disposition: RunDisposition) -> Bo
 }
 
 fn supersession_availability_rule_text() -> String {
-  supersession_availability_rule_text_under(spec: witness_floor_running_supersession_policy)
+  supersession_availability_rule_text_under(spec: gunbc.witness.witness_floor_workflow.witness_floor_running_supersession_policy)
 }
 
-fn supersession_availability_rule_text_under(spec: RunningSupersessionPolicy) -> String {
+fn supersession_availability_rule_text_under(spec: gunbc.witness.witness_floor_workflow.RunningSupersessionPolicy) -> String {
   match spec {
-    NeverSupersedeRunning =>
+    gunbc.witness.witness_floor_workflow.NeverSupersedeRunning =>
       "no RUNNING run may be superseded: witnesses.yml cancel-in-progress is unconditionally false, so a cancellation after execution started is an eviction; a run cancelled while still PENDING may still be lawfully replaced by the queue"
-    SupersedeRunningForEvent { event: e } =>
+    gunbc.witness.witness_floor_workflow.SupersedeRunningForEvent { event: e } =>
       concat("a RUNNING run may be superseded only for the event ", concat(e, "; a running run cancelled under any other event is external, and a pending run may be replaced by the queue regardless"))
   }
 }

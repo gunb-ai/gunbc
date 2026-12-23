@@ -1,87 +1,81 @@
 module extdeps.ssh.openssh_client_commands
 
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { String, NonEmptyStr, Int }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man.openbsd.org/ssh-keygen.1"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ssh.openssh_client_commands",
       decl_name: "ssh_keygen_program",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [ssh_keyscan_external_authority_anchor, ssh_add_external_authority_anchor]
 }
 
-data ssh_keyscan_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ssh_keyscan_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man.openbsd.org/ssh-keyscan.1"
   }
 }
 
-data ssh_add_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ssh_add_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man.openbsd.org/ssh-add.1"
   }
 }
 
-fn openssh_client_program() -> ProgramIdentity = uncataloged_program(invocation: "ssh")
-fn ssh_keygen_program() -> ProgramIdentity = uncataloged_program(invocation: "ssh-keygen")
-fn ssh_keyscan_program() -> ProgramIdentity = uncataloged_program(invocation: "ssh-keyscan")
-fn ssh_add_program() -> ProgramIdentity = uncataloged_program(invocation: "ssh-add")
+fn openssh_client_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "ssh")
+fn ssh_keygen_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "ssh-keygen")
+fn ssh_keyscan_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "ssh-keyscan")
+fn ssh_add_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "ssh-add")
 
-fn ssh_keygen_public_key_command(identity_file: String) -> ArgvCommand {
-  argv_command(program: ssh_keygen_program(), arguments: ["-y", "-f", identity_file])
+fn ssh_keygen_public_key_command(identity_file: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: ssh_keygen_program(), arguments: ["-y", "-f", identity_file])
 }
 
-fn ssh_keygen_generate_command(key_type: NonEmptyStr, key_file: String, comment: String) -> ArgvCommand {
-  argv_command(program: ssh_keygen_program(), arguments: ["-q", "-t", key_type as String, "-N", "", "-C", comment, "-f", key_file])
+fn ssh_keygen_generate_command(key_type: std.types.NonEmptyStr, key_file: String, comment: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: ssh_keygen_program(), arguments: ["-q", "-t", key_type as String, "-N", "", "-C", comment, "-f", key_file])
 }
 
-data ssh_keygen_ed25519_type: NonEmptyStr = "ed25519"
-fn ssh_keygen_fingerprint_command(key_file: String) -> ArgvCommand {
-  argv_command(program: ssh_keygen_program(), arguments: ["-l", "-f", key_file])
+data ssh_keygen_ed25519_type: std.types.NonEmptyStr = "ed25519"
+fn ssh_keygen_fingerprint_command(key_file: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: ssh_keygen_program(), arguments: ["-l", "-f", key_file])
 }
 
-fn ssh_keygen_known_hosts_find_command(host: String, known_hosts_file: String) -> ArgvCommand {
-  argv_command(program: ssh_keygen_program(), arguments: ["-F", host, "-f", known_hosts_file])
+fn ssh_keygen_known_hosts_find_command(host: String, known_hosts_file: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: ssh_keygen_program(), arguments: ["-F", host, "-f", known_hosts_file])
 }
 
-fn ssh_keyscan_command(host: String, key_type: String, timeout_seconds: Int) -> ArgvCommand {
-  argv_command(
+fn ssh_keyscan_command(host: String, key_type: String, timeout_seconds: Int) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: ssh_keyscan_program(),
     arguments: ["-T", to_string(timeout_seconds), "-t", key_type, host],
   )
 }
 
-fn ssh_add_list_identities_command() -> ArgvCommand {
-  argv_command(program: ssh_add_program(), arguments: ["-l"])
+fn ssh_add_list_identities_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: ssh_add_program(), arguments: ["-l"])
 }
 
-fn scp_program() -> ProgramIdentity = uncataloged_program(invocation: "scp")
+fn scp_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: "scp")
 
-fn scp_remote_operand(principal: NonEmptyStr, endpoint: NonEmptyStr, remote_path: NonEmptyStr) -> String {
+fn scp_remote_operand(principal: std.types.NonEmptyStr, endpoint: std.types.NonEmptyStr, remote_path: std.types.NonEmptyStr) -> String {
   join([principal as String, "@", endpoint as String, ":", remote_path as String], "")
 }
 
-fn scp_download_command(trust_words: List<String>, principal: NonEmptyStr, endpoint: NonEmptyStr, remote_path: NonEmptyStr, local_path: NonEmptyStr) -> ArgvCommand {
-  argv_command(
+fn scp_download_command(trust_words: List<String>, principal: std.types.NonEmptyStr, endpoint: std.types.NonEmptyStr, remote_path: std.types.NonEmptyStr, local_path: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: scp_program(),
     arguments: concat(trust_words, [
       scp_remote_operand(principal: principal, endpoint: endpoint, remote_path: remote_path),
@@ -90,8 +84,8 @@ fn scp_download_command(trust_words: List<String>, principal: NonEmptyStr, endpo
   )
 }
 
-fn scp_upload_command(trust_words: List<String>, principal: NonEmptyStr, endpoint: NonEmptyStr, local_path: NonEmptyStr, remote_path: NonEmptyStr) -> ArgvCommand {
-  argv_command(
+fn scp_upload_command(trust_words: List<String>, principal: std.types.NonEmptyStr, endpoint: std.types.NonEmptyStr, local_path: std.types.NonEmptyStr, remote_path: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: scp_program(),
     arguments: concat(trust_words, [
       local_path as String,

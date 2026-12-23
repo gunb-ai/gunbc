@@ -1,16 +1,7 @@
 module test.claim.corpus_census_allowance_witness
 
-import v2.std.text { String }
-import std.measure { EvalStepCount, eval_step_count, eval_step_count_value }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.workflow.required_floor {
-  CorpusCensusMember, CorpusCensusAllowancePolicy, corpus_census_allowance_policy,
-  CorpusCensusAllowance, CensusAllowanceDerived, CensusAllowanceRefused,
-  corpus_census_eval_step_allowance_in, corpus_census_eval_step_allowance,
-  claim_eval_step_standing, claim_eval_step_standing_blocks,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data synthetic_census_subject: String = "jobs:\n  a:\n    runs-on: x\n  b:\n    runs-on: y\n"
 
@@ -18,41 +9,41 @@ data synthetic_census_subject_grown: String = "jobs:\n  a:\n    runs-on: x\n  b:
 
 data synthetic_census_identity: String = "test.claim.synthetic_census.census_synthetic_uses"
 
-fn synthetic_roster() -> List<CorpusCensusMember> {
-  [CorpusCensusMember { identity: synthetic_census_identity, subject_path: "synthetic/census.yml" }]
+fn synthetic_roster() -> List<v2.workflow.required_floor.CorpusCensusMember> {
+  [v2.workflow.required_floor.CorpusCensusMember { identity: synthetic_census_identity, subject_path: "synthetic/census.yml" }]
 }
 
-fn synthetic_allowance(subject: String) -> CorpusCensusAllowance {
-  corpus_census_eval_step_allowance_in(
+fn synthetic_allowance(subject: String) -> v2.workflow.required_floor.CorpusCensusAllowance {
+  v2.workflow.required_floor.corpus_census_eval_step_allowance_in(
     roster: synthetic_roster(),
-    policy: corpus_census_allowance_policy,
+    policy: v2.workflow.required_floor.corpus_census_allowance_policy,
     identity: synthetic_census_identity,
     subject_content: subject,
   )
 }
 
-fn synthetic_observed_steps(entries: Int, rate: Int) -> EvalStepCount {
-  eval_step_count(
-    count: std.integer.int_add(
-      a: eval_step_count_value(s: corpus_census_allowance_policy.base_steps),
-      b: std.integer.int_mul(a: rate, b: entries),
+fn synthetic_observed_steps(entries: std.nat.Nat, rate: std.nat.Nat) -> std.measure.EvalStepCount {
+  std.measure.eval_step_count(
+    count: std.nat.nat_add(
+      a: std.measure.eval_step_count_value(s: v2.workflow.required_floor.corpus_census_allowance_policy.base_steps),
+      b: std.nat.nat_mul(a: rate, b: entries),
     ),
   )
 }
 
-fn policy_per_entry() -> Int {
-  eval_step_count_value(s: corpus_census_allowance_policy.per_entry_steps)
+fn policy_per_entry() -> std.nat.Nat {
+  std.measure.eval_step_count_value(s: v2.workflow.required_floor.corpus_census_allowance_policy.per_entry_steps)
 }
 
-fn allowance_blocks(allowance: CorpusCensusAllowance, observed: EvalStepCount) -> Bool {
+fn allowance_blocks(allowance: v2.workflow.required_floor.CorpusCensusAllowance, observed: std.measure.EvalStepCount) -> Bool {
   match allowance {
-    CensusAllowanceRefused { identity: _, reason: _ } => true
-    CensusAllowanceDerived { identity: _, subject_path: _, entry_count: _, budget_steps: b } =>
-      claim_eval_step_standing_blocks(standing: claim_eval_step_standing(observed_eval_steps: observed, budget_steps: b))
+    v2.workflow.required_floor.CensusAllowanceRefused { identity: _, reason: _ } => true
+    v2.workflow.required_floor.CensusAllowanceDerived { identity: _, subject_path: _, entry_count: _, budget_steps: b } =>
+      v2.workflow.required_floor.claim_eval_step_standing_blocks(standing: v2.workflow.required_floor.claim_eval_step_standing(observed_eval_steps: observed, budget_steps: b))
   }
 }
 
-fn synthetic_blocks(subject: String, entries: Int, rate: Int) -> Bool {
+fn synthetic_blocks(subject: String, entries: std.nat.Nat, rate: std.nat.Nat) -> Bool {
   allowance_blocks(
     allowance: synthetic_allowance(subject: subject),
     observed: synthetic_observed_steps(entries: entries, rate: rate),
@@ -61,12 +52,12 @@ fn synthetic_blocks(subject: String, entries: Int, rate: Int) -> Bool {
 
 test fn census_allowance_derives_the_entry_count_from_the_census_parse() -> Bool {
   match synthetic_allowance(subject: synthetic_census_subject) {
-    CensusAllowanceDerived { identity: _, subject_path: p, entry_count: n, budget_steps: b } =>
+    v2.workflow.required_floor.CensusAllowanceDerived { identity: _, subject_path: p, entry_count: n, budget_steps: b } =>
       n == 5
         && p == "synthetic/census.yml"
-        && eval_step_count_value(s: b)
-          == eval_step_count_value(s: synthetic_observed_steps(entries: 5, rate: policy_per_entry()))
-    CensusAllowanceRefused { identity: _, reason: _ } => false
+        && std.measure.eval_step_count_value(s: b)
+          == std.measure.eval_step_count_value(s: synthetic_observed_steps(entries: 5, rate: policy_per_entry()))
+    v2.workflow.required_floor.CensusAllowanceRefused { identity: _, reason: _ } => false
   }
 }
 
@@ -76,31 +67,31 @@ test fn census_at_the_policy_rate_is_within_its_allowance_as_the_subject_grows()
 }
 
 test fn census_with_an_inflated_per_entry_cost_is_refused_at_every_subject_size() -> Bool {
-  let inflated = std.integer.int_add(a: policy_per_entry(), b: 1)
+  let inflated = std.nat.nat_add(a: policy_per_entry(), b: 1)
   synthetic_blocks(subject: synthetic_census_subject, entries: 5, rate: inflated)
     && synthetic_blocks(subject: synthetic_census_subject_grown, entries: 9, rate: inflated)
 }
 
 test fn census_allowance_refuses_rather_than_falling_back_when_it_cannot_derive_a_count() -> Bool {
-  let unrostered = corpus_census_eval_step_allowance_in(
+  let unrostered = v2.workflow.required_floor.corpus_census_eval_step_allowance_in(
     roster: synthetic_roster(),
-    policy: corpus_census_allowance_policy,
+    policy: v2.workflow.required_floor.corpus_census_allowance_policy,
     identity: "test.claim.synthetic_census.not_rostered",
     subject_content: synthetic_census_subject,
   )
   let unparsed = synthetic_allowance(subject: "a: 1\n- b\n")
   let empty = synthetic_allowance(subject: "")
   refused(a: unrostered) && refused(a: unparsed) && refused(a: empty)
-    && allowance_blocks(allowance: unparsed, observed: eval_step_count(count: 1))
+    && allowance_blocks(allowance: unparsed, observed: std.measure.eval_step_count(count: 1))
 }
 
-fn refused(a: CorpusCensusAllowance) -> Bool {
+fn refused(a: v2.workflow.required_floor.CorpusCensusAllowance) -> Bool {
   match a {
-    CensusAllowanceRefused { identity: _, reason: _ } => true
-    CensusAllowanceDerived { identity: _, subject_path: _, entry_count: _, budget_steps: _ } => false
+    v2.workflow.required_floor.CensusAllowanceRefused { identity: _, reason: _ } => true
+    v2.workflow.required_floor.CensusAllowanceDerived { identity: _, subject_path: _, entry_count: _, budget_steps: _ } => false
   }
 }
 
 test fn census_allowance_entry_point_refuses_an_identity_the_roster_does_not_name() -> Bool {
-  refused(a: corpus_census_eval_step_allowance(identity: synthetic_census_identity, subject_content: synthetic_census_subject))
+  refused(a: v2.workflow.required_floor.corpus_census_eval_step_allowance(identity: synthetic_census_identity, subject_content: synthetic_census_subject))
 }

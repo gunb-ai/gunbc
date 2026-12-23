@@ -1,17 +1,5 @@
 module v2.compiler.effect_demand
 
-import std.decl_ref { DeclarationRef }
-import v2.std.operation_declaration {
-  BoundCompilerInput, EffectOperationClassification, NativeDerivedComputation, NativeHostActuation, NativeHostObservation,
-  OperationDispositionUnclassified, OperationRetired, effect_demand_operation_classifications
-}
-import std.types { CommitSha, List }
-import v2.workflow.floor_discovery { FloorDiscoveryTreeId, floor_discovery_tree_identity }
-import std.execution_mode { ExecutionMode, Wet, execution_mode_eq }
-import std.primitive_projection { PrimitiveIdentity, primitive_identity_slug }
-import std.algebra { Cons, Empty, fold_list, length, list_reverse }
-import v2.std.node { Symbol }
-import v2.std.text { String }
 
 type EffectDemandSubject
   = CompilerCore
@@ -23,15 +11,15 @@ type EffectDemandSubject
 
 type EffectDemandKey {
   calling_entry_module: String
-  operation: PrimitiveIdentity
-  mode: ExecutionMode
+  operation: std.primitive_projection.PrimitiveIdentity
+  mode: std.execution_mode.ExecutionMode
   subject: EffectDemandSubject
 }
 
 type EffectDemandDisposition
   = NativeV2 { runtime_identity: String }
-  | RetiredWithConsumer { consumer: DeclarationRef }
-  | Unrealized { reason: Symbol }
+  | RetiredWithConsumer { consumer: std.decl_ref.DeclarationRef }
+  | Unrealized { reason: v2.std.node.Symbol }
 
 type EffectDemandRow {
   key: EffectDemandKey
@@ -41,12 +29,12 @@ type EffectDemandRow {
 fn effect_demand_key(
   calling_entry_module: String,
   operation: String,
-  mode: ExecutionMode,
+  mode: std.execution_mode.ExecutionMode,
   subject: EffectDemandSubject
 ) -> EffectDemandKey {
   EffectDemandKey {
     calling_entry_module: calling_entry_module,
-    operation: primitive_identity_slug(name: operation),
+    operation: std.primitive_projection.primitive_identity_slug(name: operation),
     mode: mode,
     subject: subject
   }
@@ -108,31 +96,31 @@ fn effect_demand_subject_eq(left: EffectDemandSubject, right: EffectDemandSubjec
 fn effect_demand_key_eq(left: EffectDemandKey, right: EffectDemandKey) -> Bool {
   (left.calling_entry_module == right.calling_entry_module)
     && (left.operation.slug == right.operation.slug)
-    && execution_mode_eq(left: left.mode, right: right.mode)
+    && std.execution_mode.execution_mode_eq(left: left.mode, right: right.mode)
     && effect_demand_subject_eq(left: left.subject, right: right.subject)
 }
 
-fn effect_demand_key_in(key: EffectDemandKey, keys: List<EffectDemandKey>) -> Bool {
+fn effect_demand_key_in(key: EffectDemandKey, keys: std.types.List<EffectDemandKey>) -> Bool {
   any(xs: keys, predicate: fn(candidate) { effect_demand_key_eq(left: candidate, right: key) })
 }
 
-fn effect_demand_roster_keys(roster: List<EffectDemandRow>) -> List<EffectDemandKey> {
-  list_reverse(xs: fold_list(xs: roster, empty: Empty, cons: fn(acc, row) { Cons { head: row.key, tail: acc } }))
+fn effect_demand_roster_keys(roster: std.types.List<EffectDemandRow>) -> std.types.List<EffectDemandKey> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(xs: roster, empty: std.algebra.Empty, cons: fn(acc, row) { std.algebra.Cons { head: row.key, tail: acc } }))
 }
 
 type EffectRealizationKey {
-  operation: PrimitiveIdentity
-  mode: ExecutionMode
+  operation: std.primitive_projection.PrimitiveIdentity
+  mode: std.execution_mode.ExecutionMode
   runtime_identity: String
 }
 
 fn effect_demand_realization_key(
   operation: String,
-  mode: ExecutionMode,
+  mode: std.execution_mode.ExecutionMode,
   runtime_identity: String
 ) -> EffectRealizationKey {
   EffectRealizationKey {
-    operation: primitive_identity_slug(name: operation),
+    operation: std.primitive_projection.primitive_identity_slug(name: operation),
     mode: mode,
     runtime_identity: runtime_identity
   }
@@ -144,14 +132,14 @@ fn effect_demand_realization_satisfies(
   realization: EffectRealizationKey
 ) -> Bool {
   (demand.operation.slug == realization.operation.slug)
-    && execution_mode_eq(left: demand.mode, right: realization.mode)
+    && std.execution_mode.execution_mode_eq(left: demand.mode, right: realization.mode)
     && (claimed_runtime == realization.runtime_identity)
 }
 
 fn effect_demand_operation_realized(
   demand: EffectDemandKey,
   claimed_runtime: String,
-  realized: List<EffectRealizationKey>
+  realized: std.types.List<EffectRealizationKey>
 ) -> Bool {
   any(xs: realized, predicate: fn(candidate) {
     effect_demand_realization_satisfies(demand: demand, claimed_runtime: claimed_runtime, realization: candidate)
@@ -165,60 +153,60 @@ type EffectDemandCensusRow
   | NativeClaimWithoutRealization { key: EffectDemandKey }
 
 type EffectDemandCensus {
-  dispositioned: List<EffectDemandCensusRow>
-  undispositioned: List<EffectDemandCensusRow>
-  stale_rows: List<EffectDemandCensusRow>
-  unproven_native_claims: List<EffectDemandCensusRow>
+  dispositioned: std.types.List<EffectDemandCensusRow>
+  undispositioned: std.types.List<EffectDemandCensusRow>
+  stale_rows: std.types.List<EffectDemandCensusRow>
+  unproven_native_claims: std.types.List<EffectDemandCensusRow>
 }
 
 fn effect_demand_census(
-  roster: List<EffectDemandRow>,
-  observed: List<EffectDemandKey>,
-  realized: List<EffectRealizationKey>
+  roster: std.types.List<EffectDemandRow>,
+  observed: std.types.List<EffectDemandKey>,
+  realized: std.types.List<EffectRealizationKey>
 ) -> EffectDemandCensus {
   let rostered_keys = effect_demand_roster_keys(roster: roster)
   EffectDemandCensus {
-    dispositioned: list_reverse(xs: fold_list(
+    dispositioned: std.algebra.list_reverse(xs: std.algebra.fold_list(
       xs: observed,
-      empty: Empty,
+      empty: std.algebra.Empty,
       cons: fn(acc, key) {
         if effect_demand_key_in(key: key, keys: rostered_keys) {
-          Cons { head: DemandDispositioned { key: key }, tail: acc }
+          std.algebra.Cons { head: DemandDispositioned { key: key }, tail: acc }
         } else { acc }
       }
     )),
-    undispositioned: list_reverse(xs: fold_list(
+    undispositioned: std.algebra.list_reverse(xs: std.algebra.fold_list(
       xs: observed,
-      empty: Empty,
+      empty: std.algebra.Empty,
       cons: fn(acc, key) {
         if effect_demand_key_in(key: key, keys: rostered_keys) {
           acc
-        } else { Cons { head: DemandWithoutRow { key: key }, tail: acc } }
+        } else { std.algebra.Cons { head: DemandWithoutRow { key: key }, tail: acc } }
       }
     )),
-    stale_rows: list_reverse(xs: fold_list(
+    stale_rows: std.algebra.list_reverse(xs: std.algebra.fold_list(
       xs: roster,
-      empty: Empty,
+      empty: std.algebra.Empty,
       cons: fn(acc, row) {
         if effect_demand_key_in(key: row.key, keys: observed) {
           acc
         } else {
           match row.disposition {
             RetiredWithConsumer { consumer: _ } => acc,
-            NativeV2 { runtime_identity: _ } => Cons { head: RowWithoutDemand { key: row.key }, tail: acc },
-            Unrealized { reason: _ } => Cons { head: RowWithoutDemand { key: row.key }, tail: acc }
+            NativeV2 { runtime_identity: _ } => std.algebra.Cons { head: RowWithoutDemand { key: row.key }, tail: acc },
+            Unrealized { reason: _ } => std.algebra.Cons { head: RowWithoutDemand { key: row.key }, tail: acc }
           }
         }
       }
     )),
-    unproven_native_claims: list_reverse(xs: fold_list(
+    unproven_native_claims: std.algebra.list_reverse(xs: std.algebra.fold_list(
       xs: roster,
-      empty: Empty,
+      empty: std.algebra.Empty,
       cons: fn(acc, row) {
         match row.disposition {
           NativeV2 { runtime_identity } => if effect_demand_operation_realized(demand: row.key, claimed_runtime: runtime_identity, realized: realized) {
             acc
-          } else { Cons { head: NativeClaimWithoutRealization { key: row.key }, tail: acc } },
+          } else { std.algebra.Cons { head: NativeClaimWithoutRealization { key: row.key }, tail: acc } },
           RetiredWithConsumer { consumer: _ } => acc,
           Unrealized { reason: _ } => acc
         }
@@ -228,23 +216,23 @@ fn effect_demand_census(
 }
 
 fn effect_demand_census_total_holds(
-  roster: List<EffectDemandRow>,
-  observed: List<EffectDemandKey>,
-  realized: List<EffectRealizationKey>
+  roster: std.types.List<EffectDemandRow>,
+  observed: std.types.List<EffectDemandKey>,
+  realized: std.types.List<EffectRealizationKey>
 ) -> Bool {
   let census = effect_demand_census(roster: roster, observed: observed, realized: realized)
-  (length(xs: census.undispositioned) == 0)
-    && (length(xs: census.stale_rows) == 0)
-    && (length(xs: census.unproven_native_claims) == 0)
+  (std.algebra.length(xs: census.undispositioned) == 0)
+    && (std.algebra.length(xs: census.stale_rows) == 0)
+    && (std.algebra.length(xs: census.unproven_native_claims) == 0)
 }
 
-fn effect_demand_unrealized_rows(roster: List<EffectDemandRow>) -> List<EffectDemandRow> {
-  list_reverse(xs: fold_list(
+fn effect_demand_unrealized_rows(roster: std.types.List<EffectDemandRow>) -> std.types.List<EffectDemandRow> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(
     xs: roster,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, row) {
       match row.disposition {
-        Unrealized { reason: _ } => Cons { head: row, tail: acc },
+        Unrealized { reason: _ } => std.algebra.Cons { head: row, tail: acc },
         NativeV2 { runtime_identity: _ } => acc,
         RetiredWithConsumer { consumer: _ } => acc
       }
@@ -253,86 +241,86 @@ fn effect_demand_unrealized_rows(roster: List<EffectDemandRow>) -> List<EffectDe
 }
 
 fn effect_demand_acceptance_holds(
-  roster: List<EffectDemandRow>,
-  observed: List<EffectDemandKey>,
-  realized: List<EffectRealizationKey>
+  roster: std.types.List<EffectDemandRow>,
+  observed: std.types.List<EffectDemandKey>,
+  realized: std.types.List<EffectRealizationKey>
 ) -> Bool {
   effect_demand_census_total_holds(roster: roster, observed: observed, realized: realized)
-    && (length(xs: effect_demand_unrealized_rows(roster: roster)) == 0)
+    && (std.algebra.length(xs: effect_demand_unrealized_rows(roster: roster)) == 0)
 }
 
-data effect_demand_host_boundary_occupancy: List<String> = [
+data effect_demand_host_boundary_occupancy: std.types.List<String> = [
   "filesystem_read"
 ]
 
 fn effect_demand_ungrounded_operations(
-  operations: List<String>,
-  dispatch_surface: List<String>
-) -> List<String> {
-  list_reverse(xs: fold_list(
+  operations: std.types.List<String>,
+  dispatch_surface: std.types.List<String>
+) -> std.types.List<String> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(
     xs: operations,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, name) {
       if any(xs: dispatch_surface, predicate: fn(candidate) { candidate == name }) {
         acc
-      } else { Cons { head: name, tail: acc } }
+      } else { std.algebra.Cons { head: name, tail: acc } }
     }
   ))
 }
 
 fn effect_demand_operations_are_grounded(
-  operations: List<String>,
-  dispatch_surface: List<String>
+  operations: std.types.List<String>,
+  dispatch_surface: std.types.List<String>
 ) -> Bool {
-  length(xs: effect_demand_ungrounded_operations(operations: operations, dispatch_surface: dispatch_surface)) == 0
+  std.algebra.length(xs: effect_demand_ungrounded_operations(operations: operations, dispatch_surface: dispatch_surface)) == 0
 }
 
 type DemandPopulation
-  = PopulationMeasuredComplete { rows: List<EffectDemandRow>, subject_roster_identities: List<String> }
-  | PopulationMeasuredLowerBound { rows: List<EffectDemandRow>, missing_basis: String }
-  | PopulationUnmeasured { reason: Symbol }
+  = PopulationMeasuredComplete { rows: std.types.List<EffectDemandRow>, subject_roster_identities: std.types.List<String> }
+  | PopulationMeasuredLowerBound { rows: std.types.List<EffectDemandRow>, missing_basis: String }
+  | PopulationUnmeasured { reason: v2.std.node.Symbol }
 
-fn effect_demand_population_rows(population: DemandPopulation) -> List<EffectDemandRow> {
+fn effect_demand_population_rows(population: DemandPopulation) -> std.types.List<EffectDemandRow> {
   match population {
     PopulationMeasuredComplete { rows: rows, subject_roster_identities: _ } => rows
     PopulationMeasuredLowerBound { rows: rows, missing_basis: _ } => rows
-    PopulationUnmeasured { reason: _ } => Empty
+    PopulationUnmeasured { reason: _ } => std.algebra.Empty
   }
 }
 
 fn effect_demand_blocked_operations(
-  classifications: List<EffectOperationClassification>
-) -> List<EffectOperationClassification> {
-  list_reverse(xs: fold_list(
+  classifications: std.types.List<v2.std.operation_declaration.EffectOperationClassification>
+) -> std.types.List<v2.std.operation_declaration.EffectOperationClassification> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(
     xs: classifications,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, row) {
       match row.disposition {
-        OperationDispositionUnclassified { blocking_question: _ } => Cons { head: row, tail: acc },
-        BoundCompilerInput { input_identity: _ } => acc,
-        NativeDerivedComputation { derived_from: _ } => acc,
-        NativeHostObservation { operation_identity: _ } => acc,
-        NativeHostActuation { operation_identity: _ } => acc,
-        OperationRetired { consumer: _ } => acc
+        v2.std.operation_declaration.OperationDispositionUnclassified { blocking_question: _ } => std.algebra.Cons { head: row, tail: acc },
+        v2.std.operation_declaration.BoundCompilerInput { input_identity: _ } => acc,
+        v2.std.operation_declaration.NativeDerivedComputation { derived_from: _ } => acc,
+        v2.std.operation_declaration.NativeHostObservation { operation_identity: _ } => acc,
+        v2.std.operation_declaration.NativeHostActuation { operation_identity: _ } => acc,
+        v2.std.operation_declaration.OperationRetired { consumer: _ } => acc
       }
     }
   ))
 }
 
 fn effect_demand_implementable_operations(
-  classifications: List<EffectOperationClassification>
-) -> List<EffectOperationClassification> {
-  list_reverse(xs: fold_list(
+  classifications: std.types.List<v2.std.operation_declaration.EffectOperationClassification>
+) -> std.types.List<v2.std.operation_declaration.EffectOperationClassification> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(
     xs: classifications,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, row) {
       match row.disposition {
-        NativeHostObservation { operation_identity: _ } => Cons { head: row, tail: acc },
-        NativeHostActuation { operation_identity: _ } => Cons { head: row, tail: acc },
-        BoundCompilerInput { input_identity: _ } => acc,
-        NativeDerivedComputation { derived_from: _ } => acc,
-        OperationRetired { consumer: _ } => acc,
-        OperationDispositionUnclassified { blocking_question: _ } => acc
+        v2.std.operation_declaration.NativeHostObservation { operation_identity: _ } => std.algebra.Cons { head: row, tail: acc },
+        v2.std.operation_declaration.NativeHostActuation { operation_identity: _ } => std.algebra.Cons { head: row, tail: acc },
+        v2.std.operation_declaration.BoundCompilerInput { input_identity: _ } => acc,
+        v2.std.operation_declaration.NativeDerivedComputation { derived_from: _ } => acc,
+        v2.std.operation_declaration.OperationRetired { consumer: _ } => acc,
+        v2.std.operation_declaration.OperationDispositionUnclassified { blocking_question: _ } => acc
       }
     }
   ))
@@ -341,49 +329,49 @@ fn effect_demand_implementable_operations(
 type RootResolutionStanding
   = RootsResolvedNonEmpty
   | RootSetEmpty { attempted_identity: String }
-  | RootsUnresolved { reason: Symbol }
+  | RootsUnresolved { reason: v2.std.node.Symbol }
 
 type DemandProducer
   = ModeledCallReachability
   | EmittedRealizationCensus
 
 type DemandReceipt {
-  source_revision: CommitSha
-  source_tree: FloorDiscoveryTreeId
+  source_revision: std.types.CommitSha
+  source_tree: v2.workflow.floor_discovery.FloorDiscoveryTreeId
   entry_identity: String
   producer: DemandProducer
   instrument_identity: String
-  root_identities: List<String>
+  root_identities: std.types.List<String>
   root_resolution: RootResolutionStanding
-  reachable_function_identities: List<String>
-  unresolved_indirect_edge_identities: List<String>
-  emitted_member_identities: List<String>
-  call_site_identities: List<String>
-  operation_identities: List<PrimitiveIdentity>
+  reachable_function_identities: std.types.List<String>
+  unresolved_indirect_edge_identities: std.types.List<String>
+  emitted_member_identities: std.types.List<String>
+  call_site_identities: std.types.List<String>
+  operation_identities: std.types.List<std.primitive_projection.PrimitiveIdentity>
 }
 
 fn effect_demand_receipt_member_count(receipt: DemandReceipt) -> Int {
-  length(xs: receipt.emitted_member_identities)
+  std.algebra.length(xs: receipt.emitted_member_identities)
 }
 
-fn effect_demand_string_in(needle: String, xs: List<String>) -> Bool {
+fn effect_demand_string_in(needle: String, xs: std.types.List<String>) -> Bool {
   any(xs: xs, predicate: fn(candidate) { candidate == needle })
 }
 
-fn effect_demand_strings_contained(left: List<String>, right: List<String>) -> Bool {
-  fold_list(xs: left, empty: true, cons: fn(acc, item) {
+fn effect_demand_strings_contained(left: std.types.List<String>, right: std.types.List<String>) -> Bool {
+  std.algebra.fold_list(xs: left, empty: true, cons: fn(acc, item) {
     if acc { effect_demand_string_in(needle: item, xs: right) } else { false }
   })
 }
 
-fn effect_demand_membership_identities_agree(left: List<String>, right: List<String>) -> Bool {
+fn effect_demand_membership_identities_agree(left: std.types.List<String>, right: std.types.List<String>) -> Bool {
   effect_demand_strings_contained(left: left, right: right)
     && effect_demand_strings_contained(left: right, right: left)
-    && (length(xs: left) == length(xs: right))
+    && (std.algebra.length(xs: left) == std.algebra.length(xs: right))
 }
 
 fn effect_demand_receipt_canonical_membership(receipt: DemandReceipt) -> String {
-  fold_list(xs: receipt.emitted_member_identities, empty: "", cons: fn(acc, item) {
+  std.algebra.fold_list(xs: receipt.emitted_member_identities, empty: "", cons: fn(acc, item) {
     concat(acc, concat("\n", item))
   })
 }
@@ -401,65 +389,65 @@ type DemandAgreementRow
   | RealizedOnlyDemand { key: EffectDemandKey }
 
 type DemandAgreement {
-  agreed: List<DemandAgreementRow>
-  modeled_only: List<DemandAgreementRow>
-  realized_only: List<DemandAgreementRow>
+  agreed: std.types.List<DemandAgreementRow>
+  modeled_only: std.types.List<DemandAgreementRow>
+  realized_only: std.types.List<DemandAgreementRow>
 }
 
 fn effect_demand_agreement(
-  modeled: List<EffectDemandKey>,
-  realized_observed: List<EffectDemandKey>
+  modeled: std.types.List<EffectDemandKey>,
+  realized_observed: std.types.List<EffectDemandKey>
 ) -> DemandAgreement {
   DemandAgreement {
-    agreed: list_reverse(xs: fold_list(
+    agreed: std.algebra.list_reverse(xs: std.algebra.fold_list(
       xs: modeled,
-      empty: Empty,
+      empty: std.algebra.Empty,
       cons: fn(acc, key) {
         if effect_demand_key_in(key: key, keys: realized_observed) {
-          Cons { head: AgreedDemand { key: key }, tail: acc }
+          std.algebra.Cons { head: AgreedDemand { key: key }, tail: acc }
         } else { acc }
       }
     )),
-    modeled_only: list_reverse(xs: fold_list(
+    modeled_only: std.algebra.list_reverse(xs: std.algebra.fold_list(
       xs: modeled,
-      empty: Empty,
+      empty: std.algebra.Empty,
       cons: fn(acc, key) {
         if effect_demand_key_in(key: key, keys: realized_observed) {
           acc
-        } else { Cons { head: ModeledOnlyDemand { key: key }, tail: acc } }
+        } else { std.algebra.Cons { head: ModeledOnlyDemand { key: key }, tail: acc } }
       }
     )),
-    realized_only: list_reverse(xs: fold_list(
+    realized_only: std.algebra.list_reverse(xs: std.algebra.fold_list(
       xs: realized_observed,
-      empty: Empty,
+      empty: std.algebra.Empty,
       cons: fn(acc, key) {
         if effect_demand_key_in(key: key, keys: modeled) {
           acc
-        } else { Cons { head: RealizedOnlyDemand { key: key }, tail: acc } }
+        } else { std.algebra.Cons { head: RealizedOnlyDemand { key: key }, tail: acc } }
       }
     ))
   }
 }
 
 fn effect_demand_producers_agree(
-  modeled: List<EffectDemandKey>,
-  realized_observed: List<EffectDemandKey>
+  modeled: std.types.List<EffectDemandKey>,
+  realized_observed: std.types.List<EffectDemandKey>
 ) -> Bool {
   let agreement = effect_demand_agreement(modeled: modeled, realized_observed: realized_observed)
-  (length(xs: agreement.modeled_only) == 0) && (length(xs: agreement.realized_only) == 0)
+  (std.algebra.length(xs: agreement.modeled_only) == 0) && (std.algebra.length(xs: agreement.realized_only) == 0)
 }
 
 fn effect_demand_unmodeled_host_boundary(
-  modeled: List<EffectDemandKey>,
-  realized_observed: List<EffectDemandKey>
+  modeled: std.types.List<EffectDemandKey>,
+  realized_observed: std.types.List<EffectDemandKey>
 ) -> Bool {
-  length(xs: effect_demand_agreement(modeled: modeled, realized_observed: realized_observed).realized_only) > 0
+  std.algebra.length(xs: effect_demand_agreement(modeled: modeled, realized_observed: realized_observed).realized_only) > 0
 }
 
 data effect_demand_compiler_entry_module: String = "v2.compiler.compile"
 
 data effect_demand_compiler_origin_population: DemandPopulation = PopulationMeasuredLowerBound {
-  rows: Empty,
+  rows: std.algebra.Empty,
   missing_basis: "single-producer realization measurement only; the seam population excludes every whole-body self-call seam, which has no runtime bridge and is therefore invisible to a bridge-callee census by construction"
 }
 
@@ -485,7 +473,7 @@ data effect_demand_execute_origin_population: DemandPopulation = PopulationMeasu
       key: effect_demand_key(
         calling_entry_module: "v2.compiler.emit_host",
         operation: "emit_host_run_transport",
-        mode: Wet,
+        mode: std.execution_mode.Wet,
         subject: NativeExecute
       ),
       disposition: Unrealized { reason: ^no_v2_owned_process_invocation_realization }
@@ -494,7 +482,7 @@ data effect_demand_execute_origin_population: DemandPopulation = PopulationMeasu
       key: effect_demand_key(
         calling_entry_module: "v2.compiler.emit_host",
         operation: "emit_host_run_transport_cached",
-        mode: Wet,
+        mode: std.execution_mode.Wet,
         subject: NativeExecute
       ),
       disposition: Unrealized { reason: ^cached_transport_consumer_deletion_not_yet_decided }
@@ -503,9 +491,9 @@ data effect_demand_execute_origin_population: DemandPopulation = PopulationMeasu
   missing_basis: "single-producer realization measurement; excludes whole-body self-call seams, which have no runtime bridge and are invisible to a bridge-callee census"
 }
 
-data effect_demand_v2_realized_operations: List<EffectRealizationKey> = []
+data effect_demand_v2_realized_operations: std.types.List<EffectRealizationKey> = []
 
-fn effect_demand_live_census(observed: List<EffectDemandKey>) -> EffectDemandCensus {
+fn effect_demand_live_census(observed: std.types.List<EffectDemandKey>) -> EffectDemandCensus {
   effect_demand_census(
     roster: effect_demand_population_rows(population: effect_demand_compiler_origin_population),
     observed: observed,
@@ -516,11 +504,11 @@ fn effect_demand_live_census(observed: List<EffectDemandKey>) -> EffectDemandCen
 type EvidenceStanding
   = SingleProducerRealizationMeasurement { producer: DemandProducer }
   | TwoProducerAgreement
-  | EvidenceStandingUnmeasured { reason: Symbol }
+  | EvidenceStandingUnmeasured { reason: v2.std.node.Symbol }
 
 type EffectDemandEvidenceStanding
-  = EffectDemandEvidenceAdmitted { source_revision: CommitSha, source_tree: FloorDiscoveryTreeId }
-  | EffectDemandEvidenceRefused { source_revision: CommitSha, source_tree: FloorDiscoveryTreeId, conjunct: Symbol }
+  = EffectDemandEvidenceAdmitted { source_revision: std.types.CommitSha, source_tree: v2.workflow.floor_discovery.FloorDiscoveryTreeId }
+  | EffectDemandEvidenceRefused { source_revision: std.types.CommitSha, source_tree: v2.workflow.floor_discovery.FloorDiscoveryTreeId, conjunct: v2.std.node.Symbol }
 
 fn effect_demand_local_gate(
   left: DemandReceipt,
@@ -532,12 +520,12 @@ fn effect_demand_local_gate(
   match left.root_resolution {
     RootSetEmpty { attempted_identity: _ } => EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^left_roots_unresolved },
     RootsUnresolved { reason: _ } => EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^left_roots_unresolved },
-    RootsResolvedNonEmpty => if length(xs: left.root_identities) == 0 { EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^left_roots_unresolved } }
+    RootsResolvedNonEmpty => if std.algebra.length(xs: left.root_identities) == 0 { EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^left_roots_unresolved } }
       else {
         match right.root_resolution {
           RootSetEmpty { attempted_identity: _ } => EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^right_roots_unresolved },
           RootsUnresolved { reason: _ } => EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^right_roots_unresolved },
-          RootsResolvedNonEmpty => if length(xs: right.root_identities) == 0 { EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^right_roots_unresolved } }
+          RootsResolvedNonEmpty => if std.algebra.length(xs: right.root_identities) == 0 { EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^right_roots_unresolved } }
             else {
               match left.producer {
                 ModeledCallReachability => match right.producer {
@@ -562,13 +550,13 @@ fn effect_demand_local_gate_remaining_conjuncts(
   agreement: DemandAgreement,
   census_is_sound: Bool
 ) -> EffectDemandEvidenceStanding {
-  if length(xs: left.unresolved_indirect_edge_identities) != 0 { EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^left_unresolved_indirect_edges } }
-  else if length(xs: right.unresolved_indirect_edge_identities) != 0 { EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^right_unresolved_indirect_edges } }
-  else if floor_discovery_tree_identity(tree: left.source_tree) != floor_discovery_tree_identity(tree: right.source_tree) { EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^tree_mismatch } }
+  if std.algebra.length(xs: left.unresolved_indirect_edge_identities) != 0 { EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^left_unresolved_indirect_edges } }
+  else if std.algebra.length(xs: right.unresolved_indirect_edge_identities) != 0 { EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^right_unresolved_indirect_edges } }
+  else if v2.workflow.floor_discovery.floor_discovery_tree_identity(tree: left.source_tree) != v2.workflow.floor_discovery.floor_discovery_tree_identity(tree: right.source_tree) { EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^tree_mismatch } }
   else if left.entry_identity != right.entry_identity { EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^entry_mismatch } }
   else if !effect_demand_receipts_agree_on_membership(left: left, right: right) { EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^membership_disagreement } }
-  else if length(xs: agreement.modeled_only) != 0 { EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^modeled_only_nonempty } }
-  else if length(xs: agreement.realized_only) != 0 { EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^realized_only_nonempty } }
+  else if std.algebra.length(xs: agreement.modeled_only) != 0 { EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^modeled_only_nonempty } }
+  else if std.algebra.length(xs: agreement.realized_only) != 0 { EffectDemandEvidenceRefused { source_revision: left.source_revision, source_tree: left.source_tree, conjunct: ^realized_only_nonempty } }
   else {
     match population {
       PopulationMeasuredComplete { rows: _, subject_roster_identities: _ } =>
@@ -581,21 +569,21 @@ fn effect_demand_local_gate_remaining_conjuncts(
 }
 
 type SeamProjection
-  = ProjectedPrimitive { primitive: PrimitiveIdentity }
+  = ProjectedPrimitive { primitive: std.primitive_projection.PrimitiveIdentity }
   | SeamUnrostered
 
 type SeamRealization
   = SeamRealizedByBridge { bridge: String }
-  | SeamRuntimeBindingAmbiguous { primitive: PrimitiveIdentity, bridges: List<String> }
+  | SeamRuntimeBindingAmbiguous { primitive: std.primitive_projection.PrimitiveIdentity, bridges: std.types.List<String> }
   | SeamUnrealizedNoProjectedPrimitive
-  | SeamUnrealizedNoRegistryBinding { primitive: PrimitiveIdentity }
+  | SeamUnrealizedNoRegistryBinding { primitive: std.primitive_projection.PrimitiveIdentity }
 
 type SeamEvidence
   = SeamRefusalObservedInClosure { closure_entry: String }
-  | SeamEvidenceDerivedNotExercised { reason: Symbol }
+  | SeamEvidenceDerivedNotExercised { reason: v2.std.node.Symbol }
 
 type SeamRuntimeBinding {
-  primitive: PrimitiveIdentity
+  primitive: std.primitive_projection.PrimitiveIdentity
   bridge: String
 }
 
@@ -609,50 +597,50 @@ type SeamStanding {
 
 fn seam_realization_for(
   projection: SeamProjection,
-  registry: List<SeamRuntimeBinding>
+  registry: std.types.List<SeamRuntimeBinding>
 ) -> SeamRealization {
   match projection {
     SeamUnrostered => SeamUnrealizedNoProjectedPrimitive,
     ProjectedPrimitive { primitive } => seam_realization_from_matches(
       primitive: primitive,
-      matches: list_reverse(xs: fold_list(
+      matches: std.algebra.list_reverse(xs: std.algebra.fold_list(
         xs: registry,
-        empty: Empty,
-        cons: fn(acc, row) { if row.primitive.slug == primitive.slug { Cons { head: row.bridge, tail: acc } } else { acc } }
+        empty: std.algebra.Empty,
+        cons: fn(acc, row) { if row.primitive.slug == primitive.slug { std.algebra.Cons { head: row.bridge, tail: acc } } else { acc } }
       ))
     )
   }
 }
 
-fn seam_realization_from_matches(primitive: PrimitiveIdentity, matches: List<String>) -> SeamRealization {
+fn seam_realization_from_matches(primitive: std.primitive_projection.PrimitiveIdentity, matches: std.types.List<String>) -> SeamRealization {
   match matches {
-    Empty => SeamUnrealizedNoRegistryBinding { primitive: primitive },
-    Cons { head, tail } => match tail {
-      Empty => SeamRealizedByBridge { bridge: head },
-      Cons { head: second, tail: rest } => SeamRuntimeBindingAmbiguous { primitive: primitive, bridges: matches }
+    std.algebra.Empty => SeamUnrealizedNoRegistryBinding { primitive: primitive },
+    std.algebra.Cons { head, tail } => match tail {
+      std.algebra.Empty => SeamRealizedByBridge { bridge: head },
+      std.algebra.Cons { head: second, tail: rest } => SeamRuntimeBindingAmbiguous { primitive: primitive, bridges: matches }
     }
   }
 }
 
-fn seam_realization(seam: SeamStanding, registry: List<SeamRuntimeBinding>) -> SeamRealization {
+fn seam_realization(seam: SeamStanding, registry: std.types.List<SeamRuntimeBinding>) -> SeamRealization {
   seam_realization_for(projection: seam.projection, registry: registry)
 }
 
 fn seam_unrealized_without_executed_evidence(
-  roster: List<SeamStanding>,
-  registry: List<SeamRuntimeBinding>
-) -> List<SeamStanding> {
-  list_reverse(xs: fold_list(
+  roster: std.types.List<SeamStanding>,
+  registry: std.types.List<SeamRuntimeBinding>
+) -> std.types.List<SeamStanding> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(
     xs: roster,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, seam) {
       match seam_realization(seam: seam, registry: registry) {
         SeamUnrealizedNoProjectedPrimitive => match seam.evidence {
-          SeamEvidenceDerivedNotExercised { reason } => Cons { head: seam, tail: acc },
+          SeamEvidenceDerivedNotExercised { reason } => std.algebra.Cons { head: seam, tail: acc },
           SeamRefusalObservedInClosure { closure_entry } => acc
         },
         SeamUnrealizedNoRegistryBinding { primitive } => match seam.evidence {
-          SeamEvidenceDerivedNotExercised { reason } => Cons { head: seam, tail: acc },
+          SeamEvidenceDerivedNotExercised { reason } => std.algebra.Cons { head: seam, tail: acc },
           SeamRefusalObservedInClosure { closure_entry } => acc
         },
         SeamRealizedByBridge { bridge } => acc,
@@ -663,15 +651,15 @@ fn seam_unrealized_without_executed_evidence(
 }
 
 fn seam_no_registry_binding_rows(
-  roster: List<SeamStanding>,
-  registry: List<SeamRuntimeBinding>
-) -> List<SeamStanding> {
-  list_reverse(xs: fold_list(
+  roster: std.types.List<SeamStanding>,
+  registry: std.types.List<SeamRuntimeBinding>
+) -> std.types.List<SeamStanding> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(
     xs: roster,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, seam) {
       match seam_realization(seam: seam, registry: registry) {
-        SeamUnrealizedNoRegistryBinding { primitive } => Cons { head: seam, tail: acc },
+        SeamUnrealizedNoRegistryBinding { primitive } => std.algebra.Cons { head: seam, tail: acc },
         SeamUnrealizedNoProjectedPrimitive => acc,
         SeamRealizedByBridge { bridge } => acc,
         SeamRuntimeBindingAmbiguous { primitive, bridges } => acc
@@ -680,44 +668,44 @@ fn seam_no_registry_binding_rows(
   ))
 }
 
-fn seam_unrostered_rows(roster: List<SeamStanding>) -> List<SeamStanding> {
-  list_reverse(xs: fold_list(
+fn seam_unrostered_rows(roster: std.types.List<SeamStanding>) -> std.types.List<SeamStanding> {
+  std.algebra.list_reverse(xs: std.algebra.fold_list(
     xs: roster,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, seam) {
       match seam.projection {
-        SeamUnrostered => Cons { head: seam, tail: acc },
+        SeamUnrostered => std.algebra.Cons { head: seam, tail: acc },
         ProjectedPrimitive { primitive } => acc
       }
     }
   ))
 }
 
-data effect_demand_seam_runtime_registry: List<SeamRuntimeBinding> = [
-  SeamRuntimeBinding { primitive: primitive_identity_slug(name: "empty_map"), bridge: "rc_empty_map" },
-  SeamRuntimeBinding { primitive: primitive_identity_slug(name: "symbol_lexeme"), bridge: "symbol_lexeme" },
-  SeamRuntimeBinding { primitive: primitive_identity_slug(name: "symbol_intern_lexeme"), bridge: "symbol_intern_lexeme" }
+data effect_demand_seam_runtime_registry: std.types.List<SeamRuntimeBinding> = [
+  SeamRuntimeBinding { primitive: std.primitive_projection.primitive_identity_slug(name: "empty_map"), bridge: "rc_empty_map" },
+  SeamRuntimeBinding { primitive: std.primitive_projection.primitive_identity_slug(name: "symbol_lexeme"), bridge: "symbol_lexeme" },
+  SeamRuntimeBinding { primitive: std.primitive_projection.primitive_identity_slug(name: "symbol_intern_lexeme"), bridge: "symbol_intern_lexeme" }
 ]
 
-data effect_demand_seam_roster: List<SeamStanding> = [
+data effect_demand_seam_roster: std.types.List<SeamStanding> = [
   SeamStanding {
     declaration: "empty_map_primitive_delegate",
     seam_module: "std.algebra",
-    projection: ProjectedPrimitive { primitive: primitive_identity_slug(name: "empty_map") },
+    projection: ProjectedPrimitive { primitive: std.primitive_projection.primitive_identity_slug(name: "empty_map") },
     emitted_rust_identity: "std_algebra.rs::empty_map_primitive_delegate",
     evidence: SeamEvidenceDerivedNotExercised { reason: ^declaration_not_emitted_in_the_measured_closure }
   },
   SeamStanding {
     declaration: "symbol_lexeme",
     seam_module: "v2.std.node",
-    projection: ProjectedPrimitive { primitive: primitive_identity_slug(name: "symbol_lexeme") },
+    projection: ProjectedPrimitive { primitive: std.primitive_projection.primitive_identity_slug(name: "symbol_lexeme") },
     emitted_rust_identity: "v2_std_node.rs::symbol_lexeme",
     evidence: SeamEvidenceDerivedNotExercised { reason: ^declaration_not_emitted_in_the_measured_closure }
   },
   SeamStanding {
     declaration: "symbol_intern_lexeme",
     seam_module: "v2.std.node",
-    projection: ProjectedPrimitive { primitive: primitive_identity_slug(name: "symbol_intern_lexeme") },
+    projection: ProjectedPrimitive { primitive: std.primitive_projection.primitive_identity_slug(name: "symbol_intern_lexeme") },
     emitted_rust_identity: "v2_std_node.rs::symbol_intern_lexeme",
     evidence: SeamEvidenceDerivedNotExercised { reason: ^declaration_not_emitted_in_the_measured_closure }
   }

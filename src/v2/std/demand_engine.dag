@@ -1,30 +1,23 @@
 module v2.std.demand_engine
 
-import std.types { List, Map }
 
-import std.algebra { Cons, Empty, contains, fold_list, for_all, length, list_map, list_snoc_item, empty_map, map_insert, map_lookup }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.dependency { DependencyRelation }
-import v2.std.text { String }
-import std.materialization_ladder { DemandNature, FreshEffect, IdempotentEffect, PureComputation, WorldRead, nature_eq }
-import std.judgment_contract { DemandIdentity, demand_identity_canonical }
 
-fn demand_identity_key(id: DemandIdentity) -> String {
-  demand_identity_canonical(demand: id) as String
+fn demand_identity_key(id: std.judgment_contract.DemandIdentity) -> String {
+  std.judgment_contract.demand_identity_canonical(demand: id) as String
 }
 
-fn demand_identity_eq(a: DemandIdentity, b: DemandIdentity) -> Bool {
+fn demand_identity_eq(a: std.judgment_contract.DemandIdentity, b: std.judgment_contract.DemandIdentity) -> Bool {
   demand_identity_key(id: a) == demand_identity_key(id: b)
 }
 
 type DemandBlockedCause
-  = BlockedByCycle { members: List<DemandIdentity> }
-  | BlockedByMissingEdge { prerequisite: DemandIdentity }
-  | BlockedByRefusedPrerequisite { prerequisite: DemandIdentity }
+  = BlockedByCycle { members: std.types.List<std.judgment_contract.DemandIdentity> }
+  | BlockedByMissingEdge { prerequisite: std.judgment_contract.DemandIdentity }
+  | BlockedByRefusedPrerequisite { prerequisite: std.judgment_contract.DemandIdentity }
   | BlockedWaitingForCapacity
   | BlockedLookupPending
   | BlockedNoDemand
-  | BlockedKeyConflict { stored: DemandNature, requested: DemandNature }
+  | BlockedKeyConflict { stored: std.materialization_ladder.DemandNature, requested: std.materialization_ladder.DemandNature }
 
 fn demand_blocked_cause_text(c: DemandBlockedCause) -> String {
   match c {
@@ -197,15 +190,15 @@ fn demand_state_stands_over_a_report<V>(s: DemandState<V>) -> Bool {
 }
 
 type DemandEntry<V> {
-  identity: DemandIdentity
-  nature: DemandNature
+  identity: std.judgment_contract.DemandIdentity
+  nature: std.materialization_ladder.DemandNature
   state: DemandState<V>
   attachments: Int
   productions: Int
   seat_held: Bool
 }
 
-fn demand_entry_new<V>(identity: DemandIdentity, nature: DemandNature) -> DemandEntry<V> {
+fn demand_entry_new<V>(identity: std.judgment_contract.DemandIdentity, nature: std.materialization_ladder.DemandNature) -> DemandEntry<V> {
   DemandEntry {
     identity: identity,
     nature: nature,
@@ -217,14 +210,14 @@ fn demand_entry_new<V>(identity: DemandIdentity, nature: DemandNature) -> Demand
 }
 
 type DemandEngine<V> {
-  entries: Map<DemandIdentity, DemandEntry<V>>
-  entry_order: List<DemandIdentity>
-  relations: List<DependencyRelation<DemandIdentity>>
-  dependents_of: Map<DemandIdentity, List<DemandIdentity>>
-  prerequisites_of: Map<DemandIdentity, List<DemandIdentity>>
-  ready: List<DemandIdentity>
+  entries: std.types.Map<std.judgment_contract.DemandIdentity, DemandEntry<V>>
+  entry_order: std.types.List<std.judgment_contract.DemandIdentity>
+  relations: std.types.List<v2.std.dependency.DependencyRelation<std.judgment_contract.DemandIdentity>>
+  dependents_of: std.types.Map<std.judgment_contract.DemandIdentity, std.types.List<std.judgment_contract.DemandIdentity>>
+  prerequisites_of: std.types.Map<std.judgment_contract.DemandIdentity, std.types.List<std.judgment_contract.DemandIdentity>>
+  ready: std.types.List<std.judgment_contract.DemandIdentity>
   in_flight: Int
-  completion_order: List<DemandIdentity>
+  completion_order: std.types.List<std.judgment_contract.DemandIdentity>
   readiness_computations: Int
   entries_visited: Int
 }
@@ -283,11 +276,11 @@ fn demand_entry_attached<V>(entry: DemandEntry<V>) -> DemandEntry<V> {
 
 fn demand_engine_empty<V>() -> DemandEngine<V> {
   DemandEngine {
-    entries: empty_map(),
+    entries: std.algebra.empty_map(),
     entry_order: [],
     relations: [],
-    dependents_of: empty_map(),
-    prerequisites_of: empty_map(),
+    dependents_of: std.algebra.empty_map(),
+    prerequisites_of: std.algebra.empty_map(),
     ready: [],
     in_flight: 0,
     completion_order: [],
@@ -296,69 +289,69 @@ fn demand_engine_empty<V>() -> DemandEngine<V> {
   }
 }
 
-fn demand_engine_entry<V>(e: DemandEngine<V>, id: DemandIdentity) -> Optional<DemandEntry<V>> {
-  map_lookup(m: e.entries, key: id)
+fn demand_engine_entry<V>(e: DemandEngine<V>, id: std.judgment_contract.DemandIdentity) -> std.optional.Optional<DemandEntry<V>> {
+  std.algebra.map_lookup(m: e.entries, key: id)
 }
 
 fn demand_engine_entries_mapped<V>(
   e: DemandEngine<V>,
   f: fn(DemandEntry<V>) -> DemandEntry<V>
-) -> Map<DemandIdentity, DemandEntry<V>> {
-  fold_list(
+) -> std.types.Map<std.judgment_contract.DemandIdentity, DemandEntry<V>> {
+  std.algebra.fold_list(
     xs: e.entry_order,
-    empty: empty_map(),
+    empty: std.algebra.empty_map(),
     cons: fn(acc, id) {
-      match map_lookup(m: e.entries, key: id) {
-        Absent => acc
-        Present { value: entry } => map_insert(m: acc, key: id, value: f(entry))
+      match std.algebra.map_lookup(m: e.entries, key: id) {
+        std.optional.Absent => acc
+        std.optional.Present { value: entry } => std.algebra.map_insert(m: acc, key: id, value: f(entry))
       }
     }
   )
 }
 
-fn demand_engine_all_entries<V>(e: DemandEngine<V>) -> List<DemandEntry<V>> {
-  fold_list(
+fn demand_engine_all_entries<V>(e: DemandEngine<V>) -> std.types.List<DemandEntry<V>> {
+  std.algebra.fold_list(
     xs: e.entry_order,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, id) {
-      match map_lookup(m: e.entries, key: id) {
-        Absent => acc
-        Present { value: entry } => Cons { head: entry, tail: acc }
+      match std.algebra.map_lookup(m: e.entries, key: id) {
+        std.optional.Absent => acc
+        std.optional.Present { value: entry } => std.algebra.Cons { head: entry, tail: acc }
       }
     }
   )
 }
 
-fn demand_engine_has<V>(e: DemandEngine<V>, id: DemandIdentity) -> Bool {
+fn demand_engine_has<V>(e: DemandEngine<V>, id: std.judgment_contract.DemandIdentity) -> Bool {
   match demand_engine_entry(e: e, id: id) {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn demand_nature_admits_sharing(nature: DemandNature) -> Bool {
+fn demand_nature_admits_sharing(nature: std.materialization_ladder.DemandNature) -> Bool {
   match nature {
-    PureComputation => true
-    IdempotentEffect => true
-    WorldRead { staleness_envelope_declared: declared } => declared
-    FreshEffect => false
+    std.materialization_ladder.PureComputation => true
+    std.materialization_ladder.IdempotentEffect => true
+    std.materialization_ladder.WorldRead { staleness_envelope_declared: declared } => declared
+    std.materialization_ladder.FreshEffect => false
   }
 }
 
 fn demand_engine_request<V>(
   e: DemandEngine<V>,
-  id: DemandIdentity,
-  nature: DemandNature
+  id: std.judgment_contract.DemandIdentity,
+  nature: std.materialization_ladder.DemandNature
 ) -> DemandEngine<V> {
   match demand_engine_entry(e: e, id: id) {
-    Present { value: existing } =>
+    std.optional.Present { value: existing } =>
       if demand_state_is_key_conflict(s: existing.state) {
         e
-      } else if !nature_eq(a: existing.nature, b: nature) {
+      } else if !std.materialization_ladder.nature_eq(a: existing.nature, b: nature) {
         demand_engine_key_conflict(e: e, existing: existing, requested: nature)
       } else if demand_nature_admits_sharing(nature: existing.nature) {
         DemandEngine {
-          entries: map_insert(
+          entries: std.algebra.map_insert(
             m: e.entries,
             key: id,
             value: demand_entry_attached(entry: existing)
@@ -375,7 +368,7 @@ fn demand_engine_request<V>(
         }
       } else {
         DemandEngine {
-          entries: map_insert(
+          entries: std.algebra.map_insert(
             m: e.entries,
             key: id,
             value: demand_entry_produced(entry: existing, state: DemandWaiting)
@@ -391,14 +384,14 @@ fn demand_engine_request<V>(
           entries_visited: e.entries_visited
         }
       }
-    Absent =>
+    std.optional.Absent =>
       DemandEngine {
-        entries: map_insert(
+        entries: std.algebra.map_insert(
           m: e.entries,
           key: id,
           value: demand_entry_new(identity: id, nature: nature)
         ),
-        entry_order: list_snoc_item(xs: e.entry_order, item: id),
+        entry_order: std.algebra.list_snoc_item(xs: e.entry_order, item: id),
         relations: e.relations,
         dependents_of: e.dependents_of,
         prerequisites_of: e.prerequisites_of,
@@ -414,14 +407,14 @@ fn demand_engine_request<V>(
 fn demand_engine_key_conflict<V>(
   e: DemandEngine<V>,
   existing: DemandEntry<V>,
-  requested: DemandNature
+  requested: std.materialization_ladder.DemandNature
 ) -> DemandEngine<V> {
   let id = existing.identity
   let conflict: DemandState<V> = DemandBlocked {
     cause: BlockedKeyConflict { stored: existing.nature, requested: requested }
   }
   let marked = DemandEngine {
-    entries: map_insert(m: e.entries, key: id, value: demand_entry_with_state(entry: existing, state: conflict)),
+    entries: std.algebra.map_insert(m: e.entries, key: id, value: demand_entry_with_state(entry: existing, state: conflict)),
     entry_order: e.entry_order,
     relations: e.relations,
     dependents_of: e.dependents_of,
@@ -442,31 +435,31 @@ fn demand_engine_key_conflict<V>(
     ready: demand_ready_sync_many(e: marked, ready: marked.ready, ids: direct),
     in_flight: marked.in_flight,
     completion_order: marked.completion_order,
-    readiness_computations: marked.readiness_computations + length(xs: direct),
-    entries_visited: marked.entries_visited + length(xs: direct)
+    readiness_computations: marked.readiness_computations + std.algebra.length(xs: direct),
+    entries_visited: marked.entries_visited + std.algebra.length(xs: direct)
   }
 }
 
 fn demand_engine_adjacency_push(
-  m: Map<DemandIdentity, List<DemandIdentity>>,
-  key: DemandIdentity,
-  item: DemandIdentity
-) -> Map<DemandIdentity, List<DemandIdentity>> {
-  match map_lookup(m: m, key: key) {
-    Absent => map_insert(m: m, key: key, value: Cons { head: item, tail: Empty })
-    Present { value: existing } =>
-      map_insert(m: m, key: key, value: list_snoc_item(xs: existing, item: item))
+  m: std.types.Map<std.judgment_contract.DemandIdentity, std.types.List<std.judgment_contract.DemandIdentity>>,
+  key: std.judgment_contract.DemandIdentity,
+  item: std.judgment_contract.DemandIdentity
+) -> std.types.Map<std.judgment_contract.DemandIdentity, std.types.List<std.judgment_contract.DemandIdentity>> {
+  match std.algebra.map_lookup(m: m, key: key) {
+    std.optional.Absent => std.algebra.map_insert(m: m, key: key, value: std.algebra.Cons { head: item, tail: std.algebra.Empty })
+    std.optional.Present { value: existing } =>
+      std.algebra.map_insert(m: m, key: key, value: std.algebra.list_snoc_item(xs: existing, item: item))
   }
 }
 
 fn demand_engine_relate<V>(
   e: DemandEngine<V>,
-  relation: DependencyRelation<DemandIdentity>
+  relation: v2.std.dependency.DependencyRelation<std.judgment_contract.DemandIdentity>
 ) -> DemandEngine<V> {
   DemandEngine {
     entries: e.entries,
     entry_order: e.entry_order,
-    relations: list_snoc_item(xs: e.relations, item: relation),
+    relations: std.algebra.list_snoc_item(xs: e.relations, item: relation),
     dependents_of: demand_engine_adjacency_push(
       m: e.dependents_of,
       key: relation.prerequisite,
@@ -485,24 +478,24 @@ fn demand_engine_relate<V>(
   }
 }
 
-fn demand_engine_prerequisites<V>(e: DemandEngine<V>, id: DemandIdentity) -> List<DemandIdentity> {
-  match map_lookup(m: e.prerequisites_of, key: id) {
-    Absent => Empty
-    Present { value: ps } => ps
+fn demand_engine_prerequisites<V>(e: DemandEngine<V>, id: std.judgment_contract.DemandIdentity) -> std.types.List<std.judgment_contract.DemandIdentity> {
+  match std.algebra.map_lookup(m: e.prerequisites_of, key: id) {
+    std.optional.Absent => std.algebra.Empty
+    std.optional.Present { value: ps } => ps
   }
 }
 
-fn demand_engine_dependents<V>(e: DemandEngine<V>, id: DemandIdentity) -> List<DemandIdentity> {
-  match map_lookup(m: e.dependents_of, key: id) {
-    Absent => Empty
-    Present { value: ds } => ds
+fn demand_engine_dependents<V>(e: DemandEngine<V>, id: std.judgment_contract.DemandIdentity) -> std.types.List<std.judgment_contract.DemandIdentity> {
+  match std.algebra.map_lookup(m: e.dependents_of, key: id) {
+    std.optional.Absent => std.algebra.Empty
+    std.optional.Present { value: ds } => ds
   }
 }
 
 fn demand_reaches<V>(
   e: DemandEngine<V>,
-  from: DemandIdentity,
-  target: DemandIdentity,
+  from: std.judgment_contract.DemandIdentity,
+  target: std.judgment_contract.DemandIdentity,
   fuel: Int
 ) -> Bool {
   if fuel <= 0 {
@@ -517,14 +510,14 @@ fn demand_reaches<V>(
   }
 }
 
-fn demand_in_cycle<V>(e: DemandEngine<V>, id: DemandIdentity) -> Bool {
-  demand_reaches(e: e, from: id, target: id, fuel: length(xs: e.entry_order) + 1)
+fn demand_in_cycle<V>(e: DemandEngine<V>, id: std.judgment_contract.DemandIdentity) -> Bool {
+  demand_reaches(e: e, from: id, target: id, fuel: std.algebra.length(xs: e.entry_order) + 1)
 }
 
-fn demand_readiness<V>(e: DemandEngine<V>, id: DemandIdentity) -> DemandState<V> {
+fn demand_readiness<V>(e: DemandEngine<V>, id: std.judgment_contract.DemandIdentity) -> DemandState<V> {
   match demand_engine_entry(e: e, id: id) {
-    Absent => DemandBlocked { cause: BlockedNoDemand }
-    Present { value: entry } =>
+    std.optional.Absent => DemandBlocked { cause: BlockedNoDemand }
+    std.optional.Present { value: entry } =>
       if demand_state_is_settled(s: entry.state) {
         entry.state
       } else if demand_state_is_cycle_blocked(s: entry.state) {
@@ -538,31 +531,31 @@ fn demand_readiness<V>(e: DemandEngine<V>, id: DemandIdentity) -> DemandState<V>
   }
 }
 
-fn demand_readiness_from_prerequisites<V>(e: DemandEngine<V>, id: DemandIdentity) -> DemandState<V> {
+fn demand_readiness_from_prerequisites<V>(e: DemandEngine<V>, id: std.judgment_contract.DemandIdentity) -> DemandState<V> {
   let prereqs = demand_engine_prerequisites(e: e, id: id)
   let missing = filter(xs: prereqs, predicate: fn(p) { !demand_engine_has(e: e, id: p) })
   let refused = filter(
     xs: prereqs,
     predicate: fn(p) {
       match demand_engine_entry(e: e, id: p) {
-        Absent => false
-        Present { value: pe } => demand_state_refuses_dependents(s: pe.state)
+        std.optional.Absent => false
+        std.optional.Present { value: pe } => demand_state_refuses_dependents(s: pe.state)
       }
     }
   )
   match missing {
-    Cons { head: m, tail: _ } => DemandBlocked { cause: BlockedByMissingEdge { prerequisite: m } }
-    Empty =>
+    std.algebra.Cons { head: m, tail: _ } => DemandBlocked { cause: BlockedByMissingEdge { prerequisite: m } }
+    std.algebra.Empty =>
       match refused {
-        Cons { head: r, tail: _ } =>
+        std.algebra.Cons { head: r, tail: _ } =>
           DemandBlocked { cause: BlockedByRefusedPrerequisite { prerequisite: r } }
-        Empty =>
-          if for_all(
+        std.algebra.Empty =>
+          if std.algebra.for_all(
             xs: prereqs,
             predicate: fn(p) {
               match demand_engine_entry(e: e, id: p) {
-                Absent => false
-                Present { value: pe } => demand_state_is_available(s: pe.state)
+                std.optional.Absent => false
+                std.optional.Present { value: pe } => demand_state_is_available(s: pe.state)
               }
             }
           ) {
@@ -648,28 +641,28 @@ fn demand_engine_reevaluated_states<V>(e: DemandEngine<V>) -> DemandEngine<V> {
     ready: e.ready,
     in_flight: e.in_flight,
     completion_order: e.completion_order,
-    readiness_computations: e.readiness_computations + length(xs: e.entry_order),
+    readiness_computations: e.readiness_computations + std.algebra.length(xs: e.entry_order),
     entries_visited: e.entries_visited
   }
 }
 
-fn demand_ready_insert(ready: List<DemandIdentity>, id: DemandIdentity) -> List<DemandIdentity> {
-  if contains(xs: ready, item: id, eq: fn(a, b) { demand_identity_eq(a: a, b: b) }) {
+fn demand_ready_insert(ready: std.types.List<std.judgment_contract.DemandIdentity>, id: std.judgment_contract.DemandIdentity) -> std.types.List<std.judgment_contract.DemandIdentity> {
+  if std.algebra.contains(xs: ready, item: id, eq: fn(a, b) { demand_identity_eq(a: a, b: b) }) {
     ready
   } else {
-    sort_by(list_snoc_item(xs: ready, item: id), demand_queue_sort_key)
+    sort_by(std.algebra.list_snoc_item(xs: ready, item: id), demand_queue_sort_key)
   }
 }
 
-fn demand_ready_remove(ready: List<DemandIdentity>, id: DemandIdentity) -> List<DemandIdentity> {
+fn demand_ready_remove(ready: std.types.List<std.judgment_contract.DemandIdentity>, id: std.judgment_contract.DemandIdentity) -> std.types.List<std.judgment_contract.DemandIdentity> {
   filter(xs: ready, predicate: fn(candidate) { !demand_identity_eq(a: candidate, b: id) })
 }
 
 fn demand_ready_sync<V>(
-  ready: List<DemandIdentity>,
-  id: DemandIdentity,
+  ready: std.types.List<std.judgment_contract.DemandIdentity>,
+  id: std.judgment_contract.DemandIdentity,
   state: DemandState<V>
-) -> List<DemandIdentity> {
+) -> std.types.List<std.judgment_contract.DemandIdentity> {
   if demand_state_is_ready(s: state) {
     demand_ready_insert(ready: ready, id: id)
   } else {
@@ -685,23 +678,23 @@ fn demand_in_flight_delta(before: Bool, after: Bool) -> Int {
   }
 }
 
-fn demand_queue_sort_key(id: DemandIdentity) -> String {
+fn demand_queue_sort_key(id: std.judgment_contract.DemandIdentity) -> String {
   demand_identity_key(id: id)
 }
 
-fn demand_engine_ready_queue<V>(e: DemandEngine<V>) -> List<DemandIdentity> {
+fn demand_engine_ready_queue<V>(e: DemandEngine<V>) -> std.types.List<std.judgment_contract.DemandIdentity> {
   e.ready
 }
 
-fn demand_ready_rebuild<V>(e: DemandEngine<V>) -> List<DemandIdentity> {
-  list_map(
+fn demand_ready_rebuild<V>(e: DemandEngine<V>) -> std.types.List<std.judgment_contract.DemandIdentity> {
+  std.algebra.list_map(
     xs: filter(xs: demand_engine_all_entries(e: e), predicate: fn(entry) { demand_state_is_ready(s: entry.state) }),
     f: fn(entry) { entry.identity }
   ) |> sort_by(demand_queue_sort_key)
 }
 
 fn demand_in_flight_rebuild<V>(e: DemandEngine<V>) -> Int {
-  length(xs: filter(xs: demand_engine_all_entries(e: e), predicate: fn(entry) { demand_entry_holds_seat(entry: entry) }))
+  std.algebra.length(xs: filter(xs: demand_engine_all_entries(e: e), predicate: fn(entry) { demand_entry_holds_seat(entry: entry) }))
 }
 
 type DemandLeaseOffer {
@@ -717,13 +710,13 @@ fn demand_engine_in_flight<V>(e: DemandEngine<V>) -> Int {
 }
 
 type DemandAdmission
-  = DemandAdmitted { identity: DemandIdentity }
+  = DemandAdmitted { identity: std.judgment_contract.DemandIdentity }
   | DemandNotAdmitted { cause: DemandBlockedCause }
 
 fn demand_engine_next<V>(e: DemandEngine<V>, offer: DemandLeaseOffer) -> DemandAdmission {
   match e.ready {
-    Empty => DemandNotAdmitted { cause: BlockedNoDemand }
-    Cons { head: first, tail: _ } =>
+    std.algebra.Empty => DemandNotAdmitted { cause: BlockedNoDemand }
+    std.algebra.Cons { head: first, tail: _ } =>
       if demand_lease_admits(offer: offer, in_flight: demand_engine_in_flight(e: e)) {
         DemandAdmitted { identity: first }
       } else {
@@ -734,16 +727,16 @@ fn demand_engine_next<V>(e: DemandEngine<V>, offer: DemandLeaseOffer) -> DemandA
 
 fn demand_engine_settle<V>(
   e: DemandEngine<V>,
-  id: DemandIdentity,
+  id: std.judgment_contract.DemandIdentity,
   state: DemandState<V>
 ) -> DemandEngine<V> {
-  let before = match map_lookup(m: e.entries, key: id) {
-    Absent => DemandWaiting
-    Present { value: prior } => demand_entry_state(entry: prior)
+  let before = match std.algebra.map_lookup(m: e.entries, key: id) {
+    std.optional.Absent => DemandWaiting
+    std.optional.Present { value: prior } => demand_entry_state(entry: prior)
   }
-  let held = match map_lookup(m: e.entries, key: id) {
-    Absent => false
-    Present { value: prior } => demand_entry_holds_seat(entry: prior)
+  let held = match std.algebra.map_lookup(m: e.entries, key: id) {
+    std.optional.Absent => false
+    std.optional.Present { value: prior } => demand_entry_holds_seat(entry: prior)
   }
   let landed = if demand_state_stands_over_a_report(s: before) { before } else { state }
   let settled = DemandEngine {
@@ -754,7 +747,7 @@ fn demand_engine_settle<V>(
     prerequisites_of: e.prerequisites_of,
     ready: demand_ready_sync(ready: e.ready, id: id, state: landed),
     in_flight: e.in_flight + demand_in_flight_delta(before: held, after: demand_state_is_running(s: state)),
-    completion_order: list_snoc_item(xs: e.completion_order, item: id),
+    completion_order: std.algebra.list_snoc_item(xs: e.completion_order, item: id),
     readiness_computations: e.readiness_computations,
     entries_visited: e.entries_visited + 1
   }
@@ -769,30 +762,30 @@ fn demand_engine_settle<V>(
     ready: demand_ready_sync_many(e: settled, ready: settled.ready, ids: direct),
     in_flight: settled.in_flight,
     completion_order: settled.completion_order,
-    readiness_computations: settled.readiness_computations + length(xs: direct),
-    entries_visited: settled.entries_visited + length(xs: direct)
+    readiness_computations: settled.readiness_computations + std.algebra.length(xs: direct),
+    entries_visited: settled.entries_visited + std.algebra.length(xs: direct)
   }
 }
 
 fn demand_engine_settle_entry<V>(
   e: DemandEngine<V>,
-  id: DemandIdentity,
+  id: std.judgment_contract.DemandIdentity,
   state: DemandState<V>,
   reported: DemandState<V>
-) -> Map<DemandIdentity, DemandEntry<V>> {
-  match map_lookup(m: e.entries, key: id) {
-    Absent => e.entries
-    Present { value: entry } =>
-      map_insert(m: e.entries, key: id, value: demand_entry_settled(entry: entry, state: state, reported: reported))
+) -> std.types.Map<std.judgment_contract.DemandIdentity, DemandEntry<V>> {
+  match std.algebra.map_lookup(m: e.entries, key: id) {
+    std.optional.Absent => e.entries
+    std.optional.Present { value: entry } =>
+      std.algebra.map_insert(m: e.entries, key: id, value: demand_entry_settled(entry: entry, state: state, reported: reported))
   }
 }
 
 fn demand_ready_sync_many<V>(
   e: DemandEngine<V>,
-  ready: List<DemandIdentity>,
-  ids: List<DemandIdentity>
-) -> List<DemandIdentity> {
-  fold_list(
+  ready: std.types.List<std.judgment_contract.DemandIdentity>,
+  ids: std.types.List<std.judgment_contract.DemandIdentity>
+) -> std.types.List<std.judgment_contract.DemandIdentity> {
+  std.algebra.fold_list(
     xs: ids,
     empty: ready,
     cons: fn(acc, dependent) {
@@ -803,16 +796,16 @@ fn demand_ready_sync_many<V>(
 
 fn demand_engine_reevaluate_only<V>(
   e: DemandEngine<V>,
-  ids: List<DemandIdentity>
-) -> Map<DemandIdentity, DemandEntry<V>> {
-  fold_list(
+  ids: std.types.List<std.judgment_contract.DemandIdentity>
+) -> std.types.Map<std.judgment_contract.DemandIdentity, DemandEntry<V>> {
+  std.algebra.fold_list(
     xs: ids,
     empty: e.entries,
     cons: fn(acc, dependent) {
-      match map_lookup(m: acc, key: dependent) {
-        Absent => acc
-        Present { value: entry } =>
-          map_insert(
+      match std.algebra.map_lookup(m: acc, key: dependent) {
+        std.optional.Absent => acc
+        std.optional.Present { value: entry } =>
+          std.algebra.map_insert(
             m: acc,
             key: dependent,
             value: demand_entry_with_state(entry: entry, state: demand_readiness(e: e, id: dependent))
@@ -822,33 +815,33 @@ fn demand_engine_reevaluate_only<V>(
   )
 }
 
-fn demand_engine_completion_keys<V>(e: DemandEngine<V>) -> List<String> {
-  list_map(xs: e.completion_order, f: fn(id) { demand_identity_key(id: id) })
+fn demand_engine_completion_keys<V>(e: DemandEngine<V>) -> std.types.List<String> {
+  std.algebra.list_map(xs: e.completion_order, f: fn(id) { demand_identity_key(id: id) })
 }
 
 fn demand_closure_step<V>(
   e: DemandEngine<V>,
-  frontier: List<DemandIdentity>,
-  seen: List<DemandIdentity>,
+  frontier: std.types.List<std.judgment_contract.DemandIdentity>,
+  seen: std.types.List<std.judgment_contract.DemandIdentity>,
   fuel: Int
-) -> List<DemandIdentity> {
+) -> std.types.List<std.judgment_contract.DemandIdentity> {
   if fuel <= 0 {
     seen
   } else {
     match frontier {
-      Empty => seen
-      Cons { head: first, tail: rest } =>
-        if contains(xs: seen, item: first, eq: fn(a, b) { demand_identity_eq(a: a, b: b) }) {
+      std.algebra.Empty => seen
+      std.algebra.Cons { head: first, tail: rest } =>
+        if std.algebra.contains(xs: seen, item: first, eq: fn(a, b) { demand_identity_eq(a: a, b: b) }) {
           demand_closure_step(e: e, frontier: rest, seen: seen, fuel: fuel - 1)
         } else {
           demand_closure_step(
             e: e,
-            frontier: fold_list(
+            frontier: std.algebra.fold_list(
               xs: demand_engine_prerequisites(e: e, id: first),
               empty: rest,
-              cons: fn(acc, p) { list_snoc_item(xs: acc, item: p) }
+              cons: fn(acc, p) { std.algebra.list_snoc_item(xs: acc, item: p) }
             ),
-            seen: list_snoc_item(xs: seen, item: first),
+            seen: std.algebra.list_snoc_item(xs: seen, item: first),
             fuel: fuel - 1
           )
         }
@@ -856,11 +849,11 @@ fn demand_closure_step<V>(
   }
 }
 
-fn demand_engine_closure<V>(e: DemandEngine<V>, targets: List<DemandIdentity>) -> List<DemandIdentity> {
+fn demand_engine_closure<V>(e: DemandEngine<V>, targets: std.types.List<std.judgment_contract.DemandIdentity>) -> std.types.List<std.judgment_contract.DemandIdentity> {
   demand_closure_step(
     e: e,
     frontier: targets,
     seen: [],
-    fuel: (length(xs: e.entry_order) + length(xs: e.relations) + length(xs: targets) + 1) * 2
+    fuel: (std.algebra.length(xs: e.entry_order) + std.algebra.length(xs: e.relations) + std.algebra.length(xs: targets) + 1) * 2
   )
 }

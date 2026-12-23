@@ -1,42 +1,15 @@
 module v2.lens.complexity_accumulator_copy.roster_gate
 
-import v2.lens.complexity_accumulator_copy { Finding }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  filesystem_read_outcome,
-  FilesystemReadSucceeded,
-  FilesystemReadRefused,
-}
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { grammar_validate_and_analyze, parse_production }
-import v2.compiler.tokenize { tokenize }
-import v2.lens.complexity_accumulator_copy.analyze { accumulator_copy_findings }
-import v2.lens.common.source_analysis_standing {
-  LanguageGrammarRejected,
-  LanguageGrammarUnavailable,
-  SourceAnalysisNotEstablishedCause,
-  SourceNormalizationRejected,
-  SourceParseRejected,
-  SourceTokenizationRejected,
-  SourceUnreadable
-}
-import std.types { List }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.compilers.lexing { token_stream_remaining }
-import v2.std.diagnostic { invariant_port_locus }
-import std.algebra { fold_list }
-import v2.std.node { Node }
-import v2.lens.complexity_accumulator_copy { Finding }
 
 type FindingStanding
   = NoSuspect
   | SuspectObserved { suspects: Int }
-  | FindingNotEstablished { cause: SourceAnalysisNotEstablishedCause }
+  | FindingNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceAnalysisNotEstablishedCause }
 
 type AnalysisStanding
   = Within { refusals: Int, ceiling: Int }
   | RefusalBudgetExceeded { refusals: Int, ceiling: Int }
-  | AnalysisNotEstablished { cause: SourceAnalysisNotEstablishedCause }
+  | AnalysisNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceAnalysisNotEstablishedCause }
 
 type RosterStanding {
   finding: FindingStanding
@@ -44,38 +17,38 @@ type RosterStanding {
 }
 
 type SourceFindingsStanding
-  = SourceFindingsEstablished { findings: List<Finding> }
-  | SourceFindingsNotEstablished { cause: SourceAnalysisNotEstablishedCause }
+  = SourceFindingsEstablished { findings: std.types.List<v2.lens.complexity_accumulator_copy.Finding> }
+  | SourceFindingsNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceAnalysisNotEstablishedCause }
 
 type SourceTreeStanding
-  = SourceTreeEstablished { root: Node }
-  | SourceTreeNotEstablished { cause: SourceAnalysisNotEstablishedCause }
+  = SourceTreeEstablished { root: v2.std.node.Node }
+  | SourceTreeNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceAnalysisNotEstablishedCause }
 
 fn source_tree(source_text: String) -> SourceTreeStanding {
-  let lm = dag_language_model()
-  let at = invariant_port_locus(port: ^accumulator_copy_roster_gate_port, invariant: ^accumulator_copy_source_analysis_invariant)
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  let at = v2.std.diagnostic.invariant_port_locus(port: ^accumulator_copy_roster_gate_port, invariant: ^accumulator_copy_source_analysis_invariant)
   match lm.grammar {
-    VoidGrammar => SourceTreeNotEstablished { cause: LanguageGrammarUnavailable }
+    VoidGrammar => SourceTreeNotEstablished { cause: v2.lens.common.source_analysis_standing.LanguageGrammarUnavailable }
     ModeledGrammar { root: root } =>
-      match grammar_validate_and_analyze(root: root, at: at) {
-        Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: LanguageGrammarRejected }
+      match v2.compiler.parse.grammar_validate_and_analyze(root: root, at: at) {
+        Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: v2.lens.common.source_analysis_standing.LanguageGrammarRejected }
         Accepted { value: modeled, diagnostics: _ } =>
-          match tokenize(
+          match v2.compiler.tokenize.tokenize(
             text: source_text,
             file: ^accumulator_copy_roster_subject,
             rules: lm.lex
           ) {
-            Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: SourceTokenizationRejected }
+            Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceTokenizationRejected }
             Accepted { value: stream, diagnostics: _ } =>
-              match parse_production(
-                tokens: token_stream_remaining(stream: stream),
+              match v2.compiler.parse.parse_production(
+                tokens: v2.std.compilers.lexing.token_stream_remaining(stream: stream),
                 modeled: modeled,
                 production_name: modeled.validated.root.start
               ) {
-                Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: SourceParseRejected }
+                Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceParseRejected }
                 Accepted { value: artifact, diagnostics: _ } =>
-                  match normalize(parse_tree: artifact.tree) {
-                    Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: SourceNormalizationRejected }
+                  match v2.compiler.normalize.normalize(parse_tree: artifact.tree) {
+                    Rejected { diagnostics: _ } => SourceTreeNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceNormalizationRejected }
                     Accepted { value: tree, diagnostics: _ } =>
                       SourceTreeEstablished { root: tree.root }
                   }
@@ -89,7 +62,7 @@ fn findings_of_tree(standing: SourceTreeStanding) -> SourceFindingsStanding {
   match standing {
     SourceTreeNotEstablished { cause: cause } => SourceFindingsNotEstablished { cause: cause }
     SourceTreeEstablished { root: root } =>
-      SourceFindingsEstablished { findings: accumulator_copy_findings(root: root) }
+      SourceFindingsEstablished { findings: v2.lens.complexity_accumulator_copy.analyze.accumulator_copy_findings(root: root) }
   }
 }
 
@@ -100,11 +73,11 @@ fn source_findings(source_text: String) -> SourceFindingsStanding {
 }
 
 fn ingest_tree(path: String) -> SourceTreeStanding {
-  let read = Filesystem.Read(path: path)
-  match filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
-    FilesystemReadRefused { error: _ } =>
-      SourceTreeNotEstablished { cause: SourceUnreadable }
-    FilesystemReadSucceeded { content: text } =>
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } =>
+      SourceTreeNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceUnreadable }
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } =>
       v2.lens.complexity_accumulator_copy.roster_gate.source_tree(source_text: text)
   }
 }
@@ -115,8 +88,8 @@ fn ingest_findings(path: String) -> SourceFindingsStanding {
   )
 }
 
-fn count_matching(fs: List<Finding>, pred: fn(Finding) -> Bool) -> Int {
-  fold_list(xs: fs, empty: 0, cons: fn(acc, f) {
+fn count_matching(fs: std.types.List<v2.lens.complexity_accumulator_copy.Finding>, pred: fn(v2.lens.complexity_accumulator_copy.Finding) -> Bool) -> Int {
+  std.algebra.fold_list(xs: fs, empty: 0, cons: fn(acc, f) {
     if pred(f) { acc + 1 } else { acc }
   })
 }
@@ -136,7 +109,7 @@ fn standing_from_counts(suspects: Int, refusals: Int, refusal_ceiling: Int) -> R
   }
 }
 
-fn not_established_standing(cause: SourceAnalysisNotEstablishedCause) -> RosterStanding {
+fn not_established_standing(cause: v2.lens.common.source_analysis_standing.SourceAnalysisNotEstablishedCause) -> RosterStanding {
   RosterStanding {
     finding: FindingNotEstablished { cause: cause },
     analysis: AnalysisNotEstablished { cause: cause }
@@ -158,7 +131,7 @@ type RosterGateDisposition
   = GateClean
   | GateSuspectObserved { suspects: Int }
   | GateRefusalBudgetExceeded { refusals: Int, ceiling: Int }
-  | GateNotEstablished { cause: SourceAnalysisNotEstablishedCause }
+  | GateNotEstablished { cause: v2.lens.common.source_analysis_standing.SourceAnalysisNotEstablishedCause }
 
 fn roster_gate_disposition(standing: RosterStanding) -> RosterGateDisposition {
   match standing.finding {

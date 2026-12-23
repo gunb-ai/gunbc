@@ -1,8 +1,5 @@
 module gunbc.floor.floor_non_verdict_classification
 
-import std.types { String, List }
-import std.algebra { list_snoc_item, count_where, fold_list, length }
-import v2.workflow.floor_non_verdict { floor_non_verdict_roster }
 
 type NonVerdictIdentity {
   module_path: String
@@ -32,52 +29,52 @@ fn non_verdict_row_identity(module_path: String, function: String) -> NonVerdict
 
 data closure_dependent_evidence: String = "PASSES under a narrow claim_batch --hermetic closure; produces no verdict on the floor's whole-corpus subject"
 
-data closure_dependent_rows: List<ClassifiedNonVerdictRow> = []
+data closure_dependent_rows: std.types.List<ClassifiedNonVerdictRow> = []
 
-data closure_independent_rows: List<ClassifiedNonVerdictRow> = []
+data closure_independent_rows: std.types.List<ClassifiedNonVerdictRow> = []
 
-data unmeasured_rows: List<ClassifiedNonVerdictRow> = []
+data unmeasured_rows: std.types.List<ClassifiedNonVerdictRow> = []
 
-data no_classified_non_verdict_rows: List<ClassifiedNonVerdictRow> = []
+data no_classified_non_verdict_rows: std.types.List<ClassifiedNonVerdictRow> = []
 
-data no_non_verdict_keys: List<String> = []
+data no_non_verdict_keys: std.types.List<String> = []
 
-fn classified_non_verdict_rows() -> List<ClassifiedNonVerdictRow> {
-  fold_list(
+fn classified_non_verdict_rows() -> std.types.List<ClassifiedNonVerdictRow> {
+  std.algebra.fold_list(
     xs: [closure_dependent_rows, closure_independent_rows, unmeasured_rows],
     empty: no_classified_non_verdict_rows,
     cons: fn(acc, group) {
-      fold_list(xs: group, empty: acc, cons: fn(inner, row) { list_snoc_item(xs: inner, item: row) })
+      std.algebra.fold_list(xs: group, empty: acc, cons: fn(inner, row) { std.algebra.list_snoc_item(xs: inner, item: row) })
     }
   )
 }
 
 fn classified_non_verdict_row_count() -> Int {
-  length(xs: classified_non_verdict_rows())
+  std.algebra.length(xs: classified_non_verdict_rows())
 }
 
 fn non_verdict_identity_key(i: NonVerdictIdentity) -> String {
   concat(i.module_path, concat(".", i.function))
 }
 
-fn classified_non_verdict_keys() -> List<String> {
-  fold_list(
+fn classified_non_verdict_keys() -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: classified_non_verdict_rows(),
     empty: no_non_verdict_keys,
-    cons: fn(acc, row) { list_snoc_item(xs: acc, item: non_verdict_identity_key(i: row.identity)) }
+    cons: fn(acc, row) { std.algebra.list_snoc_item(xs: acc, item: non_verdict_identity_key(i: row.identity)) }
   )
 }
 
 fn every_classified_identity_is_rostered() -> Bool {
   !any(
     xs: classified_non_verdict_keys(),
-    predicate: fn(k) { !any(xs: floor_non_verdict_roster(), predicate: fn(r) { r == k }) }
+    predicate: fn(k) { !any(xs: v2.workflow.floor_non_verdict.floor_non_verdict_roster(), predicate: fn(r) { r == k }) }
   )
 }
 
 fn every_rostered_identity_is_classified() -> Bool {
   !any(
-    xs: floor_non_verdict_roster(),
+    xs: v2.workflow.floor_non_verdict.floor_non_verdict_roster(),
     predicate: fn(r) { !any(xs: classified_non_verdict_keys(), predicate: fn(k) { k == r }) }
   )
 }
@@ -87,7 +84,7 @@ fn classification_joins_the_roster_exactly() -> Bool {
 }
 
 fn non_verdict_key_occurrences(key: String) -> Int {
-  count_where(xs: classified_non_verdict_keys(), predicate: fn(k) { k == key })
+  std.algebra.count_where(xs: classified_non_verdict_keys(), predicate: fn(k) { k == key })
 }
 
 fn classified_non_verdict_identities_are_unique() -> Bool {
@@ -103,7 +100,7 @@ fn row_asserts_a_red_that_does_not_exist(row: ClassifiedNonVerdictRow) -> Bool {
 }
 
 fn stale_enrolment_count() -> Int {
-  count_where(xs: classified_non_verdict_rows(), predicate: row_asserts_a_red_that_does_not_exist)
+  std.algebra.count_where(xs: classified_non_verdict_rows(), predicate: row_asserts_a_red_that_does_not_exist)
 }
 
 fn row_is_unmeasured(row: ClassifiedNonVerdictRow) -> Bool {
@@ -115,11 +112,11 @@ fn row_is_unmeasured(row: ClassifiedNonVerdictRow) -> Bool {
 }
 
 fn unmeasured_count() -> Int {
-  count_where(xs: classified_non_verdict_rows(), predicate: row_is_unmeasured)
+  std.algebra.count_where(xs: classified_non_verdict_rows(), predicate: row_is_unmeasured)
 }
 
 fn honest_debt_count() -> Int {
-  count_where(xs: classified_non_verdict_rows(), predicate: fn(row) {
+  std.algebra.count_where(xs: classified_non_verdict_rows(), predicate: fn(row) {
     match row.standing {
       HonestDebtWithStatedTrigger => true
       AssertsARedThatDoesNotExist => false

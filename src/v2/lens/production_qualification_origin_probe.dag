@@ -1,48 +1,13 @@
 module v2.lens.production_qualification_origin_probe
 
-import std.types { List }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.self_host.emitter_producer_provenance {
-  CargoGreen,
-  EmissionQualification,
-  SourceProduced,
-  emission_qualification_eq
-}
-import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
-import std.disposition { SingleAuthority }
-import std.algebra { list_append, list_snoc_item, contains, fold_list, length }
-import std.optional { Absent, Present }
-import v2.std.diagnostic { Diagnostic }
-import v2.std.fn_index {
-  CalleeScan,
-  FnArrowDecl,
-  callees_from_decl,
-  atom_identities_in_node,
-  atom_identities_in_subtree
-}
-import v2.std.node {
-  Atom,
-  Edge,
-  Node,
-  NodeFold,
-  Positional,
-  TypeNode,
-  fold_node,
-  Symbol,
-  symbol_eq,
-  symbol_intern_lexeme,
-  symbol_lexeme,
-  NotADeclaration
-}
-import v2.std.text { String, string_eq }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
-  class: WallAfterGrounding { dissolves_to: SingleAuthority }
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
+  class: v2.lens.common.construction_justification.WallAfterGrounding { dissolves_to: std.disposition.SingleAuthority }
 }
 
-data production_qualification_counted_qualifications: List<EmissionQualification> = [
-  SourceProduced,
-  CargoGreen
+data production_qualification_counted_qualifications: std.types.List<v2.compiler.self_host.emitter_producer_provenance.EmissionQualification> = [
+  v2.compiler.self_host.emitter_producer_provenance.SourceProduced,
+  v2.compiler.self_host.emitter_producer_provenance.CargoGreen
 ]
 
 type ProductionQualificationOrigin
@@ -57,12 +22,12 @@ type ProductionEvidenceGrounding
 
 type DerivedProductionQualificationMintSiteRow {
   qualified_name: String
-  qualification_axis: EmissionQualification
+  qualification_axis: v2.compiler.self_host.emitter_producer_provenance.EmissionQualification
   evidence_origin: ProductionQualificationOrigin
 }
 
-data empty_string_list: List<String> = []
-data empty_site_list: List<DerivedProductionQualificationMintSiteRow> = []
+data empty_string_list: std.types.List<String> = []
+data empty_site_list: std.types.List<DerivedProductionQualificationMintSiteRow> = []
 
 data mint_written_callee: String = "mint_written_provenanced_rust_artifact"
 data mint_provenanced_callee: String = "mint_provenanced_rust_artifact"
@@ -96,15 +61,15 @@ fn production_qualification_origin_eq(
 }
 
 fn site_row_already_present(
-  sites: List<DerivedProductionQualificationMintSiteRow>,
+  sites: std.types.List<DerivedProductionQualificationMintSiteRow>,
   qualified_name: String,
-  axis: EmissionQualification
+  axis: v2.compiler.self_host.emitter_producer_provenance.EmissionQualification
 ) -> Bool {
   any(
     xs: sites,
     predicate: fn(row) {
-      string_eq(a: row.qualified_name, b: qualified_name)
-        && emission_qualification_eq(
+      v2.std.text.string_eq(a: row.qualified_name, b: qualified_name)
+        && v2.compiler.self_host.emitter_producer_provenance.emission_qualification_eq(
           left: row.qualification_axis,
           right: axis
         )
@@ -113,15 +78,15 @@ fn site_row_already_present(
 }
 
 fn maybe_snoc_site_row(
-  sites: List<DerivedProductionQualificationMintSiteRow>,
+  sites: std.types.List<DerivedProductionQualificationMintSiteRow>,
   qualified_name: String,
-  axis: EmissionQualification,
+  axis: v2.compiler.self_host.emitter_producer_provenance.EmissionQualification,
   origin: ProductionQualificationOrigin
-) -> List<DerivedProductionQualificationMintSiteRow> {
+) -> std.types.List<DerivedProductionQualificationMintSiteRow> {
   if site_row_already_present(sites: sites, qualified_name: qualified_name, axis: axis) {
     sites
   } else {
-    list_snoc_item(
+    std.algebra.list_snoc_item(
       xs: sites,
       item: DerivedProductionQualificationMintSiteRow {
         qualified_name: qualified_name,
@@ -132,78 +97,78 @@ fn maybe_snoc_site_row(
   }
 }
 
-fn maybe_snoc_callee_text(callees: List<String>, text: String) -> List<String> {
-  if contains(xs: callees, item: text, eq: string_eq) {
+fn maybe_snoc_callee_text(callees: std.types.List<String>, text: String) -> std.types.List<String> {
+  if std.algebra.contains(xs: callees, item: text, eq: v2.std.text.string_eq) {
     callees
   } else {
-    list_snoc_item(xs: callees, item: text)
+    std.algebra.list_snoc_item(xs: callees, item: text)
   }
 }
 
 fn callee_collect_merge(
-  left: List<String>,
-  right: List<String>
-) -> List<String> {
-  fold_list(
+  left: std.types.List<String>,
+  right: std.types.List<String>
+) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: right,
     empty: left,
     cons: fn(acc, text) { maybe_snoc_callee_text(callees: acc, text: text) }
   )
 }
 
-data origin_probe_no_terminal_callees: List<String> = []
+data origin_probe_no_terminal_callees: std.types.List<String> = []
 
-fn callees_from_atom_scan(node: Node) -> List<String> {
-  fold_list(
-    xs: atom_identities_in_node(node: node),
+fn callees_from_atom_scan(node: v2.std.node.Node) -> std.types.List<String> {
+  std.algebra.fold_list(
+    xs: v2.std.fn_index.atom_identities_in_node(node: node),
     empty: empty_string_list,
     cons: fn(acc, sym) {
-      maybe_snoc_callee_text(callees: acc, text: symbol_lexeme(sym: sym))
+      maybe_snoc_callee_text(callees: acc, text: v2.std.node.symbol_lexeme(sym: sym))
     }
   )
 }
 
-fn origin_probe_callees_from_decl(decl: FnArrowDecl) -> CalleeScan {
-  let walk = callees_from_decl(decl: decl, terminal_callee_symbols: origin_probe_no_terminal_callees)
-  CalleeScan {
+fn origin_probe_callees_from_decl(decl: v2.std.fn_index.FnArrowDecl) -> v2.std.fn_index.CalleeScan {
+  let walk = v2.std.fn_index.callees_from_decl(decl: decl, terminal_callee_symbols: origin_probe_no_terminal_callees)
+  v2.std.fn_index.CalleeScan {
     texts: callee_collect_merge(left: walk.texts, right: callees_from_atom_scan(node: decl.output)),
     refusals: walk.refusals
   }
 }
 
-fn decl_contains_callee(decl: FnArrowDecl, callee: String) -> Bool {
-  contains(xs: origin_probe_callees_from_decl(decl: decl).texts, item: callee, eq: string_eq)
+fn decl_contains_callee(decl: v2.std.fn_index.FnArrowDecl, callee: String) -> Bool {
+  std.algebra.contains(xs: origin_probe_callees_from_decl(decl: decl).texts, item: callee, eq: v2.std.text.string_eq)
 }
 
-fn decl_callee_refusals(decl: FnArrowDecl) -> List<Diagnostic> {
+fn decl_callee_refusals(decl: v2.std.fn_index.FnArrowDecl) -> std.types.List<v2.std.diagnostic.Diagnostic> {
   origin_probe_callees_from_decl(decl: decl).refusals
 }
 
-fn decl_contains_atom(decl: FnArrowDecl, atom: Symbol) -> Bool {
+fn decl_contains_atom(decl: v2.std.fn_index.FnArrowDecl, atom: v2.std.node.Symbol) -> Bool {
   any(
-    xs: atom_identities_in_subtree(node: decl.output),
-    predicate: fn(sym) { symbol_eq(a: sym, b: atom) }
+    xs: v2.std.fn_index.atom_identities_in_subtree(node: decl.output),
+    predicate: fn(sym) { v2.std.node.symbol_eq(a: sym, b: atom) }
   )
 }
 
-fn decl_has_qualifying_mint_callee(decl: FnArrowDecl) -> Bool {
+fn decl_has_qualifying_mint_callee(decl: v2.std.fn_index.FnArrowDecl) -> Bool {
   decl_contains_callee(decl: decl, callee: mint_written_callee)
     || decl_contains_callee(decl: decl, callee: mint_provenanced_callee)
     || decl_contains_callee(decl: decl, callee: advance_cargo_green_callee)
 }
 
-fn decl_has_source_produced_mint_callee(decl: FnArrowDecl) -> Bool {
+fn decl_has_source_produced_mint_callee(decl: v2.std.fn_index.FnArrowDecl) -> Bool {
   decl_contains_callee(decl: decl, callee: mint_written_callee)
     || decl_contains_callee(decl: decl, callee: mint_provenanced_callee)
 }
 
 data structural_fixture_target_model_callee: String = "structural_fixture_target_model"
 
-fn decl_has_fixture_marker(decl: FnArrowDecl) -> Bool {
-  decl_contains_atom(decl: decl, atom: symbol_intern_lexeme(lexeme: structural_fixture_inferred_tree_atom))
+fn decl_has_fixture_marker(decl: v2.std.fn_index.FnArrowDecl) -> Bool {
+  decl_contains_atom(decl: decl, atom: v2.std.node.symbol_intern_lexeme(lexeme: structural_fixture_inferred_tree_atom))
 }
 
-fn decl_origin_from_structure(decl: FnArrowDecl) -> ProductionQualificationOrigin {
+fn decl_origin_from_structure(decl: v2.std.fn_index.FnArrowDecl) -> ProductionQualificationOrigin {
   if decl_has_fixture_marker(decl: decl) {
     FixtureDerived
   } else {
@@ -212,9 +177,9 @@ fn decl_origin_from_structure(decl: FnArrowDecl) -> ProductionQualificationOrigi
 }
 
 fn derived_sites_for_decl(
-  sites: List<DerivedProductionQualificationMintSiteRow>,
-  decl: FnArrowDecl
-) -> List<DerivedProductionQualificationMintSiteRow> {
+  sites: std.types.List<DerivedProductionQualificationMintSiteRow>,
+  decl: v2.std.fn_index.FnArrowDecl
+) -> std.types.List<DerivedProductionQualificationMintSiteRow> {
   if decl_has_qualifying_mint_callee(decl: decl) {
     let origin = decl_origin_from_structure(decl: decl)
     let with_source_produced =
@@ -222,7 +187,7 @@ fn derived_sites_for_decl(
         maybe_snoc_site_row(
           sites: sites,
           qualified_name: decl.qualified_name,
-          axis: SourceProduced,
+          axis: v2.compiler.self_host.emitter_producer_provenance.SourceProduced,
           origin: origin
         )
       } else {
@@ -232,7 +197,7 @@ fn derived_sites_for_decl(
       maybe_snoc_site_row(
         sites: with_source_produced,
         qualified_name: decl.qualified_name,
-        axis: CargoGreen,
+        axis: v2.compiler.self_host.emitter_producer_provenance.CargoGreen,
         origin: origin
       )
     } else {
@@ -244,32 +209,32 @@ fn derived_sites_for_decl(
 }
 
 type MintSiteScan {
-  sites: List<DerivedProductionQualificationMintSiteRow>
-  refusals: List<Diagnostic>
+  sites: std.types.List<DerivedProductionQualificationMintSiteRow>
+  refusals: std.types.List<v2.std.diagnostic.Diagnostic>
 }
 
 data empty_mint_site_scan: MintSiteScan = MintSiteScan { sites: [], refusals: [] }
 
 fn derived_production_qualification_mint_sites_from_facts(
-  decls: List<FnArrowDecl>
+  decls: std.types.List<v2.std.fn_index.FnArrowDecl>
 ) -> MintSiteScan {
-  fold_list(
+  std.algebra.fold_list(
     xs: decls,
     empty: empty_mint_site_scan,
     cons: fn(acc, decl) {
       MintSiteScan {
         sites: derived_sites_for_decl(sites: acc.sites, decl: decl),
-        refusals: list_append(left: acc.refusals, right: decl_callee_refusals(decl: decl))
+        refusals: std.algebra.list_append(left: acc.refusals, right: decl_callee_refusals(decl: decl))
       }
     }
   )
 }
 
 fn count_derived_mint_sites_with_origin(
-  sites: List<DerivedProductionQualificationMintSiteRow>,
+  sites: std.types.List<DerivedProductionQualificationMintSiteRow>,
   origin: ProductionQualificationOrigin
 ) -> Int {
-  fold_list(
+  std.algebra.fold_list(
     xs: sites,
     empty: 0,
     cons: fn(count, row) {
@@ -283,7 +248,7 @@ fn count_derived_mint_sites_with_origin(
 }
 
 fn count_derived_fixture_origin_mint_sites(
-  sites: List<DerivedProductionQualificationMintSiteRow>
+  sites: std.types.List<DerivedProductionQualificationMintSiteRow>
 ) -> Int {
   count_derived_mint_sites_with_origin(sites: sites, origin: FixtureDerived)
 }
@@ -300,42 +265,42 @@ fn planted_fixture_origin_mint_site_count() -> Int {
 }
 
 fn discovered_origin_classification_is_total_for_decls(
-  decls: List<FnArrowDecl>
+  decls: std.types.List<v2.std.fn_index.FnArrowDecl>
 ) -> Bool {
   let scan = derived_production_qualification_mint_sites_from_facts(decls: decls)
-  length(xs: scan.refusals) == 0
+  std.algebra.length(xs: scan.refusals) == 0
     && count_derived_mint_sites_with_origin(sites: scan.sites, origin: UnknownOrigin) == 0
 }
 
 fn production_qualification_origin_probe_admission_holds_for_decls(
-  decls: List<FnArrowDecl>
+  decls: std.types.List<v2.std.fn_index.FnArrowDecl>
 ) -> Bool {
   let scan = derived_production_qualification_mint_sites_from_facts(decls: decls)
   let sites = scan.sites
-  (length(xs: scan.refusals) == 0)
+  (std.algebra.length(xs: scan.refusals) == 0)
     && (count_derived_mint_sites_with_origin(sites: sites, origin: UnknownOrigin) == 0)
     && (count_derived_mint_sites_with_origin(sites: sites, origin: FixtureDerived) == 0)
 }
 
-fn probe_mint_callee_atom_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: symbol_intern_lexeme(lexeme: mint_written_callee) } },
+fn probe_mint_callee_atom_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: mint_written_callee) } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn unknown_origin_red_control_planted_decl() -> FnArrowDecl {
-  FnArrowDecl {
+fn unknown_origin_red_control_planted_decl() -> v2.std.fn_index.FnArrowDecl {
+  v2.std.fn_index.FnArrowDecl {
     test_marked: false,
     qualified_name: "synthetic.production_qualification_origin_probe.unknown_origin_red_control",
     name: "unknown_origin_red_control_planted_decl",
-    output: Node {
-      kind: TypeNode { connective: Conj },
+    output: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: Conj },
       children: [
-        Edge { label: Positional, target: probe_mint_callee_atom_node(), declaration: NotADeclaration }
+        v2.std.node.Edge { label: v2.std.node.Positional, target: probe_mint_callee_atom_node(), declaration: v2.std.node.NotADeclaration }
       ],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     },
     params: []
   }
@@ -343,93 +308,93 @@ fn unknown_origin_red_control_planted_decl() -> FnArrowDecl {
 
 data structural_red_control_planted_qualified_name: String = "synthetic.production_qualification_origin_probe.structural_red_control_planted"
 
-fn probe_mint_provenanced_callee_atom_node() -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: symbol_intern_lexeme(lexeme: mint_provenanced_callee) } },
+fn probe_mint_provenanced_callee_atom_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: v2.std.node.symbol_intern_lexeme(lexeme: mint_provenanced_callee) } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn parameter_borne_fixture_mint_planted_decl() -> FnArrowDecl {
-  FnArrowDecl {
+fn parameter_borne_fixture_mint_planted_decl() -> v2.std.fn_index.FnArrowDecl {
+  v2.std.fn_index.FnArrowDecl {
     test_marked: false,
     qualified_name: "synthetic.production_qualification_origin_probe.parameter_borne_fixture_mint_red_control",
     name: "parameter_borne_fixture_mint_red_control_planted_decl",
-    output: Node {
-      kind: TypeNode { connective: Conj },
+    output: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: Conj },
       children: [
-        Edge { label: Positional, target: probe_mint_provenanced_callee_atom_node(), declaration: NotADeclaration }
+        v2.std.node.Edge { label: v2.std.node.Positional, target: probe_mint_provenanced_callee_atom_node(), declaration: v2.std.node.NotADeclaration }
       ],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     },
     params: []
   }
 }
 
-fn probe_fixture_tree_atom_node() -> Node {
-  Node {
-    kind: TypeNode {
-      connective: Atom {
-        identity: symbol_intern_lexeme(lexeme: structural_fixture_inferred_tree_atom)
+fn probe_fixture_tree_atom_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode {
+      connective: v2.std.node.Atom {
+        identity: v2.std.node.symbol_intern_lexeme(lexeme: structural_fixture_inferred_tree_atom)
       }
     },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn probe_target_model_callee_atom_node() -> Node {
-  Node {
-    kind: TypeNode {
-      connective: Atom {
-        identity: symbol_intern_lexeme(lexeme: structural_fixture_target_model_callee)
+fn probe_target_model_callee_atom_node() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode {
+      connective: v2.std.node.Atom {
+        identity: v2.std.node.symbol_intern_lexeme(lexeme: structural_fixture_target_model_callee)
       }
     },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn structural_red_control_planted_decl() -> FnArrowDecl {
-  FnArrowDecl {
+fn structural_red_control_planted_decl() -> v2.std.fn_index.FnArrowDecl {
+  v2.std.fn_index.FnArrowDecl {
     test_marked: false,
     qualified_name: structural_red_control_planted_qualified_name,
     name: "structural_red_control_planted_decl",
-    output: Node {
-      kind: TypeNode { connective: Conj },
+    output: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: Conj },
       children: [
-        Edge { label: Positional, target: probe_mint_callee_atom_node(), declaration: NotADeclaration },
-        Edge { label: Positional, target: probe_fixture_tree_atom_node(), declaration: NotADeclaration }
+        v2.std.node.Edge { label: v2.std.node.Positional, target: probe_mint_callee_atom_node(), declaration: v2.std.node.NotADeclaration },
+        v2.std.node.Edge { label: v2.std.node.Positional, target: probe_fixture_tree_atom_node(), declaration: v2.std.node.NotADeclaration }
       ],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     },
     params: []
   }
 }
 
-fn nested_fixture_marker_planted_decl() -> FnArrowDecl {
-  FnArrowDecl {
+fn nested_fixture_marker_planted_decl() -> v2.std.fn_index.FnArrowDecl {
+  v2.std.fn_index.FnArrowDecl {
     test_marked: false,
     qualified_name: "synthetic.production_qualification_origin_probe.nested_fixture_marker",
     name: "nested_fixture_marker_planted_decl",
-    output: Node {
-      kind: TypeNode { connective: Conj },
+    output: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: Conj },
       children: [
-        Edge { label: Positional, target: probe_mint_callee_atom_node(), declaration: NotADeclaration },
-        Edge {
-          label: Positional,
-          target: Node {
-            kind: TypeNode { connective: Conj },
+        v2.std.node.Edge { label: v2.std.node.Positional, target: probe_mint_callee_atom_node(), declaration: v2.std.node.NotADeclaration },
+        v2.std.node.Edge {
+          label: v2.std.node.Positional,
+          target: v2.std.node.Node {
+            kind: v2.std.node.TypeNode { connective: Conj },
             children: [
-              Edge { label: Positional, target: probe_fixture_tree_atom_node(), declaration: NotADeclaration }
+              v2.std.node.Edge { label: v2.std.node.Positional, target: probe_fixture_tree_atom_node(), declaration: v2.std.node.NotADeclaration }
             ],
-            occurrence_id: OccurrenceSynthetic
+            occurrence_id: std.occurrence_identity.OccurrenceSynthetic
           },
-          declaration: NotADeclaration
+          declaration: v2.std.node.NotADeclaration
         }
       ],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     },
     params: []
   }
@@ -437,18 +402,18 @@ fn nested_fixture_marker_planted_decl() -> FnArrowDecl {
 
 data target_without_fixture_tree_red_control_qualified_name: String = "synthetic.production_qualification_origin_probe.target_without_fixture_tree_red_control"
 
-fn target_without_fixture_tree_red_control_planted_decl() -> FnArrowDecl {
-  FnArrowDecl {
+fn target_without_fixture_tree_red_control_planted_decl() -> v2.std.fn_index.FnArrowDecl {
+  v2.std.fn_index.FnArrowDecl {
     test_marked: false,
     qualified_name: target_without_fixture_tree_red_control_qualified_name,
     name: "target_without_fixture_tree_red_control_planted_decl",
-    output: Node {
-      kind: TypeNode { connective: Conj },
+    output: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: Conj },
       children: [
-        Edge { label: Positional, target: probe_mint_callee_atom_node(), declaration: NotADeclaration },
-        Edge { label: Positional, target: probe_target_model_callee_atom_node(), declaration: NotADeclaration }
+        v2.std.node.Edge { label: v2.std.node.Positional, target: probe_mint_callee_atom_node(), declaration: v2.std.node.NotADeclaration },
+        v2.std.node.Edge { label: v2.std.node.Positional, target: probe_target_model_callee_atom_node(), declaration: v2.std.node.NotADeclaration }
       ],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     },
     params: []
   }

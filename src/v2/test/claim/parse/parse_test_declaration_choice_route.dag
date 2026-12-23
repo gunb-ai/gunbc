@@ -1,94 +1,69 @@
 module v2.test.claim.parse.parse_test_declaration_choice_route
 
-import v2.compiler.body_lowering_fold {
-  BodyLowerTypedParam,
-  body_lower_collect_typed_params,
-  body_lower_field_pattern_edge,
-  body_lower_find_captured,
-  body_lower_param_list_comma_spine_optional
-}
-import v2.compiler.parse { PreparedModeled, PreparedVoidGrammar, parse_production_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.extdeps.languages.dag {
-  ParseSubtreeAbsent,
-  ParseSubtreeFound,
-  parse_production_captured_child_optional
-}
-import v2.std.compilers.sugar { sugar_deep_unwrap_optional, sugar_sequence_pair_optional }
-import v2.std.compilers.lexing { token_stream_remaining }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_identity_optional }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Authored, Edge, Node, Positional, StructuralLabel, Symbol, is_empty_conj_root, symbol_lexeme }
-import std.optional { Absent, Optional, Present }
-import v2.std.text { String }
-import std.algebra { list_snoc_item, length, list_map }
-import std.types { List }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn route_parse_at(text: String, production: Symbol) -> Outcome<Node> {
-  match tokenize_prepared(text: text, file: ^declaration_choice_route_probe, prepared: dag_prepared_lex()) {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: ts, diagnostics: _ } =>
-      match dag_prepared_grammar() {
-        Rejected { diagnostics: d } => Rejected { diagnostics: d }
-        Accepted { value: PreparedVoidGrammar, diagnostics: d } => Rejected { diagnostics: d }
-        Accepted { value: PreparedModeled { modeled: modeled }, diagnostics: _ } =>
-          match parse_production_prepared(
-            tokens: token_stream_remaining(stream: ts),
+fn route_parse_at(text: String, production: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.compiler.tokenize.tokenize_prepared(text: text, file: ^declaration_choice_route_probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.program_assembly.dag_prepared_grammar() {
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+        v2.std.diagnostic.Accepted { value: v2.compiler.parse.PreparedVoidGrammar, diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+        v2.std.diagnostic.Accepted { value: v2.compiler.parse.PreparedModeled { modeled: modeled }, diagnostics: _ } =>
+          match v2.compiler.parse.parse_production_prepared(
+            tokens: v2.std.compilers.lexing.token_stream_remaining(stream: ts),
             validated: modeled.validated,
             analysis: modeled.analysis,
             production_name: production
           ) {
-            Rejected { diagnostics: r } => Rejected { diagnostics: r }
-            Accepted { value: artifact, diagnostics: d } => Accepted { value: artifact.tree, diagnostics: d }
+            v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: d } => v2.std.diagnostic.Accepted { value: artifact.tree, diagnostics: d }
           }
       }
   }
 }
 
-fn route_joined(xs: List<String>) -> String {
+fn route_joined(xs: std.types.List<String>) -> String {
   fold(xs, init: "", f: fn(acc, x) { if acc == "" { x } else { acc + "," + x } })
 }
 
-fn route_shells(n: Node, emitted: Symbol, acc: List<Node>) -> List<Node> {
-  let here = match parse_production_emitted_identity_optional(node: n) {
-    Present { value: e } => if e == emitted { list_snoc_item(xs: acc, item: n) } else { acc }
-    Absent => acc
+fn route_shells(n: v2.std.node.Node, emitted: v2.std.node.Symbol, acc: std.types.List<v2.std.node.Node>) -> std.types.List<v2.std.node.Node> {
+  let here = match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
+    std.optional.Present { value: e } => if e == emitted { std.algebra.list_snoc_item(xs: acc, item: n) } else { acc }
+    std.optional.Absent => acc
   }
   fold(n.children, init: here, f: fn(a, e) { route_shells(n: e.target, emitted: emitted, acc: a) })
 }
 
-fn route_of(shell: Node) -> String {
-  match parse_production_captured_child_optional(node: shell) {
-    Absent => "unread"
-    Present { value: captured } =>
-      match sugar_sequence_pair_optional(node: captured) {
-        Absent => "unpaired"
-        Present { value: pair } =>
-          if is_empty_conj_root(n: sugar_deep_unwrap_optional(node: pair.right)) { "bare" } else { "suffixed" }
+fn route_of(shell: v2.std.node.Node) -> String {
+  match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: shell) {
+    std.optional.Absent => "unread"
+    std.optional.Present { value: captured } =>
+      match v2.std.compilers.sugar.sugar_sequence_pair_optional(node: captured) {
+        std.optional.Absent => "unpaired"
+        std.optional.Present { value: pair } =>
+          if v2.std.node.is_empty_conj_root(n: v2.std.compilers.sugar.sugar_deep_unwrap_optional(node: pair.right)) { "bare" } else { "suffixed" }
       }
   }
 }
 
-fn route_at(text: String, production: Symbol, emitted: Symbol) -> String {
+fn route_at(text: String, production: v2.std.node.Symbol, emitted: v2.std.node.Symbol) -> String {
   match route_parse_at(text: text, production: production) {
-    Rejected { diagnostics: _ } => "refused"
-    Accepted { value: tree, diagnostics: _ } => route_joined(xs: list_map(xs: route_shells(n: tree, emitted: emitted, acc: []), f: fn(s) { route_of(shell: s) }))
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "refused"
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => route_joined(xs: std.algebra.list_map(xs: route_shells(n: tree, emitted: emitted, acc: []), f: fn(s) { route_of(shell: s) }))
   }
 }
 
 fn status_route(text: String) -> String {
   match route_parse_at(text: text, production: ^dag_production_status_pattern) {
-    Rejected { diagnostics: _ } => "refused"
-    Accepted { value: tree, diagnostics: _ } =>
-      if length(xs: route_shells(n: tree, emitted: ^dag_surface_status_pattern_class, acc: [])) > 0 {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "refused"
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      if std.algebra.length(xs: route_shells(n: tree, emitted: ^dag_surface_status_pattern_class, acc: [])) > 0 {
         "class"
-      } else if length(xs: route_shells(n: tree, emitted: ^dag_surface_status_pattern_code, acc: [])) > 0 {
+      } else if std.algebra.length(xs: route_shells(n: tree, emitted: ^dag_surface_status_pattern_code, acc: [])) > 0 {
         "code"
-      } else if length(xs: route_shells(n: tree, emitted: ^dag_surface_status_pattern_name, acc: [])) > 0 {
+      } else if std.algebra.length(xs: route_shells(n: tree, emitted: ^dag_surface_status_pattern_name, acc: [])) > 0 {
         "name"
       } else {
         "none"
@@ -104,19 +79,19 @@ test fn status_patterns_take_class_code_and_name_routes_holds() -> Bool {
 
 fn field_edge_reading(text: String) -> String {
   match route_parse_at(text: text, production: ^dag_production_field_pattern) {
-    Rejected { diagnostics: _ } => "refused"
-    Accepted { value: shell, diagnostics: _ } =>
-      route_of(shell: shell) + ":" + match body_lower_field_pattern_edge(item: shell) {
-        Rejected { diagnostics: _ } => "unlowered"
-        Accepted { value: edge, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "refused"
+    v2.std.diagnostic.Accepted { value: shell, diagnostics: _ } =>
+      route_of(shell: shell) + ":" + match v2.compiler.body_lowering_fold.body_lower_field_pattern_edge(item: shell) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => "unlowered"
+        v2.std.diagnostic.Accepted { value: edge, diagnostics: _ } =>
           match edge.label {
-            Authored { name: label } =>
-              match node_atom_identity_optional(node: edge.target) {
-                Present { value: bound } => symbol_lexeme(sym: label) + "->" + symbol_lexeme(sym: bound)
-                Absent => "unbound"
+            v2.std.node.Authored { name: label } =>
+              match v2.std.grammar.node_atom_identity_optional(node: edge.target) {
+                std.optional.Present { value: bound } => v2.std.node.symbol_lexeme(sym: label) + "->" + v2.std.node.symbol_lexeme(sym: bound)
+                std.optional.Absent => "unbound"
               }
-            StructuralLabel { label: _ } => "structural"
-            Positional => "positional"
+            v2.std.node.StructuralLabel { label: _ } => "structural"
+            v2.std.node.Positional => "positional"
           }
       }
   }
@@ -126,27 +101,27 @@ test fn field_patterns_take_pun_and_suffix_routes_holds() -> Bool {
   (field_edge_reading(text: "v") == "bare:v->v") && (field_edge_reading(text: "w: y") == "suffixed:w->y")
 }
 
-fn param_has_default(p: BodyLowerTypedParam) -> String {
+fn param_has_default(p: v2.compiler.body_lowering_fold.BodyLowerTypedParam) -> String {
   match p.default {
-    Present { value: _ } => symbol_lexeme(sym: p.name) + "=default"
-    Absent => symbol_lexeme(sym: p.name)
+    std.optional.Present { value: _ } => v2.std.node.symbol_lexeme(sym: p.name) + "=default"
+    std.optional.Absent => v2.std.node.symbol_lexeme(sym: p.name)
   }
 }
 
 fn param_routes(text: String) -> String {
   match route_parse_at(text: text, production: ^dag_production_param_list) {
-    Rejected { diagnostics: _ } => "refused"
-    Accepted { value: tree, diagnostics: _ } =>
-      match body_lower_find_captured(root: tree, emitted: ^dag_surface_param_list) {
-        ParseSubtreeAbsent => "unfound"
-        ParseSubtreeFound { captured: param_list } =>
-          match body_lower_param_list_comma_spine_optional(param_list_captured: param_list) {
-            Absent => "unspined"
-            Present { value: spine } =>
-              match body_lower_collect_typed_params(sequence_capture: spine) {
-                Rejected { diagnostics: _ } => "unread"
-                Accepted { value: params, diagnostics: _ } =>
-                  route_joined(xs: list_map(xs: params, f: fn(p) { param_has_default(p: p) }))
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "refused"
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.body_lowering_fold.body_lower_find_captured(root: tree, emitted: ^dag_surface_param_list) {
+        v2.extdeps.languages.dag.ParseSubtreeAbsent => "unfound"
+        v2.extdeps.languages.dag.ParseSubtreeFound { captured: param_list } =>
+          match v2.compiler.body_lowering_fold.body_lower_param_list_comma_spine_optional(param_list_captured: param_list) {
+            std.optional.Absent => "unspined"
+            std.optional.Present { value: spine } =>
+              match v2.compiler.body_lowering_fold.body_lower_collect_typed_params(sequence_capture: spine) {
+                v2.std.diagnostic.Rejected { diagnostics: _ } => "unread"
+                v2.std.diagnostic.Accepted { value: params, diagnostics: _ } =>
+                  route_joined(xs: std.algebra.list_map(xs: params, f: fn(p) { param_has_default(p: p) }))
               }
           }
       }
@@ -159,11 +134,11 @@ test fn a_plain_typed_param_takes_the_bare_route_holds() -> Bool {
 
 fn requires_route(text: String) -> String {
   match route_parse_at(text: text, production: ^dag_production_op_requires) {
-    Rejected { diagnostics: _ } => "refused"
-    Accepted { value: tree, diagnostics: _ } =>
-      if length(xs: route_shells(n: tree, emitted: ^dag_surface_op_requires_none, acc: [])) > 0 {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "refused"
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      if std.algebra.length(xs: route_shells(n: tree, emitted: ^dag_surface_op_requires_none, acc: [])) > 0 {
         "none"
-      } else if length(xs: route_shells(n: tree, emitted: ^dag_surface_op_requires_opaque, acc: [])) > 0 {
+      } else if std.algebra.length(xs: route_shells(n: tree, emitted: ^dag_surface_op_requires_opaque, acc: [])) > 0 {
         "opaque"
       } else {
         "list"

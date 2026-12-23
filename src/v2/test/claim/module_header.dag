@@ -1,56 +1,28 @@
 module v2.test.claim.module_header
 
-import std.algebra { Cons, Empty }
-import std.types { Bool, List }
-import v2.std.text { String }
-import std.algebra { for_all, is_empty, length }
-import std.nat { Nat, nat_add }
-import v2.test.claim.compiler.literal_elaboration { lel_reason }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import v2.compiler.module_header {
-  ModuleHeaderAbsent,
-  ModuleHeaderDeclared,
-  ModuleHeaderRead,
-  ModuleHeaderReader,
-  ModuleHeaderRefused,
-  module_header_read,
-  module_header_read_from,
-  module_header_reader,
-  module_header_tail
-}
-import v2.compiler.module_acquisition { AcquisitionEnvReady, AcquisitionEnvUnprepared, acquisition_env, acquisition_header_reader }
-import v2.compiler.grammar_reach { Reach, ReachUnbounded, Reaches }
-import v2.compiler.parse { PreparedModeled, PreparedVoidGrammar, parse_module_prepared, parse_production_prefix_prepared }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.extdeps.languages.dag { qualified_name_from_module_node, qualified_name_from_parsed_module_root }
-import v2.std.node { symbol_intern_lexeme, symbol_lexeme }
-import v2.std.qualified_name { qualified_name_to_dotted_string }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.cli.repository_layout { repository_storage_layout }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn reader() -> ModuleHeaderReader {
-  module_header_reader(
-    lex: dag_prepared_lex(),
-    grammar: match dag_prepared_grammar() {
-      Accepted { value: prepared, diagnostics: _ } => prepared
-      Rejected { diagnostics: _ } => PreparedVoidGrammar
+fn reader() -> v2.compiler.module_header.ModuleHeaderReader {
+  v2.compiler.module_header.module_header_reader(
+    lex: v2.compiler.program_assembly.dag_prepared_lex(),
+    grammar: match v2.compiler.program_assembly.dag_prepared_grammar() {
+      v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => prepared
+      v2.std.diagnostic.Rejected { diagnostics: _ } => v2.compiler.parse.PreparedVoidGrammar
     }
   )
 }
 
-fn read_text(read: ModuleHeaderRead) -> String {
+fn read_text(read: v2.compiler.module_header.ModuleHeaderRead) -> String {
   match read {
-    ModuleHeaderDeclared { module: name } => concat("declared:", name)
-    ModuleHeaderAbsent => "absent"
-    ModuleHeaderRefused { cause: _ } => "refused"
+    v2.compiler.module_header.ModuleHeaderDeclared { module: name } => concat("declared:", name)
+    v2.compiler.module_header.ModuleHeaderAbsent => "absent"
+    v2.compiler.module_header.ModuleHeaderRefused { cause: _ } => "refused"
   }
 }
 
 fn header_of(content: String) -> String {
-  read_text(read: module_header_read(reader: reader(), file: "test/header.dag", content: content))
+  read_text(read: v2.compiler.module_header.module_header_read(reader: reader(), file: "test/header.dag", content: content))
 }
 
 test fn the_plain_header_declares_its_module() -> Bool {
@@ -151,7 +123,7 @@ type HeaderCase {
   authored: String
 }
 
-data header_cases: List<HeaderCase> = [
+data header_cases: std.types.List<HeaderCase> = [
   HeaderCase { content: "module a.b\n", authored: "a.b" },
   HeaderCase { content: "module\ta.b\n", authored: "a.b" },
   HeaderCase { content: "module a.b // a.c\n", authored: "a.b" },
@@ -167,15 +139,15 @@ data header_cases: List<HeaderCase> = [
 ]
 
 fn reads_as_authored(case: HeaderCase) -> Bool {
-  match module_header_read(reader: reader(), file: "test/header.dag", content: case.content) {
-    ModuleHeaderDeclared { module: name } => name == case.authored
-    ModuleHeaderAbsent => case.authored == ""
-    ModuleHeaderRefused { cause: _ } => case.authored == ""
+  match v2.compiler.module_header.module_header_read(reader: reader(), file: "test/header.dag", content: case.content) {
+    v2.compiler.module_header.ModuleHeaderDeclared { module: name } => name == case.authored
+    v2.compiler.module_header.ModuleHeaderAbsent => case.authored == ""
+    v2.compiler.module_header.ModuleHeaderRefused { cause: _ } => case.authored == ""
   }
 }
 
 test fn the_reader_declares_exactly_the_module_a_reader_of_the_text_sees() -> Bool {
-  length(xs: header_cases) > 5 && for_all(xs: header_cases, predicate: fn(case) { reads_as_authored(case: case) })
+  std.algebra.length(xs: header_cases) > 5 && std.algebra.for_all(xs: header_cases, predicate: fn(case) { reads_as_authored(case: case) })
 }
 
 type FullParse
@@ -184,15 +156,15 @@ type FullParse
   | FullParseRefused
 
 fn full_parse_of(content: String) -> FullParse {
-  match tokenize_prepared(text: content, file: symbol_intern_lexeme(lexeme: "test/header.dag"), prepared: dag_prepared_lex()) {
-    Rejected { diagnostics: _ } => FullParseRefused
-    Accepted { value: stream, diagnostics: _ } =>
-      match parse_module_prepared(tokens: stream, prepared: reader().grammar) {
-        Rejected { diagnostics: _ } => FullParseRefused
-        Accepted { value: artifact, diagnostics: _ } =>
-          match qualified_name_from_module_node(root: artifact.tree) {
-            Rejected { diagnostics: _ } => FullParseUnnamed
-            Accepted { value: name, diagnostics: _ } => FullParseNamed { module: qualified_name_to_dotted_string(qn: name) }
+  match v2.compiler.tokenize.tokenize_prepared(text: content, file: v2.std.node.symbol_intern_lexeme(lexeme: "test/header.dag"), prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => FullParseRefused
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module_prepared(tokens: stream, prepared: reader().grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => FullParseRefused
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+          match v2.extdeps.languages.dag.qualified_name_from_module_node(root: artifact.tree) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => FullParseUnnamed
+            v2.std.diagnostic.Accepted { value: name, diagnostics: _ } => FullParseNamed { module: v2.std.qualified_name.qualified_name_to_dotted_string(qn: name) }
           }
       }
   }
@@ -222,7 +194,7 @@ fn agrees_with_the_full_parse(content: String) -> Bool {
   }
 }
 
-data parsing_spellings: List<String> = [
+data parsing_spellings: std.types.List<String> = [
   "module a.b\n",
   "module a.b",
   "module\ta.b\n",
@@ -236,7 +208,7 @@ data parsing_spellings: List<String> = [
   "\r\n// lead\r\nmodule a.b\r\nfn f() -> Bool { true }\r\n"
 ]
 
-data valid_header_malformed_body: List<String> = [
+data valid_header_malformed_body: std.types.List<String> = [
   "module a.b\nfn f( -> Bool { true }\n",
   "module a.b\nthis is not a declaration\n",
   "module a.b fn\n",
@@ -245,16 +217,16 @@ data valid_header_malformed_body: List<String> = [
 ]
 
 test fn the_full_parse_accepts_every_spelling_the_law_is_asserted_over() -> Bool {
-  length(xs: parsing_spellings) > 8
-    && for_all(xs: parsing_spellings, predicate: fn(content) { full_parse_is_named(content: content, authored: "a.b") || full_parse_is_named(content: content, authored: "a.b.c.d") })
+  std.algebra.length(xs: parsing_spellings) > 8
+    && std.algebra.for_all(xs: parsing_spellings, predicate: fn(content) { full_parse_is_named(content: content, authored: "a.b") || full_parse_is_named(content: content, authored: "a.b.c.d") })
 }
 
 test fn the_header_read_declares_the_module_the_full_parse_names() -> Bool {
-  for_all(xs: parsing_spellings, predicate: fn(content) { agrees_with_the_full_parse(content: content) })
+  std.algebra.for_all(xs: parsing_spellings, predicate: fn(content) { agrees_with_the_full_parse(content: content) })
 }
 
 test fn a_valid_header_with_a_malformed_body_is_still_read() -> Bool {
-  for_all(xs: valid_header_malformed_body, predicate: fn(content) { full_parse_is_refused(content: content) })
+  std.algebra.for_all(xs: valid_header_malformed_body, predicate: fn(content) { full_parse_is_refused(content: content) })
     && header_of(content: "module a.b\nfn f( -> Bool { true }\n") == "declared:a.b"
     && header_of(content: "module a.b\nthis is not a declaration\n") == "declared:a.b"
     && header_of(content: "module a.b fn\n") == "declared:a.b"
@@ -263,39 +235,39 @@ test fn a_valid_header_with_a_malformed_body_is_still_read() -> Bool {
 }
 
 test fn the_reader_the_acquirer_holds_reads_headers_as_this_reader_does() -> Bool {
-  match acquisition_env(layout: repository_storage_layout(), bindings: []) {
-    AcquisitionEnvUnprepared { diagnostics: _ } => false
-    AcquisitionEnvReady { env: env } =>
-      read_text(read: module_header_read(reader: acquisition_header_reader(env: env), file: "test/header.dag", content: "// note\nmodule\ta.b // tail\nfn f() -> Bool { true }\n")) == "declared:a.b"
-        && read_text(read: module_header_read(reader: acquisition_header_reader(env: env), file: "test/header.dag", content: "data s: String = \"module a.b\"\nmodule a.b\n")) == "refused"
-        && read_text(read: module_header_read(reader: acquisition_header_reader(env: env), file: "test/header.dag", content: "// only\n")) == "absent"
-        && is_bounded(reach: acquisition_header_reader(env: env).tail)
-        && same_reach(left: acquisition_header_reader(env: env).tail, right: reader().tail)
-        && read_text(read: module_header_read(reader: acquisition_header_reader(env: env), file: "test/header.dag", content: concat(trivia_lines(remaining: 40), "module a.b\nfn f() -> Bool { true }\n"))) == "declared:a.b"
+  match v2.compiler.module_acquisition.acquisition_env(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: []) {
+    v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } => false
+    v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } =>
+      read_text(read: v2.compiler.module_header.module_header_read(reader: v2.compiler.module_acquisition.acquisition_header_reader(env: env), file: "test/header.dag", content: "// note\nmodule\ta.b // tail\nfn f() -> Bool { true }\n")) == "declared:a.b"
+        && read_text(read: v2.compiler.module_header.module_header_read(reader: v2.compiler.module_acquisition.acquisition_header_reader(env: env), file: "test/header.dag", content: "data s: String = \"module a.b\"\nmodule a.b\n")) == "refused"
+        && read_text(read: v2.compiler.module_header.module_header_read(reader: v2.compiler.module_acquisition.acquisition_header_reader(env: env), file: "test/header.dag", content: "// only\n")) == "absent"
+        && is_bounded(reach: v2.compiler.module_acquisition.acquisition_header_reader(env: env).tail)
+        && same_reach(left: v2.compiler.module_acquisition.acquisition_header_reader(env: env).tail, right: reader().tail)
+        && read_text(read: v2.compiler.module_header.module_header_read(reader: v2.compiler.module_acquisition.acquisition_header_reader(env: env), file: "test/header.dag", content: concat(trivia_lines(remaining: 40), "module a.b\nfn f() -> Bool { true }\n"))) == "declared:a.b"
   }
 }
 
 fn whole_header_of(content: String) -> String {
-  match tokenize_prepared(text: content, file: symbol_intern_lexeme(lexeme: "test/header.dag"), prepared: dag_prepared_lex()) {
-    Rejected { diagnostics: _ } => "refused"
-    Accepted { value: stream, diagnostics: _ } =>
-      if is_empty(xs: stream.all) {
+  match v2.compiler.tokenize.tokenize_prepared(text: content, file: v2.std.node.symbol_intern_lexeme(lexeme: "test/header.dag"), prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "refused"
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
+      if std.algebra.is_empty(xs: stream.all) {
         "absent"
       } else {
         match reader().grammar {
-          PreparedVoidGrammar => "refused"
-          PreparedModeled { modeled: modeled } =>
-            match parse_production_prefix_prepared(
+          v2.compiler.parse.PreparedVoidGrammar => "refused"
+          v2.compiler.parse.PreparedModeled { modeled: modeled } =>
+            match v2.compiler.parse.parse_production_prefix_prepared(
               tokens: stream.all,
               validated: modeled.validated,
               analysis: modeled.analysis,
               production_name: ^dag_production_module_header
             ) {
-              Rejected { diagnostics: _ } => "refused"
-              Accepted { value: prefix, diagnostics: _ } =>
-                match qualified_name_from_parsed_module_root(root: prefix.artifact.tree) {
-                  Rejected { diagnostics: _ } => "refused"
-                  Accepted { value: name, diagnostics: _ } => concat("declared:", qualified_name_to_dotted_string(qn: name))
+              v2.std.diagnostic.Rejected { diagnostics: _ } => "refused"
+              v2.std.diagnostic.Accepted { value: prefix, diagnostics: _ } =>
+                match v2.extdeps.languages.dag.qualified_name_from_parsed_module_root(root: prefix.artifact.tree) {
+                  v2.std.diagnostic.Rejected { diagnostics: _ } => "refused"
+                  v2.std.diagnostic.Accepted { value: name, diagnostics: _ } => concat("declared:", v2.std.qualified_name.qualified_name_to_dotted_string(qn: name))
                 }
             }
         }
@@ -304,75 +276,75 @@ fn whole_header_of(content: String) -> String {
 }
 
 fn whole_lex_cause(content: String) -> String {
-  match tokenize_prepared(text: content, file: symbol_intern_lexeme(lexeme: "test/header.dag"), prepared: dag_prepared_lex()) {
-    Rejected { diagnostics: d } => symbol_lexeme(sym: diagnostics_fatal_reason(d: d))
-    Accepted { value: _, diagnostics: _ } => ""
+  match v2.compiler.tokenize.tokenize_prepared(text: content, file: v2.std.node.symbol_intern_lexeme(lexeme: "test/header.dag"), prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ""
   }
 }
 
-fn refusal_cause_of(read: ModuleHeaderRead) -> String {
+fn refusal_cause_of(read: v2.compiler.module_header.ModuleHeaderRead) -> String {
   match read {
-    ModuleHeaderRefused { cause: cause } => cause
-    ModuleHeaderDeclared { module: _ } => ""
-    ModuleHeaderAbsent => ""
+    v2.compiler.module_header.ModuleHeaderRefused { cause: cause } => cause
+    v2.compiler.module_header.ModuleHeaderDeclared { module: _ } => ""
+    v2.compiler.module_header.ModuleHeaderAbsent => ""
   }
 }
 
-fn is_bounded(reach: Reach) -> Bool {
+fn is_bounded(reach: v2.compiler.grammar_reach.Reach) -> Bool {
   match reach {
-    ReachUnbounded => false
-    Reaches { tokens: _ } => true
+    v2.compiler.grammar_reach.ReachUnbounded => false
+    v2.compiler.grammar_reach.Reaches { tokens: _ } => true
   }
 }
 
-fn same_reach(left: Reach, right: Reach) -> Bool {
+fn same_reach(left: v2.compiler.grammar_reach.Reach, right: v2.compiler.grammar_reach.Reach) -> Bool {
   match left {
-    ReachUnbounded => !is_bounded(reach: right)
-    Reaches { tokens: a } =>
+    v2.compiler.grammar_reach.ReachUnbounded => !is_bounded(reach: right)
+    v2.compiler.grammar_reach.Reaches { tokens: a } =>
       match right {
-        ReachUnbounded => false
-        Reaches { tokens: b } => a == b
+        v2.compiler.grammar_reach.ReachUnbounded => false
+        v2.compiler.grammar_reach.Reaches { tokens: b } => a == b
       }
   }
 }
 
-fn reader_with_tail(tail: Reach) -> ModuleHeaderReader {
-  ModuleHeaderReader { lex: reader().lex, grammar: reader().grammar, tail: tail }
+fn reader_with_tail(tail: v2.compiler.grammar_reach.Reach) -> v2.compiler.module_header.ModuleHeaderReader {
+  v2.compiler.module_header.ModuleHeaderReader { lex: reader().lex, grammar: reader().grammar, tail: tail }
 }
 
-fn header_from(reader: ModuleHeaderReader, content: String, window: Nat) -> String {
-  read_text(read: module_header_read_from(reader: reader, file: "test/header.dag", content: content, window: window))
+fn header_from(reader: v2.compiler.module_header.ModuleHeaderReader, content: String, window: std.nat.Nat) -> String {
+  read_text(read: v2.compiler.module_header.module_header_read_from(reader: reader, file: "test/header.dag", content: content, window: window))
 }
 
-fn sweep_last() -> Nat { 40 }
+fn sweep_last() -> std.nat.Nat { 40 }
 
-fn reads_as_the_whole_file_from_every_window(reader: ModuleHeaderReader, content: String, window: Nat) -> Bool {
+fn reads_as_the_whole_file_from_every_window(reader: v2.compiler.module_header.ModuleHeaderReader, content: String, window: std.nat.Nat) -> Bool {
   if window > sweep_last() {
     true
   } else {
     header_from(reader: reader, content: content, window: window) == whole_header_of(content: content)
-      && reads_as_the_whole_file_from_every_window(reader: reader, content: content, window: nat_add(a: window, b: 1))
+      && reads_as_the_whole_file_from_every_window(reader: reader, content: content, window: std.nat.nat_add(a: window, b: 1))
   }
 }
 
-fn reads_unlike_the_whole_file_from_some_window(reader: ModuleHeaderReader, content: String, window: Nat) -> Bool {
+fn reads_unlike_the_whole_file_from_some_window(reader: v2.compiler.module_header.ModuleHeaderReader, content: String, window: std.nat.Nat) -> Bool {
   if window > sweep_last() {
     false
   } else {
     !(header_from(reader: reader, content: content, window: window) == whole_header_of(content: content))
-      || reads_unlike_the_whole_file_from_some_window(reader: reader, content: content, window: nat_add(a: window, b: 1))
+      || reads_unlike_the_whole_file_from_some_window(reader: reader, content: content, window: std.nat.nat_add(a: window, b: 1))
   }
 }
 
-fn all_read_as_the_whole_file(reader: ModuleHeaderReader, contents: List<String>) -> Bool {
+fn all_read_as_the_whole_file(reader: v2.compiler.module_header.ModuleHeaderReader, contents: std.types.List<String>) -> Bool {
   match contents {
-    Empty => true
-    Cons { head: content, tail: rest } =>
+    std.algebra.Empty => true
+    std.algebra.Cons { head: content, tail: rest } =>
       reads_as_the_whole_file_from_every_window(reader: reader, content: content, window: 1) && all_read_as_the_whole_file(reader: reader, contents: rest)
   }
 }
 
-data window_swept_texts: List<String> = [
+data window_swept_texts: std.types.List<String> = [
   "module a.b\n",
   "module rt .match\n",
   "module a.b.match\n",
@@ -408,22 +380,22 @@ test fn the_whole_file_oracle_declares_refuses_and_finds_nothing_across_the_swep
 }
 
 test fn a_tail_too_small_for_the_lookahead_declares_a_module_the_whole_file_refuses() -> Bool {
-  reads_unlike_the_whole_file_from_some_window(reader: reader_with_tail(tail: Reaches { tokens: 1 }), content: "module rt .match\n", window: 1)
-    && reads_unlike_the_whole_file_from_some_window(reader: reader_with_tail(tail: Reaches { tokens: 0 }), content: "module rt .match\n", window: 1)
+  reads_unlike_the_whole_file_from_some_window(reader: reader_with_tail(tail: v2.compiler.grammar_reach.Reaches { tokens: 1 }), content: "module rt .match\n", window: 1)
+    && reads_unlike_the_whole_file_from_some_window(reader: reader_with_tail(tail: v2.compiler.grammar_reach.Reaches { tokens: 0 }), content: "module rt .match\n", window: 1)
     && !reads_unlike_the_whole_file_from_some_window(reader: reader(), content: "module rt .match\n", window: 1)
 }
 
 test fn the_tail_the_grammar_gives_the_header_production_is_bounded_and_covers_its_lookahead() -> Bool {
   match reader().tail {
-    ReachUnbounded => false
-    Reaches { tokens: n } => n >= 2
+    v2.compiler.grammar_reach.ReachUnbounded => false
+    v2.compiler.grammar_reach.Reaches { tokens: n } => n >= 2
   }
 }
 
 test fn a_header_production_whose_tail_is_not_bounded_is_refused_not_read_through_a_window() -> Bool {
-  !is_bounded(reach: module_header_tail(grammar: PreparedVoidGrammar))
-    && header_from(reader: reader_with_tail(tail: ReachUnbounded), content: "module a.b\n", window: 256) == "refused"
-    && header_from(reader: module_header_reader(lex: dag_prepared_lex(), grammar: PreparedVoidGrammar), content: "module a.b\n", window: 256) == "refused"
+  !is_bounded(reach: v2.compiler.module_header.module_header_tail(grammar: v2.compiler.parse.PreparedVoidGrammar))
+    && header_from(reader: reader_with_tail(tail: v2.compiler.grammar_reach.ReachUnbounded), content: "module a.b\n", window: 256) == "refused"
+    && header_from(reader: v2.compiler.module_header.module_header_reader(lex: v2.compiler.program_assembly.dag_prepared_lex(), grammar: v2.compiler.parse.PreparedVoidGrammar), content: "module a.b\n", window: 256) == "refused"
     && header_from(reader: reader(), content: "module a.b\n", window: 256) == "declared:a.b"
 }
 
@@ -436,8 +408,8 @@ fn mhd_negative_window_src(window: String) -> String {
 }
 
 test fn a_negative_first_window_is_refused_at_the_nat_boundary() -> Bool {
-  lel_reason(src: mhd_negative_window_src(window: "-4")) == ^infer_reason_literal_outside_kernel_grounding_range
-    && lel_reason(src: mhd_negative_window_src(window: "4")) == ^accepted
+  v2.test.claim.compiler.literal_elaboration.lel_reason(src: mhd_negative_window_src(window: "-4")) == ^infer_reason_literal_outside_kernel_grounding_range
+    && v2.test.claim.compiler.literal_elaboration.lel_reason(src: mhd_negative_window_src(window: "4")) == ^accepted
 }
 
 fn clean_file_past_the_first_window() -> String {
@@ -447,7 +419,7 @@ fn clean_file_past_the_first_window() -> String {
 test fn a_lexical_error_inside_the_window_refuses_with_the_whole_lexs_cause() -> Bool {
   let text = "module a.b\nfn f() -> Bool { true }\n`bad\n"
   !(whole_lex_cause(content: text) == "")
-    && refusal_cause_of(read: module_header_read(reader: reader(), file: "test/header.dag", content: text)) == whole_lex_cause(content: text)
+    && refusal_cause_of(read: v2.compiler.module_header.module_header_read(reader: reader(), file: "test/header.dag", content: text)) == whole_lex_cause(content: text)
 }
 
 test fn a_lexical_error_beyond_the_window_is_the_bodys_and_the_full_parse_still_refuses_the_file() -> Bool {
@@ -484,7 +456,7 @@ test fn a_string_literal_the_first_windows_edge_falls_inside_does_not_refuse_the
     && header_of(content: text) == "declared:a.b"
     && whole_header_of(content: text) == "declared:a.b"
     && whole_lex_cause(content: text) == ""
-    && whole_lex_cause(content: substring(s: text, start: 0, end: 256)) == symbol_lexeme(sym: ^tokenize_lex_e1_unrecognized_char)
+    && whole_lex_cause(content: substring(s: text, start: 0, end: 256)) == v2.std.node.symbol_lexeme(sym: ^tokenize_lex_e1_unrecognized_char)
     && header_from(reader: reader(), content: text, window: 256) == "declared:a.b"
     && header_from(reader: reader(), content: text, window: 1) == "declared:a.b"
 }
