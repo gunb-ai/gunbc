@@ -622,11 +622,36 @@ type LocalStoreExtensionReleaseItem {
   outcome: LocalStoreHoldRelease
 }
 
+fn local_store_store_fault_text(fault: StoreFault) -> String {
+  match fault.class {
+    StoreFaultUnauthorized => join(["unauthorized: ", fault.detail], "")
+    StoreFaultUnreachable => join(["unreachable: ", fault.detail], "")
+    StoreFaultTransportVocabulary => join(["transport-vocabulary: ", fault.detail], "")
+  }
+}
+
+fn local_store_extension_cause_text(cause: LocalStoreUnavailableCause) -> String {
+  match cause {
+    LocalStoreGrantRefused { verb: _, target: _, frame: _ } => "grant-refused"
+    LocalStoreNotInitialized { marker_path } => join(["not-initialized: ", marker_path], "")
+    LocalStoreMarkerUnrecognized { marker_path } => join(["marker-unrecognized: ", marker_path], "")
+    LocalStoreMarkerMalformed { marker_path, detail } => join(["marker-malformed: ", marker_path, ": ", detail], "")
+    LocalStoreCatalogMismatch { marker_path, offered } => join(["catalog-mismatch: ", marker_path, ": ", offered], "")
+    LocalStoreCatalogExtensionRefused { marker_path, difference } => join(["catalog-extension-refused: ", marker_path, ": ", difference], "")
+    LocalStoreCatalogInadmissible { detail } => join(["catalog-inadmissible: ", detail], "")
+    LocalStoreMarkerUnavailable { fault } => join(["marker-unavailable: ", local_store_store_fault_text(fault: fault)], "")
+    LocalStoreSweepIncomplete { sweep: _ } => "sweep-incomplete"
+    LocalStoreExtensionHoldRefused { family, refusal: _ } => join(["extension-hold-refused: ", family as String], "")
+    LocalStoreExtensionHoldStale { family, detail } => join(["extension-hold-stale: ", family as String, ": ", detail], "")
+    LocalStoreMarkerReplaceRefused { marker_path, detail } => join(["marker-replace-refused: ", marker_path, ": ", detail], "")
+  }
+}
+
 fn local_store_extension_answer_text(answer: LocalStoreMarkerExtension) -> String {
   match answer {
     MarkerExtensionNotNeeded => "not-needed"
     MarkerExtensionApplied { releases: _ } => "applied"
-    MarkerExtensionRefused { cause: _ } => "refused"
+    MarkerExtensionRefused { cause } => join(["refused: ", local_store_extension_cause_text(cause: cause)], "")
   }
 }
 
@@ -728,7 +753,7 @@ fn local_store_marker_extension_read(root: MaterializationStoreRoot, instance_la
       match local_store_marker_extension_decide(root: root, marker_path: marker_path, head_content: c, offered: budgets) {
         ExtensionDecisionNotNeeded => MarkerExtensionNotNeeded
         ExtensionDecisionRefused { cause } => MarkerExtensionRefused { cause: cause }
-        ExtensionDecisionPropose { stored: stored, content: proposal } =>
+        ExtensionDecisionPropose { stored: stored, content: _ } =>
           local_store_marker_extension_under_holds(root: root, first_read: first_read, stored: stored, offered: budgets)
       }
     _ => MarkerExtensionNotNeeded
@@ -1464,7 +1489,6 @@ fn local_store_hold_check(held: LocalStoreFamilyHeld) -> LocalStoreHoldCheck
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_record_recency_held"),
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_under"),
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_verified"),
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_marker_extension_under_holds"),
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_marker_extension_held"),
   ]
 {

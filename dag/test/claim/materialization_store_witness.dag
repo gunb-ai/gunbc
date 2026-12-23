@@ -1337,35 +1337,36 @@ fn ext_read_failed(fs: ModeledFilesystem, path: String) -> Bool {
 }
 
 test fn a_sequential_marker_extensions_both_land_by_hermetic_execution() -> Bool {
-  match probe_seed() {
-    Present { value: seed_fs } => {
-      let run = evaluate_in_witness_frame(
-        frame: ext_frame(initial: ExtFixture { fs: seed_fs, marker_path: probe_marker_path(), marker_reads: 0, inject_upto: 0, inject_text: "" }),
-        subject: fn(_scope) {
-          let first = local_store_marker_extension_read(root: probe_root(), instance_label: "probe-witness", budgets: ext_join(probe_budgets(), [ ext_row(family: "beta", bytes: 4096) ]))
-          let second = local_store_marker_extension_read(root: probe_root(), instance_label: "probe-witness", budgets: ext_join(probe_budgets(), [ ext_row(family: "beta", bytes: 4096), ext_row(family: "gamma", bytes: 2048) ]))
-          match first {
-            MarkerExtensionApplied { releases: r1 } => match second {
-              MarkerExtensionApplied { releases: r2 } => ext_releases_landed(releases: r1) && ext_releases_landed(releases: r2)
-              _ => false
-            }
-            _ => false
-          }
-        },
-      )
-      match run {
-        WitnessReturned { value: true, route: _, state: Present { value: final_fs } } => {
-          let final_text = ext_marker_text_in(fs: final_fs.fs)
-          final_text == ext_abetagamma_text()
-            && ext_contains_family(content: final_text, family: "beta")
-            && ext_contains_family(content: final_text, family: "gamma")
-            && ext_read_failed(fs: final_fs.fs, path: ext_staged_path_for(content: ext_abeta_text()))
-            && ext_read_failed(fs: final_fs.fs, path: ext_staged_path_for(content: ext_abetagamma_text()))
+  let head = ModeledFilesystem {
+    directories: ["/", "/tmp", "/tmp/gunbc_matstore_witness"],
+    files: append(probe_proc_files(), items: [ModeledFile { path: probe_marker_path(), content: ext_a_text() }]),
+    refused_reads: [],
+    stats: [],
+  }
+  let run = evaluate_in_witness_frame(
+    frame: ext_frame(initial: ExtFixture { fs: head, marker_path: probe_marker_path(), marker_reads: 0, inject_upto: 0, inject_text: "" }),
+    subject: fn(_scope) {
+      let first = local_store_marker_extension_read(root: probe_root(), instance_label: "probe-witness", budgets: ext_join(probe_budgets(), [ ext_row(family: "beta", bytes: 4096) ]))
+      let second = local_store_marker_extension_read(root: probe_root(), instance_label: "probe-witness", budgets: ext_join(probe_budgets(), [ ext_row(family: "beta", bytes: 4096), ext_row(family: "gamma", bytes: 2048) ]))
+      match first {
+        MarkerExtensionApplied { releases: r1 } => match second {
+          MarkerExtensionApplied { releases: r2 } => ext_releases_landed(releases: r1) && ext_releases_landed(releases: r2)
+          _ => false
         }
         _ => false
       }
+    },
+  )
+  match run {
+    WitnessReturned { value: true, route: _, state: Present { value: final_fs } } => {
+      let final_text = ext_marker_text_in(fs: final_fs.fs)
+      final_text == ext_abetagamma_text()
+        && ext_contains_family(content: final_text, family: "beta")
+        && ext_contains_family(content: final_text, family: "gamma")
+        && ext_read_failed(fs: final_fs.fs, path: ext_staged_path_for(content: ext_abeta_text()))
+        && ext_read_failed(fs: final_fs.fs, path: ext_staged_path_for(content: ext_abetagamma_text()))
     }
-    Absent => false
+    _ => false
   }
 }
 
