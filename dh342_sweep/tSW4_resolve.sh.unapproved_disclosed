@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# tSW4_resolve.sh v1 - read-only resolve turn (deep-hawk-342), per stern msg (17:20Z).
+# Purpose: names the checker actually refuses at the two observer entries, and real
+# compile wall times on srv2. READ-ONLY: reads compiler source/build output only;
+# nothing written to the source tree; no apply. Binary: previous successful build if
+# present (sha256 + target path logged), else ONE release build (cap 1500 s) of the pin.
+# 4 compiles, cap 840 s each, wall time of each printed: 2 entries x 2 passes over the
+# SAME untouched tree (stability control + timing). Caps 1500 + 4x840 = 4860 s < 5280.
+# Env from launcher: STEP_LABEL EXPECTED_HEAD W EV.
+set -uo pipefail
+: "${STEP_LABEL:?}"; : "${EXPECTED_HEAD:?}"; "${W:?}" 2>/dev/null || : "${W:?}"; : "${EV:?}"
+TS=$(date -u +%Y%m%dT%H:%M%SZ)
+LOGD="$EV/logs"; mkdir -p "$LOGD"
+echo "TURN_MARK=${TURN_MARK:-unset}"
+
+# ---- memory gate FIRST, before anything runs: free >= 60 GiB MemAvailable ----
+MEMK=$(awk '/^MemAvailable:/{print $2}' /proc/meminfo)
+MEMG=$(awk -v k="$MEMK" 'BEGIN{printf "%.2f", k/1048576}')
+echo "MEM_GATE MemAvailable_kB=$MEMK MemAvailable_GiB=$MEMG floor=60"
+[ "$MEMK" -ge 62914560 ] || { echo "VERDICT=REFUSE_MEM mem_gib=$MEMG"; exit 20; }
+
+TD="$EV/target-turns/${STEP_LABEL}_${TS}"
+test -e "$TD" && { echo "REFUSE td exists: $TD"; exit 21; }
+mkdir -p "$TD"
+export CARGO_TARGET_DIR="$TD"
+
+export RUSTC_WRAPPER= CTRL_BUILD_BYPASS_SHIMS=1
+PIN=$(grep -m1 '^channel' "$W/rust-toolchain.toml" || true)
+echo "TOOLCHAIN_PIN=$PIN"
+echo "$PIN" | grep -q 'channel *= *"1\.93\.0"' || { echo "REFUSE toolchain pin"; exit 22; }
+RV=$(cd "$W" && rustc --version 2>&1); echo "RUSTC_VERSION=$RV"
+echo "$RV" | grep -q '1\.93\.0' || { echo "REFUSE rustc version"; exit 23; }
+
+HEAD=$(git -C "$W" rev-parse HEAD) || { echo "REFUSE head read"; exit 24; }
+echo "HEAD=$HEAD"
+[ "$HEAD" = "$EXPECTED_HEAD" ] || { echo "REFUSE head mismatch want=$EXPECTED_HEAD"; exit 25; }
+DIRTY=$(git -C "$W" status --porcelain | wc -l)
+echo "PRE_DIRTY=$DIRTY"
+[ "$DIRTY" = 0 ] || { echo "REFUSE worktree not clean"; exit 26; }
+
+# ---- binary: reuse a previous successful build of this pin if present, else build ----
+BIN=""
+for CAND in "$EV"/target-turns/SW*_*/release/gunbc; do
+  [ -x "$CAND" ] || continue
+  VCAND=$("$CAND" --version 2>&1 | head -1)
+  if [ "$VCAND" = "gunbc $EXPECTED_HEAD" ]; then
+    BIN="$CAND"
+    echo "BIN_REUSED path=$BIN"
+    sha256sum "$BIN" | tee "$LOGD/${STEP_LABEL}_binsha_${TS}.txt"
+    break
+  fi
+done
+if [ -z "$BIN" ]; then
+  timeout 1500 cargo build --manifest-path "$W/Cargo.toml" \
+    -p v1-compiler --bin gunbc --release > "$LOGD/${STEP_LABEL}_build_${TS}.log" 2>&1
+  BUILD_RC=$?
+  echo "BUILD_RC=$BUILD_RC"
+  tail -12 "$LOGD/${STEP_LABEL}_build_${TS}.log"
+  [ "$BUILD_RC" = 0 ] || { echo "VERDICT=STOP_BUILD"; exit 31; }
+  BIN="$TD/release/gunbc"
+fi
+test -f "$BIN" || { echo "VERDICT=STOP_BIN_ABSENT"; exit 32; }
+echo "BIN_PATH=$BIN"
+[ -s "$LOGD/${STEP_LABEL}_binsha_${TS}.txt" ] || sha256sum "$BIN" | tee "$LOGD/${STEP_LABEL}_binsha_${TS}.txt"
+VER_OUT=$("$BIN" --version 2>&1 | head -1)
+[ "$VER_OUT" = "gunbc $EXPECTED_HEAD" ] || { echo "VERDICT=STOP_VERSION_MISMATCH actual=\"$VER_OUT\" expected=\"gunbc $EXPECTED_HEAD\""; exit 39; }
+echo "VERSION_OK \"$VER_OUT\""
+
+DIAG_RE="unresolved type '|type mismatch: |value does not inhabit|cannot be judged|cannot be resolved|not found in scope|effect summary incomplete|undefined variable"
+ENTRIES="dag/gunbc/generated_artifact_production.dag dag/gunbc/whole_corpus_compile_demand_projection.dag"
+PASSES="A B"
+declare -A RC_SET
+for E in $ENTRIES; do
+  TAG=$(basename "$E" .dag)
+  for P in $PASSES; do
+    OUTD="$TD/${TAG}_${P}"; mkdir -p "$OUTD"
+    T0=$(date +%s)
+    ( cd "$W" && timeout 840 "$BIN" compile --entry "$E" --source-root dag \
+        --source-root src/v2 --target dag --output-dir "$OUTD" ) \
+        > "$LOGD/${STEP_LABEL}_${TAG}_${P}_${TS}.log" 2>&1
+    RC=$?
+    T1=$(date +%s)
+    echo "COMPILE entry=$E pass=$P rc=$RC wall_s=$((T1-T0)) cap=840"
+    RC_SET[$E,$P]=$RC
+    [ "$RC" = 124 ] || [ "$RC" = 125 ] && { echo "VERDICT=STOP_TIMEOUT entry=$E pass=$P"; exit 35; }
+    grep -oE "[^ ]+\.dag:[0-9]+:[0-9]+: (error|warning): .*" "$LOGD/${STEP_LABEL}_${TAG}_${P}_${TS}.log" \
+      > "$LOGD/${STEP_LABEL}_${TAG}_${P}_raw_${TS}.txt"
+    grep -E "$DIAG_RE" "$LOGD/${STEP_LABEL}_${TAG}_${P}_raw_${TS}.txt" \
+      | sed -E 's/(:[0-9]+):[0-9]+/\1/g' | sort -u \
+      > "$LOGD/${STEP_LABEL}_${TAG}_${P}_diag_${TS}.txt"
+    echo "DIAGS entry=$E pass=$P raw=$(wc -l < "$LOGD/${STEP_LABEL}_${TAG}_${P}_raw_${TS}.txt") covered=$(wc -l < "$LOGD/${TAG/\///}_x" 2>/dev/null || wc -l < "$LOGD/${STEP_LABEL}_${TAG}_${P}_diag_${TS}.txt")"
+  done
+done
+
+# stability: same entry, two passes, identical normalised covered sets
+STABLE=1
+for E in $ENTRIES; do
+  TAG=$(basename "$E" .dag)
+  if ! diff -q "$LOGD/${STEP_LABEL}_${TAG}_A_diag_${TS}.txt" "$LOGD/${STEP_LABEL}_${TAG}_B_diag_${TS}.txt" >/dev/null; then
+    echo "STABILITY_DIFF entry=$E (unsorted diff follows)"
+    diff "$LOGD/${STEP_LABEL}_${TAG}_A_diag_${TS}.txt" "$LOGD/${STEP_LABEL}_${TAG}_B_diag_${TS}.txt" \
+      | while IFS= read -r line; do echo "SDIFF| $line"; done
+    STABLE=0
+  fi
+done
+
+# the refused-name answer: every unresolved type name per entry, pass A set
+for E in $ENTRIES; do
+  TAG=$(basename "$E" .dag)
+  echo "UNRESOLVED_NAMES entry=$E"
+  grep -oE "unresolved type '[A-Za-z0-9_]+'" "$LOGD/${STEP_LABEL}_${TAG}_A_diag_${TS}.txt" \
+    | sort | uniq -c | while IFS= read -r line; do echo "NAME| $E $line"; done
+done
+
+FINAL=$(git -C "$W" status --porcelain | wc -l)
+echo "FINAL_PORCELAIN=$FINAL"
+[ "$FINAL" = 0 ] || { echo "VERDICT=STOP_DIRTY_AFTER (read-only turn dirtied the tree)"; exit 26; }
+if [ "$STABLE" = 1 ]; then echo "VERDICT=GREEN"; exit 0; fi
+echo "VERDICT=RED_UNSTABLE"; exit 27
