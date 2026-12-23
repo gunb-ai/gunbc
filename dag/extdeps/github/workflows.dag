@@ -1,53 +1,42 @@
 module extdeps.github.workflows
-import std.types { Bearer }
 
-import extdeps.ietf.http_semantics { POST }
-import extdeps.github.github { default_api_base }
-import extdeps.github.errors { GitHubErrorShape }
-import std.types { NonEmptyStr, Secret, String }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.resources { Network }
-import extdeps.ietf.http_semantics { POST }
-import extdeps.transports.rest { RestResult }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.workflows",
       decl_name: "github.Workflows",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data workflows_api_version: NonEmptyStr = "2026-03-10"
+data workflows_api_version: std.types.NonEmptyStr = "2026-03-10"
 
 type WorkflowDispatchReceipt {
   workflow_run_id: Int
-  run_url: NonEmptyStr
-  html_url: NonEmptyStr
+  run_url: std.types.NonEmptyStr
+  html_url: std.types.NonEmptyStr
 }
 
 service github.Workflows {
   config {
-    endpoint: default_api_base
-    auth: Bearer
+    endpoint: extdeps.github.github.default_api_base
+    auth: std.types.Bearer
     auth_input: auth_token
   }
 
   operation CreateDispatch {
-    requires Network
+    requires std.resources.Network
     input {
       auth_token: Secret
       owner: String
@@ -60,7 +49,7 @@ service github.Workflows {
       result: WorkflowDispatchReceipt
     }
     transport rest {
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       path: "/repos/\{owner\}/\{repo\}/actions/workflows/\{workflow_id\}/dispatches",
       headers: { "X-GitHub-Api-Version": workflows_api_version },
       body: {
@@ -70,12 +59,12 @@ service github.Workflows {
     }
     response {
       200 => WorkflowDispatchReceipt
-      401 => GitHubErrorShape
-      403 => GitHubErrorShape
-      404 => GitHubErrorShape
-      422 => GitHubErrorShape
-      429 => GitHubErrorShape
-      5xx => GitHubErrorShape
+      401 => extdeps.github.errors.GitHubErrorShape
+      403 => extdeps.github.errors.GitHubErrorShape
+      404 => extdeps.github.errors.GitHubErrorShape
+      422 => extdeps.github.errors.GitHubErrorShape
+      429 => extdeps.github.errors.GitHubErrorShape
+      5xx => extdeps.github.errors.GitHubErrorShape
     }
   }
 }

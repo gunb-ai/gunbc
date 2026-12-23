@@ -1,134 +1,102 @@
 module v2.test.claim.emit.produced_decl_support_preserved
 
-import std.types { List }
-import v2.test.claim.complexity_gate.table_fixture_add_subject_producer { table_fixture_add_decl_node }
-import v2.extdeps.languages.rust { rust_target_model, rust_value_expression_projection }
-import v2.std.compilers.target_model { PrimitiveRealizationsUnwired,
-  target_value_expression_binding_ref,
-  target_value_expression_resolved_primitive_call,
-  target_value_expression_tokens_from_target,
-  FixedToken,
-  OwnershipAtFunctionReturn,
-  ProducedDeclRenderRows,
-  ProducedDeclSupport,
-  ProducedDeclUnwired,
-  ProducedDeclWired,
-  ProducedSignatureFixed,
-  ValueProducing,
-  produced_decl_render_from_rows,
-  ReferenceLayerOwned,
-  TargetBodiedArrowStatementScaffold,
-  TargetModel,
-  TargetValueExpression,
-  TargetUseSiteOwnershipRealization,
-  UseSiteOwnershipExactCarrier,
-  target_model_augment_use_site_ownership_catalog,
-  target_model_augment_value_semantics_carriers,
-  target_model_type_atom_node
-}
-import std.algebra { list_at_optional }
-import std.optional { Absent, Present }
-import v2.std.diagnostic { Accepted, None, Outcome, Rejected, bind_outcome }
-import v2.std.node { Atom, Node, Symbol, TypeNode }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn pdp_marker_token_class() -> Symbol {
+fn pdp_marker_token_class() -> v2.std.node.Symbol {
   ^pdp_renderer_executed_marker
 }
 
-data pdp_render_rows: ProducedDeclRenderRows = ProducedDeclRenderRows {
-  signature: [ProducedSignatureFixed { token_class: ^pdp_renderer_executed_marker }],
+data pdp_render_rows: v2.std.compilers.target_model.ProducedDeclRenderRows = v2.std.compilers.target_model.ProducedDeclRenderRows {
+  signature: [v2.std.compilers.target_model.ProducedSignatureFixed { token_class: ^pdp_renderer_executed_marker }],
   param_layout: [],
   param_separator: [],
   type_ref_token_class: ^pdp_type_ident,
   block_close: [],
-  block_evaluation_mode: ValueProducing,
+  block_evaluation_mode: v2.std.compilers.target_model.ValueProducing,
   function_type_realizations: []
 }
 
-fn pdp_wired_support() -> ProducedDeclSupport {
-  ProducedDeclWired {
+fn pdp_wired_support() -> v2.std.compilers.target_model.ProducedDeclSupport {
+  v2.std.compilers.target_model.ProducedDeclWired {
     render_rows: pdp_render_rows,
     scaffold_relation_rule_name: ^pdp_relation_rule,
-    scaffold_base_row: target_model_type_atom_node(identity: ^pdp_base_row)
+    scaffold_base_row: v2.std.compilers.target_model.target_model_type_atom_node(identity: ^pdp_base_row)
   }
 }
 
-fn pdp_target_with(support: ProducedDeclSupport) -> TargetModel {
-  TargetModel {
-    primitive_realizations: PrimitiveRealizationsUnwired,
+fn pdp_target_with(support: v2.std.compilers.target_model.ProducedDeclSupport) -> v2.std.compilers.target_model.TargetModel {
+  v2.std.compilers.target_model.TargetModel {
+    primitive_realizations: v2.std.compilers.target_model.PrimitiveRealizationsUnwired,
     produced_decl_support: support,
-    bundle: rust_target_model().bundle,
-    lex: rust_target_model().lex,
-    binding_spellings: rust_target_model().binding_spellings,
-    token_class_emit_transforms: rust_target_model().token_class_emit_transforms,
-    authority_source_text: rust_target_model().authority_source_text,
-    runtime_row: rust_target_model().runtime_row
+    bundle: v2.extdeps.languages.rust.rust_target_model().bundle,
+    lex: v2.extdeps.languages.rust.rust_target_model().lex,
+    binding_spellings: v2.extdeps.languages.rust.rust_target_model().binding_spellings,
+    token_class_emit_transforms: v2.extdeps.languages.rust.rust_target_model().token_class_emit_transforms,
+    authority_source_text: v2.extdeps.languages.rust.rust_target_model().authority_source_text,
+    runtime_row: v2.extdeps.languages.rust.rust_target_model().runtime_row
   }
 }
 
-fn pdp_rendered_scaffold(rows: ProducedDeclRenderRows) -> Outcome<TargetBodiedArrowStatementScaffold> {
-  bind_outcome(
-    o: table_fixture_add_decl_node(fn_name: ^rust_binding_fn_add),
-    f: fn(decl) { produced_decl_render_from_rows(rows: rows, decl: decl, type_binding: fn(t) { produced_decl_support_type_as_itself(type_node: t) }) }
+fn pdp_rendered_scaffold(rows: v2.std.compilers.target_model.ProducedDeclRenderRows) -> v2.std.diagnostic.Outcome<v2.std.compilers.target_model.TargetBodiedArrowStatementScaffold> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.test.claim.complexity_gate.table_fixture_add_subject_producer.table_fixture_add_decl_node(fn_name: ^rust_binding_fn_add),
+    f: fn(decl) { v2.std.compilers.target_model.produced_decl_render_from_rows(rows: rows, decl: decl, type_binding: fn(t) { produced_decl_support_type_as_itself(type_node: t) }) }
   )
 }
 
-fn pdp_renderer_executes(target: TargetModel) -> Bool {
+fn pdp_renderer_executes(target: v2.std.compilers.target_model.TargetModel) -> Bool {
   match target.produced_decl_support {
-    ProducedDeclUnwired => false
-    ProducedDeclWired {
+    v2.std.compilers.target_model.ProducedDeclUnwired => false
+    v2.std.compilers.target_model.ProducedDeclWired {
       render_rows: rows,
       scaffold_relation_rule_name: _,
       scaffold_base_row: _
     } =>
       match pdp_rendered_scaffold(rows: rows) {
-        Accepted { value: scaffold, diagnostics: _ } =>
-          match list_at_optional(xs: scaffold.prefix, index: 0) {
-            Present { value: token } =>
+        v2.std.diagnostic.Accepted { value: scaffold, diagnostics: _ } =>
+          match std.algebra.list_at_optional(xs: scaffold.prefix, index: 0) {
+            std.optional.Present { value: token } =>
               match token {
-                FixedToken { token_class: tc } => tc == pdp_marker_token_class()
+                v2.std.compilers.target_model.FixedToken { token_class: tc } => tc == pdp_marker_token_class()
                 _ => false
               }
-            Absent => false
+            std.optional.Absent => false
           }
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
   }
 }
 
-fn pdp_after_value_semantics(support: ProducedDeclSupport) -> Bool {
-  match target_model_augment_value_semantics_carriers(
+fn pdp_after_value_semantics(support: v2.std.compilers.target_model.ProducedDeclSupport) -> Bool {
+  match v2.std.compilers.target_model.target_model_augment_value_semantics_carriers(
     target: pdp_target_with(support: support),
     extra_atoms: [^pdp_extra_atom]
   ) {
-    Accepted { value: augmented, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: augmented, diagnostics: _ } =>
       pdp_renderer_executes(target: augmented)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn pdp_ownership_row() -> TargetUseSiteOwnershipRealization {
-  TargetUseSiteOwnershipRealization {
-    source_carrier: target_model_type_atom_node(identity: ^pdp_carrier),
-    source_projection: UseSiteOwnershipExactCarrier,
-    use_site: OwnershipAtFunctionReturn,
-    reference_layer: ReferenceLayerOwned,
+fn pdp_ownership_row() -> v2.std.compilers.target_model.TargetUseSiteOwnershipRealization {
+  v2.std.compilers.target_model.TargetUseSiteOwnershipRealization {
+    source_carrier: v2.std.compilers.target_model.target_model_type_atom_node(identity: ^pdp_carrier),
+    source_projection: v2.std.compilers.target_model.UseSiteOwnershipExactCarrier,
+    use_site: v2.std.compilers.target_model.OwnershipAtFunctionReturn,
+    reference_layer: v2.std.compilers.target_model.ReferenceLayerOwned,
     display_name: ^pdp_display
   }
 }
 
-fn pdp_after_use_site_ownership(support: ProducedDeclSupport) -> Bool {
-  match target_model_augment_use_site_ownership_catalog(
+fn pdp_after_use_site_ownership(support: v2.std.compilers.target_model.ProducedDeclSupport) -> Bool {
+  match v2.std.compilers.target_model.target_model_augment_use_site_ownership_catalog(
     target: pdp_target_with(support: support),
     derived_rows: [pdp_ownership_row()]
   ) {
-    Accepted { value: augmented, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: augmented, diagnostics: _ } =>
       pdp_renderer_executes(target: augmented)
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -136,43 +104,43 @@ test fn produced_decl_support_survives_augmentation() -> Bool {
   pdp_renderer_executes(target: pdp_target_with(support: pdp_wired_support()))
     && pdp_after_value_semantics(support: pdp_wired_support())
     && pdp_after_use_site_ownership(support: pdp_wired_support())
-    && !pdp_after_value_semantics(support: ProducedDeclUnwired)
-    && !pdp_after_use_site_ownership(support: ProducedDeclUnwired)
+    && !pdp_after_value_semantics(support: v2.std.compilers.target_model.ProducedDeclUnwired)
+    && !pdp_after_use_site_ownership(support: v2.std.compilers.target_model.ProducedDeclUnwired)
 }
 
-fn produced_decl_support_type_as_itself(type_node: Node) -> Outcome<Symbol> {
+fn produced_decl_support_type_as_itself(type_node: v2.std.node.Node) -> v2.std.diagnostic.Outcome<v2.std.node.Symbol> {
   match type_node.kind {
-    TypeNode { connective: Atom { identity: id } } => Accepted { value: id, diagnostics: None }
-    _ => Accepted { value: ^produced_decl_support_non_atom_type, diagnostics: None }
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => v2.std.diagnostic.Accepted { value: id, diagnostics: v2.std.diagnostic.None }
+    _ => v2.std.diagnostic.Accepted { value: ^produced_decl_support_non_atom_type, diagnostics: v2.std.diagnostic.None }
   }
 }
 
-fn pdp_string_length_call() -> TargetValueExpression {
-  target_value_expression_resolved_primitive_call(
+fn pdp_string_length_call() -> v2.std.compilers.target_model.TargetValueExpression {
+  v2.std.compilers.target_model.target_value_expression_resolved_primitive_call(
     callee: ^string_length,
-    args: [target_value_expression_binding_ref(binding: ^rust_binding_param_x)]
+    args: [v2.std.compilers.target_model.target_value_expression_binding_ref(binding: ^rust_binding_param_x)]
   )
 }
 
-fn pdp_primitive_realizes_from(target: TargetModel) -> Bool {
-  match target_value_expression_tokens_from_target(
+fn pdp_primitive_realizes_from(target: v2.std.compilers.target_model.TargetModel) -> Bool {
+  match v2.std.compilers.target_model.target_value_expression_tokens_from_target(
     expr: pdp_string_length_call(),
     target: target,
-    projection: rust_value_expression_projection()
+    projection: v2.extdeps.languages.rust.rust_value_expression_projection()
   ) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn primitive_realizations_survive_both_augmenters() -> Bool {
-  pdp_primitive_realizes_from(target: rust_target_model())
-    && match target_model_augment_value_semantics_carriers(target: rust_target_model(), extra_atoms: [^pdp_extra_atom]) {
-      Accepted { value: t, diagnostics: _ } => pdp_primitive_realizes_from(target: t)
-      Rejected { diagnostics: _ } => false
+  pdp_primitive_realizes_from(target: v2.extdeps.languages.rust.rust_target_model())
+    && match v2.std.compilers.target_model.target_model_augment_value_semantics_carriers(target: v2.extdeps.languages.rust.rust_target_model(), extra_atoms: [^pdp_extra_atom]) {
+      v2.std.diagnostic.Accepted { value: t, diagnostics: _ } => pdp_primitive_realizes_from(target: t)
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
     }
-    && match target_model_augment_use_site_ownership_catalog(target: rust_target_model(), derived_rows: [pdp_ownership_row()]) {
-      Accepted { value: t, diagnostics: _ } => pdp_primitive_realizes_from(target: t)
-      Rejected { diagnostics: _ } => false
+    && match v2.std.compilers.target_model.target_model_augment_use_site_ownership_catalog(target: v2.extdeps.languages.rust.rust_target_model(), derived_rows: [pdp_ownership_row()]) {
+      v2.std.diagnostic.Accepted { value: t, diagnostics: _ } => pdp_primitive_realizes_from(target: t)
+      v2.std.diagnostic.Rejected { diagnostics: _ } => false
     }
 }

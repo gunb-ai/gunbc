@@ -1,82 +1,61 @@
 module extdeps.tools.curl
 
-import std.optional { Absent, Present }
-import std.nat { Nat }
-import std.decl_ref { decl_ref }
-import extdeps.exec.program { ProgramIdentity, cataloged_program }
-import extdeps.posix.utility_syntax { separate_option_argument, short_option_prefix }
-import extdeps.tools.curl_options {
-  curl_manual, curl_fail_silent_location_flag, curl_fail_silent_show_error_location_flag,
-  curl_fail_location_flag, curl_output_option, curl_retry_option, curl_url_option,
-}
 
-import std.types { String, NonEmptyStr, Bool, List, FilePath, Int, HttpStatus, http_status_of, Unit }
-import std.algebra { trim, Less, Equal, Greater, length, list_push }
-import std.resources { Network }
-import std.measure { Second, second, second_count, Microsecond, microsecond, microsecond_count }
-import extdeps.version.semver { SemVerVersion, semver_compare, semver_core_of_dotted, semver_minimum_of_constraint }
-import std.checked_arithmetic { checked_int_to_nat }
-import extdeps.version { VersionConstraint }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.object_storage { ObjectEntityTag, ObjectPutPrecondition, PutUnconditional, PutIfAbsent, PutIfMatch }
-import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.tools { CliTool, SourceApt }
-import extdeps.package_managers.apt { apt_bin_dir, package_curl }
 
-data extdeps_external_authority_anchor: ExternalAuthority = curl_manual
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.tools.curl_options.curl_manual
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef { declaration: decl_ref(module_path: "extdeps.tools.curl", decl_name: "curl_program") },
-  first_citation: curl_manual,
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef { declaration: std.decl_ref.decl_ref(module_path: "extdeps.tools.curl", decl_name: "curl_program") },
+  first_citation: extdeps.tools.curl_options.curl_manual,
   further_citations: [],
 }
 
-data curl_pinned_version: VersionConstraint = ">= 7.68"
+data curl_pinned_version: extdeps.version.VersionConstraint = ">= 7.68"
 
-data curl_cli_tool: CliTool = CliTool {
+data curl_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: curl_program(),
-  min_version: Present { value: curl_pinned_version },
-  installable_via: [SourceApt { package: package_curl, bin_dir: apt_bin_dir }],
+  min_version: std.optional.Present { value: curl_pinned_version },
+  installable_via: [extdeps.tools.SourceApt { package: extdeps.package_managers.apt.package_curl, bin_dir: extdeps.package_managers.apt.apt_bin_dir }],
 }
 
-data curl_unreachable_exit_statuses: List<String> = ["6", "7", "28", "35", "52", "56"]
+data curl_unreachable_exit_statuses: std.types.List<String> = ["6", "7", "28", "35", "52", "56"]
 
 fn curl_exit_status_is_unreachable(status: String) -> Bool {
   any(curl_unreachable_exit_statuses, s => s == status)
 }
 
-data curl_localhost_connect_timeout: Second = second(count: 2)
+data curl_localhost_connect_timeout: std.measure.Second = std.measure.second(count: 2)
 
-data curl_localhost_max_time: Second = second(count: 5)
+data curl_localhost_max_time: std.measure.Second = std.measure.second(count: 5)
 
-fn curl_program() -> ProgramIdentity = cataloged_program(invocation: "curl")
+fn curl_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "curl")
 
-fn curl_bounded_get_argv(url: String, connect_timeout: Second, max_time: Second) -> List<String> {
+fn curl_bounded_get_argv(url: String, connect_timeout: std.measure.Second, max_time: std.measure.Second) -> std.types.List<String> {
   [
     curl_program().invocation as String, "-fsS",
-    "--connect-timeout", to_string(second_count(s: connect_timeout)),
-    "--max-time", to_string(second_count(s: max_time)),
+    "--connect-timeout", to_string(std.measure.second_count(s: connect_timeout)),
+    "--max-time", to_string(std.measure.second_count(s: max_time)),
     url,
   ]
 }
 
-fn curl_bounded_get_command(url: String, connect_timeout: Second, max_time: Second) -> ArgvCommand {
-  argv_command(program: curl_program(), arguments: curl_bounded_get_argv(url: url, connect_timeout: connect_timeout, max_time: max_time).skip(n: 1))
+fn curl_bounded_get_command(url: String, connect_timeout: std.measure.Second, max_time: std.measure.Second) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: curl_program(), arguments: curl_bounded_get_argv(url: url, connect_timeout: connect_timeout, max_time: max_time).skip(n: 1))
 }
 
-fn curl_pinned_get_command(url: String, ca_file: String, connect_to: String, connect_timeout: Second, max_time: Second) -> ArgvCommand {
-  argv_command(program: curl_program(), arguments: [
+fn curl_pinned_get_command(url: String, ca_file: String, connect_to: String, connect_timeout: std.measure.Second, max_time: std.measure.Second) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: curl_program(), arguments: [
     "-fsS", "--cacert", ca_file, "--connect-to", connect_to,
-    "--connect-timeout", to_string(second_count(s: connect_timeout)),
-    "--max-time", to_string(second_count(s: max_time)),
+    "--connect-timeout", to_string(std.measure.second_count(s: connect_timeout)),
+    "--max-time", to_string(std.measure.second_count(s: max_time)),
     url,
   ])
 }
 
-fn curl_cacert_get_with_header_file_command(url: String, ca_file: String, header_file: String, max_time: Second) -> ArgvCommand {
-  argv_command(program: curl_program(), arguments: [
+fn curl_cacert_get_with_header_file_command(url: String, ca_file: String, header_file: String, max_time: std.measure.Second) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: curl_program(), arguments: [
     "-fsS", "--cacert", ca_file, "-H", join(["@", header_file], ""),
-    "--max-time", to_string(second_count(s: max_time)),
+    "--max-time", to_string(std.measure.second_count(s: max_time)),
     url,
   ])
 }
@@ -84,34 +63,34 @@ fn curl_cacert_get_with_header_file_command(url: String, ca_file: String, header
 type CurlFileDownloadMode
   = CurlQuietDownload
   | CurlDownloadShowingErrors
-  | CurlRetryingDownload { retries: Nat }
+  | CurlRetryingDownload { retries: std.nat.Nat }
 
-fn curl_file_download_command(url: String, destination: String, mode: CurlFileDownloadMode) -> ArgvCommand {
-  let output = separate_option_argument(option: curl_output_option, argument: destination)
-  let source = if starts_with(s: url, prefix: short_option_prefix) {
-    separate_option_argument(option: curl_url_option, argument: url)
+fn curl_file_download_command(url: String, destination: String, mode: CurlFileDownloadMode) -> extdeps.exec.command.ArgvCommand {
+  let output = extdeps.posix.utility_syntax.separate_option_argument(option: extdeps.tools.curl_options.curl_output_option, argument: destination)
+  let source = if starts_with(s: url, prefix: extdeps.posix.utility_syntax.short_option_prefix) {
+    extdeps.posix.utility_syntax.separate_option_argument(option: extdeps.tools.curl_options.curl_url_option, argument: url)
   } else { [url] }
   let arguments = match mode {
-    CurlQuietDownload => concat([curl_fail_silent_location_flag.spelling as String], concat(output, source))
-    CurlDownloadShowingErrors => concat([curl_fail_silent_show_error_location_flag.spelling as String], concat(source, output))
+    CurlQuietDownload => concat([extdeps.tools.curl_options.curl_fail_silent_location_flag.spelling as String], concat(output, source))
+    CurlDownloadShowingErrors => concat([extdeps.tools.curl_options.curl_fail_silent_show_error_location_flag.spelling as String], concat(source, output))
     CurlRetryingDownload { retries: n } => concat(
-      [curl_fail_location_flag.spelling as String],
-      concat(separate_option_argument(option: curl_retry_option, argument: to_string(n)), concat(output, source)),
+      [extdeps.tools.curl_options.curl_fail_location_flag.spelling as String],
+      concat(extdeps.posix.utility_syntax.separate_option_argument(option: extdeps.tools.curl_options.curl_retry_option, argument: to_string(n)), concat(output, source)),
     )
   }
-  argv_command(program: curl_program(), arguments: arguments)
+  extdeps.exec.command.argv_command(program: curl_program(), arguments: arguments)
 }
 
-fn curl_download_command(url: String, destination: String) -> ArgvCommand {
+fn curl_download_command(url: String, destination: String) -> extdeps.exec.command.ArgvCommand {
   curl_file_download_command(url: url, destination: destination, mode: CurlQuietDownload)
 }
 
 fn curl_bmcweb_session_login_command(
-  bmc_host: NonEmptyStr,
-  request_body_file: NonEmptyStr,
-  response_path: NonEmptyStr,
-) -> ArgvCommand {
-  argv_command(
+  bmc_host: std.types.NonEmptyStr,
+  request_body_file: std.types.NonEmptyStr,
+  response_path: std.types.NonEmptyStr,
+) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: curl_program(),
     arguments: [
       "-sk",
@@ -127,10 +106,10 @@ fn curl_bmcweb_session_login_command(
 fn curl_ftps_upload_command(
   url: String,
   local_path: String,
-  netrc_path: FilePath,
+  netrc_path: std.types.FilePath,
   skip_verification: Bool,
-) -> ArgvCommand {
-  argv_command(
+) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: curl_program(),
     arguments: concat(
       ["-fsS", "--ssl-reqd", "--netrc-file", netrc_path as String, "-T", local_path],
@@ -139,23 +118,23 @@ fn curl_ftps_upload_command(
   )
 }
 
-data curl_aws_sigv4_min_version: VersionConstraint = ">= 7.75"
+data curl_aws_sigv4_min_version: extdeps.version.VersionConstraint = ">= 7.75"
 
-data curl_aws_sigv4_cli_tool: CliTool = CliTool {
+data curl_aws_sigv4_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: curl_program(),
-  min_version: Present { value: curl_aws_sigv4_min_version },
-  installable_via: [SourceApt { package: package_curl, bin_dir: apt_bin_dir }],
+  min_version: std.optional.Present { value: curl_aws_sigv4_min_version },
+  installable_via: [extdeps.tools.SourceApt { package: extdeps.package_managers.apt.package_curl, bin_dir: extdeps.package_managers.apt.apt_bin_dir }],
 }
 
-data curl_write_out_header_min_version: VersionConstraint = ">= 7.84"
+data curl_write_out_header_min_version: extdeps.version.VersionConstraint = ">= 7.84"
 
-data curl_s3_entity_tag_cli_tool: CliTool = CliTool {
+data curl_s3_entity_tag_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: curl_program(),
-  min_version: Present { value: curl_write_out_header_min_version },
-  installable_via: [SourceApt { package: package_curl, bin_dir: apt_bin_dir }],
+  min_version: std.optional.Present { value: curl_write_out_header_min_version },
+  installable_via: [extdeps.tools.SourceApt { package: extdeps.package_managers.apt.package_curl, bin_dir: extdeps.package_managers.apt.apt_bin_dir }],
 }
 
-fn curl_aws_sigv4_s3_provider(region: NonEmptyStr) -> String {
+fn curl_aws_sigv4_s3_provider(region: std.types.NonEmptyStr) -> String {
   join(["aws:amz:", region as String, ":s3"], "")
 }
 
@@ -164,30 +143,30 @@ data curl_http_code_write_out_format: String = "%\{http_code\}"
 data curl_http_code_after_newline_write_out_format: String = "\n%\{http_code\}"
 
 type CurlWriteOutHttpStatus
-  = CurlWroteHttpStatus { status: HttpStatus }
-  | CurlWroteNoHttpStatus { cause: NonEmptyStr }
+  = CurlWroteHttpStatus { status: std.types.HttpStatus }
+  | CurlWroteNoHttpStatus { cause: std.types.NonEmptyStr }
 
 fn classify_curl_write_out_stdout(stdout: String) -> CurlWriteOutHttpStatus {
-  let code = trim(s: stdout)
+  let code = std.algebra.trim(s: stdout)
   match parse_int(s: code) {
-    Present { value: n } => match http_status_of(n: n) {
-      Present { value: status } => CurlWroteHttpStatus { status: status }
-      Absent => CurlWroteNoHttpStatus {
-        cause: "curl write-out printed a status outside HTTP's range" as NonEmptyStr,
+    std.optional.Present { value: n } => match std.types.http_status_of(n: n) {
+      std.optional.Present { value: status } => CurlWroteHttpStatus { status: status }
+      std.optional.Absent => CurlWroteNoHttpStatus {
+        cause: "curl write-out printed a status outside HTTP's range" as std.types.NonEmptyStr,
       }
     }
-    Absent => CurlWroteNoHttpStatus {
-      cause: "curl write-out stdout was not an HTTP status" as NonEmptyStr,
+    std.optional.Absent => CurlWroteNoHttpStatus {
+      cause: "curl write-out stdout was not an HTTP status" as std.types.NonEmptyStr,
     }
   }
 }
 
 fn classify_curl_http_code_after_newline(stdout: String) -> CurlWriteOutHttpStatus {
   match split(s: stdout, delimiter: "\n").last() {
-    Absent => CurlWroteNoHttpStatus {
-      cause: "curl wrote no newline-delimited HTTP status" as NonEmptyStr,
+    std.optional.Absent => CurlWroteNoHttpStatus {
+      cause: "curl wrote no newline-delimited HTTP status" as std.types.NonEmptyStr,
     }
-    Present { value: line } => classify_curl_write_out_stdout(stdout: line)
+    std.optional.Present { value: line } => classify_curl_write_out_stdout(stdout: line)
   }
 }
 
@@ -203,22 +182,22 @@ type CurlCookieJarRow {
 }
 
 type CurlCookieJarRead
-  = CurlCookieJarParsed { rows: List<CurlCookieJarRow> }
-  | CurlCookieJarMalformedRow { row_number: Int, cause: NonEmptyStr }
+  = CurlCookieJarParsed { rows: std.types.List<CurlCookieJarRow> }
+  | CurlCookieJarMalformedRow { row_number: Int, cause: std.types.NonEmptyStr }
 
 data curl_cookie_jar_http_only_prefix: String = "#HttpOnly_"
 
 fn curl_cookie_jar_flag(token: String) -> Bool? {
   if token == "TRUE" {
-    Present { value: true }
+    std.optional.Present { value: true }
   } else if token == "FALSE" {
-    Present { value: false }
+    std.optional.Present { value: false }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn curl_cookie_jar_field(fields: List<String>, at: Int) -> String {
+fn curl_cookie_jar_field(fields: std.types.List<String>, at: Int) -> String {
   match fields |> get(at) {
     null => ""
     token => token
@@ -228,18 +207,18 @@ fn curl_cookie_jar_field(fields: List<String>, at: Int) -> String {
 fn curl_cookie_jar_row_of(line: String) -> CurlCookieJarRow? {
   let fields = split(s: line, delimiter: "\t")
   if count(fields) != 7 {
-    Absent
+    std.optional.Absent
   } else {
     let http_only = starts_with(s: line, prefix: curl_cookie_jar_http_only_prefix)
     let domain = curl_cookie_jar_field(fields: fields, at: 0)
     match curl_cookie_jar_flag(token: curl_cookie_jar_field(fields: fields, at: 1)) {
-      Absent => Absent
-      Present { value: include_subdomains } => match curl_cookie_jar_flag(token: curl_cookie_jar_field(fields: fields, at: 3)) {
-        Absent => Absent
-        Present { value: secure } => match parse_int(s: curl_cookie_jar_field(fields: fields, at: 4)) {
-          Absent => Absent
-          Present { value: expiry } => Present { value: CurlCookieJarRow {
-            domain: if http_only { substring(s: domain, start: length(curl_cookie_jar_http_only_prefix), end: length(domain)) } else { domain },
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: include_subdomains } => match curl_cookie_jar_flag(token: curl_cookie_jar_field(fields: fields, at: 3)) {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: secure } => match parse_int(s: curl_cookie_jar_field(fields: fields, at: 4)) {
+          std.optional.Absent => std.optional.Absent
+          std.optional.Present { value: expiry } => std.optional.Present { value: CurlCookieJarRow {
+            domain: if http_only { substring(s: domain, start: std.algebra.length(curl_cookie_jar_http_only_prefix), end: std.algebra.length(domain)) } else { domain },
             include_subdomains: include_subdomains,
             path: curl_cookie_jar_field(fields: fields, at: 2),
             secure: secure,
@@ -254,18 +233,18 @@ fn curl_cookie_jar_row_of(line: String) -> CurlCookieJarRow? {
   }
 }
 
-fn curl_cookie_jar_candidate_lines(jar_text: String) -> List<String> {
+fn curl_cookie_jar_candidate_lines(jar_text: String) -> std.types.List<String> {
   split(s: jar_text, delimiter: "\n")
-    |> filter(line => length(line) > 0)
+    |> filter(line => std.algebra.length(line) > 0)
     |> filter(line => !starts_with(s: line, prefix: "#") || starts_with(s: line, prefix: curl_cookie_jar_http_only_prefix))
 }
 
-fn curl_cookie_jar_rows_from(lines: List<String>, at: Int, acc: List<CurlCookieJarRow>) -> CurlCookieJarRead {
+fn curl_cookie_jar_rows_from(lines: std.types.List<String>, at: Int, acc: std.types.List<CurlCookieJarRow>) -> CurlCookieJarRead {
   match lines |> get(at) {
     null => CurlCookieJarParsed { rows: acc }
     line => match curl_cookie_jar_row_of(line: line) {
-      Absent => CurlCookieJarMalformedRow { row_number: at + 1, cause: "not seven tab-separated fields with TRUE|FALSE flags and an integer expiry" as NonEmptyStr }
-      Present { value: row } => curl_cookie_jar_rows_from(lines: lines, at: at + 1, acc: list_push(acc, row))
+      std.optional.Absent => CurlCookieJarMalformedRow { row_number: at + 1, cause: "not seven tab-separated fields with TRUE|FALSE flags and an integer expiry" as std.types.NonEmptyStr }
+      std.optional.Present { value: row } => curl_cookie_jar_rows_from(lines: lines, at: at + 1, acc: std.algebra.list_push(acc, row))
     }
   }
 }
@@ -275,8 +254,8 @@ fn curl_cookie_jar_read(jar_text: String) -> CurlCookieJarRead {
 }
 
 type CurlConfigLine
-  = CurlConfigFlag { option: NonEmptyStr }
-  | CurlConfigValue { option: NonEmptyStr, value: String }
+  = CurlConfigFlag { option: std.types.NonEmptyStr }
+  | CurlConfigValue { option: std.types.NonEmptyStr, value: String }
 
 fn curl_config_quoted(s: String) -> String {
   let escaped_backslash = join(split(s: s, delimiter: "\\"), "\\\\")
@@ -291,53 +270,53 @@ fn curl_config_line_text(l: CurlConfigLine) -> String {
   }
 }
 
-fn curl_config_text(lines: List<CurlConfigLine>) -> String {
+fn curl_config_text(lines: std.types.List<CurlConfigLine>) -> String {
   join(map(lines, l => concat(curl_config_line_text(l: l), "\n")), "")
 }
 
 type CurlDumpedResponse {
-  header_lines: List<String>
+  header_lines: std.types.List<String>
   body: String
   status: CurlWriteOutHttpStatus
 }
 
-fn curl_first_blank_line(lines: List<String>, i: Int) -> Int {
+fn curl_first_blank_line(lines: std.types.List<String>, i: Int) -> Int {
   match lines.get(index: i) {
-    Absent => i
-    Present { value: l } => if trim(s: l) == "" { i } else { curl_first_blank_line(lines: lines, i: i + 1) }
+    std.optional.Absent => i
+    std.optional.Present { value: l } => if std.algebra.trim(s: l) == "" { i } else { curl_first_blank_line(lines: lines, i: i + 1) }
   }
 }
 
 fn curl_dumped_response(stdout: String) -> CurlDumpedResponse {
   let lines = split(s: stdout, delimiter: "\n")
   let blank = curl_first_blank_line(lines: lines, i: 0)
-  let last = length(lines) - 1
+  let last = std.algebra.length(lines) - 1
   CurlDumpedResponse {
-    header_lines: map(lines.take(n: blank), l => trim(s: l)),
+    header_lines: map(lines.take(n: blank), l => std.algebra.trim(s: l)),
     body: if blank + 1 >= last { "" } else { join(lines.skip(n: blank + 1).take(n: last - blank - 1), "\n") },
     status: classify_curl_http_code_after_newline(stdout: stdout),
   }
 }
 
-fn curl_dumped_header(header_lines: List<String>, lowercase_name: NonEmptyStr) -> String? {
+fn curl_dumped_header(header_lines: std.types.List<String>, lowercase_name: std.types.NonEmptyStr) -> String? {
   let prefix = concat(lowercase_name as String, ":")
   match filter(header_lines, l => starts_with(s: l, prefix: prefix)).get(index: 0) {
-    Absent => none
-    Present { value: l } => Present { value: trim(s: substring(s: l, start: string_length(prefix), end: string_length(l))) }
+    std.optional.Absent => none
+    std.optional.Present { value: l } => std.optional.Present { value: std.algebra.trim(s: substring(s: l, start: string_length(prefix), end: string_length(l))) }
   }
 }
 
 data curl_if_none_match_any_header: String = "If-None-Match: *"
 
-fn curl_if_match_header(tag: ObjectEntityTag) -> String {
+fn curl_if_match_header(tag: extdeps.object_storage.ObjectEntityTag) -> String {
   join(["If-Match: ", tag.value as String], "")
 }
 
-fn curl_put_precondition_arguments(precondition: ObjectPutPrecondition) -> List<String> {
+fn curl_put_precondition_arguments(precondition: extdeps.object_storage.ObjectPutPrecondition) -> std.types.List<String> {
   match precondition {
-    PutUnconditional => []
-    PutIfAbsent => ["-H", curl_if_none_match_any_header]
-    PutIfMatch { tag: t } => ["-H", curl_if_match_header(tag: t)]
+    extdeps.object_storage.PutUnconditional => []
+    extdeps.object_storage.PutIfAbsent => ["-H", curl_if_none_match_any_header]
+    extdeps.object_storage.PutIfMatch { tag: t } => ["-H", curl_if_match_header(tag: t)]
   }
 }
 
@@ -357,12 +336,12 @@ fn curl_s3_write_out_format(report: S3TransferReport) -> String {
 fn curl_sigv4_s3_upload_command(
   url: String,
   local_path: String,
-  netrc_path: FilePath,
-  sigv4_region: NonEmptyStr,
-  precondition: ObjectPutPrecondition,
+  netrc_path: std.types.FilePath,
+  sigv4_region: std.types.NonEmptyStr,
+  precondition: extdeps.object_storage.ObjectPutPrecondition,
   report: S3TransferReport,
-) -> ArgvCommand {
-  argv_command(
+) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: curl_program(),
     arguments: concat(
       [
@@ -383,11 +362,11 @@ fn curl_sigv4_s3_upload_command(
 fn curl_sigv4_s3_download_command(
   url: String,
   destination: String,
-  netrc_path: FilePath,
-  sigv4_region: NonEmptyStr,
+  netrc_path: std.types.FilePath,
+  sigv4_region: std.types.NonEmptyStr,
   report: S3TransferReport,
-) -> ArgvCommand {
-  argv_command(
+) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: curl_program(),
     arguments: [
       "-fsS",
@@ -400,8 +379,8 @@ fn curl_sigv4_s3_download_command(
   )
 }
 
-fn curl_sigv4_s3_delete_command(url: String, netrc_path: FilePath, sigv4_region: NonEmptyStr) -> ArgvCommand {
-  argv_command(
+fn curl_sigv4_s3_delete_command(url: String, netrc_path: std.types.FilePath, sigv4_region: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: curl_program(),
     arguments: [
       "-fsS",
@@ -415,26 +394,26 @@ fn curl_sigv4_s3_delete_command(url: String, netrc_path: FilePath, sigv4_region:
   )
 }
 
-data curl_trace_ids_min_version: VersionConstraint = ">= 8.2"
+data curl_trace_ids_min_version: extdeps.version.VersionConstraint = ">= 8.2"
 
-data curl_trace_ids_cli_tool: CliTool = CliTool {
+data curl_trace_ids_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: curl_program(),
-  min_version: Present { value: curl_trace_ids_min_version },
-  installable_via: [SourceApt { package: package_curl, bin_dir: apt_bin_dir }],
+  min_version: std.optional.Present { value: curl_trace_ids_min_version },
+  installable_via: [extdeps.tools.SourceApt { package: extdeps.package_managers.apt.package_curl, bin_dir: extdeps.package_managers.apt.apt_bin_dir }],
 }
 
 type S3ParallelUpload {
-  label: NonEmptyStr
+  label: std.types.NonEmptyStr
   url: String
   local_path: String
-  precondition: ObjectPutPrecondition
+  precondition: extdeps.object_storage.ObjectPutPrecondition
 }
 
-fn curl_parallel_write_out_format(label: NonEmptyStr) -> String {
+fn curl_parallel_write_out_format(label: std.types.NonEmptyStr) -> String {
   join([label as String, " %\{http_code\}\n"], "")
 }
 
-fn curl_sigv4_s3_parallel_upload_arguments(upload: S3ParallelUpload, netrc_path: FilePath, sigv4_region: NonEmptyStr) -> List<String> {
+fn curl_sigv4_s3_parallel_upload_arguments(upload: S3ParallelUpload, netrc_path: std.types.FilePath, sigv4_region: std.types.NonEmptyStr) -> std.types.List<String> {
   concat(
     [
       "-fsS",
@@ -447,56 +426,56 @@ fn curl_sigv4_s3_parallel_upload_arguments(upload: S3ParallelUpload, netrc_path:
   )
 }
 
-fn curl_sigv4_s3_parallel_upload_command(uploads: List<S3ParallelUpload>, netrc_path: FilePath, sigv4_region: NonEmptyStr, trace_path: FilePath) -> ArgvCommand {
-  argv_command(
+fn curl_sigv4_s3_parallel_upload_command(uploads: std.types.List<S3ParallelUpload>, netrc_path: std.types.FilePath, sigv4_region: std.types.NonEmptyStr, trace_path: std.types.FilePath) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: curl_program(),
     arguments: concat(
       ["-Z", "--parallel-immediate", "--trace-ascii", trace_path as String, "--trace-time", "--trace-ids"],
       fold(uploads, init: [], f: (acc, u) => concat(
-        if length(acc) == 0 { acc } else { concat(acc, ["--next"]) },
+        if std.algebra.length(acc) == 0 { acc } else { concat(acc, ["--next"]) },
         curl_sigv4_s3_parallel_upload_arguments(upload: u, netrc_path: netrc_path, sigv4_region: sigv4_region),
       )),
     ),
   )
 }
 
-fn curl_word_at(words: List<String>, index: Int) -> String {
+fn curl_word_at(words: std.types.List<String>, index: Int) -> String {
   match words.skip(n: index).first() {
-    Present { value: w } => w
-    Absent => ""
+    std.optional.Present { value: w } => w
+    std.optional.Absent => ""
   }
 }
 
 type CurlParallelTransferReport
-  = CurlParallelTransferReported { status: HttpStatus }
-  | CurlParallelTransferUnreported { cause: NonEmptyStr }
+  = CurlParallelTransferReported { status: std.types.HttpStatus }
+  | CurlParallelTransferUnreported { cause: std.types.NonEmptyStr }
 
-fn curl_parallel_report_of_fields(fields: List<String>) -> CurlParallelTransferReport {
-  if length(fields) != 2 {
+fn curl_parallel_report_of_fields(fields: std.types.List<String>) -> CurlParallelTransferReport {
+  if std.algebra.length(fields) != 2 {
     CurlParallelTransferUnreported { cause: "the transfer's write-out line does not have two fields" }
   } else {
     let code = curl_word_at(words: fields, index: 1)
     match parse_int(s: code) {
-      Absent => CurlParallelTransferUnreported { cause: join(["the transfer printed no HTTP status: ", code], "") as NonEmptyStr }
-      Present { value: n } =>
-        match http_status_of(n: n) {
-          Absent => CurlParallelTransferUnreported { cause: join(["no HTTP status was received (", code, ")"], "") as NonEmptyStr }
-          Present { value: status } => CurlParallelTransferReported { status: status }
+      std.optional.Absent => CurlParallelTransferUnreported { cause: join(["the transfer printed no HTTP status: ", code], "") as std.types.NonEmptyStr }
+      std.optional.Present { value: n } =>
+        match std.types.http_status_of(n: n) {
+          std.optional.Absent => CurlParallelTransferUnreported { cause: join(["no HTTP status was received (", code, ")"], "") as std.types.NonEmptyStr }
+          std.optional.Present { value: status } => CurlParallelTransferReported { status: status }
         }
     }
   }
 }
 
-fn curl_parallel_transfer_report(stdout: String, label: NonEmptyStr) -> CurlParallelTransferReport {
-  let lines = filter(map(split(s: stdout, delimiter: "\n"), l => split(s: trim(s: l), delimiter: " ")), ws => curl_word_at(words: ws, index: 0) == label as String)
-  if length(lines) == 0 {
-    CurlParallelTransferUnreported { cause: join(["no write-out line for transfer ", label as String], "") as NonEmptyStr }
-  } else if length(lines) > 1 {
-    CurlParallelTransferUnreported { cause: join(["more than one write-out line for transfer ", label as String], "") as NonEmptyStr }
+fn curl_parallel_transfer_report(stdout: String, label: std.types.NonEmptyStr) -> CurlParallelTransferReport {
+  let lines = filter(map(split(s: stdout, delimiter: "\n"), l => split(s: std.algebra.trim(s: l), delimiter: " ")), ws => curl_word_at(words: ws, index: 0) == label as String)
+  if std.algebra.length(lines) == 0 {
+    CurlParallelTransferUnreported { cause: join(["no write-out line for transfer ", label as String], "") as std.types.NonEmptyStr }
+  } else if std.algebra.length(lines) > 1 {
+    CurlParallelTransferUnreported { cause: join(["more than one write-out line for transfer ", label as String], "") as std.types.NonEmptyStr }
   } else {
     match lines.first() {
-      Present { value: fields } => curl_parallel_report_of_fields(fields: fields)
-      Absent => CurlParallelTransferUnreported { cause: join(["no write-out line for transfer ", label as String], "") as NonEmptyStr }
+      std.optional.Present { value: fields } => curl_parallel_report_of_fields(fields: fields)
+      std.optional.Absent => CurlParallelTransferUnreported { cause: join(["no write-out line for transfer ", label as String], "") as std.types.NonEmptyStr }
     }
   }
 }
@@ -508,37 +487,37 @@ type CurlTraceEventKind
   | CurlTraceOtherEvent
 
 type CurlTraceEvent {
-  at: Microsecond
-  transfer: NonEmptyStr
+  at: std.measure.Microsecond
+  transfer: std.types.NonEmptyStr
   kind: CurlTraceEventKind
-  body: List<String>
+  body: std.types.List<String>
 }
 
 type CurlTraceReading
-  = CurlTraceRead { events: List<CurlTraceEvent> }
-  | CurlTraceRefused { cause: NonEmptyStr }
+  = CurlTraceRead { events: std.types.List<CurlTraceEvent> }
+  | CurlTraceRefused { cause: std.types.NonEmptyStr }
 
-fn curl_trace_time_of_day(text: String) -> Microsecond? {
+fn curl_trace_time_of_day(text: String) -> std.measure.Microsecond? {
   let hms = split(s: text, delimiter: ":")
   let sec = split(s: curl_word_at(words: hms, index: 2), delimiter: ".")
-  if length(hms) != 3 || length(sec) != 2 || string_length(s: curl_word_at(words: sec, index: 1)) != 6 {
+  if std.algebra.length(hms) != 3 || std.algebra.length(sec) != 2 || string_length(s: curl_word_at(words: sec, index: 1)) != 6 {
     none
   } else {
     match parse_int(s: curl_word_at(words: hms, index: 0)) {
-      Absent => none
-      Present { value: h } =>
+      std.optional.Absent => none
+      std.optional.Present { value: h } =>
         match parse_int(s: curl_word_at(words: hms, index: 1)) {
-          Absent => none
-          Present { value: m } =>
+          std.optional.Absent => none
+          std.optional.Present { value: m } =>
             match parse_int(s: curl_word_at(words: sec, index: 0)) {
-              Absent => none
-              Present { value: s } =>
+              std.optional.Absent => none
+              std.optional.Present { value: s } =>
                 match parse_int(s: curl_word_at(words: sec, index: 1)) {
-                  Absent => none
-                  Present { value: u } =>
-                    match checked_int_to_nat(n: ((h * 60 + m) * 60 + s) * 1000000 + u) {
-                      Absent => none
-                      Present { value: n } => Present { value: microsecond(count: n) }
+                  std.optional.Absent => none
+                  std.optional.Present { value: u } =>
+                    match std.checked_arithmetic.checked_int_to_nat(n: ((h * 60 + m) * 60 + s) * 1000000 + u) {
+                      std.optional.Absent => none
+                      std.optional.Present { value: n } => std.optional.Present { value: std.measure.microsecond(count: n) }
                     }
                 }
             }
@@ -547,10 +526,10 @@ fn curl_trace_time_of_day(text: String) -> Microsecond? {
   }
 }
 
-fn curl_trace_transfer_of_tag(tag: String) -> NonEmptyStr? {
+fn curl_trace_transfer_of_tag(tag: String) -> std.types.NonEmptyStr? {
   if starts_with(s: tag, prefix: "[") == false { none } else {
     let id = curl_word_at(words: split(s: substring(s: tag, start: 1, end: string_length(s: tag)), delimiter: "-"), index: 0)
-    if id == "" { none } else { Present { value: id as NonEmptyStr } }
+    if id == "" { none } else { std.optional.Present { value: id as std.types.NonEmptyStr } }
   }
 }
 
@@ -562,53 +541,53 @@ fn curl_trace_kind_of(rest: String) -> CurlTraceEventKind {
 }
 
 fn curl_trace_dump_text(line: String) -> String? {
-  if string_length(s: line) >= 6 && substring(s: line, start: 4, end: 6) == ": " { Present { value: substring(s: line, start: 6, end: string_length(s: line)) } } else { none }
+  if string_length(s: line) >= 6 && substring(s: line, start: 4, end: 6) == ": " { std.optional.Present { value: substring(s: line, start: 6, end: string_length(s: line)) } } else { none }
 }
 
 type CurlTraceScan {
-  events: List<CurlTraceEvent>
+  events: std.types.List<CurlTraceEvent>
   open: CurlTraceEvent?
-  last_at: Microsecond
+  last_at: std.measure.Microsecond
   refused: String
 }
 
-fn curl_trace_close(scan: CurlTraceScan) -> List<CurlTraceEvent> {
+fn curl_trace_close(scan: CurlTraceScan) -> std.types.List<CurlTraceEvent> {
   match scan.open {
-    Absent => scan.events
-    Present { value: e } => concat(scan.events, [e])
+    std.optional.Absent => scan.events
+    std.optional.Present { value: e } => concat(scan.events, [e])
   }
 }
 
 fn curl_trace_step(scan: CurlTraceScan, line: String) -> CurlTraceScan {
-  if scan.refused != "" || trim(s: line) == "" { scan } else {
+  if scan.refused != "" || std.algebra.trim(s: line) == "" { scan } else {
     match curl_trace_dump_text(line: line) {
-      Present { value: text } =>
+      std.optional.Present { value: text } =>
         match scan.open {
-          Absent => CurlTraceScan { events: scan.events, open: none, last_at: scan.last_at, refused: "a dump line precedes any event" }
-          Present { value: e } =>
+          std.optional.Absent => CurlTraceScan { events: scan.events, open: none, last_at: scan.last_at, refused: "a dump line precedes any event" }
+          std.optional.Present { value: e } =>
             match e.kind {
-              CurlTraceSendData => CurlTraceScan { events: scan.events, open: Present { value: CurlTraceEvent { at: e.at, transfer: e.transfer, kind: e.kind, body: concat(e.body, [text]) } }, last_at: scan.last_at, refused: "" }
+              CurlTraceSendData => CurlTraceScan { events: scan.events, open: std.optional.Present { value: CurlTraceEvent { at: e.at, transfer: e.transfer, kind: e.kind, body: concat(e.body, [text]) } }, last_at: scan.last_at, refused: "" }
               CurlTraceSendHeader => scan
               CurlTraceRecvHeader => scan
               CurlTraceOtherEvent => scan
             }
         }
-      Absent => {
+      std.optional.Absent => {
         let words = split(s: line, delimiter: " ")
         match curl_trace_time_of_day(text: curl_word_at(words: words, index: 0)) {
-          Absent => CurlTraceScan { events: scan.events, open: scan.open, last_at: scan.last_at, refused: "a trace line is neither a stamped event nor a dump line" }
-          Present { value: at } =>
-            if microsecond_count(m: at) < microsecond_count(m: scan.last_at) {
+          std.optional.Absent => CurlTraceScan { events: scan.events, open: scan.open, last_at: scan.last_at, refused: "a trace line is neither a stamped event nor a dump line" }
+          std.optional.Present { value: at } =>
+            if std.measure.microsecond_count(m: at) < std.measure.microsecond_count(m: scan.last_at) {
               CurlTraceScan { events: scan.events, open: scan.open, last_at: scan.last_at, refused: "the trace clock stepped backwards" }
             } else {
               match curl_trace_transfer_of_tag(tag: curl_word_at(words: words, index: 1)) {
-                Absent => CurlTraceScan { events: scan.events, open: scan.open, last_at: scan.last_at, refused: "a stamped trace line names no transfer" }
-                Present { value: x } => {
+                std.optional.Absent => CurlTraceScan { events: scan.events, open: scan.open, last_at: scan.last_at, refused: "a stamped trace line names no transfer" }
+                std.optional.Present { value: x } => {
                   let prefix_length = string_length(s: curl_word_at(words: words, index: 0)) + string_length(s: curl_word_at(words: words, index: 1)) + 2
                   let rest = if string_length(s: line) > prefix_length { substring(s: line, start: prefix_length, end: string_length(s: line)) } else { "" }
                   CurlTraceScan {
                     events: curl_trace_close(scan: scan),
-                    open: Present { value: CurlTraceEvent { at: at, transfer: x, kind: curl_trace_kind_of(rest: rest), body: [] } },
+                    open: std.optional.Present { value: CurlTraceEvent { at: at, transfer: x, kind: curl_trace_kind_of(rest: rest), body: [] } },
                     last_at: at,
                     refused: "",
                   }
@@ -622,61 +601,61 @@ fn curl_trace_step(scan: CurlTraceScan, line: String) -> CurlTraceScan {
 }
 
 fn curl_trace_reading(trace: String) -> CurlTraceReading {
-  let scan = fold(split(s: trace, delimiter: "\n"), init: CurlTraceScan { events: [], open: none, last_at: microsecond(count: 0), refused: "" }, f: (acc, l) => curl_trace_step(scan: acc, line: l))
-  if scan.refused != "" { CurlTraceRefused { cause: scan.refused as NonEmptyStr } } else { CurlTraceRead { events: curl_trace_close(scan: scan) } }
+  let scan = fold(split(s: trace, delimiter: "\n"), init: CurlTraceScan { events: [], open: none, last_at: std.measure.microsecond(count: 0), refused: "" }, f: (acc, l) => curl_trace_step(scan: acc, line: l))
+  if scan.refused != "" { CurlTraceRefused { cause: scan.refused as std.types.NonEmptyStr } } else { CurlTraceRead { events: curl_trace_close(scan: scan) } }
 }
 
-fn curl_trace_transfer_sending(events: List<CurlTraceEvent>, text: NonEmptyStr) -> NonEmptyStr? {
+fn curl_trace_transfer_sending(events: std.types.List<CurlTraceEvent>, text: std.types.NonEmptyStr) -> std.types.NonEmptyStr? {
   let carriers = filter(events, e => match e.kind {
-    CurlTraceSendData => length(filter(e.body, b => string_contains(s: b, pattern: text as String))) > 0
+    CurlTraceSendData => std.algebra.length(filter(e.body, b => string_contains(s: b, pattern: text as String))) > 0
     CurlTraceSendHeader => false
     CurlTraceRecvHeader => false
     CurlTraceOtherEvent => false
   })
   match carriers.first() {
-    Absent => none
-    Present { value: first } =>
+    std.optional.Absent => none
+    std.optional.Present { value: first } =>
       if all(carriers, event => event.transfer == first.transfer) {
-        Present { value: first.transfer }
+        std.optional.Present { value: first.transfer }
       } else { none }
   }
 }
 
-fn curl_trace_instants(events: List<CurlTraceEvent>, transfer: NonEmptyStr, kind: CurlTraceEventKind) -> List<Microsecond> {
+fn curl_trace_instants(events: std.types.List<CurlTraceEvent>, transfer: std.types.NonEmptyStr, kind: CurlTraceEventKind) -> std.types.List<std.measure.Microsecond> {
   map(filter(events, e => (e.transfer as String) == (transfer as String) && e.kind == kind), e => e.at)
 }
 
-fn curl_version_command() -> ArgvCommand {
-  argv_command(program: curl_program(), arguments: ["--version"])
+fn curl_version_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: curl_program(), arguments: ["--version"])
 }
 
 type CurlVersionStanding
-  = CurlVersionMeetsPin { observed: SemVerVersion }
-  | CurlVersionBelowPin { observed: SemVerVersion, required: VersionConstraint }
-  | CurlVersionUnreadable { cause: NonEmptyStr }
+  = CurlVersionMeetsPin { observed: extdeps.version.semver.SemVerVersion }
+  | CurlVersionBelowPin { observed: extdeps.version.semver.SemVerVersion, required: extdeps.version.VersionConstraint }
+  | CurlVersionUnreadable { cause: std.types.NonEmptyStr }
 
-fn curl_installed_version(stdout: String) -> SemVerVersion? {
+fn curl_installed_version(stdout: String) -> extdeps.version.semver.SemVerVersion? {
   let first = curl_word_at(words: split(s: stdout, delimiter: "\n"), index: 0)
-  let words = split(s: trim(s: first), delimiter: " ")
+  let words = split(s: std.algebra.trim(s: first), delimiter: " ")
   if curl_word_at(words: words, index: 0) != "curl" { none } else {
-    semver_core_of_dotted(text: curl_word_at(words: split(s: curl_word_at(words: words, index: 1), delimiter: "-"), index: 0))
+    extdeps.version.semver.semver_core_of_dotted(text: curl_word_at(words: split(s: curl_word_at(words: words, index: 1), delimiter: "-"), index: 0))
   }
 }
 
-fn curl_version_standing(tool: CliTool, stdout: String) -> CurlVersionStanding {
+fn curl_version_standing(tool: extdeps.tools.CliTool, stdout: String) -> CurlVersionStanding {
   match curl_installed_version(stdout: stdout) {
-    Absent => CurlVersionUnreadable { cause: "curl --version printed no 'curl M.m.p' first line" }
-    Present { value: observed } =>
+    std.optional.Absent => CurlVersionUnreadable { cause: "curl --version printed no 'curl M.m.p' first line" }
+    std.optional.Present { value: observed } =>
       match tool.min_version {
-        Absent => CurlVersionUnreadable { cause: "the row carries no version floor to compare against" }
-        Present { value: c } =>
-          match semver_minimum_of_constraint(constraint: c) {
-            Absent => CurlVersionUnreadable { cause: join(["the row's constraint is not a '>= M.m' floor: ", c as String], "") as NonEmptyStr }
-            Present { value: floor } =>
-              match semver_compare(a: observed, b: floor) {
-                Less => CurlVersionBelowPin { observed: observed, required: c }
-                Equal => CurlVersionMeetsPin { observed: observed }
-                Greater => CurlVersionMeetsPin { observed: observed }
+        std.optional.Absent => CurlVersionUnreadable { cause: "the row carries no version floor to compare against" }
+        std.optional.Present { value: c } =>
+          match extdeps.version.semver.semver_minimum_of_constraint(constraint: c) {
+            std.optional.Absent => CurlVersionUnreadable { cause: join(["the row's constraint is not a '>= M.m' floor: ", c as String], "") as std.types.NonEmptyStr }
+            std.optional.Present { value: floor } =>
+              match extdeps.version.semver.semver_compare(a: observed, b: floor) {
+                std.algebra.Less => CurlVersionBelowPin { observed: observed, required: c }
+                std.algebra.Equal => CurlVersionMeetsPin { observed: observed }
+                std.algebra.Greater => CurlVersionMeetsPin { observed: observed }
               }
           }
       }
@@ -727,8 +706,8 @@ fn curl_exit_outcome_name(outcome: CurlExitOutcome) -> String {
 
 service curl.HttpSignature {
   operation SignedGet {
-    requires Network
-    input { url: NonEmptyStr, date: NonEmptyStr, authorization: NonEmptyStr, max_seconds: NonEmptyStr }
+    requires std.resources.Network
+    input { url: std.types.NonEmptyStr, date: std.types.NonEmptyStr, authorization: std.types.NonEmptyStr, max_seconds: std.types.NonEmptyStr }
     output {
       exit_code: Int from "exit_code"
       stdout: String from "stdout"
@@ -745,14 +724,14 @@ service curl.HttpSignature {
   }
 
   operation SignedPostJson {
-    requires Network
+    requires std.resources.Network
     input {
-      url: NonEmptyStr,
-      date: NonEmptyStr,
-      authorization: NonEmptyStr,
-      max_seconds: NonEmptyStr,
-      content_sha256: NonEmptyStr,
-      retry_token: NonEmptyStr,
+      url: std.types.NonEmptyStr,
+      date: std.types.NonEmptyStr,
+      authorization: std.types.NonEmptyStr,
+      max_seconds: std.types.NonEmptyStr,
+      content_sha256: std.types.NonEmptyStr,
+      retry_token: std.types.NonEmptyStr,
       body: String,
     }
     output {
@@ -786,7 +765,7 @@ fn curl_dumped_header_value(dump: String, name: String) -> String {
   let n = string_length(prefix)
   fold(split(s: dump, delimiter: "\n"), init: "", f: (acc, line) =>
     if string_length(line) > n && curl_ascii_lower_from(s: substring(s: line, start: 0, end: n), i: 0, acc: "") == prefix {
-      trim(s: substring(s: line, start: n, end: string_length(line)))
+      std.algebra.trim(s: substring(s: line, start: n, end: string_length(line)))
     } else {
       acc
     }
@@ -805,12 +784,12 @@ type CurlSignedRun {
   stderr: String
 }
 
-fn curl_http_signature_get(url: NonEmptyStr, date: NonEmptyStr, authorization: NonEmptyStr, max_time: Second) -> CurlSignedRun uses net: Network {
-  let run = curl.HttpSignature.SignedGet(url: url, date: date, authorization: authorization, max_seconds: to_string(second_count(s: max_time)) as NonEmptyStr)
+fn curl_http_signature_get(url: std.types.NonEmptyStr, date: std.types.NonEmptyStr, authorization: std.types.NonEmptyStr, max_time: std.measure.Second) -> CurlSignedRun uses net: Network {
+  let run = curl.HttpSignature.SignedGet(url: url, date: date, authorization: authorization, max_seconds: to_string(std.measure.second_count(s: max_time)) as std.types.NonEmptyStr)
   CurlSignedRun { exit_code: run.exit_code, stdout: run.stdout, stderr: run.stderr }
 }
 
-fn curl_http_signature_post_json(url: NonEmptyStr, date: NonEmptyStr, authorization: NonEmptyStr, max_time: Second, content_sha256: NonEmptyStr, retry_token: NonEmptyStr, body: String) -> CurlSignedRun uses net: Network {
-  let run = curl.HttpSignature.SignedPostJson(url: url, date: date, authorization: authorization, max_seconds: to_string(second_count(s: max_time)) as NonEmptyStr, content_sha256: content_sha256, retry_token: retry_token, body: body)
+fn curl_http_signature_post_json(url: std.types.NonEmptyStr, date: std.types.NonEmptyStr, authorization: std.types.NonEmptyStr, max_time: std.measure.Second, content_sha256: std.types.NonEmptyStr, retry_token: std.types.NonEmptyStr, body: String) -> CurlSignedRun uses net: Network {
+  let run = curl.HttpSignature.SignedPostJson(url: url, date: date, authorization: authorization, max_seconds: to_string(std.measure.second_count(s: max_time)) as std.types.NonEmptyStr, content_sha256: content_sha256, retry_token: retry_token, body: body)
   CurlSignedRun { exit_code: run.exit_code, stdout: run.stdout, stderr: run.stderr }
 }

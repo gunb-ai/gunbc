@@ -1,57 +1,5 @@
 module v2.extdeps.languages.llvm_ir
 
-import std.types { List, Map }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.extdeps.languages.fidelity { FidelityDisposition }
-import v2.std.grammar {
-  StampClass,
-  StampBinding,
-  FormalProduction,
-  ParseGrammar,
-  GrammarExpr,
-  GrammarProduction,
-  GrammarRoot,
-  GrammarSchema,
-  GrammarSchemaProbe,
-  GrammarSchemaProbeBinding,
-  ModeledGrammar,
-  grammar_atom,
-  grammar_empty_sync_tokens,
-  grammar_formal_nonterminal,
-  grammar_formal_terminal
-}
-import v2.std.compilers.lexing {
-  CharClassPattern,
-  IdentContinueChar,
-  IdentStartChar,
-  KeywordPattern,
-  LexPattern,
-  LexRule,
-  LexRuleSet,
-  LexRules,
-  LiteralPattern,
-  ModeledLexRules,
-  OneOrMorePattern,
-  RepeatPattern,
-  SequencePattern,
-  TokenRule,
-  TriviaRule,
-  WhitespaceChar
-}
-import std.algebra { Empty, list_append, list_snoc_item, fold_list, empty_map, map_insert }
-import v2.std.cardinality { NonZeroNat }
-import std.optional { Absent, Present }
-import v2.std.model_core {
-  EffectSemanticsDecl,
-  ModelCore,
-  PartialitySemanticsDecl,
-  PrimitiveFactBundle,
-  ModelCoreFactAxisEncoding,
-  ModelCoreFactAxisSurfaceSpelling,
-  ModelCoreFactAxisWidth
-}
-import std.nat { Nat }
-import v2.std.node { Atom, Conj, Edge, Authored, Node, Symbol, TypeNode, NotADeclaration }
 
 type FloatKind
   = HalfFloat
@@ -67,14 +15,14 @@ type LlvmType
   | LabelType
   | TokenType
   | MetadataType
-  | IntegerType { bits: NonZeroNat }
+  | IntegerType { bits: v2.std.cardinality.NonZeroNat }
   | FloatingType { kind: FloatKind }
   | PointerType { address_space: std.nat.Nat }
-  | VectorType { element: LlvmType, count: NonZeroNat, scalable: VectorScaling }
+  | VectorType { element: LlvmType, count: v2.std.cardinality.NonZeroNat, scalable: VectorScaling }
   | ArrayType { element: LlvmType, count: std.nat.Nat }
-  | StructType { fields: List<LlvmType>, packed: StructPacking }
-  | FunctionType { result: LlvmType, params: List<LlvmType>, var_arg: VarArg }
-  | NamedType { name: Symbol }
+  | StructType { fields: std.types.List<LlvmType>, packed: StructPacking }
+  | FunctionType { result: LlvmType, params: std.types.List<LlvmType>, var_arg: VarArg }
+  | NamedType { name: v2.std.node.Symbol }
 
 type VectorScaling
   = FixedVector
@@ -93,18 +41,18 @@ type LlvmConstant
   | FloatConstant { ty: LlvmType, bits: Int }
   | NullPointer { ty: LlvmType }
   | NoneToken
-  | AggregateConstant { ty: LlvmType, elements: List<LlvmConstant> }
+  | AggregateConstant { ty: LlvmType, elements: std.types.List<LlvmConstant> }
   | ZeroInitializer { ty: LlvmType }
   | UndefValue { ty: LlvmType }
   | PoisonValue { ty: LlvmType }
-  | BlockAddress { function: Symbol, block: Symbol }
-  | GlobalAddress { name: Symbol }
-  | ConstantExpr { op: ConstExprOpcode, operands: List<LlvmConstant>, result_type: LlvmType }
+  | BlockAddress { function: v2.std.node.Symbol, block: v2.std.node.Symbol }
+  | GlobalAddress { name: v2.std.node.Symbol }
+  | ConstantExpr { op: ConstExprOpcode, operands: std.types.List<LlvmConstant>, result_type: LlvmType }
 
 type LlvmValue
-  = LocalRef { name: Symbol }
+  = LocalRef { name: v2.std.node.Symbol }
   | ConstantOperand { constant: LlvmConstant }
-  | GlobalRef { name: Symbol }
+  | GlobalRef { name: v2.std.node.Symbol }
 
 type BinaryOpcode
   = OpAdd | OpSub | OpMul | OpUDiv | OpSDiv | OpURem | OpSRem
@@ -137,18 +85,18 @@ type ConstExprOpcode
 
 type PhiIncoming {
   value: LlvmValue
-  block: Symbol
+  block: v2.std.node.Symbol
 }
 
 type PhiNode {
-  result: Symbol
+  result: v2.std.node.Symbol
   result_type: LlvmType
-  incomings: List<PhiIncoming>
+  incomings: std.types.List<PhiIncoming>
 }
 
 type SwitchCase {
   match_value: LlvmConstant
-  target: Symbol
+  target: v2.std.node.Symbol
 }
 
 type CallArgument {
@@ -158,7 +106,7 @@ type CallArgument {
 
 type CallResult
   = VoidCall
-  | ValueCall { name: Symbol, result_type: LlvmType }
+  | ValueCall { name: v2.std.node.Symbol, result_type: LlvmType }
 
 type LandingPadCleanup
   = IsCleanup
@@ -166,7 +114,7 @@ type LandingPadCleanup
 
 type LandingClause
   = CatchClause { type_info: LlvmValue }
-  | FilterClause { type_infos: List<LlvmValue> }
+  | FilterClause { type_infos: std.types.List<LlvmValue> }
 
 type AtomicOrdering
   = OrderingUnordered
@@ -208,37 +156,37 @@ type AtomicRmwOp
 
 type LlvmInstruction
   = Binary {
-      result: Symbol
+      result: v2.std.node.Symbol
       result_type: LlvmType
       op: BinaryOpcode
       lhs: LlvmValue
       rhs: LlvmValue
     }
   | Conversion {
-      result: Symbol
+      result: v2.std.node.Symbol
       result_type: LlvmType
       op: ConversionOpcode
       value: LlvmValue
     }
   | IntCompare {
-      result: Symbol
+      result: v2.std.node.Symbol
       predicate: IntPredicate
       lhs: LlvmValue
       rhs: LlvmValue
     }
   | FloatCompare {
-      result: Symbol
+      result: v2.std.node.Symbol
       predicate: FloatPredicate
       lhs: LlvmValue
       rhs: LlvmValue
     }
   | Alloca {
-      result: Symbol
+      result: v2.std.node.Symbol
       allocated_type: LlvmType
       element_count: LlvmValue
     }
   | Load {
-      result: Symbol
+      result: v2.std.node.Symbol
       result_type: LlvmType
       pointer: LlvmValue
       ordering: LoadAtomicity
@@ -249,20 +197,20 @@ type LlvmInstruction
       ordering: StoreAtomicity
     }
   | GetElementPtr {
-      result: Symbol
+      result: v2.std.node.Symbol
       source_type: LlvmType
       base: LlvmValue
-      indices: List<LlvmValue>
+      indices: std.types.List<LlvmValue>
     }
   | AtomicRmw {
-      result: Symbol
+      result: v2.std.node.Symbol
       op: AtomicRmwOp
       pointer: LlvmValue
       operand: LlvmValue
       ordering: AtomicRmwOrdering
     }
   | CmpXchg {
-      result: Symbol
+      result: v2.std.node.Symbol
       pointer: LlvmValue
       compare_value: LlvmValue
       new_value: LlvmValue
@@ -273,74 +221,74 @@ type LlvmInstruction
       ordering: FenceOrdering
     }
   | ExtractValue {
-      result: Symbol
+      result: v2.std.node.Symbol
       aggregate: LlvmValue
-      indices: List<Int>
+      indices: std.types.List<Int>
     }
   | InsertValue {
-      result: Symbol
+      result: v2.std.node.Symbol
       aggregate: LlvmValue
       element: LlvmValue
-      indices: List<Int>
+      indices: std.types.List<Int>
     }
   | ExtractElement {
-      result: Symbol
+      result: v2.std.node.Symbol
       vector: LlvmValue
       index: LlvmValue
     }
   | InsertElement {
-      result: Symbol
+      result: v2.std.node.Symbol
       vector: LlvmValue
       element: LlvmValue
       index: LlvmValue
     }
   | ShuffleVector {
-      result: Symbol
+      result: v2.std.node.Symbol
       first: LlvmValue
       second: LlvmValue
       mask: LlvmValue
     }
   | Select {
-      result: Symbol
+      result: v2.std.node.Symbol
       condition: LlvmValue
       if_true: LlvmValue
       if_false: LlvmValue
     }
   | Call {
       callee: LlvmValue
-      arguments: List<CallArgument>
+      arguments: std.types.List<CallArgument>
       result: CallResult
     }
   | Freeze {
-      result: Symbol
+      result: v2.std.node.Symbol
       value: LlvmValue
     }
   | FNeg {
-      result: Symbol
+      result: v2.std.node.Symbol
       result_type: LlvmType
       operand: LlvmValue
     }
   | VaArg {
-      result: Symbol
+      result: v2.std.node.Symbol
       result_type: LlvmType
       va_list: LlvmValue
       arg_type: LlvmType
     }
   | LandingPad {
-      result: Symbol
+      result: v2.std.node.Symbol
       result_type: LlvmType
       is_cleanup: LandingPadCleanup
-      clauses: List<LandingClause>
+      clauses: std.types.List<LandingClause>
     }
   | CatchPad {
-      result: Symbol
+      result: v2.std.node.Symbol
       catch_switch: LlvmValue
-      args: List<LlvmValue>
+      args: std.types.List<LlvmValue>
     }
   | CleanupPad {
-      result: Symbol
+      result: v2.std.node.Symbol
       parent_pad: LlvmValue
-      args: List<LlvmValue>
+      args: std.types.List<LlvmValue>
     }
 
 type LoadOrdering
@@ -366,38 +314,38 @@ type StoreAtomicity
 type Terminator
   = RetVoid
   | RetValue { value: LlvmValue }
-  | UnconditionalBr { target: Symbol }
-  | ConditionalBr { condition: LlvmValue, if_true: Symbol, if_false: Symbol }
-  | Switch { value: LlvmValue, default_target: Symbol, cases: List<SwitchCase> }
-  | IndirectBr { address: LlvmValue, possible_targets: List<Symbol> }
+  | UnconditionalBr { target: v2.std.node.Symbol }
+  | ConditionalBr { condition: LlvmValue, if_true: v2.std.node.Symbol, if_false: v2.std.node.Symbol }
+  | Switch { value: LlvmValue, default_target: v2.std.node.Symbol, cases: std.types.List<SwitchCase> }
+  | IndirectBr { address: LlvmValue, possible_targets: std.types.List<v2.std.node.Symbol> }
   | Unreachable
   | Invoke {
       callee: LlvmValue
-      arguments: List<CallArgument>
+      arguments: std.types.List<CallArgument>
       result: CallResult
-      normal_target: Symbol
-      unwind_target: Symbol
+      normal_target: v2.std.node.Symbol
+      unwind_target: v2.std.node.Symbol
     }
   | CallBr {
       callee: LlvmValue
-      arguments: List<CallArgument>
+      arguments: std.types.List<CallArgument>
       result: CallResult
-      fallthrough: Symbol
-      indirect_targets: List<Symbol>
+      fallthrough: v2.std.node.Symbol
+      indirect_targets: std.types.List<v2.std.node.Symbol>
     }
   | Resume { value: LlvmValue }
-  | CatchSwitch { result: Symbol, parent_pad: LlvmValue, handlers: List<Symbol>, unwind: UnwindDest }
+  | CatchSwitch { result: v2.std.node.Symbol, parent_pad: LlvmValue, handlers: std.types.List<v2.std.node.Symbol>, unwind: UnwindDest }
   | CleanupRet { cleanup_pad: LlvmValue, unwind: UnwindDest }
-  | CatchRet { catch_pad: LlvmValue, successor: Symbol }
+  | CatchRet { catch_pad: LlvmValue, successor: v2.std.node.Symbol }
 
 type UnwindDest
   = UnwindToCaller
-  | UnwindToLabel { target: Symbol }
+  | UnwindToLabel { target: v2.std.node.Symbol }
 
 type BasicBlock {
-  label: Symbol
-  phis: List<PhiNode>
-  body: List<LlvmInstruction>
+  label: v2.std.node.Symbol
+  phis: std.types.List<PhiNode>
+  body: std.types.List<LlvmInstruction>
   terminator: Terminator
 }
 
@@ -416,17 +364,17 @@ type Linkage
 
 type FunctionBody
   = Declared
-  | Defined { entry: BasicBlock, rest: List<BasicBlock> }
+  | Defined { entry: BasicBlock, rest: std.types.List<BasicBlock> }
 
 type FunctionParameter {
   ty: LlvmType
-  name: Symbol
+  name: v2.std.node.Symbol
 }
 
 type LlvmFunction {
-  name: Symbol
+  name: v2.std.node.Symbol
   result_type: LlvmType
-  parameters: List<FunctionParameter>
+  parameters: std.types.List<FunctionParameter>
   var_arg: VarArg
   linkage: Linkage
   body: FunctionBody
@@ -441,7 +389,7 @@ type GlobalInitializer
   | InitializedWith { constant: LlvmConstant }
 
 type LlvmGlobal {
-  name: Symbol
+  name: v2.std.node.Symbol
   value_type: LlvmType
   mutability: GlobalMutability
   linkage: Linkage
@@ -450,26 +398,26 @@ type LlvmGlobal {
 }
 
 type NamedStructDef {
-  name: Symbol
+  name: v2.std.node.Symbol
   definition: LlvmType
 }
 
 type LlvmModule {
-  data_layout: Symbol
-  target_triple: Symbol
-  named_structs: List<NamedStructDef>
-  globals: List<LlvmGlobal>
-  functions: List<LlvmFunction>
+  data_layout: v2.std.node.Symbol
+  target_triple: v2.std.node.Symbol
+  named_structs: std.types.List<NamedStructDef>
+  globals: std.types.List<LlvmGlobal>
+  functions: std.types.List<LlvmFunction>
 }
 
-fn unwind_successors(d: UnwindDest) -> List<Symbol> {
+fn unwind_successors(d: UnwindDest) -> std.types.List<v2.std.node.Symbol> {
   match d {
     UnwindToCaller => []
     UnwindToLabel { target: t } => [t]
   }
 }
 
-fn block_successors(t: Terminator) -> List<Symbol> {
+fn block_successors(t: Terminator) -> std.types.List<v2.std.node.Symbol> {
   match t {
     RetVoid => []
     RetValue { value: _ } => []
@@ -521,20 +469,20 @@ type FidelityFeature
   | UnmodeledConstExpr
   | MalformedStructure
 
-fn feature_disposition(f: FidelityFeature) -> FidelityDisposition<FidelityFeature> {
+fn feature_disposition(f: FidelityFeature) -> v2.extdeps.languages.fidelity.FidelityDisposition<FidelityFeature> {
   match f {
-    StructuralCore => Modeled
-    SsaValueSpelling => DeclaredNormalized { feature: SsaValueSpelling }
-    BlockTextualOrder => DeclaredNormalized { feature: BlockTextualOrder }
-    LexicalTrivia => DeclaredNormalized { feature: LexicalTrivia }
-    TargetConfigToken => DeclaredNormalized { feature: TargetConfigToken }
-    AdvisoryMetadata => DeclaredNormalized { feature: AdvisoryMetadata }
-    UnmodeledInlineAsm => FailClosed { feature: UnmodeledInlineAsm }
-    UnmodeledSemanticAttribute => FailClosed { feature: UnmodeledSemanticAttribute }
-    UnmodeledType => FailClosed { feature: UnmodeledType }
-    UnmodeledInstruction => FailClosed { feature: UnmodeledInstruction }
-    UnmodeledConstExpr => FailClosed { feature: UnmodeledConstExpr }
-    MalformedStructure => FailClosed { feature: MalformedStructure }
+    StructuralCore => v2.extdeps.languages.fidelity.Modeled
+    SsaValueSpelling => v2.extdeps.languages.fidelity.DeclaredNormalized { feature: SsaValueSpelling }
+    BlockTextualOrder => v2.extdeps.languages.fidelity.DeclaredNormalized { feature: BlockTextualOrder }
+    LexicalTrivia => v2.extdeps.languages.fidelity.DeclaredNormalized { feature: LexicalTrivia }
+    TargetConfigToken => v2.extdeps.languages.fidelity.DeclaredNormalized { feature: TargetConfigToken }
+    AdvisoryMetadata => v2.extdeps.languages.fidelity.DeclaredNormalized { feature: AdvisoryMetadata }
+    UnmodeledInlineAsm => v2.extdeps.languages.fidelity.FailClosed { feature: UnmodeledInlineAsm }
+    UnmodeledSemanticAttribute => v2.extdeps.languages.fidelity.FailClosed { feature: UnmodeledSemanticAttribute }
+    UnmodeledType => v2.extdeps.languages.fidelity.FailClosed { feature: UnmodeledType }
+    UnmodeledInstruction => v2.extdeps.languages.fidelity.FailClosed { feature: UnmodeledInstruction }
+    UnmodeledConstExpr => v2.extdeps.languages.fidelity.FailClosed { feature: UnmodeledConstExpr }
+    MalformedStructure => v2.extdeps.languages.fidelity.FailClosed { feature: MalformedStructure }
   }
 }
 
@@ -548,15 +496,15 @@ type LlvmFloatKind
   | LlvmDoubleFloat
 
 type LlvmIntegerPrimitiveFacts {
-  surface_spelling: Symbol
+  surface_spelling: v2.std.node.Symbol
   bits: LlvmIntegerBits
-  std_projection: Symbol
+  std_projection: v2.std.node.Symbol
 }
 
 type LlvmFloatPrimitiveFacts {
-  surface_spelling: Symbol
+  surface_spelling: v2.std.node.Symbol
   kind: LlvmFloatKind
-  std_projection: Symbol
+  std_projection: v2.std.node.Symbol
 }
 data llvm_facts_i32: LlvmIntegerPrimitiveFacts = LlvmIntegerPrimitiveFacts {
   surface_spelling: ^llvm_surface_spelling_i32,
@@ -570,7 +518,7 @@ data llvm_facts_i64: LlvmIntegerPrimitiveFacts = LlvmIntegerPrimitiveFacts {
   std_projection: ^llvm_std_projection_i64,
 }
 
-data llvm_integer_facts_catalog: List<LlvmIntegerPrimitiveFacts> = [
+data llvm_integer_facts_catalog: std.types.List<LlvmIntegerPrimitiveFacts> = [
   llvm_facts_i32,
   llvm_facts_i64,
 ]
@@ -593,28 +541,28 @@ data llvm_facts_double: LlvmFloatPrimitiveFacts = LlvmFloatPrimitiveFacts {
   std_projection: ^llvm_std_projection_double,
 }
 
-data llvm_float_facts_catalog: List<LlvmFloatPrimitiveFacts> = [
+data llvm_float_facts_catalog: std.types.List<LlvmFloatPrimitiveFacts> = [
   llvm_facts_half,
   llvm_facts_float,
   llvm_facts_double,
 ]
 
-fn llvm_inhabitant_atom(id: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: id } },
+fn llvm_inhabitant_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn llvm_integer_bits_node(bits: LlvmIntegerBits) -> Node {
+fn llvm_integer_bits_node(bits: LlvmIntegerBits) -> v2.std.node.Node {
   match bits {
     LlvmBits32 => llvm_inhabitant_atom(id: ^llvm_tag_width_bits32)
     LlvmBits64 => llvm_inhabitant_atom(id: ^llvm_tag_width_bits64)
   }
 }
 
-fn llvm_float_kind_node(kind: LlvmFloatKind) -> Node {
+fn llvm_float_kind_node(kind: LlvmFloatKind) -> v2.std.node.Node {
   match kind {
     LlvmHalfFloat => llvm_inhabitant_atom(id: ^llvm_tag_float_kind_half)
     LlvmSingleFloat => llvm_inhabitant_atom(id: ^llvm_tag_float_kind_single)
@@ -622,107 +570,107 @@ fn llvm_float_kind_node(kind: LlvmFloatKind) -> Node {
   }
 }
 
-fn llvm_integer_facts_node(facts: LlvmIntegerPrimitiveFacts) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn llvm_integer_facts_node(facts: LlvmIntegerPrimitiveFacts) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Authored { name: discriminant(v: ModelCoreFactAxisSurfaceSpelling {}) },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: discriminant(v: v2.std.model_core.ModelCoreFactAxisSurfaceSpelling {}) },
         target: llvm_inhabitant_atom(id: facts.surface_spelling),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Authored { name: discriminant(v: ModelCoreFactAxisWidth {}) },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: discriminant(v: v2.std.model_core.ModelCoreFactAxisWidth {}) },
         target: llvm_integer_bits_node(bits: facts.bits),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Authored { name: discriminant(v: ModelCoreFactAxisEncoding {}) },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: discriminant(v: v2.std.model_core.ModelCoreFactAxisEncoding {}) },
         target: llvm_inhabitant_atom(id: ^llvm_repr_sign_agnostic_integer),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Authored { name: ^llvm_facts_field_std_projection },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^llvm_facts_field_std_projection },
         target: llvm_inhabitant_atom(id: facts.std_projection),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn llvm_float_facts_node(facts: LlvmFloatPrimitiveFacts) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn llvm_float_facts_node(facts: LlvmFloatPrimitiveFacts) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Authored { name: discriminant(v: ModelCoreFactAxisSurfaceSpelling {}) },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: discriminant(v: v2.std.model_core.ModelCoreFactAxisSurfaceSpelling {}) },
         target: llvm_inhabitant_atom(id: facts.surface_spelling),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Authored { name: discriminant(v: ModelCoreFactAxisEncoding {}) },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: discriminant(v: v2.std.model_core.ModelCoreFactAxisEncoding {}) },
         target: llvm_float_kind_node(kind: facts.kind),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Authored { name: ^llvm_facts_field_std_projection },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^llvm_facts_field_std_projection },
         target: llvm_inhabitant_atom(id: facts.std_projection),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn llvm_integer_spec_facts(facts: LlvmIntegerPrimitiveFacts) -> Map<Symbol, Node> {
-  map_insert(
-    map_insert(
-      map_insert(
-        empty_map(),
-        discriminant(v: ModelCoreFactAxisSurfaceSpelling {}),
+fn llvm_integer_spec_facts(facts: LlvmIntegerPrimitiveFacts) -> std.types.Map<v2.std.node.Symbol, v2.std.node.Node> {
+  std.algebra.map_insert(
+    std.algebra.map_insert(
+      std.algebra.map_insert(
+        std.algebra.empty_map(),
+        discriminant(v: v2.std.model_core.ModelCoreFactAxisSurfaceSpelling {}),
         llvm_inhabitant_atom(id: facts.surface_spelling)
       ),
-      discriminant(v: ModelCoreFactAxisWidth {}),
+      discriminant(v: v2.std.model_core.ModelCoreFactAxisWidth {}),
       llvm_integer_bits_node(bits: facts.bits)
     ),
-    discriminant(v: ModelCoreFactAxisEncoding {}),
+    discriminant(v: v2.std.model_core.ModelCoreFactAxisEncoding {}),
     llvm_inhabitant_atom(id: ^llvm_repr_sign_agnostic_integer)
   )
 }
 
-fn llvm_float_spec_facts(facts: LlvmFloatPrimitiveFacts) -> Map<Symbol, Node> {
-  map_insert(
-    map_insert(
-      empty_map(),
-      discriminant(v: ModelCoreFactAxisSurfaceSpelling {}),
+fn llvm_float_spec_facts(facts: LlvmFloatPrimitiveFacts) -> std.types.Map<v2.std.node.Symbol, v2.std.node.Node> {
+  std.algebra.map_insert(
+    std.algebra.map_insert(
+      std.algebra.empty_map(),
+      discriminant(v: v2.std.model_core.ModelCoreFactAxisSurfaceSpelling {}),
       llvm_inhabitant_atom(id: facts.surface_spelling)
     ),
-    discriminant(v: ModelCoreFactAxisEncoding {}),
+    discriminant(v: v2.std.model_core.ModelCoreFactAxisEncoding {}),
     llvm_float_kind_node(kind: facts.kind)
   )
 }
 
-fn llvm_primitive_bundle_from_integer_facts(facts: LlvmIntegerPrimitiveFacts) -> PrimitiveFactBundle {
-  PrimitiveFactBundle {
+fn llvm_primitive_bundle_from_integer_facts(facts: LlvmIntegerPrimitiveFacts) -> v2.std.model_core.PrimitiveFactBundle {
+  v2.std.model_core.PrimitiveFactBundle {
     substrate_carrier: llvm_integer_facts_node(facts: facts),
     spec_facts: llvm_integer_spec_facts(facts: facts)
   }
 }
 
-fn llvm_primitive_bundle_from_float_facts(facts: LlvmFloatPrimitiveFacts) -> PrimitiveFactBundle {
-  PrimitiveFactBundle {
+fn llvm_primitive_bundle_from_float_facts(facts: LlvmFloatPrimitiveFacts) -> v2.std.model_core.PrimitiveFactBundle {
+  v2.std.model_core.PrimitiveFactBundle {
     substrate_carrier: llvm_float_facts_node(facts: facts),
     spec_facts: llvm_float_spec_facts(facts: facts)
   }
 }
 
-fn llvm_primitive_bundles_from_integer_catalog() -> List<PrimitiveFactBundle> {
-  fold_list(
+fn llvm_primitive_bundles_from_integer_catalog() -> std.types.List<v2.std.model_core.PrimitiveFactBundle> {
+  std.algebra.fold_list(
     xs: llvm_integer_facts_catalog,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, facts) {
-      list_snoc_item(
+      std.algebra.list_snoc_item(
         xs: acc,
         item: llvm_primitive_bundle_from_integer_facts(facts: facts)
       )
@@ -730,12 +678,12 @@ fn llvm_primitive_bundles_from_integer_catalog() -> List<PrimitiveFactBundle> {
   )
 }
 
-fn llvm_primitive_bundles_from_float_catalog() -> List<PrimitiveFactBundle> {
-  fold_list(
+fn llvm_primitive_bundles_from_float_catalog() -> std.types.List<v2.std.model_core.PrimitiveFactBundle> {
+  std.algebra.fold_list(
     xs: llvm_float_facts_catalog,
-    empty: Empty,
+    empty: std.algebra.Empty,
     cons: fn(acc, facts) {
-      list_snoc_item(
+      std.algebra.list_snoc_item(
         xs: acc,
         item: llvm_primitive_bundle_from_float_facts(facts: facts)
       )
@@ -743,64 +691,64 @@ fn llvm_primitive_bundles_from_float_catalog() -> List<PrimitiveFactBundle> {
   )
 }
 
-fn llvm_primitive_fact_bundles() -> List<PrimitiveFactBundle> {
-  list_append(
+fn llvm_primitive_fact_bundles() -> std.types.List<v2.std.model_core.PrimitiveFactBundle> {
+  std.algebra.list_append(
     left: llvm_primitive_bundles_from_integer_catalog(),
     right: llvm_primitive_bundles_from_float_catalog()
   )
 }
 
-fn llvm_ir_model_core() -> ModelCore {
-  ModelCore {
+fn llvm_ir_model_core() -> v2.std.model_core.ModelCore {
+  v2.std.model_core.ModelCore {
     primitives: llvm_primitive_fact_bundles(),
     inhabitance: [],
     laws: [],
-    effects: EffectSemanticsDecl { operations: [] },
-    partiality: PartialitySemanticsDecl { operations: [] }
+    effects: v2.std.model_core.EffectSemanticsDecl { operations: [] },
+    partiality: v2.std.model_core.PartialitySemanticsDecl { operations: [] }
   }
 }
-fn llvm_lex_token(token_class: Symbol, pattern: LexPattern) -> LexRule {
-  TokenRule { token_class: token_class, pattern: pattern }
+fn llvm_lex_token(token_class: v2.std.node.Symbol, pattern: v2.std.compilers.lexing.LexPattern) -> v2.std.compilers.lexing.LexRule {
+  v2.std.compilers.lexing.TokenRule { token_class: token_class, pattern: pattern }
 }
 
-fn llvm_grammar_terminal(token_class: Symbol) -> GrammarExpr {
-  Terminal { token_class: token_class, stamp: StampClass }
+fn llvm_grammar_terminal(token_class: v2.std.node.Symbol) -> v2.std.grammar.GrammarExpr {
+  Terminal { token_class: token_class, stamp: v2.std.grammar.StampClass }
 }
 
-fn llvm_grammar_sequence(left: GrammarExpr, right: GrammarExpr) -> GrammarExpr {
+fn llvm_grammar_sequence(left: v2.std.grammar.GrammarExpr, right: v2.std.grammar.GrammarExpr) -> v2.std.grammar.GrammarExpr {
   Sequence { left: left, right: right }
 }
 
-fn llvm_global_ident_pattern() -> LexPattern {
-  SequencePattern {
-    left: LiteralPattern { text: "@" },
-    right: SequencePattern {
-      left: CharClassPattern { class: IdentStartChar },
-      right: RepeatPattern { element: CharClassPattern { class: IdentContinueChar } }
+fn llvm_global_ident_pattern() -> v2.std.compilers.lexing.LexPattern {
+  v2.std.compilers.lexing.SequencePattern {
+    left: v2.std.compilers.lexing.LiteralPattern { text: "@" },
+    right: v2.std.compilers.lexing.SequencePattern {
+      left: v2.std.compilers.lexing.CharClassPattern { class: v2.std.compilers.lexing.IdentStartChar },
+      right: v2.std.compilers.lexing.RepeatPattern { element: v2.std.compilers.lexing.CharClassPattern { class: v2.std.compilers.lexing.IdentContinueChar } }
     }
   }
 }
 
-fn llvm_lex() -> LexRules {
-  ModeledLexRules {
-    root: LexRuleSet {
+fn llvm_lex() -> v2.std.compilers.lexing.LexRules {
+  v2.std.compilers.lexing.ModeledLexRules {
+    root: v2.std.compilers.lexing.LexRuleSet {
       rules: [
-        TriviaRule { pattern: OneOrMorePattern { element: CharClassPattern { class: WhitespaceChar } } },
+        v2.std.compilers.lexing.TriviaRule { pattern: v2.std.compilers.lexing.OneOrMorePattern { element: v2.std.compilers.lexing.CharClassPattern { class: v2.std.compilers.lexing.WhitespaceChar } } },
         llvm_lex_token(token_class: ^llvm_token_global_ident, pattern: llvm_global_ident_pattern()),
-        llvm_lex_token(token_class: ^llvm_token_kw_define, pattern: KeywordPattern { text: "define" }),
-        llvm_lex_token(token_class: ^llvm_token_kw_void, pattern: KeywordPattern { text: "void" }),
-        llvm_lex_token(token_class: ^llvm_token_kw_ret, pattern: KeywordPattern { text: "ret" }),
-        llvm_lex_token(token_class: ^llvm_token_lparen, pattern: LiteralPattern { text: "(" }),
-        llvm_lex_token(token_class: ^llvm_token_rparen, pattern: LiteralPattern { text: ")" }),
-        llvm_lex_token(token_class: ^llvm_token_lbrace, pattern: LiteralPattern { text: "{" }),
-        llvm_lex_token(token_class: ^llvm_token_rbrace, pattern: LiteralPattern { text: "}" })
+        llvm_lex_token(token_class: ^llvm_token_kw_define, pattern: v2.std.compilers.lexing.KeywordPattern { text: "define" }),
+        llvm_lex_token(token_class: ^llvm_token_kw_void, pattern: v2.std.compilers.lexing.KeywordPattern { text: "void" }),
+        llvm_lex_token(token_class: ^llvm_token_kw_ret, pattern: v2.std.compilers.lexing.KeywordPattern { text: "ret" }),
+        llvm_lex_token(token_class: ^llvm_token_lparen, pattern: v2.std.compilers.lexing.LiteralPattern { text: "(" }),
+        llvm_lex_token(token_class: ^llvm_token_rparen, pattern: v2.std.compilers.lexing.LiteralPattern { text: ")" }),
+        llvm_lex_token(token_class: ^llvm_token_lbrace, pattern: v2.std.compilers.lexing.LiteralPattern { text: "{" }),
+        llvm_lex_token(token_class: ^llvm_token_rbrace, pattern: v2.std.compilers.lexing.LiteralPattern { text: "}" })
       ],
       modes: []
     }
   }
 }
 
-fn llvm_void_function_expr() -> GrammarExpr {
+fn llvm_void_function_expr() -> v2.std.grammar.GrammarExpr {
   llvm_grammar_sequence(
     left: llvm_grammar_terminal(token_class: ^llvm_token_kw_define),
     right: llvm_grammar_sequence(
@@ -828,52 +776,52 @@ fn llvm_void_function_expr() -> GrammarExpr {
   )
 }
 
-fn llvm_ir_grammar() -> ParseGrammar {
-  let start = GrammarProduction {
+fn llvm_ir_grammar() -> v2.std.grammar.ParseGrammar {
+  let start = v2.std.grammar.GrammarProduction {
     name: ^llvm_production_void_function,
     expression: llvm_void_function_expr(),
-    emitted: grammar_atom(identity: ^llvm_surface_void_function)
+    emitted: v2.std.grammar.grammar_atom(identity: ^llvm_surface_void_function)
   }
-  ModeledGrammar {
-    root: GrammarRoot {
+  v2.std.grammar.ModeledGrammar {
+    root: v2.std.grammar.GrammarRoot {
       start: ^llvm_production_void_function,
       productions: [start],
-      sync_tokens: grammar_empty_sync_tokens()
+      sync_tokens: v2.std.grammar.grammar_empty_sync_tokens()
     }
   }
 }
 
-fn llvm_void_function_formal_production() -> FormalProduction {
-  FormalProduction {
-    lhs: grammar_formal_nonterminal(identity: ^llvm_production_void_function),
+fn llvm_void_function_formal_production() -> v2.std.grammar.FormalProduction {
+  v2.std.grammar.FormalProduction {
+    lhs: v2.std.grammar.grammar_formal_nonterminal(identity: ^llvm_production_void_function),
     rhs: [
-      grammar_formal_terminal(identity: ^llvm_token_kw_define),
-      grammar_formal_terminal(identity: ^llvm_token_kw_void),
-      grammar_formal_terminal(identity: ^llvm_token_global_ident),
-      grammar_formal_terminal(identity: ^llvm_token_lparen),
-      grammar_formal_terminal(identity: ^llvm_token_rparen),
-      grammar_formal_terminal(identity: ^llvm_token_lbrace),
-      grammar_formal_terminal(identity: ^llvm_token_kw_ret),
-      grammar_formal_terminal(identity: ^llvm_token_kw_void),
-      grammar_formal_terminal(identity: ^llvm_token_rbrace)
+      v2.std.grammar.grammar_formal_terminal(identity: ^llvm_token_kw_define),
+      v2.std.grammar.grammar_formal_terminal(identity: ^llvm_token_kw_void),
+      v2.std.grammar.grammar_formal_terminal(identity: ^llvm_token_global_ident),
+      v2.std.grammar.grammar_formal_terminal(identity: ^llvm_token_lparen),
+      v2.std.grammar.grammar_formal_terminal(identity: ^llvm_token_rparen),
+      v2.std.grammar.grammar_formal_terminal(identity: ^llvm_token_lbrace),
+      v2.std.grammar.grammar_formal_terminal(identity: ^llvm_token_kw_ret),
+      v2.std.grammar.grammar_formal_terminal(identity: ^llvm_token_kw_void),
+      v2.std.grammar.grammar_formal_terminal(identity: ^llvm_token_rbrace)
     ]
   }
 }
 
-fn llvm_ir_ingest_grammar_schema() -> GrammarSchema {
-  GrammarSchema {
+fn llvm_ir_ingest_grammar_schema() -> v2.std.grammar.GrammarSchema {
+  v2.std.grammar.GrammarSchema {
     lex: llvm_lex(),
     grammar: llvm_ir_grammar()
   }
 }
 
-fn llvm_ir_ingest_grammar_probe() -> GrammarSchemaProbeBinding {
-  GrammarSchemaProbeBinding {
+fn llvm_ir_ingest_grammar_probe() -> v2.std.grammar.GrammarSchemaProbeBinding {
+  v2.std.grammar.GrammarSchemaProbeBinding {
     schema: llvm_ir_ingest_grammar_schema(),
-    probe: GrammarSchemaProbe {
+    probe: v2.std.grammar.GrammarSchemaProbe {
       fixture: "define void @f() { ret void }",
       production: llvm_void_function_formal_production(),
-      expected_parse_surface: grammar_atom(identity: ^llvm_surface_void_function)
+      expected_parse_surface: v2.std.grammar.grammar_atom(identity: ^llvm_surface_void_function)
     }
   }
 }

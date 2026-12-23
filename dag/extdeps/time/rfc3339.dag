@@ -1,33 +1,22 @@
 module extdeps.time.rfc3339
 
-import std.types { Bool, String, NonEmptyStr, Int, brand }
-import std.optional { Present, Absent }
-import std.decimal { decimal_digit_char }
-import std.checked_arithmetic { CheckedInt, CheckedIntReady, CheckedIntOverflow, checked_add_results, checked_int_multiply, checked_int_subtract }
-import extdeps.units.iso8601_calendar {
-  Iso8601CivilDate, iso8601_gregorian_days_in_month, iso8601_seconds_since_midnight, iso8601_unix_seconds_at,
-}
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.external_authority { ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration, decl_ref }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "datatracker.ietf.org/doc/html/rfc3339"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef { declaration: DeclarationRef {
-    module_path: "extdeps.time.rfc3339", decl_name: "rfc3339_utc_designator", field: WholeDeclaration
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef { declaration: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.time.rfc3339", decl_name: "rfc3339_utc_designator", field: std.decl_ref.WholeDeclaration
   } },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-type Rfc3339Timestamp = NonEmptyStr where brand("Rfc3339Timestamp")
+type Rfc3339Timestamp = std.types.NonEmptyStr where brand("Rfc3339Timestamp")
 
 data rfc3339_utc_designator: String = "Z"
 
@@ -37,7 +26,7 @@ type Rfc3339Comparison
   = Rfc3339Precedes
   | Rfc3339Follows
   | Rfc3339Simultaneous
-  | Rfc3339OrderUndecidable { cause: NonEmptyStr }
+  | Rfc3339OrderUndecidable { cause: std.types.NonEmptyStr }
 
 fn rfc3339_is_canonically_spelled(value: Rfc3339Timestamp) -> Bool {
   let len = string_length(s: value)
@@ -85,8 +74,8 @@ type Rfc3339Spelling {
 type Rfc3339ParseRefusal
   = Rfc3339TooShort { width: Int }
   | Rfc3339PunctuationRefused { position: Int }
-  | Rfc3339DigitsRefused { field: NonEmptyStr }
-  | Rfc3339FieldOutOfRange { field: NonEmptyStr, value: Int }
+  | Rfc3339DigitsRefused { field: std.types.NonEmptyStr }
+  | Rfc3339FieldOutOfRange { field: std.types.NonEmptyStr, value: Int }
   | Rfc3339DayNotInMonth { year: Int, month: Int, day: Int }
   | Rfc3339LeapSecondUnorderable
   | Rfc3339FractionEmpty
@@ -106,7 +95,7 @@ fn rfc3339_digit_value(c: String) -> Int {
 
 fn rfc3339_digits_in(t: String, start: Int, end: Int) -> Bool {
   if start >= end { true }
-  else { decimal_digit_char(ch: char_at(s: t, pos: start)) && rfc3339_digits_in(t: t, start: start + 1, end: end) }
+  else { std.decimal.decimal_digit_char(ch: char_at(s: t, pos: start)) && rfc3339_digits_in(t: t, start: start + 1, end: end) }
 }
 
 fn rfc3339_number_in(t: String, start: Int, end: Int, acc: Int) -> Int {
@@ -116,7 +105,7 @@ fn rfc3339_number_in(t: String, start: Int, end: Int, acc: Int) -> Int {
 
 fn rfc3339_digit_run_end(t: String, start: Int) -> Int {
   if start >= string_length(s: t) { start }
-  else if decimal_digit_char(ch: char_at(s: t, pos: start)) { rfc3339_digit_run_end(t: t, start: start + 1) }
+  else if std.decimal.decimal_digit_char(ch: char_at(s: t, pos: start)) { rfc3339_digit_run_end(t: t, start: start + 1) }
   else { start }
 }
 
@@ -127,21 +116,21 @@ fn rfc3339_pow10(n: Int) -> Int {
 data rfc3339_fixed_prefix_width: Int = 19
 
 fn rfc3339_prefix_punctuation_refusal(t: String) -> Int? {
-  if char_at(s: t, pos: 4) != "-" { Present { value: 4 } }
-  else if char_at(s: t, pos: 7) != "-" { Present { value: 7 } }
-  else if char_at(s: t, pos: 10) != "T" && char_at(s: t, pos: 10) != "t" { Present { value: 10 } }
-  else if char_at(s: t, pos: 13) != ":" { Present { value: 13 } }
-  else if char_at(s: t, pos: 16) != ":" { Present { value: 16 } }
+  if char_at(s: t, pos: 4) != "-" { std.optional.Present { value: 4 } }
+  else if char_at(s: t, pos: 7) != "-" { std.optional.Present { value: 7 } }
+  else if char_at(s: t, pos: 10) != "T" && char_at(s: t, pos: 10) != "t" { std.optional.Present { value: 10 } }
+  else if char_at(s: t, pos: 13) != ":" { std.optional.Present { value: 13 } }
+  else if char_at(s: t, pos: 16) != ":" { std.optional.Present { value: 16 } }
   else { none }
 }
 
-fn rfc3339_prefix_digits_refusal(t: String) -> NonEmptyStr? {
-  if !rfc3339_digits_in(t: t, start: 0, end: 4) { Present { value: "date-fullyear" as NonEmptyStr } }
-  else if !rfc3339_digits_in(t: t, start: 5, end: 7) { Present { value: "date-month" as NonEmptyStr } }
-  else if !rfc3339_digits_in(t: t, start: 8, end: 10) { Present { value: "date-mday" as NonEmptyStr } }
-  else if !rfc3339_digits_in(t: t, start: 11, end: 13) { Present { value: "time-hour" as NonEmptyStr } }
-  else if !rfc3339_digits_in(t: t, start: 14, end: 16) { Present { value: "time-minute" as NonEmptyStr } }
-  else if !rfc3339_digits_in(t: t, start: 17, end: 19) { Present { value: "time-second" as NonEmptyStr } }
+fn rfc3339_prefix_digits_refusal(t: String) -> std.types.NonEmptyStr? {
+  if !rfc3339_digits_in(t: t, start: 0, end: 4) { std.optional.Present { value: "date-fullyear" as std.types.NonEmptyStr } }
+  else if !rfc3339_digits_in(t: t, start: 5, end: 7) { std.optional.Present { value: "date-month" as std.types.NonEmptyStr } }
+  else if !rfc3339_digits_in(t: t, start: 8, end: 10) { std.optional.Present { value: "date-mday" as std.types.NonEmptyStr } }
+  else if !rfc3339_digits_in(t: t, start: 11, end: 13) { std.optional.Present { value: "time-hour" as std.types.NonEmptyStr } }
+  else if !rfc3339_digits_in(t: t, start: 14, end: 16) { std.optional.Present { value: "time-minute" as std.types.NonEmptyStr } }
+  else if !rfc3339_digits_in(t: t, start: 17, end: 19) { std.optional.Present { value: "time-second" as std.types.NonEmptyStr } }
   else { none }
 }
 
@@ -151,11 +140,11 @@ fn rfc3339_parse_instant(text: String) -> Rfc3339InstantParse {
     Rfc3339InstantRefused { cause: Rfc3339TooShort { width: width } }
   } else {
     match rfc3339_prefix_punctuation_refusal(t: text) {
-      Present { value: p } => Rfc3339InstantRefused { cause: Rfc3339PunctuationRefused { position: p } }
-      Absent =>
+      std.optional.Present { value: p } => Rfc3339InstantRefused { cause: Rfc3339PunctuationRefused { position: p } }
+      std.optional.Absent =>
         match rfc3339_prefix_digits_refusal(t: text) {
-          Present { value: f } => Rfc3339InstantRefused { cause: Rfc3339DigitsRefused { field: f } }
-          Absent => rfc3339_parse_fields(text: text, width: width)
+          std.optional.Present { value: f } => Rfc3339InstantRefused { cause: Rfc3339DigitsRefused { field: f } }
+          std.optional.Absent => rfc3339_parse_fields(text: text, width: width)
         }
     }
   }
@@ -163,7 +152,7 @@ fn rfc3339_parse_instant(text: String) -> Rfc3339InstantParse {
 
 fn rfc3339_parse_fields(text: String, width: Int) -> Rfc3339InstantParse
   admit_callers: [
-    decl_ref(module_path: "extdeps.time.rfc3339", decl_name: "rfc3339_parse_instant"),
+    std.decl_ref.decl_ref(module_path: "extdeps.time.rfc3339", decl_name: "rfc3339_parse_instant"),
   ]
 {
   let year = rfc3339_number_in(t: text, start: 0, end: 4, acc: 0)
@@ -173,21 +162,21 @@ fn rfc3339_parse_fields(text: String, width: Int) -> Rfc3339InstantParse
   let minute = rfc3339_number_in(t: text, start: 14, end: 16, acc: 0)
   let second = rfc3339_number_in(t: text, start: 17, end: 19, acc: 0)
   if month < 1 || month > 12 {
-    Rfc3339InstantRefused { cause: Rfc3339FieldOutOfRange { field: "date-month" as NonEmptyStr, value: month } }
-  } else if day < 1 || day > iso8601_gregorian_days_in_month(y: year, m: month) {
+    Rfc3339InstantRefused { cause: Rfc3339FieldOutOfRange { field: "date-month" as std.types.NonEmptyStr, value: month } }
+  } else if day < 1 || day > extdeps.units.iso8601_calendar.iso8601_gregorian_days_in_month(y: year, m: month) {
     Rfc3339InstantRefused { cause: Rfc3339DayNotInMonth { year: year, month: month, day: day } }
   } else if hour > 23 {
-    Rfc3339InstantRefused { cause: Rfc3339FieldOutOfRange { field: "time-hour" as NonEmptyStr, value: hour } }
+    Rfc3339InstantRefused { cause: Rfc3339FieldOutOfRange { field: "time-hour" as std.types.NonEmptyStr, value: hour } }
   } else if minute > 59 {
-    Rfc3339InstantRefused { cause: Rfc3339FieldOutOfRange { field: "time-minute" as NonEmptyStr, value: minute } }
+    Rfc3339InstantRefused { cause: Rfc3339FieldOutOfRange { field: "time-minute" as std.types.NonEmptyStr, value: minute } }
   } else if second == 60 {
     Rfc3339InstantRefused { cause: Rfc3339LeapSecondUnorderable }
   } else if second > 59 {
-    Rfc3339InstantRefused { cause: Rfc3339FieldOutOfRange { field: "time-second" as NonEmptyStr, value: second } }
+    Rfc3339InstantRefused { cause: Rfc3339FieldOutOfRange { field: "time-second" as std.types.NonEmptyStr, value: second } }
   } else {
-    let local_seconds = iso8601_unix_seconds_at(
-      date: Iso8601CivilDate { year: year, month: month, day: day },
-      since_midnight: iso8601_seconds_since_midnight(hour: hour, minute: minute, second: second),
+    let local_seconds = extdeps.units.iso8601_calendar.iso8601_unix_seconds_at(
+      date: extdeps.units.iso8601_calendar.Iso8601CivilDate { year: year, month: month, day: day },
+      since_midnight: extdeps.units.iso8601_calendar.iso8601_seconds_since_midnight(hour: hour, minute: minute, second: second),
     )
     let separator_uppercase = char_at(s: text, pos: 10) == "T"
     rfc3339_parse_fraction(text: text, width: width, local_seconds: local_seconds, separator_uppercase: separator_uppercase)
@@ -198,7 +187,7 @@ data rfc3339_max_fraction_digits: Int = 9
 
 fn rfc3339_parse_fraction(text: String, width: Int, local_seconds: Int, separator_uppercase: Bool) -> Rfc3339InstantParse
   admit_callers: [
-    decl_ref(module_path: "extdeps.time.rfc3339", decl_name: "rfc3339_parse_fields"),
+    std.decl_ref.decl_ref(module_path: "extdeps.time.rfc3339", decl_name: "rfc3339_parse_fields"),
   ]
 {
   if char_at(s: text, pos: rfc3339_fixed_prefix_width) == "." {
@@ -220,7 +209,7 @@ fn rfc3339_parse_fraction(text: String, width: Int, local_seconds: Int, separato
 
 fn rfc3339_parse_offset(text: String, width: Int, at: Int, local_seconds: Int, nanos: Int, fraction_digits: Int, separator_uppercase: Bool) -> Rfc3339InstantParse
   admit_callers: [
-    decl_ref(module_path: "extdeps.time.rfc3339", decl_name: "rfc3339_parse_fraction"),
+    std.decl_ref.decl_ref(module_path: "extdeps.time.rfc3339", decl_name: "rfc3339_parse_fraction"),
   ]
 {
   let c = if at < width { char_at(s: text, pos: at) } else { "" }
@@ -268,18 +257,18 @@ fn rfc3339_instant_compare(left: Rfc3339Instant, right: Rfc3339Instant) -> Rfc33
   else { Rfc3339Simultaneous }
 }
 
-fn rfc3339_instant_nanoseconds_after(later: Rfc3339Instant, earlier: Rfc3339Instant) -> CheckedInt {
-  match checked_int_subtract(a: later.unix_seconds, b: earlier.unix_seconds) {
-    CheckedIntOverflow { cause: c } => CheckedIntOverflow { cause: c }
-    CheckedIntReady { value: seconds } =>
-      checked_add_results(
-        a: checked_int_multiply(a: seconds, b: 1000000000),
-        b: CheckedIntReady { value: later.nanos - earlier.nanos },
+fn rfc3339_instant_nanoseconds_after(later: Rfc3339Instant, earlier: Rfc3339Instant) -> std.checked_arithmetic.CheckedInt {
+  match std.checked_arithmetic.checked_int_subtract(a: later.unix_seconds, b: earlier.unix_seconds) {
+    std.checked_arithmetic.CheckedIntOverflow { cause: c } => std.checked_arithmetic.CheckedIntOverflow { cause: c }
+    std.checked_arithmetic.CheckedIntReady { value: seconds } =>
+      std.checked_arithmetic.checked_add_results(
+        a: std.checked_arithmetic.checked_int_multiply(a: seconds, b: 1000000000),
+        b: std.checked_arithmetic.CheckedIntReady { value: later.nanos - earlier.nanos },
       )
   }
 }
 
 fn rfc3339_instant_of_unix(unix_seconds: Int, nanos: Int) -> Rfc3339Instant? {
   if nanos < 0 || nanos > 999999999 { none }
-  else { Present { value: Rfc3339Instant { unix_seconds: unix_seconds, nanos: nanos } } }
+  else { std.optional.Present { value: Rfc3339Instant { unix_seconds: unix_seconds, nanos: nanos } } }
 }

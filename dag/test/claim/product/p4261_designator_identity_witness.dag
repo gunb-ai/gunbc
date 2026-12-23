@@ -1,29 +1,21 @@
 module test.claim.product.p4261_designator_identity_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import extdeps.electronic_component.types { Designator, designator_eq, designator_of, designator_text }
-import extdeps.nvidia.p4261 { p4261_e1 }
-import extdeps.nvidia.p4261.population { p4261_position }
-import product.electrical.connectivity { ComponentInstanceIdentity }
-import product.electrical.continuity { OperatorStatement }
-import product.p4261.carrier { CarrierLayoutObservation, DesignatorReading, read_under_another_designator }
-import product.p4261.e1_b { p4261_e1_layout }
 
-fn d(text: NonEmptyStr) -> Designator {
-  designator_of(verbatim: text)
+fn d(text: std.types.NonEmptyStr) -> extdeps.electronic_component.types.Designator {
+  extdeps.electronic_component.types.designator_of(verbatim: text)
 }
 
-fn one_body_read_as(text: NonEmptyStr) -> DesignatorReading {
-  DesignatorReading {
-    specimen: ComponentInstanceIdentity { design: p4261_e1_layout.design, local_identity: "the U12 body" },
+fn one_body_read_as(text: std.types.NonEmptyStr) -> product.p4261.carrier.DesignatorReading {
+  product.p4261.carrier.DesignatorReading {
+    specimen: product.electrical.connectivity.ComponentInstanceIdentity { design: product.p4261.e1_b.p4261_e1_layout.design, local_identity: "the U12 body" },
     designator: text,
-    evidence: OperatorStatement { stated_on: "2026-11-03", verbatim: "the atlas read this silkscreen" },
+    evidence: product.electrical.continuity.OperatorStatement { stated_on: "2026-11-03", verbatim: "the atlas read this silkscreen" },
   }
 }
 
-fn board_read(readings: List<DesignatorReading>) -> CarrierLayoutObservation {
-  let base = p4261_e1_layout
-  CarrierLayoutObservation { ambiguous_designators: [],
+fn board_read(readings: std.types.List<product.p4261.carrier.DesignatorReading>) -> product.p4261.carrier.CarrierLayoutObservation {
+  let base = product.p4261.e1_b.p4261_e1_layout
+  product.p4261.carrier.CarrierLayoutObservation { ambiguous_designators: [],
     asset: base.asset, design: base.design, revision: base.revision, markings: base.markings,
     module_receptacles: base.module_receptacles, backplane_connectors: base.backplane_connectors,
     j20: base.j20, j20_calipers: base.j20_calipers, edge_high_speed_connectors: base.edge_high_speed_connectors,
@@ -32,34 +24,34 @@ fn board_read(readings: List<DesignatorReading>) -> CarrierLayoutObservation {
   }
 }
 
-fn read_as_two_designators(a: NonEmptyStr, b: NonEmptyStr) -> Bool {
+fn read_as_two_designators(a: std.types.NonEmptyStr, b: std.types.NonEmptyStr) -> Bool {
   let layout = board_read(readings: [one_body_read_as(a), one_body_read_as(b)])
   match layout.designator_readings.first() {
-    Present { value: r } => read_under_another_designator(layout: layout, r: r)
+    Present { value: r } => product.p4261.carrier.read_under_another_designator(layout: layout, r: r)
     Absent => false
   }
 }
 
 test fn the_five_pairs_the_atlas_merged_are_two_designators_each() -> Bool {
-  !designator_eq(a: d("U1_2"), b: d("U12"))
-    && !designator_eq(a: d("U2_2"), b: d("U22"))
-    && !designator_eq(a: d("U3_2"), b: d("U32"))
-    && !designator_eq(a: d("U3_P3"), b: d("U3_3"))
-    && !designator_eq(a: d("U1_P1"), b: d("U1_P5"))
-    && designator_eq(a: d("U1_2"), b: d("U1_2"))
-    && designator_eq(a: d("U1_P5"), b: d("U1_P5"))
-    && (designator_text(designator: d("C10_P5")) as String) == "C10_P5"
-    && (designator_text(designator: d("0R0")) as String) == "0R0"
-    && (designator_text(designator: d("U1_P1")) as String) == "U1_P1"
+  !extdeps.electronic_component.types.designator_eq(a: d("U1_2"), b: d("U12"))
+    && !extdeps.electronic_component.types.designator_eq(a: d("U2_2"), b: d("U22"))
+    && !extdeps.electronic_component.types.designator_eq(a: d("U3_2"), b: d("U32"))
+    && !extdeps.electronic_component.types.designator_eq(a: d("U3_P3"), b: d("U3_3"))
+    && !extdeps.electronic_component.types.designator_eq(a: d("U1_P1"), b: d("U1_P5"))
+    && extdeps.electronic_component.types.designator_eq(a: d("U1_2"), b: d("U1_2"))
+    && extdeps.electronic_component.types.designator_eq(a: d("U1_P5"), b: d("U1_P5"))
+    && (extdeps.electronic_component.types.designator_text(designator: d("C10_P5")) as String) == "C10_P5"
+    && (extdeps.electronic_component.types.designator_text(designator: d("0R0")) as String) == "0R0"
+    && (extdeps.electronic_component.types.designator_text(designator: d("U1_P1")) as String) == "U1_P1"
 }
 
 test fn a_position_is_minted_from_the_spelling_and_two_spellings_mint_two_positions() -> Bool {
-  let merged = p4261_position(revision: p4261_e1, designator: "U1_2")
-  let other = p4261_position(revision: p4261_e1, designator: "U12")
-  !designator_eq(a: merged.designator, b: other.designator)
-    && (designator_text(designator: merged.designator) as String) == "U1_2"
-    && (designator_text(designator: other.designator) as String) == "U12"
-    && designator_eq(a: merged.designator, b: p4261_position(revision: p4261_e1, designator: "U1_2").designator)
+  let merged = extdeps.nvidia.p4261.population.p4261_position(revision: extdeps.nvidia.p4261.p4261_e1, designator: "U1_2")
+  let other = extdeps.nvidia.p4261.population.p4261_position(revision: extdeps.nvidia.p4261.p4261_e1, designator: "U12")
+  !extdeps.electronic_component.types.designator_eq(a: merged.designator, b: other.designator)
+    && (extdeps.electronic_component.types.designator_text(designator: merged.designator) as String) == "U1_2"
+    && (extdeps.electronic_component.types.designator_text(designator: other.designator) as String) == "U12"
+    && extdeps.electronic_component.types.designator_eq(a: merged.designator, b: extdeps.nvidia.p4261.population.p4261_position(revision: extdeps.nvidia.p4261.p4261_e1, designator: "U1_2").designator)
 }
 
 test fn one_specimen_under_two_spellings_is_refused_by_the_path_that_mints_a_join() -> Bool {

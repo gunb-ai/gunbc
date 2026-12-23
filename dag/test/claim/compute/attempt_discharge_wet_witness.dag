@@ -1,128 +1,89 @@
 module test.claim.compute.attempt_discharge_wet_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import std.optional { Present, Absent }
-import gunbc.durable_cas_file_store { SlotStore }
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision, host_capacity_carrier_of }
-import gunbc.compute.compute_attempt_slots_root {
-  ComputeSeat, ComputeDispatchSeat, compute_seat_path, compute_seat_holder_line,
-  ComputeSeatStore, compute_seat_store, ComputeSeatStoreReady, ComputeSeatStoreUnready,
-}
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.types { Bool, Int, List, NonEmptyStr, String, FilePath, EpochSecs }
-import std.algebra { trim, string_contains }
-import std.measure { Kibibyte, kibibyte, kibibyte_count }
-import std.durable_compare_and_set { cas_generation_first }
-import product.capacity.event_chain { PartitionId }
-import gunbc.owned_directory { owned_directory_path }
-import gunbc.compute.host_capacity { TermSeconds,
-  compute_root, compute_root_directory, compute_capacity_directories,
-  ComputeCapacitySubject, host_capacity_subject_in, ComputeBuildPool, compute_reserve_against, ComputeReservation, ComputeReserved,
-  ComputeRelease, ComputeReleased, compute_release,
-  ComputeCapacityStanding, ComputeCapacityStandingRead, ComputeCapacityStandingUnread, compute_capacity_standing_on,
-}
-import gunbc.compute.attempt_lifecycle {
-  AttemptRecord, AttemptState, AttemptReserved, AttemptOwner, DispatchOwned,
-  attempt_record_initial, attempt_record_reference, attempt_record_with_state,
-}
-import gunbc.compute.work_provider_local {
-  compute_reservation_reference, compute_open_attempt_minted, AttemptGate, AttemptGateReady, AttemptGateRefused, compute_open_retry_attempt,
-  ComputeLayout, ComputeLayoutAcquire, ComputeLayoutHeld, ComputeLayoutOccupied, ComputeLayoutLeaseRefused, compute_layout_acquire,
-  compute_drop_producer_lease, LeaseDrop, LeaseDropped, LeaseNeverTaken, LeaseSuperseded, LeaseNotDropped,
-  compute_settle_owned_target, compute_execution_identity, ComputeRecomputed,
-  compute_release_producer, ComputeSettlement, ProvideFresh, HostRecordWritten, LeaseKeptForUnterminatedUnit,
-  UnitTermination, UnitPopulated, UnitAttemptCompleted,
-}
-import gunbc.compute.work_request { WorkSucceeded }
-import gunbc.compute.compute_work_records { compute_work_records, compute_work_dir }
-import gunbc.compute.compute_producer_lease { ComputeProducerLeases, ComputeProducerLeaseAcquired, ComputeProducerLeaseOccupied, ComputeProducerLeaseRefused, ComputeProducerLeaseHeldBy, ComputeProducerLeaseNotHeld, ComputeProducerLeaseUnreadable, ComputeProducerLeasesReading, ComputeProducerLeasesReady, ComputeProducerLeasesUnready, compute_lease_slots, compute_producer_leases, compute_producer_lease_acquire, compute_producer_lease_standing , ComputeProducerHold, compute_producer_lease_release_held, ComputeProducerHeldLeaseReleased, ComputeProducerHeldLeaseSuperseded, ComputeProducerHeldLeaseKept, ComputeProducerLeaseReclaimed, ComputeProducerLeaseAcquire, compute_producer_lease_owner }
 
 
 data granted_kib: Int = 1048576
-data supplied_host: Kibibyte = kibibyte(count: 67108864)
+data supplied_host: std.measure.Kibibyte = std.measure.kibibyte(count: 67108864)
 
 fn fresh_root() -> String {
-  let made = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_seat_discharge.XXXXXX").path
+  let made = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_seat_discharge.XXXXXX").path
   let instance = instance_at(root: made)
-  let root_ok = shell.Mkdir.Parents(path: owned_directory_path(t: compute_root_directory(instance: instance)) as String).success
-  let cap_ok = all(compute_capacity_directories(instance: instance), d => shell.Mkdir.Parents(path: owned_directory_path(t: d) as String).success)
+  let root_ok = extdeps.shell.shell.Mkdir.Parents(path: gunbc.owned_directory.owned_directory_path(t: gunbc.compute.host_capacity.compute_root_directory(instance: instance)) as String).success
+  let cap_ok = all(gunbc.compute.host_capacity.compute_capacity_directories(instance: instance), d => extdeps.shell.shell.Mkdir.Parents(path: gunbc.owned_directory.owned_directory_path(t: d) as String).success)
   if root_ok && cap_ok { made as String } else { "" }
 }
 
-fn subject_at(root: String) -> ComputeCapacitySubject {
-  host_capacity_subject_in(requesting: instance_at(root: root), host_home: host_capacity_carrier_of(instance: instance_at(root: root)), pool: ComputeBuildPool).subject
+fn subject_at(root: String) -> gunbc.compute.host_capacity.ComputeCapacitySubject {
+  gunbc.compute.host_capacity.host_capacity_subject_in(requesting: instance_at(root: root), host_home: gunbc.roadmap.roadmap_dashboard_instance.host_capacity_carrier_of(instance: instance_at(root: root)), pool: gunbc.compute.host_capacity.ComputeBuildPool).subject
 }
 
-fn witness_appropriation() -> Kibibyte {
-  kibibyte(count: granted_kib * 4)
+fn witness_appropriation() -> std.measure.Kibibyte {
+  std.measure.kibibyte(count: granted_kib * 4)
 }
 
-fn witness_request() -> Kibibyte {
-  kibibyte(count: granted_kib)
+fn witness_request() -> std.measure.Kibibyte {
+  std.measure.kibibyte(count: granted_kib)
 }
 
-fn instance_at(root: String) -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "seat-discharge-wet" as NonEmptyStr),
-    instance_id: "seat-discharge-wet" as NonEmptyStr,
-    stage: Dev,
-    layout: srv1_host_layout(),
-    root: root as FilePath,
-    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+fn instance_at(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "seat-discharge-wet" as std.types.NonEmptyStr),
+    instance_id: "seat-discharge-wet" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: root as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18097,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
-fn attempts_at(root: String) -> NonEmptyStr {
+fn attempts_at(root: String) -> std.types.NonEmptyStr {
   seat_dir_of(root: root, key: "key-a")
 }
 
-fn seat_dir_of(root: String, key: String) -> NonEmptyStr {
-  compute_seat_path(instance: instance_at(root: root), seat: ComputeDispatchSeat { attempt_key: key })
+fn seat_dir_of(root: String, key: String) -> std.types.NonEmptyStr {
+  gunbc.compute.compute_attempt_slots_root.compute_seat_path(instance: instance_at(root: root), seat: gunbc.compute.compute_attempt_slots_root.ComputeDispatchSeat { attempt_key: key })
 }
 
 fn made(path: String) -> Bool {
-  shell.Mkdir.Parents(path: path).success
+  extdeps.shell.shell.Mkdir.Parents(path: path).success
 }
 
-fn record_of(reference: String, state: AttemptState, owner: AttemptOwner) -> AttemptRecord {
-  let base = attempt_record_initial(
-    principal: "witness-principal" as NonEmptyStr,
-    work_key: "feedfacefeedface" as NonEmptyStr,
-    attempt_key: reference as NonEmptyStr,
+fn record_of(reference: String, state: gunbc.compute.attempt_lifecycle.AttemptState, owner: gunbc.compute.attempt_lifecycle.AttemptOwner) -> gunbc.compute.attempt_lifecycle.AttemptRecord {
+  let base = gunbc.compute.attempt_lifecycle.attempt_record_initial(
+    principal: "witness-principal" as std.types.NonEmptyStr,
+    work_key: "feedfacefeedface" as std.types.NonEmptyStr,
+    attempt_key: reference as std.types.NonEmptyStr,
     unit: join(["gunbc-compute-feedfacefeedface-", reference], ""),
-    granted: kibibyte(count: granted_kib),
+    granted: std.measure.kibibyte(count: granted_kib),
     opened_at: 1800,
     launch_deadline: 2000,
-    state: AttemptReserved,
+    state: gunbc.compute.attempt_lifecycle.AttemptReserved,
     owner: owner,
   )
-  attempt_record_with_state(r: base, state: state)
+  gunbc.compute.attempt_lifecycle.attempt_record_with_state(r: base, state: state)
 }
 
-fn dispatch_owner() -> AttemptOwner {
-  DispatchOwned { node_id: "node-a", attempt_key: "key-a" }
+fn dispatch_owner() -> gunbc.compute.attempt_lifecycle.AttemptOwner {
+  gunbc.compute.attempt_lifecycle.DispatchOwned { node_id: "node-a", attempt_key: "key-a" }
 }
 
-fn leases_reading_at(root: String) -> ComputeProducerLeasesReading {
-  compute_producer_leases(instance: instance_at(root: root))
+fn leases_reading_at(root: String) -> gunbc.compute.compute_producer_lease.ComputeProducerLeasesReading {
+  gunbc.compute.compute_producer_lease.compute_producer_leases(instance: instance_at(root: root))
 }
 
-fn with_leases(root: String, body: fn(ComputeProducerLeases) -> Bool) -> Bool {
+fn with_leases(root: String, body: fn(gunbc.compute.compute_producer_lease.ComputeProducerLeases) -> Bool) -> Bool {
   match leases_reading_at(root: root) {
-    ComputeProducerLeasesReady { leases: l } => body(l)
-    ComputeProducerLeasesUnready { detail: _ } => false
+    gunbc.compute.compute_producer_lease.ComputeProducerLeasesReady { leases: l } => body(l)
+    gunbc.compute.compute_producer_lease.ComputeProducerLeasesUnready { detail: _ } => false
   }
 }
 
 fn lease_dir_at(root: String) -> String {
-  join([compute_root(instance: instance_at(root: root)) as String, "/", compute_lease_slots.member as String], "")
+  join([gunbc.compute.host_capacity.compute_root(instance: instance_at(root: root)) as String, "/", gunbc.compute.compute_producer_lease.compute_lease_slots.member as String], "")
 }
 
 fn lease_file_at(root: String) -> String {
@@ -131,88 +92,88 @@ fn lease_file_at(root: String) -> String {
 
 fn lease_acquired(root: String, owner: String) -> Bool {
   made(path: lease_dir_at(root: root)) && with_leases(root: root, body: fn(l) {
-    match compute_producer_lease_acquire(leases: l, identity: "feedfacefeedface", owner: owner, now: witness_now) {
-      ComputeProducerLeaseAcquired { hold: _ } => true
-      ComputeProducerLeaseReclaimed { expired_holder: _, hold: _ } => false
-      ComputeProducerLeaseOccupied { holder: _ } => false
-      ComputeProducerLeaseRefused { detail: _ } => false
+    match gunbc.compute.compute_producer_lease.compute_producer_lease_acquire(leases: l, identity: "feedfacefeedface", owner: owner, now: witness_now) {
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseAcquired { hold: _ } => true
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseReclaimed { expired_holder: _, hold: _ } => false
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseOccupied { holder: _ } => false
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseRefused { detail: _ } => false
     }
   })
 }
 
-fn lease_hold(root: String, owner: String) -> ComputeProducerHold? {
+fn lease_hold(root: String, owner: String) -> gunbc.compute.compute_producer_lease.ComputeProducerHold? {
   let _made = made(path: lease_dir_at(root: root))
   match acquired_at(root: root, owner: owner, now: witness_now) {
-    ComputeProducerLeaseAcquired { hold: h } => Present { value: h }
-    ComputeProducerLeaseReclaimed { expired_holder: _, hold: _ } => none
-    ComputeProducerLeaseOccupied { holder: _ } => none
-    ComputeProducerLeaseRefused { detail: _ } => none
+    gunbc.compute.compute_producer_lease.ComputeProducerLeaseAcquired { hold: h } => std.optional.Present { value: h }
+    gunbc.compute.compute_producer_lease.ComputeProducerLeaseReclaimed { expired_holder: _, hold: _ } => none
+    gunbc.compute.compute_producer_lease.ComputeProducerLeaseOccupied { holder: _ } => none
+    gunbc.compute.compute_producer_lease.ComputeProducerLeaseRefused { detail: _ } => none
   }
 }
 
-fn lease_released(root: String, hold: ComputeProducerHold) -> Bool {
+fn lease_released(root: String, hold: gunbc.compute.compute_producer_lease.ComputeProducerHold) -> Bool {
   with_leases(root: root, body: fn(l) {
-    match compute_producer_lease_release_held(leases: l, hold: hold, released_by: "witness drop") {
-      ComputeProducerHeldLeaseReleased => true
-      ComputeProducerHeldLeaseSuperseded { detail: _ } => false
-      ComputeProducerHeldLeaseKept { detail: _ } => false
+    match gunbc.compute.compute_producer_lease.compute_producer_lease_release_held(leases: l, hold: hold, released_by: "witness drop") {
+      gunbc.compute.compute_producer_lease.ComputeProducerHeldLeaseReleased => true
+      gunbc.compute.compute_producer_lease.ComputeProducerHeldLeaseSuperseded { detail: _ } => false
+      gunbc.compute.compute_producer_lease.ComputeProducerHeldLeaseKept { detail: _ } => false
     }
   })
 }
 
 fn legacy_lease_written(root: String, content: String) -> Bool {
-  made(path: lease_dir_at(root: root)) && Filesystem.Write(path: lease_file_at(root: root), content: content).success
+  made(path: lease_dir_at(root: root)) && extdeps.filesystem.filesystem_io.Filesystem.Write(path: lease_file_at(root: root), content: content).success
 }
 
 fn lease_listed(root: String) -> Bool {
   with_leases(root: root, body: fn(l) {
-    match compute_producer_lease_standing(leases: l, identity: "feedfacefeedface") {
-      ComputeProducerLeaseHeldBy { owner: _ } => true
-      ComputeProducerLeaseNotHeld => false
-      ComputeProducerLeaseUnreadable { detail: _ } => true
+    match gunbc.compute.compute_producer_lease.compute_producer_lease_standing(leases: l, identity: "feedfacefeedface") {
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseHeldBy { owner: _ } => true
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseNotHeld => false
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseUnreadable { detail: _ } => true
     }
   })
 }
 
 test fn the_reservation_reference_is_the_identity_and_its_ordinal() -> Bool {
-  let owner_a = DispatchOwned { node_id: "node-a", attempt_key: "key-a" }
-  let owner_b = DispatchOwned { node_id: "node-a", attempt_key: "key-b" }
-  let a = compute_reservation_reference(identity: "feedfacefeedface", owner: owner_a, ordinal: 0) as String
-  let b = compute_reservation_reference(identity: "feedfacefeedface", owner: owner_a, ordinal: 1) as String
-  let other_attempt = compute_reservation_reference(identity: "feedfacefeedface", owner: owner_b, ordinal: 0) as String
+  let owner_a = gunbc.compute.attempt_lifecycle.DispatchOwned { node_id: "node-a", attempt_key: "key-a" }
+  let owner_b = gunbc.compute.attempt_lifecycle.DispatchOwned { node_id: "node-a", attempt_key: "key-b" }
+  let a = gunbc.compute.work_provider_local.compute_reservation_reference(identity: "feedfacefeedface", owner: owner_a, ordinal: 0) as String
+  let b = gunbc.compute.work_provider_local.compute_reservation_reference(identity: "feedfacefeedface", owner: owner_a, ordinal: 1) as String
+  let other_attempt = gunbc.compute.work_provider_local.compute_reservation_reference(identity: "feedfacefeedface", owner: owner_b, ordinal: 0) as String
   a != b
-    && a == (compute_reservation_reference(identity: "feedfacefeedface", owner: owner_a, ordinal: 0) as String)
-    && !string_contains(s: a, pattern: "@")
-    && string_contains(s: a, pattern: "feedfacefeedface")
+    && a == (gunbc.compute.work_provider_local.compute_reservation_reference(identity: "feedfacefeedface", owner: owner_a, ordinal: 0) as String)
+    && !std.algebra.string_contains(s: a, pattern: "@")
+    && std.algebra.string_contains(s: a, pattern: "feedfacefeedface")
     && a != other_attempt
 }
 
 test fn a_legacy_lease_refuses_the_lease_mint_and_is_kept() -> Bool {
   let root = fresh_root()
   let ok = a_legacy_lease_refuses_the_lease_mint_and_is_kept_cell(root: root)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
 fn a_legacy_lease_refuses_the_lease_mint_and_is_kept_cell(root: String) -> Bool {
   legacy_lease_written(root: root, content: "deadbeef 1800\n")
     && match leases_reading_at(root: root) {
-      ComputeProducerLeasesUnready { detail: d } => string_contains(s: d, pattern: "legacy plain-file lease") && string_contains(s: d, pattern: "remove each by hand") && string_contains(s: d, pattern: "feedfacefeedface")
-      ComputeProducerLeasesReady { leases: _ } => false
+      gunbc.compute.compute_producer_lease.ComputeProducerLeasesUnready { detail: d } => std.algebra.string_contains(s: d, pattern: "legacy plain-file lease") && std.algebra.string_contains(s: d, pattern: "remove each by hand") && std.algebra.string_contains(s: d, pattern: "feedfacefeedface")
+      gunbc.compute.compute_producer_lease.ComputeProducerLeasesReady { leases: _ } => false
     }
-    && Filesystem.Read(path: lease_file_at(root: root)).content == "deadbeef 1800\n"
+    && extdeps.filesystem.filesystem_io.Filesystem.Read(path: lease_file_at(root: root)).content == "deadbeef 1800\n"
 }
 
 test fn the_lease_mint_is_ready_once_the_operator_removes_the_legacy_lease() -> Bool {
   let root = fresh_root()
   let ok = the_lease_mint_is_ready_once_the_operator_removes_the_legacy_lease_cell(root: root)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
 fn the_lease_mint_is_ready_once_the_operator_removes_the_legacy_lease_cell(root: String) -> Bool {
   legacy_lease_written(root: root, content: "deadbeef 1800\n")
-    && shell.Remove.RecursiveForce(path: lease_file_at(root: root)).success
+    && extdeps.shell.shell.Remove.RecursiveForce(path: lease_file_at(root: root)).success
     && lease_acquired(root: root, owner: "holder x\nabc 1\n")
     && lease_listed(root: root)
 }
@@ -220,89 +181,89 @@ fn the_lease_mint_is_ready_once_the_operator_removes_the_legacy_lease_cell(root:
 test fn a_released_hold_does_not_refuse_the_lease_mint() -> Bool {
   let root = fresh_root()
   let ok = match lease_hold(root: root, owner: "holder x\nabc 1\n") {
-    Absent => false
-    Present { value: hold } => lease_listed(root: root) && lease_released(root: root, hold: hold)
+    std.optional.Absent => false
+    std.optional.Present { value: hold } => lease_listed(root: root) && lease_released(root: root, hold: hold)
   }
     && match leases_reading_at(root: root) {
-      ComputeProducerLeasesReady { leases: l } => match compute_producer_lease_standing(leases: l, identity: "feedfacefeedface") {
-        ComputeProducerLeaseNotHeld => true
-        ComputeProducerLeaseHeldBy { owner: _ } => false
-        ComputeProducerLeaseUnreadable { detail: _ } => false
+      gunbc.compute.compute_producer_lease.ComputeProducerLeasesReady { leases: l } => match gunbc.compute.compute_producer_lease.compute_producer_lease_standing(leases: l, identity: "feedfacefeedface") {
+        gunbc.compute.compute_producer_lease.ComputeProducerLeaseNotHeld => true
+        gunbc.compute.compute_producer_lease.ComputeProducerLeaseHeldBy { owner: _ } => false
+        gunbc.compute.compute_producer_lease.ComputeProducerLeaseUnreadable { detail: _ } => false
       }
-      ComputeProducerLeasesUnready { detail: _ } => false
+      gunbc.compute.compute_producer_lease.ComputeProducerLeasesUnready { detail: _ } => false
     }
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
 test fn a_dotted_legacy_lease_without_a_generation_suffix_refuses_the_mint() -> Bool {
   let root = fresh_root()
   let ok = made(path: lease_dir_at(root: root))
-    && Filesystem.Write(path: join([lease_dir_at(root: root), "/feedface.legacy"], ""), content: "deadbeef 1800\n").success
+    && extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([lease_dir_at(root: root), "/feedface.legacy"], ""), content: "deadbeef 1800\n").success
     && match leases_reading_at(root: root) {
-      ComputeProducerLeasesUnready { detail: d } => string_contains(s: d, pattern: "legacy plain-file lease") && string_contains(s: d, pattern: "feedface.legacy")
-      ComputeProducerLeasesReady { leases: _ } => false
+      gunbc.compute.compute_producer_lease.ComputeProducerLeasesUnready { detail: d } => std.algebra.string_contains(s: d, pattern: "legacy plain-file lease") && std.algebra.string_contains(s: d, pattern: "feedface.legacy")
+      gunbc.compute.compute_producer_lease.ComputeProducerLeasesReady { leases: _ } => false
     }
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
 test fn a_held_lease_refuses_a_second_producer_and_names_the_holder() -> Bool {
   let root = fresh_root()
   let ok = a_held_lease_refuses_a_second_producer_and_names_the_holder_cell(root: root)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
 fn a_held_lease_refuses_a_second_producer_and_names_the_holder_cell(root: String) -> Bool {
   lease_acquired(root: root, owner: "holder first\nabc 1\n")
-    && with_leases(root: root, body: fn(l) { match compute_producer_lease_acquire(leases: l, identity: "feedfacefeedface", owner: "holder second\nabc 2\n", now: witness_now) {
-      ComputeProducerLeaseOccupied { holder: h } => h == "holder first\nabc 1\n"
-      ComputeProducerLeaseAcquired { hold: _ } => false
-      ComputeProducerLeaseReclaimed { expired_holder: _, hold: _ } => false
-      ComputeProducerLeaseRefused { detail: _ } => false
+    && with_leases(root: root, body: fn(l) { match gunbc.compute.compute_producer_lease.compute_producer_lease_acquire(leases: l, identity: "feedfacefeedface", owner: "holder second\nabc 2\n", now: witness_now) {
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseOccupied { holder: h } => h == "holder first\nabc 1\n"
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseAcquired { hold: _ } => false
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseReclaimed { expired_holder: _, hold: _ } => false
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseRefused { detail: _ } => false
     } })
 }
 
-fn retried(root: String, first: AttemptGate) -> AttemptGate {
-  compute_open_retry_attempt(instance: instance_at(root: root), identity: "feedfacefeedface", reference: "r-a#2" as NonEmptyStr, granted: kibibyte(count: granted_kib), first: first)
+fn retried(root: String, first: gunbc.compute.work_provider_local.AttemptGate) -> gunbc.compute.work_provider_local.AttemptGate {
+  gunbc.compute.work_provider_local.compute_open_retry_attempt(instance: instance_at(root: root), identity: "feedfacefeedface", reference: "r-a#2" as std.types.NonEmptyStr, granted: std.measure.kibibyte(count: granted_kib), first: first)
 }
 
 test fn a_ceiling_retry_inherits_the_recorded_owner_and_is_refused_without_one() -> Bool {
   let root = fresh_root()
   let ok = a_ceiling_retry_inherits_the_recorded_owner_and_is_refused_without_one_cell(root: root)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
 fn a_ceiling_retry_inherits_the_recorded_owner_and_is_refused_without_one_cell(root: String) -> Bool {
-  let first = AttemptGateReady { record: record_of(reference: "r-a", state: AttemptReserved, owner: dispatch_owner()), generation: cas_generation_first() }
+  let first = gunbc.compute.work_provider_local.AttemptGateReady { record: record_of(reference: "r-a", state: gunbc.compute.attempt_lifecycle.AttemptReserved, owner: dispatch_owner()), generation: std.durable_compare_and_set.cas_generation_first() }
   let inherited = made(path: attempts_at(root: root) as String) && match retried(root: root, first: first) {
-    AttemptGateReady { record: r, generation: _ } => match r.owner {
-      DispatchOwned { node_id: _, attempt_key: k } => k == "key-a"
+    gunbc.compute.work_provider_local.AttemptGateReady { record: r, generation: _ } => match r.owner {
+      gunbc.compute.attempt_lifecycle.DispatchOwned { node_id: _, attempt_key: k } => k == "key-a"
       _ => false
     }
-    AttemptGateRefused { detail: _ } => false
+    gunbc.compute.work_provider_local.AttemptGateRefused { detail: _ } => false
   }
-  let refused = match retried(root: root, first: AttemptGateRefused { detail: "first gate never opened" }) {
-    AttemptGateRefused { detail: _ } => true
-    AttemptGateReady { record: _, generation: _ } => false
+  let refused = match retried(root: root, first: (gunbc.compute.work_provider_local.AttemptGateRefused { detail: "first gate never opened" })) {
+    gunbc.compute.work_provider_local.AttemptGateRefused { detail: _ } => true
+    gunbc.compute.work_provider_local.AttemptGateReady { record: _, generation: _ } => false
   }
   inherited && refused
 }
 
 fn minted_reference(root: String, key: String) -> String {
-  match compute_open_attempt_minted(instance: instance_at(root: root), identity: "feedfacefeedface", granted: kibibyte(count: granted_kib), owner: DispatchOwned { node_id: "node-a", attempt_key: key }, ordinal: 1) {
-    AttemptGateReady { record: r, generation: _ } => attempt_record_reference(r: r) as String
-    AttemptGateRefused { detail: _ } => ""
+  match gunbc.compute.work_provider_local.compute_open_attempt_minted(instance: instance_at(root: root), identity: "feedfacefeedface", granted: std.measure.kibibyte(count: granted_kib), owner: (gunbc.compute.attempt_lifecycle.DispatchOwned { node_id: "node-a", attempt_key: key }), ordinal: 1) {
+    gunbc.compute.work_provider_local.AttemptGateReady { record: r, generation: _ } => gunbc.compute.attempt_lifecycle.attempt_record_reference(r: r) as String
+    gunbc.compute.work_provider_local.AttemptGateRefused { detail: _ } => ""
   }
 }
 
-fn reserved_and_released(subject: ComputeCapacitySubject, reference: String) -> Bool {
-  let r = compute_reserve_against(subject: subject, appropriation: witness_appropriation(), request: witness_request(), reference: reference as NonEmptyStr, term: TermSeconds { seconds: 60 }, total: supplied_host, available: supplied_host)
+fn reserved_and_released(subject: gunbc.compute.host_capacity.ComputeCapacitySubject, reference: String) -> Bool {
+  let r = gunbc.compute.host_capacity.compute_reserve_against(subject: subject, appropriation: witness_appropriation(), request: witness_request(), reference: reference as std.types.NonEmptyStr, term: gunbc.compute.host_capacity.TermSeconds { seconds: 60 }, total: supplied_host, available: supplied_host)
   match r {
-    ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => match compute_release(reservation: r, reason: "control release" as NonEmptyStr) {
-      ComputeReleased { partition: _, reference: _, reason: _ } => true
+    gunbc.compute.host_capacity.ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => match gunbc.compute.host_capacity.compute_release(reservation: r, reason: "control release" as std.types.NonEmptyStr) {
+      gunbc.compute.host_capacity.ComputeReleased { partition: _, reference: _, reason: _ } => true
       _ => false
     }
     _ => false
@@ -312,7 +273,7 @@ fn reserved_and_released(subject: ComputeCapacitySubject, reference: String) -> 
 test fn a_second_dispatch_attempt_of_one_work_identity_is_admitted_after_the_first_released() -> Bool {
   let root = fresh_root()
   let ok = a_second_dispatch_attempt_of_one_work_identity_is_admitted_after_the_first_released_cell(root: root)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
@@ -324,35 +285,35 @@ fn a_second_dispatch_attempt_of_one_work_identity_is_admitted_after_the_first_re
   ref_a && a != "" && b != "" && reserved_and_released(subject: subject, reference: a) && reserved_and_released(subject: subject, reference: b) && a != b
 }
 
-data witness_now: EpochSecs = 2000000000
-data witness_much_later: EpochSecs = 2000100000
+data witness_now: std.types.EpochSecs = 2000000000
+data witness_much_later: std.types.EpochSecs = 2000100000
 
 fn termed_owner(holder: String, term: Int) -> String {
-  compute_producer_lease_owner(holder_line: join(["holder ", holder, "\n"], ""), term_expires_at: term, detail: "abc 1\n")
+  gunbc.compute.compute_producer_lease.compute_producer_lease_owner(holder_line: join(["holder ", holder, "\n"], ""), term_expires_at: term, detail: "abc 1\n")
 }
 
-fn acquired_at(root: String, owner: String, now: EpochSecs) -> ComputeProducerLeaseAcquire {
+fn acquired_at(root: String, owner: String, now: std.types.EpochSecs) -> gunbc.compute.compute_producer_lease.ComputeProducerLeaseAcquire {
   match leases_reading_at(root: root) {
-    ComputeProducerLeasesReady { leases: l } => compute_producer_lease_acquire(leases: l, identity: "feedfacefeedface", owner: owner, now: now)
-    ComputeProducerLeasesUnready { detail: d } => ComputeProducerLeaseRefused { detail: d }
+    gunbc.compute.compute_producer_lease.ComputeProducerLeasesReady { leases: l } => gunbc.compute.compute_producer_lease.compute_producer_lease_acquire(leases: l, identity: "feedfacefeedface", owner: owner, now: now)
+    gunbc.compute.compute_producer_lease.ComputeProducerLeasesUnready { detail: d } => gunbc.compute.compute_producer_lease.ComputeProducerLeaseRefused { detail: d }
   }
 }
 
 fn held_by(root: String, owner: String) -> Bool {
-  with_leases(root: root, body: fn(l) { match compute_producer_lease_standing(leases: l, identity: "feedfacefeedface") {
-    ComputeProducerLeaseHeldBy { owner: o } => o == owner
-    ComputeProducerLeaseNotHeld => false
-    ComputeProducerLeaseUnreadable { detail: _ } => false
+  with_leases(root: root, body: fn(l) { match gunbc.compute.compute_producer_lease.compute_producer_lease_standing(leases: l, identity: "feedfacefeedface") {
+    gunbc.compute.compute_producer_lease.ComputeProducerLeaseHeldBy { owner: o } => o == owner
+    gunbc.compute.compute_producer_lease.ComputeProducerLeaseNotHeld => false
+    gunbc.compute.compute_producer_lease.ComputeProducerLeaseUnreadable { detail: _ } => false
   } })
 }
 
-fn settle_held_on(root: String, owner: String, termination: UnitTermination) -> LeaseDrop? {
+fn settle_held_on(root: String, owner: String, termination: gunbc.compute.work_provider_local.UnitTermination) -> gunbc.compute.work_provider_local.LeaseDrop? {
   match layout_held(root: root, owner: owner, now: witness_now) {
-    Absent => none
-    Present { value: held } => Present { value: compute_release_producer(
+    std.optional.Absent => none
+    std.optional.Present { value: held } => std.optional.Present { value: gunbc.compute.work_provider_local.compute_release_producer(
       layout: held,
-      settlement: ComputeSettlement {
-        result: ProvideFresh { outcome: WorkSucceeded { identity: "feedfacefeedface", outputs: [], log_path: "" }, document: "", host_record: HostRecordWritten },
+      settlement: gunbc.compute.work_provider_local.ComputeSettlement {
+        result: gunbc.compute.work_provider_local.ProvideFresh { outcome: gunbc.compute.work_request.WorkSucceeded { identity: "feedfacefeedface", outputs: [], log_path: "" }, document: "", host_record: gunbc.compute.work_provider_local.HostRecordWritten },
         target_removal_owed: false,
       },
       termination: termination,
@@ -363,28 +324,28 @@ fn settle_held_on(root: String, owner: String, termination: UnitTermination) -> 
 test fn a_still_populated_unit_keeps_its_producer_lease_held() -> Bool {
   let root = fresh_root()
   let owner = termed_owner(holder: "first", term: witness_now + 7290)
-  let ok = match settle_held_on(root: root, owner: owner, termination: UnitPopulated { detail: "cgroup.events populated 1" }) {
-    Absent => false
-    Present { value: dropped } => (match dropped { LeaseKeptForUnterminatedUnit { termination: _ } => true  _ => false }) && held_by(root: root, owner: owner)
+  let ok = match settle_held_on(root: root, owner: owner, termination: (gunbc.compute.work_provider_local.UnitPopulated { detail: "cgroup.events populated 1" })) {
+    std.optional.Absent => false
+    std.optional.Present { value: dropped } => (match dropped { gunbc.compute.work_provider_local.LeaseKeptForUnterminatedUnit { termination: _ } => true  _ => false }) && held_by(root: root, owner: owner)
   }
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
 test fn a_terminated_unit_releases_its_producer_lease_through_the_same_settlement() -> Bool {
   let root = fresh_root()
-  let ok = match settle_held_on(root: root, owner: termed_owner(holder: "first", term: witness_now + 7290), termination: UnitAttemptCompleted { detail: "systemd-run --wait returned success" }) {
-    Absent => false
-    Present { value: dropped } => (match dropped { LeaseDropped => true  _ => false }) && not_held(root: root)
+  let ok = match settle_held_on(root: root, owner: termed_owner(holder: "first", term: witness_now + 7290), termination: (gunbc.compute.work_provider_local.UnitAttemptCompleted { detail: "systemd-run --wait returned success" })) {
+    std.optional.Absent => false
+    std.optional.Present { value: dropped } => (match dropped { gunbc.compute.work_provider_local.LeaseDropped => true  _ => false }) && not_held(root: root)
   }
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
 test fn an_expired_producer_lease_is_reclaimed_at_its_term() -> Bool {
   let root = fresh_root()
   let ok = an_expired_producer_lease_is_reclaimed_at_its_term_cell(root: root)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
@@ -393,10 +354,10 @@ fn an_expired_producer_lease_is_reclaimed_at_its_term_cell(root: String) -> Bool
   let successor = termed_owner(holder: "second", term: witness_now + 7290)
   lease_acquired(root: root, owner: dead)
     && match acquired_at(root: root, owner: successor, now: witness_now) {
-      ComputeProducerLeaseReclaimed { expired_holder: h, hold: _ } => h == dead
-      ComputeProducerLeaseAcquired { hold: _ } => false
-      ComputeProducerLeaseOccupied { holder: _ } => false
-      ComputeProducerLeaseRefused { detail: _ } => false
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseReclaimed { expired_holder: h, hold: _ } => h == dead
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseAcquired { hold: _ } => false
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseOccupied { holder: _ } => false
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseRefused { detail: _ } => false
     }
     && held_by(root: root, owner: successor)
 }
@@ -404,7 +365,7 @@ fn an_expired_producer_lease_is_reclaimed_at_its_term_cell(root: String) -> Bool
 test fn an_unexpired_producer_lease_still_excludes() -> Bool {
   let root = fresh_root()
   let ok = an_unexpired_producer_lease_still_excludes_cell(root: root)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
@@ -412,10 +373,10 @@ fn an_unexpired_producer_lease_still_excludes_cell(root: String) -> Bool {
   let live = termed_owner(holder: "first", term: witness_now + 1)
   lease_acquired(root: root, owner: live)
     && match acquired_at(root: root, owner: termed_owner(holder: "second", term: witness_now + 7290), now: witness_now) {
-      ComputeProducerLeaseOccupied { holder: h } => h == live
-      ComputeProducerLeaseReclaimed { expired_holder: _, hold: _ } => false
-      ComputeProducerLeaseAcquired { hold: _ } => false
-      ComputeProducerLeaseRefused { detail: _ } => false
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseOccupied { holder: h } => h == live
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseReclaimed { expired_holder: _, hold: _ } => false
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseAcquired { hold: _ } => false
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseRefused { detail: _ } => false
     }
     && held_by(root: root, owner: live)
 }
@@ -423,69 +384,69 @@ fn an_unexpired_producer_lease_still_excludes_cell(root: String) -> Bool {
 test fn a_hold_with_no_term_is_never_reclaimed() -> Bool {
   let root = fresh_root()
   let ok = a_hold_with_no_term_is_never_reclaimed_cell(root: root)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
 fn a_hold_with_no_term_is_never_reclaimed_cell(root: String) -> Bool {
   lease_acquired(root: root, owner: "holder first\nabc 1\n")
     && match acquired_at(root: root, owner: termed_owner(holder: "second", term: witness_now + 7290), now: witness_much_later) {
-      ComputeProducerLeaseOccupied { holder: h } => h == "holder first\nabc 1\n"
-      ComputeProducerLeaseReclaimed { expired_holder: _, hold: _ } => false
-      ComputeProducerLeaseAcquired { hold: _ } => false
-      ComputeProducerLeaseRefused { detail: _ } => false
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseOccupied { holder: h } => h == "holder first\nabc 1\n"
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseReclaimed { expired_holder: _, hold: _ } => false
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseAcquired { hold: _ } => false
+      gunbc.compute.compute_producer_lease.ComputeProducerLeaseRefused { detail: _ } => false
     }
 }
 
 
-fn recomputed_layout(root: String) -> ComputeLayout {
+fn recomputed_layout(root: String) -> gunbc.compute.work_provider_local.ComputeLayout {
   let instance = instance_at(root: root)
-  let records = compute_work_records(instance: instance, identity: "feedfacefeedface")
-  let _made = made(path: compute_work_dir(records: records) as String)
+  let records = gunbc.compute.compute_work_records.compute_work_records(instance: instance, identity: "feedfacefeedface")
+  let _made = made(path: gunbc.compute.compute_work_records.compute_work_dir(records: records) as String)
   let target = join([root, "/target"], "")
   let _target = made(path: target)
-  ComputeLayout {
+  gunbc.compute.work_provider_local.ComputeLayout {
     root: root, work_dir: root, checkout: root, out_dir: root,
     leases: leases_reading_at(root: root), producer_hold: none,
-    identity_hex: compute_execution_identity(identity: "feedfacefeedface", plan: ComputeRecomputed { verdict: "wet" }, occurrence: "9"),
+    identity_hex: gunbc.compute.work_provider_local.compute_execution_identity(identity: "feedfacefeedface", plan: gunbc.compute.work_provider_local.ComputeRecomputed { verdict: "wet" }, occurrence: "9"),
     staging_dir: root, target_dir: target, records: records,
   }
 }
 
-fn layout_held(root: String, owner: String, now: EpochSecs) -> ComputeLayout? {
+fn layout_held(root: String, owner: String, now: std.types.EpochSecs) -> gunbc.compute.work_provider_local.ComputeLayout? {
   let _made = made(path: lease_dir_at(root: root))
   match leases_reading_at(root: root) {
-    ComputeProducerLeasesUnready { detail: _ } => none
-    ComputeProducerLeasesReady { leases: l } => match compute_layout_acquire(layout: recomputed_layout(root: root), leases: l, identity: "feedfacefeedface", owner: owner, now: now) {
-      ComputeLayoutHeld { layout: held } => Present { value: held }
-      ComputeLayoutOccupied { holder: _ } => none
-      ComputeLayoutLeaseRefused { detail: _ } => none
+    gunbc.compute.compute_producer_lease.ComputeProducerLeasesUnready { detail: _ } => none
+    gunbc.compute.compute_producer_lease.ComputeProducerLeasesReady { leases: l } => match gunbc.compute.work_provider_local.compute_layout_acquire(layout: recomputed_layout(root: root), leases: l, identity: "feedfacefeedface", owner: owner, now: now) {
+      gunbc.compute.work_provider_local.ComputeLayoutHeld { layout: held } => std.optional.Present { value: held }
+      gunbc.compute.work_provider_local.ComputeLayoutOccupied { holder: _ } => none
+      gunbc.compute.work_provider_local.ComputeLayoutLeaseRefused { detail: _ } => none
     }
   }
 }
 
 fn not_held(root: String) -> Bool {
-  with_leases(root: root, body: fn(l) { match compute_producer_lease_standing(leases: l, identity: "feedfacefeedface") {
-    ComputeProducerLeaseNotHeld => true
-    ComputeProducerLeaseHeldBy { owner: _ } => false
-    ComputeProducerLeaseUnreadable { detail: _ } => false
+  with_leases(root: root, body: fn(l) { match gunbc.compute.compute_producer_lease.compute_producer_lease_standing(leases: l, identity: "feedfacefeedface") {
+    gunbc.compute.compute_producer_lease.ComputeProducerLeaseNotHeld => true
+    gunbc.compute.compute_producer_lease.ComputeProducerLeaseHeldBy { owner: _ } => false
+    gunbc.compute.compute_producer_lease.ComputeProducerLeaseUnreadable { detail: _ } => false
   } })
 }
 
 test fn a_recomputed_jobs_lock_is_dropped_under_the_identity_it_was_taken() -> Bool {
   let root = fresh_root()
   let ok = match layout_held(root: root, owner: termed_owner(holder: "first", term: witness_now + 7290), now: witness_now) {
-    Absent => false
-    Present { value: held } => {
-      let dropped = compute_drop_producer_lease(layout: held)
-      let _record = compute_settle_owned_target(layout: held, owed: true, dropped: dropped)
+    std.optional.Absent => false
+    std.optional.Present { value: held } => {
+      let dropped = gunbc.compute.work_provider_local.compute_drop_producer_lease(layout: held)
+      let _record = gunbc.compute.work_provider_local.compute_settle_owned_target(layout: held, owed: true, dropped: dropped)
       (held.identity_hex != "feedfacefeedface")
-        && match dropped { LeaseDropped => true  _ => false }
+        && match dropped { gunbc.compute.work_provider_local.LeaseDropped => true  _ => false }
         && not_held(root: root)
-        && !Filesystem.List(path: held.target_dir).success
+        && !extdeps.filesystem.filesystem_io.Filesystem.List(path: held.target_dir).success
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }
 
@@ -493,17 +454,17 @@ test fn a_superseded_producer_neither_frees_its_successor_nor_removes_the_target
   let root = fresh_root()
   let successor = termed_owner(holder: "second", term: witness_now + 7290)
   let ok = match layout_held(root: root, owner: termed_owner(holder: "first", term: witness_now), now: witness_now) {
-    Absent => false
-    Present { value: late } => match layout_held(root: root, owner: successor, now: witness_now) {
-      Absent => false
-      Present { value: _ } => {
-        let dropped = compute_drop_producer_lease(layout: late)
-        let superseded = match dropped { LeaseSuperseded { detail: _ } => true  _ => false }
-        let _record = compute_settle_owned_target(layout: late, owed: true, dropped: dropped)
-        superseded && held_by(root: root, owner: successor) && Filesystem.List(path: late.target_dir).success
+    std.optional.Absent => false
+    std.optional.Present { value: late } => match layout_held(root: root, owner: successor, now: witness_now) {
+      std.optional.Absent => false
+      std.optional.Present { value: _ } => {
+        let dropped = gunbc.compute.work_provider_local.compute_drop_producer_lease(layout: late)
+        let superseded = match dropped { gunbc.compute.work_provider_local.LeaseSuperseded { detail: _ } => true  _ => false }
+        let _record = gunbc.compute.work_provider_local.compute_settle_owned_target(layout: late, owed: true, dropped: dropped)
+        superseded && held_by(root: root, owner: successor) && extdeps.filesystem.filesystem_io.Filesystem.List(path: late.target_dir).success
       }
     }
   }
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   ok && removed.success
 }

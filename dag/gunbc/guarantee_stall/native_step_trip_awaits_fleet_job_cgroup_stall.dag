@@ -1,23 +1,19 @@
 module gunbc.guarantee_stall.native_step_trip_awaits_fleet_job_cgroup_stall
 
-import std.types { String, List }
-import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
-import gunbc.guarantee_stall { GuaranteeStall, BoundedPopulation, climbs_when }
-import gunbc.rung_climb { AwaitsOneGrounding, GroundingUndeclared }
 
-data native_step_trip_awaits_fleet_job_cgroup_stall: GuaranteeStall = GuaranteeStall {
+data native_step_trip_awaits_fleet_job_cgroup_stall: gunbc.guarantee_stall.GuaranteeStall = gunbc.guarantee_stall.GuaranteeStall {
   subject: "a required subject step outgrows its memory envelope: the compiler trips at native_step_memory_trip inside the step's own cgroup, under the slot's throttle line, with a receipt at that grain",
-  current: Mitigatable,
-  ceiling: MechanicallyPreventable,
-  blocker: AwaitsOneGrounding {
-    grounding: GroundingUndeclared
+  current: gunbc.guarantee_rung.Mitigatable,
+  ceiling: gunbc.guarantee_rung.MechanicallyPreventable,
+  blocker: gunbc.rung_climb.AwaitsOneGrounding {
+    grounding: gunbc.rung_climb.GroundingUndeclared
   },
-  population: BoundedPopulation {
+  population: gunbc.guarantee_stall.BoundedPopulation {
     members: [
       "the per-step trip on `emit and build //gunbc/instruments:self-host`: the step's own cgroup bound at native_step_memory_trip, so the compiler trips before the slot's throttle line and the runner process is never the kernel's candidate",
       "the per-step trip on `emit and build //gunbc/instruments:v2-native-cli`, the same",
       "the step-grain MEMORY RECEIPT: a peak_bytes that is this step's alone (the slot-grain receipt reports the OOM kills, high and max events the step added, swap at exit and whether the swap peak rose, and a peak since the slot's cgroup started)",
     ]
   },
-  next_rung_trigger: climbs_when(capability: "on every fleet runner, a required subject step runs inside a memory-bounded cgroup at native_step_memory_trip with per-step peak, OOM and swap counters of its own, observed as gunbc test's bind arm reporting Applicable or UnnecessaryLimitAlreadyBinds at the trip in a required run's log on each host class")
+  next_rung_trigger: gunbc.guarantee_stall.climbs_when(capability: "on every fleet runner, a required subject step runs inside a memory-bounded cgroup at native_step_memory_trip with per-step peak, OOM and swap counters of its own, observed as gunbc test's bind arm reporting Applicable or UnnecessaryLimitAlreadyBinds at the trip in a required run's log on each host class")
 }

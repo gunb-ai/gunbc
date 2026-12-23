@@ -1,125 +1,19 @@
 module test.claim.runner.runner_gpu_container_toolchain_witness
 
-import gunbc.runner.runner_user_session_receipt { ReceiptAbsent }
-import std.types { NonEmptyStr, List, Int, String }
-import std.algebra { trim, string_contains }
-import std.measure { second_count }
 
-import product.host_identity { HostIdentity }
 
-import gunbc.fleet.fleet_host_identity {
-  operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4,
-}
 
-import gunbc.runner.runner_capability_labels { DropinPresent, host_capability_dropin_presence, host_capability_witness_of_reads }
-import gunbc.runner.runner_gpu_container_toolchain {
-  gpu_container_provision_start_leg,
-  gpu_container_provision_start_actions,
-  gpu_container_provision_start_admitted,
-  GpuContainerProvisionRun,
-  GpuContainerProvisioned, GpuContainerProvisionRefused,
-  GpuContainerArm,
-  GpuContainerArmOk, GpuContainerArmMissing, GpuContainerArmUnobserved,
-  GpuContainerToolchainReadback,
-  runner_gpu_container_toolchain_ready,
-  runner_gpu_container_toolchain_host_ready,
-  GpuDockerLabelsOutcome,
-  GpuDockerLabelsGranted, GpuDockerLabelsRevoked, GpuDockerLabelsFailed,
-  gpu_docker_labels_outcome_holds,
-  gpu_container_provision_repo_actions_for,
-  gpu_container_provision_plan_has_refusal,
-  gpu_container_provision_plan_step_names,
-  gpu_container_provision_plan_check_count,
-  gpu_container_provision_step_names_include,
-  GpuContainerProvisionCheck,
-  GpuContainerProvisionAction,
-  ProvisionOwnedDirectory,
-  ProvisionRootOwnedFile,
-  ProvisionSubordinateRangesFile,
-  ProvisionLegs,
-  ProvisionVerify,
-  ProvisionRefusal,
-  gpu_container_provision_subordinate_write,
-  GpuContainerProvisionMapScan,
-  GpuContainerProvisionMapClear,
-  GpuContainerProvisionMapMappedFromRange,
-  GpuContainerProvisionMapUnreadableRow,
-  GpuContainerProvisionMapNamespaceUnreadable,
-  GpuContainerProvisionNamespaceScope,
-  GpuContainerProvisionNamespaceInitial,
-  GpuContainerProvisionNamespaceChild,
-  GpuContainerProvisionNamespaceUnreadable,
-  GpuContainerProvisionNamespaceLinkRead,
-  GpuContainerProvisionNamespaceLinkUnreadable,
-  GpuContainerProvisionNamespaceBatch,
-  GpuContainerProvisionNamespaceBatchAligned,
-  GpuContainerProvisionNamespaceBatchUnreadable,
-  gpu_container_provision_namespace_scope,
-  gpu_container_provision_namespace_scan_pid_limit,
-  gpu_container_provision_namespace_batch_reading,
-  gpu_container_provision_map_scan,  gpu_container_provision_subordinate_write_bound,
-  gpu_container_provision_subordinate_lock_wait,
-  gpu_container_provision_subordinate_lock_conflict_exit_code,
-  VerifyKeyringFingerprint,
-  gpu_container_provision_check_verdict,
-  GpuContainerProvisionStep,
-  GpuContainerProvisioned, GpuContainerProvisionRefused, GpuContainerProvisionSkipped,
-  gpu_container_acceptance_image, gpu_container_acceptance_probe_argv,
-  gpu_container_subordinate_integrity_holds,
-  gpu_container_provision_subuid_verify_step,
-  gpu_container_provision_subgid_verify_step,
-}
 
-import gunbc.runner.runner_capability_labels {
-  runner_gpu_docker_ready_registration_labels,
-  host_capability_rows, host_capability_rows_to_observe, host_capability_row_label,
-  host_capability_label_is_declared,
-}
-import gunbc.runner.runner_registration_labels {
-  HostCapabilityWitness, HostCapabilityRow, CapabilityHeld, CapabilityAbsent, CapabilityUnobservable,
-  RunnerRegistrationLabelsResolution,
-  RegistrationLabelsResolved, RegistrationLabelsRefused,
-  gunbc_gpu_docker_label,
-  gunbc_browser_ready_label,
-}
 
-import extdeps.shadow.subordinate_ids {
-  SubordinateRange,
-  SubordinateFileUnreadable, SubordinateFileRead, SubordinateFileReading,
-  SubordinatePlan, SubordinatePlanSteps, SubordinatePlanRefused,
-  subordinate_collisions,
-  parse_subordinate_file,
-  parse_subordinate_file_exact,
-  plan_subordinate_file,
-  render_subordinate_file,
-  subordinate_rows_after_plan,
-  subordinate_file_bytes,
-  subordinate_file_ranges,
-  subordinate_range_text,
-}
 
-import gunbc.typed_remote_file_write { typed_remote_file_step_failure_reason }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.sudo.elevation { sudo_program }
-import extdeps.tools.env { env_path_resolved_program }
-import extdeps.docker.cli {
-  docker_info_command, docker_program, docker_gpu_cdi_probe_run_command,
-}
-import extdeps.container.docker_ce { docker_ce_packages, docker_ce_rootless_prerequisite_packages }
-import gunbc.runner.runner_host_deploy { runner_host_gpu_container_toolchain_for, RunnerHostGpuToolchainFound, RunnerHostGpuToolchainAbsent, GpuContainerToolchainDesired, GpuContainerToolchainNotWanted, GpuContainerToolchainUnmeasured }
-import extdeps.container.nvidia_container_toolkit {
-  nvidia_ctk_cdi_generate_command, nvidia_ctk_cdi_list_command, nvidia_ctk_program,
-  nvidia_cdi_all_gpu_device,
-}
-import gunbc.runner.runner_gpu_container_toolchain { job_user_command }
 
-fn ok(detail: String) -> GpuContainerArm { GpuContainerArmOk { detail: detail } }
-fn missing(detail: String) -> GpuContainerArm { GpuContainerArmMissing { detail: detail } }
-fn unobserved(reason: String) -> GpuContainerArm { GpuContainerArmUnobserved { reason: reason } }
+fn ok(detail: String) -> gunbc.runner.runner_gpu_container_toolchain.GpuContainerArm { gunbc.runner.runner_gpu_container_toolchain.GpuContainerArmOk { detail: detail } }
+fn missing(detail: String) -> gunbc.runner.runner_gpu_container_toolchain.GpuContainerArm { gunbc.runner.runner_gpu_container_toolchain.GpuContainerArmMissing { detail: detail } }
+fn unobserved(reason: String) -> gunbc.runner.runner_gpu_container_toolchain.GpuContainerArm { gunbc.runner.runner_gpu_container_toolchain.GpuContainerArmUnobserved { reason: reason } }
 
-fn all_four_ok() -> GpuContainerToolchainReadback {
-  GpuContainerToolchainReadback {
-    job_user: "ghrunner" as NonEmptyStr,
+fn all_four_ok() -> gunbc.runner.runner_gpu_container_toolchain.GpuContainerToolchainReadback {
+  gunbc.runner.runner_gpu_container_toolchain.GpuContainerToolchainReadback {
+    job_user: "ghrunner" as std.types.NonEmptyStr,
     toolkit_package: ok("nvidia-container-toolkit"),
     cdi_spec: ok("nvidia.com/gpu=all"),
     job_user_daemon: ok("rootless"),
@@ -128,12 +22,12 @@ fn all_four_ok() -> GpuContainerToolchainReadback {
 }
 
 test fn a_host_with_all_four_arms_is_ready() -> Bool {
-  runner_gpu_container_toolchain_ready(r: all_four_ok())
+  gunbc.runner.runner_gpu_container_toolchain.runner_gpu_container_toolchain_ready(r: all_four_ok())
 }
 
 test fn a_missing_container_device_arm_is_never_ready() -> Bool {
   let r = all_four_ok()
-  runner_gpu_container_toolchain_ready(r: GpuContainerToolchainReadback {
+  gunbc.runner.runner_gpu_container_toolchain.runner_gpu_container_toolchain_ready(r: gunbc.runner.runner_gpu_container_toolchain.GpuContainerToolchainReadback {
     job_user: r.job_user,
     toolkit_package: r.toolkit_package,
     cdi_spec: r.cdi_spec,
@@ -144,7 +38,7 @@ test fn a_missing_container_device_arm_is_never_ready() -> Bool {
 
 test fn an_unobserved_container_device_arm_is_never_ready() -> Bool {
   let r = all_four_ok()
-  runner_gpu_container_toolchain_ready(r: GpuContainerToolchainReadback {
+  gunbc.runner.runner_gpu_container_toolchain.runner_gpu_container_toolchain_ready(r: gunbc.runner.runner_gpu_container_toolchain.GpuContainerToolchainReadback {
     job_user: r.job_user,
     toolkit_package: r.toolkit_package,
     cdi_spec: r.cdi_spec,
@@ -155,7 +49,7 @@ test fn an_unobserved_container_device_arm_is_never_ready() -> Bool {
 
 test fn dropping_the_toolkit_arm_is_never_ready() -> Bool {
   let r = all_four_ok()
-  runner_gpu_container_toolchain_ready(r: GpuContainerToolchainReadback {
+  gunbc.runner.runner_gpu_container_toolchain.runner_gpu_container_toolchain_ready(r: gunbc.runner.runner_gpu_container_toolchain.GpuContainerToolchainReadback {
     job_user: r.job_user,
     toolkit_package: missing("dpkg query empty"),
     cdi_spec: r.cdi_spec,
@@ -166,7 +60,7 @@ test fn dropping_the_toolkit_arm_is_never_ready() -> Bool {
 
 test fn dropping_the_cdi_spec_arm_is_never_ready() -> Bool {
   let r = all_four_ok()
-  runner_gpu_container_toolchain_ready(r: GpuContainerToolchainReadback {
+  gunbc.runner.runner_gpu_container_toolchain.runner_gpu_container_toolchain_ready(r: gunbc.runner.runner_gpu_container_toolchain.GpuContainerToolchainReadback {
     job_user: r.job_user,
     toolkit_package: r.toolkit_package,
     cdi_spec: missing("no spec names the device"),
@@ -177,7 +71,7 @@ test fn dropping_the_cdi_spec_arm_is_never_ready() -> Bool {
 
 test fn dropping_the_job_user_daemon_arm_is_never_ready() -> Bool {
   let r = all_four_ok()
-  runner_gpu_container_toolchain_ready(r: GpuContainerToolchainReadback {
+  gunbc.runner.runner_gpu_container_toolchain.runner_gpu_container_toolchain_ready(r: gunbc.runner.runner_gpu_container_toolchain.GpuContainerToolchainReadback {
     job_user: r.job_user,
     toolkit_package: r.toolkit_package,
     cdi_spec: r.cdi_spec,
@@ -187,72 +81,72 @@ test fn dropping_the_job_user_daemon_arm_is_never_ready() -> Bool {
 }
 
 test fn a_grant_on_a_ready_host_holds() -> Bool {
-  gpu_docker_labels_outcome_holds(o: GpuDockerLabelsGranted, ready: true)
+  gunbc.runner.runner_gpu_container_toolchain.gpu_docker_labels_outcome_holds(o: gunbc.runner.runner_gpu_container_toolchain.GpuDockerLabelsGranted, ready: true)
 }
 
 test fn a_grant_on_an_unready_host_never_holds() -> Bool {
-  gpu_docker_labels_outcome_holds(o: GpuDockerLabelsGranted, ready: false) == false
+  gunbc.runner.runner_gpu_container_toolchain.gpu_docker_labels_outcome_holds(o: gunbc.runner.runner_gpu_container_toolchain.GpuDockerLabelsGranted, ready: false) == false
 }
 
 test fn a_revoke_on_an_unready_host_is_the_correct_action() -> Bool {
-  gpu_docker_labels_outcome_holds(o: GpuDockerLabelsRevoked, ready: false)
+  gunbc.runner.runner_gpu_container_toolchain.gpu_docker_labels_outcome_holds(o: gunbc.runner.runner_gpu_container_toolchain.GpuDockerLabelsRevoked, ready: false)
 }
 
 test fn a_revoke_on_a_ready_host_does_not_hold() -> Bool {
-  gpu_docker_labels_outcome_holds(o: GpuDockerLabelsRevoked, ready: true) == false
+  gunbc.runner.runner_gpu_container_toolchain.gpu_docker_labels_outcome_holds(o: gunbc.runner.runner_gpu_container_toolchain.GpuDockerLabelsRevoked, ready: true) == false
 }
 
 test fn a_failed_label_action_never_holds() -> Bool {
-  gpu_docker_labels_outcome_holds(o: GpuDockerLabelsFailed { cause: "refused" }, ready: true) == false
-    && gpu_docker_labels_outcome_holds(o: GpuDockerLabelsFailed { cause: "refused" }, ready: false) == false
+  gunbc.runner.runner_gpu_container_toolchain.gpu_docker_labels_outcome_holds(o: gunbc.runner.runner_gpu_container_toolchain.GpuDockerLabelsFailed { cause: "refused" }, ready: true) == false
+    && gunbc.runner.runner_gpu_container_toolchain.gpu_docker_labels_outcome_holds(o: gunbc.runner.runner_gpu_container_toolchain.GpuDockerLabelsFailed { cause: "refused" }, ready: false) == false
 }
 
-fn converge_is_green(o: GpuDockerLabelsOutcome, ready: Bool) -> Bool {
-  ready && gpu_docker_labels_outcome_holds(o: o, ready: ready)
+fn converge_is_green(o: gunbc.runner.runner_gpu_container_toolchain.GpuDockerLabelsOutcome, ready: Bool) -> Bool {
+  ready && gunbc.runner.runner_gpu_container_toolchain.gpu_docker_labels_outcome_holds(o: o, ready: ready)
 }
 
 test fn the_converge_is_green_only_for_a_grant_on_a_ready_host() -> Bool {
-  converge_is_green(o: GpuDockerLabelsGranted, ready: true)
-    && converge_is_green(o: GpuDockerLabelsGranted, ready: false) == false
-    && converge_is_green(o: GpuDockerLabelsRevoked, ready: true) == false
-    && converge_is_green(o: GpuDockerLabelsRevoked, ready: false) == false
-    && converge_is_green(o: GpuDockerLabelsFailed { cause: "x" }, ready: true) == false
-    && converge_is_green(o: GpuDockerLabelsFailed { cause: "x" }, ready: false) == false
+  converge_is_green(o: gunbc.runner.runner_gpu_container_toolchain.GpuDockerLabelsGranted, ready: true)
+    && converge_is_green(o: gunbc.runner.runner_gpu_container_toolchain.GpuDockerLabelsGranted, ready: false) == false
+    && converge_is_green(o: gunbc.runner.runner_gpu_container_toolchain.GpuDockerLabelsRevoked, ready: true) == false
+    && converge_is_green(o: gunbc.runner.runner_gpu_container_toolchain.GpuDockerLabelsRevoked, ready: false) == false
+    && converge_is_green(o: gunbc.runner.runner_gpu_container_toolchain.GpuDockerLabelsFailed { cause: "x" }, ready: true) == false
+    && converge_is_green(o: gunbc.runner.runner_gpu_container_toolchain.GpuDockerLabelsFailed { cause: "x" }, ready: false) == false
 }
 
 test fn the_srv3_range_pair_is_reported_as_colliding() -> Bool {
-  let a = SubordinateRange { account: "ghrunner" as NonEmptyStr, first: 100000, count: 65536 }
-  let b = SubordinateRange { account: "ubuntu" as NonEmptyStr, first: 100000, count: 65536 }
-  length(subordinate_collisions(rs: [a, b])) == 1
+  let a = extdeps.shadow.subordinate_ids.SubordinateRange { account: "ghrunner" as std.types.NonEmptyStr, first: 100000, count: 65536 }
+  let b = extdeps.shadow.subordinate_ids.SubordinateRange { account: "ubuntu" as std.types.NonEmptyStr, first: 100000, count: 65536 }
+  length(extdeps.shadow.subordinate_ids.subordinate_collisions(rs: [a, b])) == 1
 }
 
 test fn disjoint_ranges_do_not_collide() -> Bool {
-  let a = SubordinateRange { account: "ghrunner" as NonEmptyStr, first: 100000, count: 65536 }
-  let b = SubordinateRange { account: "briansrls" as NonEmptyStr, first: 165536, count: 65536 }
-  length(subordinate_collisions(rs: [a, b])) == 0
+  let a = extdeps.shadow.subordinate_ids.SubordinateRange { account: "ghrunner" as std.types.NonEmptyStr, first: 100000, count: 65536 }
+  let b = extdeps.shadow.subordinate_ids.SubordinateRange { account: "briansrls" as std.types.NonEmptyStr, first: 165536, count: 65536 }
+  length(extdeps.shadow.subordinate_ids.subordinate_collisions(rs: [a, b])) == 0
 }
 
 
-fn subordinate_read_of_file(path: String, stdout: String) -> SubordinateFileReading {
-  parse_subordinate_file(path: path, exit_code: 0, stdout: stdout, stderr: "")
+fn subordinate_read_of_file(path: String, stdout: String) -> extdeps.shadow.subordinate_ids.SubordinateFileReading {
+  extdeps.shadow.subordinate_ids.parse_subordinate_file(path: path, exit_code: 0, stdout: stdout, stderr: "")
 }
 
 test fn a_plan_refuses_to_displace_an_undeclared_account() -> Bool {
   let reading = subordinate_read_of_file(
     path: "/etc/subuid",
     stdout: "ghrunner:100000:65536\ngunbc-fleet:100000:65536\n")
-  match plan_subordinate_file(
+  match extdeps.shadow.subordinate_ids.plan_subordinate_file(
     path: "/etc/subuid",
     reading: reading,
-    account: "ghrunner" as NonEmptyStr,
+    account: "ghrunner" as std.types.NonEmptyStr,
     want_first: 100000,
     want_count: 65536,
-    displaceable: "briansrls" as NonEmptyStr,
+    displaceable: "briansrls" as std.types.NonEmptyStr,
     displaceable_store_free: true,
     displacee_regrant_first: 400000,
   ) {
-    SubordinatePlanRefused { reason: _ } => true
-    SubordinatePlanSteps { steps: _, rows: _ } => false
+    extdeps.shadow.subordinate_ids.SubordinatePlanRefused { reason: _ } => true
+    extdeps.shadow.subordinate_ids.SubordinatePlanSteps { steps: _, rows: _ } => false
   }
 }
 
@@ -260,122 +154,122 @@ test fn a_plan_refuses_when_the_regrant_would_collide() -> Bool {
   let reading = subordinate_read_of_file(
     path: "/etc/subuid",
     stdout: "ghrunner:100000:65536\nbriansrls:100000:65536\ngunbc-worker:165536:65536\n")
-  match plan_subordinate_file(
+  match extdeps.shadow.subordinate_ids.plan_subordinate_file(
     path: "/etc/subuid",
     reading: reading,
-    account: "ghrunner" as NonEmptyStr,
+    account: "ghrunner" as std.types.NonEmptyStr,
     want_first: 100000,
     want_count: 65536,
-    displaceable: "briansrls" as NonEmptyStr,
+    displaceable: "briansrls" as std.types.NonEmptyStr,
     displaceable_store_free: true,
     displacee_regrant_first: 165536,
   ) {
-    SubordinatePlanRefused { reason: _ } => true
-    SubordinatePlanSteps { steps: _, rows: _ } => false
+    extdeps.shadow.subordinate_ids.SubordinatePlanRefused { reason: _ } => true
+    extdeps.shadow.subordinate_ids.SubordinatePlanSteps { steps: _, rows: _ } => false
   }
 }
 
 test fn an_unreadable_subordinate_file_refuses_the_plan() -> Bool {
-  match plan_subordinate_file(
+  match extdeps.shadow.subordinate_ids.plan_subordinate_file(
     path: "/etc/subgid",
-    reading: SubordinateFileUnreadable { path: "/etc/subgid", cause: "EACCES" },
-    account: "ghrunner" as NonEmptyStr,
+    reading: (extdeps.shadow.subordinate_ids.SubordinateFileUnreadable { path: "/etc/subgid", cause: "EACCES" }),
+    account: "ghrunner" as std.types.NonEmptyStr,
     want_first: 100000,
     want_count: 65536,
-    displaceable: "ubuntu" as NonEmptyStr,
+    displaceable: "ubuntu" as std.types.NonEmptyStr,
     displaceable_store_free: true,
     displacee_regrant_first: 231072,
   ) {
-    SubordinatePlanRefused { reason: _ } => true
-    SubordinatePlanSteps { steps: _, rows: _ } => false
+    extdeps.shadow.subordinate_ids.SubordinatePlanRefused { reason: _ } => true
+    extdeps.shadow.subordinate_ids.SubordinatePlanSteps { steps: _, rows: _ } => false
   }
 }
 
 test fn the_srv3_collision_resolves_to_steps_when_the_named_account_moves() -> Bool {
-  match plan_subordinate_file(
+  match extdeps.shadow.subordinate_ids.plan_subordinate_file(
     path: "/etc/subuid",
     reading: subordinate_read_of_file(
       path: "/etc/subuid",
       stdout: "ghrunner:100000:65536\nubuntu:100000:65536\nbriansrls:165536:65536\n"),
-    account: "ghrunner" as NonEmptyStr,
+    account: "ghrunner" as std.types.NonEmptyStr,
     want_first: 100000,
     want_count: 65536,
-    displaceable: "ubuntu" as NonEmptyStr,
+    displaceable: "ubuntu" as std.types.NonEmptyStr,
     displaceable_store_free: true,
     displacee_regrant_first: 231072,
   ) {
-    SubordinatePlanSteps { steps: _, rows: _ } => true
-    SubordinatePlanRefused { reason: _ } => false
+    extdeps.shadow.subordinate_ids.SubordinatePlanSteps { steps: _, rows: _ } => true
+    extdeps.shadow.subordinate_ids.SubordinatePlanRefused { reason: _ } => false
   }
 }
 
 test fn the_plan_refuses_when_the_displaceable_account_has_a_store() -> Bool {
-  match plan_subordinate_file(
+  match extdeps.shadow.subordinate_ids.plan_subordinate_file(
     path: "/etc/subuid",
     reading: subordinate_read_of_file(
       path: "/etc/subuid",
       stdout: "ghrunner:100000:65536\nubuntu:100000:65536\n"),
-    account: "ghrunner" as NonEmptyStr,
+    account: "ghrunner" as std.types.NonEmptyStr,
     want_first: 100000,
     want_count: 65536,
-    displaceable: "ubuntu" as NonEmptyStr,
+    displaceable: "ubuntu" as std.types.NonEmptyStr,
     displaceable_store_free: false,
     displacee_regrant_first: 231072,
   ) {
-    SubordinatePlanRefused { reason: _ } => true
-    SubordinatePlanSteps { steps: _, rows: _ } => false
+    extdeps.shadow.subordinate_ids.SubordinatePlanRefused { reason: _ } => true
+    extdeps.shadow.subordinate_ids.SubordinatePlanSteps { steps: _, rows: _ } => false
   }
 }
 
 test fn a_desired_host_gets_repo_actions_including_the_keyring_check() -> Bool {
-  let a1 = gpu_container_provision_repo_actions_for(host: operator_host_srv1)
-  let a3 = gpu_container_provision_repo_actions_for(host: operator_host_srv3)
+  let a1 = gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_repo_actions_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+  let a3 = gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_repo_actions_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
   if length(a1) == 0 || length(a3) == 0 {
     false
   } else {
-    let steps1 = gpu_container_provision_plan_step_names(actions: a1)
-    let steps3 = gpu_container_provision_plan_step_names(actions: a3)
-    !gpu_container_provision_plan_has_refusal(actions: a1)
-      && !gpu_container_provision_plan_has_refusal(actions: a3)
-      && gpu_container_provision_plan_check_count(actions: a1) > 0
-      && gpu_container_provision_plan_check_count(actions: a3) > 0
-      && gpu_container_provision_step_names_include(names: steps1, wanted: "nvidia keyring fingerprint verified")
-      && gpu_container_provision_step_names_include(names: steps3, wanted: "nvidia keyring fingerprint verified")
-      && gpu_container_provision_step_names_include(names: steps1, wanted: "nvidia apt sources")
-      && gpu_container_provision_step_names_include(names: steps3, wanted: "apt index refresh")
-      && gpu_container_provision_step_names_include(names: steps1, wanted: "docker keyring fingerprint verified")
-      && gpu_container_provision_step_names_include(names: steps3, wanted: "docker keyring fingerprint verified")
-      && gpu_container_provision_step_names_include(names: steps1, wanted: "docker apt sources")
-      && gpu_container_provision_step_names_include(names: steps1, wanted: "apt keyring directory")
+    let steps1 = gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_plan_step_names(actions: a1)
+    let steps3 = gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_plan_step_names(actions: a3)
+    !gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_plan_has_refusal(actions: a1)
+      && !gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_plan_has_refusal(actions: a3)
+      && gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_plan_check_count(actions: a1) > 0
+      && gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_plan_check_count(actions: a3) > 0
+      && gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_step_names_include(names: steps1, wanted: "nvidia keyring fingerprint verified")
+      && gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_step_names_include(names: steps3, wanted: "nvidia keyring fingerprint verified")
+      && gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_step_names_include(names: steps1, wanted: "nvidia apt sources")
+      && gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_step_names_include(names: steps3, wanted: "apt index refresh")
+      && gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_step_names_include(names: steps1, wanted: "docker keyring fingerprint verified")
+      && gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_step_names_include(names: steps3, wanted: "docker keyring fingerprint verified")
+      && gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_step_names_include(names: steps1, wanted: "docker apt sources")
+      && gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_step_names_include(names: steps1, wanted: "apt keyring directory")
   }
 }
 
 test fn an_uncertified_host_is_refused_by_every_non_desired_arm() -> Bool {
-  match refusal_cause_for(host: operator_host_srv2) {
+  match refusal_cause_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
     Absent => false
     Present { value: c2 } =>
-      if !string_contains(s: c2, pattern: "srv2") || !string_contains(s: c2, pattern: "UNMEASURED") {
+      if !std.algebra.string_contains(s: c2, pattern: "srv2") || !std.algebra.string_contains(s: c2, pattern: "UNMEASURED") {
         false
       } else {
         match refusal_cause_for(host: operator_host_5b57b9) {
           Absent => false
           Present { value: c9 } =>
-            if !string_contains(s: c9, pattern: "srv9") || !string_contains(s: c9, pattern: "no GPU container toolchain row") {
+            if !std.algebra.string_contains(s: c9, pattern: "srv9") || !std.algebra.string_contains(s: c9, pattern: "no GPU container toolchain row") {
               false
             } else {
-              !string_contains(s: c2, pattern: "keyring")
-                && !string_contains(s: c9, pattern: "keyring")
+              !std.algebra.string_contains(s: c2, pattern: "keyring")
+                && !std.algebra.string_contains(s: c9, pattern: "keyring")
             }
           }
       }
   }
 }
 
-fn refusal_cause_for(host: HostIdentity) -> String? {
-  let actions = gpu_container_provision_repo_actions_for(host: host)
+fn refusal_cause_for(host: product.host_identity.HostIdentity) -> String? {
+  let actions = gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_repo_actions_for(host: host)
   match actions.first() {
     Absent => Absent
-    Present { value: ProvisionRefusal { step: _, cause: c } } =>
+    Present { value: gunbc.runner.runner_gpu_container_toolchain.ProvisionRefusal { step: _, cause: c } } =>
       if length(actions) == 1 { Present { value: c } } else { Absent }
     Present { value: _ } => Absent
   }
@@ -390,15 +284,15 @@ test fn the_keyring_fingerprint_check_accepts_the_pinned_key_and_refuses_everyth
   let wrong = "pub:-:1024:1:0000000000000000:1600000000:::::::::\n"
     + "fpr:::::::::AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA:\n"
   let no_fpr = "pub:-:1024:1:0000000000000000:1600000000:::::::::\n"
-  match gpu_container_provision_check_verdict(check: VerifyKeyringFingerprint { keyring_path: "/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg", expected_fingerprint: pinned }, job_user: "ghrunner" as NonEmptyStr, stdout: good) {
+  match gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_check_verdict(check: (gunbc.runner.runner_gpu_container_toolchain.VerifyKeyringFingerprint { keyring_path: "/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg", expected_fingerprint: pinned }), job_user: "ghrunner" as std.types.NonEmptyStr, stdout: good) {
     Absent =>
-      match gpu_container_provision_check_verdict(check: VerifyKeyringFingerprint { keyring_path: "/k", expected_fingerprint: pinned }, job_user: "ghrunner" as NonEmptyStr, stdout: wrong) {
+      match gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_check_verdict(check: (gunbc.runner.runner_gpu_container_toolchain.VerifyKeyringFingerprint { keyring_path: "/k", expected_fingerprint: pinned }), job_user: "ghrunner" as std.types.NonEmptyStr, stdout: wrong) {
         Present { value: w } =>
-          if !string_contains(s: w, pattern: "NvidiaKeyringFingerprintRefusal") {
+          if !std.algebra.string_contains(s: w, pattern: "NvidiaKeyringFingerprintRefusal") {
             false
           } else {
-            match gpu_container_provision_check_verdict(check: VerifyKeyringFingerprint { keyring_path: "/k", expected_fingerprint: pinned }, job_user: "ghrunner" as NonEmptyStr, stdout: no_fpr) {
-              Present { value: n } => string_contains(s: n, pattern: "NvidiaKeyringFingerprintRefusal")
+            match gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_check_verdict(check: (gunbc.runner.runner_gpu_container_toolchain.VerifyKeyringFingerprint { keyring_path: "/k", expected_fingerprint: pinned }), job_user: "ghrunner" as std.types.NonEmptyStr, stdout: no_fpr) {
+              Present { value: n } => std.algebra.string_contains(s: n, pattern: "NvidiaKeyringFingerprintRefusal")
               Absent => false
             }
           }
@@ -408,54 +302,54 @@ test fn the_keyring_fingerprint_check_accepts_the_pinned_key_and_refuses_everyth
   }
 }
 
-fn prov(step: String) -> GpuContainerProvisionStep { GpuContainerProvisioned { step: step } }
-fn refused(step: String) -> GpuContainerProvisionStep {
-  GpuContainerProvisionRefused { step: step, cause: "leg refused" }
+fn prov(step: String) -> gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionStep { gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisioned { step: step } }
+fn refused(step: String) -> gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionStep {
+  gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionRefused { step: step, cause: "leg refused" }
 }
-fn skipped(step: String) -> GpuContainerProvisionStep { GpuContainerProvisionSkipped { step: step, reason: "chain stopped" } }
+fn skipped(step: String) -> gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionStep { gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionSkipped { step: step, reason: "chain stopped" } }
 
 test fn both_ranges_verified_and_four_arms_ok_is_ready() -> Bool {
-  runner_gpu_container_toolchain_host_ready(
+  gunbc.runner.runner_gpu_container_toolchain.runner_gpu_container_toolchain_host_ready(
     ensure_ok: true,
     cdi_ok: true,
     readback: all_four_ok(),
     provision_steps: [
       prov("staging directory"),
       prov("nvidia keyring fingerprint verified"),
-      prov(gpu_container_provision_subuid_verify_step),
-      prov(gpu_container_provision_subgid_verify_step),
+      prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subuid_verify_step),
+      prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subgid_verify_step),
     ],
   )
 }
 
 test fn a_partially_migrated_host_with_four_ok_arms_is_never_ready() -> Bool {
-  runner_gpu_container_toolchain_host_ready(
+  gunbc.runner.runner_gpu_container_toolchain.runner_gpu_container_toolchain_host_ready(
     ensure_ok: true,
     cdi_ok: true,
     readback: all_four_ok(),
     provision_steps: [
       prov("nvidia keyring fingerprint verified"),
       prov("nvidia apt sources"),
-      prov(gpu_container_provision_subuid_verify_step),
-      refused(gpu_container_provision_subgid_verify_step),
+      prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subuid_verify_step),
+      refused(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subgid_verify_step),
     ],
   ) == false
 }
 
 test fn uid_refused_with_gid_ok_is_never_ready() -> Bool {
-  runner_gpu_container_toolchain_host_ready(
+  gunbc.runner.runner_gpu_container_toolchain.runner_gpu_container_toolchain_host_ready(
     ensure_ok: true,
     cdi_ok: true,
     readback: all_four_ok(),
     provision_steps: [
-      refused(gpu_container_provision_subuid_verify_step),
-      prov(gpu_container_provision_subgid_verify_step),
+      refused(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subuid_verify_step),
+      prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subgid_verify_step),
     ],
   ) == false
 }
 
 test fn absent_range_verifications_are_never_ready() -> Bool {
-  runner_gpu_container_toolchain_host_ready(
+  gunbc.runner.runner_gpu_container_toolchain.runner_gpu_container_toolchain_host_ready(
     ensure_ok: true,
     cdi_ok: true,
     readback: all_four_ok(),
@@ -468,166 +362,166 @@ test fn absent_range_verifications_are_never_ready() -> Bool {
 }
 
 test fn skipped_range_verifications_are_never_ready() -> Bool {
-  runner_gpu_container_toolchain_host_ready(
+  gunbc.runner.runner_gpu_container_toolchain.runner_gpu_container_toolchain_host_ready(
     ensure_ok: true,
     cdi_ok: true,
     readback: all_four_ok(),
     provision_steps: [
-      skipped(gpu_container_provision_subuid_verify_step),
-      skipped(gpu_container_provision_subgid_verify_step),
+      skipped(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subuid_verify_step),
+      skipped(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subgid_verify_step),
     ],
   ) == false
 }
 
 test fn only_one_range_verified_is_never_ready() -> Bool {
-  runner_gpu_container_toolchain_host_ready(
+  gunbc.runner.runner_gpu_container_toolchain.runner_gpu_container_toolchain_host_ready(
     ensure_ok: true,
     cdi_ok: true,
     readback: all_four_ok(),
-    provision_steps: [prov(gpu_container_provision_subuid_verify_step)],
+    provision_steps: [prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subuid_verify_step)],
   ) == false
-    && runner_gpu_container_toolchain_host_ready(
+    && gunbc.runner.runner_gpu_container_toolchain.runner_gpu_container_toolchain_host_ready(
       ensure_ok: true,
       cdi_ok: true,
       readback: all_four_ok(),
-      provision_steps: [prov(gpu_container_provision_subgid_verify_step)],
+      provision_steps: [prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subgid_verify_step)],
     ) == false
 }
 
 test fn duplicate_uid_verifications_without_any_gid_verification_are_never_ready() -> Bool {
   let dup = [
-    prov(gpu_container_provision_subuid_verify_step),
-    prov(gpu_container_provision_subuid_verify_step),
+    prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subuid_verify_step),
+    prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subuid_verify_step),
   ]
-  !gpu_container_subordinate_integrity_holds(steps: dup)
-    && runner_gpu_container_toolchain_host_ready(
+  !gunbc.runner.runner_gpu_container_toolchain.gpu_container_subordinate_integrity_holds(steps: dup)
+    && gunbc.runner.runner_gpu_container_toolchain.runner_gpu_container_toolchain_host_ready(
       ensure_ok: true,
       cdi_ok: true,
       readback: all_four_ok(),
       provision_steps: dup,
     ) == false
-    && !gpu_container_subordinate_integrity_holds(steps: [
-      prov(gpu_container_provision_subgid_verify_step),
-      prov(gpu_container_provision_subgid_verify_step),
+    && !gunbc.runner.runner_gpu_container_toolchain.gpu_container_subordinate_integrity_holds(steps: [
+      prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subgid_verify_step),
+      prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subgid_verify_step),
     ])
-    && runner_gpu_container_toolchain_host_ready(
+    && gunbc.runner.runner_gpu_container_toolchain.runner_gpu_container_toolchain_host_ready(
       ensure_ok: true,
       cdi_ok: true,
       readback: all_four_ok(),
       provision_steps: [
-        prov(gpu_container_provision_subgid_verify_step),
-        prov(gpu_container_provision_subgid_verify_step),
+        prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subgid_verify_step),
+        prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subgid_verify_step),
       ],
     ) == false
 }
 
 test fn a_refusal_under_a_name_is_not_hidden_by_a_duplicate_success() -> Bool {
-  !gpu_container_subordinate_integrity_holds(steps: [
-    prov(gpu_container_provision_subuid_verify_step),
-    refused(gpu_container_provision_subuid_verify_step),
-    prov(gpu_container_provision_subgid_verify_step),
+  !gunbc.runner.runner_gpu_container_toolchain.gpu_container_subordinate_integrity_holds(steps: [
+    prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subuid_verify_step),
+    refused(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subuid_verify_step),
+    prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subgid_verify_step),
   ])
-    && !gpu_container_subordinate_integrity_holds(steps: [
-      prov(gpu_container_provision_subuid_verify_step),
-      prov(gpu_container_provision_subgid_verify_step),
-      skipped(gpu_container_provision_subgid_verify_step),
+    && !gunbc.runner.runner_gpu_container_toolchain.gpu_container_subordinate_integrity_holds(steps: [
+      prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subuid_verify_step),
+      prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subgid_verify_step),
+      skipped(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subgid_verify_step),
     ])
-    && gpu_container_subordinate_integrity_holds(steps: [
-      prov(gpu_container_provision_subuid_verify_step),
-      prov(gpu_container_provision_subuid_verify_step),
-      prov(gpu_container_provision_subgid_verify_step),
+    && gunbc.runner.runner_gpu_container_toolchain.gpu_container_subordinate_integrity_holds(steps: [
+      prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subuid_verify_step),
+      prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subuid_verify_step),
+      prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subgid_verify_step),
     ])
 }
 
 test fn the_two_range_verifications_are_distinct_and_both_required() -> Bool {
-  gpu_container_provision_subuid_verify_step != gpu_container_provision_subgid_verify_step
-    && gpu_container_subordinate_integrity_holds(steps: [
-      prov(gpu_container_provision_subuid_verify_step),
-      prov(gpu_container_provision_subgid_verify_step),
+  gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subuid_verify_step != gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subgid_verify_step
+    && gunbc.runner.runner_gpu_container_toolchain.gpu_container_subordinate_integrity_holds(steps: [
+      prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subuid_verify_step),
+      prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subgid_verify_step),
     ])
-    && !gpu_container_subordinate_integrity_holds(steps: [
-      prov(gpu_container_provision_subuid_verify_step),
+    && !gunbc.runner.runner_gpu_container_toolchain.gpu_container_subordinate_integrity_holds(steps: [
+      prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subuid_verify_step),
       prov("subgid verified (typo)"),
     ])
-    && !gpu_container_subordinate_integrity_holds(steps: [
-      prov(gpu_container_provision_subuid_verify_step),
-      refused(gpu_container_provision_subgid_verify_step),
+    && !gunbc.runner.runner_gpu_container_toolchain.gpu_container_subordinate_integrity_holds(steps: [
+      prov(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subuid_verify_step),
+      refused(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subgid_verify_step),
     ])
 }
 
-fn gpu_labels_for_witnesses(host: HostIdentity, witnesses: List<HostCapabilityWitness>) -> List<String> {
-  match runner_gpu_docker_ready_registration_labels(host: host, witnesses: witnesses, receipt: ReceiptAbsent) {
-    RegistrationLabelsResolved { labels: ls } => ls
-    RegistrationLabelsRefused { host: _, cause: _ } => []
+fn gpu_labels_for_witnesses(host: product.host_identity.HostIdentity, witnesses: std.types.List<gunbc.runner.runner_registration_labels.HostCapabilityWitness>) -> std.types.List<String> {
+  match gunbc.runner.runner_capability_labels.runner_gpu_docker_ready_registration_labels(host: host, witnesses: witnesses, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
+    gunbc.runner.runner_registration_labels.RegistrationLabelsResolved { labels: ls } => ls
+    gunbc.runner.runner_registration_labels.RegistrationLabelsRefused { host: _, cause: _ } => []
   }
 }
 
-fn browser_held() -> HostCapabilityWitness {
-  CapabilityHeld { label: gunbc_browser_ready_label }
+fn browser_held() -> gunbc.runner.runner_registration_labels.HostCapabilityWitness {
+  gunbc.runner.runner_registration_labels.CapabilityHeld { label: gunbc.runner.runner_registration_labels.gunbc_browser_ready_label }
 }
 
-fn browser_absent() -> HostCapabilityWitness {
-  CapabilityAbsent { label: gunbc_browser_ready_label }
+fn browser_absent() -> gunbc.runner.runner_registration_labels.HostCapabilityWitness {
+  gunbc.runner.runner_registration_labels.CapabilityAbsent { label: gunbc.runner.runner_registration_labels.gunbc_browser_ready_label }
 }
 
-fn browser_unreadable() -> HostCapabilityWitness {
-  CapabilityUnobservable { label: gunbc_browser_ready_label, cause: "elevated cat exited 255: ssh refused" }
+fn browser_unreadable() -> gunbc.runner.runner_registration_labels.HostCapabilityWitness {
+  gunbc.runner.runner_registration_labels.CapabilityUnobservable { label: gunbc.runner.runner_registration_labels.gunbc_browser_ready_label, cause: "elevated cat exited 255: ssh refused" }
 }
 
 test fn an_unearned_browser_label_is_never_restated_by_the_gpu_set() -> Bool {
-  let ls = gpu_labels_for_witnesses(host: operator_host_srv1, witnesses: [browser_absent()])
+  let ls = gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, witnesses: [browser_absent()])
   length(ls) > 0
-    && ls.any(l => l == gunbc_gpu_docker_label)
-    && !ls.any(l => l == gunbc_browser_ready_label)
-    && !ls.any(l => string_contains(s: l, pattern: "browser"))
+    && ls.any(l => l == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
+    && !ls.any(l => l == gunbc.runner.runner_registration_labels.gunbc_browser_ready_label)
+    && !ls.any(l => std.algebra.string_contains(s: l, pattern: "browser"))
 }
 
 test fn an_observed_browser_label_is_restated_so_it_is_not_silently_revoked() -> Bool {
-  let ls = gpu_labels_for_witnesses(host: operator_host_srv1, witnesses: [browser_held()])
-  ls.any(l => l == gunbc_gpu_docker_label)
-    && ls.any(l => l == gunbc_browser_ready_label)
+  let ls = gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, witnesses: [browser_held()])
+  ls.any(l => l == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
+    && ls.any(l => l == gunbc.runner.runner_registration_labels.gunbc_browser_ready_label)
 }
 
 test fn an_unreadable_sibling_row_refuses_the_whole_set_rather_than_dropping_a_label() -> Bool {
-  let ls = gpu_labels_for_witnesses(host: operator_host_srv1, witnesses: [browser_unreadable()])
+  let ls = gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, witnesses: [browser_unreadable()])
   length(ls) == 0
-    && length(gpu_labels_for_witnesses(host: operator_host_srv1, witnesses: [browser_absent()])) > 0
-    && length(gpu_labels_for_witnesses(host: operator_host_srv1, witnesses: [browser_held(), browser_unreadable()])) == 0
+    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, witnesses: [browser_absent()])) > 0
+    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, witnesses: [browser_held(), browser_unreadable()])) == 0
 }
 
 test fn the_capability_table_is_the_only_authority_on_what_can_be_advertised() -> Bool {
-  let rows = host_capability_rows
+  let rows = gunbc.runner.runner_capability_labels.host_capability_rows
   rows.any(r => {
-    let lab = host_capability_row_label(row: r)
-    lab != gunbc_gpu_docker_label
-      && gpu_labels_for_witnesses(host: operator_host_srv3, witnesses: [CapabilityHeld { label: lab }]).any(l => l == lab)
+    let lab = gunbc.runner.runner_capability_labels.host_capability_row_label(row: r)
+    lab != gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label
+      && gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: [gunbc.runner.runner_registration_labels.CapabilityHeld { label: lab }]).any(l => l == lab)
   })
-    && gpu_labels_for_witnesses(host: operator_host_srv3, witnesses: []).any(l => l == gunbc_gpu_docker_label)
-    && length(gpu_labels_for_witnesses(host: operator_host_srv3, witnesses: [CapabilityHeld { label: "gunbc-invented-capability" }])) == 0
-    && !host_capability_label_is_declared(label: "gunbc-invented-capability")
-    && length(gpu_labels_for_witnesses(host: operator_host_srv3, witnesses: [browser_held(), CapabilityHeld { label: "gunbc-invented-capability" }])) == 0
-    && length(gpu_labels_for_witnesses(host: operator_host_srv3, witnesses: [browser_held()])) > 0
+    && gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: []).any(l => l == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
+    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: [gunbc.runner.runner_registration_labels.CapabilityHeld { label: "gunbc-invented-capability" }])) == 0
+    && !gunbc.runner.runner_capability_labels.host_capability_label_is_declared(label: "gunbc-invented-capability")
+    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: [browser_held(), gunbc.runner.runner_registration_labels.CapabilityHeld { label: "gunbc-invented-capability" }])) == 0
+    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: [browser_held()])) > 0
 }
 
 test fn the_gpu_converge_observes_every_row_except_its_own() -> Bool {
-  let observed = host_capability_rows_to_observe(own_label: gunbc_gpu_docker_label)
+  let observed = gunbc.runner.runner_capability_labels.host_capability_rows_to_observe(own_label: gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
   length(observed) > 0
-    && !observed.any(r => host_capability_row_label(row: r) == gunbc_gpu_docker_label)
+    && !observed.any(r => gunbc.runner.runner_capability_labels.host_capability_row_label(row: r) == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
     && length(observed) == length(rows_declared_excluding_gpu())
 }
 
-fn rows_declared_excluding_gpu() -> List<HostCapabilityRow> {
-  filter(host_capability_rows, r => host_capability_row_label(row: r) != gunbc_gpu_docker_label)
+fn rows_declared_excluding_gpu() -> std.types.List<gunbc.runner.runner_registration_labels.HostCapabilityRow> {
+  filter(gunbc.runner.runner_capability_labels.host_capability_rows, r => gunbc.runner.runner_capability_labels.host_capability_row_label(row: r) != gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
 }
 
 test fn the_gpu_label_set_always_carries_the_gpu_capability() -> Bool {
-  gpu_labels_for_witnesses(host: operator_host_srv1, witnesses: [browser_held()]).any(l => l == gunbc_gpu_docker_label)
-    && gpu_labels_for_witnesses(host: operator_host_srv1, witnesses: []).any(l => l == gunbc_gpu_docker_label)
-    && gpu_labels_for_witnesses(host: operator_host_srv3, witnesses: [browser_held()]).any(l => l == gunbc_gpu_docker_label)
-    && gpu_labels_for_witnesses(host: operator_host_srv3, witnesses: []).any(l => l == gunbc_gpu_docker_label)
+  gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, witnesses: [browser_held()]).any(l => l == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
+    && gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, witnesses: []).any(l => l == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
+    && gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: [browser_held()]).any(l => l == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
+    && gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: []).any(l => l == gunbc.runner.runner_registration_labels.gunbc_gpu_docker_label)
 }
 
-fn word_at(words: List<String>, n: Int) -> String {
+fn word_at(words: std.types.List<String>, n: Int) -> String {
   match words.get(index: n) {
     Present { value: w } => w
     Absent => ""
@@ -635,9 +529,9 @@ fn word_at(words: List<String>, n: Int) -> String {
 }
 
 test fn the_nvidia_ctk_argv_never_repeats_its_program() -> Bool {
-  let generate_words = argv_words(command: nvidia_ctk_cdi_generate_command())
-  let list_words = argv_words(command: nvidia_ctk_cdi_list_command())
-  let ctk = nvidia_ctk_program().invocation as String
+  let generate_words = extdeps.exec.command.argv_words(command: extdeps.container.nvidia_container_toolkit.nvidia_ctk_cdi_generate_command())
+  let list_words = extdeps.exec.command.argv_words(command: extdeps.container.nvidia_container_toolkit.nvidia_ctk_cdi_list_command())
+  let ctk = extdeps.container.nvidia_container_toolkit.nvidia_ctk_program().invocation as String
   word_at(words: generate_words, n: 0) == ctk
     && word_at(words: generate_words, n: 1) == "cdi"
     && word_at(words: generate_words, n: 2) == "generate"
@@ -649,34 +543,34 @@ test fn the_nvidia_ctk_argv_never_repeats_its_program() -> Bool {
 }
 
 test fn the_job_user_docker_host_survives_the_elevation() -> Bool {
-  let words = argv_words(command: job_user_command(
-    user: "ghrunner" as NonEmptyStr,
+  let words = extdeps.exec.command.argv_words(command: gunbc.runner.runner_gpu_container_toolchain.job_user_command(
+    user: "ghrunner" as std.types.NonEmptyStr,
     socket: "unix:///run/user/999/docker.sock",
-    inner: docker_info_command()
+    inner: extdeps.docker.cli.docker_info_command()
   ))
-  word_at(words: words, n: 0) == sudo_program().invocation as String
+  word_at(words: words, n: 0) == extdeps.sudo.elevation.sudo_program().invocation as String
     && word_at(words: words, n: 1) == "-n"
     && word_at(words: words, n: 2) == "-u"
     && word_at(words: words, n: 3) == "ghrunner"
-    && word_at(words: words, n: 4) == env_path_resolved_program().invocation as String
+    && word_at(words: words, n: 4) == extdeps.tools.env.env_path_resolved_program().invocation as String
     && word_at(words: words, n: 5) == "DOCKER_HOST=unix:///run/user/999/docker.sock"
-    && word_at(words: words, n: 6) == docker_program().invocation as String
+    && word_at(words: words, n: 6) == extdeps.docker.cli.docker_program().invocation as String
     && word_at(words: words, n: 7) == "info"
 }
 
 test fn the_gpu_container_probe_is_elevated_inside_its_environment() -> Bool {
-  let words = argv_words(command: job_user_command(
-    user: "ghrunner" as NonEmptyStr,
+  let words = extdeps.exec.command.argv_words(command: gunbc.runner.runner_gpu_container_toolchain.job_user_command(
+    user: "ghrunner" as std.types.NonEmptyStr,
     socket: "unix:///run/user/999/docker.sock",
-    inner: docker_gpu_cdi_probe_run_command(
-      image: gpu_container_acceptance_image,
-      device: nvidia_cdi_all_gpu_device,
-      probe_argv: gpu_container_acceptance_probe_argv,
+    inner: extdeps.docker.cli.docker_gpu_cdi_probe_run_command(
+      image: gunbc.runner.runner_gpu_container_toolchain.gpu_container_acceptance_image,
+      device: extdeps.container.nvidia_container_toolkit.nvidia_cdi_all_gpu_device,
+      probe_argv: gunbc.runner.runner_gpu_container_toolchain.gpu_container_acceptance_probe_argv,
     )
   ))
-  word_at(words: words, n: 4) == env_path_resolved_program().invocation as String
+  word_at(words: words, n: 4) == extdeps.tools.env.env_path_resolved_program().invocation as String
     && word_at(words: words, n: 5) == "DOCKER_HOST=unix:///run/user/999/docker.sock"
-    && words.any(w => w == nvidia_cdi_all_gpu_device as String)
+    && words.any(w => w == extdeps.container.nvidia_container_toolkit.nvidia_cdi_all_gpu_device as String)
     && !words.any(w => w == "--gpus")
 }
 
@@ -684,12 +578,12 @@ fn srv3_subuid_bytes() -> String {
   "ghrunner:100000:65536\nubuntu:100000:65536\nbriansrls:165536:65536\n"
 }
 
-fn srv3_read() -> SubordinateFileReading {
+fn srv3_read() -> extdeps.shadow.subordinate_ids.SubordinateFileReading {
   subordinate_read_of_file(path: "/etc/subuid", stdout: srv3_subuid_bytes())
 }
 
-fn srv3_plan() -> SubordinatePlan {
-  plan_subordinate_file(
+fn srv3_plan() -> extdeps.shadow.subordinate_ids.SubordinatePlan {
+  extdeps.shadow.subordinate_ids.plan_subordinate_file(
     path: "/etc/subuid",
     reading: srv3_read(),
     account: "ghrunner",
@@ -703,10 +597,10 @@ fn srv3_plan() -> SubordinatePlan {
 
 test fn the_rendered_file_moves_the_displacee_and_keeps_every_other_row_byte_identical() -> Bool {
   match srv3_plan() {
-    SubordinatePlanSteps { steps: _, rows: rows } =>
-      render_subordinate_file(reading: srv3_read(), rs: rows)
+    extdeps.shadow.subordinate_ids.SubordinatePlanSteps { steps: _, rows: rows } =>
+      extdeps.shadow.subordinate_ids.render_subordinate_file(reading: srv3_read(), rs: rows)
         == "ghrunner:100000:65536\nubuntu:231072:65536\nbriansrls:165536:65536\n"
-    SubordinatePlanRefused { reason: _ } => false
+    extdeps.shadow.subordinate_ids.SubordinatePlanRefused { reason: _ } => false
   }
 }
 
@@ -714,7 +608,7 @@ test fn a_file_that_already_holds_the_declared_rows_produces_no_write_and_render
   let reading = subordinate_read_of_file(
     path: "/etc/subuid",
     stdout: "ghrunner:100000:65536\nubuntu:231072:65536\nbriansrls:165536:65536\n")
-  match plan_subordinate_file(
+  match extdeps.shadow.subordinate_ids.plan_subordinate_file(
     path: "/etc/subuid",
     reading: reading,
     account: "ghrunner",
@@ -724,17 +618,17 @@ test fn a_file_that_already_holds_the_declared_rows_produces_no_write_and_render
     displaceable_store_free: false,
     displacee_regrant_first: 296608,
   ) {
-    SubordinatePlanSteps { steps: steps, rows: rows } =>
+    extdeps.shadow.subordinate_ids.SubordinatePlanSteps { steps: steps, rows: rows } =>
       length(steps) == 0
-        && length(gpu_container_provision_subordinate_write(
+        && length(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subordinate_write(
              step: "subuid", path: "/etc/subuid", steps: steps, rows: rows, reading: reading)) == 0
-        && render_subordinate_file(reading: reading, rs: rows) == subordinate_file_bytes(reading: reading)
-    SubordinatePlanRefused { reason: _ } => false
+        && extdeps.shadow.subordinate_ids.render_subordinate_file(reading: reading, rs: rows) == extdeps.shadow.subordinate_ids.subordinate_file_bytes(reading: reading)
+    extdeps.shadow.subordinate_ids.SubordinatePlanRefused { reason: _ } => false
   }
 }
 
 test fn a_row_that_does_not_render_back_byte_identically_refuses_the_write() -> Bool {
-  match plan_subordinate_file(
+  match extdeps.shadow.subordinate_ids.plan_subordinate_file(
     path: "/etc/subuid",
     reading: subordinate_read_of_file(
       path: "/etc/subuid",
@@ -746,13 +640,13 @@ test fn a_row_that_does_not_render_back_byte_identically_refuses_the_write() -> 
     displaceable_store_free: true,
     displacee_regrant_first: 231072,
   ) {
-    SubordinatePlanSteps { steps: _, rows: _ } => false
-    SubordinatePlanRefused { reason: r } => string_contains(s: r, pattern: "holds a row whose text")
+    extdeps.shadow.subordinate_ids.SubordinatePlanSteps { steps: _, rows: _ } => false
+    extdeps.shadow.subordinate_ids.SubordinatePlanRefused { reason: r } => std.algebra.string_contains(s: r, pattern: "holds a row whose text")
   }
 }
 
 test fn rows_that_would_render_over_each_other_refuse_the_write() -> Bool {
-  match plan_subordinate_file(
+  match extdeps.shadow.subordinate_ids.plan_subordinate_file(
     path: "/etc/subuid",
     reading: subordinate_read_of_file(
       path: "/etc/subuid",
@@ -764,35 +658,35 @@ test fn rows_that_would_render_over_each_other_refuse_the_write() -> Bool {
     displaceable_store_free: true,
     displacee_regrant_first: 231072,
   ) {
-    SubordinatePlanSteps { steps: _, rows: _ } => false
-    SubordinatePlanRefused { reason: r } => string_contains(s: r, pattern: "pairwise disjoint")
+    extdeps.shadow.subordinate_ids.SubordinatePlanSteps { steps: _, rows: _ } => false
+    extdeps.shadow.subordinate_ids.SubordinatePlanRefused { reason: r } => std.algebra.string_contains(s: r, pattern: "pairwise disjoint")
   }
 }
 
 fn subordinate_write_fields_match(
-  action: GpuContainerProvisionAction,
+  action: gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionAction,
   step: String,
   path: String,
   content: String,
   expected: String,
 ) -> Bool {
   match action {
-    ProvisionOwnedDirectory { step: _, argv: _ } => false
-    ProvisionRootOwnedFile { step: _, path: _, content: _, scope: _ } => false
-    ProvisionSubordinateRangesFile { step: s, path: p, content: c, expected: e } =>
+    gunbc.runner.runner_gpu_container_toolchain.ProvisionOwnedDirectory { step: _, argv: _ } => false
+    gunbc.runner.runner_gpu_container_toolchain.ProvisionRootOwnedFile { step: _, path: _, content: _, scope: _ } => false
+    gunbc.runner.runner_gpu_container_toolchain.ProvisionSubordinateRangesFile { step: s, path: p, content: c, expected: e } =>
       s == step && p == path && c == content && e == expected && c != e
-    ProvisionLegs { legs: _ } => false
-    ProvisionVerify { step: _, check: _ } => false
-    ProvisionRefusal { step: _, cause: _ } => false
+    gunbc.runner.runner_gpu_container_toolchain.ProvisionLegs { legs: _ } => false
+    gunbc.runner.runner_gpu_container_toolchain.ProvisionVerify { step: _, check: _ } => false
+    gunbc.runner.runner_gpu_container_toolchain.ProvisionRefusal { step: _, cause: _ } => false
   }
 }
 
 test fn the_subordinate_write_carries_the_render_and_the_bytes_it_was_made_against() -> Bool {
   let reading = srv3_read()
   match srv3_plan() {
-    SubordinatePlanSteps { steps: steps, rows: rows } =>
+    extdeps.shadow.subordinate_ids.SubordinatePlanSteps { steps: steps, rows: rows } =>
       fold(
-        gpu_container_provision_subordinate_write(
+        gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subordinate_write(
           step: "subuid", path: "/etc/subuid", steps: steps, rows: rows, reading: reading),
         init: false,
         f: (found, a) =>
@@ -800,9 +694,9 @@ test fn the_subordinate_write_carries_the_render_and_the_bytes_it_was_made_again
             action: a,
             step: "subuid",
             path: "/etc/subuid",
-            content: render_subordinate_file(reading: reading, rs: rows),
-            expected: subordinate_file_bytes(reading: reading)))
-    SubordinatePlanRefused { reason: _ } => false
+            content: extdeps.shadow.subordinate_ids.render_subordinate_file(reading: reading, rs: rows),
+            expected: extdeps.shadow.subordinate_ids.subordinate_file_bytes(reading: reading)))
+    extdeps.shadow.subordinate_ids.SubordinatePlanRefused { reason: _ } => false
   }
 }
 
@@ -810,24 +704,24 @@ fn host_user_namespace() -> String { "user:[4026531837]" }
 
 fn child_user_namespace() -> String { "user:[4026532871]" }
 
-fn child_scope() -> GpuContainerProvisionNamespaceScope {
-  gpu_container_provision_namespace_scope(
-    link: GpuContainerProvisionNamespaceLinkRead { target: child_user_namespace() },
+fn child_scope() -> gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionNamespaceScope {
+  gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_namespace_scope(
+    link: gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionNamespaceLinkRead { target: child_user_namespace() },
     init_namespace: host_user_namespace())
 }
 
-fn initial_scope() -> GpuContainerProvisionNamespaceScope {
-  gpu_container_provision_namespace_scope(
-    link: GpuContainerProvisionNamespaceLinkRead { target: host_user_namespace() },
+fn initial_scope() -> gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionNamespaceScope {
+  gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_namespace_scope(
+    link: gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionNamespaceLinkRead { target: host_user_namespace() },
     init_namespace: host_user_namespace())
 }
 
-fn map_scan_verdict(scope: GpuContainerProvisionNamespaceScope, text: String) -> String {
-  match gpu_container_provision_map_scan(scope: scope, text: text, first: 100000, count: 65536) {
-    GpuContainerProvisionMapClear => "clear"
-    GpuContainerProvisionMapMappedFromRange { row: _ } => "mapped"
-    GpuContainerProvisionMapUnreadableRow { row: _ } => "unreadable-row"
-    GpuContainerProvisionMapNamespaceUnreadable { cause: _ } => "unreadable-namespace"
+fn map_scan_verdict(scope: gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionNamespaceScope, text: String) -> String {
+  match gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_map_scan(scope: scope, text: text, first: 100000, count: 65536) {
+    gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionMapClear => "clear"
+    gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionMapMappedFromRange { row: _ } => "mapped"
+    gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionMapUnreadableRow { row: _ } => "unreadable-row"
+    gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionMapNamespaceUnreadable { cause: _ } => "unreadable-namespace"
   }
 }
 
@@ -863,22 +757,22 @@ test fn a_child_namespace_with_a_disjoint_outside_range_is_clear() -> Bool {
 
 test fn an_unreadable_namespace_link_is_refused_rather_than_read_as_the_host() -> Bool {
   map_scan_verdict(
-    scope: gpu_container_provision_namespace_scope(
-      link: GpuContainerProvisionNamespaceLinkUnreadable { path: "/proc/4116/ns/user", cause: "exit 1 Permission denied" },
+    scope: gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_namespace_scope(
+      link: gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionNamespaceLinkUnreadable { path: "/proc/4116/ns/user", cause: "exit 1 Permission denied" },
       init_namespace: host_user_namespace()),
     text: "         0          0 4294967295") == "unreadable-namespace"
 }
 
 test fn the_pid_bound_is_half_the_argument_ceiling_over_the_longest_word_and_admits_the_srv1_host() -> Bool {
-  gpu_container_provision_namespace_scan_pid_limit == 2978 && gpu_container_provision_namespace_scan_pid_limit >= 556
+  gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_namespace_scan_pid_limit == 2978 && gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_namespace_scan_pid_limit >= 556
 }
 
-fn batch_namespaces_of(pids: List<Int>, exit_code: Int, stdout: String, stderr: String) -> String {
-  match gpu_container_provision_namespace_batch_reading(
+fn batch_namespaces_of(pids: std.types.List<Int>, exit_code: Int, stdout: String, stderr: String) -> String {
+  match gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_namespace_batch_reading(
     reference: host_user_namespace(), pids: pids, exit_code: exit_code, stdout: stdout, stderr: stderr) {
-    GpuContainerProvisionNamespaceBatchAligned { reference: _, namespaces: ns, gone: g } =>
+    gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionNamespaceBatchAligned { reference: _, namespaces: ns, gone: g } =>
       join(["aligned gone=", to_string(g), " ", join(map(ns, n => join([to_string(n.pid), "=", n.target], "")), ",")], "")
-    GpuContainerProvisionNamespaceBatchUnreadable { cause: _ } => "unreadable"
+    gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionNamespaceBatchUnreadable { cause: _ } => "unreadable"
   }
 }
 
@@ -922,12 +816,12 @@ test fn an_empty_batch_report_is_refused() -> Bool {
 }
 
 test fn the_rows_keep_read_order_regrant_in_place_and_append_only_what_is_missing() -> Bool {
-  let displacee_row = SubordinateRange { account: "ubuntu", first: 100000, count: 65536 }
-  let rows = subordinate_rows_after_plan(
+  let displacee_row = extdeps.shadow.subordinate_ids.SubordinateRange { account: "ubuntu", first: 100000, count: 65536 }
+  let rows = extdeps.shadow.subordinate_ids.subordinate_rows_after_plan(
     rs: [
       displacee_row,
-      SubordinateRange { account: "briansrls", first: 165536, count: 65536 },
-      SubordinateRange { account: "carol", first: 296608, count: 65536 },
+      extdeps.shadow.subordinate_ids.SubordinateRange { account: "briansrls", first: 165536, count: 65536 },
+      extdeps.shadow.subordinate_ids.SubordinateRange { account: "carol", first: 296608, count: 65536 },
     ],
     account: "ghrunner",
     want_first: 100000,
@@ -938,16 +832,16 @@ test fn the_rows_keep_read_order_regrant_in_place_and_append_only_what_is_missin
     displacee_regrant_first: 231072,
     holds_exactly: false,
   )
-  join(map(rows, r => subordinate_range_text(r: r)), "\n")
+  join(map(rows, r => extdeps.shadow.subordinate_ids.subordinate_range_text(r: r)), "\n")
     == "ubuntu:231072:65536\nbriansrls:165536:65536\ncarol:296608:65536\nghrunner:100000:65536"
 }
 
 test fn the_subordinate_write_bound_claims_fleet_serialization_and_never_a_shadow_lock() -> Bool {
-  string_contains(s: gpu_container_provision_subordinate_write_bound, pattern: "serialized against fleet actuations")
-    && string_contains(
-      s: gpu_container_provision_subordinate_write_bound,
+  std.algebra.string_contains(s: gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subordinate_write_bound, pattern: "serialized against fleet actuations")
+    && std.algebra.string_contains(
+      s: gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subordinate_write_bound,
       pattern: "detected by the re-read compare, except within the final compare-to-rename interval")
-    && !string_contains(s: gpu_container_provision_subordinate_write_bound, pattern: "shadow")
+    && !std.algebra.string_contains(s: gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subordinate_write_bound, pattern: "shadow")
 }
 
 fn gpu_subordinate_collision_bytes(terminated: Bool) -> String {
@@ -958,8 +852,8 @@ fn gpu_subordinate_collision_bytes(terminated: Bool) -> String {
   }
 }
 
-fn gpu_subordinate_plan_on(bytes: String) -> SubordinatePlan {
-  plan_subordinate_file(
+fn gpu_subordinate_plan_on(bytes: String) -> extdeps.shadow.subordinate_ids.SubordinatePlan {
+  extdeps.shadow.subordinate_ids.plan_subordinate_file(
     path: "/etc/subuid",
     reading: subordinate_read_of_file(path: "/etc/subuid", stdout: bytes),
     account: "ghrunner",
@@ -973,9 +867,9 @@ fn gpu_subordinate_plan_on(bytes: String) -> SubordinatePlan {
 
 fn gpu_subordinate_move_keeps_convention(terminated: Bool) -> Bool {
   match gpu_subordinate_plan_on(bytes: gpu_subordinate_collision_bytes(terminated: terminated)) {
-    SubordinatePlanSteps { steps: steps, rows: rows } =>
+    extdeps.shadow.subordinate_ids.SubordinatePlanSteps { steps: steps, rows: rows } =>
       length(steps) > 0
-        && render_subordinate_file(
+        && extdeps.shadow.subordinate_ids.render_subordinate_file(
              reading: subordinate_read_of_file(
                path: "/etc/subuid", stdout: gpu_subordinate_collision_bytes(terminated: terminated)),
              rs: rows)
@@ -984,7 +878,7 @@ fn gpu_subordinate_move_keeps_convention(terminated: Bool) -> Bool {
               } else {
                 "ghrunner:100000:65536\nubuntu:231072:65536\nbriansrls:165536:65536"
               }
-    SubordinatePlanRefused { reason: _ } => false
+    extdeps.shadow.subordinate_ids.SubordinatePlanRefused { reason: _ } => false
   }
 }
 
@@ -996,7 +890,7 @@ test fn the_render_keeps_the_newline_convention_of_the_file_it_read() -> Bool {
 test fn an_untouched_file_that_ends_with_a_newline_plans_no_write() -> Bool {
   let bytes = "ghrunner:100000:65536\nubuntu:231072:65536\nbriansrls:165536:65536\n"
   let reading = subordinate_read_of_file(path: "/etc/subuid", stdout: bytes)
-  match plan_subordinate_file(
+  match extdeps.shadow.subordinate_ids.plan_subordinate_file(
     path: "/etc/subuid",
     reading: reading,
     account: "ghrunner",
@@ -1006,20 +900,20 @@ test fn an_untouched_file_that_ends_with_a_newline_plans_no_write() -> Bool {
     displaceable_store_free: false,
     displacee_regrant_first: 296608,
   ) {
-    SubordinatePlanSteps { steps: steps, rows: rows } =>
+    extdeps.shadow.subordinate_ids.SubordinatePlanSteps { steps: steps, rows: rows } =>
       length(steps) == 0
-        && length(gpu_container_provision_subordinate_write(
+        && length(gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subordinate_write(
              step: "subuid", path: "/etc/subuid", steps: steps, rows: rows, reading: reading)) == 0
-        && render_subordinate_file(reading: reading, rs: subordinate_file_ranges(reading: reading)) == bytes
-    SubordinatePlanRefused { reason: _ } => false
+        && extdeps.shadow.subordinate_ids.render_subordinate_file(reading: reading, rs: extdeps.shadow.subordinate_ids.subordinate_file_ranges(reading: reading)) == bytes
+    extdeps.shadow.subordinate_ids.SubordinatePlanRefused { reason: _ } => false
   }
 }
 
 test fn a_file_the_model_cannot_reproduce_byte_for_byte_refuses_the_write() -> Bool {
   match gpu_subordinate_plan_on(bytes: "ghrunner:100000:65536\n\nubuntu:100000:65536\n") {
-    SubordinatePlanSteps { steps: _, rows: _ } => false
-    SubordinatePlanRefused { reason: r } =>
-      string_contains(s: r, pattern: "does not render back byte-identically from its parsed rows")
+    extdeps.shadow.subordinate_ids.SubordinatePlanSteps { steps: _, rows: _ } => false
+    extdeps.shadow.subordinate_ids.SubordinatePlanRefused { reason: r } =>
+      std.algebra.string_contains(s: r, pattern: "does not render back byte-identically from its parsed rows")
   }
 }
 
@@ -1027,9 +921,9 @@ test fn the_written_content_carries_the_terminated_file_and_the_moved_row() -> B
   let reading = subordinate_read_of_file(
     path: "/etc/subuid", stdout: gpu_subordinate_collision_bytes(terminated: true))
   match gpu_subordinate_plan_on(bytes: gpu_subordinate_collision_bytes(terminated: true)) {
-    SubordinatePlanSteps { steps: steps, rows: rows } =>
+    extdeps.shadow.subordinate_ids.SubordinatePlanSteps { steps: steps, rows: rows } =>
       fold(
-        gpu_container_provision_subordinate_write(
+        gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subordinate_write(
           step: "subuid", path: "/etc/subuid", steps: steps, rows: rows, reading: reading),
         init: false,
         f: (found, a) =>
@@ -1039,45 +933,45 @@ test fn the_written_content_carries_the_terminated_file_and_the_moved_row() -> B
             path: "/etc/subuid",
             content: "ghrunner:100000:65536\nubuntu:231072:65536\nbriansrls:165536:65536\n",
             expected: "ghrunner:100000:65536\nubuntu:100000:65536\nbriansrls:165536:65536\n"))
-    SubordinatePlanRefused { reason: _ } => false
+    extdeps.shadow.subordinate_ids.SubordinatePlanRefused { reason: _ } => false
   }
 }
 
 test fn the_subordinate_write_bounds_its_own_wait_and_reports_conflict_as_tempfail() -> Bool {
-  second_count(s: gpu_container_provision_subordinate_lock_wait) == 120
-    && gpu_container_provision_subordinate_lock_conflict_exit_code == 75
+  std.measure.second_count(s: gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subordinate_lock_wait) == 120
+    && gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_subordinate_lock_conflict_exit_code == 75
 }
 
 test fn an_od_reading_carries_the_files_final_newline_the_transport_would_trim() -> Bool {
-  let reading = parse_subordinate_file_exact(
+  let reading = extdeps.shadow.subordinate_ids.parse_subordinate_file_exact(
     path: "/etc/subuid", exit_code: 0, stderr: "",
     od_stdout: " 67 68 72 75 6e 6e 65 72 3a 31 30 30 30 30 30 3a 36 35 35 33 36 0a")
-  subordinate_file_bytes(reading: reading) == "ghrunner:100000:65536\n"
-    && length(subordinate_file_ranges(reading: reading)) == 1
+  extdeps.shadow.subordinate_ids.subordinate_file_bytes(reading: reading) == "ghrunner:100000:65536\n"
+    && length(extdeps.shadow.subordinate_ids.subordinate_file_ranges(reading: reading)) == 1
 }
 
 test fn an_od_reading_that_is_not_exact_ascii_bytes_is_unreadable() -> Bool {
-  let odd = parse_subordinate_file_exact(path: "/etc/subuid", exit_code: 0, stderr: "", od_stdout: " 67 6")
-  let high = parse_subordinate_file_exact(path: "/etc/subuid", exit_code: 0, stderr: "", od_stdout: " 67 ff")
+  let odd = extdeps.shadow.subordinate_ids.parse_subordinate_file_exact(path: "/etc/subuid", exit_code: 0, stderr: "", od_stdout: " 67 6")
+  let high = extdeps.shadow.subordinate_ids.parse_subordinate_file_exact(path: "/etc/subuid", exit_code: 0, stderr: "", od_stdout: " 67 ff")
   reading_is_unreadable(reading: odd) && reading_is_unreadable(reading: high)
 }
 
-fn reading_is_unreadable(reading: SubordinateFileReading) -> Bool {
+fn reading_is_unreadable(reading: extdeps.shadow.subordinate_ids.SubordinateFileReading) -> Bool {
   match reading {
-    SubordinateFileUnreadable { path: _, cause: _ } => true
-    SubordinateFileRead { path: _, bytes: _, ranges: _ } => false
+    extdeps.shadow.subordinate_ids.SubordinateFileUnreadable { path: _, cause: _ } => true
+    extdeps.shadow.subordinate_ids.SubordinateFileRead { path: _, bytes: _, ranges: _ } => false
   }
 }
 
 test fn the_re_read_compare_names_its_exit_code_and_no_step_refuses_with_an_empty_reason() -> Bool {
-  typed_remote_file_step_failure_reason(step: "re-read-compare", exit_code: 1, stderr: "") == "destination differs from the bytes read (cmp exit 1)"
-    && typed_remote_file_step_failure_reason(step: "re-read-compare", exit_code: 2, stderr: "") == "destination unreadable (cmp exit 2)"
-    && typed_remote_file_step_failure_reason(step: "rename", exit_code: 1, stderr: "") != "remote step failed: "
-    && typed_remote_file_step_failure_reason(step: "rename", exit_code: 1, stderr: "denied\n") == "remote step failed: denied"
+  gunbc.typed_remote_file_write.typed_remote_file_step_failure_reason(step: "re-read-compare", exit_code: 1, stderr: "") == "destination differs from the bytes read (cmp exit 1)"
+    && gunbc.typed_remote_file_write.typed_remote_file_step_failure_reason(step: "re-read-compare", exit_code: 2, stderr: "") == "destination unreadable (cmp exit 2)"
+    && gunbc.typed_remote_file_write.typed_remote_file_step_failure_reason(step: "rename", exit_code: 1, stderr: "") != "remote step failed: "
+    && gunbc.typed_remote_file_write.typed_remote_file_step_failure_reason(step: "rename", exit_code: 1, stderr: "denied\n") == "remote step failed: denied"
 }
 
 test fn the_unit_start_leg_captures_status_and_the_users_journal_on_refusal() -> Bool {
-  let leg = gpu_container_provision_start_leg(uid: 999, job_user: "ghrunner" as NonEmptyStr)
+  let leg = gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_start_leg(uid: 999, job_user: "ghrunner" as std.types.NonEmptyStr)
   length(leg.on_refusal) == 10
     && leg.on_refusal.any(a => a == ["systemctl", "--user", "--machine=999@", "status", "--no-pager", "--full", "docker.service"])
     && leg.on_refusal.any(a => a == ["journalctl", "--user-unit=docker.service", "_UID=999", "-n", "100", "--no-pager", "-o", "short-unix"])
@@ -1091,35 +985,35 @@ test fn the_unit_start_leg_captures_status_and_the_users_journal_on_refusal() ->
 }
 
 test fn the_unit_start_runs_only_after_the_package_ensure_holds() -> Bool {
-  let held = GpuContainerProvisionRun { steps: [GpuContainerProvisioned { step: "unit enable" }], planned: 1 }
-  let refused = GpuContainerProvisionRun { steps: [GpuContainerProvisionRefused { step: "linger", cause: "x" }], planned: 1 }
-  gpu_container_provision_start_admitted(prior: held, ensure_ok: true)
-    && !gpu_container_provision_start_admitted(prior: held, ensure_ok: false)
-    && !gpu_container_provision_start_admitted(prior: refused, ensure_ok: true)
-    && gpu_container_provision_plan_step_names(actions: gpu_container_provision_start_actions(uid: 999, job_user: "ghrunner" as NonEmptyStr)) == ["unit start", "unit active verified"]
+  let held = gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionRun { steps: [gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisioned { step: "unit enable" }], planned: 1 }
+  let refused = gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionRun { steps: [gunbc.runner.runner_gpu_container_toolchain.GpuContainerProvisionRefused { step: "linger", cause: "x" }], planned: 1 }
+  gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_start_admitted(prior: held, ensure_ok: true)
+    && !gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_start_admitted(prior: held, ensure_ok: false)
+    && !gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_start_admitted(prior: refused, ensure_ok: true)
+    && gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_plan_step_names(actions: gunbc.runner.runner_gpu_container_toolchain.gpu_container_provision_start_actions(uid: 999, job_user: "ghrunner" as std.types.NonEmptyStr)) == ["unit start", "unit active verified"]
 }
 
 test fn a_missing_label_dropin_is_absent_and_an_unreadable_one_still_refuses() -> Bool {
-  let absent = host_capability_witness_of_reads(label: gunbc_browser_ready_label, presence: host_capability_dropin_presence(exit_code: 0, stdout: "", unreadable_cause: "x"), read_exit_code: 0, read_stdout: "", read_cause: "r")
-  let denied = host_capability_witness_of_reads(label: gunbc_browser_ready_label, presence: host_capability_dropin_presence(exit_code: 1, stdout: "", unreadable_cause: "permission denied"), read_exit_code: 0, read_stdout: "", read_cause: "r")
-  let held = host_capability_witness_of_reads(label: gunbc_browser_ready_label, presence: host_capability_dropin_presence(exit_code: 0, stdout: "/etc/x.conf\n", unreadable_cause: "x"), read_exit_code: 0, read_stdout: gunbc_browser_ready_label, read_cause: "r")
-  let read_failed = host_capability_witness_of_reads(label: gunbc_browser_ready_label, presence: DropinPresent, read_exit_code: 1, read_stdout: "", read_cause: "read failed")
-  let srv3 = gpu_labels_for_witnesses(host: operator_host_srv3, witnesses: [absent])
+  let absent = gunbc.runner.runner_capability_labels.host_capability_witness_of_reads(label: gunbc.runner.runner_registration_labels.gunbc_browser_ready_label, presence: gunbc.runner.runner_capability_labels.host_capability_dropin_presence(exit_code: 0, stdout: "", unreadable_cause: "x"), read_exit_code: 0, read_stdout: "", read_cause: "r")
+  let denied = gunbc.runner.runner_capability_labels.host_capability_witness_of_reads(label: gunbc.runner.runner_registration_labels.gunbc_browser_ready_label, presence: gunbc.runner.runner_capability_labels.host_capability_dropin_presence(exit_code: 1, stdout: "", unreadable_cause: "permission denied"), read_exit_code: 0, read_stdout: "", read_cause: "r")
+  let held = gunbc.runner.runner_capability_labels.host_capability_witness_of_reads(label: gunbc.runner.runner_registration_labels.gunbc_browser_ready_label, presence: gunbc.runner.runner_capability_labels.host_capability_dropin_presence(exit_code: 0, stdout: "/etc/x.conf\n", unreadable_cause: "x"), read_exit_code: 0, read_stdout: gunbc.runner.runner_registration_labels.gunbc_browser_ready_label, read_cause: "r")
+  let read_failed = gunbc.runner.runner_capability_labels.host_capability_witness_of_reads(label: gunbc.runner.runner_registration_labels.gunbc_browser_ready_label, presence: gunbc.runner.runner_capability_labels.DropinPresent, read_exit_code: 1, read_stdout: "", read_cause: "read failed")
+  let srv3 = gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: [absent])
   length(srv3) > 0
-    && !srv3.any(l => l == gunbc_browser_ready_label)
-    && length(gpu_labels_for_witnesses(host: operator_host_srv3, witnesses: [denied])) == 0
-    && length(gpu_labels_for_witnesses(host: operator_host_srv3, witnesses: [read_failed])) == 0
-    && gpu_labels_for_witnesses(host: operator_host_srv3, witnesses: [held]).any(l => l == gunbc_browser_ready_label)
+    && !srv3.any(l => l == gunbc.runner.runner_registration_labels.gunbc_browser_ready_label)
+    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: [denied])) == 0
+    && length(gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: [read_failed])) == 0
+    && gpu_labels_for_witnesses(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, witnesses: [held]).any(l => l == gunbc.runner.runner_registration_labels.gunbc_browser_ready_label)
 }
 
 test fn every_rootless_prerequisite_is_in_the_docker_package_set_and_srv3s_resolved_ensure_set() -> Bool {
-  let srv3_packages = match runner_host_gpu_container_toolchain_for(host: operator_host_srv3) {
-    RunnerHostGpuToolchainFound { host: _, toolchain: GpuContainerToolchainDesired { repo: _, docker_repo: _, packages: ps } } => ps
-    RunnerHostGpuToolchainFound { host: _, toolchain: GpuContainerToolchainNotWanted { reason: _ } } => []
-    RunnerHostGpuToolchainFound { host: _, toolchain: GpuContainerToolchainUnmeasured { } } => []
-    RunnerHostGpuToolchainAbsent { host: _ } => []
+  let srv3_packages = match gunbc.runner.runner_host_deploy.runner_host_gpu_container_toolchain_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+    gunbc.runner.runner_host_deploy.RunnerHostGpuToolchainFound { host: _, toolchain: gunbc.runner.runner_host_deploy.GpuContainerToolchainDesired { repo: _, docker_repo: _, packages: ps } } => ps
+    gunbc.runner.runner_host_deploy.RunnerHostGpuToolchainFound { host: _, toolchain: gunbc.runner.runner_host_deploy.GpuContainerToolchainNotWanted { reason: _ } } => []
+    gunbc.runner.runner_host_deploy.RunnerHostGpuToolchainFound { host: _, toolchain: gunbc.runner.runner_host_deploy.GpuContainerToolchainUnmeasured { } } => []
+    gunbc.runner.runner_host_deploy.RunnerHostGpuToolchainAbsent { host: _ } => []
   }
-  length(docker_ce_rootless_prerequisite_packages) > 0
-    && docker_ce_rootless_prerequisite_packages.all(p => docker_ce_packages.any(q => q == p))
-    && docker_ce_rootless_prerequisite_packages.all(p => srv3_packages.any(q => q == p))
+  length(extdeps.container.docker_ce.docker_ce_rootless_prerequisite_packages) > 0
+    && extdeps.container.docker_ce.docker_ce_rootless_prerequisite_packages.all(p => extdeps.container.docker_ce.docker_ce_packages.any(q => q == p))
+    && extdeps.container.docker_ce.docker_ce_rootless_prerequisite_packages.all(p => srv3_packages.any(q => q == p))
 }

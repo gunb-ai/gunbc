@@ -1,38 +1,31 @@
 module gunbc.fleet.machine_name_projection
 
-import std.types { NonEmptyStr, String }
-import gunbc.hostname_allocation { HostnameAllocation, allocated_canonical_hostname, ssh_host_key_secret_id_of_name, bmc_owner_secret_id_of_name }
-import gunbc.bmc.bmc_onboarding { bmc_admin_secret_id_of_name }
-import gunbc.bmc.bmc_health_reader { bmc_health_reader_secret_id_of_name }
-import gunbc.host.host_layout { bmc_known_hosts_path_of_name, bmc_identity_path_of_name }
-import gunbc.fleet.fleet_tailnet { tailnet_host_of_name }
-import gunbc.build_cache.build_cache_instance { runner_slot_prefix_for_name }
 
 type MachineNameProjection {
-  allocation: HostnameAllocation
-  hostname: NonEmptyStr
-  tailnet: NonEmptyStr
+  allocation: gunbc.hostname_allocation.HostnameAllocation
+  hostname: std.types.NonEmptyStr
+  tailnet: std.types.NonEmptyStr
   runner_prefix: String
-  ssh_host_key_secret_id: NonEmptyStr
-  owner_secret_id: NonEmptyStr
-  admin_secret_id: NonEmptyStr
-  reader_secret_id: NonEmptyStr
-  known_hosts_path: NonEmptyStr
-  identity_path: NonEmptyStr
+  ssh_host_key_secret_id: std.types.NonEmptyStr
+  owner_secret_id: std.types.NonEmptyStr
+  admin_secret_id: std.types.NonEmptyStr
+  reader_secret_id: std.types.NonEmptyStr
+  known_hosts_path: std.types.NonEmptyStr
+  identity_path: std.types.NonEmptyStr
 }
 
-fn projected_name_derivations(machine: HostnameAllocation) -> MachineNameProjection {
-  let name = allocated_canonical_hostname(allocation: machine)
+fn projected_name_derivations(machine: gunbc.hostname_allocation.HostnameAllocation) -> MachineNameProjection {
+  let name = gunbc.hostname_allocation.allocated_canonical_hostname(allocation: machine)
   MachineNameProjection {
     allocation: machine,
-    hostname: name as NonEmptyStr,
-    tailnet: tailnet_host_of_name(name: name),
-    runner_prefix: runner_slot_prefix_for_name(name: name as String),
-    ssh_host_key_secret_id: ssh_host_key_secret_id_of_name(name: name),
-    owner_secret_id: bmc_owner_secret_id_of_name(name: name),
-    admin_secret_id: bmc_admin_secret_id_of_name(name: name),
-    reader_secret_id: bmc_health_reader_secret_id_of_name(name: name),
-    known_hosts_path: bmc_known_hosts_path_of_name(name: name),
-    identity_path: bmc_identity_path_of_name(name: name),
+    hostname: name as std.types.NonEmptyStr,
+    tailnet: gunbc.fleet.fleet_tailnet.tailnet_host_of_name(name: name),
+    runner_prefix: gunbc.build_cache.build_cache_instance.runner_slot_prefix_for_name(name: name as String),
+    ssh_host_key_secret_id: gunbc.hostname_allocation.ssh_host_key_secret_id_of_name(name: name),
+    owner_secret_id: gunbc.hostname_allocation.bmc_owner_secret_id_of_name(name: name),
+    admin_secret_id: gunbc.bmc.bmc_onboarding.bmc_admin_secret_id_of_name(name: name),
+    reader_secret_id: gunbc.bmc.bmc_health_reader.bmc_health_reader_secret_id_of_name(name: name),
+    known_hosts_path: gunbc.host.host_layout.bmc_known_hosts_path_of_name(name: name),
+    identity_path: gunbc.host.host_layout.bmc_identity_path_of_name(name: name),
   }
 }

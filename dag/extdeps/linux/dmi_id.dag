@@ -1,33 +1,26 @@
 module extdeps.linux.dmi_id
 
-import std.types { NonEmptyStr, String }
-import std.optional { Absent, Present }
-import std.algebra { trim }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.filesystem.filesystem_io { Filesystem }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.kernel.org/admin-guide/abi-testing.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.linux.dmi_id",
       decl_name: "dmi_id_attribute_path",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data dmi_id_directory: NonEmptyStr = "/sys/class/dmi/id"
+data dmi_id_directory: std.types.NonEmptyStr = "/sys/class/dmi/id"
 
 type DmiIdAttribute
   = DmiBoardName
@@ -43,6 +36,6 @@ fn dmi_id_attribute_path(attribute: DmiIdAttribute) -> String {
 }
 
 fn dmi_id_read(attribute: DmiIdAttribute) -> String? {
-  let r = Filesystem.Read(path: dmi_id_attribute_path(attribute: attribute))
-  if !r.success { none } else { Present { value: trim(s: r.content) } }
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: dmi_id_attribute_path(attribute: attribute))
+  if !r.success { none } else { std.optional.Present { value: std.algebra.trim(s: r.content) } }
 }

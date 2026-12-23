@@ -1,32 +1,6 @@
 module std.measure
-import std.optional { Present, Absent }
 
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-import extdeps.currency.currency { CurrencyCode }
-import std.nat { Nat, nat_ceil_div }
-import std.decimal { ExactDecimal, checked_decimal_pow10 }
-import std.checked_arithmetic {
-  IntegerOverflow, IntegerAdd, IntegerMultiply, BinaryOperands, int_inclusive_max,
-  checked_int_multiply, checked_int_to_nat, CheckedIntReady, CheckedIntOverflow,
-}
-import std.algebra { FieldOfFractions }
-import std.types { Int, Bool, String, NonEmptyStr }
-import std.decl_ref { DeclarationRef }
-import extdeps.units.iec_80000_13 { iec_kibi_factor, octet_bit_count }
-import extdeps.units.iso8601 { iso8601_seconds_per_minute, iso8601_minutes_per_hour, iso8601_hours_per_day }
-import extdeps.units.iso_80000_3 {
-  square_millimetres_per_square_metre,
-  cubic_millimetres_per_cubic_metre,
-  arcseconds_per_turn,
-  degrees_per_turn,
-  arcseconds_per_degree_derived,
-}
-import extdeps.units.dimensionless {
-  parts_per_ten_thousand_unity_count,
-  percent_unity_hundred_count,
-  parts_per_million_unity_count,
-}
 
 type Quantity =
     Time
@@ -108,14 +82,14 @@ type Scale =
 
 fn scale_exponent(s: Scale) -> Int? {
   match s {
-    Atto  => Present { value: -18 }
-    Femto => Present { value: -15 }
-    Pico  => Present { value: -12 }
-    Nano  =>  Present { value:  -9 }
-    Micro =>  Present { value:  -6 }
-    Milli =>  Present { value:  -3 }
-    Centi =>  Present { value:  -2 }
-    One   =>  Present { value:   0 }
+    Atto  => std.optional.Present { value: -18 }
+    Femto => std.optional.Present { value: -15 }
+    Pico  => std.optional.Present { value: -12 }
+    Nano  =>  std.optional.Present { value:  -9 }
+    Micro =>  std.optional.Present { value:  -6 }
+    Milli =>  std.optional.Present { value:  -3 }
+    Centi =>  std.optional.Present { value:  -2 }
+    One   =>  std.optional.Present { value:   0 }
     ArcsecondAngle => none
     DegreeAngle    => none
     TurnAngle      => none
@@ -123,73 +97,73 @@ fn scale_exponent(s: Scale) -> Int? {
     ThirtySixHundred => none
     RackUnitHeight => none
     SquareFootArea => none
-    Kilo  =>  Present { value:   3 }
-    Mega  =>  Present { value:   6 }
-    Giga  =>  Present { value:   9 }
-    Tera  =>  Present { value:  12 }
-    Peta  =>  Present { value:  15 }
-    Exa   =>  Present { value:  18 }
-    Kibi  =>  Present { value:  10 }
-    Mebi  =>  Present { value:  20 }
-    Gibi  =>  Present { value:  30 }
-    Tebi  =>  Present { value:  40 }
+    Kilo  =>  std.optional.Present { value:   3 }
+    Mega  =>  std.optional.Present { value:   6 }
+    Giga  =>  std.optional.Present { value:   9 }
+    Tera  =>  std.optional.Present { value:  12 }
+    Peta  =>  std.optional.Present { value:  15 }
+    Exa   =>  std.optional.Present { value:  18 }
+    Kibi  =>  std.optional.Present { value:  10 }
+    Mebi  =>  std.optional.Present { value:  20 }
+    Gibi  =>  std.optional.Present { value:  30 }
+    Tebi  =>  std.optional.Present { value:  40 }
   }
 }
 
-fn gibibyte_scale_factor_bytes() -> Nat {
+fn gibibyte_scale_factor_bytes() -> std.nat.Nat {
   let k = kibi_factor()
   k * k * k
 }
 
-fn mebibyte_scale_factor_bytes() -> Nat {
+fn mebibyte_scale_factor_bytes() -> std.nat.Nat {
   let k = kibi_factor()
   k * k
 }
 
-fn kibi_factor() -> Nat {
-  iec_kibi_factor()
+fn kibi_factor() -> std.nat.Nat {
+  extdeps.units.iec_80000_13.iec_kibi_factor()
 }
 
-fn seconds_per_minute() -> Nat {
-  iso8601_seconds_per_minute()
+fn seconds_per_minute() -> std.nat.Nat {
+  extdeps.units.iso8601.iso8601_seconds_per_minute()
 }
 
-fn minutes_per_hour() -> Nat {
-  iso8601_minutes_per_hour()
+fn minutes_per_hour() -> std.nat.Nat {
+  extdeps.units.iso8601.iso8601_minutes_per_hour()
 }
 
-fn hours_per_day() -> Nat {
-  iso8601_hours_per_day()
+fn hours_per_day() -> std.nat.Nat {
+  extdeps.units.iso8601.iso8601_hours_per_day()
 }
 
-fn seconds_per_day() -> Nat {
+fn seconds_per_day() -> std.nat.Nat {
   hours_per_day() * minutes_per_hour() * seconds_per_minute()
 }
 
-fn milliseconds_per_second() -> Nat {
+fn milliseconds_per_second() -> std.nat.Nat {
   milli_per_unit()
 }
 
-fn milli_per_unit() -> Nat {
+fn milli_per_unit() -> std.nat.Nat {
   1000
 }
 
-fn micro_per_unit() -> Nat {
+fn micro_per_unit() -> std.nat.Nat {
   milli_per_unit() * milli_per_unit()
 }
 
-fn mega_factor() -> Nat {
+fn mega_factor() -> std.nat.Nat {
   1000 * 1000
 }
 
-fn time_scale_factor_seconds(s: Scale) -> Nat? {
+fn time_scale_factor_seconds(s: Scale) -> std.nat.Nat? {
   match s {
-    One => Present { value: 1 }
+    One => std.optional.Present { value: 1 }
     ArcsecondAngle => none
     DegreeAngle => none
     TurnAngle => none
-    Sixty => Present { value: seconds_per_minute() }
-    ThirtySixHundred => Present { value: minutes_per_hour() * seconds_per_minute() }
+    Sixty => std.optional.Present { value: seconds_per_minute() }
+    ThirtySixHundred => std.optional.Present { value: minutes_per_hour() * seconds_per_minute() }
     RackUnitHeight => none
     SquareFootArea => none
     Atto  => none
@@ -212,13 +186,13 @@ fn time_scale_factor_seconds(s: Scale) -> Nat? {
   }
 }
 
-fn memory_scale_factor_bytes(s: Scale) -> Nat? {
+fn memory_scale_factor_bytes(s: Scale) -> std.nat.Nat? {
   match s {
-    One  => Present { value: 1 }
-    Kibi => Present { value: kibi_factor() }
-    Mebi => Present { value: kibi_factor() * kibi_factor() }
-    Gibi => Present { value: gibibyte_scale_factor_bytes() }
-    Tebi => Present { value: gibibyte_scale_factor_bytes() * kibi_factor() }
+    One  => std.optional.Present { value: 1 }
+    Kibi => std.optional.Present { value: kibi_factor() }
+    Mebi => std.optional.Present { value: kibi_factor() * kibi_factor() }
+    Gibi => std.optional.Present { value: gibibyte_scale_factor_bytes() }
+    Tebi => std.optional.Present { value: gibibyte_scale_factor_bytes() * kibi_factor() }
     Atto  => none
     Femto => none
     Pico  => none
@@ -242,40 +216,40 @@ fn memory_scale_factor_bytes(s: Scale) -> Nat? {
   }
 }
 
-type Measure<Q, S, M> {
+type Measure<Q: Quantity, S: Scale, M> {
   count: M
 }
 
-fn measure_count<Q, S, M>(m: Measure<Q, S, M>) -> M {
+fn measure_count<Q: Quantity, S: Scale, M>(m: Measure<Q, S, M>) -> M {
   m.count
 }
 
-fn measure_scale_fraction_floor<Q, S>(m: Measure<Q, S, Nat>, num: Nat, den: Nat) -> Measure<Q, S, Nat> {
+fn measure_scale_fraction_floor<Q: Quantity, S: Scale>(m: Measure<Q, S, std.nat.Nat>, num: std.nat.Nat, den: std.nat.Nat) -> Measure<Q, S, std.nat.Nat> {
 
   Measure { count: if den == 0 { den } else { (m.count * num) / den } }
 }
 
-fn measure_fit_count_floor<Q, S>(capacity: Measure<Q, S, Nat>, each: Measure<Q, S, Nat>) -> Nat {
+fn measure_fit_count_floor<Q: Quantity, S: Scale>(capacity: Measure<Q, S, std.nat.Nat>, each: Measure<Q, S, std.nat.Nat>) -> std.nat.Nat {
 
   let each_count = each.count
   if each_count == 0 { each_count } else { capacity.count / each_count }
 }
 
-fn measure_scale_fraction_ceil<Q, S>(m: Measure<Q, S, Nat>, num: Nat, den: Nat) -> Measure<Q, S, Nat> {
+fn measure_scale_fraction_ceil<Q: Quantity, S: Scale>(m: Measure<Q, S, std.nat.Nat>, num: std.nat.Nat, den: std.nat.Nat) -> Measure<Q, S, std.nat.Nat> {
 
   let scaled = m.count * num
-  Measure { count: match nat_ceil_div(a: scaled, b: den) { Present { value: q } => q  Absent => scaled } }
+  Measure { count: match std.nat.nat_ceil_div(a: scaled, b: den) { std.optional.Present { value: q } => q  std.optional.Absent => scaled } }
 }
 
-fn measure_add<Q, S>(a: Measure<Q, S, Nat>, b: Measure<Q, S, Nat>) -> Measure<Q, S, Nat> {
+fn measure_add<Q: Quantity, S: Scale>(a: Measure<Q, S, std.nat.Nat>, b: Measure<Q, S, std.nat.Nat>) -> Measure<Q, S, std.nat.Nat> {
   Measure { count: a.count + b.count }
 }
 
-type MeasureSubtraction<Q, S>
-  = MeasureDifference { value: Measure<Q, S, Nat> }
+type MeasureSubtraction<Q: Quantity, S: Scale>
+  = MeasureDifference { value: Measure<Q, S, std.nat.Nat> }
   | MeasureSubtrahendExceedsMinuend
 
-fn measure_sub<Q, S>(a: Measure<Q, S, Nat>, b: Measure<Q, S, Nat>) -> MeasureSubtraction<Q, S> {
+fn measure_sub<Q: Quantity, S: Scale>(a: Measure<Q, S, std.nat.Nat>, b: Measure<Q, S, std.nat.Nat>) -> MeasureSubtraction<Q, S> {
   if a.count < b.count {
     MeasureSubtrahendExceedsMinuend
   } else {
@@ -283,15 +257,15 @@ fn measure_sub<Q, S>(a: Measure<Q, S, Nat>, b: Measure<Q, S, Nat>) -> MeasureSub
   }
 }
 
-fn measure_le<Q, S>(a: Measure<Q, S, Nat>, b: Measure<Q, S, Nat>) -> Bool {
+fn measure_le<Q: Quantity, S: Scale>(a: Measure<Q, S, std.nat.Nat>, b: Measure<Q, S, std.nat.Nat>) -> Bool {
   a.count <= b.count
 }
 
-type MeasureFit<Q, S>
-  = Fits { available: Measure<Q, S, Nat> }
-  | Below { requested: Measure<Q, S, Nat>, available: Measure<Q, S, Nat> }
+type MeasureFit<Q: Quantity, S: Scale>
+  = Fits { available: Measure<Q, S, std.nat.Nat> }
+  | Below { requested: Measure<Q, S, std.nat.Nat>, available: Measure<Q, S, std.nat.Nat> }
 
-fn measure_fits<Q, S>(requested: Measure<Q, S, Nat>, available: Measure<Q, S, Nat>) -> MeasureFit<Q, S> {
+fn measure_fits<Q: Quantity, S: Scale>(requested: Measure<Q, S, std.nat.Nat>, available: Measure<Q, S, std.nat.Nat>) -> MeasureFit<Q, S> {
   if measure_le(a: requested, b: available) {
     Fits { available: available }
   } else {
@@ -299,41 +273,41 @@ fn measure_fits<Q, S>(requested: Measure<Q, S, Nat>, available: Measure<Q, S, Na
   }
 }
 
-fn time_measure<S>(count: Nat) -> Measure<Time, S, Nat> {
+fn time_measure<S: Scale>(count: std.nat.Nat) -> Measure<Time, S, std.nat.Nat> {
   Measure { count: count }
 }
 
-type ByteSize = Measure<Memory, One, Nat>
+type ByteSize = Measure<Memory, One, std.nat.Nat>
 
-type Kibibyte = Measure<Memory, Kibi, Nat>
+type Kibibyte = Measure<Memory, Kibi, std.nat.Nat>
 
-type Mebibyte = Measure<Memory, Mebi, Nat>
+type Mebibyte = Measure<Memory, Mebi, std.nat.Nat>
 
-type Gibibyte = Measure<Memory, Gibi, Nat>
+type Gibibyte = Measure<Memory, Gibi, std.nat.Nat>
 
-type Gigabyte = Measure<Memory, Giga, Nat>
+type Gigabyte = Measure<Memory, Giga, std.nat.Nat>
 
-fn gigabyte(count: Nat) -> Gigabyte {
+fn gigabyte(count: std.nat.Nat) -> Gigabyte {
   Measure { count: count }
 }
 
-fn gigabyte_count(g: Gigabyte) -> Nat {
+fn gigabyte_count(g: Gigabyte) -> std.nat.Nat {
   measure_count(g)
 }
 
-fn mebibyte(count: Nat) -> Mebibyte {
+fn mebibyte(count: std.nat.Nat) -> Mebibyte {
   Measure { count: count }
 }
 
-fn mebibyte_count(m: Mebibyte) -> Nat {
+fn mebibyte_count(m: Mebibyte) -> std.nat.Nat {
   measure_count(m)
 }
 
-fn gibibyte(count: Nat) -> Gibibyte {
+fn gibibyte(count: std.nat.Nat) -> Gibibyte {
   Measure { count: count }
 }
 
-fn gibibyte_count(g: Gibibyte) -> Nat {
+fn gibibyte_count(g: Gibibyte) -> std.nat.Nat {
   measure_count(g)
 }
 
@@ -351,15 +325,15 @@ fn gibibyte_to_byte_size(g: Gibibyte) -> ByteSize {
   byte_size(count: gibibyte_count(g) * gibibyte_scale_factor_bytes())
 }
 
-fn centi_gibibyte_to_byte_size(centi: Nat) -> ByteSize {
+fn centi_gibibyte_to_byte_size(centi: std.nat.Nat) -> ByteSize {
   byte_size(count: centi * gibibyte_scale_factor_bytes() / 100)
 }
 
-fn kibibyte(count: Nat) -> Kibibyte {
+fn kibibyte(count: std.nat.Nat) -> Kibibyte {
   Measure { count: count }
 }
 
-fn kibibyte_count(k: Kibibyte) -> Nat {
+fn kibibyte_count(k: Kibibyte) -> std.nat.Nat {
   measure_count(k)
 }
 
@@ -375,139 +349,139 @@ fn mebibyte_to_byte_size(m: Mebibyte) -> ByteSize {
   byte_size(count: mebibyte_count(m) * mebibyte_scale_factor_bytes())
 }
 
-type BitWidth = Measure<Information, One, Nat>
+type BitWidth = Measure<Information, One, std.nat.Nat>
 
-fn bits_per_byte() -> Nat {
-  octet_bit_count()
+fn bits_per_byte() -> std.nat.Nat {
+  extdeps.units.iec_80000_13.octet_bit_count()
 }
 
-type Hertz = Measure<Frequency, One, Nat>
+type Hertz = Measure<Frequency, One, std.nat.Nat>
 
-type MegatransfersPerSecond = Measure<Frequency, Mega, Nat>
+type MegatransfersPerSecond = Measure<Frequency, Mega, std.nat.Nat>
 
-type ClockTickCount = Measure<Count, One, Nat>
+type ClockTickCount = Measure<Count, One, std.nat.Nat>
 
-type HardwareThreadCount = Measure<Count, One, Nat>
+type HardwareThreadCount = Measure<Count, One, std.nat.Nat>
 
-type HardwareThreadMinute = Measure<HardwareThreadTime, Sixty, FieldOfFractions<Nat>>
+type HardwareThreadMinute = Measure<HardwareThreadTime, Sixty, std.algebra.FieldOfFractions<std.nat.Nat>>
 
-type PhysicalCoreCount = Measure<Count, One, Nat>
+type PhysicalCoreCount = Measure<Count, One, std.nat.Nat>
 
-type CharacterCount = Measure<Count, One, Nat>
+type CharacterCount = Measure<Count, One, std.nat.Nat>
 
 type DisplayPixelCount {
-  pixels: Nat
+  pixels: std.nat.Nat
 }
 
-type TokenCount = Measure<Count, One, Nat>
+type TokenCount = Measure<Count, One, std.nat.Nat>
 
-type AllocatorBlockCount = Measure<Count, One, Nat>
+type AllocatorBlockCount = Measure<Count, One, std.nat.Nat>
 
-type AttentionLayerCount = Measure<Count, One, Nat>
+type AttentionLayerCount = Measure<Count, One, std.nat.Nat>
 
-type CpuCoreCount = Measure<Count, One, Nat>
+type CpuCoreCount = Measure<Count, One, std.nat.Nat>
 
-type MergeQueueEntryCount = Measure<Count, One, Nat>
+type MergeQueueEntryCount = Measure<Count, One, std.nat.Nat>
 
-type EvalStepCount = Measure<Count, One, Nat>
+type EvalStepCount = Measure<Count, One, std.nat.Nat>
 
-type PowerCordCount = Measure<Count, One, Nat>
+type PowerCordCount = Measure<Count, One, std.nat.Nat>
 
-type MemoryControllerCount = Measure<Count, One, Nat>
+type MemoryControllerCount = Measure<Count, One, std.nat.Nat>
 
-type ObservationRoundCount = Measure<Count, One, Nat>
+type ObservationRoundCount = Measure<Count, One, std.nat.Nat>
 
-type FanCount = Measure<Count, One, Nat>
+type FanCount = Measure<Count, One, std.nat.Nat>
 
-type PublishedLevelCount = Measure<Count, One, Nat>
+type PublishedLevelCount = Measure<Count, One, std.nat.Nat>
 
-type Millicore = Measure<Count, Milli, Nat>
+type Millicore = Measure<Count, Milli, std.nat.Nat>
 
-type Watt = Measure<Power, One, Nat>
+type Watt = Measure<Power, One, std.nat.Nat>
 
-type Milliwatt = Measure<Power, Milli, Nat>
+type Milliwatt = Measure<Power, Milli, std.nat.Nat>
 
-type VoltAmpere = Measure<ApparentPower, One, Nat>
+type VoltAmpere = Measure<ApparentPower, One, std.nat.Nat>
 
-type Volt = Measure<ElectricPotentialDifference, One, Nat>
+type Volt = Measure<ElectricPotentialDifference, One, std.nat.Nat>
 
-type Millivolt = Measure<ElectricPotentialDifference, Milli, Nat>
+type Millivolt = Measure<ElectricPotentialDifference, Milli, std.nat.Nat>
 
-type Ampere = Measure<ElectricCurrent, One, Nat>
+type Ampere = Measure<ElectricCurrent, One, std.nat.Nat>
 
-type Ohm = Measure<Resistance, One, Nat>
+type Ohm = Measure<Resistance, One, std.nat.Nat>
 
-type Nanometer = Measure<Length, Nano, Nat>
+type Nanometer = Measure<Length, Nano, std.nat.Nat>
 
-type Micrometer = Measure<Length, Micro, Nat>
+type Micrometer = Measure<Length, Micro, std.nat.Nat>
 
-type Millimeter = Measure<Length, Milli, Nat>
+type Millimeter = Measure<Length, Milli, std.nat.Nat>
 
-type SquareMillimeter = Measure<Area, Micro, Nat>
+type SquareMillimeter = Measure<Area, Micro, std.nat.Nat>
 
-type CubicMillimeter = Measure<Volume, Nano, Nat>
+type CubicMillimeter = Measure<Volume, Nano, std.nat.Nat>
 
-type SquareMeter = Measure<Area, One, Nat>
+type SquareMeter = Measure<Area, One, std.nat.Nat>
 
-type SquareFoot = Measure<Area, SquareFootArea, Nat>
+type SquareFoot = Measure<Area, SquareFootArea, std.nat.Nat>
 
-type CubicMeter = Measure<Volume, One, Nat>
+type CubicMeter = Measure<Volume, One, std.nat.Nat>
 
-type Arcsecond = Measure<PlaneAngle, ArcsecondAngle, Nat>
+type Arcsecond = Measure<PlaneAngle, ArcsecondAngle, std.nat.Nat>
 
 type ArcsecondDisplacement = Measure<PlaneAngle, ArcsecondAngle, Int>
 
-type Degree = Measure<PlaneAngle, DegreeAngle, Nat>
+type Degree = Measure<PlaneAngle, DegreeAngle, std.nat.Nat>
 
-type Turn = Measure<PlaneAngle, TurnAngle, Nat>
+type Turn = Measure<PlaneAngle, TurnAngle, std.nat.Nat>
 
 type SignedSquareMillimeter = Measure<Area, Micro, Int>
 
-fn square_meter(count: Nat) -> SquareMeter {
+fn square_meter(count: std.nat.Nat) -> SquareMeter {
   Measure { count: count }
 }
 
-fn square_meter_count(m: SquareMeter) -> Nat {
+fn square_meter_count(m: SquareMeter) -> std.nat.Nat {
   measure_count(m)
 }
 
-fn cubic_meter(count: Nat) -> CubicMeter {
+fn cubic_meter(count: std.nat.Nat) -> CubicMeter {
   Measure { count: count }
 }
 
-fn cubic_meter_count(m: CubicMeter) -> Nat {
+fn cubic_meter_count(m: CubicMeter) -> std.nat.Nat {
   measure_count(m)
 }
 
-fn degree(count: Nat) -> Degree {
+fn degree(count: std.nat.Nat) -> Degree {
   Measure { count: count }
 }
 
-fn degree_count(d: Degree) -> Nat {
+fn degree_count(d: Degree) -> std.nat.Nat {
   measure_count(d)
 }
 
-fn square_millimeter(count: Nat) -> SquareMillimeter {
+fn square_millimeter(count: std.nat.Nat) -> SquareMillimeter {
   Measure { count: count }
 }
 
-fn square_millimeter_count(m: SquareMillimeter) -> Nat {
+fn square_millimeter_count(m: SquareMillimeter) -> std.nat.Nat {
   measure_count(m)
 }
 
-fn cubic_millimeter(count: Nat) -> CubicMillimeter {
+fn cubic_millimeter(count: std.nat.Nat) -> CubicMillimeter {
   Measure { count: count }
 }
 
-fn cubic_millimeter_count(m: CubicMillimeter) -> Nat {
+fn cubic_millimeter_count(m: CubicMillimeter) -> std.nat.Nat {
   measure_count(m)
 }
 
-fn arcsecond(count: Nat) -> Arcsecond {
+fn arcsecond(count: std.nat.Nat) -> Arcsecond {
   Measure { count: count }
 }
 
-fn arcsecond_count(a: Arcsecond) -> Nat {
+fn arcsecond_count(a: Arcsecond) -> std.nat.Nat {
   measure_count(a)
 }
 
@@ -519,16 +493,16 @@ fn arcsecond_displacement_count(a: ArcsecondDisplacement) -> Int {
   measure_count(a)
 }
 
-type RackUnit = Measure<Length, RackUnitHeight, Nat>
+type RackUnit = Measure<Length, RackUnitHeight, std.nat.Nat>
 
-type Joule = Measure<Energy, One, Nat>
+type Joule = Measure<Energy, One, std.nat.Nat>
 
 type Celsius = Measure<Temperature, One, Int>
 
 type CelsiusDelta = Measure<TemperatureDifference, One, Int>
 
 type PositiveMeasureCount
-  = PositiveMeasureSuccessor { predecessor: Nat }
+  = PositiveMeasureSuccessor { predecessor: std.nat.Nat }
 
 type PositiveMeasureCountBuild
   = PositiveMeasureCountBuilt { count: PositiveMeasureCount }
@@ -540,7 +514,7 @@ type PositiveMeasureCountNonPositive {
   observed: Int
 }
 
-fn positive_measure_count(predecessor: Nat) -> PositiveMeasureCount {
+fn positive_measure_count(predecessor: std.nat.Nat) -> PositiveMeasureCount {
   PositiveMeasureSuccessor { predecessor: predecessor }
 }
 
@@ -571,7 +545,7 @@ fn positive_measure_count_value(
 
 fn positive_measure_count_nat(
   count: PositiveMeasureCount,
-) -> Nat {
+) -> std.nat.Nat {
   match count {
     PositiveMeasureSuccessor { predecessor: predecessor } =>
       predecessor + 1
@@ -584,25 +558,25 @@ type PositiveCelsiusDelta
 type PositiveSlotCount
   = PositiveSlotCountValue { count: PositiveMeasureCount }
 
-type RevolutionsPerMinute = Measure<RotationalSpeed, One, Nat>
+type RevolutionsPerMinute = Measure<RotationalSpeed, One, std.nat.Nat>
 
-type EventsPerMinute = Measure<Frequency, Sixty, Nat>
+type EventsPerMinute = Measure<Frequency, Sixty, std.nat.Nat>
 
-fn events_per_minute(count: Nat) -> EventsPerMinute {
+fn events_per_minute(count: std.nat.Nat) -> EventsPerMinute {
   Measure { count: count }
 }
 
-fn events_per_minute_count(r: EventsPerMinute) -> Nat {
+fn events_per_minute_count(r: EventsPerMinute) -> std.nat.Nat {
   measure_count(r)
 }
 
-type EventsPerHour = Measure<Frequency, ThirtySixHundred, Nat>
+type EventsPerHour = Measure<Frequency, ThirtySixHundred, std.nat.Nat>
 
-fn events_per_hour(count: Nat) -> EventsPerHour {
+fn events_per_hour(count: std.nat.Nat) -> EventsPerHour {
   Measure { count: count }
 }
 
-fn events_per_hour_count(r: EventsPerHour) -> Nat {
+fn events_per_hour_count(r: EventsPerHour) -> std.nat.Nat {
   measure_count(r)
 }
 
@@ -650,31 +624,31 @@ fn gibibyte_grain() -> FiniteByteSize {
 
 type GrainRounding
   = GrainRounded { bytes: ByteSize }
-  | GrainUnrepresentable { cause: IntegerOverflow }
+  | GrainUnrepresentable { cause: std.checked_arithmetic.IntegerOverflow }
 
 fn round_up_to_grain(bytes: ByteSize, grain: FiniteByteSize) -> GrainRounding {
   let n = byte_size_count(b: bytes)
   let g = finite_byte_size_count(size: grain)
   let remainder = n % g
   let pad = if remainder == 0 { 0 } else { g - remainder }
-  if n > int_inclusive_max() - pad {
+  if n > std.checked_arithmetic.int_inclusive_max() - pad {
     GrainUnrepresentable {
-      cause: IntegerOverflow { operation: IntegerAdd, operands: BinaryOperands { lhs: n, rhs: pad } },
+      cause: std.checked_arithmetic.IntegerOverflow { operation: std.checked_arithmetic.IntegerAdd, operands: std.checked_arithmetic.BinaryOperands { lhs: n, rhs: pad } },
     }
   } else {
     GrainRounded { bytes: byte_size(n + pad) }
   }
 }
 
-fn watt(count: Nat) -> Watt {
+fn watt(count: std.nat.Nat) -> Watt {
   Measure { count: count }
 }
 
-fn watt_count(w: Watt) -> Nat {
+fn watt_count(w: Watt) -> std.nat.Nat {
   measure_count(w)
 }
 
-fn milliwatt(count: Nat) -> Milliwatt {
+fn milliwatt(count: std.nat.Nat) -> Milliwatt {
   Measure { count: count }
 }
 
@@ -682,67 +656,67 @@ fn milliwatt_to_watt_floor(w: Milliwatt) -> Watt {
   watt(count: milliwatt_count(w: w) / milli_per_unit())
 }
 
-fn milliwatt_count(w: Milliwatt) -> Nat {
+fn milliwatt_count(w: Milliwatt) -> std.nat.Nat {
   measure_count(w)
 }
 
-fn volt(count: Nat) -> Volt {
+fn volt(count: std.nat.Nat) -> Volt {
   Measure { count: count }
 }
 
-fn ohm(count: Nat) -> Ohm {
+fn ohm(count: std.nat.Nat) -> Ohm {
   Measure { count: count }
 }
 
-fn ohm_count(r: Ohm) -> Nat {
+fn ohm_count(r: Ohm) -> std.nat.Nat {
   measure_count(r)
 }
 
-fn volt_count(v: Volt) -> Nat {
+fn volt_count(v: Volt) -> std.nat.Nat {
   measure_count(v)
 }
 
-fn millivolt(count: Nat) -> Millivolt {
+fn millivolt(count: std.nat.Nat) -> Millivolt {
   Measure { count: count }
 }
 
-fn millivolt_count(v: Millivolt) -> Nat {
+fn millivolt_count(v: Millivolt) -> std.nat.Nat {
   measure_count(v)
 }
 
-fn ampere(count: Nat) -> Ampere {
+fn ampere(count: std.nat.Nat) -> Ampere {
   Measure { count: count }
 }
 
-fn ampere_count(a: Ampere) -> Nat {
+fn ampere_count(a: Ampere) -> std.nat.Nat {
   measure_count(a)
 }
 
-type Gram = Measure<Mass, Milli, Nat>
+type Gram = Measure<Mass, Milli, std.nat.Nat>
 
-fn gram(count: Nat) -> Gram {
+fn gram(count: std.nat.Nat) -> Gram {
   Measure { count: count }
 }
 
-fn gram_count(g: Gram) -> Nat {
+fn gram_count(g: Gram) -> std.nat.Nat {
   measure_count(g)
 }
 
-type Coulomb = Measure<ElectricCharge, One, Nat>
+type Coulomb = Measure<ElectricCharge, One, std.nat.Nat>
 
-fn coulomb(count: Nat) -> Coulomb {
+fn coulomb(count: std.nat.Nat) -> Coulomb {
   Measure { count: count }
 }
 
-fn coulomb_count(q: Coulomb) -> Nat {
+fn coulomb_count(q: Coulomb) -> std.nat.Nat {
   measure_count(q)
 }
 
-fn nanometer(count: Nat) -> Nanometer {
+fn nanometer(count: std.nat.Nat) -> Nanometer {
   Measure { count: count }
 }
 
-fn nanometer_count(n: Nanometer) -> Nat {
+fn nanometer_count(n: Nanometer) -> std.nat.Nat {
   measure_count(n)
 }
 
@@ -750,39 +724,39 @@ fn micrometer_to_nanometer(m: Micrometer) -> Nanometer {
   nanometer(count: micrometer_count(m: m) * 1000)
 }
 
-fn micrometer(count: Nat) -> Micrometer {
+fn micrometer(count: std.nat.Nat) -> Micrometer {
   Measure { count: count }
 }
 
-fn micrometer_count(m: Micrometer) -> Nat {
+fn micrometer_count(m: Micrometer) -> std.nat.Nat {
   measure_count(m)
 }
 
-fn millimeter(count: Nat) -> Millimeter {
+fn millimeter(count: std.nat.Nat) -> Millimeter {
   Measure { count: count }
 }
 
-fn millimeter_count(m: Millimeter) -> Nat {
+fn millimeter_count(m: Millimeter) -> std.nat.Nat {
   measure_count(m)
 }
 
-fn micrometers_per_rack_unit() -> Nat {
+fn micrometers_per_rack_unit() -> std.nat.Nat {
   44450
 }
 
-fn rack_unit(count: Nat) -> RackUnit {
+fn rack_unit(count: std.nat.Nat) -> RackUnit {
   Measure { count: count }
 }
 
-fn rack_unit_count(u: RackUnit) -> Nat {
+fn rack_unit_count(u: RackUnit) -> std.nat.Nat {
   measure_count(u)
 }
 
-fn joule(count: Nat) -> Joule {
+fn joule(count: std.nat.Nat) -> Joule {
   Measure { count: count }
 }
 
-fn joule_count(j: Joule) -> Nat {
+fn joule_count(j: Joule) -> std.nat.Nat {
   measure_count(j)
 }
 
@@ -832,23 +806,23 @@ fn positive_celsius_delta_count(
   }
 }
 
-fn rpm(count: Nat) -> RevolutionsPerMinute {
+fn rpm(count: std.nat.Nat) -> RevolutionsPerMinute {
   Measure { count: count }
 }
 
-fn rpm_count(r: RevolutionsPerMinute) -> Nat {
+fn rpm_count(r: RevolutionsPerMinute) -> std.nat.Nat {
   measure_count(r)
 }
 
-type MoneyAmount<S> = Measure<Currency, S, Nat>
+type MoneyAmount<S: Scale> = Measure<Currency, S, std.nat.Nat>
 
 type MoneyAmountMicro = MoneyAmount<Micro>
 
-fn money_amount_micro(count: Nat) -> MoneyAmountMicro {
+fn money_amount_micro(count: std.nat.Nat) -> MoneyAmountMicro {
   Measure { count: count }
 }
 
-fn money_amount_micro_count(m: MoneyAmountMicro) -> Nat {
+fn money_amount_micro_count(m: MoneyAmountMicro) -> std.nat.Nat {
   measure_count(m)
 }
 
@@ -864,11 +838,11 @@ fn signed_money_amount_micro_count(m: SignedMoneyAmountMicro) -> Int {
 
 type UsdWholeDollars = MoneyAmount<One>
 
-fn usd_whole_dollars(count: Nat) -> UsdWholeDollars {
+fn usd_whole_dollars(count: std.nat.Nat) -> UsdWholeDollars {
   UsdWholeDollars { count: count }
 }
 
-fn usd_whole_dollars_count(m: UsdWholeDollars) -> Nat {
+fn usd_whole_dollars_count(m: UsdWholeDollars) -> std.nat.Nat {
   measure_count(m)
 }
 
@@ -884,7 +858,7 @@ type Once
 
 type MoneyRate<P> {
   amount: MoneyAmountMicro
-  currency: CurrencyCode
+  currency: extdeps.currency.currency.CurrencyCode
 }
 
 type MoneyAmountRate<P> {
@@ -893,11 +867,11 @@ type MoneyAmountRate<P> {
 
 type MoneyAmountPerSecond = MoneyAmountRate<PerSecond>
 
-fn money_amount_per_second(count: Nat) -> MoneyAmountPerSecond {
+fn money_amount_per_second(count: std.nat.Nat) -> MoneyAmountPerSecond {
   MoneyAmountRate { amount: money_amount_micro(count: count) }
 }
 
-fn money_amount_per_second_count(q: MoneyAmountPerSecond) -> Nat {
+fn money_amount_per_second_count(q: MoneyAmountPerSecond) -> std.nat.Nat {
   money_amount_micro_count(m: q.amount)
 }
 
@@ -919,15 +893,15 @@ type MoneyPerKilowattHour = MoneyRate<PerKilowattHour>
 
 type MoneyPerSquareFootYear = MoneyRate<PerSquareFootYear>
 
-fn money_rate_micros<P>(q: MoneyRate<P>) -> Nat {
+fn money_rate_micros<P>(q: MoneyRate<P>) -> std.nat.Nat {
   money_amount_micro_count(m: q.amount)
 }
 
-fn money_per_minute_micros(q: MoneyPerMinute) -> Nat {
+fn money_per_minute_micros(q: MoneyPerMinute) -> std.nat.Nat {
   money_rate_micros(q: q)
 }
 
-fn money_per_hour_micros(q: MoneyPerHour) -> Nat {
+fn money_per_hour_micros(q: MoneyPerHour) -> std.nat.Nat {
   money_rate_micros(q: q)
 }
 
@@ -937,43 +911,43 @@ type DecimalMoneyConversion
   = DecimalMoneyConverted { amount: MoneyAmountMicro }
   | DecimalMoneyNegativeRefused { units: Int }
   | DecimalMoneyScaleRefused { fraction_digits: Int }
-  | DecimalMoneyUnrepresentable { cause: IntegerOverflow }
+  | DecimalMoneyUnrepresentable { cause: std.checked_arithmetic.IntegerOverflow }
 
-fn exact_decimal_to_money_amount_micro_ceil(d: ExactDecimal) -> DecimalMoneyConversion {
+fn exact_decimal_to_money_amount_micro_ceil(d: std.decimal.ExactDecimal) -> DecimalMoneyConversion {
   if d.fraction_digits < 0 {
     DecimalMoneyScaleRefused { fraction_digits: d.fraction_digits }
   } else if d.units < 0 {
     DecimalMoneyNegativeRefused { units: d.units }
   } else if d.fraction_digits <= money_micro_fraction_digits {
-    match checked_decimal_pow10(exponent: money_micro_fraction_digits - d.fraction_digits) {
-      CheckedIntOverflow { cause: c } => DecimalMoneyUnrepresentable { cause: c }
-      CheckedIntReady { value: factor } =>
-        match checked_int_multiply(a: d.units, b: factor) {
-          CheckedIntOverflow { cause: c } => DecimalMoneyUnrepresentable { cause: c }
-          CheckedIntReady { value: scaled } =>
-            match checked_int_to_nat(n: scaled) {
-              Absent => DecimalMoneyUnrepresentable {
-                cause: IntegerOverflow {
-                  operation: IntegerMultiply,
-                  operands: BinaryOperands { lhs: d.units, rhs: factor },
+    match std.decimal.checked_decimal_pow10(exponent: money_micro_fraction_digits - d.fraction_digits) {
+      std.checked_arithmetic.CheckedIntOverflow { cause: c } => DecimalMoneyUnrepresentable { cause: c }
+      std.checked_arithmetic.CheckedIntReady { value: factor } =>
+        match std.checked_arithmetic.checked_int_multiply(a: d.units, b: factor) {
+          std.checked_arithmetic.CheckedIntOverflow { cause: c } => DecimalMoneyUnrepresentable { cause: c }
+          std.checked_arithmetic.CheckedIntReady { value: scaled } =>
+            match std.checked_arithmetic.checked_int_to_nat(n: scaled) {
+              std.optional.Absent => DecimalMoneyUnrepresentable {
+                cause: std.checked_arithmetic.IntegerOverflow {
+                  operation: std.checked_arithmetic.IntegerMultiply,
+                  operands: std.checked_arithmetic.BinaryOperands { lhs: d.units, rhs: factor },
                 }
               }
-              Present { value: micros } => DecimalMoneyConverted { amount: money_amount_micro(count: micros) }
+              std.optional.Present { value: micros } => DecimalMoneyConverted { amount: money_amount_micro(count: micros) }
             }
         }
     }
   } else {
-    match checked_decimal_pow10(exponent: d.fraction_digits - money_micro_fraction_digits) {
-      CheckedIntOverflow { cause: c } => DecimalMoneyUnrepresentable { cause: c }
-      CheckedIntReady { value: grain } => {
+    match std.decimal.checked_decimal_pow10(exponent: d.fraction_digits - money_micro_fraction_digits) {
+      std.checked_arithmetic.CheckedIntOverflow { cause: c } => DecimalMoneyUnrepresentable { cause: c }
+      std.checked_arithmetic.CheckedIntReady { value: grain } => {
         let q = d.units / grain
         let r = d.units - (q * grain)
         let ceiled = if r == 0 { q } else { q + 1 }
-        match checked_int_to_nat(n: ceiled) {
-          Absent => DecimalMoneyUnrepresentable {
-            cause: IntegerOverflow { operation: IntegerAdd, operands: BinaryOperands { lhs: q, rhs: 1 } }
+        match std.checked_arithmetic.checked_int_to_nat(n: ceiled) {
+          std.optional.Absent => DecimalMoneyUnrepresentable {
+            cause: std.checked_arithmetic.IntegerOverflow { operation: std.checked_arithmetic.IntegerAdd, operands: std.checked_arithmetic.BinaryOperands { lhs: q, rhs: 1 } }
           }
-          Present { value: micros } => DecimalMoneyConverted { amount: money_amount_micro(count: micros) }
+          std.optional.Present { value: micros } => DecimalMoneyConverted { amount: money_amount_micro(count: micros) }
         }
       }
     }
@@ -984,7 +958,7 @@ type DecimalMoneyPerHourConversion
   = DecimalMoneyPerHourConverted { rate: MoneyPerHour }
   | DecimalMoneyPerHourRefused { conversion: DecimalMoneyConversion }
 
-fn exact_decimal_to_money_per_hour_ceil(d: ExactDecimal, currency: CurrencyCode) -> DecimalMoneyPerHourConversion {
+fn exact_decimal_to_money_per_hour_ceil(d: std.decimal.ExactDecimal, currency: extdeps.currency.currency.CurrencyCode) -> DecimalMoneyPerHourConversion {
   match exact_decimal_to_money_amount_micro_ceil(d: d) {
     DecimalMoneyConverted { amount: a } =>
       DecimalMoneyPerHourConverted { rate: MoneyPerHour { amount: a, currency: currency } }
@@ -997,46 +971,46 @@ fn exact_decimal_to_money_per_hour_ceil(d: ExactDecimal, currency: CurrencyCode)
   }
 }
 
-fn money_per_month_micros(q: MoneyPerMonth) -> Nat {
+fn money_per_month_micros(q: MoneyPerMonth) -> std.nat.Nat {
   money_rate_micros(q: q)
 }
 
-fn money_once_micros(q: MoneyOnce) -> Nat {
+fn money_once_micros(q: MoneyOnce) -> std.nat.Nat {
   money_rate_micros(q: q)
 }
 
-fn money_per_kilowatt_hour_micros(q: MoneyPerKilowattHour) -> Nat {
+fn money_per_kilowatt_hour_micros(q: MoneyPerKilowattHour) -> std.nat.Nat {
   money_rate_micros(q: q)
 }
 
-fn money_per_sqft_year_micros(q: MoneyPerSquareFootYear) -> Nat {
+fn money_per_sqft_year_micros(q: MoneyPerSquareFootYear) -> std.nat.Nat {
   money_rate_micros(q: q)
 }
 
 type AccountCredit {
-  issuer: DeclarationRef
+  issuer: std.decl_ref.DeclarationRef
 }
 
 type CreditRate<P> {
-  count: Nat
+  count: std.nat.Nat
   credit: AccountCredit
 }
 
 type CreditsPerMinute = CreditRate<PerMinute>
 
-fn account_credit(issuer: DeclarationRef) -> AccountCredit {
+fn account_credit(issuer: std.decl_ref.DeclarationRef) -> AccountCredit {
   AccountCredit { issuer: issuer }
 }
 
-fn credits_per_minute(count: Nat, credit: AccountCredit) -> CreditsPerMinute {
+fn credits_per_minute(count: std.nat.Nat, credit: AccountCredit) -> CreditsPerMinute {
   CreditRate { count: count, credit: credit }
 }
 
-fn credits_per_minute_count(r: CreditsPerMinute) -> Nat {
+fn credits_per_minute_count(r: CreditsPerMinute) -> std.nat.Nat {
   r.count
 }
 
-fn credits_per_minute_issuer(r: CreditsPerMinute) -> DeclarationRef {
+fn credits_per_minute_issuer(r: CreditsPerMinute) -> std.decl_ref.DeclarationRef {
   r.credit.issuer
 }
 
@@ -1047,7 +1021,7 @@ fn per_hour_equivalent_from_per_minute(q: MoneyPerMinute) -> MoneyPerHour {
   }
 }
 
-fn billing_month_as_hour_count() -> Nat {
+fn billing_month_as_hour_count() -> std.nat.Nat {
   730
 }
 
@@ -1058,101 +1032,101 @@ fn per_hour_equivalent_from_per_month(q: MoneyPerMonth) -> MoneyPerHour {
   }
 }
 
-fn byte_size(count: Nat) -> ByteSize {
+fn byte_size(count: std.nat.Nat) -> ByteSize {
   Measure { count: count }
 }
 
-fn byte_size_count(b: ByteSize) -> Nat {
+fn byte_size_count(b: ByteSize) -> std.nat.Nat {
   measure_count(b)
 }
 
-fn bit_width(count: Nat) -> BitWidth {
+fn bit_width(count: std.nat.Nat) -> BitWidth {
   Measure { count: count }
 }
 
-fn bit_width_count(b: BitWidth) -> Nat {
+fn bit_width_count(b: BitWidth) -> std.nat.Nat {
   measure_count(b)
 }
 
-fn square_foot(count: Nat) -> SquareFoot {
+fn square_foot(count: std.nat.Nat) -> SquareFoot {
   Measure { count: count }
 }
 
-fn square_foot_count(a: SquareFoot) -> Nat {
+fn square_foot_count(a: SquareFoot) -> std.nat.Nat {
   measure_count(a)
 }
 
-fn hertz(count: Nat) -> Hertz {
+fn hertz(count: std.nat.Nat) -> Hertz {
   Measure { count: count }
 }
 
-fn clock_tick_count(count: Nat) -> ClockTickCount {
+fn clock_tick_count(count: std.nat.Nat) -> ClockTickCount {
   Measure { count: count }
 }
 
-fn clock_tick_count_value(t: ClockTickCount) -> Nat {
+fn clock_tick_count_value(t: ClockTickCount) -> std.nat.Nat {
   t.count
 }
 
-fn megatransfers_per_second(count: Nat) -> MegatransfersPerSecond {
+fn megatransfers_per_second(count: std.nat.Nat) -> MegatransfersPerSecond {
   Measure { count: count }
 }
 
-fn megatransfers_per_second_count(r: MegatransfersPerSecond) -> Nat {
+fn megatransfers_per_second_count(r: MegatransfersPerSecond) -> std.nat.Nat {
   measure_count(r)
 }
 
-fn hertz_count(h: Hertz) -> Nat {
+fn hertz_count(h: Hertz) -> std.nat.Nat {
   measure_count(h)
 }
 
-fn hardware_thread_count(count: Nat) -> HardwareThreadCount {
+fn hardware_thread_count(count: std.nat.Nat) -> HardwareThreadCount {
   Measure { count: count }
 }
 
-fn hardware_thread_count_value(t: HardwareThreadCount) -> Nat {
+fn hardware_thread_count_value(t: HardwareThreadCount) -> std.nat.Nat {
   measure_count(t)
 }
 
-fn physical_core_count(count: Nat) -> PhysicalCoreCount {
+fn physical_core_count(count: std.nat.Nat) -> PhysicalCoreCount {
   Measure { count: count }
 }
 
-fn physical_core_count_value(c: PhysicalCoreCount) -> Nat {
+fn physical_core_count_value(c: PhysicalCoreCount) -> std.nat.Nat {
   measure_count(c)
 }
 
-fn character_count(count: Nat) -> CharacterCount {
+fn character_count(count: std.nat.Nat) -> CharacterCount {
   Measure { count: count }
 }
 
-fn character_count_value(c: CharacterCount) -> Nat {
+fn character_count_value(c: CharacterCount) -> std.nat.Nat {
   measure_count(c)
 }
 
-type ParameterCount = Measure<Count, Mega, Nat>
+type ParameterCount = Measure<Count, Mega, std.nat.Nat>
 
-fn parameter_count(millions: Nat) -> ParameterCount {
+fn parameter_count(millions: std.nat.Nat) -> ParameterCount {
   Measure { count: millions }
 }
 
-fn parameter_count_value(p: ParameterCount) -> Nat {
+fn parameter_count_value(p: ParameterCount) -> std.nat.Nat {
   measure_count(p)
 }
 
-fn eval_step_count(count: Nat) -> EvalStepCount {
+fn eval_step_count(count: std.nat.Nat) -> EvalStepCount {
   Measure { count: count }
 }
 
-fn eval_step_count_value(s: EvalStepCount) -> Nat {
+fn eval_step_count_value(s: EvalStepCount) -> std.nat.Nat {
   measure_count(s)
 }
 
-fn token_count(count: Nat) -> TokenCount {
+fn token_count(count: std.nat.Nat) -> TokenCount {
   Measure { count: count }
 }
 
-fn token_count_value(t: TokenCount) -> Nat {
+fn token_count_value(t: TokenCount) -> std.nat.Nat {
   measure_count(t)
 }
 
@@ -1162,200 +1136,200 @@ fn token_count_remaining_in_window(window: TokenCount, used: TokenCount) -> Toke
   if u >= w { token_count(count: 0) } else { token_count(count: w - u) }
 }
 
-fn allocator_block_count(count: Nat) -> AllocatorBlockCount {
+fn allocator_block_count(count: std.nat.Nat) -> AllocatorBlockCount {
   Measure { count: count }
 }
 
-fn allocator_block_count_value(c: AllocatorBlockCount) -> Nat {
+fn allocator_block_count_value(c: AllocatorBlockCount) -> std.nat.Nat {
   measure_count(c)
 }
 
-fn attention_layer_count(count: Nat) -> AttentionLayerCount {
+fn attention_layer_count(count: std.nat.Nat) -> AttentionLayerCount {
   Measure { count: count }
 }
 
-fn attention_layer_count_value(c: AttentionLayerCount) -> Nat {
+fn attention_layer_count_value(c: AttentionLayerCount) -> std.nat.Nat {
   measure_count(c)
 }
 
-fn cpu_core_count(count: Nat) -> CpuCoreCount {
+fn cpu_core_count(count: std.nat.Nat) -> CpuCoreCount {
   Measure { count: count }
 }
 
-fn cpu_core_count_value(c: CpuCoreCount) -> Nat {
+fn cpu_core_count_value(c: CpuCoreCount) -> std.nat.Nat {
   measure_count(c)
 }
 
-fn observation_round_count(count: Nat) -> ObservationRoundCount {
+fn observation_round_count(count: std.nat.Nat) -> ObservationRoundCount {
   Measure { count: count }
 }
 
-fn observation_round_count_value(c: ObservationRoundCount) -> Nat {
+fn observation_round_count_value(c: ObservationRoundCount) -> std.nat.Nat {
   measure_count(c)
 }
 
-fn fan_count(count: Nat) -> FanCount {
+fn fan_count(count: std.nat.Nat) -> FanCount {
   Measure { count: count }
 }
 
-fn fan_count_value(c: FanCount) -> Nat {
+fn fan_count_value(c: FanCount) -> std.nat.Nat {
   measure_count(c)
 }
 
-fn published_level_count(count: Nat) -> PublishedLevelCount {
+fn published_level_count(count: std.nat.Nat) -> PublishedLevelCount {
   Measure { count: count }
 }
 
-fn published_level_count_value(c: PublishedLevelCount) -> Nat {
+fn published_level_count_value(c: PublishedLevelCount) -> std.nat.Nat {
   measure_count(c)
 }
 
-fn merge_queue_entry_count(count: Nat) -> MergeQueueEntryCount {
+fn merge_queue_entry_count(count: std.nat.Nat) -> MergeQueueEntryCount {
   Measure { count: count }
 }
 
-fn merge_queue_entry_count_value(c: MergeQueueEntryCount) -> Nat {
+fn merge_queue_entry_count_value(c: MergeQueueEntryCount) -> std.nat.Nat {
   measure_count(c)
 }
 
-fn power_cord_count(count: Nat) -> PowerCordCount {
+fn power_cord_count(count: std.nat.Nat) -> PowerCordCount {
   Measure { count: count }
 }
 
-fn power_cord_count_value(c: PowerCordCount) -> Nat {
+fn power_cord_count_value(c: PowerCordCount) -> std.nat.Nat {
   measure_count(c)
 }
 
-fn memory_controller_count(count: Nat) -> MemoryControllerCount {
+fn memory_controller_count(count: std.nat.Nat) -> MemoryControllerCount {
   Measure { count: count }
 }
 
-fn memory_controller_count_value(c: MemoryControllerCount) -> Nat {
+fn memory_controller_count_value(c: MemoryControllerCount) -> std.nat.Nat {
   measure_count(c)
 }
 
-type TokensPerSecond = Measure<Frequency, One, Nat>
+type TokensPerSecond = Measure<Frequency, One, std.nat.Nat>
 
-fn tokens_per_second(count: Nat) -> TokensPerSecond {
+fn tokens_per_second(count: std.nat.Nat) -> TokensPerSecond {
   Measure { count: count }
 }
 
-fn tokens_per_second_count(r: TokensPerSecond) -> Nat {
+fn tokens_per_second_count(r: TokensPerSecond) -> std.nat.Nat {
   measure_count(r)
 }
 
 fn token_count_duration_at(tokens: TokenCount, rate: TokensPerSecond) -> Millisecond? {
-  match nat_ceil_div(a: token_count_value(t: tokens) * milliseconds_per_second(), b: tokens_per_second_count(r: rate)) {
-    Present { value: ms } => Present { value: millisecond(count: ms) }
-    Absent => Absent
+  match std.nat.nat_ceil_div(a: token_count_value(t: tokens) * milliseconds_per_second(), b: tokens_per_second_count(r: rate)) {
+    std.optional.Present { value: ms } => std.optional.Present { value: millisecond(count: ms) }
+    std.optional.Absent => std.optional.Absent
   }
 }
 
-type MilliTokensPerSecond = Measure<Frequency, Milli, Nat>
+type MilliTokensPerSecond = Measure<Frequency, Milli, std.nat.Nat>
 
-fn milli_tokens_per_second(count: Nat) -> MilliTokensPerSecond {
+fn milli_tokens_per_second(count: std.nat.Nat) -> MilliTokensPerSecond {
   Measure { count: count }
 }
 
-fn milli_tokens_per_second_count(r: MilliTokensPerSecond) -> Nat {
+fn milli_tokens_per_second_count(r: MilliTokensPerSecond) -> std.nat.Nat {
   measure_count(r)
 }
 
-type GigaTensorOperationsPerSecond = Measure<Frequency, Giga, Nat>
+type GigaTensorOperationsPerSecond = Measure<Frequency, Giga, std.nat.Nat>
 
-fn giga_tensor_operations_per_second(count: Nat) -> GigaTensorOperationsPerSecond {
+fn giga_tensor_operations_per_second(count: std.nat.Nat) -> GigaTensorOperationsPerSecond {
   Measure { count: count }
 }
 
-fn giga_tensor_operations_per_second_count(r: GigaTensorOperationsPerSecond) -> Nat {
+fn giga_tensor_operations_per_second_count(r: GigaTensorOperationsPerSecond) -> std.nat.Nat {
   measure_count(r)
 }
 
-type MilliRequestsPerSecond = Measure<Frequency, Milli, Nat>
+type MilliRequestsPerSecond = Measure<Frequency, Milli, std.nat.Nat>
 
-fn milli_requests_per_second(count: Nat) -> MilliRequestsPerSecond {
+fn milli_requests_per_second(count: std.nat.Nat) -> MilliRequestsPerSecond {
   Measure { count: count }
 }
 
-fn milli_requests_per_second_count(r: MilliRequestsPerSecond) -> Nat {
+fn milli_requests_per_second_count(r: MilliRequestsPerSecond) -> std.nat.Nat {
   measure_count(r)
 }
 
-type EvalStepsPerMillisecond = Measure<Frequency, Kilo, Nat>
+type EvalStepsPerMillisecond = Measure<Frequency, Kilo, std.nat.Nat>
 
-fn eval_steps_per_millisecond(count: Nat) -> EvalStepsPerMillisecond {
+fn eval_steps_per_millisecond(count: std.nat.Nat) -> EvalStepsPerMillisecond {
   Measure { count: count }
 }
 
-fn eval_steps_per_millisecond_count(r: EvalStepsPerMillisecond) -> Nat {
+fn eval_steps_per_millisecond_count(r: EvalStepsPerMillisecond) -> std.nat.Nat {
   measure_count(r)
 }
 
-fn millicore(count: Nat) -> Millicore {
+fn millicore(count: std.nat.Nat) -> Millicore {
   Measure { count: count }
 }
 
-fn millicore_count(m: Millicore) -> Nat {
+fn millicore_count(m: Millicore) -> std.nat.Nat {
   measure_count(m)
 }
 
-type Bandwidth = Measure<DataRate, One, Nat>
+type Bandwidth = Measure<DataRate, One, std.nat.Nat>
 
-fn bandwidth(count: Nat) -> Bandwidth {
+fn bandwidth(count: std.nat.Nat) -> Bandwidth {
   Measure { count: count }
 }
 
-fn bandwidth_count(b: Bandwidth) -> Nat {
+fn bandwidth_count(b: Bandwidth) -> std.nat.Nat {
   measure_count(b)
 }
 
-type PacketRate = Measure<Frequency, One, Nat>
+type PacketRate = Measure<Frequency, One, std.nat.Nat>
 
-fn packet_rate(count: Nat) -> PacketRate {
+fn packet_rate(count: std.nat.Nat) -> PacketRate {
   Measure { count: count }
 }
 
-fn packet_rate_count(r: PacketRate) -> Nat {
+fn packet_rate_count(r: PacketRate) -> std.nat.Nat {
   measure_count(r)
 }
 
-type SymbolRate = Measure<Frequency, One, Nat>
+type SymbolRate = Measure<Frequency, One, std.nat.Nat>
 
-fn symbol_rate(count: Nat) -> SymbolRate {
+fn symbol_rate(count: std.nat.Nat) -> SymbolRate {
   Measure { count: count }
 }
 
-fn symbol_rate_count(r: SymbolRate) -> Nat {
+fn symbol_rate_count(r: SymbolRate) -> std.nat.Nat {
   measure_count(r)
 }
 
-type Nanosecond = Measure<Time, Nano, Nat>
+type Nanosecond = Measure<Time, Nano, std.nat.Nat>
 
-fn nanosecond(count: Nat) -> Nanosecond {
+fn nanosecond(count: std.nat.Nat) -> Nanosecond {
   Measure { count: count }
 }
 
-fn nanosecond_count(n: Nanosecond) -> Nat {
+fn nanosecond_count(n: Nanosecond) -> std.nat.Nat {
   measure_count(n)
 }
 
-type Microsecond = Measure<Time, Micro, Nat>
+type Microsecond = Measure<Time, Micro, std.nat.Nat>
 
-fn microsecond(count: Nat) -> Microsecond {
+fn microsecond(count: std.nat.Nat) -> Microsecond {
   Measure { count: count }
 }
 
-fn microsecond_count(m: Microsecond) -> Nat {
+fn microsecond_count(m: Microsecond) -> std.nat.Nat {
   measure_count(m)
 }
 
-type Millisecond = Measure<Time, Milli, Nat>
+type Millisecond = Measure<Time, Milli, std.nat.Nat>
 
-fn millisecond(count: Nat) -> Millisecond {
+fn millisecond(count: std.nat.Nat) -> Millisecond {
   Measure { count: count }
 }
 
-fn millisecond_count(m: Millisecond) -> Nat {
+fn millisecond_count(m: Millisecond) -> std.nat.Nat {
   measure_count(m)
 }
 
@@ -1373,7 +1347,7 @@ fn positive_millisecond_count(m: PositiveMillisecond) -> Int {
   }
 }
 
-fn nanoseconds_per_millisecond() -> Nat {
+fn nanoseconds_per_millisecond() -> std.nat.Nat {
   1000000
 }
 
@@ -1385,13 +1359,13 @@ fn nanosecond_to_millisecond_floor(n: Nanosecond) -> Millisecond {
   millisecond(count: nanosecond_count(n: n) / nanoseconds_per_millisecond())
 }
 
-type Second = Measure<Time, One, Nat>
+type Second = Measure<Time, One, std.nat.Nat>
 
-fn second(count: Nat) -> Second {
+fn second(count: std.nat.Nat) -> Second {
   Measure { count: count }
 }
 
-fn second_count(s: Second) -> Nat {
+fn second_count(s: Second) -> std.nat.Nat {
   measure_count(s)
 }
 
@@ -1419,11 +1393,11 @@ fn energy_from_power_and_time(power: Watt, time: Second) -> Joule {
   joule(watt_count(w: power) * second_count(s: time))
 }
 
-fn volt_ampere(count: Nat) -> VoltAmpere {
+fn volt_ampere(count: std.nat.Nat) -> VoltAmpere {
   Measure { count: count }
 }
 
-fn volt_ampere_count(v: VoltAmpere) -> Nat {
+fn volt_ampere_count(v: VoltAmpere) -> std.nat.Nat {
   measure_count(v)
 }
 
@@ -1431,13 +1405,13 @@ fn apparent_power_from_supply(supply_voltage: Volt, rated_current: Ampere) -> Vo
   volt_ampere(volt_count(v: supply_voltage) * ampere_count(a: rated_current))
 }
 
-type Minute = Measure<Time, Sixty, Nat>
+type Minute = Measure<Time, Sixty, std.nat.Nat>
 
-fn minute(count: Nat) -> Minute {
+fn minute(count: std.nat.Nat) -> Minute {
   Measure { count: count }
 }
 
-fn minute_count(m: Minute) -> Nat {
+fn minute_count(m: Minute) -> std.nat.Nat {
   measure_count(m)
 }
 
@@ -1457,91 +1431,91 @@ fn millisecond_to_second_floor(m: Millisecond) -> Second {
   second(count: millisecond_count(m: m) / milliseconds_per_second())
 }
 
-type Percent = Measure<Dimensionless, One, Nat>
+type Percent = Measure<Dimensionless, One, std.nat.Nat>
 
-fn percent(count: Nat) -> Percent {
+fn percent(count: std.nat.Nat) -> Percent {
   Measure { count: count }
 }
 
-fn percent_count(p: Percent) -> Nat {
+fn percent_count(p: Percent) -> std.nat.Nat {
   measure_count(p)
 }
 
-type ConcurrentRequestHundredths = Measure<Count, Centi, Nat>
+type ConcurrentRequestHundredths = Measure<Count, Centi, std.nat.Nat>
 
-fn concurrent_request_hundredths(count: Nat) -> ConcurrentRequestHundredths {
+fn concurrent_request_hundredths(count: std.nat.Nat) -> ConcurrentRequestHundredths {
   Measure { count: count }
 }
 
-fn concurrent_request_hundredths_count(c: ConcurrentRequestHundredths) -> Nat {
+fn concurrent_request_hundredths_count(c: ConcurrentRequestHundredths) -> std.nat.Nat {
   measure_count(c)
 }
 
 fn permyriad_half_for_round_half_up() -> Int {
-  parts_per_ten_thousand_unity_count() / 2
+  extdeps.units.dimensionless.parts_per_ten_thousand_unity_count() / 2
 }
 
 fn percent_scale_hundred() -> Int {
-  percent_unity_hundred_count()
+  extdeps.units.dimensionless.percent_unity_hundred_count()
 }
 
 data percent_from_computed_int_frontier: String = "Percent = Measure<Dimensionless, One, Nat>; percent(n) accepts literal Nat only. Runtime eval refuses computed Int→Nat cast (runtime error: cannot cast Int to Nat) — so HSL projection returns bounded Int percent counts in extdeps.color.srgb.HslProjection; gunbc.design.material quiet_envelope_hsl_pct consumes Int at the (palette×register) binding. Dissolve when numeric-tower Int=Nat grounding extends to computed values (same lane as CrossRepresentationEquality guard removal)."
 
-type BasisPoint = Measure<Dimensionless, One, Nat>
+type BasisPoint = Measure<Dimensionless, One, std.nat.Nat>
 
-fn basis_point(count: Nat) -> BasisPoint {
+fn basis_point(count: std.nat.Nat) -> BasisPoint {
   Measure { count: count }
 }
 
-fn basis_point_count(bp: BasisPoint) -> Nat {
+fn basis_point_count(bp: BasisPoint) -> std.nat.Nat {
   measure_count(bp)
 }
 
-fn basis_point_unity_count() -> Nat {
-  parts_per_ten_thousand_unity_count()
+fn basis_point_unity_count() -> std.nat.Nat {
+  extdeps.units.dimensionless.parts_per_ten_thousand_unity_count()
 }
 
-type PartsPerMillion = Measure<Dimensionless, Micro, Nat>
+type PartsPerMillion = Measure<Dimensionless, Micro, std.nat.Nat>
 
-fn parts_per_million(count: Nat) -> PartsPerMillion {
+fn parts_per_million(count: std.nat.Nat) -> PartsPerMillion {
   Measure { count: count }
 }
 
-fn parts_per_million_count(m: PartsPerMillion) -> Nat {
+fn parts_per_million_count(m: PartsPerMillion) -> std.nat.Nat {
   measure_count(m)
 }
 
-fn parts_per_million_scale_million() -> Nat {
-  parts_per_million_unity_count()
+fn parts_per_million_scale_million() -> std.nat.Nat {
+  extdeps.units.dimensionless.parts_per_million_unity_count()
 }
 
-type Permille = Measure<Dimensionless, Milli, Nat>
+type Permille = Measure<Dimensionless, Milli, std.nat.Nat>
 
-fn permille(count: Nat) -> Permille {
+fn permille(count: std.nat.Nat) -> Permille {
   Measure { count: count }
 }
 
-fn permille_count(p: Permille) -> Nat {
+fn permille_count(p: Permille) -> std.nat.Nat {
   measure_count(p)
 }
 
-type ConcurrentRequestThousandths = Measure<Count, Milli, Nat>
+type ConcurrentRequestThousandths = Measure<Count, Milli, std.nat.Nat>
 
-fn concurrent_request_thousandths(count: Nat) -> ConcurrentRequestThousandths {
+fn concurrent_request_thousandths(count: std.nat.Nat) -> ConcurrentRequestThousandths {
   Measure { count: count }
 }
 
-fn concurrent_request_thousandths_count(c: ConcurrentRequestThousandths) -> Nat {
+fn concurrent_request_thousandths_count(c: ConcurrentRequestThousandths) -> std.nat.Nat {
   measure_count(c)
 }
 
-type AmortizationMonths = Measure<Count, One, Nat>
+type AmortizationMonths = Measure<Count, One, std.nat.Nat>
 
-fn amortization_months(count: Nat) -> AmortizationMonths {
+fn amortization_months(count: std.nat.Nat) -> AmortizationMonths {
   Measure { count: count }
 }
 
-fn amortization_months_count(m: AmortizationMonths) -> Nat {
+fn amortization_months_count(m: AmortizationMonths) -> std.nat.Nat {
   measure_count(m)
 }
 
@@ -1572,42 +1546,42 @@ fn clock_basis_wall() -> ClockBasis {
   WallClock
 }
 
-fn clock_basis_label(b: ClockBasis) -> NonEmptyStr {
+fn clock_basis_label(b: ClockBasis) -> std.types.NonEmptyStr {
   match b {
-    CpuClock => "thread-CPU" as NonEmptyStr
-    WallClock => "wall" as NonEmptyStr
+    CpuClock => "thread-CPU" as std.types.NonEmptyStr
+    WallClock => "wall" as std.types.NonEmptyStr
   }
 }
 
 fn square_metres_to_square_millimetres(area: SquareMeter) -> SquareMillimeter {
-  square_millimeter(count: square_meter_count(m: area) * square_millimetres_per_square_metre())
+  square_millimeter(count: square_meter_count(m: area) * extdeps.units.iso_80000_3.square_millimetres_per_square_metre())
 }
 
 fn cubic_metres_to_cubic_millimetres(volume: CubicMeter) -> CubicMillimeter {
-  cubic_millimeter(count: cubic_meter_count(m: volume) * cubic_millimetres_per_cubic_metre())
+  cubic_millimeter(count: cubic_meter_count(m: volume) * extdeps.units.iso_80000_3.cubic_millimetres_per_cubic_metre())
 }
 
 fn full_turn_arcseconds() -> Arcsecond {
-  arcsecond(count: arcseconds_per_turn())
+  arcsecond(count: extdeps.units.iso_80000_3.arcseconds_per_turn())
 }
 
 fn degrees_to_arcseconds(degrees: Degree) -> Arcsecond {
-  arcsecond(count: degree_count(d: degrees) * arcseconds_per_degree_derived())
+  arcsecond(count: degree_count(d: degrees) * extdeps.units.iso_80000_3.arcseconds_per_degree_derived())
 }
 
 fn turns_to_arcseconds(turns: Turn) -> Arcsecond {
-  arcsecond(count: turn_count(t: turns) * arcseconds_per_turn())
+  arcsecond(count: turn_count(t: turns) * extdeps.units.iso_80000_3.arcseconds_per_turn())
 }
 
 fn quarter_turn_arcseconds() -> Arcsecond {
-  arcsecond(count: arcseconds_per_turn() / 4)
+  arcsecond(count: extdeps.units.iso_80000_3.arcseconds_per_turn() / 4)
 }
 
-fn turn(count: Nat) -> Turn {
+fn turn(count: std.nat.Nat) -> Turn {
   Measure { count: count }
 }
 
-fn turn_count(t: Turn) -> Nat {
+fn turn_count(t: Turn) -> std.nat.Nat {
   measure_count(t)
 }
 
@@ -1619,13 +1593,13 @@ fn signed_square_millimeter_count(m: SignedSquareMillimeter) -> Int {
   measure_count(m)
 }
 
-data amortization_months_dissolve_on: DissolutionCondition = unbound_dissolution(description: "dissolve-on: ground as calendar-month Duration sibling to billing_month_as_hour_count (one month-count authority for billing amortization + hourly divisor), or fold into extdeps.forex/pricing month facts when a second consumer appears — do not mint a third month wrapper.")
+data amortization_months_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: ground as calendar-month Duration sibling to billing_month_as_hour_count (one month-count authority for billing amortization + hourly divisor), or fold into extdeps.forex/pricing month facts when a second consumer appears — do not mint a third month wrapper.")
 
-data basis_point_dissolve_on: DissolutionCondition = unbound_dissolution(description: "dissolve-on: Ratio<Scale> carrier unifying Percent and BasisPoint as two scales of one Dimensionless authority, with bp_to_percent/percent_to_bp derive relations enforced at call sites — else a third dimensionless-ratio use-case mints a third nickname.")
+data basis_point_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: Ratio<Scale> carrier unifying Percent and BasisPoint as two scales of one Dimensionless authority, with bp_to_percent/percent_to_bp derive relations enforced at call sites — else a third dimensionless-ratio use-case mints a third nickname.")
 
 type ClockDomain
-  = ProcessMonotonic { process: NonEmptyStr }
-  | SharedMonotonic { origin: NonEmptyStr }
+  = ProcessMonotonic { process: std.types.NonEmptyStr }
+  | SharedMonotonic { origin: std.types.NonEmptyStr }
 
 fn clock_domain_eq(a: ClockDomain, b: ClockDomain) -> Bool {
   match a {
@@ -1666,60 +1640,60 @@ fn compare_instants(a: ObservationInstant, b: ObservationInstant) -> InstantOrde
   }
 }
 
-type Newton = Measure<Force, One, Nat>
-type Millinewton = Measure<Force, Milli, Nat>
-fn newton(count: Nat) -> Newton { Measure { count: count } }
-fn newton_count(f: Newton) -> Nat { measure_count(f) }
-fn millinewton(count: Nat) -> Millinewton { Measure { count: count } }
-fn millinewton_count(f: Millinewton) -> Nat { measure_count(f) }
+type Newton = Measure<Force, One, std.nat.Nat>
+type Millinewton = Measure<Force, Milli, std.nat.Nat>
+fn newton(count: std.nat.Nat) -> Newton { Measure { count: count } }
+fn newton_count(f: Newton) -> std.nat.Nat { measure_count(f) }
+fn millinewton(count: std.nat.Nat) -> Millinewton { Measure { count: count } }
+fn millinewton_count(f: Millinewton) -> std.nat.Nat { measure_count(f) }
 
-type Pascal = Measure<Pressure, One, Nat>
-type Kilopascal = Measure<Pressure, Kilo, Nat>
-type Megapascal = Measure<Pressure, Mega, Nat>
-fn pascal(count: Nat) -> Pascal { Measure { count: count } }
-fn pascal_count(p: Pascal) -> Nat { measure_count(p) }
-fn kilopascal(count: Nat) -> Kilopascal { Measure { count: count } }
-fn kilopascal_count(p: Kilopascal) -> Nat { measure_count(p) }
-fn megapascal(count: Nat) -> Megapascal { Measure { count: count } }
-fn megapascal_count(p: Megapascal) -> Nat { measure_count(p) }
+type Pascal = Measure<Pressure, One, std.nat.Nat>
+type Kilopascal = Measure<Pressure, Kilo, std.nat.Nat>
+type Megapascal = Measure<Pressure, Mega, std.nat.Nat>
+fn pascal(count: std.nat.Nat) -> Pascal { Measure { count: count } }
+fn pascal_count(p: Pascal) -> std.nat.Nat { measure_count(p) }
+fn kilopascal(count: std.nat.Nat) -> Kilopascal { Measure { count: count } }
+fn kilopascal_count(p: Kilopascal) -> std.nat.Nat { measure_count(p) }
+fn megapascal(count: std.nat.Nat) -> Megapascal { Measure { count: count } }
+fn megapascal_count(p: Megapascal) -> std.nat.Nat { measure_count(p) }
 
-type CubicMetrePerSecond = Measure<VolumeFlow, One, Nat>
-type MillilitrePerSecond = Measure<VolumeFlow, Micro, Nat>
-fn millilitre_per_second(count: Nat) -> MillilitrePerSecond { Measure { count: count } }
-fn millilitre_per_second_count(f: MillilitrePerSecond) -> Nat { measure_count(f) }
+type CubicMetrePerSecond = Measure<VolumeFlow, One, std.nat.Nat>
+type MillilitrePerSecond = Measure<VolumeFlow, Micro, std.nat.Nat>
+fn millilitre_per_second(count: std.nat.Nat) -> MillilitrePerSecond { Measure { count: count } }
+fn millilitre_per_second_count(f: MillilitrePerSecond) -> std.nat.Nat { measure_count(f) }
 
-type KilogramPerCubicMetre = Measure<Density, One, Nat>
-fn kilogram_per_cubic_metre(count: Nat) -> KilogramPerCubicMetre { Measure { count: count } }
-fn kilogram_per_cubic_metre_count(d: KilogramPerCubicMetre) -> Nat { measure_count(d) }
+type KilogramPerCubicMetre = Measure<Density, One, std.nat.Nat>
+fn kilogram_per_cubic_metre(count: std.nat.Nat) -> KilogramPerCubicMetre { Measure { count: count } }
+fn kilogram_per_cubic_metre_count(d: KilogramPerCubicMetre) -> std.nat.Nat { measure_count(d) }
 
-type JoulePerKilogramKelvin = Measure<SpecificHeatCapacity, One, Nat>
-fn joule_per_kilogram_kelvin(count: Nat) -> JoulePerKilogramKelvin { Measure { count: count } }
-fn joule_per_kilogram_kelvin_count(c: JoulePerKilogramKelvin) -> Nat { measure_count(c) }
+type JoulePerKilogramKelvin = Measure<SpecificHeatCapacity, One, std.nat.Nat>
+fn joule_per_kilogram_kelvin(count: std.nat.Nat) -> JoulePerKilogramKelvin { Measure { count: count } }
+fn joule_per_kilogram_kelvin_count(c: JoulePerKilogramKelvin) -> std.nat.Nat { measure_count(c) }
 
-type MicrometrePerSecond = Measure<Velocity, Micro, Nat>
-fn micrometre_per_second(count: Nat) -> MicrometrePerSecond { Measure { count: count } }
-fn micrometre_per_second_count(v: MicrometrePerSecond) -> Nat { measure_count(v) }
+type MicrometrePerSecond = Measure<Velocity, Micro, std.nat.Nat>
+fn micrometre_per_second(count: std.nat.Nat) -> MicrometrePerSecond { Measure { count: count } }
+fn micrometre_per_second_count(v: MicrometrePerSecond) -> std.nat.Nat { measure_count(v) }
 
-type MicrometrePerSecondSquared = Measure<Acceleration, Micro, Nat>
-fn micrometre_per_second_squared(count: Nat) -> MicrometrePerSecondSquared { Measure { count: count } }
-fn micrometre_per_second_squared_count(a: MicrometrePerSecondSquared) -> Nat { measure_count(a) }
+type MicrometrePerSecondSquared = Measure<Acceleration, Micro, std.nat.Nat>
+fn micrometre_per_second_squared(count: std.nat.Nat) -> MicrometrePerSecondSquared { Measure { count: count } }
+fn micrometre_per_second_squared_count(a: MicrometrePerSecondSquared) -> std.nat.Nat { measure_count(a) }
 
-type MicroohmPerMetre = Measure<ResistancePerLength, Micro, Nat>
-fn microohm_per_metre(count: Nat) -> MicroohmPerMetre { Measure { count: count } }
-fn microohm_per_metre_count(r: MicroohmPerMetre) -> Nat { measure_count(r) }
+type MicroohmPerMetre = Measure<ResistancePerLength, Micro, std.nat.Nat>
+fn microohm_per_metre(count: std.nat.Nat) -> MicroohmPerMetre { Measure { count: count } }
+fn microohm_per_metre_count(r: MicroohmPerMetre) -> std.nat.Nat { measure_count(r) }
 
-type MillikelvinPerWatt = Measure<ThermalResistance, Milli, Nat>
-fn millikelvin_per_watt(count: Nat) -> MillikelvinPerWatt { Measure { count: count } }
-fn millikelvin_per_watt_count(r: MillikelvinPerWatt) -> Nat { measure_count(r) }
+type MillikelvinPerWatt = Measure<ThermalResistance, Milli, std.nat.Nat>
+fn millikelvin_per_watt(count: std.nat.Nat) -> MillikelvinPerWatt { Measure { count: count } }
+fn millikelvin_per_watt_count(r: MillikelvinPerWatt) -> std.nat.Nat { measure_count(r) }
 
-type Kilogram = Measure<Mass, One, Nat>
-fn kilogram(count: Nat) -> Kilogram { Measure { count: count } }
-fn kilogram_count(m: Kilogram) -> Nat { measure_count(m) }
+type Kilogram = Measure<Mass, One, std.nat.Nat>
+fn kilogram(count: std.nat.Nat) -> Kilogram { Measure { count: count } }
+fn kilogram_count(m: Kilogram) -> std.nat.Nat { measure_count(m) }
 
-type Milliampere = Measure<ElectricCurrent, Milli, Nat>
-fn milliampere(count: Nat) -> Milliampere { Measure { count: count } }
-fn milliampere_count(i: Milliampere) -> Nat { measure_count(i) }
+type Milliampere = Measure<ElectricCurrent, Milli, std.nat.Nat>
+fn milliampere(count: std.nat.Nat) -> Milliampere { Measure { count: count } }
+fn milliampere_count(i: Milliampere) -> std.nat.Nat { measure_count(i) }
 
-type GramPerCubicMetre = Measure<Density, Milli, Nat>
-fn gram_per_cubic_metre(count: Nat) -> GramPerCubicMetre { Measure { count: count } }
-fn gram_per_cubic_metre_count(d: GramPerCubicMetre) -> Nat { measure_count(d) }
+type GramPerCubicMetre = Measure<Density, Milli, std.nat.Nat>
+fn gram_per_cubic_metre(count: std.nat.Nat) -> GramPerCubicMetre { Measure { count: count } }
+fn gram_per_cubic_metre_count(d: GramPerCubicMetre) -> std.nat.Nat { measure_count(d) }

@@ -1,66 +1,37 @@
 module gunbc.roadmap.roadmap_auth_routes
 
-import gunbc.auth.login_browser_binding { auth_login_browser_binding, auth_login_browser_admitted, auth_login_browser_cookie }
 
-import gunbc.auth.request_authentication { RequestAuthenticationEvidence, AuthAbsent, GoogleOidcSession, FabricServiceEvidence, HostAccountPeerEvidence, SessionStandingInvalid, request_authentication_evidence_of_standing, RequestAccessPath }
-import gunbc.auth.session { SessionCookieAbsent, SessionCookieUnread, SessionCookieMalformed, SessionCookieIdParsed, SessionCookieIdNotPresent, SessionCookieIdMalformed, session_cookie_id_of_header, AuthenticatedSession, SessionMinted, SessionRefused, SessionRefusalCause, SessionVerdictRefused, SessionTransactionExpired, SessionTransactionNonceMismatch, SessionClientTrackerWeb, mint_authenticated_session, session_cookie_set_cookie, session_cookie_clear, session_cookie_standing_reason }
-import gunbc.auth.session_store_root { SessionStore, SessionStoreReady, SessionStoreUnready, session_store }
-import gunbc.auth.session_store { session_cookie_standing_of_lookup, session_store_save, session_store_delete, session_store_purge_principal, SessionStoreSaved, SessionStoreSaveRefused, SessionStoreDeleted, SessionStoreNothingToDelete, SessionStoreDeleteRefused, SessionStorePurged, SessionStorePurgeRefused }
-import gunbc.auth.oidc_deployment_config { OidcDeploymentConfig, OidcDeploymentConfigLoaded, OidcDeploymentConfigUnavailable, oidc_deployment_config_read }
-import gunbc.auth.login_transaction_store_root { LoginTransactionStore, LoginTransactionStoreReady, LoginTransactionStoreUnready, login_transaction_store, login_transaction_store_stage_token_form, login_transaction_store_remove_token_form, LoginTokenFormStaged, LoginTokenFormStageRefused, LoginTokenFormRemoval, LoginTokenFormRemoved, LoginTokenFormRemoveRefused }
-import gunbc.auth.auth_store_key { auth_store_key_of }
-import gunbc.auth.login_transaction_store { login_transaction_store_save, login_transaction_store_lookup, login_transaction_store_delete, LoginTransactionSaved, LoginTransactionSaveRefused, LoginTransactionStoreFound, LoginTransactionStoreUnknown, LoginTransactionStoreUnread, LoginTransactionStoreEntryMalformed, LoginTransactionDeleted, LoginTransactionNothingToDelete, LoginTransactionDeleteRefused }
-import gunbc.auth.oidc_id_token_verification { InstanceJwksCache, InstanceJwksCacheReady, InstanceJwksCacheUnready, instance_jwks_cache, oidc_id_token_signature_verify, oidc_id_token_wire_decode, OidcIdTokenWireDecoded, OidcIdTokenWireRefused }
-import extdeps.auth.oidc { OidcIdTokenSignature, OidcIdTokenSignatureRefused, OidcLoginPrompt, OidcLoginPromptSelectAccount, oidc_login_prompt_label, OidcIdTokenClaims, OidcIdTokenVerdict, OidcIdTokenVerified, OidcIdTokenRefused, OidcHostedDomain, oidc_id_token_refusal_reason, OidcLoginTransaction, OidcPkceCodeVerifier, RelativeReturnPath, admit_login_return_path, ReturnPathAdmitted, ReturnPathRefused, OidcIdTokenVerdictPolicy, login_transaction_expired, OidcScopeOpenId, OidcScopeEmail, OidcScopeProfile, oidc_login_scope_label, verify_oidc_id_token }
-import extdeps.auth.jwt { JwtBareString, JwtUriString, NumericDateWholeSeconds }
-import extdeps.uri.percent_encoding { uri_hex_digit_value, uri_percent_encode_component, uri_percent_decode_component, UriPercentComponentEncoded, UriPercentComponentRefused, UriPercentComponentDecoded, UriPercentComponentDecodeRefused }
-import extdeps.entropy { Urandom }
-import extdeps.clock { Clock }
-import extdeps.http.client
-import extdeps.tools.sha256sum { sha256sum_stdin_digest_via_shell, Sha256FileDigest, Sha256FileDigestUnavailable }
-import extdeps.languages.json.emit { json_bool, serialize_json, json_object, json_kv, json_string }
-import extdeps.languages.json.parse { parse_json_document, json_field_string, JsonDocumentParsed, JsonDocumentUnreadable, FieldAbsent, FieldRead, FieldMalformed }
-import std.integer { uint8_octets_of_ints, QualifiedOctetsReady, QualifiedOctetsRefused }
-import std.encoding { base64_decode, base64_encode, UrlSafe, Standard }
-import gunbc.principal_projection { principal_ref_label }
-import gunbc.clock_read { clock_now_probed_at }
-import std.algebra { trim }
-import std.types { String, Int, Bool, List, NonEmptyStr, HttpStatus }
-import extdeps.uri_path { uri_query_param }
-import extdeps.http.server { MediaType, text_plain_utf8, application_json_utf8, ServeHttpRequest, ServeHttpResponse, RequestSecurityContext, ServeResponseHeader, ServeResponseHeaderLocation, ServeResponseHeaderSetCookie, ServeResponseHeaderNoStore }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import std.host_text { chars }
 
-fn serve_text_response(status: HttpStatus, content_type: MediaType, body: String) -> ServeHttpResponse {
-  ServeHttpResponse { status: status, content_type: content_type, body: body, headers: [] }
+fn serve_text_response(status: std.types.HttpStatus, content_type: extdeps.http.server.MediaType, body: String) -> extdeps.http.server.ServeHttpResponse {
+  extdeps.http.server.ServeHttpResponse { status: status, content_type: content_type, body: body, headers: [] }
 }
 
-fn serve_text_response_with_headers(status: HttpStatus, content_type: MediaType, body: String, headers: List<ServeResponseHeader>) -> ServeHttpResponse {
-  ServeHttpResponse { status: status, content_type: content_type, body: body, headers: headers }
+fn serve_text_response_with_headers(status: std.types.HttpStatus, content_type: extdeps.http.server.MediaType, body: String, headers: std.types.List<extdeps.http.server.ServeResponseHeader>) -> extdeps.http.server.ServeHttpResponse {
+  extdeps.http.server.ServeHttpResponse { status: status, content_type: content_type, body: body, headers: headers }
 }
 
 
 fn roadmap_serve_authentication_evidence(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   cookie_header: String,
-) -> RequestAuthenticationEvidence {
-  match session_cookie_id_of_header(cookie_header: cookie_header) {
-    SessionCookieIdNotPresent => AuthAbsent
-    SessionCookieIdMalformed { detail: d } =>
-      SessionStandingInvalid { standing: SessionCookieMalformed { detail: d } }
-    SessionCookieIdParsed { session_id: id } =>
-      match clock_now_probed_at() {
+) -> gunbc.auth.request_authentication.RequestAuthenticationEvidence {
+  match gunbc.auth.session.session_cookie_id_of_header(cookie_header: cookie_header) {
+    gunbc.auth.session.SessionCookieIdNotPresent => gunbc.auth.request_authentication.AuthAbsent
+    gunbc.auth.session.SessionCookieIdMalformed { detail: d } =>
+      gunbc.auth.request_authentication.SessionStandingInvalid { standing: gunbc.auth.session.SessionCookieMalformed { detail: d } }
+    gunbc.auth.session.SessionCookieIdParsed { session_id: id } =>
+      match gunbc.clock_read.clock_now_probed_at() {
         Absent =>
-          SessionStandingInvalid {
-            standing: SessionCookieUnread { detail: "the clock reading refused, so session expiry cannot be decided" },
+          gunbc.auth.request_authentication.SessionStandingInvalid {
+            standing: gunbc.auth.session.SessionCookieUnread { detail: "the clock reading refused, so session expiry cannot be decided" },
           }
         Present { value: now } =>
-          match session_store(instance: instance) {
-            SessionStoreUnready { detail: d } =>
-              SessionStandingInvalid { standing: SessionCookieUnread { detail: d } }
-            SessionStoreReady { store: sessions } =>
-              request_authentication_evidence_of_standing(
-                standing: session_cookie_standing_of_lookup(
+          match gunbc.auth.session_store_root.session_store(instance: instance) {
+            gunbc.auth.session_store_root.SessionStoreUnready { detail: d } =>
+              gunbc.auth.request_authentication.SessionStandingInvalid { standing: gunbc.auth.session.SessionCookieUnread { detail: d } }
+            gunbc.auth.session_store_root.SessionStoreReady { store: sessions } =>
+              gunbc.auth.request_authentication.request_authentication_evidence_of_standing(
+                standing: gunbc.auth.session_store.session_cookie_standing_of_lookup(
                   store: sessions,
                   session_id: id,
                   observed_at: now as String,
@@ -71,8 +42,8 @@ fn roadmap_serve_authentication_evidence(
   }
 }
 
-fn auth_entropy_draw() -> NonEmptyStr? {
-  match base64_decode(s: trim(Urandom.ReadBytes(count: 32).octets_b64), variant: Standard) {
+fn auth_entropy_draw() -> std.types.NonEmptyStr? {
+  match std.encoding.base64_decode(s: std.algebra.trim(extdeps.entropy.Urandom.ReadBytes(count: 32).octets_b64), variant: std.encoding.Standard) {
     Absent => none
     Present { value: octets } =>
       if count(octets) != 32 {
@@ -83,38 +54,38 @@ fn auth_entropy_draw() -> NonEmptyStr? {
   }
 }
 
-fn auth_base64url_wire(octets: List<UInt8>) -> NonEmptyStr? {
-  match uint8_octets_of_ints(values: map(octets, o => o as Int)) {
-    QualifiedOctetsRefused { observed: _ } => none
-    QualifiedOctetsReady { value: qualified } => {
-      let wire = join(split(s: base64_encode(octets: qualified, variant: UrlSafe), delimiter: "="), "")
-      if wire == "" { none } else { Present { value: wire as NonEmptyStr } }
+fn auth_base64url_wire(octets: std.types.List<UInt8>) -> std.types.NonEmptyStr? {
+  match std.integer.uint8_octets_of_ints(values: map(octets, o => o as Int)) {
+    std.integer.QualifiedOctetsRefused { observed: _ } => none
+    std.integer.QualifiedOctetsReady { value: qualified } => {
+      let wire = join(split(s: std.encoding.base64_encode(octets: qualified, variant: std.encoding.UrlSafe), delimiter: "="), "")
+      if wire == "" { none } else { Present { value: wire as std.types.NonEmptyStr } }
     }
   }
 }
 
 type AuthHexFold
-  = AuthHexEven { octets_reversed: List<UInt8> }
-  | AuthHexOdd { octets_reversed: List<UInt8>, high: Int }
+  = AuthHexEven { octets_reversed: std.types.List<UInt8> }
+  | AuthHexOdd { octets_reversed: std.types.List<UInt8>, high: Int }
   | AuthHexRefused
 
 fn auth_hex_step(state: AuthHexFold, cp: Int) -> AuthHexFold {
   match state {
     AuthHexRefused => AuthHexRefused
     AuthHexEven { octets_reversed: acc } =>
-      match uri_hex_digit_value(cp: cp) {
+      match extdeps.uri.percent_encoding.uri_hex_digit_value(cp: cp) {
         Absent => AuthHexRefused
         Present { value: h } => AuthHexOdd { octets_reversed: acc, high: h }
       }
     AuthHexOdd { octets_reversed: acc, high: h } =>
-      match uri_hex_digit_value(cp: cp) {
+      match extdeps.uri.percent_encoding.uri_hex_digit_value(cp: cp) {
         Absent => AuthHexRefused
         Present { value: l } => AuthHexEven { octets_reversed: Cons { head: h * 16 + l, tail: acc } }
       }
   }
 }
 
-fn auth_hex_bytes(hex: String) -> List<UInt8>? {
+fn auth_hex_bytes(hex: String) -> std.types.List<UInt8>? {
   match fold(hex |> chars, init: AuthHexEven { octets_reversed: [] }, f: (state, cp) => auth_hex_step(state: state, cp: cp)) {
     AuthHexEven { octets_reversed: acc } => Present { value: reverse(acc) }
     AuthHexOdd { octets_reversed: _, high: _ } => none
@@ -122,10 +93,10 @@ fn auth_hex_bytes(hex: String) -> List<UInt8>? {
   }
 }
 
-fn auth_pkce_challenge_of_verifier(verifier: NonEmptyStr) -> NonEmptyStr? {
-  match sha256sum_stdin_digest_via_shell(content: verifier as String) {
-    Sha256FileDigestUnavailable { path: _, reason: _ } => none
-    Sha256FileDigest { digest: d } =>
+fn auth_pkce_challenge_of_verifier(verifier: std.types.NonEmptyStr) -> std.types.NonEmptyStr? {
+  match extdeps.tools.sha256sum.sha256sum_stdin_digest_via_shell(content: verifier as String) {
+    extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: _, reason: _ } => none
+    extdeps.tools.sha256sum.Sha256FileDigest { digest: d } =>
       match auth_hex_bytes(hex: d.hex as String) {
         Absent => none
         Present { value: octets } =>
@@ -152,26 +123,26 @@ fn auth_client_id_wire_admitted_from(id: String, i: Int, len: Int) -> Bool {
   }
 }
 
-fn auth_form_component(raw: NonEmptyStr) -> String? {
-  match uri_percent_encode_component(value: raw) {
-    UriPercentComponentEncoded(encoded_component) => Present { value: encoded_component as String }
-    UriPercentComponentRefused { cause: _ } => none
+fn auth_form_component(raw: std.types.NonEmptyStr) -> String? {
+  match extdeps.uri.percent_encoding.uri_percent_encode_component(value: raw) {
+    extdeps.uri.percent_encoding.UriPercentComponentEncoded(encoded_component) => Present { value: encoded_component as String }
+    extdeps.uri.percent_encoding.UriPercentComponentRefused { cause: _ } => none
   }
 }
 
-fn auth_login_response(instance: HostDashboardInstance, request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>) -> ServeHttpResponse {
-  let return_to = uri_query_param(path: request.path, key: "return_to")
-  match admit_login_return_path(raw: if return_to == "" { "/" } else { return_to }) {
-    ReturnPathRefused { raw: _, reason: r } =>
-      serve_text_response(status: 400, content_type: text_plain_utf8, body: join(["login refused: ", r, "\n"], ""))
-    ReturnPathAdmitted { path: return_path } =>
-      match auth_login_prompt_admit(raw: uri_query_param(path: request.path, key: "prompt")) {
+fn auth_login_response(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, request: extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>) -> extdeps.http.server.ServeHttpResponse {
+  let return_to = extdeps.uri_path.uri_query_param(path: request.path, key: "return_to")
+  match extdeps.auth.oidc.admit_login_return_path(raw: if return_to == "" { "/" } else { return_to }) {
+    extdeps.auth.oidc.ReturnPathRefused { raw: _, reason: r } =>
+      serve_text_response(status: 400, content_type: extdeps.http.server.text_plain_utf8, body: join(["login refused: ", r, "\n"], ""))
+    extdeps.auth.oidc.ReturnPathAdmitted { path: return_path } =>
+      match auth_login_prompt_admit(raw: extdeps.uri_path.uri_query_param(path: request.path, key: "prompt")) {
         LoginPromptRefused { raw: p } =>
-          serve_text_response(status: 400, content_type: text_plain_utf8, body: join(["login refused: the prompt parameter \"", p, "\" is not an admitted login prompt\n"], ""))
+          serve_text_response(status: 400, content_type: extdeps.http.server.text_plain_utf8, body: join(["login refused: the prompt parameter \"", p, "\" is not an admitted login prompt\n"], ""))
         LoginPromptAdmitted { prompt: prompt } =>
-          match oidc_deployment_config_read() {
-            OidcDeploymentConfigUnavailable { cause: c } => auth_login_config_refusal(cause: c)
-            OidcDeploymentConfigLoaded { config: config } =>
+          match gunbc.auth.oidc_deployment_config.oidc_deployment_config_read() {
+            gunbc.auth.oidc_deployment_config.OidcDeploymentConfigUnavailable { cause: c } => auth_login_config_refusal(cause: c)
+            gunbc.auth.oidc_deployment_config.OidcDeploymentConfigLoaded { config: config } =>
               auth_login_response_loaded(instance: instance, config: config, return_path: return_path, prompt: prompt)
           }
       }
@@ -179,49 +150,49 @@ fn auth_login_response(instance: HostDashboardInstance, request: ServeHttpReques
 }
 
 type LoginPromptAdmission
-  = LoginPromptAdmitted { prompt: OidcLoginPrompt? }
+  = LoginPromptAdmitted { prompt: extdeps.auth.oidc.OidcLoginPrompt? }
   | LoginPromptRefused { raw: String }
 
 fn auth_login_prompt_admit(raw: String) -> LoginPromptAdmission {
   if raw == "" {
     LoginPromptAdmitted { prompt: none }
-  } else if raw == (oidc_login_prompt_label(prompt: OidcLoginPromptSelectAccount) as String) {
-    LoginPromptAdmitted { prompt: Present { value: OidcLoginPromptSelectAccount } }
+  } else if raw == (extdeps.auth.oidc.oidc_login_prompt_label(prompt: extdeps.auth.oidc.OidcLoginPromptSelectAccount) as String) {
+    LoginPromptAdmitted { prompt: Present { value: extdeps.auth.oidc.OidcLoginPromptSelectAccount } }
   } else {
     LoginPromptRefused { raw: raw }
   }
 }
 
-fn auth_login_prompt_wire_members(prompt: OidcLoginPrompt?) -> List<String> {
+fn auth_login_prompt_wire_members(prompt: extdeps.auth.oidc.OidcLoginPrompt?) -> std.types.List<String> {
   match prompt {
     Absent => []
-    Present { value: p } => [concat("&prompt=", oidc_login_prompt_label(prompt: p) as String)]
+    Present { value: p } => [concat("&prompt=", extdeps.auth.oidc.oidc_login_prompt_label(prompt: p) as String)]
   }
 }
 
-fn auth_login_config_refusal(cause: String) -> ServeHttpResponse {
+fn auth_login_config_refusal(cause: String) -> extdeps.http.server.ServeHttpResponse {
   serve_text_response(
     status: 503,
-    content_type: text_plain_utf8,
+    content_type: extdeps.http.server.text_plain_utf8,
     body: join(["login refused: the OIDC deployment config is unavailable: ", cause, "\n"], ""),
   )
 }
 
-fn auth_login_response_loaded(instance: HostDashboardInstance, config: OidcDeploymentConfig, return_path: RelativeReturnPath, prompt: OidcLoginPrompt?) -> ServeHttpResponse {
+fn auth_login_response_loaded(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, config: gunbc.auth.oidc_deployment_config.OidcDeploymentConfig, return_path: extdeps.auth.oidc.RelativeReturnPath, prompt: extdeps.auth.oidc.OidcLoginPrompt?) -> extdeps.http.server.ServeHttpResponse {
   if !auth_client_id_wire_admitted(id: config.client_id as String) {
     auth_login_config_refusal(cause: "the config file's client_id member carries a character outside the admitted OAuth client-id alphabet")
   } else {
     match auth_entropy_draw() {
       Absent =>
-        serve_text_response(status: 503, content_type: text_plain_utf8, body: "login refused: the entropy draw for the login state refused\n")
+        serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the entropy draw for the login state refused\n")
       Present { value: state } =>
         match auth_entropy_draw() {
           Absent =>
-            serve_text_response(status: 503, content_type: text_plain_utf8, body: "login refused: the entropy draw for the login nonce refused\n")
+            serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the entropy draw for the login nonce refused\n")
           Present { value: nonce } =>
             match auth_entropy_draw() {
               Absent =>
-                serve_text_response(status: 503, content_type: text_plain_utf8, body: "login refused: the entropy draw for the PKCE verifier refused\n")
+                serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the entropy draw for the PKCE verifier refused\n")
               Present { value: verifier } =>
                 auth_login_transaction_step(
                   instance: instance,
@@ -239,39 +210,39 @@ fn auth_login_response_loaded(instance: HostDashboardInstance, config: OidcDeplo
 }
 
 fn auth_login_transaction_step(
-  instance: HostDashboardInstance,
-  config: OidcDeploymentConfig,
-  return_path: RelativeReturnPath,
-  state: NonEmptyStr,
-  nonce: NonEmptyStr,
-  verifier: NonEmptyStr,
-  prompt: OidcLoginPrompt?,
-) -> ServeHttpResponse {
-  let now_read = clock_now_probed_at()
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  config: gunbc.auth.oidc_deployment_config.OidcDeploymentConfig,
+  return_path: extdeps.auth.oidc.RelativeReturnPath,
+  state: std.types.NonEmptyStr,
+  nonce: std.types.NonEmptyStr,
+  verifier: std.types.NonEmptyStr,
+  prompt: extdeps.auth.oidc.OidcLoginPrompt?,
+) -> extdeps.http.server.ServeHttpResponse {
+  let now_read = gunbc.clock_read.clock_now_probed_at()
   match now_read {
     Absent =>
-      serve_text_response(status: 503, content_type: text_plain_utf8, body: "login refused: the clock reading refused, so the transaction lifetime cannot be bounded\n")
+      serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the clock reading refused, so the transaction lifetime cannot be bounded\n")
     Present { value: now } =>
-      let expires = Clock.TimestampAdd(timestamp: now, offset: config.login_transaction_lifetime_seconds)
+      let expires = extdeps.clock.Clock.TimestampAdd(timestamp: now, offset: config.login_transaction_lifetime_seconds)
       if expires.result == "" {
-        serve_text_response(status: 503, content_type: text_plain_utf8, body: "login refused: the clock offset for the transaction lifetime refused\n")
+        serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the clock offset for the transaction lifetime refused\n")
       } else {
-        let transaction = OidcLoginTransaction {
+        let transaction = extdeps.auth.oidc.OidcLoginTransaction {
           state: state,
           nonce: nonce,
           created_at: now as String,
           expires_at: expires.result,
-          verifier: OidcPkceCodeVerifier { verifier: verifier },
+          verifier: extdeps.auth.oidc.OidcPkceCodeVerifier { verifier: verifier },
           return_path: return_path,
         }
-        match login_transaction_store(instance: instance) {
-          LoginTransactionStoreUnready { detail: d } =>
-            serve_text_response(status: 503, content_type: text_plain_utf8, body: join(["login refused: the login transaction store is not ready: ", d, "\n"], ""))
-          LoginTransactionStoreReady { store: transactions } =>
-            match login_transaction_store_save(store: transactions, transaction: transaction) {
-              LoginTransactionSaveRefused { step: s, reason: r } =>
-                serve_text_response(status: 503, content_type: text_plain_utf8, body: join(["login refused: the login transaction could not be persisted (", s, "): ", r, "\n"], ""))
-              LoginTransactionSaved { state: _ } =>
+        match gunbc.auth.login_transaction_store_root.login_transaction_store(instance: instance) {
+          gunbc.auth.login_transaction_store_root.LoginTransactionStoreUnready { detail: d } =>
+            serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: join(["login refused: the login transaction store is not ready: ", d, "\n"], ""))
+          gunbc.auth.login_transaction_store_root.LoginTransactionStoreReady { store: transactions } =>
+            match gunbc.auth.login_transaction_store.login_transaction_store_save(store: transactions, transaction: transaction) {
+              gunbc.auth.login_transaction_store.LoginTransactionSaveRefused { step: s, reason: r } =>
+                serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: join(["login refused: the login transaction could not be persisted (", s, "): ", r, "\n"], ""))
+              gunbc.auth.login_transaction_store.LoginTransactionSaved { state: _ } =>
                 auth_login_redirect_response(config: config, transaction: transaction, prompt: prompt)
             }
         }
@@ -279,29 +250,29 @@ fn auth_login_transaction_step(
   }
 }
 
-fn auth_login_redirect_response(config: OidcDeploymentConfig, transaction: OidcLoginTransaction, prompt: OidcLoginPrompt?) -> ServeHttpResponse {
+fn auth_login_redirect_response(config: gunbc.auth.oidc_deployment_config.OidcDeploymentConfig, transaction: extdeps.auth.oidc.OidcLoginTransaction, prompt: extdeps.auth.oidc.OidcLoginPrompt?) -> extdeps.http.server.ServeHttpResponse {
   match auth_pkce_challenge_of_verifier(verifier: transaction.verifier.verifier) {
     Absent =>
-      serve_text_response(status: 503, content_type: text_plain_utf8, body: "login refused: the PKCE challenge could not be computed\n")
+      serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the PKCE challenge could not be computed\n")
     Present { value: challenge } =>
       match auth_form_component(raw: config.redirect_uri) {
         Absent => auth_login_config_refusal(cause: "the config file's redirect_uri member refused percent-encoding")
         Present { value: redirect_encoded } =>
           serve_text_response_with_headers(
             status: 302,
-            content_type: text_plain_utf8,
+            content_type: extdeps.http.server.text_plain_utf8,
             body: join(["redirecting to Google: ", transaction.return_path.path as String, "\n"], ""),
             headers: [
-              ServeResponseHeaderNoStore,
-              ServeResponseHeaderSetCookie { cookie: auth_login_browser_cookie(transaction: transaction, max_age_seconds: config.login_transaction_lifetime_seconds) },
-              ServeResponseHeaderLocation {
+              extdeps.http.server.ServeResponseHeaderNoStore,
+              extdeps.http.server.ServeResponseHeaderSetCookie { cookie: gunbc.auth.login_browser_binding.auth_login_browser_cookie(transaction: transaction, max_age_seconds: config.login_transaction_lifetime_seconds) },
+              extdeps.http.server.ServeResponseHeaderLocation {
                 location: auth_login_redirect_location(
                   config: config,
                   transaction: transaction,
                   redirect_encoded: redirect_encoded,
                   challenge: challenge,
                   prompt: prompt,
-                ) as NonEmptyStr,
+                ) as std.types.NonEmptyStr,
               },
             ],
           )
@@ -309,7 +280,7 @@ fn auth_login_redirect_response(config: OidcDeploymentConfig, transaction: OidcL
   }
 }
 
-fn auth_login_redirect_location(config: OidcDeploymentConfig, transaction: OidcLoginTransaction, redirect_encoded: String, challenge: NonEmptyStr, prompt: OidcLoginPrompt?) -> String {
+fn auth_login_redirect_location(config: gunbc.auth.oidc_deployment_config.OidcDeploymentConfig, transaction: extdeps.auth.oidc.OidcLoginTransaction, redirect_encoded: String, challenge: std.types.NonEmptyStr, prompt: extdeps.auth.oidc.OidcLoginPrompt?) -> String {
   join(
     concat([
       "https://accounts.google.com/o/oauth2/v2/auth?client_id=",
@@ -333,113 +304,113 @@ fn auth_login_redirect_location(config: OidcDeploymentConfig, transaction: OidcL
 fn auth_login_scope_wire() -> String {
   join(
     [
-      oidc_login_scope_label(scope: OidcScopeOpenId) as String,
+      extdeps.auth.oidc.oidc_login_scope_label(scope: extdeps.auth.oidc.OidcScopeOpenId) as String,
       "%20",
-      oidc_login_scope_label(scope: OidcScopeEmail) as String,
+      extdeps.auth.oidc.oidc_login_scope_label(scope: extdeps.auth.oidc.OidcScopeEmail) as String,
       "%20",
-      oidc_login_scope_label(scope: OidcScopeProfile) as String,
+      extdeps.auth.oidc.oidc_login_scope_label(scope: extdeps.auth.oidc.OidcScopeProfile) as String,
     ],
     "",
   )
 }
 
-fn auth_google_callback_response(instance: HostDashboardInstance, path: String, cookie_header: String) -> ServeHttpResponse {
-  let state = uri_query_param(path: path, key: "state")
+fn auth_google_callback_response(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, path: String, cookie_header: String) -> extdeps.http.server.ServeHttpResponse {
+  let state = extdeps.uri_path.uri_query_param(path: path, key: "state")
   if state == "" {
     auth_callback_state_refusal()
   } else {
-    match login_transaction_store(instance: instance) {
-      LoginTransactionStoreUnready { detail: d } =>
-        serve_text_response(status: 400, content_type: text_plain_utf8, body: join(["login refused: the login transaction could not be read: ", d, "\n"], ""))
-      LoginTransactionStoreReady { store: transactions } =>
-        match login_transaction_store_lookup(store: transactions, state: state as NonEmptyStr) {
-          LoginTransactionStoreUnknown { state: _ } => auth_callback_state_refusal()
-          LoginTransactionStoreUnread { state: _, detail: d } =>
-            serve_text_response(status: 400, content_type: text_plain_utf8, body: join(["login refused: the login transaction could not be read: ", d, "\n"], ""))
-          LoginTransactionStoreEntryMalformed { state: _, detail: d } =>
-            serve_text_response(status: 400, content_type: text_plain_utf8, body: join(["login refused: the login transaction is malformed: ", d, "\n"], ""))
-          LoginTransactionStoreFound { transaction: transaction } =>
-            if !auth_login_browser_admitted(transaction: transaction, cookie_header: cookie_header) { auth_callback_state_refusal() } else { auth_callback_transaction(instance: instance, transactions: transactions, transaction: transaction, path: path) }
+    match gunbc.auth.login_transaction_store_root.login_transaction_store(instance: instance) {
+      gunbc.auth.login_transaction_store_root.LoginTransactionStoreUnready { detail: d } =>
+        serve_text_response(status: 400, content_type: extdeps.http.server.text_plain_utf8, body: join(["login refused: the login transaction could not be read: ", d, "\n"], ""))
+      gunbc.auth.login_transaction_store_root.LoginTransactionStoreReady { store: transactions } =>
+        match gunbc.auth.login_transaction_store.login_transaction_store_lookup(store: transactions, state: state as std.types.NonEmptyStr) {
+          gunbc.auth.login_transaction_store.LoginTransactionStoreUnknown { state: _ } => auth_callback_state_refusal()
+          gunbc.auth.login_transaction_store.LoginTransactionStoreUnread { state: _, detail: d } =>
+            serve_text_response(status: 400, content_type: extdeps.http.server.text_plain_utf8, body: join(["login refused: the login transaction could not be read: ", d, "\n"], ""))
+          gunbc.auth.login_transaction_store.LoginTransactionStoreEntryMalformed { state: _, detail: d } =>
+            serve_text_response(status: 400, content_type: extdeps.http.server.text_plain_utf8, body: join(["login refused: the login transaction is malformed: ", d, "\n"], ""))
+          gunbc.auth.login_transaction_store.LoginTransactionStoreFound { transaction: transaction } =>
+            if !gunbc.auth.login_browser_binding.auth_login_browser_admitted(transaction: transaction, cookie_header: cookie_header) { auth_callback_state_refusal() } else { auth_callback_transaction(instance: instance, transactions: transactions, transaction: transaction, path: path) }
         }
     }
   }
 }
 
-fn auth_callback_state_refusal() -> ServeHttpResponse {
+fn auth_callback_state_refusal() -> extdeps.http.server.ServeHttpResponse {
   serve_text_response(
     status: 400,
-    content_type: text_plain_utf8,
+    content_type: extdeps.http.server.text_plain_utf8,
     body: "login refused: the callback's state names no live login transaction (forged, consumed, or expired) — start the login again\n",
   )
 }
 
-fn auth_callback_transaction(instance: HostDashboardInstance, transactions: LoginTransactionStore, transaction: OidcLoginTransaction, path: String) -> ServeHttpResponse {
-  let now_read = clock_now_probed_at()
+fn auth_callback_transaction(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, transactions: gunbc.auth.login_transaction_store_root.LoginTransactionStore, transaction: extdeps.auth.oidc.OidcLoginTransaction, path: String) -> extdeps.http.server.ServeHttpResponse {
+  let now_read = gunbc.clock_read.clock_now_probed_at()
   match now_read {
     Absent =>
-      serve_text_response(status: 503, content_type: text_plain_utf8, body: "login refused: the clock reading refused, so the login transaction cannot be checked\n")
+      serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the clock reading refused, so the login transaction cannot be checked\n")
     Present { value: now } =>
-      if login_transaction_expired(t: transaction, observed_at: now) {
-        match login_transaction_store_delete(store: transactions, state: transaction.state) {
-          LoginTransactionDeleteRefused { state: _, detail: _ } =>
-            serve_text_response(status: 400, content_type: text_plain_utf8, body: "login refused: the login transaction is expired, and its consumption refused\n")
-          LoginTransactionDeleted { state: _ } =>
-            serve_text_response(status: 400, content_type: text_plain_utf8, body: "login refused: the login transaction is expired; start the login again\n")
-          LoginTransactionNothingToDelete { state: _ } =>
-            serve_text_response(status: 400, content_type: text_plain_utf8, body: "login refused: the login transaction is expired; start the login again\n")
+      if extdeps.auth.oidc.login_transaction_expired(t: transaction, observed_at: now) {
+        match gunbc.auth.login_transaction_store.login_transaction_store_delete(store: transactions, state: transaction.state) {
+          gunbc.auth.login_transaction_store.LoginTransactionDeleteRefused { state: _, detail: _ } =>
+            serve_text_response(status: 400, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the login transaction is expired, and its consumption refused\n")
+          gunbc.auth.login_transaction_store.LoginTransactionDeleted { state: _ } =>
+            serve_text_response(status: 400, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the login transaction is expired; start the login again\n")
+          gunbc.auth.login_transaction_store.LoginTransactionNothingToDelete { state: _ } =>
+            serve_text_response(status: 400, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the login transaction is expired; start the login again\n")
         }
       } else {
-        match login_transaction_store_delete(store: transactions, state: transaction.state) {
-          LoginTransactionDeleteRefused { state: _, detail: d } =>
-            serve_text_response(status: 503, content_type: text_plain_utf8, body: join(["login refused: the login transaction could not be consumed: ", d, " — refusing rather than risking a replay\n"], ""))
-          LoginTransactionDeleted { state: _ } =>
+        match gunbc.auth.login_transaction_store.login_transaction_store_delete(store: transactions, state: transaction.state) {
+          gunbc.auth.login_transaction_store.LoginTransactionDeleteRefused { state: _, detail: d } =>
+            serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: join(["login refused: the login transaction could not be consumed: ", d, " — refusing rather than risking a replay\n"], ""))
+          gunbc.auth.login_transaction_store.LoginTransactionDeleted { state: _ } =>
             auth_callback_exchange(instance: instance, transaction: transaction, path: path)
-          LoginTransactionNothingToDelete { state: _ } =>
+          gunbc.auth.login_transaction_store.LoginTransactionNothingToDelete { state: _ } =>
             auth_callback_state_refusal()
         }
       }
   }
 }
 
-fn auth_callback_exchange(instance: HostDashboardInstance, transaction: OidcLoginTransaction, path: String) -> ServeHttpResponse {
-  match oidc_deployment_config_read() {
-    OidcDeploymentConfigUnavailable { cause: c } =>
-      serve_text_response(status: 503, content_type: text_plain_utf8, body: join(["login refused: the OIDC deployment config is unavailable at the callback: ", c, "\n"], ""))
-    OidcDeploymentConfigLoaded { config: config } =>
+fn auth_callback_exchange(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, transaction: extdeps.auth.oidc.OidcLoginTransaction, path: String) -> extdeps.http.server.ServeHttpResponse {
+  match gunbc.auth.oidc_deployment_config.oidc_deployment_config_read() {
+    gunbc.auth.oidc_deployment_config.OidcDeploymentConfigUnavailable { cause: c } =>
+      serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: join(["login refused: the OIDC deployment config is unavailable at the callback: ", c, "\n"], ""))
+    gunbc.auth.oidc_deployment_config.OidcDeploymentConfigLoaded { config: config } =>
       auth_callback_exchange_configured(instance: instance, transaction: transaction, path: path, config: config)
   }
 }
 
-fn auth_callback_exchange_configured(instance: HostDashboardInstance, transaction: OidcLoginTransaction, path: String, config: OidcDeploymentConfig) -> ServeHttpResponse {
-  match uri_percent_decode_component(value: uri_query_param(path: path, key: "code")) {
-    UriPercentComponentDecodeRefused { cause: _ } =>
-      serve_text_response(status: 400, content_type: text_plain_utf8, body: "login refused: the callback code is not a well-formed percent-encoded value\n")
-    UriPercentComponentDecoded { value: code } => auth_callback_exchange_decoded(instance: instance, transaction: transaction, code: code, config: config)
+fn auth_callback_exchange_configured(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, transaction: extdeps.auth.oidc.OidcLoginTransaction, path: String, config: gunbc.auth.oidc_deployment_config.OidcDeploymentConfig) -> extdeps.http.server.ServeHttpResponse {
+  match extdeps.uri.percent_encoding.uri_percent_decode_component(value: extdeps.uri_path.uri_query_param(path: path, key: "code")) {
+    extdeps.uri.percent_encoding.UriPercentComponentDecodeRefused { cause: _ } =>
+      serve_text_response(status: 400, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the callback code is not a well-formed percent-encoded value\n")
+    extdeps.uri.percent_encoding.UriPercentComponentDecoded { value: code } => auth_callback_exchange_decoded(instance: instance, transaction: transaction, code: code, config: config)
   }
 }
 
-fn auth_callback_exchange_decoded(instance: HostDashboardInstance, transaction: OidcLoginTransaction, code: String, config: OidcDeploymentConfig) -> ServeHttpResponse {
+fn auth_callback_exchange_decoded(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, transaction: extdeps.auth.oidc.OidcLoginTransaction, code: String, config: gunbc.auth.oidc_deployment_config.OidcDeploymentConfig) -> extdeps.http.server.ServeHttpResponse {
   if code == "" {
-    serve_text_response(status: 400, content_type: text_plain_utf8, body: "login refused: the callback carries no code\n")
+    serve_text_response(status: 400, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the callback carries no code\n")
   } else {
     match auth_token_request_form(config: config, transaction: transaction, code: code) {
       Absent =>
-        serve_text_response(status: 503, content_type: text_plain_utf8, body: "login refused: the token request could not be encoded\n")
+        serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the token request could not be encoded\n")
       Present { value: form } =>
-        match login_transaction_store(instance: instance) {
-          LoginTransactionStoreUnready { detail: _ } =>
-            serve_text_response(status: 503, content_type: text_plain_utf8, body: "login refused: the token request could not be staged\n")
-          LoginTransactionStoreReady { store: transactions } =>
-            match auth_store_key_of(raw: transaction.state as String) {
+        match gunbc.auth.login_transaction_store_root.login_transaction_store(instance: instance) {
+          gunbc.auth.login_transaction_store_root.LoginTransactionStoreUnready { detail: _ } =>
+            serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the token request could not be staged\n")
+          gunbc.auth.login_transaction_store_root.LoginTransactionStoreReady { store: transactions } =>
+            match gunbc.auth.auth_store_key.auth_store_key_of(raw: transaction.state as String) {
               Absent =>
-                serve_text_response(status: 503, content_type: text_plain_utf8, body: "login refused: the token request could not be staged\n")
+                serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the token request could not be staged\n")
               Present { value: key } => {
-                match login_transaction_store_stage_token_form(store: transactions, key: key, form: form) {
-                  LoginTokenFormStageRefused { error: _ } =>
-                    serve_text_response(status: 503, content_type: text_plain_utf8, body: "login refused: the token request could not be staged\n")
-                  LoginTokenFormStaged { path: form_path } => {
-                    let got = http.Client.PostFormFromFile(url: "https://oauth2.googleapis.com/token" as NonEmptyStr, request_body_file: form_path, max_seconds: "15" as NonEmptyStr)
-                    let cleanup_error = auth_token_form_cleanup_error(cleanup: login_transaction_store_remove_token_form(store: transactions, key: key))
+                match gunbc.auth.login_transaction_store_root.login_transaction_store_stage_token_form(store: transactions, key: key, form: form) {
+                  gunbc.auth.login_transaction_store_root.LoginTokenFormStageRefused { error: _ } =>
+                    serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the token request could not be staged\n")
+                  gunbc.auth.login_transaction_store_root.LoginTokenFormStaged { path: form_path } => {
+                    let got = extdeps.http.client.http.Client.PostFormFromFile(url: "https://oauth2.googleapis.com/token" as std.types.NonEmptyStr, request_body_file: form_path, max_seconds: "15" as std.types.NonEmptyStr)
+                    let cleanup_error = auth_token_form_cleanup_error(cleanup: gunbc.auth.login_transaction_store_root.login_transaction_store_remove_token_form(store: transactions, key: key))
                     match auth_token_exchange_disposition(cleanup_succeeded: cleanup_error == "", cleanup_error: cleanup_error, exchange_succeeded: got.success, exchange_body: got.body) {
                       TokenExchangeRefused { response: r } => r
                       TokenExchangeAnswered { body: b } => auth_callback_id_token(instance: instance, transaction: transaction, config: config, exchange_body: b)
@@ -453,40 +424,40 @@ fn auth_callback_exchange_decoded(instance: HostDashboardInstance, transaction: 
   }
 }
 
-fn auth_token_form_cleanup_error(cleanup: LoginTokenFormRemoval) -> String {
+fn auth_token_form_cleanup_error(cleanup: gunbc.auth.login_transaction_store_root.LoginTokenFormRemoval) -> String {
   match cleanup {
-    LoginTokenFormRemoved => ""
-    LoginTokenFormRemoveRefused { error: e } => e
+    gunbc.auth.login_transaction_store_root.LoginTokenFormRemoved => ""
+    gunbc.auth.login_transaction_store_root.LoginTokenFormRemoveRefused { error: e } => e
   }
 }
 
 type TokenExchangeDisposition
   = TokenExchangeAnswered { body: String }
-  | TokenExchangeRefused { response: ServeHttpResponse }
+  | TokenExchangeRefused { response: extdeps.http.server.ServeHttpResponse }
 
 fn auth_token_exchange_disposition(cleanup_succeeded: Bool, cleanup_error: String, exchange_succeeded: Bool, exchange_body: String) -> TokenExchangeDisposition {
   if !cleanup_succeeded {
-    TokenExchangeRefused { response: serve_text_response(status: 503, content_type: text_plain_utf8, body: join([
+    TokenExchangeRefused { response: serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: join([
       "login refused: the staged token request (code, client secret, verifier) could not be removed: ",
       cleanup_error,
       if exchange_succeeded { "" } else { join(["; the code exchange also refused: ", exchange_body], "") },
       "\n",
     ], "")) }
   } else if !exchange_succeeded {
-    TokenExchangeRefused { response: serve_text_response(status: 502, content_type: text_plain_utf8, body: join(["login refused: the code exchange refused: ", exchange_body, "\n"], "")) }
+    TokenExchangeRefused { response: serve_text_response(status: 502, content_type: extdeps.http.server.text_plain_utf8, body: join(["login refused: the code exchange refused: ", exchange_body, "\n"], "")) }
   } else {
     TokenExchangeAnswered { body: exchange_body }
   }
 }
 
-fn auth_token_request_form(config: OidcDeploymentConfig, transaction: OidcLoginTransaction, code: String) -> String? {
-  match auth_form_component(raw: code as NonEmptyStr) {
+fn auth_token_request_form(config: gunbc.auth.oidc_deployment_config.OidcDeploymentConfig, transaction: extdeps.auth.oidc.OidcLoginTransaction, code: String) -> String? {
+  match auth_form_component(raw: code as std.types.NonEmptyStr) {
     Absent => none
     Present { value: code_encoded } =>
       match auth_form_component(raw: config.redirect_uri) {
         Absent => none
         Present { value: redirect_encoded } =>
-          match auth_form_component(raw: (config.client_secret as String) as NonEmptyStr) {
+          match auth_form_component(raw: (config.client_secret as String) as std.types.NonEmptyStr) {
             Absent => none
             Present { value: secret_encoded } =>
               Present {
@@ -511,35 +482,35 @@ fn auth_token_request_form(config: OidcDeploymentConfig, transaction: OidcLoginT
   }
 }
 
-fn auth_callback_id_token(instance: HostDashboardInstance, transaction: OidcLoginTransaction, config: OidcDeploymentConfig, exchange_body: String) -> ServeHttpResponse {
-  match parse_json_document(s: exchange_body) {
-    JsonDocumentUnreadable { gap: _ } =>
-      serve_text_response(status: 502, content_type: text_plain_utf8, body: "login refused: the token endpoint's answer is not one JSON document\n")
-    JsonDocumentParsed { value: doc } =>
-      match json_field_string(obj: doc, key: "id_token") {
-        FieldAbsent =>
-          serve_text_response(status: 502, content_type: text_plain_utf8, body: "login refused: the token endpoint's answer carries no id_token\n")
-        FieldMalformed { cause: c } =>
-          serve_text_response(status: 502, content_type: text_plain_utf8, body: join(["login refused: the token endpoint's id_token refused: ", c, "\n"], ""))
-        FieldRead { value: id_token } =>
+fn auth_callback_id_token(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, transaction: extdeps.auth.oidc.OidcLoginTransaction, config: gunbc.auth.oidc_deployment_config.OidcDeploymentConfig, exchange_body: String) -> extdeps.http.server.ServeHttpResponse {
+  match extdeps.languages.json.parse.parse_json_document(s: exchange_body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } =>
+      serve_text_response(status: 502, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the token endpoint's answer is not one JSON document\n")
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_field_string(obj: doc, key: "id_token") {
+        extdeps.languages.json.parse.FieldAbsent =>
+          serve_text_response(status: 502, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the token endpoint's answer carries no id_token\n")
+        extdeps.languages.json.parse.FieldMalformed { cause: c } =>
+          serve_text_response(status: 502, content_type: extdeps.http.server.text_plain_utf8, body: join(["login refused: the token endpoint's id_token refused: ", c, "\n"], ""))
+        extdeps.languages.json.parse.FieldRead { value: id_token } =>
           if id_token == "" {
-            serve_text_response(status: 502, content_type: text_plain_utf8, body: "login refused: the token endpoint's id_token is empty\n")
+            serve_text_response(status: 502, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the token endpoint's id_token is empty\n")
           } else {
-            auth_callback_verify(instance: instance, transaction: transaction, config: config, id_token: id_token as NonEmptyStr)
+            auth_callback_verify(instance: instance, transaction: transaction, config: config, id_token: id_token as std.types.NonEmptyStr)
           }
       }
   }
 }
 
-fn auth_callback_verify(instance: HostDashboardInstance, transaction: OidcLoginTransaction, config: OidcDeploymentConfig, id_token: NonEmptyStr) -> ServeHttpResponse {
-  let epoch_read = Clock.UnixSecs()
-  match parse_int(s: trim(epoch_read.unix_secs)) {
+fn auth_callback_verify(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, transaction: extdeps.auth.oidc.OidcLoginTransaction, config: gunbc.auth.oidc_deployment_config.OidcDeploymentConfig, id_token: std.types.NonEmptyStr) -> extdeps.http.server.ServeHttpResponse {
+  let epoch_read = extdeps.clock.Clock.UnixSecs()
+  match parse_int(s: std.algebra.trim(epoch_read.unix_secs)) {
     Absent =>
-      serve_text_response(status: 503, content_type: text_plain_utf8, body: "login refused: the clock's epoch reading refused, so the verdict cannot be decided\n")
+      serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the clock's epoch reading refused, so the verdict cannot be decided\n")
     Present { value: epoch } =>
       match auth_entropy_draw() {
         Absent =>
-          serve_text_response(status: 503, content_type: text_plain_utf8, body: "login refused: the entropy draw for the verification refused\n")
+          serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the entropy draw for the verification refused\n")
         Present { value: verify_id } =>
           auth_callback_verdict(
             instance: instance,
@@ -553,63 +524,63 @@ fn auth_callback_verify(instance: HostDashboardInstance, transaction: OidcLoginT
   }
 }
 
-fn auth_token_signature(cache: InstanceJwksCache, id_token: NonEmptyStr, epoch: Int, verify_id: NonEmptyStr) -> OidcIdTokenSignature {
-  oidc_id_token_signature_verify(cache: cache.cache, id_token: id_token, now_epoch: epoch, verify_id: verify_id)
+fn auth_token_signature(cache: gunbc.auth.oidc_id_token_verification.InstanceJwksCache, id_token: std.types.NonEmptyStr, epoch: Int, verify_id: std.types.NonEmptyStr) -> extdeps.auth.oidc.OidcIdTokenSignature {
+  gunbc.auth.oidc_id_token_verification.oidc_id_token_signature_verify(cache: cache.cache, id_token: id_token, now_epoch: epoch, verify_id: verify_id)
 }
 
-fn auth_callback_verdict(instance: HostDashboardInstance, transaction: OidcLoginTransaction, config: OidcDeploymentConfig, id_token: NonEmptyStr, epoch: Int, verify_id: NonEmptyStr) -> ServeHttpResponse {
-  let signature = match instance_jwks_cache(instance: instance) {
-    InstanceJwksCacheUnready { detail: d } => OidcIdTokenSignatureRefused { reason: join(["the JWKS cache is not ready: ", d], "") }
-    InstanceJwksCacheReady { cache: jwks } => auth_token_signature(cache: jwks, id_token: id_token, epoch: epoch, verify_id: verify_id)
+fn auth_callback_verdict(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, transaction: extdeps.auth.oidc.OidcLoginTransaction, config: gunbc.auth.oidc_deployment_config.OidcDeploymentConfig, id_token: std.types.NonEmptyStr, epoch: Int, verify_id: std.types.NonEmptyStr) -> extdeps.http.server.ServeHttpResponse {
+  let signature = match gunbc.auth.oidc_id_token_verification.instance_jwks_cache(instance: instance) {
+    gunbc.auth.oidc_id_token_verification.InstanceJwksCacheUnready { detail: d } => extdeps.auth.oidc.OidcIdTokenSignatureRefused { reason: join(["the JWKS cache is not ready: ", d], "") }
+    gunbc.auth.oidc_id_token_verification.InstanceJwksCacheReady { cache: jwks } => auth_token_signature(cache: jwks, id_token: id_token, epoch: epoch, verify_id: verify_id)
   }
   match auth_callback_wire_claims(id_token: id_token) {
     Absent =>
-      serve_text_response(status: 502, content_type: text_plain_utf8, body: "login refused: the ID token's claims could not be decoded for the verdict\n")
+      serve_text_response(status: 502, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the ID token's claims could not be decoded for the verdict\n")
     Present { value: claims } =>
-      let verdict = verify_oidc_id_token(
+      let verdict = extdeps.auth.oidc.verify_oidc_id_token(
         claims: claims,
         signature: signature,
-        policy: OidcIdTokenVerdictPolicy {
-          expected_issuer: JwtUriString { value: "https://accounts.google.com" as NonEmptyStr, scheme: "https" as NonEmptyStr },
-          admitted_audiences: map(config.admitted_audiences, a => JwtBareString { value: a }),
-          expected_hosted_domain: OidcHostedDomain { domain: config.expected_hosted_domain },
+        policy: extdeps.auth.oidc.OidcIdTokenVerdictPolicy {
+          expected_issuer: extdeps.auth.jwt.JwtUriString { value: "https://accounts.google.com" as std.types.NonEmptyStr, scheme: "https" as std.types.NonEmptyStr },
+          admitted_audiences: map(config.admitted_audiences, a => extdeps.auth.jwt.JwtBareString { value: a }),
+          expected_hosted_domain: extdeps.auth.oidc.OidcHostedDomain { domain: config.expected_hosted_domain },
           expected_nonce: Present { value: transaction.nonce },
-          observed_at: NumericDateWholeSeconds { seconds: epoch },
+          observed_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: epoch },
         },
       )
       match verdict {
-        OidcIdTokenRefused { cause: c } =>
-          serve_text_response(status: 403, content_type: text_plain_utf8, body: join(["login refused: ", oidc_id_token_refusal_reason(cause: c), "\n"], ""))
-        OidcIdTokenVerified { claims: _ } =>
+        extdeps.auth.oidc.OidcIdTokenRefused { cause: c } =>
+          serve_text_response(status: 403, content_type: extdeps.http.server.text_plain_utf8, body: join(["login refused: ", extdeps.auth.oidc.oidc_id_token_refusal_reason(cause: c), "\n"], ""))
+        extdeps.auth.oidc.OidcIdTokenVerified { claims: _ } =>
           auth_callback_mint(instance: instance, transaction: transaction, config: config, verdict: verdict)
       }
   }
 }
 
-fn auth_callback_wire_claims(id_token: NonEmptyStr) -> OidcIdTokenClaims? {
-  match oidc_id_token_wire_decode(token: id_token) {
-    OidcIdTokenWireRefused { reason: _ } => none
-    OidcIdTokenWireDecoded { claims: c, header: _, signing_input: _ } => Present { value: c }
+fn auth_callback_wire_claims(id_token: std.types.NonEmptyStr) -> extdeps.auth.oidc.OidcIdTokenClaims? {
+  match gunbc.auth.oidc_id_token_verification.oidc_id_token_wire_decode(token: id_token) {
+    gunbc.auth.oidc_id_token_verification.OidcIdTokenWireRefused { reason: _ } => none
+    gunbc.auth.oidc_id_token_verification.OidcIdTokenWireDecoded { claims: c, header: _, signing_input: _ } => Present { value: c }
   }
 }
 
-fn auth_callback_mint(instance: HostDashboardInstance, transaction: OidcLoginTransaction, config: OidcDeploymentConfig, verdict: OidcIdTokenVerdict) -> ServeHttpResponse {
-  let now_read = clock_now_probed_at()
+fn auth_callback_mint(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, transaction: extdeps.auth.oidc.OidcLoginTransaction, config: gunbc.auth.oidc_deployment_config.OidcDeploymentConfig, verdict: extdeps.auth.oidc.OidcIdTokenVerdict) -> extdeps.http.server.ServeHttpResponse {
+  let now_read = gunbc.clock_read.clock_now_probed_at()
   match now_read {
     Absent =>
-      serve_text_response(status: 503, content_type: text_plain_utf8, body: "login refused: the clock reading refused, so the session lifetime cannot be bounded\n")
+      serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the clock reading refused, so the session lifetime cannot be bounded\n")
     Present { value: now } =>
-      let expires = Clock.TimestampAdd(timestamp: now, offset: config.session_lifetime_seconds)
+      let expires = extdeps.clock.Clock.TimestampAdd(timestamp: now, offset: config.session_lifetime_seconds)
       if expires.result == "" {
-        serve_text_response(status: 503, content_type: text_plain_utf8, body: "login refused: the clock offset for the session lifetime refused\n")
+        serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the clock offset for the session lifetime refused\n")
       } else {
         match auth_entropy_draw() {
           Absent =>
-            serve_text_response(status: 503, content_type: text_plain_utf8, body: "login refused: the entropy draw for the session refused\n")
+            serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the entropy draw for the session refused\n")
           Present { value: session_id } =>
             match auth_entropy_draw() {
               Absent =>
-                serve_text_response(status: 503, content_type: text_plain_utf8, body: "login refused: the entropy draw for the CSRF token refused\n")
+                serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: "login refused: the entropy draw for the CSRF token refused\n")
               Present { value: csrf } =>
                 auth_callback_mint_session(
                   instance: instance,
@@ -628,98 +599,98 @@ fn auth_callback_mint(instance: HostDashboardInstance, transaction: OidcLoginTra
 }
 
 fn auth_callback_mint_session(
-  instance: HostDashboardInstance,
-  transaction: OidcLoginTransaction,
-  config: OidcDeploymentConfig,
-  verdict: OidcIdTokenVerdict,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
+  transaction: extdeps.auth.oidc.OidcLoginTransaction,
+  config: gunbc.auth.oidc_deployment_config.OidcDeploymentConfig,
+  verdict: extdeps.auth.oidc.OidcIdTokenVerdict,
   now: String,
   expires: String,
-  session_id: NonEmptyStr,
-  csrf: NonEmptyStr,
-) -> ServeHttpResponse {
-  match mint_authenticated_session(
+  session_id: std.types.NonEmptyStr,
+  csrf: std.types.NonEmptyStr,
+) -> extdeps.http.server.ServeHttpResponse {
+  match gunbc.auth.session.mint_authenticated_session(
     verdict: verdict,
     transaction: transaction,
-    client: SessionClientTrackerWeb,
+    client: gunbc.auth.session.SessionClientTrackerWeb,
     session_id: session_id,
     authenticated_at: now,
     expires_at: expires,
     csrf_token_value: csrf,
     observed_at: now,
   ) {
-    SessionRefused { cause: c } =>
-      serve_text_response(status: 403, content_type: text_plain_utf8, body: join(["login refused: the session mint refused: ", session_refusal_reason(c: c), "\n"], ""))
-    SessionMinted { session: session } =>
+    gunbc.auth.session.SessionRefused { cause: c } =>
+      serve_text_response(status: 403, content_type: extdeps.http.server.text_plain_utf8, body: join(["login refused: the session mint refused: ", session_refusal_reason(c: c), "\n"], ""))
+    gunbc.auth.session.SessionMinted { session: session } =>
       auth_callback_seat_session(instance: instance, transaction: transaction, config: config, session: session)
   }
 }
 
-fn auth_callback_seat_session(instance: HostDashboardInstance, transaction: OidcLoginTransaction, config: OidcDeploymentConfig, session: AuthenticatedSession) -> ServeHttpResponse {
-  match session_store(instance: instance) {
-    SessionStoreUnready { detail: d } =>
-      serve_text_response(status: 503, content_type: text_plain_utf8, body: join(["login refused: the session store is not ready: ", d, "\n"], ""))
-    SessionStoreReady { store: sessions } => auth_callback_seat_session_in(sessions: sessions, transaction: transaction, config: config, session: session)
+fn auth_callback_seat_session(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, transaction: extdeps.auth.oidc.OidcLoginTransaction, config: gunbc.auth.oidc_deployment_config.OidcDeploymentConfig, session: gunbc.auth.session.AuthenticatedSession) -> extdeps.http.server.ServeHttpResponse {
+  match gunbc.auth.session_store_root.session_store(instance: instance) {
+    gunbc.auth.session_store_root.SessionStoreUnready { detail: d } =>
+      serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: join(["login refused: the session store is not ready: ", d, "\n"], ""))
+    gunbc.auth.session_store_root.SessionStoreReady { store: sessions } => auth_callback_seat_session_in(sessions: sessions, transaction: transaction, config: config, session: session)
   }
 }
 
-fn auth_callback_seat_session_in(sessions: SessionStore, transaction: OidcLoginTransaction, config: OidcDeploymentConfig, session: AuthenticatedSession) -> ServeHttpResponse {
-  match session_store_purge_principal(store: sessions, principal: session.principal, except_session_id: session.session_id) {
-    SessionStorePurgeRefused { step: s, reason: r } =>
-      serve_text_response(status: 503, content_type: text_plain_utf8, body: join(["login refused: the session rotation refused (", s, "): ", r, "\n"], ""))
-    SessionStorePurged { deleted: _ } =>
-      match session_store_save(store: sessions, session: session) {
-        SessionStoreSaveRefused { step: s, reason: r } =>
-          serve_text_response(status: 503, content_type: text_plain_utf8, body: join(["login refused: the session could not be persisted (", s, "): ", r, "\n"], ""))
-        SessionStoreSaved { session_id: _ } =>
+fn auth_callback_seat_session_in(sessions: gunbc.auth.session_store_root.SessionStore, transaction: extdeps.auth.oidc.OidcLoginTransaction, config: gunbc.auth.oidc_deployment_config.OidcDeploymentConfig, session: gunbc.auth.session.AuthenticatedSession) -> extdeps.http.server.ServeHttpResponse {
+  match gunbc.auth.session_store.session_store_purge_principal(store: sessions, principal: session.principal, except_session_id: session.session_id) {
+    gunbc.auth.session_store.SessionStorePurgeRefused { step: s, reason: r } =>
+      serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: join(["login refused: the session rotation refused (", s, "): ", r, "\n"], ""))
+    gunbc.auth.session_store.SessionStorePurged { deleted: _ } =>
+      match gunbc.auth.session_store.session_store_save(store: sessions, session: session) {
+        gunbc.auth.session_store.SessionStoreSaveRefused { step: s, reason: r } =>
+          serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: join(["login refused: the session could not be persisted (", s, "): ", r, "\n"], ""))
+        gunbc.auth.session_store.SessionStoreSaved { session_id: _ } =>
           serve_text_response_with_headers(
             status: 302,
-            content_type: text_plain_utf8,
+            content_type: extdeps.http.server.text_plain_utf8,
             body: join(["login complete: redirecting to ", transaction.return_path.path as String, "\n"], ""),
             headers: [
-              ServeResponseHeaderLocation { location: transaction.return_path.path },
-              ServeResponseHeaderSetCookie { cookie: session_cookie_set_cookie(session_id: session.session_id, max_age_seconds: config.session_lifetime_seconds) },
+              extdeps.http.server.ServeResponseHeaderLocation { location: transaction.return_path.path },
+              extdeps.http.server.ServeResponseHeaderSetCookie { cookie: gunbc.auth.session.session_cookie_set_cookie(session_id: session.session_id, max_age_seconds: config.session_lifetime_seconds) },
             ],
           )
       }
   }
 }
 
-fn session_refusal_reason(c: SessionRefusalCause) -> String {
+fn session_refusal_reason(c: gunbc.auth.session.SessionRefusalCause) -> String {
   match c {
-    SessionVerdictRefused { cause: v } => oidc_id_token_refusal_reason(cause: v)
-    SessionTransactionExpired { transaction: _, observed_at: _ } => "the login transaction is expired"
-    SessionTransactionNonceMismatch { transaction_nonce: _, token_nonce: _ } => "the ID token's nonce does not answer the login transaction"
+    gunbc.auth.session.SessionVerdictRefused { cause: v } => extdeps.auth.oidc.oidc_id_token_refusal_reason(cause: v)
+    gunbc.auth.session.SessionTransactionExpired { transaction: _, observed_at: _ } => "the login transaction is expired"
+    gunbc.auth.session.SessionTransactionNonceMismatch { transaction_nonce: _, token_nonce: _ } => "the ID token's nonce does not answer the login transaction"
   }
 }
 
-fn auth_logout_response(instance: HostDashboardInstance, request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>) -> ServeHttpResponse {
+fn auth_logout_response(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, request: extdeps.http.server.ServeHttpRequest<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>) -> extdeps.http.server.ServeHttpResponse {
   let deletion = match request.security.authentication {
-    GoogleOidcSession { session } =>
-      match session_store(instance: instance) {
-        SessionStoreUnready { detail: d } => SessionStoreDeleteRefused { session_id: session.session_id, detail: d }
-        SessionStoreReady { store: sessions } => session_store_delete(store: sessions, session_id: session.session_id)
+    gunbc.auth.request_authentication.GoogleOidcSession { session } =>
+      match gunbc.auth.session_store_root.session_store(instance: instance) {
+        gunbc.auth.session_store_root.SessionStoreUnready { detail: d } => gunbc.auth.session_store.SessionStoreDeleteRefused { session_id: session.session_id, detail: d }
+        gunbc.auth.session_store_root.SessionStoreReady { store: sessions } => gunbc.auth.session_store.session_store_delete(store: sessions, session_id: session.session_id)
       }
-    FabricServiceEvidence { kind: _, authenticated_at: _ } => SessionStoreNothingToDelete { session_id: "none" as NonEmptyStr }
-    HostAccountPeerEvidence { account: _, principal: _ } => SessionStoreNothingToDelete { session_id: "none" as NonEmptyStr }
-    SessionStandingInvalid { standing: _ } => SessionStoreNothingToDelete { session_id: "none" as NonEmptyStr }
-    AuthAbsent => SessionStoreNothingToDelete { session_id: "none" as NonEmptyStr }
+    gunbc.auth.request_authentication.FabricServiceEvidence { kind: _, authenticated_at: _ } => gunbc.auth.session_store.SessionStoreNothingToDelete { session_id: "none" as std.types.NonEmptyStr }
+    gunbc.auth.request_authentication.HostAccountPeerEvidence { account: _, principal: _ } => gunbc.auth.session_store.SessionStoreNothingToDelete { session_id: "none" as std.types.NonEmptyStr }
+    gunbc.auth.request_authentication.SessionStandingInvalid { standing: _ } => gunbc.auth.session_store.SessionStoreNothingToDelete { session_id: "none" as std.types.NonEmptyStr }
+    gunbc.auth.request_authentication.AuthAbsent => gunbc.auth.session_store.SessionStoreNothingToDelete { session_id: "none" as std.types.NonEmptyStr }
   }
   match deletion {
-    SessionStoreDeleted { session_id: _ } =>
+    gunbc.auth.session_store.SessionStoreDeleted { session_id: _ } =>
       serve_text_response_with_headers(
         status: 303,
-        content_type: text_plain_utf8,
+        content_type: extdeps.http.server.text_plain_utf8,
         body: "logged out: the session is deleted\n",
-        headers: [ServeResponseHeaderLocation { location: "/" as NonEmptyStr }, ServeResponseHeaderSetCookie { cookie: session_cookie_clear() }],
+        headers: [extdeps.http.server.ServeResponseHeaderLocation { location: "/" as std.types.NonEmptyStr }, extdeps.http.server.ServeResponseHeaderSetCookie { cookie: gunbc.auth.session.session_cookie_clear() }],
       )
-    SessionStoreNothingToDelete { session_id: _ } =>
+    gunbc.auth.session_store.SessionStoreNothingToDelete { session_id: _ } =>
       serve_text_response_with_headers(
         status: 303,
-        content_type: text_plain_utf8,
+        content_type: extdeps.http.server.text_plain_utf8,
         body: "logged out: no live session was presented\n",
-        headers: [ServeResponseHeaderLocation { location: "/" as NonEmptyStr }, ServeResponseHeaderSetCookie { cookie: session_cookie_clear() }],
+        headers: [extdeps.http.server.ServeResponseHeaderLocation { location: "/" as std.types.NonEmptyStr }, extdeps.http.server.ServeResponseHeaderSetCookie { cookie: gunbc.auth.session.session_cookie_clear() }],
       )
-    SessionStoreDeleteRefused { session_id: _, detail: d } =>
-      serve_text_response(status: 503, content_type: text_plain_utf8, body: join(["logout refused: the session could not be deleted: ", d, "\n"], ""))
+    gunbc.auth.session_store.SessionStoreDeleteRefused { session_id: _, detail: d } =>
+      serve_text_response(status: 503, content_type: extdeps.http.server.text_plain_utf8, body: join(["logout refused: the session could not be deleted: ", d, "\n"], ""))
   }
 }

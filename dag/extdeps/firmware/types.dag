@@ -1,29 +1,19 @@
 module extdeps.firmware.types
 
-import extdeps.board_authority { BoardAuthorityRef }
-import std.nat { Nat }
-import std.measure { ByteSize, byte_size }
-import std.types { Bool, Int, EpochMs, NonEmptyStr, String, List }
-import std.algebra { length }
-import std.optional { Present, Absent }
-import extdeps.crypto.hash { Digest }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalModelScope, ExternalSubjectRef, ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "en.wikipedia.org/wiki/Firmware"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.firmware.types",
       decl_name: "FirmwareReleaseRow",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -31,15 +21,15 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type FirmwareSemanticVersion {
-  major: Nat
-  minor: Nat
-  patch: Nat
+  major: std.nat.Nat
+  minor: std.nat.Nat
+  patch: std.nat.Nat
 }
 
 fn firmware_semantic_version(
-  major: Nat,
-  minor: Nat,
-  patch: Nat,
+  major: std.nat.Nat,
+  minor: std.nat.Nat,
+  patch: std.nat.Nat,
 ) -> FirmwareSemanticVersion {
   FirmwareSemanticVersion {
     major: major,
@@ -69,17 +59,17 @@ type FirmwareImageKind
   | PicmgHpmImage
 
 type FirmwareReleaseRow {
-  board: BoardAuthorityRef
+  board: extdeps.board_authority.BoardAuthorityRef
   target: FirmwareTarget
   version: FirmwareSemanticVersion
-  released_on: EpochMs
+  released_on: std.types.EpochMs
   image_kind: FirmwareImageKind
-  image_uri: Uri
-  image_bytes: ByteSize
-  image_digest: Digest?
-  release_notes: NonEmptyStr
+  image_uri: extdeps.uri.Uri
+  image_bytes: std.measure.ByteSize
+  image_digest: extdeps.crypto.hash.Digest?
+  release_notes: std.types.NonEmptyStr
   prerequisite: FirmwarePrerequisite
-  authority: ExternalAuthority
+  authority: extdeps.external_authority.ExternalAuthority
 }
 
 type FirmwarePrerequisite
@@ -103,16 +93,16 @@ type FirmwareApplicabilityVerdict
 
 type FirmwarePushOutcome
   = PushAcceptedByTarget
-  | PushRefusedByTarget { diagnostic: NonEmptyStr }
+  | PushRefusedByTarget { diagnostic: std.types.NonEmptyStr }
 
 type FirmwarePrerequisiteObservation {
-  board: BoardAuthorityRef
+  board: extdeps.board_authority.BoardAuthorityRef
   subject: FirmwareTarget
   image_kind: FirmwareImageKind
   gating_target: FirmwareTarget
   gating_version: FirmwareSemanticVersion
   outcome: FirmwarePushOutcome
-  observed_at: EpochMs
+  observed_at: std.types.EpochMs
 }
 
 type PrerequisiteEvidenceVerdict
@@ -143,19 +133,19 @@ fn lower_version(
 }
 
 fn highest_refused_version(
-  observations: List<FirmwarePrerequisiteObservation>,
+  observations: std.types.List<FirmwarePrerequisiteObservation>,
 ) -> FirmwareSemanticVersion? {
   fold(
     observations,
-    init: Absent,
+    init: std.optional.Absent,
     f: (acc, observation) =>
       match observation.outcome {
         PushAcceptedByTarget => acc
         PushRefusedByTarget { diagnostic: _ } =>
           match acc {
-            Absent => Present { value: observation.gating_version }
-            Present { value: current } =>
-              Present {
+            std.optional.Absent => std.optional.Present { value: observation.gating_version }
+            std.optional.Present { value: current } =>
+              std.optional.Present {
                 value: higher_version(a: current, b: observation.gating_version),
               }
           }
@@ -164,19 +154,19 @@ fn highest_refused_version(
 }
 
 fn lowest_accepted_version(
-  observations: List<FirmwarePrerequisiteObservation>,
+  observations: std.types.List<FirmwarePrerequisiteObservation>,
 ) -> FirmwareSemanticVersion? {
   fold(
     observations,
-    init: Absent,
+    init: std.optional.Absent,
     f: (acc, observation) =>
       match observation.outcome {
         PushRefusedByTarget { diagnostic: _ } => acc
         PushAcceptedByTarget =>
           match acc {
-            Absent => Present { value: observation.gating_version }
-            Present { value: current } =>
-              Present {
+            std.optional.Absent => std.optional.Present { value: observation.gating_version }
+            std.optional.Present { value: current } =>
+              std.optional.Present {
                 value: lower_version(a: current, b: observation.gating_version),
               }
           }
@@ -216,7 +206,7 @@ fn prerequisite_observation_contradicts(
 
 fn prerequisite_contradiction(
   minimum: FirmwareSemanticVersion,
-  observations: List<FirmwarePrerequisiteObservation>,
+  observations: std.types.List<FirmwarePrerequisiteObservation>,
 ) -> PrerequisiteEvidenceVerdict {
   fold(
     observations,
@@ -235,7 +225,7 @@ fn prerequisite_contradiction(
 
 fn prerequisite_evidence_verdict(
   minimum: FirmwareSemanticVersion,
-  observations: List<FirmwarePrerequisiteObservation>,
+  observations: std.types.List<FirmwarePrerequisiteObservation>,
 ) -> PrerequisiteEvidenceVerdict {
   match prerequisite_contradiction(minimum: minimum, observations: observations) {
     PrerequisiteContradictedByAcceptanceBelowMinimum { accepted_at: a } =>
@@ -248,9 +238,9 @@ fn prerequisite_evidence_verdict(
 }
 
 fn prerequisite_evidence_uncontradicted(
-  observations: List<FirmwarePrerequisiteObservation>,
+  observations: std.types.List<FirmwarePrerequisiteObservation>,
 ) -> PrerequisiteEvidenceVerdict {
-  match length(observations) {
+  match std.algebra.length(observations) {
     0 => PrerequisiteEvidenceAbsent
     _ =>
       PrerequisiteConsistentUpperBound {
@@ -281,8 +271,8 @@ fn firmware_release_applicability(
     NoFirmwarePrerequisite => FirmwareApplicable
     RequiresMinimumTargetFirmware { target: t, minimum: m } =>
       match observed {
-        Absent => FirmwarePrerequisiteUnobserved { target: t, minimum: m }
-        Present { value: v } =>
+        std.optional.Absent => FirmwarePrerequisiteUnobserved { target: t, minimum: m }
+        std.optional.Present { value: v } =>
           if firmware_semantic_version_at_least(observed: v, minimum: m) {
             FirmwareApplicable
           } else {

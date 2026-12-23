@@ -1,44 +1,37 @@
 module product.printed_chassis.board_seat
-import std.types {Int,List,NonEmptyStr}
-import std.measure {Micrometer,micrometer,micrometer_count}
-import extdeps.boards.asrock_rack {asrock_altrad8ud_socket_placement}
-import extdeps.boards.types {standoff_placement,StandoffAdmitted,StandoffProhibited}
-import extdeps.standards.motherboard_mounting_grid {standard_mounting_grid_locations}
-import product.printed_chassis.cassette_layout {current_layout}
-import product.printed_chassis.cassette_profiles {altra_profile}
-import product.printed_chassis.board_mechanical_reference {StandardLocationReference,ImageLocationReference,MountingReferencePending}
 
 type SeatPost {x:Int,z:Int}
 type SeatWindow {x0:Int,x1:Int,z0:Int,z1:Int}
-type BoardSeat = BoardSeatReady {posts:List<SeatPost>,window:SeatWindow} | BoardSeatRefused {cause:NonEmptyStr}
+type BoardSeat = BoardSeatReady {posts:std.types.List<SeatPost>,window:SeatWindow} | BoardSeatRefused {cause:std.types.NonEmptyStr}
 
-fn um(m:Micrometer) -> Int {micrometer_count(m:m) as Int}
-fn tray_x(along:Micrometer) -> Int {um(m:current_layout().board_width)/2-um(m:along)}
-fn tray_z(depth:Micrometer) -> Int {um(m:depth)-um(m:current_layout().board_depth)/2}
+fn um(m:std.measure.Micrometer) -> Int {std.measure.micrometer_count(m:m) as Int}
+fn tray_x(along:std.measure.Micrometer) -> Int {um(m:product.printed_chassis.cassette_layout.current_layout().board_width)/2-um(m:along)}
+fn tray_z(depth:std.measure.Micrometer) -> Int {um(m:depth)-um(m:product.printed_chassis.cassette_layout.current_layout().board_depth)/2}
 
-data seat_post_height:Micrometer = micrometer(count: 6350)
-data seat_post_diameter:Micrometer = micrometer(count: 8000)
-data seat_post_pilot_depth:Micrometer = micrometer(count: 10000)
-data backplate_window_margin:Micrometer = micrometer(count: 10000)
+data seat_post_height:std.measure.Micrometer = std.measure.micrometer(count: 6350)
+data seat_post_diameter:std.measure.Micrometer = std.measure.micrometer(count: 8000)
+data seat_post_pilot_depth:std.measure.Micrometer = std.measure.micrometer(count: 10000)
+data backplate_window_margin:std.measure.Micrometer = std.measure.micrometer(count: 10000)
 
-fn admitted_posts(rows:List<SeatPost>) -> BoardSeat {
+fn admitted_posts(rows:std.types.List<SeatPost>) -> BoardSeat {
  if count(rows)==0 {BoardSeatRefused {cause:"The board's roster admits no post, so the tray has nothing to seat it on."}} else {BoardSeatReady {posts:rows,window:socket_window()}}
 }
 fn socket_window() -> SeatWindow {
- let s=asrock_altrad8ud_socket_placement
+ let s=extdeps.boards.asrock_rack.asrock_altrad8ud_socket_placement
  let m=um(m:backplate_window_margin)
  SeatWindow {x0:tray_x(along:s.attachment_holes_along_max)-m,x1:tray_x(along:s.attachment_holes_along_min)+m,z0:tray_z(depth:s.attachment_holes_depth_min)-m,z1:tray_z(depth:s.attachment_holes_depth_max)+m}
 }
 fn altra_seat() -> BoardSeat {
- match altra_profile.mounting {
- StandardLocationReference {roster:r}=>{
-  let grid=standard_mounting_grid_locations(grid:r.grid)
-  let admitted=filter(r.locations,c=>match standoff_placement(standing:c.standing) {StandoffAdmitted=>true StandoffProhibited {cause:_}=>false})
+ match product.printed_chassis.cassette_profiles.altra_profile.mounting {
+ product.printed_chassis.board_mechanical_reference.StandardLocationReference {roster:r}=>{
+  let grid=extdeps.standards.motherboard_mounting_grid.standard_mounting_grid_locations(grid:r.grid)
+  let admitted=filter(r.locations,c=>match extdeps.boards.types.standoff_placement(standing:c.standing) {extdeps.boards.types.StandoffAdmitted=>true extdeps.boards.types.StandoffProhibited {cause:_}=>false})
   admitted_posts(rows:flat_map(admitted,c=>map(filter(grid,m=>m.id==c.location),m=>SeatPost {x:tray_x(along:m.along_rear_edge),z:tray_z(depth:m.depth_from_rear_edge)})))
  }
- ImageLocationReference {reading:_}=>BoardSeatRefused {cause:"An image-estimated hole map admits no post."}
- MountingReferencePending {read_obligation:o}=>BoardSeatRefused {cause:o}
+ product.printed_chassis.board_mechanical_reference.ImageLocationReference {reading:_}=>BoardSeatRefused {cause:"An image-estimated hole map admits no post."}
+ product.printed_chassis.board_mechanical_reference.MeasuredLocationReference {reading:_}=>BoardSeatRefused {cause:"A measured keyhole map leaves the fastening undetermined, so it admits no post yet."}
+ product.printed_chassis.board_mechanical_reference.MountingReferencePending {read_obligation:o}=>BoardSeatRefused {cause:o}
  }
 }
-fn seat_posts() -> List<SeatPost> {match altra_seat() {BoardSeatReady {posts:p,window:_}=>p BoardSeatRefused {cause:_}=>[]}}
-fn seat_windows() -> List<SeatWindow> {match altra_seat() {BoardSeatReady {posts:_,window:w}=>[w] BoardSeatRefused {cause:_}=>[]}}
+fn seat_posts() -> std.types.List<SeatPost> {match altra_seat() {BoardSeatReady {posts:p,window:_}=>p BoardSeatRefused {cause:_}=>[]}}
+fn seat_windows() -> std.types.List<SeatWindow> {match altra_seat() {BoardSeatReady {posts:_,window:w}=>[w] BoardSeatRefused {cause:_}=>[]}}

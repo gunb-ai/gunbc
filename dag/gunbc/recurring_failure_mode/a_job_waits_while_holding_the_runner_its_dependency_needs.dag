@@ -1,15 +1,10 @@
 module gunbc.recurring_failure_mode.a_job_waits_while_holding_the_runner_its_dependency_needs
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable, StructurallyGuaranteed }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data a_job_waits_while_holding_the_runner_its_dependency_needs: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_job_waits_while_holding_the_runner_its_dependency_needs" as NonEmptyStr,
+data a_job_waits_while_holding_the_runner_its_dependency_needs: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_job_waits_while_holding_the_runner_its_dependency_needs" as std.types.NonEmptyStr,
 
-  rung: RungRead { found_at: FoundOnRung { rung: Mitigatable }, standing: BelowCeiling { current: FoundOnRung { rung: Mitigatable }, ceiling: StructurallyGuaranteed, blocker: ClimbableButUnbuilt, trigger_capability: "two rungs, in order. To MechanicallyPreventable for the whole class: (a) the capability of reading, for every job that waits on another run, the runner labels that run's jobs require, so generation refuses a wait placed on any runner the awaited run can need (the grant's wait is already refused this way), AND (b) an approval transport for the gcp-iam request that is reachable off srv1 over the API, so the iam await can sit on a GitHub-hosted job like the grant await does -- until (b) exists, the iam path keeps the class at Mitigatable by the minimum-across-paths rule. To StructurallyGuaranteed: the wait's placement checked against the awaited run's runners by construction, not per-rule." } },
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, standing: gunbc.recurring_failure_mode.BelowCeiling { current: gunbc.recurring_failure_mode.FoundOnRung { rung: gunbc.guarantee_rung.Mitigatable }, ceiling: gunbc.guarantee_rung.StructurallyGuaranteed, blocker: gunbc.rung_climb.ClimbableButUnbuilt, trigger_capability: "two rungs, in order. To MechanicallyPreventable for the whole class: (a) the capability of reading, for every job that waits on another run, the runner labels that run's jobs require, so generation refuses a wait placed on any runner the awaited run can need (the grant's wait is already refused this way), AND (b) an approval transport for the gcp-iam request that is reachable off srv1 over the API, so the iam await can sit on a GitHub-hosted job like the grant await does -- until (b) exists, the iam path keeps the class at Mitigatable by the minimum-across-paths rule. To StructurallyGuaranteed: the wait's placement checked against the awaited run's runners by construction, not per-rule." } },
 
   receipts: [
     "INVALID STATE: a job holds a runner slot while it waits for another run to finish, and that other run has a job that needs the same runner. With one slot online, neither can progress until a timeout.",
@@ -26,8 +21,8 @@ data a_job_waits_while_holding_the_runner_its_dependency_needs: RecurringFailure
   ],
 
   evidence: [
-    DeclarationRef { module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_branch_run_grant_await_job", field: WholeDeclaration },
-    DeclarationRef { module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_grant_wait_placement_refusal", field: WholeDeclaration },
-    DeclarationRef { module_path: "test.claim.fleet_converge_run_scoped_coverage_witness", decl_name: "the_grant_wait_holds_no_fleet_runner_and_a_wait_on_srv1_refuses", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_branch_run_grant_await_job", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "fleet_converge_grant_wait_placement_refusal", field: std.decl_ref.WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "test.claim.fleet_converge_run_scoped_coverage_witness", decl_name: "the_grant_wait_holds_no_fleet_runner_and_a_wait_on_srv1_refuses", field: std.decl_ref.WholeDeclaration },
   ],
 }

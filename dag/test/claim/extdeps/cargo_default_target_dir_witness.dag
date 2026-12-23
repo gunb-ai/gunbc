@@ -1,36 +1,26 @@
 module test.claim.extdeps.cargo_default_target_dir_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool }
-import extdeps.rust.cargo {
-  cargo_default_dev_profile,
-  cargo_default_profile_dir,
-  cargo_default_release_dir,
-  cargo_default_release_dir_rel,
-  cargo_default_target_dir,
-  cargo_profile_dir_under_target_dir,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn cargo_default_target_dir_is_target_under_the_build_root() -> Bool {
-  cargo_default_target_dir(build_root: "/work/repo") == "/work/repo/target"
-    && cargo_default_target_dir(build_root: "/w") == "/w/target"
+  extdeps.rust.cargo.cargo_default_target_dir(build_root: "/work/repo") == "/work/repo/target"
+    && extdeps.rust.cargo.cargo_default_target_dir(build_root: "/w") == "/w/target"
 }
 
 test fn cargo_default_release_dirs_derive_from_the_same_segment() -> Bool {
-  cargo_default_release_dir_rel == "target/release"
-    && cargo_default_release_dir(build_root: "/work/repo") == "/work/repo/target/release"
-    && cargo_default_release_dir(build_root: "") == "/target/release"
+  extdeps.rust.cargo.cargo_default_release_dir_rel == "target/release"
+    && extdeps.rust.cargo.cargo_default_release_dir(build_root: "/work/repo") == "/work/repo/target/release"
+    && extdeps.rust.cargo.cargo_default_release_dir(build_root: "") == "/target/release"
 }
 
 test fn cargo_profile_faces_derive_from_the_same_segment() -> Bool {
-  cargo_default_dev_profile == "debug"
-    && cargo_default_profile_dir(build_root: "/work/repo", profile: cargo_default_dev_profile)
+  extdeps.rust.cargo.cargo_default_dev_profile == "debug"
+    && extdeps.rust.cargo.cargo_default_profile_dir(build_root: "/work/repo", profile: extdeps.rust.cargo.cargo_default_dev_profile)
          == "/work/repo/target/debug"
-    && cargo_default_profile_dir(build_root: "/work/repo", profile: "release") == "/work/repo/target/release"
-    && cargo_default_release_dir(build_root: "/work/repo")
-         == cargo_default_profile_dir(build_root: "/work/repo", profile: "release")
-    && cargo_profile_dir_under_target_dir(target_dir: "/owned/ab12/target", profile: cargo_default_dev_profile)
+    && extdeps.rust.cargo.cargo_default_profile_dir(build_root: "/work/repo", profile: "release") == "/work/repo/target/release"
+    && extdeps.rust.cargo.cargo_default_release_dir(build_root: "/work/repo")
+         == extdeps.rust.cargo.cargo_default_profile_dir(build_root: "/work/repo", profile: "release")
+    && extdeps.rust.cargo.cargo_profile_dir_under_target_dir(target_dir: "/owned/ab12/target", profile: extdeps.rust.cargo.cargo_default_dev_profile)
          == "/owned/ab12/target/debug"
 }

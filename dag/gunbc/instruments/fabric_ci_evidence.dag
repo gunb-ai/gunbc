@@ -1,20 +1,5 @@
 module gunbc.instruments.fabric_ci_evidence
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.optional { Present, Absent }
-import std.error_primitives { Ok, Err }
-import std.unicode.scalar { NotUnicodeScalar, from_code_point }
-import extdeps.numeric.base16 { base16_word_value }
-import std.content_hash { ContentHash, content_hash_of_value }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.instruments.fabric_ci_evidence_projection_fixture {
-  FabricCiCalibrationProjection,
-  FabricCiCalibrationAlpha,
-  FabricCiCalibrationBeta,
-  fabric_ci_calibration_projection_wire,
-}
-import std.host_text { chars }
 
 type FabricCiEvidenceRole
   = FabricCiAssertionRole
@@ -23,11 +8,11 @@ type FabricCiEvidenceRole
   | FabricCiHostDriverRole
 
 type FabricCiEvidenceContract {
-  roles: List<FabricCiEvidenceRole>
-  assertion_result: NonEmptyStr
-  transport_result: NonEmptyStr
-  projection_requirement: NonEmptyStr
-  host_driver_authority: NonEmptyStr
+  roles: std.types.List<FabricCiEvidenceRole>
+  assertion_result: std.types.NonEmptyStr
+  transport_result: std.types.NonEmptyStr
+  projection_requirement: std.types.NonEmptyStr
+  host_driver_authority: std.types.NonEmptyStr
 }
 
 data fabric_ci_evidence_contract: FabricCiEvidenceContract = {
@@ -38,17 +23,17 @@ data fabric_ci_evidence_contract: FabricCiEvidenceContract = {
   host_driver_authority: "status-and-sequence-only"
 }
 
-data fabric_ci_evidence_wire_prefix: NonEmptyStr = "FCIE0X"
+data fabric_ci_evidence_wire_prefix: std.types.NonEmptyStr = "FCIE0X"
 
 type FabricCiEvidenceDecode
-  = FabricCiEvidenceDecoded { value: NonEmptyStr }
+  = FabricCiEvidenceDecoded { value: std.types.NonEmptyStr }
   | FabricCiEvidenceUndecodable { cause: FabricCiDecodeRefusal }
 
 type FabricCiDecodeRefusal
   = FabricCiWireUnframed
   | FabricCiWireEmpty
   | FabricCiWordNotHex { at: Int }
-  | FabricCiWordNotScalar { at: Int, cause: NotUnicodeScalar }
+  | FabricCiWordNotScalar { at: Int, cause: std.unicode.scalar.NotUnicodeScalar }
 
 fn fabric_ci_hex_digit(n: Int) -> String {
   substring(s: "0123456789ABCDEF", start: n, end: n + 1)
@@ -65,28 +50,28 @@ fn fabric_ci_hex_scalar(cp: Int) -> String {
   ], "")
 }
 
-fn fabric_ci_evidence_wire(value: NonEmptyStr) -> String {
-  fold(chars(value as String), init: fabric_ci_evidence_wire_prefix as String, f: fn(acc, cp) {
+fn fabric_ci_evidence_wire(value: std.types.NonEmptyStr) -> String {
+  fold(std.host_text.chars(value as String), init: fabric_ci_evidence_wire_prefix as String, f: fn(acc, cp) {
     concat(acc, fabric_ci_hex_scalar(cp: cp))
   })
 }
 
-fn fabric_ci_framed_coordinate(value: NonEmptyStr) -> NonEmptyStr {
-  join([to_string(value.length()), ":", value as String], "") as NonEmptyStr
+fn fabric_ci_framed_coordinate(value: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  join([to_string(value.length()), ":", value as String], "") as std.types.NonEmptyStr
 }
 
-fn fabric_ci_framed_coordinates(values: List<NonEmptyStr>) -> NonEmptyStr {
-  fold(values, init: join(["coordinates:", to_string(values.length()), ":"], "") as NonEmptyStr, f: fn(acc, value) {
-    concat(acc, fabric_ci_framed_coordinate(value: value)) as NonEmptyStr
+fn fabric_ci_framed_coordinates(values: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr {
+  fold(values, init: join(["coordinates:", to_string(values.length()), ":"], "") as std.types.NonEmptyStr, f: fn(acc, value) {
+    concat(acc, fabric_ci_framed_coordinate(value: value)) as std.types.NonEmptyStr
   })
 }
 
-fn fabric_ci_shell_crossing_coordinates_hash(values: List<NonEmptyStr>) -> ContentHash {
-  content_hash_of_value(value: fabric_ci_framed_coordinates(values: values))
+fn fabric_ci_shell_crossing_coordinates_hash(values: std.types.List<std.types.NonEmptyStr>) -> std.content_hash.ContentHash {
+  std.content_hash.content_hash_of_value(value: fabric_ci_framed_coordinates(values: values))
 }
 
 fn fabric_ci_decode_scalar(wire: String, at: Int) -> Int? {
-  base16_word_value(word: substring(s: wire, start: at, end: at + 6), max_digits: 6)
+  extdeps.numeric.base16.base16_word_value(word: substring(s: wire, start: at, end: at + 6), max_digits: 6)
 }
 
 type FabricCiDecodeState
@@ -99,11 +84,11 @@ fn fabric_ci_decode_step(wire: String, at: Int, stop: Int, state: FabricCiDecode
     FabricCiDecodeBuilding { value: value } =>
       if at == stop { FabricCiDecodeBuilding { value: value } } else {
         match fabric_ci_decode_scalar(wire: wire, at: at) {
-          Absent => FabricCiDecodeRefused { cause: FabricCiWordNotHex { at: at } }
-          Present { value: cp } =>
-            match from_code_point(cp: cp) {
-              Err { value: n } => FabricCiDecodeRefused { cause: FabricCiWordNotScalar { at: at, cause: n } }
-              Ok { value: text } => fabric_ci_decode_step(wire: wire, at: at + 6, stop: stop, state: FabricCiDecodeBuilding { value: concat(value, text) })
+          std.optional.Absent => FabricCiDecodeRefused { cause: FabricCiWordNotHex { at: at } }
+          std.optional.Present { value: cp } =>
+            match std.unicode.scalar.from_code_point(cp: cp) {
+              std.error_primitives.Err { value: n } => FabricCiDecodeRefused { cause: FabricCiWordNotScalar { at: at, cause: n } }
+              std.error_primitives.Ok { value: text } => fabric_ci_decode_step(wire: wire, at: at + 6, stop: stop, state: FabricCiDecodeBuilding { value: concat(value, text) })
             }
         }
       }
@@ -120,17 +105,17 @@ fn decode_fabric_ci_evidence_wire(wire: String) -> FabricCiEvidenceDecode {
     match fabric_ci_decode_step(wire: wire, at: prefix_len, stop: wire.length(), state: FabricCiDecodeBuilding { value: "" }) {
       FabricCiDecodeRefused { cause: c } => FabricCiEvidenceUndecodable { cause: c }
       FabricCiDecodeBuilding { value: "" } => FabricCiEvidenceUndecodable { cause: FabricCiWireEmpty }
-      FabricCiDecodeBuilding { value: value } => FabricCiEvidenceDecoded { value: value as NonEmptyStr }
+      FabricCiDecodeBuilding { value: value } => FabricCiEvidenceDecoded { value: value as std.types.NonEmptyStr }
     }
   }
 }
 
-fn fabric_ci_calibration_assertion_success() -> ProcessExit { ExitSuccess }
+fn fabric_ci_calibration_assertion_success() -> std.process.ProcessExit { std.process.ExitSuccess }
 
 fn fabric_ci_calibration_bool_must_refuse() -> Bool { true }
 
-fn fabric_ci_calibration_raw_coproduct_must_not_cross() -> FabricCiCalibrationProjection {
-  FabricCiCalibrationAlpha { payload: "raw-coproduct" }
+fn fabric_ci_calibration_raw_coproduct_must_not_cross() -> gunbc.instruments.fabric_ci_evidence_projection_fixture.FabricCiCalibrationProjection {
+  gunbc.instruments.fabric_ci_evidence_projection_fixture.FabricCiCalibrationAlpha { payload: "raw-coproduct" }
 }
 
 fn fabric_ci_calibration_diagnostic_forgery(path: String) -> String {
@@ -138,74 +123,74 @@ fn fabric_ci_calibration_diagnostic_forgery(path: String) -> String {
 }
 
 fn fabric_ci_calibration_alpha_wire() -> String {
-  fabric_ci_evidence_wire(value: fabric_ci_calibration_projection_wire(value: FabricCiCalibrationAlpha { payload: "apostrophe-' newline-\n delimiter-|" }) as NonEmptyStr)
+  fabric_ci_evidence_wire(value: gunbc.instruments.fabric_ci_evidence_projection_fixture.fabric_ci_calibration_projection_wire(value: gunbc.instruments.fabric_ci_evidence_projection_fixture.FabricCiCalibrationAlpha { payload: "apostrophe-' newline-\n delimiter-|" }) as std.types.NonEmptyStr)
 }
 
 fn fabric_ci_calibration_beta_wire() -> String {
-  fabric_ci_evidence_wire(value: fabric_ci_calibration_projection_wire(value: FabricCiCalibrationBeta { payload: "different-value" }) as NonEmptyStr)
+  fabric_ci_evidence_wire(value: gunbc.instruments.fabric_ci_evidence_projection_fixture.fabric_ci_calibration_projection_wire(value: gunbc.instruments.fabric_ci_evidence_projection_fixture.FabricCiCalibrationBeta { payload: "different-value" }) as std.types.NonEmptyStr)
 }
 
-fn fabric_ci_write_wire(path: String, wire: String) -> ProcessExit {
-  let written = Filesystem.Write(path: path, content: wire)
-  if !written.success { exit_failure(reason: concat("FCI-EVIDENCE-0 value write refused: ", written.error)) }
-  else if written.path != path { exit_failure(reason: "FCI-EVIDENCE-0 value write reported a different path") }
-  else if written.bytes_written != wire.length() { exit_failure(reason: "FCI-EVIDENCE-0 value write reported a different byte count") }
-  else { ExitSuccess }
+fn fabric_ci_write_wire(path: String, wire: String) -> std.process.ProcessExit {
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: wire)
+  if !written.success { std.process.exit_failure(reason: concat("FCI-EVIDENCE-0 value write refused: ", written.error)) }
+  else if written.path != path { std.process.exit_failure(reason: "FCI-EVIDENCE-0 value write reported a different path") }
+  else if written.bytes_written != wire.length() { std.process.exit_failure(reason: "FCI-EVIDENCE-0 value write reported a different byte count") }
+  else { std.process.ExitSuccess }
 }
 
-fn fabric_ci_calibration_transport_alpha(path: String) -> ProcessExit {
+fn fabric_ci_calibration_transport_alpha(path: String) -> std.process.ProcessExit {
   fabric_ci_write_wire(path: path, wire: fabric_ci_calibration_alpha_wire())
 }
 
-fn fabric_ci_calibration_transport_beta(path: String) -> ProcessExit {
+fn fabric_ci_calibration_transport_beta(path: String) -> std.process.ProcessExit {
   fabric_ci_write_wire(path: path, wire: fabric_ci_calibration_beta_wire())
 }
 
-fn fabric_ci_calibration_transport_ignores_write_failure(path: String) -> ProcessExit {
-  let ignored = Filesystem.Write(path: "/proc/fci-evidence-ignored-write", content: fabric_ci_calibration_alpha_wire())
-  ExitSuccess
+fn fabric_ci_calibration_transport_ignores_write_failure(path: String) -> std.process.ProcessExit {
+  let ignored = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/proc/fci-evidence-ignored-write", content: fabric_ci_calibration_alpha_wire())
+  std.process.ExitSuccess
 }
 
-fn fabric_ci_calibration_assert_transport(wire: String) -> ProcessExit {
+fn fabric_ci_calibration_assert_transport(wire: String) -> std.process.ProcessExit {
   match decode_fabric_ci_evidence_wire(wire: wire) {
-    FabricCiEvidenceUndecodable { cause: _ } => exit_failure(reason: "FCI-EVIDENCE-0 transport undecodable")
+    FabricCiEvidenceUndecodable { cause: _ } => std.process.exit_failure(reason: "FCI-EVIDENCE-0 transport undecodable")
     FabricCiEvidenceDecoded { value: decoded } =>
-      if (decoded as String) == fabric_ci_calibration_projection_wire(value: FabricCiCalibrationAlpha { payload: "apostrophe-' newline-\n delimiter-|" }) {
-        ExitSuccess
-      } else { exit_failure(reason: "FCI-EVIDENCE-0 transported bytes changed") }
+      if (decoded as String) == gunbc.instruments.fabric_ci_evidence_projection_fixture.fabric_ci_calibration_projection_wire(value: (gunbc.instruments.fabric_ci_evidence_projection_fixture.FabricCiCalibrationAlpha { payload: "apostrophe-' newline-\n delimiter-|" })) {
+        std.process.ExitSuccess
+      } else { std.process.exit_failure(reason: "FCI-EVIDENCE-0 transported bytes changed") }
   }
 }
 
-fn fabric_ci_calibration_collapsed_projection_must_red() -> ProcessExit {
-  let alpha = fabric_ci_calibration_projection_wire(value: FabricCiCalibrationAlpha { payload: "same" })
-  let beta = fabric_ci_calibration_projection_wire(value: FabricCiCalibrationBeta { payload: "same" })
+fn fabric_ci_calibration_collapsed_projection_must_red() -> std.process.ProcessExit {
+  let alpha = gunbc.instruments.fabric_ci_evidence_projection_fixture.fabric_ci_calibration_projection_wire(value: gunbc.instruments.fabric_ci_evidence_projection_fixture.FabricCiCalibrationAlpha { payload: "same" })
+  let beta = gunbc.instruments.fabric_ci_evidence_projection_fixture.fabric_ci_calibration_projection_wire(value: gunbc.instruments.fabric_ci_evidence_projection_fixture.FabricCiCalibrationBeta { payload: "same" })
   if alpha == beta || starts_with(alpha, prefix: beta) || starts_with(beta, prefix: alpha) {
-    ExitSuccess
-  } else { exit_failure(reason: "FCI-EVIDENCE-0 decisive red: projection arms remain distinct") }
+    std.process.ExitSuccess
+  } else { std.process.exit_failure(reason: "FCI-EVIDENCE-0 decisive red: projection arms remain distinct") }
 }
 
-fn fabric_ci_calibration_assert_beta_transport(wire: String) -> ProcessExit {
+fn fabric_ci_calibration_assert_beta_transport(wire: String) -> std.process.ProcessExit {
   match decode_fabric_ci_evidence_wire(wire: wire) {
-    FabricCiEvidenceUndecodable { cause: _ } => exit_failure(reason: "FCI-EVIDENCE-0 beta transport undecodable")
+    FabricCiEvidenceUndecodable { cause: _ } => std.process.exit_failure(reason: "FCI-EVIDENCE-0 beta transport undecodable")
     FabricCiEvidenceDecoded { value: decoded } =>
-      if (decoded as String) == fabric_ci_calibration_projection_wire(value: FabricCiCalibrationBeta { payload: "different-value" }) { ExitSuccess }
-      else { exit_failure(reason: "FCI-EVIDENCE-0 status did not distinguish transported values") }
+      if (decoded as String) == gunbc.instruments.fabric_ci_evidence_projection_fixture.fabric_ci_calibration_projection_wire(value: (gunbc.instruments.fabric_ci_evidence_projection_fixture.FabricCiCalibrationBeta { payload: "different-value" })) { std.process.ExitSuccess }
+      else { std.process.exit_failure(reason: "FCI-EVIDENCE-0 status did not distinguish transported values") }
   }
 }
 
 type FabricCiCalibrationStep
-  = FabricCiCalibrationExpectStatus { function: NonEmptyStr, status: Int }
-  | FabricCiCalibrationTransportAssert { producer: NonEmptyStr, coordinate: NonEmptyStr, assertion: NonEmptyStr }
-  | FabricCiCalibrationTransportCrossRed { producer: NonEmptyStr, coordinate: NonEmptyStr, wrong_assertion: NonEmptyStr }
-  | FabricCiCalibrationDiagnosticNotChannel { function: NonEmptyStr, coordinate: NonEmptyStr }
-  | FabricCiCalibrationAlteredByteRed { producer: NonEmptyStr, coordinate: NonEmptyStr, assertion: NonEmptyStr }
-  | FabricCiCalibrationAssertionRed { function: NonEmptyStr }
-  | FabricCiCalibrationWriteFailureRed { function: NonEmptyStr, path: NonEmptyStr }
-  | FabricCiCalibrationIgnoredWriteRed { function: NonEmptyStr, coordinate: NonEmptyStr }
-  | FabricCiCalibrationDeleteProjectionArmRed { subject: NonEmptyStr, selector: NonEmptyStr }
-  | FabricCiCalibrationFinalAssertion { function: NonEmptyStr }
+  = FabricCiCalibrationExpectStatus { function: std.types.NonEmptyStr, status: Int }
+  | FabricCiCalibrationTransportAssert { producer: std.types.NonEmptyStr, coordinate: std.types.NonEmptyStr, assertion: std.types.NonEmptyStr }
+  | FabricCiCalibrationTransportCrossRed { producer: std.types.NonEmptyStr, coordinate: std.types.NonEmptyStr, wrong_assertion: std.types.NonEmptyStr }
+  | FabricCiCalibrationDiagnosticNotChannel { function: std.types.NonEmptyStr, coordinate: std.types.NonEmptyStr }
+  | FabricCiCalibrationAlteredByteRed { producer: std.types.NonEmptyStr, coordinate: std.types.NonEmptyStr, assertion: std.types.NonEmptyStr }
+  | FabricCiCalibrationAssertionRed { function: std.types.NonEmptyStr }
+  | FabricCiCalibrationWriteFailureRed { function: std.types.NonEmptyStr, path: std.types.NonEmptyStr }
+  | FabricCiCalibrationIgnoredWriteRed { function: std.types.NonEmptyStr, coordinate: std.types.NonEmptyStr }
+  | FabricCiCalibrationDeleteProjectionArmRed { subject: std.types.NonEmptyStr, selector: std.types.NonEmptyStr }
+  | FabricCiCalibrationFinalAssertion { function: std.types.NonEmptyStr }
 
-fn fabric_ci_calibration_steps() -> List<FabricCiCalibrationStep> {
+fn fabric_ci_calibration_steps() -> std.types.List<FabricCiCalibrationStep> {
   [
     FabricCiCalibrationExpectStatus { function: "fabric_ci_calibration_assertion_success", status: 0 },
     FabricCiCalibrationExpectStatus { function: "fabric_ci_calibration_bool_must_refuse", status: 2 },

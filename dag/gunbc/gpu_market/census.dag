@@ -1,47 +1,24 @@
 module gunbc.gpu_market.census
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.measure { Bandwidth, ByteSize, Milliwatt, mebibyte, mebibyte_to_byte_size }
-import std.algebra { string_contains }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.storage.types { PcieLink }
-import extdeps.vendor { Vendor }
-import extdeps.hardware { Hardware }
-import extdeps.vendor.nvidia { nvidia }
-import extdeps.vendor.amd { amd }
-import extdeps.vendor.intel { intel }
-import extdeps.wikipedia.gpu_spec_table {
-  WikipediaGpuSpecPage,
-  WikipediaGpuSpecRow,
-  WikipediaMemoryCell,
-  WikipediaBandwidthCell,
-  WikipediaSpecTable,
-  WikipediaNonSpecTable,
-}
-import extdeps.wikipedia.list_of_nvidia_graphics_processing_units { list_of_nvidia_graphics_processing_units_page }
-import extdeps.wikipedia.list_of_amd_graphics_processing_units { list_of_amd_graphics_processing_units_page }
-import extdeps.wikipedia.amd_instinct { amd_instinct_page }
-import extdeps.wikipedia.list_of_intel_graphics_processing_units { list_of_intel_graphics_processing_units_page }
 
-data census_as_of: NonEmptyStr = "2026-10-27"
+data census_as_of: std.types.NonEmptyStr = "2026-10-27"
 
 type CensusSourcePage {
-  vendor: Vendor<Hardware>
-  page: WikipediaGpuSpecPage
+  vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
+  page: extdeps.wikipedia.gpu_spec_table.WikipediaGpuSpecPage
 }
 
-data census_sources: List<CensusSourcePage> = [
-  CensusSourcePage { vendor: nvidia, page: list_of_nvidia_graphics_processing_units_page },
-  CensusSourcePage { vendor: amd, page: list_of_amd_graphics_processing_units_page },
-  CensusSourcePage { vendor: amd, page: amd_instinct_page },
-  CensusSourcePage { vendor: intel, page: list_of_intel_graphics_processing_units_page },
+data census_sources: std.types.List<CensusSourcePage> = [
+  CensusSourcePage { vendor: extdeps.vendor.nvidia.nvidia, page: extdeps.wikipedia.list_of_nvidia_graphics_processing_units.list_of_nvidia_graphics_processing_units_page },
+  CensusSourcePage { vendor: extdeps.vendor.amd.amd, page: extdeps.wikipedia.list_of_amd_graphics_processing_units.list_of_amd_graphics_processing_units_page },
+  CensusSourcePage { vendor: extdeps.vendor.amd.amd, page: extdeps.wikipedia.amd_instinct.amd_instinct_page },
+  CensusSourcePage { vendor: extdeps.vendor.intel.intel, page: extdeps.wikipedia.list_of_intel_graphics_processing_units.list_of_intel_graphics_processing_units_page },
 ]
 
 type CensusRowRef {
-  revision: ExternalAuthority
-  table: Nat
-  row: Nat
+  revision: extdeps.external_authority.ExternalAuthority
+  table: std.nat.Nat
+  row: std.nat.Nat
 }
 
 fn census_row_ref_eq(a: CensusRowRef, b: CensusRowRef) -> Bool {
@@ -49,16 +26,16 @@ fn census_row_ref_eq(a: CensusRowRef, b: CensusRowRef) -> Bool {
 }
 
 type CensusCoverage {
-  page: ExternalAuthority
-  heading_marker: NonEmptyStr
-  covered_by: ExternalAuthority
+  page: extdeps.external_authority.ExternalAuthority
+  heading_marker: std.types.NonEmptyStr
+  covered_by: extdeps.external_authority.ExternalAuthority
 }
 
-data census_coverage: List<CensusCoverage> = [
+data census_coverage: std.types.List<CensusCoverage> = [
   CensusCoverage {
-    page: list_of_amd_graphics_processing_units_page.revision,
+    page: extdeps.wikipedia.list_of_amd_graphics_processing_units.list_of_amd_graphics_processing_units_page.revision,
     heading_marker: "Radeon Instinct",
-    covered_by: amd_instinct_page.revision,
+    covered_by: extdeps.wikipedia.amd_instinct.amd_instinct_page.revision,
   },
 ]
 
@@ -70,11 +47,11 @@ type GpuCensusPartition
   | EmbeddedCensus
 
 type CensusPartitionMarker {
-  marker: NonEmptyStr
+  marker: std.types.NonEmptyStr
   partition: GpuCensusPartition
 }
 
-data census_partition_heading_markers: List<CensusPartitionMarker> = [
+data census_partition_heading_markers: std.types.List<CensusPartitionMarker> = [
   CensusPartitionMarker { marker: "Mobile GPUs", partition: MobileGpuCensus },
   CensusPartitionMarker { marker: "Mobile workstation GPUs", partition: MobileGpuCensus },
   CensusPartitionMarker { marker: "> Mobile", partition: MobileGpuCensus },
@@ -85,14 +62,14 @@ data census_partition_heading_markers: List<CensusPartitionMarker> = [
   CensusPartitionMarker { marker: "Embedded", partition: EmbeddedCensus },
 ]
 
-data census_partition_model_markers: List<CensusPartitionMarker> = [
+data census_partition_model_markers: std.types.List<CensusPartitionMarker> = [
   CensusPartitionMarker { marker: "Mobile", partition: MobileGpuCensus },
   CensusPartitionMarker { marker: "Laptop", partition: MobileGpuCensus },
   CensusPartitionMarker { marker: "MXM", partition: MobileModuleCensus },
 ]
-data census_mobile_model_suffixes: List<NonEmptyStr> = ["0M", "1M", "2M", "3M", "4M", "5M", "6M", "7M", "8M", "9M", "Max-Q"]
+data census_mobile_model_suffixes: std.types.List<std.types.NonEmptyStr> = ["0M", "1M", "2M", "3M", "4M", "5M", "6M", "7M", "8M", "9M", "Max-Q"]
 
-data census_partition_memory_markers: List<CensusPartitionMarker> = [
+data census_partition_memory_markers: std.types.List<CensusPartitionMarker> = [
   CensusPartitionMarker { marker: "System shared", partition: WholeSystemCensus },
   CensusPartitionMarker { marker: "from system memory", partition: WholeSystemCensus },
 ]
@@ -101,17 +78,17 @@ type CensusJudgment = SocketedApu | SystemIntegrated | MxmModule
 
 type CensusJudgedRow {
   row: CensusRowRef
-  model_as_stated: NonEmptyStr
+  model_as_stated: std.types.NonEmptyStr
   judgment: CensusJudgment
 }
 
-data census_judged_rows: List<CensusJudgedRow> = [
-  CensusJudgedRow { row: CensusRowRef { revision: amd_instinct_page.revision, table: 1, row: 4 }, model_as_stated: "AMD Instinct MI300A (Antares)", judgment: SocketedApu },
-  CensusJudgedRow { row: CensusRowRef { revision: list_of_amd_graphics_processing_units_page.revision, table: 36, row: 2 }, model_as_stated: "Steam Machine GPU (Navi 33)", judgment: SystemIntegrated },
-  CensusJudgedRow { row: CensusRowRef { revision: list_of_amd_graphics_processing_units_page.revision, table: 73, row: 1 }, model_as_stated: "Radeon Pro 5500 XT (Navi 14)", judgment: SystemIntegrated },
-  CensusJudgedRow { row: CensusRowRef { revision: list_of_amd_graphics_processing_units_page.revision, table: 73, row: 2 }, model_as_stated: "Radeon Pro 5700 (Navi 10)", judgment: SystemIntegrated },
-  CensusJudgedRow { row: CensusRowRef { revision: list_of_amd_graphics_processing_units_page.revision, table: 73, row: 3 }, model_as_stated: "Radeon Pro 5700 XT (Navi 10)", judgment: SystemIntegrated },
-  CensusJudgedRow { row: CensusRowRef { revision: list_of_amd_graphics_processing_units_page.revision, table: 92, row: 2 }, model_as_stated: "FirePro S7100X", judgment: MxmModule },
+data census_judged_rows: std.types.List<CensusJudgedRow> = [
+  CensusJudgedRow { row: CensusRowRef { revision: extdeps.wikipedia.amd_instinct.amd_instinct_page.revision, table: 1, row: 4 }, model_as_stated: "AMD Instinct MI300A (Antares)", judgment: SocketedApu },
+  CensusJudgedRow { row: CensusRowRef { revision: extdeps.wikipedia.list_of_amd_graphics_processing_units.list_of_amd_graphics_processing_units_page.revision, table: 36, row: 2 }, model_as_stated: "Steam Machine GPU (Navi 33)", judgment: SystemIntegrated },
+  CensusJudgedRow { row: CensusRowRef { revision: extdeps.wikipedia.list_of_amd_graphics_processing_units.list_of_amd_graphics_processing_units_page.revision, table: 73, row: 1 }, model_as_stated: "Radeon Pro 5500 XT (Navi 14)", judgment: SystemIntegrated },
+  CensusJudgedRow { row: CensusRowRef { revision: extdeps.wikipedia.list_of_amd_graphics_processing_units.list_of_amd_graphics_processing_units_page.revision, table: 73, row: 2 }, model_as_stated: "Radeon Pro 5700 (Navi 10)", judgment: SystemIntegrated },
+  CensusJudgedRow { row: CensusRowRef { revision: extdeps.wikipedia.list_of_amd_graphics_processing_units.list_of_amd_graphics_processing_units_page.revision, table: 73, row: 3 }, model_as_stated: "Radeon Pro 5700 XT (Navi 10)", judgment: SystemIntegrated },
+  CensusJudgedRow { row: CensusRowRef { revision: extdeps.wikipedia.list_of_amd_graphics_processing_units.list_of_amd_graphics_processing_units_page.revision, table: 92, row: 2 }, model_as_stated: "FirePro S7100X", judgment: MxmModule },
 ]
 
 fn census_judgment_partition(j: CensusJudgment) -> GpuCensusPartition {
@@ -123,7 +100,7 @@ fn census_judgment_partition(j: CensusJudgment) -> GpuCensusPartition {
 }
 
 type CensusPartitionCause
-  = PartitionMarked { marker: NonEmptyStr }
+  = PartitionMarked { marker: std.types.NonEmptyStr }
   | PartitionJudged { judgment: CensusJudgment }
 
 type CensusExclusion
@@ -131,33 +108,33 @@ type CensusExclusion
   | RepeatedHeaderRow { model_as_stated: String }
   | NeverReleased { launch_as_stated: String }
 
-data census_header_model_prefixes: List<NonEmptyStr> = ["Model"]
-data census_never_released_launch_markers: List<NonEmptyStr> = ["Never Released", "Unreleased", "abandoned", "Cancelled", "cancelled"]
+data census_header_model_prefixes: std.types.List<std.types.NonEmptyStr> = ["Model"]
+data census_never_released_launch_markers: std.types.List<std.types.NonEmptyStr> = ["Never Released", "Unreleased", "abandoned", "Cancelled", "cancelled"]
 
 type CensusObligation
   = LaunchNotYetAnnounced { launch_as_stated: String }
   | MemoryCellUnread { memory_as_stated: String? }
   | ModelCellIsAMultiplier { model_as_stated: String }
-  | GpuCountAmbiguous { memory_gpu_count: Nat, bandwidth_gpu_count: Nat }
-  | AliasTargetMissing { covered_by: ExternalAuthority }
+  | GpuCountAmbiguous { memory_gpu_count: std.nat.Nat, bandwidth_gpu_count: std.nat.Nat }
+  | AliasTargetMissing { covered_by: extdeps.external_authority.ExternalAuthority }
 
-data census_unannounced_launch_markers: List<NonEmptyStr> = ["TBA", "TBD"]
-data census_multiplier_model_cells: List<NonEmptyStr> = ["2×"]
+data census_unannounced_launch_markers: std.types.List<std.types.NonEmptyStr> = ["TBA", "TBD"]
+data census_multiplier_model_cells: std.types.List<std.types.NonEmptyStr> = ["2×"]
 
 type CensusCard {
   source: CensusRowRef
-  vendor: Vendor<Hardware>
+  vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>
   model: String
-  launch_year: Nat?
-  gpu_count: Nat
-  memory_per_gpu: ByteSize
-  bandwidth_per_gpu: Bandwidth?
-  board_power: Milliwatt?
-  bus_interface_as_stated: PcieLink?
+  launch_year: std.nat.Nat?
+  gpu_count: std.nat.Nat
+  memory_per_gpu: std.measure.ByteSize
+  bandwidth_per_gpu: std.measure.Bandwidth?
+  board_power: std.measure.Milliwatt?
+  bus_interface_as_stated: extdeps.storage.types.PcieLink?
 }
 
 type CensusDisposition
-  = CensusIncluded { row: CensusRowRef, cards: List<CensusCard> }
+  = CensusIncluded { row: CensusRowRef, cards: std.types.List<CensusCard> }
   | CensusAliasOf { row: CensusRowRef, canonical: CensusRowRef }
   | CensusPartitioned { row: CensusRowRef, partition: GpuCensusPartition, cause: CensusPartitionCause }
   | CensusExcluded { row: CensusRowRef, reason: CensusExclusion }
@@ -173,23 +150,23 @@ fn census_disposition_row(d: CensusDisposition) -> CensusRowRef {
   }
 }
 
-fn census_marker_in(text: String, markers: List<NonEmptyStr>) -> NonEmptyStr? {
-  first(markers |> filter(m => string_contains(s: text, pattern: m as String)))
+fn census_marker_in(text: String, markers: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr? {
+  first(markers |> filter(m => std.algebra.string_contains(s: text, pattern: m as String)))
 }
 
-fn census_partition_marker_in(text: String, markers: List<CensusPartitionMarker>) -> CensusPartitionMarker? {
-  first(markers |> filter(m => string_contains(s: text, pattern: m.marker as String)))
+fn census_partition_marker_in(text: String, markers: std.types.List<CensusPartitionMarker>) -> CensusPartitionMarker? {
+  first(markers |> filter(m => std.algebra.string_contains(s: text, pattern: m.marker as String)))
 }
 
-fn census_prefix_in(text: String, prefixes: List<NonEmptyStr>) -> NonEmptyStr? {
-  first(prefixes |> filter(m => string_contains(s: concat("|", text), pattern: concat("|", m as String))))
+fn census_prefix_in(text: String, prefixes: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr? {
+  first(prefixes |> filter(m => std.algebra.string_contains(s: concat("|", text), pattern: concat("|", m as String))))
 }
 
-fn census_suffix_in(text: String, suffixes: List<NonEmptyStr>) -> NonEmptyStr? {
-  first(suffixes |> filter(m => string_contains(s: concat(text, "|"), pattern: concat(m as String, "|"))))
+fn census_suffix_in(text: String, suffixes: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr? {
+  first(suffixes |> filter(m => std.algebra.string_contains(s: concat(text, "|"), pattern: concat(m as String, "|"))))
 }
 
-fn census_exact_in(text: String, cells: List<NonEmptyStr>) -> NonEmptyStr? {
+fn census_exact_in(text: String, cells: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr? {
   first(cells |> filter(m => text == (m as String)))
 }
 
@@ -200,7 +177,7 @@ fn census_optional_text(t: String?) -> String {
   }
 }
 
-fn census_partition_of(heading: NonEmptyStr, model: String, row: WikipediaGpuSpecRow) -> CensusPartitionMarker? {
+fn census_partition_of(heading: std.types.NonEmptyStr, model: String, row: extdeps.wikipedia.gpu_spec_table.WikipediaGpuSpecRow) -> CensusPartitionMarker? {
   match census_partition_marker_in(text: heading as String, markers: census_partition_heading_markers) {
     Present { value: m } => Present { value: m }
     Absent => match census_partition_marker_in(text: model, markers: census_partition_model_markers) {
@@ -213,20 +190,20 @@ fn census_partition_of(heading: NonEmptyStr, model: String, row: WikipediaGpuSpe
   }
 }
 
-fn census_covering(ref: CensusRowRef, heading: NonEmptyStr) -> ExternalAuthority? {
-  match first(census_coverage |> filter(c => c.page == ref.revision && string_contains(s: heading as String, pattern: c.heading_marker as String))) {
+fn census_covering(ref: CensusRowRef, heading: std.types.NonEmptyStr) -> extdeps.external_authority.ExternalAuthority? {
+  match first(census_coverage |> filter(c => c.page == ref.revision && std.algebra.string_contains(s: heading as String, pattern: c.heading_marker as String))) {
     Present { value: c } => Present { value: c.covered_by }
     Absent => none
   }
 }
 
-fn census_alias_target(covered_by: ExternalAuthority, model: String) -> CensusRowRef? {
+fn census_alias_target(covered_by: extdeps.external_authority.ExternalAuthority, model: String) -> CensusRowRef? {
   match first(census_sources |> filter(s => s.page.revision == covered_by)) {
     Absent => none
     Present { value: s } => first(s.page.tables |> flat_map(t => match t {
-      WikipediaSpecTable { ordinal: o, heading: _, row_count: _, rows: rs } =>
+      extdeps.wikipedia.gpu_spec_table.WikipediaSpecTable { ordinal: o, heading: _, row_count: _, rows: rs } =>
         rs |> filter(r => census_optional_text(t: r.model) == model) |> map(r => CensusRowRef { revision: covered_by, table: o, row: r.ordinal })
-      WikipediaNonSpecTable { ordinal: _, heading: _, reason: _ } => []
+      extdeps.wikipedia.gpu_spec_table.WikipediaNonSpecTable { ordinal: _, heading: _, reason: _ } => []
     }))
   }
 }
@@ -238,39 +215,39 @@ fn census_judged(ref: CensusRowRef) -> CensusJudgment? {
   }
 }
 
-fn census_single_rate(cell: WikipediaBandwidthCell?) -> Bandwidth? {
+fn census_single_rate(cell: extdeps.wikipedia.gpu_spec_table.WikipediaBandwidthCell?) -> std.measure.Bandwidth? {
   match cell {
     Present { value: b } => if count(b.rates) == 1 { first(b.rates) } else { none }
     Absent => none
   }
 }
 
-fn census_single_power(power: List<Milliwatt>) -> Milliwatt? {
+fn census_single_power(power: std.types.List<std.measure.Milliwatt>) -> std.measure.Milliwatt? {
   if count(power) == 1 { first(power) } else { none }
 }
 
-fn census_bandwidth_gpu_count(memory: WikipediaMemoryCell, bandwidth: WikipediaBandwidthCell?) -> Nat {
+fn census_bandwidth_gpu_count(memory: extdeps.wikipedia.gpu_spec_table.WikipediaMemoryCell, bandwidth: extdeps.wikipedia.gpu_spec_table.WikipediaBandwidthCell?) -> std.nat.Nat {
   match bandwidth {
     Present { value: b } => b.gpu_count
     Absent => memory.gpu_count
   }
 }
 
-fn census_row_cards(src: CensusSourcePage, ref: CensusRowRef, model: String, memory: WikipediaMemoryCell, row: WikipediaGpuSpecRow) -> List<CensusCard> {
+fn census_row_cards(src: CensusSourcePage, ref: CensusRowRef, model: String, memory: extdeps.wikipedia.gpu_spec_table.WikipediaMemoryCell, row: extdeps.wikipedia.gpu_spec_table.WikipediaGpuSpecRow) -> std.types.List<CensusCard> {
   memory.sizes_mib |> map(s => CensusCard {
     source: ref,
     vendor: src.vendor,
     model: model,
     launch_year: row.launch_year,
     gpu_count: memory.gpu_count,
-    memory_per_gpu: mebibyte_to_byte_size(m: mebibyte(count: s)),
+    memory_per_gpu: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: s)),
     bandwidth_per_gpu: census_single_rate(cell: row.bandwidth),
     board_power: census_single_power(power: row.power),
     bus_interface_as_stated: row.bus,
   })
 }
 
-fn census_card_disposition(src: CensusSourcePage, ref: CensusRowRef, model: String, row: WikipediaGpuSpecRow) -> CensusDisposition {
+fn census_card_disposition(src: CensusSourcePage, ref: CensusRowRef, model: String, row: extdeps.wikipedia.gpu_spec_table.WikipediaGpuSpecRow) -> CensusDisposition {
   match row.memory {
     Absent => CensusUnresolved { row: ref, obligation: MemoryCellUnread { memory_as_stated: row.memory_cell } }
     Present { value: m } => if census_bandwidth_gpu_count(memory: m, bandwidth: row.bandwidth) != m.gpu_count {
@@ -281,7 +258,7 @@ fn census_card_disposition(src: CensusSourcePage, ref: CensusRowRef, model: Stri
   }
 }
 
-fn census_release_disposition(src: CensusSourcePage, ref: CensusRowRef, model: String, row: WikipediaGpuSpecRow) -> CensusDisposition {
+fn census_release_disposition(src: CensusSourcePage, ref: CensusRowRef, model: String, row: extdeps.wikipedia.gpu_spec_table.WikipediaGpuSpecRow) -> CensusDisposition {
   let launch = census_optional_text(t: row.launch_cell)
   match census_marker_in(text: launch, markers: census_never_released_launch_markers) {
     Present { value: _ } => CensusExcluded { row: ref, reason: NeverReleased { launch_as_stated: launch } }
@@ -292,7 +269,7 @@ fn census_release_disposition(src: CensusSourcePage, ref: CensusRowRef, model: S
   }
 }
 
-fn census_identity_disposition(src: CensusSourcePage, ref: CensusRowRef, heading: NonEmptyStr, model: String, row: WikipediaGpuSpecRow) -> CensusDisposition {
+fn census_identity_disposition(src: CensusSourcePage, ref: CensusRowRef, heading: std.types.NonEmptyStr, model: String, row: extdeps.wikipedia.gpu_spec_table.WikipediaGpuSpecRow) -> CensusDisposition {
   match census_covering(ref: ref, heading: heading) {
     Present { value: by } => match census_alias_target(covered_by: by, model: model) {
       Present { value: target } => CensusAliasOf { row: ref, canonical: target }
@@ -308,7 +285,7 @@ fn census_identity_disposition(src: CensusSourcePage, ref: CensusRowRef, heading
   }
 }
 
-fn census_dispose(src: CensusSourcePage, table: Nat, heading: NonEmptyStr, row: WikipediaGpuSpecRow) -> CensusDisposition {
+fn census_dispose(src: CensusSourcePage, table: std.nat.Nat, heading: std.types.NonEmptyStr, row: extdeps.wikipedia.gpu_spec_table.WikipediaGpuSpecRow) -> CensusDisposition {
   let ref = CensusRowRef { revision: src.page.revision, table: table, row: row.ordinal }
   match row.model {
     Absent => CensusExcluded { row: ref, reason: RowStatesNoModel }
@@ -322,28 +299,28 @@ fn census_dispose(src: CensusSourcePage, table: Nat, heading: NonEmptyStr, row: 
   }
 }
 
-fn census_page_dispositions(src: CensusSourcePage) -> List<CensusDisposition> {
+fn census_page_dispositions(src: CensusSourcePage) -> std.types.List<CensusDisposition> {
   src.page.tables |> flat_map(t => match t {
-    WikipediaSpecTable { ordinal: o, heading: h, row_count: _, rows: rs } => rs |> map(r => census_dispose(src: src, table: o, heading: h, row: r))
-    WikipediaNonSpecTable { ordinal: _, heading: _, reason: _ } => []
+    extdeps.wikipedia.gpu_spec_table.WikipediaSpecTable { ordinal: o, heading: h, row_count: _, rows: rs } => rs |> map(r => census_dispose(src: src, table: o, heading: h, row: r))
+    extdeps.wikipedia.gpu_spec_table.WikipediaNonSpecTable { ordinal: _, heading: _, reason: _ } => []
   })
 }
 
-fn census_dispositions() -> List<CensusDisposition> {
+fn census_dispositions() -> std.types.List<CensusDisposition> {
   census_sources |> flat_map(s => census_page_dispositions(src: s))
 }
 
-fn census_disposition_cards(d: CensusDisposition) -> List<CensusCard> {
+fn census_disposition_cards(d: CensusDisposition) -> std.types.List<CensusCard> {
   match d {
     CensusIncluded { row: _, cards: cs } => cs
     _ => []
   }
 }
 
-fn census_cards() -> List<CensusCard> {
+fn census_cards() -> std.types.List<CensusCard> {
   census_dispositions() |> flat_map(d => census_disposition_cards(d: d))
 }
 
-fn census_cards_of(vendor: Vendor<Hardware>) -> List<CensusCard> {
+fn census_cards_of(vendor: extdeps.vendor.Vendor<extdeps.hardware.Hardware>) -> std.types.List<CensusCard> {
   census_cards() |> filter(c => (c.vendor.legal_name as String) == (vendor.legal_name as String))
 }

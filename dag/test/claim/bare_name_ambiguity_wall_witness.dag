@@ -1,12 +1,7 @@
 module test.claim.bare_name_ambiguity_wall_witness
 
-import std.types { String }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, inline_fixture_module_at, manifest_fixture, row_classes_at_least, severity_blocking,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data amb_marker_x_source: String = "module amb\n\nfn only_amb() -> Int {\n  1\n}\n\ntype Marker\n"
 
@@ -16,15 +11,15 @@ data amb_marker_coproduct_source: String = "module amb.z\n\ntype Pick\n  = Marke
 
 data amb_two_coproducts_user_source: String = "module amb.user\n\nimport amb.z { Marker, Pick }\n\ntype Mine\n  = Marker\n  | Extra\n\nfn pull() -> Int {\n  only_amb() + only_elsewhere()\n}\n\nfn probe() -> Pick {\n  Marker\n}\n"
 
-test data an_arm_declared_by_two_visible_coproducts_is_refused_by_the_compile: CompileFixtureRow =
-  row_classes_at_least(
-    fixture: manifest_fixture(modules: [
-      inline_fixture_module_at(path: "amb.dag", content: amb_marker_x_source),
-      inline_fixture_module_at(path: "elsewhere/y.dag", content: amb_marker_y_source),
-      inline_fixture_module_at(path: "amb/z.dag", content: amb_marker_coproduct_source),
-      inline_fixture_module_at(path: "amb/user.dag", content: amb_two_coproducts_user_source),
+test data an_arm_declared_by_two_visible_coproducts_is_refused_by_the_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_classes_at_least(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(modules: [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "amb.dag", content: amb_marker_x_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "elsewhere/y.dag", content: amb_marker_y_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "amb/z.dag", content: amb_marker_coproduct_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "amb/user.dag", content: amb_two_coproducts_user_source),
     ], entry: "amb/user.dag"),
     classes: ["VariantCollision"],
-    severity: severity_blocking(),
+    severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     k: 1,
   )

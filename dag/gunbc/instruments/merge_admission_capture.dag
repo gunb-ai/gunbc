@@ -1,35 +1,20 @@
 module gunbc.instruments.merge_admission_capture
 
-import std.algebra { trim }
 
-import std.types { FilePath, GitRef, NonEmptyStr, String, Bool }
-import extdeps.git.inspect
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.merge_admission_subject {
-  TestedSubject,
-  WalkAttemptId,
-  compose_explicit_walk_attempt_id,
-  compose_walk_attempt_id,
-  merge_admission_attempt_dir,
-  merge_admission_merge_base_ref,
-  merge_admission_tested_subject_path,
-  render_tested_subject_wire,
-}
 
-fn env_var(name: NonEmptyStr) -> String? {
-  let env = shell.Env.Get(name: name)
+fn env_var(name: std.types.NonEmptyStr) -> String? {
+  let env = extdeps.shell.shell.Env.Get(name: name)
   match env.value {
     Present { value: raw } =>
-      let line = trim(raw)
+      let line = std.algebra.trim(raw)
       if line == "" { none } else { Present { value: line } }
     Absent => none
   }
 }
 
-fn capture_walk_attempt_id() -> WalkAttemptId? {
+fn capture_walk_attempt_id() -> gunbc.merge_admission_subject.WalkAttemptId? {
   match env_var(name: "GUNBC_WALK_ATTEMPT_ID") {
-    Present { value: explicit } => compose_explicit_walk_attempt_id(explicit: explicit)
+    Present { value: explicit } => gunbc.merge_admission_subject.compose_explicit_walk_attempt_id(explicit: explicit)
     Absent =>
       match env_var(name: "GITHUB_RUN_ID") {
         Absent => none
@@ -39,7 +24,7 @@ fn capture_walk_attempt_id() -> WalkAttemptId? {
             Present { value: run_attempt } =>
               match env_var(name: "GITHUB_JOB") {
                 Absent => none
-                Present { value: job } => compose_walk_attempt_id(
+                Present { value: job } => gunbc.merge_admission_subject.compose_walk_attempt_id(
                   run_id: run_id,
                   run_attempt: run_attempt,
                   job: job
@@ -50,11 +35,11 @@ fn capture_walk_attempt_id() -> WalkAttemptId? {
   }
 }
 
-fn tested_checkout_base_ref(event_name: String) -> GitRef {
+fn tested_checkout_base_ref(event_name: String) -> std.types.GitRef {
   if (event_name == "pull_request") || (event_name == "merge_group") {
-    "HEAD^1" as GitRef
+    "HEAD^1" as std.types.GitRef
   } else {
-    "HEAD" as GitRef
+    "HEAD" as std.types.GitRef
   }
 }
 
@@ -94,34 +79,34 @@ fn tested_subject_capture() -> TestedSubjectCapture {
   match capture_walk_attempt_id() {
     Absent => TestedSubjectCaptureRefused { cause: CaptureAttemptIdentityAbsent }
     Present { value: attempt_id } =>
-      let head = git.Inspect.HeadCommit()
+      let head = extdeps.git.inspect.git.Inspect.HeadCommit()
       if !head.success {
         TestedSubjectCaptureRefused { cause: CaptureHeadCommitRefused }
       } else {
         let base_ref = tested_checkout_base_ref(event_name: current_event_name())
-        let base_commit = git.Inspect.ResolveRefCommit(ref: base_ref)
+        let base_commit = extdeps.git.inspect.git.Inspect.ResolveRefCommit(ref: base_ref)
         if !base_commit.success {
           TestedSubjectCaptureRefused { cause: CaptureBaseCommitRefused }
         } else {
-              let root = git.Inspect.Toplevel().path as String
-              let attempt_dir = merge_admission_attempt_dir(root: root, attempt_id: attempt_id)
-              let cleared = shell.Remove.RecursiveForce(path: attempt_dir as FilePath)
+              let root = extdeps.git.inspect.git.Inspect.Toplevel().path as String
+              let attempt_dir = gunbc.merge_admission_subject.merge_admission_attempt_dir(root: root, attempt_id: attempt_id)
+              let cleared = extdeps.shell.shell.Remove.RecursiveForce(path: attempt_dir as std.types.FilePath)
               if !cleared.success {
                 TestedSubjectCaptureRefused { cause: CaptureAttemptDirClearRefused }
               } else {
-                let ready = shell.Mkdir.Parents(path: attempt_dir as FilePath)
+                let ready = extdeps.shell.shell.Mkdir.Parents(path: attempt_dir as std.types.FilePath)
                 if !ready.success {
                   TestedSubjectCaptureRefused { cause: CaptureAttemptDirCreateRefused }
                 } else {
-                  let subject = TestedSubject {
+                  let subject = gunbc.merge_admission_subject.TestedSubject {
                     attempt_id: attempt_id,
                     head_sha: head.sha,
-                    base_ref: merge_admission_merge_base_ref,
+                    base_ref: gunbc.merge_admission_subject.merge_admission_merge_base_ref,
                     base_commit_sha: base_commit.sha,
                   }
-                  let written = Filesystem.Write(
-                    path: merge_admission_tested_subject_path(root: root, attempt_id: attempt_id),
-                    content: render_tested_subject_wire(subject: subject)
+                  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(
+                    path: gunbc.merge_admission_subject.merge_admission_tested_subject_path(root: root, attempt_id: attempt_id),
+                    content: gunbc.merge_admission_subject.render_tested_subject_wire(subject: subject)
                   )
                   if written.success {
                     TestedSubjectCaptured
@@ -135,20 +120,20 @@ fn tested_subject_capture() -> TestedSubjectCapture {
   }
 }
 
-fn capture_refusal_wire_path() -> FilePath {
-  let root = git.Inspect.Toplevel().path as String
-  concat(concat(root, "/"), merge_admission_capture_refusal_wire_relpath) as FilePath
+fn capture_refusal_wire_path() -> std.types.FilePath {
+  let root = extdeps.git.inspect.git.Inspect.Toplevel().path as String
+  concat(concat(root, "/"), merge_admission_capture_refusal_wire_relpath) as std.types.FilePath
 }
 
 fn write_capture_refusal_wire(cause: TestedSubjectCaptureRefusal) -> Bool {
-  Filesystem.Write(
+  extdeps.filesystem.filesystem_io.Filesystem.Write(
     path: capture_refusal_wire_path(),
     content: concat(concat("cause=", tested_subject_capture_refusal_label(cause: cause)), "\n")
   ).success
 }
 
 fn capture_tested_subject() -> Bool {
-  let _ = shell.Remove.RecursiveForce(path: capture_refusal_wire_path())
+  let _ = extdeps.shell.shell.Remove.RecursiveForce(path: capture_refusal_wire_path())
   match tested_subject_capture() {
     TestedSubjectCaptured => true
     TestedSubjectCaptureRefused { cause: cause } =>

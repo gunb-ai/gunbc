@@ -1,40 +1,29 @@
 module gunbc.session_reservation_policy
 
-import std.types { NonEmptyStr, String, Int, Bool }
-import std.measure { ByteSize, byte_size, byte_size_count }
-import gunbc.fleet.fleet_intent_network {
-  HostIdentity,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2 }
-import gunbc.session_residency {
-  SessionResidencyEvidence,
-  SessionsObservedPresent, SessionsObservedAbsent, SessionsOperatorDeclaredAbsent, SessionsUnobserved,
-  host_session_evidence,
-}
 
 type SessionDemandCitationOrigin
-  = CollectorRevision { revision: NonEmptyStr }
-  | OperatorCgroupRead { session: NonEmptyStr }
+  = CollectorRevision { revision: std.types.NonEmptyStr }
+  | OperatorCgroupRead { session: std.types.NonEmptyStr }
 
 type SessionDemandReceiptCitation {
-  observation_id: NonEmptyStr
+  observation_id: std.types.NonEmptyStr
   origin: SessionDemandCitationOrigin
-  collector_schema: NonEmptyStr
-  host: NonEmptyStr
-  observed_at: NonEmptyStr
-  parent_cgroup: NonEmptyStr
-  metric: NonEmptyStr
+  collector_schema: std.types.NonEmptyStr
+  host: std.types.NonEmptyStr
+  observed_at: std.types.NonEmptyStr
+  parent_cgroup: std.types.NonEmptyStr
+  metric: std.types.NonEmptyStr
 }
 
 type SessionAggregateEvidence
-  = SessionAggregateSnapshotObserved { current: ByteSize, citation: SessionDemandReceiptCitation }
-  | SessionAggregateEpochPeakObserved { peak: ByteSize, epoch: String, citation: SessionDemandReceiptCitation }
-  | SessionAggregateSeriesObserved { derived_peak: ByteSize, citation: SessionDemandReceiptCitation }
+  = SessionAggregateSnapshotObserved { current: std.measure.ByteSize, citation: SessionDemandReceiptCitation }
+  | SessionAggregateEpochPeakObserved { peak: std.measure.ByteSize, epoch: String, citation: SessionDemandReceiptCitation }
+  | SessionAggregateSeriesObserved { derived_peak: std.measure.ByteSize, citation: SessionDemandReceiptCitation }
   | SessionAggregateDenominatorUnestablished { unattributed_scope_count: Int, cause: String, citation: SessionDemandReceiptCitation }
   | SessionAggregateUnobserved
 
 type HostSessionReservationSizing
-  = ReservationAllowance { bytes: ByteSize, evidence_floor: SessionAggregateEvidence, operator_reason: NonEmptyStr }
+  = ReservationAllowance { bytes: std.measure.ByteSize, evidence_floor: SessionAggregateEvidence, operator_reason: std.types.NonEmptyStr }
   | ReservationUnestablished { evidence: SessionAggregateEvidence, cause: String }
   | ReservationSizingAbsent
 
@@ -49,19 +38,19 @@ data srv1_session_aggregate_citation: SessionDemandReceiptCitation = SessionDema
 }
 
 data srv1_session_aggregate_epoch_peak: SessionAggregateEvidence = SessionAggregateEpochPeakObserved {
-  peak: byte_size(120300000000),
+  peak: std.measure.byte_size(120300000000),
   epoch: "cgroup lifetime; read 2026-10-14 by sleek-owl-397; did not reset memory.peak",
   citation: srv1_session_aggregate_citation,
 }
 
-data srv1_session_slice_memory_max: ByteSize = byte_size(147102629888)
+data srv1_session_slice_memory_max: std.measure.ByteSize = std.measure.byte_size(147102629888)
 
-data srv1_session_slice_memory_high: ByteSize = byte_size(127775277056)
+data srv1_session_slice_memory_high: std.measure.ByteSize = std.measure.byte_size(127775277056)
 
-fn session_slice_memory_high_for(host: HostIdentity) -> ByteSize? {
-  if (host as String) == (operator_host_srv1 as String) {
+fn session_slice_memory_high_for(host: product.host_identity.HostIdentity) -> std.measure.ByteSize? {
+  if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as String) {
     Present { value: srv1_session_slice_memory_high }
-  } else if (host as String) == (operator_host_srv2 as String) {
+  } else if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv2 as String) {
     Present { value: srv2_session_slice_memory_high }
   } else {
     none
@@ -89,16 +78,16 @@ data srv2_session_aggregate_read_2026_12_13: SessionDemandReceiptCitation = Sess
 }
 
 data srv2_session_aggregate_epoch_peak: SessionAggregateEvidence = SessionAggregateEpochPeakObserved {
-  peak: byte_size(55835115520),
+  peak: std.measure.byte_size(55835115520),
   epoch: "cgroup lifetime since 2026-12-02T21:29:20Z; censored at the 52 GiB MemoryMax (memory.events max=638223890 oom_kill=651)",
   citation: srv2_session_aggregate_read_2026_12_13,
 }
 
-data srv2_session_slice_memory_max: ByteSize = byte_size(56908316672)
+data srv2_session_slice_memory_max: std.measure.ByteSize = std.measure.byte_size(56908316672)
 
-data srv2_session_slice_memory_high: ByteSize = byte_size(49392123904)
+data srv2_session_slice_memory_high: std.measure.ByteSize = std.measure.byte_size(49392123904)
 
-fn session_reservation_sizing_for(host: HostIdentity) -> HostSessionReservationSizing {
+fn session_reservation_sizing_for(host: product.host_identity.HostIdentity) -> HostSessionReservationSizing {
   admit_sizing(s: authored_session_reservation_sizing(host: host))
 }
 
@@ -118,14 +107,14 @@ fn admit_sizing(s: HostSessionReservationSizing) -> HostSessionReservationSizing
   }
 }
 
-fn authored_session_reservation_sizing(host: HostIdentity) -> HostSessionReservationSizing {
-  if (host as String) == (operator_host_srv1 as String) {
+fn authored_session_reservation_sizing(host: product.host_identity.HostIdentity) -> HostSessionReservationSizing {
+  if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as String) {
     ReservationAllowance {
       bytes: srv1_session_slice_memory_max,
       evidence_floor: srv1_session_aggregate_epoch_peak,
       operator_reason: "operator ruling 2026-12-12: the largest sessions.slice cap that keeps all six of srv1's runner slots working, MemoryMax 137 GiB / MemoryHigh 119 GiB (112/128 of the Max, rounded down), raised from the 128/112 GiB of the 2026-10-14 ruling (sleek-owl-397) because that cap was clipping its own population (memory.peak at MemoryHigh, oom_kill 191 on the 2026-12-12 read); 137 GiB is the largest whole GiB at which the transitional CI slot srv1-01 keeps the operator's 14 GiB floor, and the 151 GiB six-slot reading was rejected because it leaves srv1-01 unable to run; not a ceil of the observed peak",
     }
-  } else if (host as String) == (operator_host_srv2 as String) {
+  } else if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv2 as String) {
     ReservationAllowance {
       bytes: srv2_session_slice_memory_max,
       evidence_floor: srv2_session_aggregate_epoch_peak,
@@ -137,9 +126,9 @@ fn authored_session_reservation_sizing(host: HostIdentity) -> HostSessionReserva
 }
 
 type HostSessionReservationOutcome
-  = SessionReservationCharged { bytes: ByteSize, evidence_floor: SessionAggregateEvidence }
+  = SessionReservationCharged { bytes: std.measure.ByteSize, evidence_floor: SessionAggregateEvidence }
   | SessionReservationUnsized { cause: String }
-  | SessionReservationNotApplicable { residency_evidence: SessionResidencyEvidence }
+  | SessionReservationNotApplicable { residency_evidence: gunbc.session_residency.SessionResidencyEvidence }
   | SessionReservationAuthorityDisagreement { cause: String }
 
 fn sizing_against_present_residency(s: HostSessionReservationSizing) -> HostSessionReservationOutcome {
@@ -154,7 +143,7 @@ fn sizing_against_present_residency(s: HostSessionReservationSizing) -> HostSess
   }
 }
 
-fn sizing_against_absent_residency(s: HostSessionReservationSizing, ev: SessionResidencyEvidence) -> HostSessionReservationOutcome {
+fn sizing_against_absent_residency(s: HostSessionReservationSizing, ev: gunbc.session_residency.SessionResidencyEvidence) -> HostSessionReservationOutcome {
   match s {
     ReservationSizingAbsent => SessionReservationNotApplicable { residency_evidence: ev }
     ReservationAllowance { bytes: _, evidence_floor: _, operator_reason: _ } =>
@@ -168,26 +157,26 @@ fn sizing_against_absent_residency(s: HostSessionReservationSizing, ev: SessionR
   }
 }
 
-fn host_session_reservation_outcome(host: HostIdentity) -> HostSessionReservationOutcome {
+fn host_session_reservation_outcome(host: product.host_identity.HostIdentity) -> HostSessionReservationOutcome {
   let sizing = session_reservation_sizing_for(host: host)
-  match host_session_evidence(host: host) {
-    SessionsObservedPresent { observed_on: _, container_count: _ } =>
+  match gunbc.session_residency.host_session_evidence(host: host) {
+    gunbc.session_residency.SessionsObservedPresent { observed_on: _, container_count: _ } =>
       sizing_against_present_residency(s: sizing)
-    SessionsObservedAbsent { observed_on: _ } =>
-      sizing_against_absent_residency(s: sizing, ev: host_session_evidence(host: host))
-    SessionsOperatorDeclaredAbsent { reason: _ } =>
-      sizing_against_absent_residency(s: sizing, ev: host_session_evidence(host: host))
-    SessionsUnobserved { reason: _ } =>
+    gunbc.session_residency.SessionsObservedAbsent { observed_on: _ } =>
+      sizing_against_absent_residency(s: sizing, ev: gunbc.session_residency.host_session_evidence(host: host))
+    gunbc.session_residency.SessionsOperatorDeclaredAbsent { reason: _ } =>
+      sizing_against_absent_residency(s: sizing, ev: gunbc.session_residency.host_session_evidence(host: host))
+    gunbc.session_residency.SessionsUnobserved { reason: _ } =>
       sizing_against_present_residency(s: sizing)
   }
 }
 
 type SessionReservationBytesResolution
-  = ReservationBytes { bytes: ByteSize }
+  = ReservationBytes { bytes: std.measure.ByteSize }
   | ReservationBytesNotApplicable
   | ReservationBytesUnestablished { cause: String }
 
-fn session_reservation_bytes(host: HostIdentity) -> SessionReservationBytesResolution {
+fn session_reservation_bytes(host: product.host_identity.HostIdentity) -> SessionReservationBytesResolution {
   match host_session_reservation_outcome(host: host) {
     SessionReservationCharged { bytes: b, evidence_floor: _ } => ReservationBytes { bytes: b }
     SessionReservationNotApplicable { residency_evidence: _ } => ReservationBytesNotApplicable
@@ -196,7 +185,7 @@ fn session_reservation_bytes(host: HostIdentity) -> SessionReservationBytesResol
   }
 }
 
-fn evidence_floor_bytes(e: SessionAggregateEvidence) -> ByteSize? {
+fn evidence_floor_bytes(e: SessionAggregateEvidence) -> std.measure.ByteSize? {
   match e {
     SessionAggregateSnapshotObserved { current: c, citation: _ } => Present { value: c }
     SessionAggregateEpochPeakObserved { peak: p, epoch: _, citation: _ } => Present { value: p }
@@ -210,7 +199,7 @@ fn allowance_covers_its_evidence(s: HostSessionReservationSizing) -> Bool {
   match s {
     ReservationAllowance { bytes: b, evidence_floor: e, operator_reason: _ } =>
       match evidence_floor_bytes(e: e) {
-        Present { value: floor } => byte_size_count(b: b) >= byte_size_count(b: floor)
+        Present { value: floor } => std.measure.byte_size_count(b: b) >= std.measure.byte_size_count(b: floor)
         Absent => false
       }
     ReservationUnestablished { evidence: _, cause: _ } => true

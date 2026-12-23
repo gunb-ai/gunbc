@@ -1,130 +1,98 @@
 module test.claim.fleet_host_assembly_witness
 
-import std.types { Bool, String }
-import product.placement_supply {
-  ChassisContainsHost,
-  HostContainsComponent,
-  PhysicalContainment,
-  RackContainsPlacement,
-  RoomContainsRack,
-  SiteContainsRoom,
-  physical_asset_identity_eq,
-}
-import gunbc.fleet.fleet_host_assembly {
-  srv_removed_assembly_components,
-  removals_are_reflected,
-  psu_srv1,
-  psu_srv1_b,
-  chassis_01,
-  chassis_02,
-  srv_assembly_components,
-  srv_assembly_containments,
-  board_srv1,
-  processor_srv1,
-  ComponentAcquiredFromLot,
-  ComponentAcquisitionUnrecorded,
-  every_board_component_is_from_the_four_board_lot,
-  every_cooler_component_is_from_its_lot,
-  every_recorded_component_lot_is_admitted,
-  assembly_covers_component_roster,
-  assembly_containments_join,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
-import gunbc.fleet.fleet_asset_identity { cooler_01 }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn first_containment_is_chassis(c: PhysicalContainment) -> Bool {
+fn first_containment_is_chassis(c: product.placement_supply.PhysicalContainment) -> Bool {
   match c {
-    ChassisContainsHost { chassis: _, host: _ } => true
-    SiteContainsRoom { site: _, room: _ } => false
-    RoomContainsRack { room: _, rack: _ } => false
-    RackContainsPlacement { rack: _, asset: _ } => false
-    HostContainsComponent { host: _, component: _ } => false
+    product.placement_supply.ChassisContainsHost { chassis: _, host: _ } => true
+    product.placement_supply.SiteContainsRoom { site: _, room: _ } => false
+    product.placement_supply.RoomContainsRack { room: _, rack: _ } => false
+    product.placement_supply.RackContainsPlacement { rack: _, asset: _ } => false
+    product.placement_supply.HostContainsComponent { host: _, component: _ } => false
   }
 }
 
 test fn w_every_srv_component_purchase_is_an_obligation() -> Bool {
-  every_recorded_component_lot_is_admitted(rows: srv_assembly_components)
-    && every_board_component_is_from_the_four_board_lot(rows: srv_assembly_components)
-    && every_cooler_component_is_from_its_lot(rows: srv_assembly_components)
-    && assembly_covers_component_roster(rows: srv_assembly_components)
-    && assembly_containments_join(rows: srv_assembly_components, containments: srv_assembly_containments)
-    && match srv_assembly_containments.first() {
+  gunbc.fleet.fleet_host_assembly.every_recorded_component_lot_is_admitted(rows: gunbc.fleet.fleet_host_assembly.srv_assembly_components)
+    && gunbc.fleet.fleet_host_assembly.every_board_component_is_from_the_four_board_lot(rows: gunbc.fleet.fleet_host_assembly.srv_assembly_components)
+    && gunbc.fleet.fleet_host_assembly.every_cooler_component_is_from_its_lot(rows: gunbc.fleet.fleet_host_assembly.srv_assembly_components)
+    && gunbc.fleet.fleet_host_assembly.assembly_covers_component_roster(rows: gunbc.fleet.fleet_host_assembly.srv_assembly_components)
+    && gunbc.fleet.fleet_host_assembly.assembly_containments_join(rows: gunbc.fleet.fleet_host_assembly.srv_assembly_components, containments: gunbc.fleet.fleet_host_assembly.srv_assembly_containments)
+    && match gunbc.fleet.fleet_host_assembly.srv_assembly_containments.first() {
       Absent => false
       Present { value: c } => first_containment_is_chassis(c: c)
     }
 }
 
-fn containment_is_srv1_chassis_edge(c: PhysicalContainment) -> Bool {
+fn containment_is_srv1_chassis_edge(c: product.placement_supply.PhysicalContainment) -> Bool {
   match c {
-    ChassisContainsHost { chassis: ch, host: h } => physical_asset_identity_eq(a: ch, b: chassis_01)
-    SiteContainsRoom { site: s, room: r } => false
-    RoomContainsRack { room: r, rack: k } => false
-    RackContainsPlacement { rack: k, asset: a } => false
-    HostContainsComponent { host: h, component: comp } => false
+    product.placement_supply.ChassisContainsHost { chassis: ch, host: h } => product.placement_supply.physical_asset_identity_eq(a: ch, b: gunbc.fleet.fleet_asset_identity.chassis_01)
+    product.placement_supply.SiteContainsRoom { site: s, room: r } => false
+    product.placement_supply.RoomContainsRack { room: r, rack: k } => false
+    product.placement_supply.RackContainsPlacement { rack: k, asset: a } => false
+    product.placement_supply.HostContainsComponent { host: h, component: comp } => false
   }
 }
 
-data srv_containments_with_srv1_chassis_mishosted: List<PhysicalContainment> = srv_assembly_containments.filter(c => !containment_is_srv1_chassis_edge(c: c)).append(ChassisContainsHost { chassis: chassis_01, host: operator_host_srv2 })
+data srv_containments_with_srv1_chassis_mishosted: List<product.placement_supply.PhysicalContainment> = gunbc.fleet.fleet_host_assembly.srv_assembly_containments.filter(c => !containment_is_srv1_chassis_edge(c: c)).append(product.placement_supply.ChassisContainsHost { chassis: gunbc.fleet.fleet_asset_identity.chassis_01, host: gunbc.fleet.fleet_host_identity.operator_host_srv2 })
 
 test fn w_a_chassis_edge_to_the_wrong_host_does_not_discharge() -> Bool {
-  assembly_containments_join(rows: srv_assembly_components, containments: srv_assembly_containments)
-    && !assembly_containments_join(
-      rows: srv_assembly_components,
+  gunbc.fleet.fleet_host_assembly.assembly_containments_join(rows: gunbc.fleet.fleet_host_assembly.srv_assembly_components, containments: gunbc.fleet.fleet_host_assembly.srv_assembly_containments)
+    && !gunbc.fleet.fleet_host_assembly.assembly_containments_join(
+      rows: gunbc.fleet.fleet_host_assembly.srv_assembly_components,
       containments: srv_containments_with_srv1_chassis_mishosted
     )
-    && srv_containments_with_srv1_chassis_mishosted.length() == srv_assembly_containments.length()
+    && srv_containments_with_srv1_chassis_mishosted.length() == gunbc.fleet.fleet_host_assembly.srv_assembly_containments.length()
 }
 
 test fn w_omitting_a_rostered_component_refuses_cover() -> Bool {
-  assembly_covers_component_roster(rows: srv_assembly_components)
-    && !assembly_covers_component_roster(rows: srv_assembly_components.skip(n: 1))
+  gunbc.fleet.fleet_host_assembly.assembly_covers_component_roster(rows: gunbc.fleet.fleet_host_assembly.srv_assembly_components)
+    && !gunbc.fleet.fleet_host_assembly.assembly_covers_component_roster(rows: gunbc.fleet.fleet_host_assembly.srv_assembly_components.skip(n: 1))
 }
 
 test fn w_boards_and_processors_are_present() -> Bool {
-  srv_assembly_components.any(row => physical_asset_identity_eq(a: row.component, b: board_srv1))
-    && srv_assembly_components.any(row => physical_asset_identity_eq(a: row.component, b: processor_srv1))
-    && srv_assembly_components.all(row => match row.acquisition {
-      ComponentAcquiredFromLot { lot: _ } => true
-      ComponentAcquisitionUnrecorded { read_obligation: o } => (o as String).length() > 0
+  gunbc.fleet.fleet_host_assembly.srv_assembly_components.any(row => product.placement_supply.physical_asset_identity_eq(a: row.component, b: gunbc.fleet.fleet_host_assembly.board_srv1))
+    && gunbc.fleet.fleet_host_assembly.srv_assembly_components.any(row => product.placement_supply.physical_asset_identity_eq(a: row.component, b: gunbc.fleet.fleet_host_assembly.processor_srv1))
+    && gunbc.fleet.fleet_host_assembly.srv_assembly_components.all(row => match row.acquisition {
+      gunbc.fleet.fleet_host_assembly.ComponentAcquiredFromLot { lot: _ } => true
+      gunbc.fleet.fleet_host_assembly.ComponentAcquisitionUnrecorded { read_obligation: o } => (o as String).length() > 0
     })
 }
 
 test fn w_cooler_host_must_match_installed_containment() -> Bool {
-  let moved = map(srv_assembly_components, row =>
-    if physical_asset_identity_eq(a: row.component, b: cooler_01) {
+  let moved = map(gunbc.fleet.fleet_host_assembly.srv_assembly_components, row =>
+    if product.placement_supply.physical_asset_identity_eq(a: row.component, b: gunbc.fleet.fleet_asset_identity.cooler_01) {
       AssembledComponent {
-        host: operator_host_srv1,
+        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
         component: row.component,
         catalog: row.catalog,
         acquisition: row.acquisition,
       }
     } else { row }
   )
-  assembly_containments_join(rows: srv_assembly_components, containments: srv_assembly_containments)
-    && !assembly_containments_join(rows: moved, containments: srv_assembly_containments)
+  gunbc.fleet.fleet_host_assembly.assembly_containments_join(rows: gunbc.fleet.fleet_host_assembly.srv_assembly_components, containments: gunbc.fleet.fleet_host_assembly.srv_assembly_containments)
+    && !gunbc.fleet.fleet_host_assembly.assembly_containments_join(rows: moved, containments: gunbc.fleet.fleet_host_assembly.srv_assembly_containments)
 }
 
 test fn w_missing_installed_cooler_edge_refuses() -> Bool {
-  let missing = srv_assembly_containments.filter(c => match c {
-    HostContainsComponent { host: _, component: comp } => !physical_asset_identity_eq(a: comp, b: cooler_01)
-    ChassisContainsHost { chassis: _, host: _ } => true
-    SiteContainsRoom { site: _, room: _ } => true
-    RoomContainsRack { room: _, rack: _ } => true
-    RackContainsPlacement { rack: _, asset: _ } => true
+  let missing = gunbc.fleet.fleet_host_assembly.srv_assembly_containments.filter(c => match c {
+    product.placement_supply.HostContainsComponent { host: _, component: comp } => !product.placement_supply.physical_asset_identity_eq(a: comp, b: gunbc.fleet.fleet_asset_identity.cooler_01)
+    product.placement_supply.ChassisContainsHost { chassis: _, host: _ } => true
+    product.placement_supply.SiteContainsRoom { site: _, room: _ } => true
+    product.placement_supply.RoomContainsRack { room: _, rack: _ } => true
+    product.placement_supply.RackContainsPlacement { rack: _, asset: _ } => true
   })
-  assembly_containments_join(rows: srv_assembly_components, containments: srv_assembly_containments)
-    && !assembly_containments_join(rows: srv_assembly_components, containments: missing)
+  gunbc.fleet.fleet_host_assembly.assembly_containments_join(rows: gunbc.fleet.fleet_host_assembly.srv_assembly_components, containments: gunbc.fleet.fleet_host_assembly.srv_assembly_containments)
+    && !gunbc.fleet.fleet_host_assembly.assembly_containments_join(rows: gunbc.fleet.fleet_host_assembly.srv_assembly_components, containments: missing)
 }
 
 test fn w_srv1_supply_replacement_has_one_current_answer() -> Bool {
-  removals_are_reflected(removed: srv_removed_assembly_components, rows: srv_assembly_components, containments: srv_assembly_containments)
-    && !removals_are_reflected(
-      removed: srv_removed_assembly_components,
-      rows: srv_assembly_components,
-      containments: concat(srv_assembly_containments, [HostContainsComponent { host: operator_host_srv1, component: psu_srv1 }]),
+  gunbc.fleet.fleet_host_assembly.removals_are_reflected(removed: gunbc.fleet.fleet_host_assembly.srv_removed_assembly_components, rows: gunbc.fleet.fleet_host_assembly.srv_assembly_components, containments: gunbc.fleet.fleet_host_assembly.srv_assembly_containments)
+    && !gunbc.fleet.fleet_host_assembly.removals_are_reflected(
+      removed: gunbc.fleet.fleet_host_assembly.srv_removed_assembly_components,
+      rows: gunbc.fleet.fleet_host_assembly.srv_assembly_components,
+      containments: concat(gunbc.fleet.fleet_host_assembly.srv_assembly_containments, [product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, component: gunbc.fleet.fleet_host_assembly.psu_srv1 }]),
     )
-    && srv_removed_assembly_components.any(r => physical_asset_identity_eq(a: r.component, b: psu_srv1) && physical_asset_identity_eq(a: r.replaced_by, b: psu_srv1_b))
+    && gunbc.fleet.fleet_host_assembly.srv_removed_assembly_components.any(r => product.placement_supply.physical_asset_identity_eq(a: r.component, b: gunbc.fleet.fleet_host_assembly.psu_srv1) && product.placement_supply.physical_asset_identity_eq(a: r.replaced_by, b: gunbc.fleet.fleet_host_assembly.psu_srv1_b))
 }

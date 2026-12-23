@@ -1,37 +1,34 @@
 module gunbc.rung_drop.standing
 
-import std.types { List, Bool }
-import gunbc.rung_drop { RungDrop, Standing, Retired, Superseded, Dissolved }
-import gunbc.rung_drop.roster { rung_drop_roster }
 
-fn standing_rung_drops() -> List<RungDrop> {
-  standing_rung_drops_of(ds: rung_drop_roster)
+fn standing_rung_drops() -> std.types.List<gunbc.rung_drop.RungDrop> {
+  standing_rung_drops_of(ds: gunbc.rung_drop.roster.rung_drop_roster)
 }
 
-fn standing_rung_drops_of(ds: List<RungDrop>) -> List<RungDrop> {
+fn standing_rung_drops_of(ds: std.types.List<gunbc.rung_drop.RungDrop>) -> std.types.List<gunbc.rung_drop.RungDrop> {
   filter(ds, d => match d.standing {
-    Standing { declaration: _ } => true
-    Retired { trigger_fired: _, declaration: _ } => false
-    Superseded { ruling: _, decision_record: _, loss_holder: _, declaration: _ } => false
-    Dissolved { removal: _, declaration: _ } => false
+    gunbc.rung_drop.Standing { declaration: _ } => true
+    gunbc.rung_drop.Retired { trigger_fired: _, declaration: _ } => false
+    gunbc.rung_drop.Superseded { ruling: _, decision_record: _, loss_holder: _, declaration: _ } => false
+    gunbc.rung_drop.Dissolved { removal: _, declaration: _ } => false
   })
 }
 
-fn superseded_loss_holders_stand(drops: List<RungDrop>, roster: List<RungDrop>) -> Bool {
+fn superseded_loss_holders_stand(drops: std.types.List<gunbc.rung_drop.RungDrop>, roster: std.types.List<gunbc.rung_drop.RungDrop>) -> Bool {
   all(drops, d => match d.standing {
-    Standing { declaration: _ } => true
-    Retired { trigger_fired: _, declaration: _ } => true
-    Superseded { ruling: _, decision_record: _, loss_holder: h, declaration: _ } => loss_holder_stands(holder: h as String, roster: roster)
-    Dissolved { removal: _, declaration: _ } => true
+    gunbc.rung_drop.Standing { declaration: _ } => true
+    gunbc.rung_drop.Retired { trigger_fired: _, declaration: _ } => true
+    gunbc.rung_drop.Superseded { ruling: _, decision_record: _, loss_holder: h, declaration: _ } => loss_holder_stands(holder: h as String, roster: roster)
+    gunbc.rung_drop.Dissolved { removal: _, declaration: _ } => true
   })
 }
 
-fn loss_holder_stands(holder: String, roster: List<RungDrop>) -> Bool {
+fn loss_holder_stands(holder: String, roster: std.types.List<gunbc.rung_drop.RungDrop>) -> Bool {
   let holders = filter(roster, r => (r.identity as String) == holder)
   length(xs: holders) == 1 && length(xs: filter(holders, r => match r.standing {
-    Standing { declaration: _ } => true
-    Retired { trigger_fired: _, declaration: _ } => false
-    Superseded { ruling: _, decision_record: _, loss_holder: _, declaration: _ } => false
-    Dissolved { removal: _, declaration: _ } => false
+    gunbc.rung_drop.Standing { declaration: _ } => true
+    gunbc.rung_drop.Retired { trigger_fired: _, declaration: _ } => false
+    gunbc.rung_drop.Superseded { ruling: _, decision_record: _, loss_holder: _, declaration: _ } => false
+    gunbc.rung_drop.Dissolved { removal: _, declaration: _ } => false
   })) == 1
 }

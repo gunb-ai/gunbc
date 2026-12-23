@@ -1,82 +1,53 @@
 module gunbc.fleet.srv1_root_mutation_approval_step
 
-import std.types { List, String }
-import std.measure { second_count }
-import v2.std.node { Node }
-import v2.extdeps.languages.bash_build {
-  bash_build_and_then,
-  bash_build_assign,
-  bash_build_command_from_lits,
-  bash_build_command_with_words,
-  bash_build_or_else,
-  bash_build_with_redir,
-  bash_build_with_redir_to_file,
-  bash_build_word_cmdsubst,
-  bash_build_word_concat_from_nodes,
-  bash_build_word_lit,
-  bash_build_word_var
-}
-import v2.workflow.gunbc_invoke_step_emit {
-  gunbc_run_command_for_target,
-}
-import gunbc.auth.approval_keyring_pins { approval_submission_mac_access_url, approval_submission_mac_key_path_env }
-import gunbc.auth.bearer_header_file { gunbc_ci_auth_header_format }
-import gunbc.auth.secret_manager_shell_fetch { gunbc_ci_sm_connect_timeout, gunbc_ci_sm_decode_payload_program, gunbc_ci_sm_max_time }
-import gunbc.ci.ci_bash_step { gunbc_ci_bash_rendered }
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import v2.std.diagnostic { Outcome, bind_outcome, outcome_accepted}
-import gunbc.ci.ci_run_step_target {
-  gunbc_run_step_target,
-  GunbcRunStepTarget,
-}
 
-data gunbc_ci_srv1_root_mutation_approval_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_srv1_root_mutation_approval_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.srv1_root_mutation_approval_run",
   function: "srv1_root_mutation_approval_wet"
 )
 
-fn gunbc_ci_srv1_root_mutation_approval_trap_body() -> Outcome<String> {
-  gunbc_ci_bash_rendered(stmts: [bash_build_command_with_words(words: [bash_build_word_lit(text: "rm"), bash_build_word_lit(text: "-f"), bash_build_word_var(name: "HDR_FILE"), bash_build_word_var(name: "RESP_FILE"), bash_build_word_var(name: "SUB_FILE")])], set_e: false)
+fn gunbc_ci_srv1_root_mutation_approval_trap_body() -> v2.std.diagnostic.Outcome<String> {
+  gunbc.ci.ci_bash_step.gunbc_ci_bash_rendered(stmts: [v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "rm"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-f"), v2.extdeps.languages.bash_build.bash_build_word_var(name: "HDR_FILE"), v2.extdeps.languages.bash_build.bash_build_word_var(name: "RESP_FILE"), v2.extdeps.languages.bash_build.bash_build_word_var(name: "SUB_FILE")])], set_e: false)
 }
 
-fn gunbc_ci_srv1_root_mutation_approval_prelude_statements() -> Outcome<List<Node>> {
-  bind_outcome(
+fn gunbc_ci_srv1_root_mutation_approval_prelude_statements() -> v2.std.diagnostic.Outcome<std.types.List<v2.std.node.Node>> {
+  v2.std.diagnostic.bind_outcome(
     o: gunbc_ci_srv1_root_mutation_approval_trap_body(),
-    f: fn(tb) { outcome_accepted(value: [
-    bash_build_command_from_lits(lits: ["set", "-uo", "pipefail"]),
-    bash_build_command_from_lits(lits: ["umask", "077"]),
-    bash_build_assign(name: "HDR_FILE", value: bash_build_word_concat_from_nodes(parts: [bash_build_word_var(name: "RUNNER_TEMP"), bash_build_word_lit(text: "/srv1-root-mutation-auth-header")])),
-    bash_build_assign(name: "RESP_FILE", value: bash_build_word_concat_from_nodes(parts: [bash_build_word_var(name: "RUNNER_TEMP"), bash_build_word_lit(text: "/srv1-root-mutation-sm.json")])),
-    bash_build_assign(name: "SUB_FILE", value: bash_build_word_concat_from_nodes(parts: [bash_build_word_var(name: "RUNNER_TEMP"), bash_build_word_lit(text: "/approval-submission-mac-key")])),
-    bash_build_command_with_words(words: [bash_build_word_lit(text: "trap"), bash_build_word_lit(text: tb), bash_build_word_lit(text: "EXIT")]),
-    bash_build_with_redir_to_file(inner: bash_build_command_with_words(words: [bash_build_word_lit(text: "printf"), bash_build_word_lit(text: gunbc_ci_auth_header_format), bash_build_word_var(name: "WIF_ACCESS_TOKEN")]), path: bash_build_word_var(name: "HDR_FILE")),
-    bash_build_and_then(
-      left: bash_build_command_with_words(words: [
-        bash_build_word_lit(text: "curl"), bash_build_word_lit(text: "-sSf"), bash_build_word_lit(text: "--connect-timeout"), bash_build_word_lit(text: to_string(second_count(s: gunbc_ci_sm_connect_timeout))),
-        bash_build_word_lit(text: "--max-time"), bash_build_word_lit(text: to_string(second_count(s: gunbc_ci_sm_max_time))), bash_build_word_lit(text: "-o"), bash_build_word_var(name: "RESP_FILE"),
-        bash_build_word_lit(text: "-H"), bash_build_word_concat_from_nodes(parts: [bash_build_word_lit(text: "@"), bash_build_word_var(name: "HDR_FILE")]), bash_build_word_lit(text: approval_submission_mac_access_url())
+    f: fn(tb) { v2.std.diagnostic.outcome_accepted(value: [
+    v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["set", "-uo", "pipefail"]),
+    v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["umask", "077"]),
+    v2.extdeps.languages.bash_build.bash_build_assign(name: "HDR_FILE", value: v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [v2.extdeps.languages.bash_build.bash_build_word_var(name: "RUNNER_TEMP"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/srv1-root-mutation-auth-header")])),
+    v2.extdeps.languages.bash_build.bash_build_assign(name: "RESP_FILE", value: v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [v2.extdeps.languages.bash_build.bash_build_word_var(name: "RUNNER_TEMP"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/srv1-root-mutation-sm.json")])),
+    v2.extdeps.languages.bash_build.bash_build_assign(name: "SUB_FILE", value: v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [v2.extdeps.languages.bash_build.bash_build_word_var(name: "RUNNER_TEMP"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/approval-submission-mac-key")])),
+    v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "trap"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: tb), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "EXIT")]),
+    v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "printf"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: gunbc.auth.bearer_header_file.gunbc_ci_auth_header_format), v2.extdeps.languages.bash_build.bash_build_word_var(name: "WIF_ACCESS_TOKEN")]), path: v2.extdeps.languages.bash_build.bash_build_word_var(name: "HDR_FILE")),
+    v2.extdeps.languages.bash_build.bash_build_and_then(
+      left: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "curl"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-sSf"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "--connect-timeout"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: to_string(std.measure.second_count(s: gunbc.auth.secret_manager_shell_fetch.gunbc_ci_sm_connect_timeout))),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "--max-time"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: to_string(std.measure.second_count(s: gunbc.auth.secret_manager_shell_fetch.gunbc_ci_sm_max_time))), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-o"), v2.extdeps.languages.bash_build.bash_build_word_var(name: "RESP_FILE"),
+        v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-H"), v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "@"), v2.extdeps.languages.bash_build.bash_build_word_var(name: "HDR_FILE")]), v2.extdeps.languages.bash_build.bash_build_word_lit(text: gunbc.auth.approval_keyring_pins.approval_submission_mac_access_url())
       ]),
-      right: bash_build_with_redir_to_file(inner: bash_build_command_with_words(words: [bash_build_word_lit(text: "python3"), bash_build_word_lit(text: "-c"), bash_build_word_lit(text: gunbc_ci_sm_decode_payload_program), bash_build_word_var(name: "RESP_FILE")]), path: bash_build_word_var(name: "SUB_FILE"))
+      right: v2.extdeps.languages.bash_build.bash_build_with_redir_to_file(inner: v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "python3"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-c"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: gunbc.auth.secret_manager_shell_fetch.gunbc_ci_sm_decode_payload_program), v2.extdeps.languages.bash_build.bash_build_word_var(name: "RESP_FILE")]), path: v2.extdeps.languages.bash_build.bash_build_word_var(name: "SUB_FILE"))
     ),
-    bash_build_command_with_words(words: [bash_build_word_lit(text: "chmod"), bash_build_word_lit(text: "600"), bash_build_word_var(name: "SUB_FILE")]),
-    bash_build_command_with_words(words: [bash_build_word_lit(text: "rm"), bash_build_word_lit(text: "-f"), bash_build_word_var(name: "HDR_FILE"), bash_build_word_var(name: "RESP_FILE")]),
-    bash_build_command_with_words(words: [bash_build_word_lit(text: "export"), bash_build_word_concat_from_nodes(parts: [bash_build_word_lit(text: concat(approval_submission_mac_key_path_env as String, "=")), bash_build_word_var(name: "SUB_FILE")])]),
-    bash_build_assign(name: "ROOT", value: bash_build_word_cmdsubst(body: bash_build_or_else(left: bash_build_with_redir(inner: bash_build_command_from_lits(lits: ["git", "rev-parse", "--show-toplevel"]), redir: ^bash_production_fold_redir_stderr_null), right: bash_build_command_from_lits(lits: ["pwd"]))))
+    v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "chmod"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "600"), v2.extdeps.languages.bash_build.bash_build_word_var(name: "SUB_FILE")]),
+    v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "rm"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-f"), v2.extdeps.languages.bash_build.bash_build_word_var(name: "HDR_FILE"), v2.extdeps.languages.bash_build.bash_build_word_var(name: "RESP_FILE")]),
+    v2.extdeps.languages.bash_build.bash_build_command_with_words(words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "export"), v2.extdeps.languages.bash_build.bash_build_word_concat_from_nodes(parts: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: concat(gunbc.auth.approval_keyring_pins.approval_submission_mac_key_path_env as String, "=")), v2.extdeps.languages.bash_build.bash_build_word_var(name: "SUB_FILE")])]),
+    v2.extdeps.languages.bash_build.bash_build_assign(name: "ROOT", value: v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(body: v2.extdeps.languages.bash_build.bash_build_or_else(left: v2.extdeps.languages.bash_build.bash_build_with_redir(inner: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["git", "rev-parse", "--show-toplevel"]), redir: ^bash_production_fold_redir_stderr_null), right: v2.extdeps.languages.bash_build.bash_build_command_from_lits(lits: ["pwd"]))))
   ]) }
   )
 }
 
-fn gunbc_ci_srv1_root_mutation_approval_invoke() -> Outcome<String> {
-  bind_outcome(
-    o: gunbc_run_command_for_target(source_roots: witness_layer_roots, target: gunbc_ci_srv1_root_mutation_approval_target),
+fn gunbc_ci_srv1_root_mutation_approval_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.workflow.gunbc_invoke_step_emit.gunbc_run_command_for_target(source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots, target: gunbc_ci_srv1_root_mutation_approval_target),
     f: fn(zesty_c) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: gunbc_ci_srv1_root_mutation_approval_prelude_statements(),
         f: fn(prelude) {
-          bind_outcome(
-            o: gunbc_ci_bash_rendered(stmts: prelude, set_e: true),
+          v2.std.diagnostic.bind_outcome(
+            o: gunbc.ci.ci_bash_step.gunbc_ci_bash_rendered(stmts: prelude, set_e: true),
             f: fn(prelude_text) {
-              outcome_accepted(value:join([prelude_text, "\n", zesty_c, "\n"], ""))
+              v2.std.diagnostic.outcome_accepted(value:join([prelude_text, "\n", zesty_c, "\n"], ""))
             }
           )
         }

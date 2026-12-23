@@ -1,29 +1,5 @@
 module test.claim.diagnostic_span_location_rendering_witness
 
-import std.types { Int, String, List, FilePath }
-import std.shell_stream_capture { WitnessStderrCapturePolicy, BoundedTail }
-import std.measure { byte_size }
-import extdeps.git
-import extdeps.rust.cargo { cargo_default_target_dir }
-import extdeps.git.inspect
-import extdeps.gunbc
-import extdeps.shell
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  filesystem_listing_observation,
-  filesystem_entry_presence,
-  FilesystemEntryAbsent,
-  FilesystemEntryListed,
-  FilesystemEntryPresenceIndeterminate,
-  FilesystemEntrySubjectRefused,
-}
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import extdeps.process.posix_exit {
-  exit_code_general_error,
-  exit_code_command_invoked_cannot_execute,
-  exit_code_command_not_found,
-}
-import v1.std.core { unlocated_position_phrase }
 
 data claim_subject: String = "a refusal's location is rendered by one authority in the units the author reads (line:col), and the EOF span ends at the last lexeme rather than at the consumed position"
 
@@ -42,11 +18,11 @@ data valid_v1_module_source: String = "module scratch.clean.v1.module\n\nfn ok()
 data valid_v2_module_source: String = "module scratch.clean.v2.module\n\nfn ok() -> Int { 1 }\n"
 data valid_body_module_source: String = "module scratch.clean.body.module\n\nfn ok() -> Int { 1 }\n"
 
-data unlocated_marker: String = unlocated_position_phrase
+data unlocated_marker: String = v1.std.core.unlocated_position_phrase
 
-data digits: List<String> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+data digits: std.types.List<String> = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
 
-data observed_offset_shapes: List<String> = ["m.dag:90-90", "m.dag:64-64", "m.dag:133-134", "m.dag:0-0"]
+data observed_offset_shapes: std.types.List<String> = ["m.dag:90-90", "m.dag:64-64", "m.dag:133-134", "m.dag:0-0"]
 
 data eof_after_comment_position: String = "m.dag:6:4:"
 
@@ -59,15 +35,15 @@ fn scratch_is_usable(root: String) -> Bool {
 }
 
 fn scratch_root() -> String {
-  let toplevel = git.Inspect.Toplevel()
-  let made = shell.Mktemp.DirWithTemplate(
-    template: concat(cargo_default_target_dir(build_root: toplevel.path as String), "/gunbc-diagnostic-span-XXXXXX") as FilePath
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let made = extdeps.shell.shell.Mktemp.DirWithTemplate(
+    template: concat(extdeps.rust.cargo.cargo_default_target_dir(build_root: toplevel.path as String), "/gunbc-diagnostic-span-XXXXXX") as std.types.FilePath
   )
   if made.success { made.path as String } else { unavailable_scratch_root }
 }
 
 fn discard_scratch(root: String) -> Bool {
-  shell.Remove.RecursiveForce(path: root as FilePath).success
+  extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath).success
 }
 
 fn case_dir(root: String, name: String) -> String {
@@ -76,9 +52,9 @@ fn case_dir(root: String, name: String) -> String {
 
 fn write_fixture(root: String, name: String, file: String, content: String) -> String {
   let dir = case_dir(root: root, name: name)
-  let made = shell.Mkdir.Parents(path: dir as FilePath)
+  let made = extdeps.shell.shell.Mkdir.Parents(path: dir as std.types.FilePath)
   let path = concat(dir, concat("/", file))
-  let written = Filesystem.Write(path: path, content: content)
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: content)
   if made.success && written.success { path } else { concat(dir, "/WRITE-FAILED") }
 }
 
@@ -87,7 +63,7 @@ fn drops_progress_chatter(l: String) -> Bool {
     && !starts_with(s: l, prefix: "resolved ") && !starts_with(s: l, prefix: "compiled:")
 }
 
-fn refusal_lines(result: WitnessOutcome) -> List<String> {
+fn refusal_lines(result: WitnessOutcome) -> std.types.List<String> {
   let out = join(filter(split(s: result.stdout, delimiter: "\n"), drops_progress_chatter), separator: "\n")
   let err = join(filter(split(s: result.stderr, delimiter: "\n"), drops_progress_chatter), separator: "\n")
   split(s: concat(out, concat("\n", err)), delimiter: "\n")
@@ -111,11 +87,11 @@ fn shows_a_named_offset_shape(text: String) -> Bool {
   any(observed_offset_shapes, shape => contains(text, shape))
 }
 
-fn has_line_starting(lines: List<String>, prefix: String) -> Bool {
+fn has_line_starting(lines: std.types.List<String>, prefix: String) -> Bool {
   any(lines, l => starts_with(s: l, prefix: prefix))
 }
 
-fn any_line_with(lines: List<String>, needle: String) -> Bool {
+fn any_line_with(lines: std.types.List<String>, needle: String) -> Bool {
   any(lines, l => contains(l, needle))
 }
 
@@ -145,19 +121,19 @@ data absent_instrument: String = "target/release/gunbc-no-such-instrument"
 data absent_instrument_entry: String = "gunbc-no-such-instrument"
 
 fn instrument_directory() -> String {
-  concat(git.Inspect.Toplevel().path as String, "/target/release")
+  concat(extdeps.git.inspect.git.Inspect.Toplevel().path as String, "/target/release")
 }
 
 type InstrumentPresence
-  = InstrumentPresent { instrument: String, directory: FilePath }
-  | InstrumentAbsent { instrument: String, directory: FilePath }
+  = InstrumentPresent { instrument: String, directory: std.types.FilePath }
+  | InstrumentAbsent { instrument: String, directory: std.types.FilePath }
   | InstrumentPresenceUnobserved { instrument: String, cause: String }
 
 fn instrument_presence(instrument: String, entry: String) -> InstrumentPresence {
   let directory = instrument_directory()
-  let listed = Filesystem.List(path: directory)
-  match filesystem_entry_presence(
-    listing: filesystem_listing_observation(
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: directory)
+  match extdeps.filesystem.filesystem_io.filesystem_entry_presence(
+    listing: extdeps.filesystem.filesystem_io.filesystem_listing_observation(
       directory: directory,
       success: listed.success,
       entries: listed.entries,
@@ -165,13 +141,13 @@ fn instrument_presence(instrument: String, entry: String) -> InstrumentPresence 
     ),
     name: entry
   ) {
-    FilesystemEntryListed { directory: d, name: _ } =>
+    extdeps.filesystem.filesystem_io.FilesystemEntryListed { directory: d, name: _ } =>
       InstrumentPresent { instrument: instrument, directory: d }
-    FilesystemEntryAbsent(a) =>
+    extdeps.filesystem.filesystem_io.FilesystemEntryAbsent(a) =>
       InstrumentAbsent { instrument: instrument, directory: a.directory }
-    FilesystemEntryPresenceIndeterminate { cause: c } =>
+    extdeps.filesystem.filesystem_io.FilesystemEntryPresenceIndeterminate { cause: c } =>
       InstrumentPresenceUnobserved { instrument: instrument, cause: c }
-    FilesystemEntrySubjectRefused { directory: d, name: n, cause: c } =>
+    extdeps.filesystem.filesystem_io.FilesystemEntrySubjectRefused { directory: d, name: n, cause: c } =>
       InstrumentPresenceUnobserved {
         instrument: instrument,
         cause: join(["the instrument directory ", d, " is not a usable subject for ", n, ": ", c], separator: "")
@@ -184,7 +160,7 @@ type InstrumentRun
   | NoVerdict { instrument: String, cause: String }
 
 fn instrument_exit_verdict(instrument: String, result: WitnessOutcome) -> InstrumentRun {
-  if result.exit_code == exit_code_command_not_found {
+  if result.exit_code == extdeps.process.posix_exit.exit_code_command_not_found {
     NoVerdict {
       instrument: instrument,
       cause: join([
@@ -193,7 +169,7 @@ fn instrument_exit_verdict(instrument: String, result: WitnessOutcome) -> Instru
       ], separator: "")
     }
   } else {
-    if result.exit_code == exit_code_command_invoked_cannot_execute {
+    if result.exit_code == extdeps.process.posix_exit.exit_code_command_invoked_cannot_execute {
       NoVerdict {
         instrument: instrument,
         cause: concat("the instrument ", concat(instrument, " exited 126: it exists but could not be executed, so it judged nothing"))
@@ -229,9 +205,9 @@ fn instrument_gate(
   }
 }
 
-fn instrument_refusal(instrument: String, cause: String) -> ProcessExit {
-  ExitFailure {
-    code: exit_code_command_not_found,
+fn instrument_refusal(instrument: String, cause: String) -> std.process.ProcessExit {
+  std.process.ExitFailure {
+    code: extdeps.process.posix_exit.exit_code_command_not_found,
     reason: join(["not evaluated: ", cause, " (instrument ", instrument, ")"], separator: "")
   }
 }
@@ -247,32 +223,32 @@ fn gate_refused_as_no_verdict(gate: InstrumentRun, instrument: String) -> Bool {
   }
 }
 
-fn verdict(est: Bool, instrument: String, subject: String) -> ProcessExit {
+fn verdict(est: Bool, instrument: String, subject: String) -> std.process.ProcessExit {
   if est {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    ExitFailure {
-      code: exit_code_general_error,
+    std.process.ExitFailure {
+      code: extdeps.process.posix_exit.exit_code_general_error,
       reason: join([subject, " did not hold (instrument ", instrument, ")"], separator: "")
     }
   }
 }
 
-fn instrument_no_verdict_refusal(gate: InstrumentRun) -> ProcessExit {
+fn instrument_no_verdict_refusal(gate: InstrumentRun) -> std.process.ProcessExit {
   match gate {
     Ran { instrument: i, result: _ } =>
-      ExitFailure {
-        code: exit_code_general_error,
+      std.process.ExitFailure {
+        code: extdeps.process.posix_exit.exit_code_general_error,
         reason: join(["the instrument ", i, " was present and ran; this row's subject is an instrument that is not there"], separator: "")
       }
     NoVerdict { instrument: i, cause: c } => instrument_refusal(instrument: i, cause: c)
   }
 }
 
-fn refusal_carries_cause(exit: ProcessExit, needle: String) -> Bool {
+fn refusal_carries_cause(exit: std.process.ProcessExit, needle: String) -> Bool {
   match exit {
-    ExitFailure { code: _, reason: r } => contains(r, needle)
-    ExitSuccess => false
+    std.process.ExitFailure { code: _, reason: r } => contains(r, needle)
+    std.process.ExitSuccess => false
   }
 }
 
@@ -294,8 +270,8 @@ fn swept_gated(root: String, with_no_lexemes_file: Bool) -> InstrumentRun {
 
 fn compiled(root: String, name: String, content: String) -> WitnessOutcome {
   let path = write_fixture(root: root, name: name, file: "m.dag", content: content)
-  let toplevel = git.Inspect.Toplevel()
-  let result = gunbc.WitnessBin.Run(
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let result = extdeps.gunbc.gunbc.WitnessBin.Run(
     workdir: toplevel.path,
     bin_path: concat(toplevel.path, "/target/release/gunbc"),
     args: [
@@ -306,27 +282,27 @@ fn compiled(root: String, name: String, content: String) -> WitnessOutcome {
       "--target", "dag"
     ]
   )
-  let discarded = shell.Remove.RecursiveForce(path: case_dir(root: root, name: name) as FilePath)
+  let discarded = extdeps.shell.shell.Remove.RecursiveForce(path: case_dir(root: root, name: name) as std.types.FilePath)
   result
 }
 
 fn swept(root: String, with_no_lexemes_file: Bool) -> WitnessOutcome {
-  let toplevel = git.Inspect.Toplevel()
-  let made_dag = shell.Mkdir.Parents(path: concat(root, "/dag") as FilePath)
-  let made_v1 = shell.Mkdir.Parents(path: concat(root, "/src/v1") as FilePath)
-  let made_v2 = shell.Mkdir.Parents(path: concat(root, "/src/v2") as FilePath)
-  let made_body = shell.Mkdir.Parents(path: concat(root, "/test/primitive_runtime_body") as FilePath)
-  let good_dag = Filesystem.Write(path: concat(root, "/dag/dag_module.dag"), content: valid_dag_module_source)
-  let good_v1 = Filesystem.Write(path: concat(root, "/src/v1/v1_module.dag"), content: valid_v1_module_source)
-  let good_v2 = Filesystem.Write(path: concat(root, "/src/v2/v2_module.dag"), content: valid_v2_module_source)
-  let good_body = Filesystem.Write(path: concat(root, "/test/primitive_runtime_body/body_module.dag"), content: valid_body_module_source)
+  let toplevel = extdeps.git.inspect.git.Inspect.Toplevel()
+  let made_dag = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/dag") as std.types.FilePath)
+  let made_v1 = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/src/v1") as std.types.FilePath)
+  let made_v2 = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/src/v2") as std.types.FilePath)
+  let made_body = extdeps.shell.shell.Mkdir.Parents(path: concat(root, "/test/primitive_runtime_body") as std.types.FilePath)
+  let good_dag = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/dag/dag_module.dag"), content: valid_dag_module_source)
+  let good_v1 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/src/v1/v1_module.dag"), content: valid_v1_module_source)
+  let good_v2 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/src/v2/v2_module.dag"), content: valid_v2_module_source)
+  let good_body = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/test/primitive_runtime_body/body_module.dag"), content: valid_body_module_source)
   let bad = if with_no_lexemes_file {
-    Filesystem.Write(path: concat(root, "/dag/no_lexemes.dag"), content: comments_only_source)
+    extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(root, "/dag/no_lexemes.dag"), content: comments_only_source)
   } else { made_dag }
-  gunbc.WitnessBin.Run(
-    workdir: root as FilePath,
+  extdeps.gunbc.gunbc.WitnessBin.Run(
+    workdir: root as std.types.FilePath,
     bin_path: concat(toplevel.path, "/target/release/v1_src_dag_parse"),
-    stderr_capture: BoundedTail { bytes: byte_size(count: 262144) }
+    stderr_capture: std.shell_stream_capture.BoundedTail { bytes: std.measure.byte_size(count: 262144) }
   )
 }
 
@@ -334,11 +310,11 @@ fn is_sweep_finding_line(l: String) -> Bool {
   starts_with(s: l, prefix: "v1_src_dag_parse: ") && contains(l, ".dag:") && !contains(l, "parse-clean")
 }
 
-fn sweep_finding_lines(result: WitnessOutcome) -> List<String> {
+fn sweep_finding_lines(result: WitnessOutcome) -> std.types.List<String> {
   filter(refusal_lines(result: result), is_sweep_finding_line)
 }
 
-test fn an_end_of_input_refusal_after_a_comment_is_located_at_the_last_lexeme_in_line_col() -> ProcessExit {
+test fn an_end_of_input_refusal_after_a_comment_is_located_at_the_last_lexeme_in_line_col() -> std.process.ProcessExit {
   let root = scratch_root()
   if !scratch_is_usable(root: root) {
     return instrument_refusal(instrument: gunbc_instrument, cause: "no scratch root could be created, so no fixture exists to judge")
@@ -366,7 +342,7 @@ test fn an_end_of_input_refusal_after_a_comment_is_located_at_the_last_lexeme_in
   }
 }
 
-test fn an_end_of_input_refusal_without_a_comment_is_located_in_line_col_too() -> ProcessExit {
+test fn an_end_of_input_refusal_without_a_comment_is_located_in_line_col_too() -> std.process.ProcessExit {
   let root = scratch_root()
   if !scratch_is_usable(root: root) {
     return instrument_refusal(instrument: gunbc_instrument, cause: "no scratch root could be created, so no fixture exists to judge")
@@ -392,7 +368,7 @@ test fn an_end_of_input_refusal_without_a_comment_is_located_in_line_col_too() -
   }
 }
 
-test fn the_compile_lane_line_and_the_cli_line_render_the_same_position_for_the_same_diagnostic() -> ProcessExit {
+test fn the_compile_lane_line_and_the_cli_line_render_the_same_position_for_the_same_diagnostic() -> std.process.ProcessExit {
   let root = scratch_root()
   if !scratch_is_usable(root: root) {
     return instrument_refusal(instrument: gunbc_instrument, cause: "no scratch root could be created, so no fixture exists to judge")
@@ -424,7 +400,7 @@ test fn the_compile_lane_line_and_the_cli_line_render_the_same_position_for_the_
   }
 }
 
-test fn a_file_with_no_lexemes_is_refused_as_unlocated_rather_than_at_a_fabricated_position() -> ProcessExit {
+test fn a_file_with_no_lexemes_is_refused_as_unlocated_rather_than_at_a_fabricated_position() -> std.process.ProcessExit {
   let root = scratch_root()
   if !scratch_is_usable(root: root) {
     return instrument_refusal(instrument: parse_instrument, cause: "no scratch root could be created, so no fixture exists to judge")
@@ -452,7 +428,7 @@ test fn a_file_with_no_lexemes_is_refused_as_unlocated_rather_than_at_a_fabricat
   }
 }
 
-test fn an_ordinary_code_span_is_located_in_line_col_with_the_caret_on_the_lexeme() -> ProcessExit {
+test fn an_ordinary_code_span_is_located_in_line_col_with_the_caret_on_the_lexeme() -> std.process.ProcessExit {
   let root = scratch_root()
   if !scratch_is_usable(root: root) {
     return instrument_refusal(instrument: gunbc_instrument, cause: "no scratch root could be created, so no fixture exists to judge")
@@ -480,7 +456,7 @@ test fn an_ordinary_code_span_is_located_in_line_col_with_the_caret_on_the_lexem
   }
 }
 
-test fn the_sweep_refuses_the_no_lexemes_file_while_reporting_the_valid_modules_clean() -> ProcessExit {
+test fn the_sweep_refuses_the_no_lexemes_file_while_reporting_the_valid_modules_clean() -> std.process.ProcessExit {
   let root = scratch_root()
   if !scratch_is_usable(root: root) {
     return instrument_refusal(instrument: parse_instrument, cause: "no scratch root could be created, so no fixture exists to judge")

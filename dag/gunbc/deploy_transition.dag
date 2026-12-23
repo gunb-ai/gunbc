@@ -1,73 +1,6 @@
 module gunbc.deploy_transition
 
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import extdeps.filesystem.filesystem_io {
-  FilesystemEstablishedAbsence,
-  FilesystemFileObservation,
-  FilesystemFileAbsent,
-  FilesystemFileRead,
-  FilesystemFileIndeterminate,
-  FilesystemFileObservationsDisagree,
-  FilesystemFileSubjectRefused,
-  filesystem_established_absence_detail,
-}
-import gunbc.deploy_transition_lease_store {
-  TransitionLeaseHeld,
-  TransitionLeaseAcquired,
-  TransitionLeaseRefused,
-  TransitionLeaseRefusal,
-  TransitionLeaseOccupied,
-  TransitionLeaseUndecodable,
-  TransitionLeaseLost,
-  TransitionLeaseUnavailable,
-  TransitionLeaseRelease,
-  TransitionLeaseReleased,
-  TransitionLeaseReleaseRefused,
-  transition_lease_acquire,
-  transition_lease_release,
-}
-import gunbc.deploy_transition_store {
-  TransitionContext,
-  TransitionInhibitionStore,
-  TransitionInhibitionStoreReading,
-  TransitionInhibitionStoreReady,
-  TransitionInhibitionStoreUnready,
-  TransitionMarkerWrite,
-  TransitionMarkerWritten,
-  TransitionMarkerWriteRefused,
-  transition_inhibition_create,
-  transition_inhibition_replace,
-  transition_inhibition_observe,
-  transition_inhibition_delete,
-}
-import extdeps.languages.json.emit {
-  JsonValue,
-  JsonKeyValue,
-  JsonString,
-  JsonNull,
-  JsonBool,
-  JsonNumber,
-  JsonArray,
-  JsonObject,
-  serialize_json,
-  json_string,
-  json_object,
-  json_kv,
-}
-import extdeps.languages.json.parse {
-  JsonDocumentParse,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-  JsonMemberLookup,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject,
-  json_document_gap_text,
-  json_object_unique_member,
-  parse_json_document,
-}
 
 data deploy_transition_schema: String = "gunbc.deploy_transition/1"
 
@@ -116,10 +49,10 @@ fn transition_phase_of_wire(text: String) -> TransitionPhase? {
 
 
 type TransitionGuard sole_constructor {
-  context: TransitionContext
+  context: gunbc.deploy_transition_store.TransitionContext
   subject: TransitionSubject
   holder: TransitionActor
-  lease: TransitionLeaseHeld
+  lease: gunbc.deploy_transition_lease_store.TransitionLeaseHeld
 }
 
 fn transition_guard_record(guard: TransitionGuard, phase: TransitionPhase) -> TransitionRecord {
@@ -134,31 +67,31 @@ fn transition_guard_record(guard: TransitionGuard, phase: TransitionPhase) -> Tr
 }
 
 fn transition_record_json(record: TransitionRecord) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "schema", value: json_string(s: deploy_transition_schema)),
-    json_kv(key: "actor", value: json_string(s: record.actor)),
-    json_kv(key: "invocation", value: json_string(s: record.invocation)),
-    json_kv(key: "repo_root", value: json_string(s: record.repo_root)),
-    json_kv(key: "base_ref", value: json_string(s: record.base_ref)),
-    json_kv(key: "candidate", value: json_string(s: record.candidate)),
-    json_kv(key: "phase", value: json_string(s: transition_phase_wire(phase: record.phase))),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: deploy_transition_schema)),
+    extdeps.languages.json.emit.json_kv(key: "actor", value: extdeps.languages.json.emit.json_string(s: record.actor)),
+    extdeps.languages.json.emit.json_kv(key: "invocation", value: extdeps.languages.json.emit.json_string(s: record.invocation)),
+    extdeps.languages.json.emit.json_kv(key: "repo_root", value: extdeps.languages.json.emit.json_string(s: record.repo_root)),
+    extdeps.languages.json.emit.json_kv(key: "base_ref", value: extdeps.languages.json.emit.json_string(s: record.base_ref)),
+    extdeps.languages.json.emit.json_kv(key: "candidate", value: extdeps.languages.json.emit.json_string(s: record.candidate)),
+    extdeps.languages.json.emit.json_kv(key: "phase", value: extdeps.languages.json.emit.json_string(s: transition_phase_wire(phase: record.phase))),
   ]))
 }
 
-fn transition_record_field(document: JsonValue, key: String) -> String? {
-  match json_object_unique_member(v: document, key: key) {
-    JsonMemberFound { value: v } =>
+fn transition_record_field(document: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  match extdeps.languages.json.parse.json_object_unique_member(v: document, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: v } =>
       match v {
-        JsonString { value: s } => Present { value: s }
-        JsonNull => none
-        JsonBool { value: _ } => none
-        JsonNumber { lexeme: _ } => none
-        JsonArray { elements: _ } => none
-        JsonObject { members: _ } => none
+        extdeps.languages.json.emit.JsonString { value: s } => Present { value: s }
+        extdeps.languages.json.emit.JsonNull => none
+        extdeps.languages.json.emit.JsonBool { value: _ } => none
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+        extdeps.languages.json.emit.JsonArray { elements: _ } => none
+        extdeps.languages.json.emit.JsonObject { members: _ } => none
       }
-    JsonMemberAbsent => none
-    JsonMemberDuplicated { count: _ } => none
-    JsonMemberNotAnObject => none
+    extdeps.languages.json.parse.JsonMemberAbsent => none
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => none
+    extdeps.languages.json.parse.JsonMemberNotAnObject => none
   }
 }
 
@@ -174,7 +107,7 @@ fn transition_record_missing_field_cause(key: String) -> String {
   ], "")
 }
 
-fn transition_record_from_document(document: JsonValue) -> TransitionRecordDecode {
+fn transition_record_from_document(document: extdeps.languages.json.emit.JsonValue) -> TransitionRecordDecode {
   match transition_record_field(document: document, key: "schema") {
     Absent =>
       TransitionRecordUndecodable { cause: transition_record_missing_field_cause(key: "schema") }
@@ -257,43 +190,43 @@ fn transition_record_from_document(document: JsonValue) -> TransitionRecordDecod
 }
 
 fn transition_record_decode(text: String) -> TransitionRecordDecode {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: g } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: g } =>
       TransitionRecordUndecodable {
         cause: join([
           "gunbc.deploy_transition: record is not a JSON document -- ",
-          json_document_gap_text(gap: g),
+          extdeps.languages.json.parse.json_document_gap_text(gap: g),
         ], ""),
       }
-    JsonDocumentParsed { value: v } => transition_record_from_document(document: v)
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => transition_record_from_document(document: v)
   }
 }
 
 type TransitionFileObservation
-  = TransitionFileAbsent(FilesystemEstablishedAbsence)
+  = TransitionFileAbsent(extdeps.filesystem.filesystem_io.FilesystemEstablishedAbsence)
   | TransitionFilePresent { record: TransitionRecord }
   | TransitionFileIndeterminate { cause: String }
   | TransitionFileObservationsDisagree { cause: String }
 
-fn transition_file_observation_of(observed: FilesystemFileObservation) -> TransitionFileObservation {
+fn transition_file_observation_of(observed: extdeps.filesystem.filesystem_io.FilesystemFileObservation) -> TransitionFileObservation {
   match observed {
-    FilesystemFileAbsent(absence) => TransitionFileAbsent(absence)
-    FilesystemFileIndeterminate { cause: why } =>
+    extdeps.filesystem.filesystem_io.FilesystemFileAbsent(absence) => TransitionFileAbsent(absence)
+    extdeps.filesystem.filesystem_io.FilesystemFileIndeterminate { cause: why } =>
       TransitionFileIndeterminate {
         cause: join(["gunbc.deploy_transition: ", why], ""),
       }
-    FilesystemFileObservationsDisagree { path: _, cause: why } =>
+    extdeps.filesystem.filesystem_io.FilesystemFileObservationsDisagree { path: _, cause: why } =>
       TransitionFileObservationsDisagree {
         cause: join(["gunbc.deploy_transition: ", why], ""),
       }
-    FilesystemFileSubjectRefused { directory: d, name: n, cause: why } =>
+    extdeps.filesystem.filesystem_io.FilesystemFileSubjectRefused { directory: d, name: n, cause: why } =>
       TransitionFileIndeterminate {
         cause: join([
           "gunbc.deploy_transition: the marker ", n, " was requested under ", d,
           ", which is not a directory subject, so the supplied outcomes establish no observation of it -- ", why,
         ], ""),
       }
-    FilesystemFileRead { path: p, content: c } =>
+    extdeps.filesystem.filesystem_io.FilesystemFileRead { path: p, content: c } =>
       match transition_record_decode(text: c) {
         TransitionRecordUndecodable { cause: why } =>
           TransitionFileIndeterminate {
@@ -304,11 +237,11 @@ fn transition_file_observation_of(observed: FilesystemFileObservation) -> Transi
   }
 }
 
-fn observe_transition_inhibition(inhibition: TransitionInhibitionStore) -> TransitionFileObservation {
-  transition_file_observation_of(observed: transition_inhibition_observe(store: inhibition))
+fn observe_transition_inhibition(inhibition: gunbc.deploy_transition_store.TransitionInhibitionStore) -> TransitionFileObservation {
+  transition_file_observation_of(observed: gunbc.deploy_transition_store.transition_inhibition_observe(store: inhibition))
 }
 
-fn inhibition_location(inhibition: TransitionInhibitionStore) -> String {
+fn inhibition_location(inhibition: gunbc.deploy_transition_store.TransitionInhibitionStore) -> String {
   join(["the transition inhibition of instance ", inhibition.instance as String], "")
 }
 
@@ -319,31 +252,31 @@ type LeaseAcquisition
   | LeaseAcquireLost { cause: String }
   | LeaseUnobtainable { cause: String }
 
-fn lease_acquisition_refused(refusal: TransitionLeaseRefusal) -> LeaseAcquisition {
+fn lease_acquisition_refused(refusal: gunbc.deploy_transition_lease_store.TransitionLeaseRefusal) -> LeaseAcquisition {
   match refusal {
-    TransitionLeaseOccupied { holder: who, generation: _ } => LeaseHeldBy { holder: who }
-    TransitionLeaseUndecodable { detail: why } =>
+    gunbc.deploy_transition_lease_store.TransitionLeaseOccupied { holder: who, generation: _ } => LeaseHeldBy { holder: who }
+    gunbc.deploy_transition_lease_store.TransitionLeaseUndecodable { detail: why } =>
       LeaseHeldUndecodable { cause: join(["gunbc.deploy_transition: ", why], "") }
-    TransitionLeaseLost { detail: why } =>
+    gunbc.deploy_transition_lease_store.TransitionLeaseLost { detail: why } =>
       LeaseAcquireLost { cause: join(["gunbc.deploy_transition: ", why], "") }
-    TransitionLeaseUnavailable { detail: why } =>
+    gunbc.deploy_transition_lease_store.TransitionLeaseUnavailable { detail: why } =>
       LeaseUnobtainable { cause: join(["gunbc.deploy_transition: ", why], "") }
   }
 }
 
-fn transition_lease_owner(holder: TransitionActor) -> NonEmptyStr {
-  serialize_json(v: JsonArray { elements: [json_string(s: holder.actor), json_string(s: holder.invocation)] }) as NonEmptyStr
+fn transition_lease_owner(holder: TransitionActor) -> std.types.NonEmptyStr {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.JsonArray { elements: [extdeps.languages.json.emit.json_string(s: holder.actor), extdeps.languages.json.emit.json_string(s: holder.invocation)] }) as std.types.NonEmptyStr
 }
 
 fn acquire_transition_lease(
-  context: TransitionContext,
+  context: gunbc.deploy_transition_store.TransitionContext,
   subject: TransitionSubject,
   holder: TransitionActor,
 ) -> LeaseAcquisition {
-  match transition_lease_acquire(store: context.lease, owner: transition_lease_owner(holder: holder)) {
-    TransitionLeaseAcquired { held: h } =>
+  match gunbc.deploy_transition_lease_store.transition_lease_acquire(store: context.lease, owner: transition_lease_owner(holder: holder)) {
+    gunbc.deploy_transition_lease_store.TransitionLeaseAcquired { held: h } =>
       LeaseAcquired(TransitionGuard { context: context, subject: subject, holder: holder, lease: h })
-    TransitionLeaseRefused { refusal: r } => lease_acquisition_refused(refusal: r)
+    gunbc.deploy_transition_lease_store.TransitionLeaseRefused { refusal: r } => lease_acquisition_refused(refusal: r)
   }
 }
 
@@ -354,10 +287,10 @@ type TransitionActuation
 fn set_transition_inhibition(guard: TransitionGuard) -> TransitionActuation {
   let inhibition = guard.context.inhibition
   let location = inhibition_location(inhibition: inhibition)
-  match transition_inhibition_create(store: inhibition, content: transition_record_json(
+  match gunbc.deploy_transition_store.transition_inhibition_create(store: inhibition, content: transition_record_json(
     record: transition_guard_record(guard: guard, phase: TransitionInForce),
   )) {
-    TransitionMarkerWriteRefused { detail: create_error } =>
+    gunbc.deploy_transition_store.TransitionMarkerWriteRefused { detail: create_error } =>
       TransitionActuationRefused {
         cause: set_inhibition_refusal_cause(
           location: location,
@@ -365,7 +298,7 @@ fn set_transition_inhibition(guard: TransitionGuard) -> TransitionActuation {
           observed: observe_transition_inhibition(inhibition: inhibition),
         ),
       }
-    TransitionMarkerWritten =>
+    gunbc.deploy_transition_store.TransitionMarkerWritten =>
       match observe_transition_inhibition(inhibition: inhibition) {
         TransitionFilePresent { record: back } =>
           if transition_record_same_subject(
@@ -390,7 +323,7 @@ fn set_transition_inhibition(guard: TransitionGuard) -> TransitionActuation {
           TransitionActuationRefused {
             cause: join([
               "gunbc.deploy_transition: the inhibition write succeeded and the marker is not there on readback -- ",
-              filesystem_established_absence_detail(absence: absence),
+              extdeps.filesystem.filesystem_io.filesystem_established_absence_detail(absence: absence),
             ], ""),
           }
         TransitionFileObservationsDisagree { cause: why } =>
@@ -450,7 +383,7 @@ fn set_inhibition_refusal_cause(
         "gunbc.deploy_transition: ",
         location,
         " could not be created and ",
-        filesystem_established_absence_detail(absence: absence),
+        extdeps.filesystem.filesystem_io.filesystem_established_absence_detail(absence: absence),
         ", so the directory refused the write -- ",
         create_error,
       ], "")
@@ -459,11 +392,11 @@ fn set_inhibition_refusal_cause(
 
 fn mark_transition_partial(guard: TransitionGuard, detail: String) -> TransitionActuation {
   let inhibition = guard.context.inhibition
-  match transition_inhibition_replace(store: inhibition, content: transition_record_json(
+  match gunbc.deploy_transition_store.transition_inhibition_replace(store: inhibition, content: transition_record_json(
     record: transition_guard_record(guard: guard, phase: TransitionPartialLeft),
   )) {
-    TransitionMarkerWritten => TransitionActuationCompleted { detail: detail }
-    TransitionMarkerWriteRefused { detail: why } =>
+    gunbc.deploy_transition_store.TransitionMarkerWritten => TransitionActuationCompleted { detail: detail }
+    gunbc.deploy_transition_store.TransitionMarkerWriteRefused { detail: why } =>
       TransitionActuationRefused {
         cause: join([
           "gunbc.deploy_transition: partial-transition record could not be written to ",
@@ -490,11 +423,11 @@ fn actuation_standing_of(observed: TransitionFileObservation) -> ActuationStandi
   }
 }
 
-fn transition_actuation_standing(inhibition: TransitionInhibitionStoreReading) -> ActuationStanding {
+fn transition_actuation_standing(inhibition: gunbc.deploy_transition_store.TransitionInhibitionStoreReading) -> ActuationStanding {
   match inhibition {
-    TransitionInhibitionStoreUnready { detail: d } =>
+    gunbc.deploy_transition_store.TransitionInhibitionStoreUnready { detail: d } =>
       ActuationStandingUnreadable { cause: join(["gunbc.deploy_transition: ", d], "") }
-    TransitionInhibitionStoreReady { store: s } =>
+    gunbc.deploy_transition_store.TransitionInhibitionStoreReady { store: s } =>
       actuation_standing_of(observed: observe_transition_inhibition(inhibition: s))
   }
 }
@@ -539,7 +472,7 @@ type ResidueEvidence {
 }
 
 type TransitionResidue sole_constructor {
-  context: TransitionContext
+  context: gunbc.deploy_transition_store.TransitionContext
   evidence: ResidueEvidence
 }
 
@@ -548,7 +481,7 @@ type TransitionResidueReading
   | TransitionResidueUnobserved { cause: String }
 
 fn transition_residue(
-  context: TransitionContext,
+  context: gunbc.deploy_transition_store.TransitionContext,
   head_observed: Bool,
   observed_head: String,
   observation_detail: String,
@@ -570,7 +503,7 @@ fn transition_residue(
           "gunbc.deploy_transition: no residue stands at ",
           inhibition_location(inhibition: context.inhibition),
           " -- ",
-          filesystem_established_absence_detail(absence: absence),
+          extdeps.filesystem.filesystem_io.filesystem_established_absence_detail(absence: absence),
         ], ""),
       }
     TransitionFileIndeterminate { cause: why } =>
@@ -647,7 +580,7 @@ fn residue_disposition_detail(disposition: ResidueDisposition) -> String {
 }
 
 type TransitionAbandonment sole_constructor {
-  context: TransitionContext
+  context: gunbc.deploy_transition_store.TransitionContext
   operator: String
   record: TransitionRecord
   observed_head: String
@@ -754,7 +687,7 @@ fn clearance_subject_mismatch(
       Present {
         value: join([
           "gunbc.deploy_transition: refusing to clear a marker that is no longer readable at clearance time; something else removed or replaced it -- ",
-          filesystem_established_absence_detail(absence: absence),
+          extdeps.filesystem.filesystem_io.filesystem_established_absence_detail(absence: absence),
         ], ""),
       }
   }
@@ -831,7 +764,7 @@ fn clearance_admission(
   }
 }
 
-fn clearance_context(basis: ClearanceBasis) -> TransitionContext {
+fn clearance_context(basis: ClearanceBasis) -> gunbc.deploy_transition_store.TransitionContext {
   match basis {
     ClearedByHolder(guard) => guard.context
     ClearedByEvidence(residue) => residue.context
@@ -849,8 +782,8 @@ fn clear_transition_records(basis: ClearanceBasis, readback_converged: Bool) -> 
   ) {
     ClearanceRefused { reason: why } => TransitionActuationRefused { cause: why }
     ClearanceAdmitted { basis: b } =>
-      match transition_inhibition_delete(store: inhibition) {
-        TransitionMarkerWriteRefused { detail: why } =>
+      match gunbc.deploy_transition_store.transition_inhibition_delete(store: inhibition) {
+        gunbc.deploy_transition_store.TransitionMarkerWriteRefused { detail: why } =>
           TransitionActuationRefused {
             cause: join([
               "gunbc.deploy_transition: ",
@@ -860,7 +793,7 @@ fn clear_transition_records(basis: ClearanceBasis, readback_converged: Bool) -> 
               "; the lease is deliberately left held so nothing is admitted while the inhibition stands",
             ], ""),
           }
-        TransitionMarkerWritten => release_transition_lease_after_clearance(basis: basis, cleared: b)
+        gunbc.deploy_transition_store.TransitionMarkerWritten => release_transition_lease_after_clearance(basis: basis, cleared: b)
       }
   }
 }
@@ -870,12 +803,12 @@ data transition_lease_nonholder_release_residual: String = "gunbc.recurring_fail
 fn release_transition_lease_after_clearance(basis: ClearanceBasis, cleared: String) -> TransitionActuation {
   match basis {
     ClearedByHolder(guard) =>
-      match transition_lease_release(
+      match gunbc.deploy_transition_lease_store.transition_lease_release(
         held: guard.lease,
-        released_by: join(["holder-cleared ", guard.holder.actor, "/", guard.holder.invocation], "") as NonEmptyStr,
+        released_by: join(["holder-cleared ", guard.holder.actor, "/", guard.holder.invocation], "") as std.types.NonEmptyStr,
       ) {
-        TransitionLeaseReleased => TransitionActuationCompleted { detail: cleared }
-        TransitionLeaseReleaseRefused { detail: why } =>
+        gunbc.deploy_transition_lease_store.TransitionLeaseReleased => TransitionActuationCompleted { detail: cleared }
+        gunbc.deploy_transition_lease_store.TransitionLeaseReleaseRefused { detail: why } =>
           TransitionActuationRefused {
             cause: join(["gunbc.deploy_transition: inhibition cleared (", cleared, ") but the lease was not released -- ", why], ""),
           }

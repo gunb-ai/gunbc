@@ -1,7 +1,5 @@
 module v2.lens.discrimination
 
-import v2.lens.common.construction_justification { ConstructionJustification }
-import v2.std.witness { Holds, Violates, Witness }
 
 
 type WitnessPolarity
@@ -75,31 +73,31 @@ fn discrimination_diagnostic(reason: Symbol) -> Diagnostic {
   }
 }
 
-fn discrimination_lens(unit: List<TestClaim>) -> Witness<DiscriminatingWitness> {
+fn discrimination_lens(unit: List<TestClaim>) -> v2.std.witness.Witness<DiscriminatingWitness> {
   if is_empty(xs: unit_greens(unit: unit)) {
-    Violates {
+    v2.std.witness.Violates {
       diagnostic: discrimination_diagnostic(reason: ^discrimination_reason_no_positive)
     }
   } else if is_empty(xs: unit_reds(unit: unit)) {
-    Violates {
+    v2.std.witness.Violates {
       diagnostic: discrimination_diagnostic(reason: ^discrimination_reason_no_discriminating_negative)
     }
   } else if !unit_has_perturbation(unit: unit) {
-    Violates {
+    v2.std.witness.Violates {
       diagnostic: discrimination_diagnostic(reason: ^discrimination_reason_negative_not_perturbed)
     }
   } else {
-    Holds { value: DiscriminatingWitness { unit: unit } }
+    v2.std.witness.Holds { value: DiscriminatingWitness { unit: unit } }
   }
 }
 
 fn unit_is_discriminating(unit: List<TestClaim>) -> Bool {
   match discrimination_lens(unit: unit) {
-    Holds { value: _ } => true
-    Violates { diagnostic: _ } => false
+    v2.std.witness.Holds { value: _ } => true
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
-data construction_justification: ConstructionJustification = ConstructionJustification {
+data construction_justification: v2.lens.common.construction_justification.ConstructionJustification = v2.lens.common.construction_justification.ConstructionJustification {
   class: WallAfterGrounding { dissolves_to: SubstrateMandatoryTag }
 }

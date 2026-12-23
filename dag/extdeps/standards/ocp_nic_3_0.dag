@@ -1,23 +1,53 @@
 module extdeps.standards.ocp_nic_3_0
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority { uri: Uri {
-  scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri {
+  scheme: extdeps.uri.Https,
   locator: "www.opencompute.org/documents/ocp-nic-3-0-r1v00-20191219a-tn-no-cb-pdf",
+} }
+
+data ocp_nic_3_0_r1v60_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri {
+  scheme: extdeps.uri.Https,
+  locator: "www.opencompute.org/documents/ocp-nic-3-0-r1v60-20250410a-tn-no-cb-pdf",
+} }
+
+data ocp_nic_3_0_cad_0v91_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri {
+  scheme: extdeps.uri.Https,
+  locator: "drive.google.com/file/d/16aX0yD1hAz199a7kryCGypn5lcGg-FTt/view",
 } }
 
 type OcpNic3PhysicalVariant = Sff | Lff
 
-data ocp_nic_3_generation_label: NonEmptyStr = "OCP 3.0"
+type OcpNic3BaseboardMounting = StraddleMount | RightAngleMount
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef { declaration: DeclarationRef {
-    module_path: "extdeps.standards.ocp_nic_3_0", decl_name: "OcpNic3PhysicalVariant", field: WholeDeclaration,
+type OcpNic3BaseboardGuideReference {
+  variant: OcpNic3PhysicalVariant
+  mounting: OcpNic3BaseboardMounting
+  cutout_width: std.measure.Micrometer
+  guide_hole_offset_from_wall: std.measure.Micrometer
+  guide_row_offsets_from_floor: std.types.List<std.measure.Micrometer>
+  guide_hole_diameter: std.measure.Micrometer
+  cutout_requirement: extdeps.external_authority.CitedFigureStanding
+  dimensions: extdeps.external_authority.CitedFigureStanding
+}
+
+data ocp_nic_3_sff_straddle_guide_reference: OcpNic3BaseboardGuideReference = OcpNic3BaseboardGuideReference {
+  variant: Sff,
+  mounting: StraddleMount,
+  cutout_width: std.measure.micrometer(count: 81260),
+  guide_hole_offset_from_wall: std.measure.micrometer(count: 2500),
+  guide_row_offsets_from_floor: [std.measure.micrometer(count: 19120), std.measure.micrometer(count: 60920), std.measure.micrometer(count: 102720)],
+  guide_hole_diameter: std.measure.micrometer(count: 2000),
+  cutout_requirement: extdeps.external_authority.CitedToAuthority { authority: ocp_nic_3_0_r1v60_authority },
+  dimensions: extdeps.external_authority.CitedToAuthority { authority: ocp_nic_3_0_cad_0v91_authority },
+}
+
+data ocp_nic_3_generation_label: std.types.NonEmptyStr = "OCP 3.0"
+
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef { declaration: std.decl_ref.DeclarationRef {
+    module_path: "extdeps.standards.ocp_nic_3_0", decl_name: "OcpNic3PhysicalVariant", field: std.decl_ref.WholeDeclaration,
   } },
   first_citation: extdeps_external_authority_anchor,
-  further_citations: [],
+  further_citations: [ocp_nic_3_0_r1v60_authority, ocp_nic_3_0_cad_0v91_authority],
 }

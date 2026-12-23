@@ -1,28 +1,20 @@
 module extdeps.cloud.gcp.sts
 
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.cloud.gcp.gcp { cloud_platform_scope }
-import std.types { Int, NonEmptyStr, Secret, Bearer }
-import extdeps.ietf.http_semantics { GET, POST }
-import std.resources { Network }
-import extdeps.transports.rest { RestResult }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "cloud.google.com/iam/docs/reference/sts/rest"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.cloud.gcp.sts",
       decl_name: "gcp.STS",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -49,7 +41,7 @@ type MetadataRuntime {}
 
 data metadata_runtime: MetadataRuntime = {}
 
-data sts_endpoint: NonEmptyStr = "https://sts.googleapis.com/v1/token"
+data sts_endpoint: std.types.NonEmptyStr = "https://sts.googleapis.com/v1/token"
 
 data default_grant_type: String = "urn:ietf:params:oauth:grant-type:token-exchange"
 
@@ -83,11 +75,11 @@ service gcp.STS {
   }
 
   operation Exchange {
-    requires Network
+    requires std.resources.Network
     input {
       subject_token: Secret
-      audience: NonEmptyStr
-      scope: NonEmptyStr = cloud_platform_scope
+      audience: std.types.NonEmptyStr
+      scope: std.types.NonEmptyStr = extdeps.cloud.gcp.gcp.cloud_platform_scope
       subject_token_type: SubjectTokenType = Jwt
       requested_token_type: RequestedTokenType = RequestAccessToken
     }
@@ -98,7 +90,7 @@ service gcp.STS {
 
     idempotent
     transport rest {
-      method: POST,
+      method: extdeps.ietf.http_semantics.POST,
       path: "/v1/token",
       body: {
         grantType: default_grant_type,
@@ -123,20 +115,20 @@ service gcp.STS {
 service github.OIDC {
   config {
     endpoint: request_url
-    auth: Bearer
+    auth: std.types.Bearer
     auth_input: request_token
   }
 
   operation GetToken {
-    requires Network
+    requires std.resources.Network
     input {
-      audience: NonEmptyStr
+      audience: std.types.NonEmptyStr
       request_url: String
       request_token: Secret
     }
     output { subject_token: Secret from "value" }
     readonly
-    transport rest { method: GET, path: "", query: { audience: audience } }
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "", query: { audience: audience } }
     response {
       200 => GitHubOidcToken200Body
       401 => GitHubErrorShape
@@ -150,12 +142,12 @@ service gcp.Metadata {
   config { endpoint: "http://metadata.google.internal" }
 
   operation GetIdentityToken {
-    requires Network
-    input { audience: NonEmptyStr }
+    requires std.resources.Network
+    input { audience: std.types.NonEmptyStr }
     output { subject_token: Secret }
 
     readonly
-    transport rest { method: GET, path: "/computeMetadata/v1/instance/service-accounts/default/identity?audience=\{audience\}" }
+    transport rest { method: extdeps.ietf.http_semantics.GET, path: "/computeMetadata/v1/instance/service-accounts/default/identity?audience=\{audience\}" }
     response {
       200 => String
       404 => GcpErrorShape

@@ -1,23 +1,19 @@
 module extdeps.firmware.kernel_cmdline
 
-import std.types { NonEmptyStr, String, List }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.kernel.org/doc/html/latest/admin-guide/kernel-parameters.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.firmware.kernel_cmdline",
       decl_name: "KernelCmdlineArg",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -25,8 +21,8 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type KernelCmdlineArg
-  = KernelFlag { name: NonEmptyStr }
-  | KernelKeyValue { key: NonEmptyStr, value: String }
+  = KernelFlag { name: std.types.NonEmptyStr }
+  | KernelKeyValue { key: std.types.NonEmptyStr, value: String }
 
 fn kernel_cmdline_arg_wire(arg: KernelCmdlineArg) -> String {
   match arg {
@@ -35,7 +31,7 @@ fn kernel_cmdline_arg_wire(arg: KernelCmdlineArg) -> String {
   }
 }
 
-fn kernel_cmdline_render(args: List<KernelCmdlineArg>) -> String {
+fn kernel_cmdline_render(args: std.types.List<KernelCmdlineArg>) -> String {
   join(map(args, a => kernel_cmdline_arg_wire(arg: a)), " ")
 }
 

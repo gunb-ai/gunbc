@@ -1,72 +1,49 @@
 module test.claim.fleet.fleet_converge_roster_closed_sum_witness
 
-import std.algebra { bag_eq }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.integration_concern { RetainedExecutionResult }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.types { Bool, Int, List, String }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.std.node { Symbol, symbol_eq, symbol_lexeme }
-import v2.std.node_reflection { coproduct_arm_keys_at, coproduct_nullary_inhabitants }
-import gunbc.fleet.fleet_converge_workflow {
-  FleetConvergeWorkflowMode,
-  fleet_converge_mode_options,
-  fleet_converge_workflow_mode_wire,
-  fleet_converge_workflow_modes
-}
-import gunbc.fleet.srv1_root_mutation_mode { Srv1RootMutationMode }
-import test.fixture.fleet_converge_roster_closed_sum.roster_fixture {
-  fixture_mode_discriminant,
-  fixture_roster_honest,
-  fixture_roster_missing_and_duplicated
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data fleet_converge_mode_type_name: Symbol = ^FleetConvergeWorkflowMode
-data srv1_root_mutation_arm_name: Symbol = ^Srv1RootMutation
-data srv1_root_mutation_mode_type_name: Symbol = ^Srv1RootMutationMode
-data fixture_nested_arm_name: Symbol = ^FixtureNested
+data fleet_converge_mode_type_name: v2.std.node.Symbol = ^FleetConvergeWorkflowMode
+data srv1_root_mutation_arm_name: v2.std.node.Symbol = ^Srv1RootMutation
+data srv1_root_mutation_mode_type_name: v2.std.node.Symbol = ^Srv1RootMutationMode
+data fixture_nested_arm_name: v2.std.node.Symbol = ^FixtureNested
 
-data fleet_converge_mode_type_ref: DeclarationRef = decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "FleetConvergeWorkflowMode")
-data srv1_root_mutation_mode_type_ref: DeclarationRef = decl_ref(module_path: "gunbc.fleet.srv1_root_mutation_mode", decl_name: "Srv1RootMutationMode")
-data fixture_mode_type_ref: DeclarationRef = decl_ref(module_path: "test.fixture.fleet_converge_roster_closed_sum.roster_fixture", decl_name: "FleetRosterWallFixtureMode")
-data fixture_nested_mode_type_ref: DeclarationRef = decl_ref(module_path: "test.fixture.fleet_converge_roster_closed_sum.roster_fixture", decl_name: "FleetRosterWallFixtureNestedMode")
+data fleet_converge_mode_type_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "FleetConvergeWorkflowMode")
+data srv1_root_mutation_mode_type_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.fleet.srv1_root_mutation_mode", decl_name: "Srv1RootMutationMode")
+data fixture_mode_type_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.fixture.fleet_converge_roster_closed_sum.roster_fixture", decl_name: "FleetRosterWallFixtureMode")
+data fixture_nested_mode_type_ref: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "test.fixture.fleet_converge_roster_closed_sum.roster_fixture", decl_name: "FleetRosterWallFixtureNestedMode")
 
-fn fleet_mode_discriminant(mode: FleetConvergeWorkflowMode) -> Symbol {
+fn fleet_mode_discriminant(mode: gunbc.fleet.fleet_converge_workflow.FleetConvergeWorkflowMode) -> v2.std.node.Symbol {
   discriminant(v: mode)
 }
 
-fn srv1_nested_mode_discriminant(mode: Srv1RootMutationMode) -> Symbol {
+fn srv1_nested_mode_discriminant(mode: gunbc.fleet.srv1_root_mutation_mode.Srv1RootMutationMode) -> v2.std.node.Symbol {
   discriminant(v: mode)
 }
 
-fn reflected_arm_keys_or_empty(declared: DeclarationRef, prepared: PreparedGrammar, lex: PreparedLexRules) -> List<Symbol> {
-  match coproduct_arm_keys_at(ref: declared, prepared: prepared, lex: lex) {
-    Accepted { value: arms, diagnostics: _ } => arms
-    Rejected { diagnostics: _ } => []
+fn reflected_arm_keys_or_empty(declared: std.decl_ref.DeclarationRef, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> std.types.List<v2.std.node.Symbol> {
+  match v2.std.node_reflection.coproduct_arm_keys_at(ref: declared, prepared: prepared, lex: lex) {
+    v2.std.diagnostic.Accepted { value: arms, diagnostics: _ } => arms
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
   }
 }
 
 fn roster_defect_count(
-  declared: DeclarationRef,
-  nested_arm: Symbol,
+  declared: std.decl_ref.DeclarationRef,
+  nested_arm: v2.std.node.Symbol,
   nested_entries: Int,
-  roster_arms: List<Symbol>,
-  prepared: PreparedGrammar,
-  lex: PreparedLexRules
+  roster_arms: std.types.List<v2.std.node.Symbol>,
+  prepared: v2.compiler.parse.PreparedGrammar,
+  lex: v2.compiler.tokenize.PreparedLexRules
 ) -> Int {
   let arms = reflected_arm_keys_or_empty(declared: declared, prepared: prepared, lex: lex)
   count(filter(arms, arm => {
-    let expected = if symbol_eq(a: arm, b: nested_arm) { nested_entries } else { 1 }
-    count(filter(roster_arms, held => symbol_eq(a: arm, b: held))) != expected
-  })) + count(filter(roster_arms, held => !any(arms, arm => symbol_eq(a: held, b: arm))))
+    let expected = if v2.std.node.symbol_eq(a: arm, b: nested_arm) { nested_entries } else { 1 }
+    count(filter(roster_arms, held => v2.std.node.symbol_eq(a: arm, b: held))) != expected
+  })) + count(filter(roster_arms, held => !any(arms, arm => v2.std.node.symbol_eq(a: held, b: arm))))
 }
 
-fn srv1_nested_entry_count(prepared: PreparedGrammar, lex: PreparedLexRules) -> Int {
+fn srv1_nested_entry_count(prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> Int {
   count(reflected_arm_keys_or_empty(
     declared: srv1_root_mutation_mode_type_ref,
     prepared: prepared,
@@ -74,7 +51,7 @@ fn srv1_nested_entry_count(prepared: PreparedGrammar, lex: PreparedLexRules) -> 
   ))
 }
 
-fn fixture_nested_entry_count(prepared: PreparedGrammar, lex: PreparedLexRules) -> Int {
+fn fixture_nested_entry_count(prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> Int {
   count(reflected_arm_keys_or_empty(
     declared: fixture_nested_mode_type_ref,
     prepared: prepared,
@@ -83,54 +60,54 @@ fn fixture_nested_entry_count(prepared: PreparedGrammar, lex: PreparedLexRules) 
 }
 
 test fn witness_fleet_converge_roster_holds_every_closed_sum_arm_exactly_once() -> Bool {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       roster_defect_count(
         declared: fleet_converge_mode_type_ref,
         nested_arm: srv1_root_mutation_arm_name,
         nested_entries: srv1_nested_entry_count(prepared: prepared, lex: lex),
-        roster_arms: map(fleet_converge_workflow_modes, m => fleet_mode_discriminant(mode: m)),
+        roster_arms: map(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_modes, m => fleet_mode_discriminant(mode: m)),
         prepared: prepared,
         lex: lex
       ) == 0
     }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn witness_arm_key_reflection_is_non_vacuous_over_the_fleet_converge_mode_sum() -> Bool {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       let arms = reflected_arm_keys_or_empty(
         declared: fleet_converge_mode_type_ref,
         prepared: prepared,
         lex: lex
       )
       count(arms) > 0
-        && count(arms) <= count(map(fleet_converge_workflow_modes, m => fleet_mode_discriminant(mode: m)))
+        && count(arms) <= count(map(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_modes, m => fleet_mode_discriminant(mode: m)))
     }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn witness_symbol_comparison_used_by_this_wall_discriminates() -> Bool {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       let arms = reflected_arm_keys_or_empty(
         declared: fleet_converge_mode_type_ref,
         prepared: prepared,
         lex: lex
       )
-      symbol_eq(a: ^FullHostPlan, b: ^FullHostPlan)
-        && !symbol_eq(a: ^FullHostPlan, b: ^FleetApply)
-        && all(arms, arm => symbol_lexeme(sym: arm) != "")
+      v2.std.node.symbol_eq(a: ^FullHostPlan, b: ^FullHostPlan)
+        && !v2.std.node.symbol_eq(a: ^FullHostPlan, b: ^FleetApply)
+        && all(arms, arm => v2.std.node.symbol_lexeme(sym: arm) != "")
         && count(arms) > 1
-        && all(arms, arm => count(filter(arms, other => symbol_eq(a: arm, b: other))) == 1)
+        && all(arms, arm => count(filter(arms, other => v2.std.node.symbol_eq(a: arm, b: other))) == 1)
     }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -139,39 +116,39 @@ test fn witness_the_count_idiom_this_wall_relies_on_discriminates() -> Bool {
     && count(filter([1, 2, 3], x => true)) == 3
     && count(filter([1, 2, 3], x => x == 2)) == 1
     && count(filter(
-      map(fleet_converge_workflow_modes, m => fleet_mode_discriminant(mode: m)),
-      a => symbol_lexeme(sym: a) == "FleetApply"
+      map(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_modes, m => fleet_mode_discriminant(mode: m)),
+      a => v2.std.node.symbol_lexeme(sym: a) == "FleetApply"
     )) == 1
-    && count(fleet_converge_workflow_modes) > 1
+    && count(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_modes) > 1
 }
 
-data witness_run_receipts: List<RetainedExecutionResult> = [
-  RetainedExecutionResult {
-    control: decl_ref(
+data witness_run_receipts: std.types.List<gunbc.integration_concern.RetainedExecutionResult> = [
+  gunbc.integration_concern.RetainedExecutionResult {
+    control: std.decl_ref.decl_ref(
       module_path: "test.claim.fleet.fleet_converge_roster_closed_sum_witness",
       decl_name: "witness_fleet_converge_roster_holds_every_closed_sum_arm_exactly_once"
     ),
     run: "gunbc test //test/claim/fleet/fleet_converge_roster_closed_sum_witness:all, srv1, systemd-run user scope MemoryMax=40G, GUNBC_MEMORY_BUDGET_BYTES=34359738368, 2026-11-18 07:41:47Z to 08:19:33Z, base 93ab1bb19a35, claim bodies as landed in a7b273bc4e5d0f52439289cece33093ccf06a855",
     conclusion: "claim route: 9 claims, 9 held, 0 did not hold, 0 unobserved, exit 0",
   },
-  RetainedExecutionResult {
-    control: decl_ref(
+  gunbc.integration_concern.RetainedExecutionResult {
+    control: std.decl_ref.decl_ref(
       module_path: "test.claim.fleet.fleet_converge_roster_closed_sum_witness",
       decl_name: "witness_fleet_converge_roster_holds_every_closed_sum_arm_exactly_once"
     ),
     run: "gunbc test //test/claim/fleet/fleet_converge_roster_closed_sum_witness:all, srv1, systemd-run user scope MemoryMax=40G, GUNBC_MEMORY_BUDGET_BYTES=34359738368, 2026-11-18 10:03:50Z to 10:45:52Z, base 93ab1bb19a35, wall file sha256 569c7bab2066310d9f9c",
     conclusion: "claim route: 10 claims, 10 held, 0 did not hold, 0 unobserved, exit 0",
   },
-  RetainedExecutionResult {
-    control: decl_ref(
+  gunbc.integration_concern.RetainedExecutionResult {
+    control: std.decl_ref.decl_ref(
       module_path: "test.claim.fleet.fleet_converge_roster_closed_sum_witness",
       decl_name: "witness_fleet_converge_roster_holds_every_closed_sum_arm_exactly_once"
     ),
     run: "gunbc test //test/claim/fleet/fleet_converge_roster_closed_sum_witness:all, srv1, systemd-run user scope MemoryMax=40G, GUNBC_MEMORY_BUDGET_BYTES=34359738368, 2026-11-18 12:16:20Z to 12:53:57Z, head 7d7fe2e355033274612fb2be8de033bdb75c76fe",
     conclusion: "claim route: 11 claims, 11 held, 0 did not hold, 0 unobserved, exit 0 -- the 11th is this carrier's own guard row, witness_the_run_receipt_carrier_records_this_wall_and_says_how_it_ran",
   },
-  RetainedExecutionResult {
-    control: decl_ref(
+  gunbc.integration_concern.RetainedExecutionResult {
+    control: std.decl_ref.decl_ref(
       module_path: "test.claim.fleet.fleet_converge_roster_closed_sum_witness",
       decl_name: "witness_fleet_converge_roster_holds_every_closed_sum_arm_exactly_once"
     ),
@@ -184,7 +161,7 @@ test fn witness_the_run_receipt_carrier_records_this_wall_and_says_how_it_ran() 
   count(witness_run_receipts) > 0
     && all(
       witness_run_receipts,
-      r => r.control == decl_ref(
+      r => r.control == std.decl_ref.decl_ref(
         module_path: "test.claim.fleet.fleet_converge_roster_closed_sum_witness",
         decl_name: "witness_fleet_converge_roster_holds_every_closed_sum_arm_exactly_once"
       )
@@ -194,85 +171,85 @@ test fn witness_the_run_receipt_carrier_records_this_wall_and_says_how_it_ran() 
 }
 
 test fn witness_nested_arm_entries_are_the_nested_sum_arms() -> Bool {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       let nested_arms = reflected_arm_keys_or_empty(
         declared: srv1_root_mutation_mode_type_ref,
         prepared: prepared,
         lex: lex
       )
-      let nested_labels = map(fleet_converge_workflow_modes, m => match m {
+      let nested_labels = map(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_modes, m => match m {
         Srv1RootMutation(inner) => srv1_nested_mode_discriminant(mode: inner)
         _ => fleet_converge_mode_type_name
       })
       count(nested_arms) > 0
-        && bag_eq(
-          xs: filter(nested_labels, l => !symbol_eq(a: l, b: fleet_converge_mode_type_name)),
+        && std.algebra.bag_eq(
+          xs: filter(nested_labels, l => !v2.std.node.symbol_eq(a: l, b: fleet_converge_mode_type_name)),
           ys: nested_arms,
-          eq: symbol_eq
+          eq: v2.std.node.symbol_eq
         )
     }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn witness_value_level_enumeration_covers_the_all_nullary_nested_sum() -> Bool {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
-      match coproduct_nullary_inhabitants(
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
+      match v2.std.node_reflection.coproduct_nullary_inhabitants(
         type_name: srv1_root_mutation_mode_type_name,
         discriminant_of: srv1_nested_mode_discriminant
       ) {
-        Accepted { value: inhabitants, diagnostics: _ } =>
+        v2.std.diagnostic.Accepted { value: inhabitants, diagnostics: _ } =>
           count(inhabitants) == srv1_nested_entry_count(prepared: prepared, lex: lex) && count(inhabitants) > 0
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
     }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn witness_dispatch_mode_options_are_roster_wires_without_repetition() -> Bool {
-  let wires = map(fleet_converge_workflow_modes, m => fleet_converge_workflow_mode_wire(mode: m))
-  let options = fleet_converge_mode_options
+  let wires = map(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_modes, m => gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_mode_wire(mode: m))
+  let options = gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_options
   count(options) > 0
     && count(filter(options, o => count(filter(options, p => p == o)) == 1)) == count(options)
     && all(options, o => any(wires, w => w == o))
 }
 
 test fn witness_the_wall_refuses_a_planted_roster_missing_and_duplicating_arms() -> Bool {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       roster_defect_count(
         declared: fixture_mode_type_ref,
         nested_arm: fixture_nested_arm_name,
         nested_entries: fixture_nested_entry_count(prepared: prepared, lex: lex),
-        roster_arms: map(fixture_roster_missing_and_duplicated(), m => fixture_mode_discriminant(mode: m)),
+        roster_arms: map(test.fixture.fleet_converge_roster_closed_sum.roster_fixture.fixture_roster_missing_and_duplicated(), m => test.fixture.fleet_converge_roster_closed_sum.roster_fixture.fixture_mode_discriminant(mode: m)),
         prepared: prepared,
         lex: lex
       ) == 2
     }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn witness_the_wall_passes_the_planted_honest_roster() -> Bool {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       fixture_nested_entry_count(prepared: prepared, lex: lex) == 2
         && roster_defect_count(
           declared: fixture_mode_type_ref,
           nested_arm: fixture_nested_arm_name,
           nested_entries: fixture_nested_entry_count(prepared: prepared, lex: lex),
-          roster_arms: map(fixture_roster_honest(), m => fixture_mode_discriminant(mode: m)),
+          roster_arms: map(test.fixture.fleet_converge_roster_closed_sum.roster_fixture.fixture_roster_honest(), m => test.fixture.fleet_converge_roster_closed_sum.roster_fixture.fixture_mode_discriminant(mode: m)),
           prepared: prepared,
           lex: lex
         ) == 0
     }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

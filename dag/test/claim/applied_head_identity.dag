@@ -1,27 +1,18 @@
 module test.claim.applied_head_identity
 
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences,
-  CompileFixtureRow,
-  row_count,
-  single_module_fixture,
-  inline_fixture_module,
-  selector_all_blocking,
-  cmp_eq,
-  cmp_at_least,
+
+test fn same_applied_declaration_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module locate.appliedsame\ntype Box<T>\ntype Pair<A, B>\nfn same_arm<A>(a: A, b: A) -> Bool { true }\nfn probe(x: Pair<Int, Box<String>>, y: Pair<Int, Box<String>>) -> Bool {\n  same_arm(a: x, b: y)\n}\n")), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn same_applied_declaration_is_accepted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: "module locate.appliedsame\ntype Box<T>\ntype Pair<A, B>\nfn same_arm<A>(a: A, b: A) -> Bool { true }\nfn probe(x: Pair<Int, Box<String>>, y: Pair<Int, Box<String>>) -> Bool {\n  same_arm(a: x, b: y)\n}\n")), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn nested_same_applied_declaration_is_accepted() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module locate.appliednested\ntype Box<T>\ntype Pair<A, B>\nfn same_arm<A>(a: A, b: A) -> Bool { true }\nfn probe(x: Pair<Int, Pair<Box<Int>, String>>, y: Pair<Int, Pair<Box<Int>, String>>) -> Bool {\n  same_arm(a: x, b: y)\n}\n")), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn nested_same_applied_declaration_is_accepted() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: "module locate.appliednested\ntype Box<T>\ntype Pair<A, B>\nfn same_arm<A>(a: A, b: A) -> Bool { true }\nfn probe(x: Pair<Int, Pair<Box<Int>, String>>, y: Pair<Int, Pair<Box<Int>, String>>) -> Bool {\n  same_arm(a: x, b: y)\n}\n")), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+test fn different_applied_declaration_same_args_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module locate.applieddiff\ntype Box<T>\ntype Slot<T>\nfn same_arm<A>(a: A, b: A) -> Bool { true }\nfn probe(x: Box<Int>, y: Slot<Int>) -> Bool {\n  same_arm(a: x, b: y)\n}\n")), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn different_applied_declaration_same_args_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: "module locate.applieddiff\ntype Box<T>\ntype Slot<T>\nfn same_arm<A>(a: A, b: A) -> Bool { true }\nfn probe(x: Box<Int>, y: Slot<Int>) -> Bool {\n  same_arm(a: x, b: y)\n}\n")), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
-}
-
-test fn different_applied_declaration_nested_args_is_refused() -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: "module locate.applieddiffnested\ntype Box<T>\ntype Slot<T>\ntype Pair<A, B>\nfn same_arm<A>(a: A, b: A) -> Bool { true }\nfn probe(x: Pair<Int, Box<String>>, y: Pair<Int, Slot<String>>) -> Bool {\n  same_arm(a: x, b: y)\n}\n")), selector: selector_all_blocking(), cmp: cmp_at_least(), k: 1, measure: measure_occurrences())
+test fn different_applied_declaration_nested_args_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: "module locate.applieddiffnested\ntype Box<T>\ntype Slot<T>\ntype Pair<A, B>\nfn same_arm<A>(a: A, b: A) -> Bool { true }\nfn probe(x: Pair<Int, Box<String>>, y: Pair<Int, Slot<String>>) -> Bool {\n  same_arm(a: x, b: y)\n}\n")), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

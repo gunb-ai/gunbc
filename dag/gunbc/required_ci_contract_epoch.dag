@@ -1,91 +1,53 @@
 module gunbc.required_ci_contract_epoch
 
-import gunbc.host.memory_policy {
-  MemoryEnvelopeRequirement,
-  EnvelopeSlotRequired,
-  EnvelopeNotRequested,
-  EnvelopeRequirementUnreadable,
-}
-import std.types { NonEmptyStr, String, List, Int }
-import std.contract_identity { ContractEpoch }
-import std.content_hash { content_hash_of_value, serialize_content_hash }
-import std.optional { Absent, Present }
-import std.algebra { list_append, list_map, fold_list, list_head, skip, length }
-import gunbc.emitted_subject_build_gate {
-  EmittedSubjectBuildRow,
-  EmittedSubjectExecutionContract,
-  emitted_subject_build_rows,
-  emitted_subject_build_label_text,
-  emitted_subject_execution_contract,
-  memory_step_bound,
-  MemoryStepBound,
-  MemoryStepTripUnbound,
-  MemoryStepTripBound,
-  native_product_reuse_env_value,
-}
-import gunbc.host.memory_envelope {
-  MemoryEnvelopeContract,
-  memory_envelope_required_ci_contract,
-}
-import gunbc.parse_population_refusals { RefusalClass, parse_population_declared_refusal_classes }
-import gunbc.source_layout {
-  LayoutNamespaceRoot,
-  LayoutTree,
-  layout_default_tree,
-  layout_governed_roots,
-  layout_namespace_roots,
-  layout_tree_directory,
-}
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_job_cgroup_ownership }
-import std.measure { byte_size_count }
 
-data required_ci_context_name: NonEmptyStr = "v2-bootstrap" as NonEmptyStr
+data required_ci_context_name: std.types.NonEmptyStr = "v2-bootstrap" as std.types.NonEmptyStr
 
 type RequiredCiEmittedSubjectObligation {
-  row: EmittedSubjectBuildRow
-  execution: EmittedSubjectExecutionContract
+  row: gunbc.emitted_subject_build_gate.EmittedSubjectBuildRow
+  execution: gunbc.emitted_subject_build_gate.EmittedSubjectExecutionContract
 }
 
 type RequiredCiObligation
-  = RequiredContextObligation { name: NonEmptyStr }
+  = RequiredContextObligation { name: std.types.NonEmptyStr }
   | EmittedSubjectObligation { subject: RequiredCiEmittedSubjectObligation }
-  | MemoryEnvelopeObligation { contract: MemoryEnvelopeContract, step_bound: MemoryStepBound }
-  | SourceLayoutObligation { default_tree: LayoutTree, governed_roots: List<String>, namespace_roots: List<LayoutNamespaceRoot> }
-  | PopulationParseObligation { classes: List<RefusalClass> }
+  | MemoryEnvelopeObligation { contract: gunbc.host.memory_envelope.MemoryEnvelopeContract, step_bound: gunbc.emitted_subject_build_gate.MemoryStepBound }
+  | SourceLayoutObligation { default_tree: gunbc.source_layout.LayoutTree, governed_roots: std.types.List<String>, namespace_roots: std.types.List<gunbc.source_layout.LayoutNamespaceRoot> }
+  | PopulationParseObligation { classes: std.types.List<gunbc.parse_population_refusals.RefusalClass> }
 
 type RequiredCiCanonicalization
-  = RequiredCiCanonical { rows: List<RequiredCiObligation> }
-  | RequiredCiDuplicateIdentity { identity: NonEmptyStr }
+  = RequiredCiCanonical { rows: std.types.List<RequiredCiObligation> }
+  | RequiredCiDuplicateIdentity { identity: std.types.NonEmptyStr }
 
 type RequiredCiContractEpochDerivation
-  = RequiredCiEpochDerived { epoch: ContractEpoch }
-  | RequiredCiObligationIdentityDuplicated { identity: NonEmptyStr }
+  = RequiredCiEpochDerived { epoch: std.contract_identity.ContractEpoch }
+  | RequiredCiObligationIdentityDuplicated { identity: std.types.NonEmptyStr }
   | RequiredCiMemoryRequirementUnreadable { raw: String }
 
-fn required_ci_emitted_subject_obligations() -> List<RequiredCiEmittedSubjectObligation> {
-  list_map(xs: emitted_subject_build_rows(), f: fn(row) {
-    RequiredCiEmittedSubjectObligation { row: row, execution: emitted_subject_execution_contract }
+fn required_ci_emitted_subject_obligations() -> std.types.List<RequiredCiEmittedSubjectObligation> {
+  std.algebra.list_map(xs: gunbc.emitted_subject_build_gate.emitted_subject_build_rows(), f: fn(row) {
+    RequiredCiEmittedSubjectObligation { row: row, execution: gunbc.emitted_subject_build_gate.emitted_subject_execution_contract }
   })
 }
 
-fn required_ci_obligation_rows() -> List<RequiredCiObligation> {
-  list_append(
+fn required_ci_obligation_rows() -> std.types.List<RequiredCiObligation> {
+  std.algebra.list_append(
     left: [RequiredContextObligation { name: required_ci_context_name }],
-    right: list_append(
-      left: list_map(xs: required_ci_emitted_subject_obligations(), f: fn(subject) {
+    right: std.algebra.list_append(
+      left: std.algebra.list_map(xs: required_ci_emitted_subject_obligations(), f: fn(subject) {
         EmittedSubjectObligation { subject: subject }
       }),
       right: [
         MemoryEnvelopeObligation {
-          contract: memory_envelope_required_ci_contract(),
-          step_bound: memory_step_bound(ownership: gunbc_runner_slot_job_cgroup_ownership),
+          contract: gunbc.host.memory_envelope.memory_envelope_required_ci_contract(),
+          step_bound: gunbc.emitted_subject_build_gate.memory_step_bound(ownership: gunbc.runner.runner_slot_desired.gunbc_runner_slot_job_cgroup_ownership),
         },
         SourceLayoutObligation {
-          default_tree: layout_default_tree(),
-          governed_roots: layout_governed_roots(),
-          namespace_roots: layout_namespace_roots(),
+          default_tree: gunbc.source_layout.layout_default_tree(),
+          governed_roots: gunbc.source_layout.layout_governed_roots(),
+          namespace_roots: gunbc.source_layout.layout_namespace_roots(),
         },
-        PopulationParseObligation { classes: parse_population_declared_refusal_classes() },
+        PopulationParseObligation { classes: gunbc.parse_population_refusals.parse_population_declared_refusal_classes() },
       ],
     ),
   )
@@ -99,27 +61,27 @@ fn required_ci_encode_int(n: Int) -> String {
   concat(concat("i", to_string(n)), ";")
 }
 
-fn required_ci_encode_list(encoded_elems: List<String>) -> String {
-  concat(concat("l", concat(to_string(length(xs: encoded_elems)), ":")), join(encoded_elems, ""))
+fn required_ci_encode_list(encoded_elems: std.types.List<String>) -> String {
+  concat(concat("l", concat(to_string(std.algebra.length(xs: encoded_elems)), ":")), join(encoded_elems, ""))
 }
 
 fn required_ci_encode_field(name: String, encoded_value: String) -> String {
   concat(required_ci_encode_str(s: name), encoded_value)
 }
 
-fn required_ci_encode_record(fields: List<String>) -> String {
-  concat(concat("r", concat(to_string(length(xs: fields)), ":")), join(fields, ""))
+fn required_ci_encode_record(fields: std.types.List<String>) -> String {
+  concat(concat("r", concat(to_string(std.algebra.length(xs: fields)), ":")), join(fields, ""))
 }
 
-fn required_ci_sorted_strings(xs: List<String>) -> List<String> {
+fn required_ci_sorted_strings(xs: std.types.List<String>) -> std.types.List<String> {
   sort_by(xs, fn(s) { s })
 }
 
-fn required_ci_layout_tree_digest(tree: LayoutTree) -> String {
-  required_ci_encode_str(s: layout_tree_directory(tree: tree))
+fn required_ci_layout_tree_digest(tree: gunbc.source_layout.LayoutTree) -> String {
+  required_ci_encode_str(s: gunbc.source_layout.layout_tree_directory(tree: tree))
 }
 
-fn required_ci_namespace_root_digest(root: LayoutNamespaceRoot) -> String {
+fn required_ci_namespace_root_digest(root: gunbc.source_layout.LayoutNamespaceRoot) -> String {
   required_ci_encode_record(fields: [
     required_ci_encode_field(name: "namespace", encoded_value: required_ci_encode_str(s: root.namespace)),
     required_ci_encode_field(name: "tree", encoded_value: required_ci_layout_tree_digest(tree: root.tree)),
@@ -127,19 +89,19 @@ fn required_ci_namespace_root_digest(root: LayoutNamespaceRoot) -> String {
   ])
 }
 
-fn required_ci_layout_policy_digest(default_tree: LayoutTree, governed_roots: List<String>, namespace_roots: List<LayoutNamespaceRoot>) -> String {
+fn required_ci_layout_policy_digest(default_tree: gunbc.source_layout.LayoutTree, governed_roots: std.types.List<String>, namespace_roots: std.types.List<gunbc.source_layout.LayoutNamespaceRoot>) -> String {
   required_ci_encode_record(fields: [
     required_ci_encode_field(name: "default_tree", encoded_value: required_ci_layout_tree_digest(tree: default_tree)),
     required_ci_encode_field(
       name: "governed_roots",
       encoded_value: required_ci_encode_list(
-        encoded_elems: list_map(xs: required_ci_sorted_strings(xs: governed_roots), f: fn(s) { required_ci_encode_str(s: s) })
+        encoded_elems: std.algebra.list_map(xs: required_ci_sorted_strings(xs: governed_roots), f: fn(s) { required_ci_encode_str(s: s) })
       )
     ),
     required_ci_encode_field(
       name: "namespace_roots",
       encoded_value: required_ci_encode_list(
-        encoded_elems: list_map(
+        encoded_elems: std.algebra.list_map(
           xs: sort_by(namespace_roots, fn(root) { root.namespace }),
           f: fn(root) { required_ci_namespace_root_digest(root: root) }
         )
@@ -148,47 +110,47 @@ fn required_ci_layout_policy_digest(default_tree: LayoutTree, governed_roots: Li
   ])
 }
 
-fn required_ci_refusal_class_digest(c: RefusalClass) -> String {
+fn required_ci_refusal_class_digest(c: gunbc.parse_population_refusals.RefusalClass) -> String {
   required_ci_encode_record(fields: [
     required_ci_encode_field(name: "drop", encoded_value: required_ci_encode_str(s: c.drop)),
     required_ci_encode_field(name: "cause", encoded_value: required_ci_encode_str(s: c.cause)),
     required_ci_encode_field(
       name: "keys",
       encoded_value: required_ci_encode_list(
-        encoded_elems: list_map(xs: required_ci_sorted_strings(xs: c.keys), f: fn(k) { required_ci_encode_str(s: k) })
+        encoded_elems: std.algebra.list_map(xs: required_ci_sorted_strings(xs: c.keys), f: fn(k) { required_ci_encode_str(s: k) })
       )
     ),
   ])
 }
 
-fn required_ci_parse_population_digest(classes: List<RefusalClass>) -> String {
+fn required_ci_parse_population_digest(classes: std.types.List<gunbc.parse_population_refusals.RefusalClass>) -> String {
   required_ci_encode_list(
-    encoded_elems: list_map(
+    encoded_elems: std.algebra.list_map(
       xs: sort_by(classes, fn(c) { required_ci_refusal_class_digest(c: c) }),
       f: fn(c) { required_ci_refusal_class_digest(c: c) }
     )
   )
 }
 
-fn required_ci_execution_digest(contract: EmittedSubjectExecutionContract) -> String {
+fn required_ci_execution_digest(contract: gunbc.emitted_subject_build_gate.EmittedSubjectExecutionContract) -> String {
   required_ci_encode_record(fields: [
-    required_ci_encode_field(name: "reuse", encoded_value: required_ci_encode_str(s: native_product_reuse_env_value(contract: contract))),
+    required_ci_encode_field(name: "reuse", encoded_value: required_ci_encode_str(s: gunbc.emitted_subject_build_gate.native_product_reuse_env_value(contract: contract))),
     required_ci_encode_field(name: "fault_skip", encoded_value: required_ci_encode_str(s: contract.fault_experiment_skip)),
     required_ci_encode_field(name: "fault_run", encoded_value: required_ci_encode_str(s: contract.fault_experiment_run)),
   ])
 }
 
-fn required_ci_requirement_digest(requirement: MemoryEnvelopeRequirement) -> String {
+fn required_ci_requirement_digest(requirement: gunbc.host.memory_policy.MemoryEnvelopeRequirement) -> String {
   match requirement {
-    EnvelopeSlotRequired =>
+    gunbc.host.memory_policy.EnvelopeSlotRequired =>
       required_ci_encode_record(fields: [
         required_ci_encode_field(name: "tag", encoded_value: required_ci_encode_str(s: "slot_required")),
       ])
-    EnvelopeNotRequested =>
+    gunbc.host.memory_policy.EnvelopeNotRequested =>
       required_ci_encode_record(fields: [
         required_ci_encode_field(name: "tag", encoded_value: required_ci_encode_str(s: "not_requested")),
       ])
-    EnvelopeRequirementUnreadable { raw: raw } =>
+    gunbc.host.memory_policy.EnvelopeRequirementUnreadable { raw: raw } =>
       required_ci_encode_record(fields: [
         required_ci_encode_field(name: "tag", encoded_value: required_ci_encode_str(s: "unreadable")),
         required_ci_encode_field(name: "raw", encoded_value: required_ci_encode_str(s: raw)),
@@ -196,20 +158,20 @@ fn required_ci_requirement_digest(requirement: MemoryEnvelopeRequirement) -> Str
   }
 }
 
-fn required_ci_memory_digest(contract: MemoryEnvelopeContract, step_bound: MemoryStepBound) -> String {
+fn required_ci_memory_digest(contract: gunbc.host.memory_envelope.MemoryEnvelopeContract, step_bound: gunbc.emitted_subject_build_gate.MemoryStepBound) -> String {
   required_ci_encode_record(fields: [
     required_ci_encode_field(name: "requirement", encoded_value: required_ci_requirement_digest(requirement: contract.requirement)),
-    required_ci_encode_field(name: "memory_max", encoded_value: required_ci_encode_int(n: byte_size_count(b: contract.memory_max))),
-    required_ci_encode_field(name: "memory_swap_max", encoded_value: required_ci_encode_int(n: byte_size_count(b: contract.memory_swap_max))),
+    required_ci_encode_field(name: "memory_max", encoded_value: required_ci_encode_int(n: std.measure.byte_size_count(b: contract.memory_max))),
+    required_ci_encode_field(name: "memory_swap_max", encoded_value: required_ci_encode_int(n: std.measure.byte_size_count(b: contract.memory_swap_max))),
     required_ci_encode_field(name: "step_trip", encoded_value: match step_bound {
-      MemoryStepTripUnbound =>
+      gunbc.emitted_subject_build_gate.MemoryStepTripUnbound =>
         required_ci_encode_record(fields: [
           required_ci_encode_field(name: "tag", encoded_value: required_ci_encode_str(s: "unbound")),
         ])
-      MemoryStepTripBound { bytes: bytes } =>
+      gunbc.emitted_subject_build_gate.MemoryStepTripBound { bytes: bytes } =>
         required_ci_encode_record(fields: [
           required_ci_encode_field(name: "tag", encoded_value: required_ci_encode_str(s: "bound")),
-          required_ci_encode_field(name: "bytes", encoded_value: required_ci_encode_int(n: byte_size_count(b: bytes))),
+          required_ci_encode_field(name: "bytes", encoded_value: required_ci_encode_int(n: std.measure.byte_size_count(b: bytes))),
         ])
     }),
   ])
@@ -219,7 +181,7 @@ fn required_ci_obligation_identity_text(row: RequiredCiObligation) -> String {
   match row {
     RequiredContextObligation { name: _ } => "required_context_name"
     EmittedSubjectObligation { subject: subject } =>
-      concat("emitted_subject_built_and_started\t", emitted_subject_build_label_text(row: subject.row))
+      concat("emitted_subject_built_and_started\t", gunbc.emitted_subject_build_gate.emitted_subject_build_label_text(row: subject.row))
     MemoryEnvelopeObligation { contract: _, step_bound: _ } => "memory_envelope"
     SourceLayoutObligation { default_tree: _, governed_roots: _, namespace_roots: _ } => "source_layout_check"
     PopulationParseObligation { classes: _ } => "population_parse"
@@ -247,72 +209,72 @@ fn required_ci_obligation_line(row: RequiredCiObligation) -> String {
   ])
 }
 
-fn required_ci_reject_duplicates(remaining: List<RequiredCiObligation>, previous: String?) -> String? {
-  match list_head(xs: remaining) {
-    Absent => Absent
-    Present { value: row } =>
+fn required_ci_reject_duplicates(remaining: std.types.List<RequiredCiObligation>, previous: String?) -> String? {
+  match std.algebra.list_head(xs: remaining) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: row } =>
       let id = required_ci_obligation_identity_text(row: row)
       match previous {
-        Absent => required_ci_reject_duplicates(remaining: skip(xs: remaining, n: 1), previous: Present { value: id })
-        Present { value: prev } =>
+        std.optional.Absent => required_ci_reject_duplicates(remaining: std.algebra.skip(xs: remaining, n: 1), previous: std.optional.Present { value: id })
+        std.optional.Present { value: prev } =>
           if prev == id {
-            Present { value: id }
+            std.optional.Present { value: id }
           } else {
-            required_ci_reject_duplicates(remaining: skip(xs: remaining, n: 1), previous: Present { value: id })
+            required_ci_reject_duplicates(remaining: std.algebra.skip(xs: remaining, n: 1), previous: std.optional.Present { value: id })
           }
       }
   }
 }
 
-fn required_ci_canonicalize(rows: List<RequiredCiObligation>) -> RequiredCiCanonicalization {
+fn required_ci_canonicalize(rows: std.types.List<RequiredCiObligation>) -> RequiredCiCanonicalization {
   let sorted = sort_by(rows, fn(r) { required_ci_obligation_identity_text(row: r) })
-  match required_ci_reject_duplicates(remaining: sorted, previous: Absent) {
-    Absent => RequiredCiCanonical { rows: sorted }
-    Present { value: id } => RequiredCiDuplicateIdentity { identity: id as NonEmptyStr }
+  match required_ci_reject_duplicates(remaining: sorted, previous: std.optional.Absent) {
+    std.optional.Absent => RequiredCiCanonical { rows: sorted }
+    std.optional.Present { value: id } => RequiredCiDuplicateIdentity { identity: id as std.types.NonEmptyStr }
   }
 }
 
-fn required_ci_obligation_digest_text(rows: List<RequiredCiObligation>) -> String {
-  fold_list(xs: rows, empty: "", cons: fn(acc, row) { concat(acc, required_ci_obligation_line(row: row)) })
+fn required_ci_obligation_digest_text(rows: std.types.List<RequiredCiObligation>) -> String {
+  std.algebra.fold_list(xs: rows, empty: "", cons: fn(acc, row) { concat(acc, required_ci_obligation_line(row: row)) })
 }
 
-fn required_ci_requirement_unreadable_raw(requirement: MemoryEnvelopeRequirement) -> String? {
+fn required_ci_requirement_unreadable_raw(requirement: gunbc.host.memory_policy.MemoryEnvelopeRequirement) -> String? {
   match requirement {
-    EnvelopeRequirementUnreadable { raw: raw } => Present { value: raw }
-    EnvelopeSlotRequired => Absent
-    EnvelopeNotRequested => Absent
+    gunbc.host.memory_policy.EnvelopeRequirementUnreadable { raw: raw } => std.optional.Present { value: raw }
+    gunbc.host.memory_policy.EnvelopeSlotRequired => std.optional.Absent
+    gunbc.host.memory_policy.EnvelopeNotRequested => std.optional.Absent
   }
 }
 
-fn required_ci_unreadable_requirement(rows: List<RequiredCiObligation>) -> String? {
-  fold_list(
+fn required_ci_unreadable_requirement(rows: std.types.List<RequiredCiObligation>) -> String? {
+  std.algebra.fold_list(
     xs: rows,
-    empty: Absent,
+    empty: std.optional.Absent,
     cons: fn(acc, row) {
       match acc {
-        Present { value: raw } => Present { value: raw }
-        Absent =>
+        std.optional.Present { value: raw } => std.optional.Present { value: raw }
+        std.optional.Absent =>
           match row {
             MemoryEnvelopeObligation { contract: contract, step_bound: _ } =>
               required_ci_requirement_unreadable_raw(requirement: contract.requirement)
-            RequiredContextObligation { name: _ } => Absent
-            EmittedSubjectObligation { subject: _ } => Absent
-            SourceLayoutObligation { default_tree: _, governed_roots: _, namespace_roots: _ } => Absent
-            PopulationParseObligation { classes: _ } => Absent
+            RequiredContextObligation { name: _ } => std.optional.Absent
+            EmittedSubjectObligation { subject: _ } => std.optional.Absent
+            SourceLayoutObligation { default_tree: _, governed_roots: _, namespace_roots: _ } => std.optional.Absent
+            PopulationParseObligation { classes: _ } => std.optional.Absent
           }
       }
     }
   )
 }
 
-fn required_ci_contract_epoch_of(rows: List<RequiredCiObligation>) -> RequiredCiContractEpochDerivation {
+fn required_ci_contract_epoch_of(rows: std.types.List<RequiredCiObligation>) -> RequiredCiContractEpochDerivation {
   match required_ci_unreadable_requirement(rows: rows) {
-    Present { value: raw } => RequiredCiMemoryRequirementUnreadable { raw: raw }
-    Absent =>
+    std.optional.Present { value: raw } => RequiredCiMemoryRequirementUnreadable { raw: raw }
+    std.optional.Absent =>
       match required_ci_canonicalize(rows: rows) {
         RequiredCiCanonical { rows: sorted } =>
           RequiredCiEpochDerived {
-            epoch: serialize_content_hash(hash: content_hash_of_value(value: required_ci_obligation_digest_text(rows: sorted) as NonEmptyStr)) as ContractEpoch
+            epoch: std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: required_ci_obligation_digest_text(rows: sorted) as std.types.NonEmptyStr)) as std.contract_identity.ContractEpoch
           }
         RequiredCiDuplicateIdentity { identity: identity } =>
           RequiredCiObligationIdentityDuplicated { identity: identity }
@@ -342,4 +304,4 @@ fn required_ci_contract_epoch_yaml_value() -> String {
   }
 }
 
-data required_ci_contract_epoch_env_key: NonEmptyStr = "GUNBC_REQUIRED_CI_CONTRACT_EPOCH" as NonEmptyStr
+data required_ci_contract_epoch_env_key: std.types.NonEmptyStr = "GUNBC_REQUIRED_CI_CONTRACT_EPOCH" as std.types.NonEmptyStr

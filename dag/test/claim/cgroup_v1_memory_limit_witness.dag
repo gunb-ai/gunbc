@@ -1,33 +1,27 @@
 module test.claim.cgroup_v1_memory_limit_witness
 
-import std.types { Bool, String }
-import std.measure { byte_size, byte_size_count }
-import extdeps.linux.cgroup_v1_memory {
-  CgroupV1MemoryLimitValue, CgroupV1MemoryLimited, CgroupV1MemoryUnlimited, CgroupV1MemoryLimitUnparseable,
-  cgroup_v1_hierarchical_memory_limit, cgroup_v1_unlimited_bytes,
-}
 
-fn w_v1(v: CgroupV1MemoryLimitValue) -> String {
+fn w_v1(v: extdeps.linux.cgroup_v1_memory.CgroupV1MemoryLimitValue) -> String {
   match v {
-    CgroupV1MemoryLimited { bytes: b } => to_string(byte_size_count(b: b))
-    CgroupV1MemoryUnlimited => "unlimited"
-    CgroupV1MemoryLimitUnparseable { body: _ } => "unparseable"
+    extdeps.linux.cgroup_v1_memory.CgroupV1MemoryLimited { bytes: b } => to_string(std.measure.byte_size_count(b: b))
+    extdeps.linux.cgroup_v1_memory.CgroupV1MemoryUnlimited => "unlimited"
+    extdeps.linux.cgroup_v1_memory.CgroupV1MemoryLimitUnparseable { body: _ } => "unparseable"
   }
 }
 
 test fn a_finite_hierarchical_limit_reads_as_the_limit() -> Bool {
   let stat = "cache 4096\nrss 8192\nhierarchical_memory_limit 2147483648\nhierarchical_memsw_limit 9223372036854771712\n"
-  w_v1(v: cgroup_v1_hierarchical_memory_limit(memory_stat: stat, page_size: byte_size(count: 4096))) == "2147483648"
+  w_v1(v: extdeps.linux.cgroup_v1_memory.cgroup_v1_hierarchical_memory_limit(memory_stat: stat, page_size: std.measure.byte_size(count: 4096))) == "2147483648"
 }
 
 test fn the_unlimited_sentinel_is_derived_from_the_page_size() -> Bool {
-  byte_size_count(b: cgroup_v1_unlimited_bytes(page_size: byte_size(count: 4096))) == 9223372036854771712
-    && byte_size_count(b: cgroup_v1_unlimited_bytes(page_size: byte_size(count: 65536))) == 9223372036854710272
-    && w_v1(v: cgroup_v1_hierarchical_memory_limit(memory_stat: "hierarchical_memory_limit 9223372036854771712", page_size: byte_size(count: 4096))) == "unlimited"
-    && w_v1(v: cgroup_v1_hierarchical_memory_limit(memory_stat: "hierarchical_memory_limit 9223372036854644736", page_size: byte_size(count: 65536))) == "9223372036854644736"
+  std.measure.byte_size_count(b: extdeps.linux.cgroup_v1_memory.cgroup_v1_unlimited_bytes(page_size: std.measure.byte_size(count: 4096))) == 9223372036854771712
+    && std.measure.byte_size_count(b: extdeps.linux.cgroup_v1_memory.cgroup_v1_unlimited_bytes(page_size: std.measure.byte_size(count: 65536))) == 9223372036854710272
+    && w_v1(v: extdeps.linux.cgroup_v1_memory.cgroup_v1_hierarchical_memory_limit(memory_stat: "hierarchical_memory_limit 9223372036854771712", page_size: std.measure.byte_size(count: 4096))) == "unlimited"
+    && w_v1(v: extdeps.linux.cgroup_v1_memory.cgroup_v1_hierarchical_memory_limit(memory_stat: "hierarchical_memory_limit 9223372036854644736", page_size: std.measure.byte_size(count: 65536))) == "9223372036854644736"
 }
 
 test fn a_missing_or_negative_limit_is_unparseable_not_unlimited() -> Bool {
-  w_v1(v: cgroup_v1_hierarchical_memory_limit(memory_stat: "cache 4096\nrss 8192\n", page_size: byte_size(count: 4096))) == "unparseable"
-    && w_v1(v: cgroup_v1_hierarchical_memory_limit(memory_stat: "hierarchical_memory_limit -1", page_size: byte_size(count: 4096))) == "unparseable"
+  w_v1(v: extdeps.linux.cgroup_v1_memory.cgroup_v1_hierarchical_memory_limit(memory_stat: "cache 4096\nrss 8192\n", page_size: std.measure.byte_size(count: 4096))) == "unparseable"
+    && w_v1(v: extdeps.linux.cgroup_v1_memory.cgroup_v1_hierarchical_memory_limit(memory_stat: "hierarchical_memory_limit -1", page_size: std.measure.byte_size(count: 4096))) == "unparseable"
 }

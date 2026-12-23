@@ -1,17 +1,7 @@
 module gunbc.repo.cargo_config_emit
 
-import std.types { Bool, String, List, Int }
-import gunbc.repo.repo_self_warning_policy { repo_self_warning_denial }
-import extdeps.languages.toml.types { TomlDocument }
-import extdeps.languages.toml.emit { serialize_toml }
-import extdeps.rust.cargo_config {
-  CargoConfigEnvVar, CargoAnnotatedEnvVar, CargoBuildConfig, CargoBuildAnnotations,
-  cargo_config_document
-}
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, artifact_always_valid }
-import gunbc.generated_artifact { CargoConfigArtifact }
 
-data cargo_config_memory_safety_note: List<String> = [
+data cargo_config_memory_safety_note: std.types.List<String> = [
   "Memory safety: v1_compiler tests use 5-11 GB each.",
   "On 16 GB machines, parallel cargo runs cause OOM \u{2192} system watchdog restart."
 ]
@@ -20,7 +10,7 @@ data cargo_config_jobs_note: String = "max parallel rustc/linker invocations per
 
 data cargo_config_build_jobs: Int = 2
 
-data cargo_config_rustflags_note: List<String> = [
+data cargo_config_rustflags_note: std.types.List<String> = [
   "A warning is an error in this repository. The policy row is",
   "`gunbc.repo.repo_self_warning_policy` `repo_self_warning_denial`; this is the channel that",
   "reaches an ORDINARY `cargo build`/`cargo test` run from a clone, which the clippy command",
@@ -28,37 +18,37 @@ data cargo_config_rustflags_note: List<String> = [
   "than composing with it, and CI sets the same value, so the two channels agree by value."
 ]
 
-data cargo_config_env_note: List<String> = [
+data cargo_config_env_note: std.types.List<String> = [
   "v1/v2 tests build large `Dag` fixtures; the default thread stack overflows (WSL / ctrl-build).",
   "Committed here so local + CI runners stay aligned (CI inherits this config; ci.yml does not re-set it)."
 ]
 
-data cargo_config_env_vars: List<CargoAnnotatedEnvVar> = [
-  CargoAnnotatedEnvVar {
-    var: CargoConfigEnvVar { name: "RUST_MIN_STACK", value: "16777216", force: false },
+data cargo_config_env_vars: std.types.List<extdeps.rust.cargo_config.CargoAnnotatedEnvVar> = [
+  extdeps.rust.cargo_config.CargoAnnotatedEnvVar {
+    var: extdeps.rust.cargo_config.CargoConfigEnvVar { name: "RUST_MIN_STACK", value: "16777216", force: false },
     leading_comments: cargo_config_env_note,
     trailing_comment: none
   },
-  CargoAnnotatedEnvVar {
-    var: CargoConfigEnvVar { name: "RUST_TEST_THREADS", value: "1", force: false },
+  extdeps.rust.cargo_config.CargoAnnotatedEnvVar {
+    var: extdeps.rust.cargo_config.CargoConfigEnvVar { name: "RUST_TEST_THREADS", value: "1", force: false },
     leading_comments: [],
     trailing_comment: Present { value: "max parallel test threads per binary" }
   }
 ]
 
-fn cargo_config_build() -> CargoBuildConfig {
-  CargoBuildConfig { jobs: Present { value: cargo_config_build_jobs }, rustflags: repo_self_warning_denial }
+fn cargo_config_build() -> extdeps.rust.cargo_config.CargoBuildConfig {
+  extdeps.rust.cargo_config.CargoBuildConfig { jobs: Present { value: cargo_config_build_jobs }, rustflags: gunbc.repo.repo_self_warning_policy.repo_self_warning_denial }
 }
 
-fn cargo_config_build_annotations() -> CargoBuildAnnotations {
-  CargoBuildAnnotations {
+fn cargo_config_build_annotations() -> extdeps.rust.cargo_config.CargoBuildAnnotations {
+  extdeps.rust.cargo_config.CargoBuildAnnotations {
     jobs_comment: Present { value: cargo_config_jobs_note },
     rustflags_comments: cargo_config_rustflags_note
   }
 }
 
 fn expected_cargo_config_toml() -> String {
-  serialize_toml(doc: cargo_config_document(
+  extdeps.languages.toml.emit.serialize_toml(doc: extdeps.rust.cargo_config.cargo_config_document(
     preamble_comments: cargo_config_memory_safety_note,
     build: cargo_config_build(),
     build_annotations: cargo_config_build_annotations(),
@@ -66,13 +56,13 @@ fn expected_cargo_config_toml() -> String {
   ))
 }
 
-fn cargo_config_artifact_generated() -> ArtifactGenerationOutcome {
-  ArtifactGenerated { content: expected_cargo_config_toml() }
+fn cargo_config_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerated { content: expected_cargo_config_toml() }
 }
 
-data cargo_config_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: CargoConfigArtifact,
+data cargo_config_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.CargoConfigArtifact,
   generate: cargo_config_artifact_generated,
-  extra_valid: artifact_always_valid,
+  extra_valid: gunbc.generated_artifact_production.artifact_always_valid,
   provenance: none,
 }
