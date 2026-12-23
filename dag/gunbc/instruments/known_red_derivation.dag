@@ -1,95 +1,11 @@
 module gunbc.instruments.known_red_derivation
 
-import std.types { Bool, FilePath, Int, List, NonEmptyStr, String }
-import std.process { ExitSuccess, ExitFailure }
-import std.optional { Absent, Optional, Present }
-import std.algebra { Cons, Empty, contains, list_snoc_item, length, string_contains, trim }
-import std.dissolution { DissolutionCondition, bound_dissolution }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.list { list_member }
-import std.execution_mode { ExecutionMode, Hermetic, Wet }
-import std.measure { byte_size, ByteSize }
-import std.shell_stream_capture { BoundedTail }
-import std.integer { int_to_decimal_string }
-import gunbc.cli_wire { CliWirePrintable, CliWireResponse }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.git
-import extdeps.git.inspect
-import extdeps.gunbc
-import extdeps.filesystem.filesystem_io { Filesystem, FilesystemReadRefused, FilesystemReadSucceeded, filesystem_read_outcome }
-import extdeps.git.object_store { git_object_id_from_untagged_hex }
-import std.content_hash { Fnv1a64Structural, content_hash_atom }
-import gunbc.output_policy { ExpectSuccess }
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.gunbc_cli_command { TestBatchMode, WetBatch, HermeticBatch }
-import gunbc.target_invocation {
-  claim_route_verdict_word_held, claim_route_verdict_word_did_not_hold, claim_route_verdict_word_unobserved, claim_route_outcome_kind_pass, claim_route_outcome_kind_fail, claim_route_outcome_kind_not_bool, claim_route_outcome_kind_runtime_error, claim_route_outcome_kind_budget_interrupted, claim_route_outcome_kind_completed_over_budget, claim_route_outcome_kind_host_tool_unresolved, claim_route_outcome_kind_host_effect_refused, claim_route_outcome_kind_panicked, claim_route_outcome_kind_not_attempted, claim_route_outcome_kind_exit_failure, claim_route_outcome_kind_entry_missing, claim_route_outcome_kind_closure_diagnostics, claim_route_outcome_kind_resolve_infrastructure,
-}
-import gunbc.ci.ci_release_bins { gunbc_release_bin_name }
-import gunbc.instruments.host_prelude {
-  ClaimRun,
-  TestClaimsArgv,
-  TestClaimsArgvBuilt,
-  TestClaimsArgvRefused,
-  WitnessBinReadiness,
-  WitnessBinRefusalReason,
-  gunbc_test_claims_argv,
-  gunbc_claims_readiness,
-  witness_bin_release_path
-}
-import v2.workflow.floor2_prepared_subject { WitnessIdentity, witness_identity_qualified_name }
-import v2.workflow.floor_expected_red { floor_expected_red_roster }
-import v2.workflow.floor_terminal_ledger {
-  BudgetRefused,
-  ClaimAttemptTerminal,
-  ClaimSafetyOutcome,
-  ClaimDisposition,
-  ClaimExpectation,
-  ClaimObservation,
-  ClaimTerminalRow,
-  ExpectedRed,
-  ExpectedToHold,
-  Failed,
-  HostToolUnresolvedBeforeVerdict,
-  KnownRedHeld,
-  KnownRedNowPassing,
-  LedgerBinding,
-  LedgerFinalized,
-  LedgerPublication,
-  CompletedPastSafetyLimit,
-  LedgerReconciliation,
-  NoMockResponse,
-  NotAttempted,
-  NotAttemptedAfterAbort,
-  ObservationUnrepresentable,
-  OpaqueHostCallUnbounded,
-  ReachabilityUnobserved,
-  ObservedVerdict,
-  Panicked,
-  Passed,
-  RepositorySnapshot,
-  Returned,
-  RouteGap,
-  RuntimeErrored,
-  SafetyInterrupted,
-  SubjectUnresolvedCause,
-  TerminalLedger,
-  UnpublishedWorkingTree,
-  claim_disposition,
-  incoherent_ledger_rows,
-  ledger_is_complete
-}
-import v2.workflow.floor_route_gap { FilesystemRemoval, FloorRouteGapGround, UnpublishedMockCase }
-import v2.workflow.wet_evidence { WetScheduledClaim }
-import v2.workflow.local_repo_wet_terminal { local_repo_wet_schedule }
-import v2.cli.repository_layout { repository_path_of_module_file, repository_storage_layout }
-import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, module_file }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data known_red_max_claims_per_child: Int = 64
 
-data known_red_stderr_tail: ByteSize = byte_size(count: 65536)
+data known_red_stderr_tail: std.measure.ByteSize = std.measure.byte_size(count: 65536)
 
 data known_red_word_pass: String = "PASS"
 data known_red_word_fail: String = "FAIL"
@@ -117,7 +33,7 @@ fn known_red_floor_uncovered_cause() -> String {
 }
 
 fn known_red_int_text(n: Int) -> String {
-  int_to_decimal_string(value: n)
+  std.integer.int_to_decimal_string(value: n)
 }
 
 type KnownRedSubjectPopulation
@@ -131,15 +47,15 @@ fn known_red_subject_population_name(p: KnownRedSubjectPopulation) -> String {
   }
 }
 
-fn known_red_subject_population_execution_mode(p: KnownRedSubjectPopulation) -> ExecutionMode {
+fn known_red_subject_population_execution_mode(p: KnownRedSubjectPopulation) -> std.execution_mode.ExecutionMode {
   match p {
-    WetLane => Wet
-    RequiredFloor => Hermetic
+    WetLane => std.execution_mode.Wet
+    RequiredFloor => std.execution_mode.Hermetic
   }
 }
 
 type KnownRedSubject {
-  identity: WitnessIdentity
+  identity: v2.workflow.floor2_prepared_subject.WitnessIdentity
   entry: KnownRedEntryPlacement
   function: String
   origin: KnownRedSubjectPopulation
@@ -150,18 +66,18 @@ type KnownRedEntryPlacement
   | Underivable { name: String, cause: String }
 
 type KnownRedSubjectDefect
-  = WetEntryFileAbsent { identity: WitnessIdentity, entry: String }
-  | RosterNameUnderivable { identity: WitnessIdentity, name: String, cause: String }
-  | ClaimArgvRefused { identity: WitnessIdentity, entry: String, function: String }
+  = WetEntryFileAbsent { identity: v2.workflow.floor2_prepared_subject.WitnessIdentity, entry: String }
+  | RosterNameUnderivable { identity: v2.workflow.floor2_prepared_subject.WitnessIdentity, name: String, cause: String }
+  | ClaimArgvRefused { identity: v2.workflow.floor2_prepared_subject.WitnessIdentity, entry: String, function: String }
 
 type KnownRedDerivationRow {
-  identity: WitnessIdentity
+  identity: v2.workflow.floor2_prepared_subject.WitnessIdentity
   head: String
   entry: KnownRedEntryPlacement
   origin: KnownRedSubjectPopulation
-  expectation: ClaimExpectation
-  terminal: ClaimAttemptTerminal
-  disposition: ClaimDisposition
+  expectation: v2.workflow.floor_terminal_ledger.ClaimExpectation
+  terminal: v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal
+  disposition: v2.workflow.floor_terminal_ledger.ClaimDisposition
 }
 
 data known_red_no_line_cause: String = "no verdict line from any child"
@@ -176,24 +92,24 @@ fn known_red_entry_resolve_halted_by(entry: String) -> String {
 
 
 fn known_red_row_qualified(r: KnownRedDerivationRow) -> String {
-  witness_identity_qualified_name(identity: r.identity)
+  v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: r.identity)
 }
 
-fn known_red_is_held(d: ClaimDisposition) -> Bool {
-  d == KnownRedHeld
+fn known_red_is_held(d: v2.workflow.floor_terminal_ledger.ClaimDisposition) -> Bool {
+  d == v2.workflow.floor_terminal_ledger.KnownRedHeld
 }
 
-fn known_red_is_stale(d: ClaimDisposition) -> Bool {
-  d == KnownRedNowPassing
+fn known_red_is_stale(d: v2.workflow.floor_terminal_ledger.ClaimDisposition) -> Bool {
+  d == v2.workflow.floor_terminal_ledger.KnownRedNowPassing
 }
 
 fn known_red_subject_qualified(s: KnownRedSubject) -> String {
-  witness_identity_qualified_name(identity: s.identity)
+  v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: s.identity)
 }
 
-fn known_red_wet_subjects() -> List<KnownRedSubject> {
+fn known_red_wet_subjects() -> std.types.List<KnownRedSubject> {
   map(
-    local_repo_wet_schedule(),
+    v2.workflow.local_repo_wet_terminal.local_repo_wet_schedule(),
     row =>
       KnownRedSubject {
         identity: row.identity,
@@ -204,9 +120,9 @@ fn known_red_wet_subjects() -> List<KnownRedSubject> {
   )
 }
 
-fn known_red_roster_subjects() -> List<KnownRedSubject> {
+fn known_red_roster_subjects() -> std.types.List<KnownRedSubject> {
   map(
-    floor_expected_red_roster(),
+    v2.workflow.floor_expected_red.floor_expected_red_roster(),
     q =>
       KnownRedSubject {
         identity: known_red_identity_of(q),
@@ -226,13 +142,13 @@ fn known_red_parts(q: String) -> KnownRedQualifiedNameParts {
   known_red_parts_step(parts: split(s: q, delimiter: "."), acc: "")
 }
 
-fn known_red_parts_step(parts: List<String>, acc: String) -> KnownRedQualifiedNameParts {
+fn known_red_parts_step(parts: std.types.List<String>, acc: String) -> KnownRedQualifiedNameParts {
   match parts {
-    Empty => KnownRedQualifiedNameParts { module_path: acc, function: "" }
-    Cons { head: h, tail: t } =>
+    std.algebra.Empty => KnownRedQualifiedNameParts { module_path: acc, function: "" }
+    std.algebra.Cons { head: h, tail: t } =>
       match t {
-        Empty => KnownRedQualifiedNameParts { module_path: acc, function: h }
-        Cons { head: _, tail: _ } => known_red_parts_step(parts: t, acc: known_red_dotted(left: acc, right: h))
+        std.algebra.Empty => KnownRedQualifiedNameParts { module_path: acc, function: h }
+        std.algebra.Cons { head: _, tail: _ } => known_red_parts_step(parts: t, acc: known_red_dotted(left: acc, right: h))
       }
   }
 }
@@ -253,8 +169,8 @@ fn known_red_function_of(q: String) -> String {
   known_red_parts(q).function
 }
 
-fn known_red_identity_of(q: String) -> WitnessIdentity {
-  WitnessIdentity { module_path: known_red_module_of(q), function: known_red_function_of(q) }
+fn known_red_identity_of(q: String) -> v2.workflow.floor2_prepared_subject.WitnessIdentity {
+  v2.workflow.floor2_prepared_subject.WitnessIdentity { module_path: known_red_module_of(q), function: known_red_function_of(q) }
 }
 
 fn known_red_roster_entry(module_path: String) -> KnownRedEntryPlacement {
@@ -262,20 +178,20 @@ fn known_red_roster_entry(module_path: String) -> KnownRedEntryPlacement {
 }
 
 fn known_red_derived_entry(name: String) -> KnownRedEntryPlacement {
-  match module_file(layout: repository_storage_layout(), name: name) {
-    ModuleFileDerived { file: f } => Placed { path: repository_path_of_module_file(file: f) }
-    ModuleNameUnderivable { name: n, cause: c } => known_red_placement_underivable(name: n, cause: c)
+  match v2.compiler.source_authority.module_file(layout: v2.cli.repository_layout.repository_storage_layout(), name: name) {
+    v2.compiler.source_authority.ModuleFileDerived { file: f } => Placed { path: v2.cli.repository_layout.repository_path_of_module_file(file: f) }
+    v2.compiler.source_authority.ModuleNameUnderivable { name: n, cause: c } => known_red_placement_underivable(name: n, cause: c)
   }
 }
 
 type KnownRedPlacedSubject {
-  identity: WitnessIdentity
+  identity: v2.workflow.floor2_prepared_subject.WitnessIdentity
   path: String
   function: String
   lane: KnownRedSubjectPopulation
 }
 
-fn known_red_dispatchable(subjects: List<KnownRedSubject>) -> List<KnownRedPlacedSubject> {
+fn known_red_dispatchable(subjects: std.types.List<KnownRedSubject>) -> std.types.List<KnownRedPlacedSubject> {
   fold(
     xs: subjects,
     init: [],
@@ -285,7 +201,7 @@ fn known_red_dispatchable(subjects: List<KnownRedSubject>) -> List<KnownRedPlace
       } else {
         match s.entry {
           Placed { path: p } =>
-            list_snoc_item(
+            std.algebra.list_snoc_item(
               xs: acc,
               item: KnownRedPlacedSubject { identity: s.identity, path: p, function: s.function, lane: s.origin }
             )
@@ -295,8 +211,8 @@ fn known_red_dispatchable(subjects: List<KnownRedSubject>) -> List<KnownRedPlace
   )
 }
 
-fn known_red_placed_identity_claim(placed: KnownRedPlacedSubject) -> ClaimRun {
-  ClaimRun { entry: placed.path, function: placed.function }
+fn known_red_placed_identity_claim(placed: KnownRedPlacedSubject) -> gunbc.instruments.host_prelude.ClaimRun {
+  gunbc.instruments.host_prelude.ClaimRun { entry: placed.path, function: placed.function }
 }
 
 fn known_red_placement_underivable(name: String, cause: String) -> KnownRedEntryPlacement {
@@ -310,59 +226,59 @@ fn known_red_entry_print(entry: KnownRedEntryPlacement) -> String {
   }
 }
 
-fn known_red_subjects() -> List<KnownRedSubject> {
+fn known_red_subjects() -> std.types.List<KnownRedSubject> {
   known_red_dedup(rest: concat(known_red_wet_subjects(), known_red_roster_subjects()), seen: [])
 }
 
-fn known_red_same_identity(a: WitnessIdentity, b: WitnessIdentity) -> Bool {
+fn known_red_same_identity(a: v2.workflow.floor2_prepared_subject.WitnessIdentity, b: v2.workflow.floor2_prepared_subject.WitnessIdentity) -> Bool {
   a.module_path == b.module_path && a.function == b.function
 }
 
-fn known_red_seen(seen: List<KnownRedSubject>, s: KnownRedSubject) -> Bool {
-  list_member(xs: seen, x: s, eq: fn(a, b) { known_red_same_identity(a: a.identity, b: b.identity) })
+fn known_red_seen(seen: std.types.List<KnownRedSubject>, s: KnownRedSubject) -> Bool {
+  std.list.list_member(xs: seen, x: s, eq: fn(a, b) { known_red_same_identity(a: a.identity, b: b.identity) })
 }
 
-fn known_red_dedup(rest: List<KnownRedSubject>, seen: List<KnownRedSubject>) -> List<KnownRedSubject> {
+fn known_red_dedup(rest: std.types.List<KnownRedSubject>, seen: std.types.List<KnownRedSubject>) -> std.types.List<KnownRedSubject> {
   match rest {
-    Empty => seen
-    Cons { head: h, tail: t } =>
+    std.algebra.Empty => seen
+    std.algebra.Cons { head: h, tail: t } =>
       if known_red_seen(seen: seen, s: h) {
         known_red_dedup(rest: t, seen: seen)
       } else {
-        known_red_dedup(rest: t, seen: list_snoc_item(xs: seen, item: h))
+        known_red_dedup(rest: t, seen: std.algebra.list_snoc_item(xs: seen, item: h))
       }
   }
 }
 
 fn known_red_is_enrolled(s: KnownRedSubject) -> Bool {
-  contains(
-    xs: floor_expected_red_roster(),
+  std.algebra.contains(
+    xs: v2.workflow.floor_expected_red.floor_expected_red_roster(),
     item: known_red_subject_qualified(s: s),
     eq: fn(a, b) { a == b }
   )
 }
 
-fn known_red_expectation_of(s: KnownRedSubject) -> ClaimExpectation {
+fn known_red_expectation_of(s: KnownRedSubject) -> v2.workflow.floor_terminal_ledger.ClaimExpectation {
   if known_red_is_enrolled(s: s) {
-    ExpectedRed
+    v2.workflow.floor_terminal_ledger.ExpectedRed
   } else {
-    ExpectedToHold
+    v2.workflow.floor_terminal_ledger.ExpectedToHold
   }
 }
 
 type KnownRedChildRun
   = Invoked {
-      claims: List<ClaimRun>,
+      claims: std.types.List<gunbc.instruments.host_prelude.ClaimRun>,
       exit_code: Int,
       stdout: String,
       stderr: String
     }
   | NotStarted {
-      claims: List<ClaimRun>,
+      claims: std.types.List<gunbc.instruments.host_prelude.ClaimRun>,
       cause: String
     }
 
-fn known_red_chunks(placed: List<KnownRedPlacedSubject>) -> List<KnownRedChildPlan> {
+fn known_red_chunks(placed: std.types.List<KnownRedPlacedSubject>) -> std.types.List<KnownRedChildPlan> {
   known_red_pack_groups(
     groups: known_red_entry_groups(placed: placed),
     current: [],
@@ -374,66 +290,66 @@ fn known_red_chunks(placed: List<KnownRedPlacedSubject>) -> List<KnownRedChildPl
 type KnownRedEntryGroup {
   entry: String
   lane: KnownRedSubjectPopulation
-  claims: List<ClaimRun>
+  claims: std.types.List<gunbc.instruments.host_prelude.ClaimRun>
 }
 
 type KnownRedChildPlan {
   lane: KnownRedSubjectPopulation
-  claims: List<ClaimRun>
+  claims: std.types.List<gunbc.instruments.host_prelude.ClaimRun>
 }
 
-fn known_red_entry_groups(placed: List<KnownRedPlacedSubject>) -> List<KnownRedEntryGroup> {
+fn known_red_entry_groups(placed: std.types.List<KnownRedPlacedSubject>) -> std.types.List<KnownRedEntryGroup> {
   fold(xs: placed, init: [], f: (acc, x) => known_red_group_add(groups: acc, placed_subject: x))
 }
 
-fn known_red_group_add(groups: List<KnownRedEntryGroup>, placed_subject: KnownRedPlacedSubject) -> List<KnownRedEntryGroup> {
+fn known_red_group_add(groups: std.types.List<KnownRedEntryGroup>, placed_subject: KnownRedPlacedSubject) -> std.types.List<KnownRedEntryGroup> {
   let path = placed_subject.path
   let lane = placed_subject.lane
-  let claim = ClaimRun { entry: path, function: placed_subject.function }
+  let claim = gunbc.instruments.host_prelude.ClaimRun { entry: path, function: placed_subject.function }
   if known_red_has_entry(groups: groups, entry: path, lane: lane) {
     map(
       groups,
       g =>
         if g.entry == path && g.lane == lane {
-          KnownRedEntryGroup { entry: g.entry, lane: g.lane, claims: list_snoc_item(xs: g.claims, item: claim) }
+          KnownRedEntryGroup { entry: g.entry, lane: g.lane, claims: std.algebra.list_snoc_item(xs: g.claims, item: claim) }
         } else {
           g
         }
     )
   } else {
-    list_snoc_item(xs: groups, item: KnownRedEntryGroup { entry: path, lane: lane, claims: [claim] })
+    std.algebra.list_snoc_item(xs: groups, item: KnownRedEntryGroup { entry: path, lane: lane, claims: [claim] })
   }
 }
 
-fn known_red_has_entry(groups: List<KnownRedEntryGroup>, entry: String, lane: KnownRedSubjectPopulation) -> Bool {
+fn known_red_has_entry(groups: std.types.List<KnownRedEntryGroup>, entry: String, lane: KnownRedSubjectPopulation) -> Bool {
   any(xs: groups, predicate: fn(g) { g.entry == entry && g.lane == lane })
 }
 
 fn known_red_pack_groups(
-  groups: List<KnownRedEntryGroup>,
-  current: List<ClaimRun>,
+  groups: std.types.List<KnownRedEntryGroup>,
+  current: std.types.List<gunbc.instruments.host_prelude.ClaimRun>,
   current_lane: KnownRedSubjectPopulation,
-  out: List<KnownRedChildPlan>
-) -> List<KnownRedChildPlan> {
+  out: std.types.List<KnownRedChildPlan>
+) -> std.types.List<KnownRedChildPlan> {
   match groups {
-    Empty =>
-      if length(xs: current) > 0 {
-        list_snoc_item(xs: out, item: KnownRedChildPlan { lane: current_lane, claims: current })
+    std.algebra.Empty =>
+      if std.algebra.length(xs: current) > 0 {
+        std.algebra.list_snoc_item(xs: out, item: KnownRedChildPlan { lane: current_lane, claims: current })
       } else {
         out
       }
-    Cons { head: g, tail: t } =>
-      if length(xs: current) > 0
+    std.algebra.Cons { head: g, tail: t } =>
+      if std.algebra.length(xs: current) > 0
         && (g.lane != current_lane
-          || length(xs: current) + length(xs: g.claims) > known_red_max_claims_per_child
+          || std.algebra.length(xs: current) + std.algebra.length(xs: g.claims) > known_red_max_claims_per_child
           || known_red_child_has_name_clash(current: current, incoming: g.claims)) {
         known_red_pack_groups(
           groups: t,
           current: g.claims,
           current_lane: g.lane,
-          out: list_snoc_item(xs: out, item: KnownRedChildPlan { lane: current_lane, claims: current })
+          out: std.algebra.list_snoc_item(xs: out, item: KnownRedChildPlan { lane: current_lane, claims: current })
         )
-      } else if length(xs: current) == 0 {
+      } else if std.algebra.length(xs: current) == 0 {
         known_red_pack_groups(
           groups: t,
           current: g.claims,
@@ -446,32 +362,32 @@ fn known_red_pack_groups(
   }
 }
 
-fn known_red_largest_child_claims(placed: List<KnownRedPlacedSubject>) -> Int {
+fn known_red_largest_child_claims(placed: std.types.List<KnownRedPlacedSubject>) -> Int {
   fold(
     xs: known_red_chunks(placed: placed),
     init: 0,
-    f: (acc, c) => if length(xs: c.claims) > acc { length(xs: c.claims) } else { acc }
+    f: (acc, c) => if std.algebra.length(xs: c.claims) > acc { std.algebra.length(xs: c.claims) } else { acc }
   )
 }
 
-fn known_red_entries_owed(placed: List<KnownRedPlacedSubject>) -> Int {
-  length(xs: known_red_entry_groups(placed: placed))
+fn known_red_entries_owed(placed: std.types.List<KnownRedPlacedSubject>) -> Int {
+  std.algebra.length(xs: known_red_entry_groups(placed: placed))
 }
 
 fn known_red_run_child(root: String, plan: KnownRedChildPlan) -> KnownRedChildRun {
-  match gunbc_test_claims_argv(
-    source_roots: witness_layer_roots,
+  match gunbc.instruments.host_prelude.gunbc_test_claims_argv(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     claims: plan.claims,
     mode: known_red_subject_population_batch_mode(p: plan.lane)
   ) {
-    TestClaimsArgvRefused { entry: _, function: _, reason: reason } =>
+    gunbc.instruments.host_prelude.TestClaimsArgvRefused { entry: _, function: _, reason: reason } =>
       known_red_uninvoked_child(claims: plan.claims, cause: concat("route argv refused: ", reason))
-    TestClaimsArgvBuilt { argv: argv } => {
-      let result = gunbc.WitnessBin.Run(
+    gunbc.instruments.host_prelude.TestClaimsArgvBuilt { argv: argv } => {
+      let result = extdeps.gunbc.gunbc.WitnessBin.Run(
         workdir: root,
-        bin_path: witness_bin_release_path(root: root, bin_name: gunbc_release_bin_name),
+        bin_path: gunbc.instruments.host_prelude.witness_bin_release_path(root: root, bin_name: gunbc.ci.ci_release_bins.gunbc_release_bin_name),
         args: argv,
-        stderr_capture: BoundedTail { bytes: known_red_stderr_tail }
+        stderr_capture: std.shell_stream_capture.BoundedTail { bytes: known_red_stderr_tail }
       )
       Invoked {
         claims: plan.claims,
@@ -487,10 +403,10 @@ fn known_red_run_child(root: String, plan: KnownRedChildPlan) -> KnownRedChildRu
   }
 }
 
-fn known_red_subject_population_batch_mode(p: KnownRedSubjectPopulation) -> TestBatchMode {
+fn known_red_subject_population_batch_mode(p: KnownRedSubjectPopulation) -> gunbc.gunbc_cli_command.TestBatchMode {
   match p {
-    WetLane => WetBatch
-    RequiredFloor => HermeticBatch
+    WetLane => gunbc.gunbc_cli_command.WetBatch
+    RequiredFloor => gunbc.gunbc_cli_command.HermeticBatch
   }
 }
 
@@ -503,13 +419,13 @@ fn known_red_stderr_text(text: String, truncated: Bool, total: Int) -> String {
   }
 }
 
-fn known_red_uninvoked_child(claims: List<ClaimRun>, cause: String) -> KnownRedChildRun {
+fn known_red_uninvoked_child(claims: std.types.List<gunbc.instruments.host_prelude.ClaimRun>, cause: String) -> KnownRedChildRun {
   NotStarted { claims: claims, cause: cause }
 }
 
-fn known_red_collect_at(root: String, placed: List<KnownRedPlacedSubject>) -> List<KnownRedChildRun> {
+fn known_red_collect_at(root: String, placed: std.types.List<KnownRedPlacedSubject>) -> std.types.List<KnownRedChildRun> {
   let chunks = known_red_chunks(placed: placed)
-  let readiness = gunbc_claims_readiness()
+  let readiness = gunbc.instruments.host_prelude.gunbc_claims_readiness()
   if known_red_readiness_is_ready(r: readiness) {
     map(chunks, c => known_red_run_child(root: root, plan: c))
   } else {
@@ -524,14 +440,14 @@ fn known_red_collect_at(root: String, placed: List<KnownRedPlacedSubject>) -> Li
   }
 }
 
-fn known_red_readiness_is_ready(r: WitnessBinReadiness) -> Bool {
+fn known_red_readiness_is_ready(r: gunbc.instruments.host_prelude.WitnessBinReadiness) -> Bool {
   match r {
     WitnessBinReady { path: _ } => true
     WitnessBinRefused { bin_name: _, path: _, reason: _ } => false
   }
 }
 
-fn known_red_readiness_reason_name(r: WitnessBinReadiness) -> String {
+fn known_red_readiness_reason_name(r: gunbc.instruments.host_prelude.WitnessBinReadiness) -> String {
   match r {
     WitnessBinReady { path: p } => concat("ready at ", p)
     WitnessBinRefused { bin_name: b, path: p, reason: reason } =>
@@ -548,7 +464,7 @@ fn known_red_readiness_reason_name(r: WitnessBinReadiness) -> String {
   }
 }
 
-fn known_red_refusal_reason_name(reason: WitnessBinRefusalReason) -> String {
+fn known_red_refusal_reason_name(reason: gunbc.instruments.host_prelude.WitnessBinRefusalReason) -> String {
   match reason {
     WitnessBinNotEnrolled => "not-enrolled"
     WitnessBinBuildFailed => "build-failed"
@@ -558,7 +474,7 @@ fn known_red_refusal_reason_name(reason: WitnessBinRefusalReason) -> String {
   }
 }
 
-fn known_red_verdict_lines(stdout: String) -> List<String> {
+fn known_red_verdict_lines(stdout: String) -> std.types.List<String> {
   filter(
     xs: split(s: stdout, delimiter: "\n"),
     predicate: fn(l) { known_red_line_is_located(line: l) }
@@ -569,14 +485,14 @@ data known_red_located_carrier: String = "located-line-carrier"
 
 fn known_red_line_is_located(line: String) -> Bool {
   if known_red_line_has_verdict(line: line) {
-    string_contains(s: line, pattern: " outcome=")
+    std.algebra.string_contains(s: line, pattern: " outcome=")
   } else {
     false
   }
 }
 
 fn known_red_has_token(line: String, token: String) -> Bool {
-  string_contains(s: line, pattern: token)
+  std.algebra.string_contains(s: line, pattern: token)
 }
 
 fn known_red_line_has_verdict(line: String) -> Bool {
@@ -591,40 +507,40 @@ fn known_red_line_has_verdict(line: String) -> Bool {
   }
 }
 
-fn known_red_located_outcome_of(line: String) -> Optional<String> {
+fn known_red_located_outcome_of(line: String) -> std.optional.Optional<String> {
   match known_red_index_of(s: line, needle: " outcome=", at: 0, limit: string_length(s: line)) {
-    Absent => Absent
-    Present { value: from } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: from } =>
       let after = from + string_length(s: " outcome=")
       match known_red_index_of(s: line, needle: " ", at: after, limit: string_length(s: line)) {
-        Absent => Present { value: substring(s: line, start: after, end: string_length(s: line)) }
-        Present { value: to } =>
+        std.optional.Absent => std.optional.Present { value: substring(s: line, start: after, end: string_length(s: line)) }
+        std.optional.Present { value: to } =>
           if to >= after {
-            Present { value: substring(s: line, start: after, end: to) }
+            std.optional.Present { value: substring(s: line, start: after, end: to) }
           } else {
-            Absent
+            std.optional.Absent
           }
       }
   }
 }
 
-fn known_red_terminal_of_kind(kind: String) -> Optional<ClaimAttemptTerminal> {
-  if kind == claim_route_outcome_kind_pass {
-    Present { value: Returned { observation: ObservedVerdict { holds: true } } }
+fn known_red_terminal_of_kind(kind: String) -> std.optional.Optional<v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal> {
+  if kind == gunbc.target_invocation.claim_route_outcome_kind_pass {
+    std.optional.Present { value: v2.workflow.floor_terminal_ledger.Returned { observation: v2.workflow.floor_terminal_ledger.ObservedVerdict { holds: true } } }
   } else {
-    if kind == claim_route_outcome_kind_fail {
-      Present { value: Returned { observation: ObservedVerdict { holds: false } } }
+    if kind == gunbc.target_invocation.claim_route_outcome_kind_fail {
+      std.optional.Present { value: v2.workflow.floor_terminal_ledger.Returned { observation: v2.workflow.floor_terminal_ledger.ObservedVerdict { holds: false } } }
     } else {
-      if kind == claim_route_outcome_kind_not_bool {
-        Present { value: Returned { observation: ObservedVerdict { holds: false } } }
+      if kind == gunbc.target_invocation.claim_route_outcome_kind_not_bool {
+        std.optional.Present { value: v2.workflow.floor_terminal_ledger.Returned { observation: v2.workflow.floor_terminal_ledger.ObservedVerdict { holds: false } } }
       } else {
-        if kind == claim_route_outcome_kind_runtime_error {
-          Present { value: RuntimeErrored { message: known_red_located_carrier } }
+        if kind == gunbc.target_invocation.claim_route_outcome_kind_runtime_error {
+          std.optional.Present { value: v2.workflow.floor_terminal_ledger.RuntimeErrored { message: known_red_located_carrier } }
         } else {
-          if kind == claim_route_outcome_kind_budget_interrupted {
-            Present {
-              value: BudgetRefused {
-                safety: SafetyInterrupted {
+          if kind == gunbc.target_invocation.claim_route_outcome_kind_budget_interrupted {
+            std.optional.Present {
+              value: v2.workflow.floor_terminal_ledger.BudgetRefused {
+                safety: v2.workflow.floor_terminal_ledger.SafetyInterrupted {
                   raised_by: known_red_located_carrier,
                   elapsed_cpu_at_least: 0,
                   elapsed_wall_at_least: 0
@@ -632,39 +548,39 @@ fn known_red_terminal_of_kind(kind: String) -> Optional<ClaimAttemptTerminal> {
               }
             }
           } else {
-            if kind == claim_route_outcome_kind_completed_over_budget {
-              Present {
-                value: BudgetRefused {
-                  safety: CompletedPastSafetyLimit {
+            if kind == gunbc.target_invocation.claim_route_outcome_kind_completed_over_budget {
+              std.optional.Present {
+                value: v2.workflow.floor_terminal_ledger.BudgetRefused {
+                  safety: v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit {
                     observed_cpu: 0,
                     observed_wall: 0,
-                    preemption: OpaqueHostCallUnbounded { operation: known_red_located_carrier }
+                    preemption: v2.workflow.floor_terminal_ledger.OpaqueHostCallUnbounded { operation: known_red_located_carrier }
                   }
                 }
               }
             } else {
-              if kind == claim_route_outcome_kind_host_tool_unresolved {
-                Present { value: HostToolUnresolved { name: known_red_located_carrier, probed: [] } }
+              if kind == gunbc.target_invocation.claim_route_outcome_kind_host_tool_unresolved {
+                std.optional.Present { value: HostToolUnresolved { name: known_red_located_carrier, probed: [] } }
               } else {
-                if kind == claim_route_outcome_kind_host_effect_refused {
-                  Present { value: RouteGap { operation: known_red_located_carrier, ground: NoMockResponse } }
+                if kind == gunbc.target_invocation.claim_route_outcome_kind_host_effect_refused {
+                  std.optional.Present { value: v2.workflow.floor_terminal_ledger.RouteGap { operation: known_red_located_carrier, ground: v2.workflow.floor_route_gap.NoMockResponse } }
                 } else {
-                  if kind == claim_route_outcome_kind_panicked {
-                    Present { value: Panicked { payload: known_red_located_carrier } }
+                  if kind == gunbc.target_invocation.claim_route_outcome_kind_panicked {
+                    std.optional.Present { value: v2.workflow.floor_terminal_ledger.Panicked { payload: known_red_located_carrier } }
                   } else {
-                    if kind == claim_route_outcome_kind_not_attempted {
-                      Present { value: NotAttempted { halted_by: known_red_located_carrier } }
+                    if kind == gunbc.target_invocation.claim_route_outcome_kind_not_attempted {
+                      std.optional.Present { value: v2.workflow.floor_terminal_ledger.NotAttempted { halted_by: known_red_located_carrier } }
                     } else {
-                      if kind == claim_route_outcome_kind_entry_missing {
-                        Present { value: SubjectUnresolved { entry: known_red_located_carrier, cause: EntryMissing } }
+                      if kind == gunbc.target_invocation.claim_route_outcome_kind_entry_missing {
+                        std.optional.Present { value: SubjectUnresolved { entry: known_red_located_carrier, cause: EntryMissing } }
                       } else {
-                        if kind == claim_route_outcome_kind_closure_diagnostics {
-                          Present { value: SubjectUnresolved { entry: known_red_located_carrier, cause: ResolveInfrastructure { detail: known_red_located_carrier } } }
+                        if kind == gunbc.target_invocation.claim_route_outcome_kind_closure_diagnostics {
+                          std.optional.Present { value: SubjectUnresolved { entry: known_red_located_carrier, cause: ResolveInfrastructure { detail: known_red_located_carrier } } }
                         } else {
-                          if kind == claim_route_outcome_kind_resolve_infrastructure {
-                            Present { value: SubjectUnresolved { entry: known_red_located_carrier, cause: ResolveInfrastructure { detail: known_red_located_carrier } } }
+                          if kind == gunbc.target_invocation.claim_route_outcome_kind_resolve_infrastructure {
+                            std.optional.Present { value: SubjectUnresolved { entry: known_red_located_carrier, cause: ResolveInfrastructure { detail: known_red_located_carrier } } }
                           } else {
-                            Absent
+                            std.optional.Absent
                           }
                         }
                       }
@@ -680,33 +596,33 @@ fn known_red_terminal_of_kind(kind: String) -> Optional<ClaimAttemptTerminal> {
   }
 }
 
-fn known_red_terminal_of_line(line: String, function: String) -> Optional<ClaimAttemptTerminal> {
+fn known_red_terminal_of_line(line: String, function: String) -> std.optional.Optional<v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal> {
   if known_red_line_is_located(line: line) {
     match known_red_located_outcome_of(line: line) {
-      Absent => Absent
-      Present { value: kind } =>
-        if kind == claim_route_outcome_kind_exit_failure {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: kind } =>
+        if kind == gunbc.target_invocation.claim_route_outcome_kind_exit_failure {
           known_red_exit_failure_terminal(line: line)
         } else {
           known_red_terminal_of_kind(kind: kind)
         }
     }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn known_red_exit_failure_terminal(line: String) -> Optional<ClaimAttemptTerminal> {
+fn known_red_exit_failure_terminal(line: String) -> std.optional.Optional<v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal> {
   match known_red_located_field(line: line, key: "code") {
-    Absent => Absent
-    Present { value: code } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: code } =>
       if !known_red_is_all_digits(s: code) {
-        Absent
+        std.optional.Absent
       } else {
         if code == known_red_exit_unreached_code {
-          Present { value: NotAttempted { halted_by: known_red_exit_unreached_cause } }
+          std.optional.Present { value: v2.workflow.floor_terminal_ledger.NotAttempted { halted_by: known_red_exit_unreached_cause } }
         } else {
-          Present { value: Returned { observation: ObservedVerdict { holds: false } } }
+          std.optional.Present { value: v2.workflow.floor_terminal_ledger.Returned { observation: v2.workflow.floor_terminal_ledger.ObservedVerdict { holds: false } } }
         }
       }
   }
@@ -715,19 +631,19 @@ fn known_red_exit_failure_terminal(line: String) -> Optional<ClaimAttemptTermina
 data known_red_exit_unreached_code: String = "2"
 data known_red_exit_unreached_cause: String = "claim-runner-unreached"
 
-fn known_red_located_field(line: String, key: String) -> Optional<String> {
+fn known_red_located_field(line: String, key: String) -> std.optional.Optional<String> {
   let open = concat(a: " ", b: concat(a: key, b: "="))
   match known_red_index_of(s: line, needle: open, at: 0, limit: string_length(s: line)) {
-    Absent => Absent
-    Present { value: from } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: from } =>
       let after = from + string_length(s: open)
       match known_red_index_of(s: line, needle: " ", at: after, limit: string_length(s: line)) {
-        Absent => Present { value: substring(s: line, start: after, end: string_length(s: line)) }
-        Present { value: to } =>
+        std.optional.Absent => std.optional.Present { value: substring(s: line, start: after, end: string_length(s: line)) }
+        std.optional.Present { value: to } =>
           if to >= after {
-            Present { value: substring(s: line, start: after, end: to) }
+            std.optional.Present { value: substring(s: line, start: after, end: to) }
           } else {
-            Absent
+            std.optional.Absent
           }
       }
   }
@@ -750,24 +666,24 @@ fn known_red_all_digits_from(s: String, i: Int) -> Bool {
   }
 }
 
-fn known_red_index_of(s: String, needle: String, at: Int, limit: Int) -> Optional<Int> {
+fn known_red_index_of(s: String, needle: String, at: Int, limit: Int) -> std.optional.Optional<Int> {
   if at + string_length(s: needle) > limit {
-    Absent
+    std.optional.Absent
   } else {
     if substring(s: s, start: at, end: at + string_length(s: needle)) == needle {
-      Present { value: at }
+      std.optional.Present { value: at }
     } else {
       known_red_index_of(s: s, needle: needle, at: at + 1, limit: limit)
     }
   }
 }
 
-data known_red_transport_decoder_target: DeclarationRef = decl_ref(module_path: "v1_compiler.target_invocation_host", decl_name: "evaluated_claim_verdict")
+data known_red_transport_decoder_target: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "v1_compiler.target_invocation_host", decl_name: "evaluated_claim_verdict")
 
-data known_red_transport_decoder_dissolution: DissolutionCondition = bound_dissolution(ref: known_red_transport_decoder_target)
+data known_red_transport_decoder_dissolution: std.dissolution.DissolutionCondition = std.dissolution.bound_dissolution(ref: known_red_transport_decoder_target)
 
 type KnownRedDecoderDeferral {
-  trigger: DeclarationRef
+  trigger: std.decl_ref.DeclarationRef
   capability: String
   owner: String
   provisional: Bool
@@ -781,25 +697,25 @@ data known_red_transport_decoder_deferral: KnownRedDecoderDeferral = KnownRedDec
 }
 
 
-fn known_red_any_verdict(children: List<KnownRedChildRun>) -> Bool {
-  any(xs: children, predicate: fn(c) { length(xs: known_red_child_verdict_lines(child: c)) > 0 })
+fn known_red_any_verdict(children: std.types.List<KnownRedChildRun>) -> Bool {
+  any(xs: children, predicate: fn(c) { std.algebra.length(xs: known_red_child_verdict_lines(child: c)) > 0 })
 }
 
-fn known_red_child_verdict_lines(child: KnownRedChildRun) -> List<String> {
+fn known_red_child_verdict_lines(child: KnownRedChildRun) -> std.types.List<String> {
   match child {
     Invoked { claims: _, exit_code: _, stdout: o, stderr: _ } => known_red_verdict_lines(stdout: o)
     NotStarted { claims: _, cause: _ } => []
   }
 }
 
-fn known_red_child_claims(child: KnownRedChildRun) -> List<ClaimRun> {
+fn known_red_child_claims(child: KnownRedChildRun) -> std.types.List<gunbc.instruments.host_prelude.ClaimRun> {
   match child {
     Invoked { claims: c, exit_code: _, stdout: _, stderr: _ } => c
     NotStarted { claims: c, cause: _ } => c
   }
 }
 
-fn known_red_child_has_name_clash(current: List<ClaimRun>, incoming: List<ClaimRun>) -> Bool {
+fn known_red_child_has_name_clash(current: std.types.List<gunbc.instruments.host_prelude.ClaimRun>, incoming: std.types.List<gunbc.instruments.host_prelude.ClaimRun>) -> Bool {
   any(
     xs: incoming,
     predicate: fn(n) { any(xs: current, predicate: fn(c) { c.function == n.function }) }
@@ -807,7 +723,7 @@ fn known_red_child_has_name_clash(current: List<ClaimRun>, incoming: List<ClaimR
 }
 
 
-fn known_red_invoked_children(children: List<KnownRedChildRun>) -> List<KnownRedChildRun> {
+fn known_red_invoked_children(children: std.types.List<KnownRedChildRun>) -> std.types.List<KnownRedChildRun> {
   filter(xs: children, predicate: fn(c) { known_red_is_invoked(child: c) })
 }
 
@@ -826,16 +742,16 @@ fn known_red_child_exit_code(child: KnownRedChildRun) -> Int {
 }
 
 fn known_red_children_died_without_verdicts(
-  children: List<KnownRedChildRun>
-) -> List<ChildDiedWithoutVerdicts> {
+  children: std.types.List<KnownRedChildRun>
+) -> std.types.List<ChildDiedWithoutVerdicts> {
   filter(
     xs: known_red_invoked_children(children: children),
-    predicate: fn(c) { known_red_child_exit_code(child: c) != 0 && length(xs: known_red_child_verdict_lines(child: c)) == 0 }
+    predicate: fn(c) { known_red_child_exit_code(child: c) != 0 && std.algebra.length(xs: known_red_child_verdict_lines(child: c)) == 0 }
   )
     |> map(c =>
       ChildDiedWithoutVerdicts {
         exit_code: known_red_child_exit_code(child: c),
-        claims_asked: length(xs: known_red_child_claims(child: c)),
+        claims_asked: std.algebra.length(xs: known_red_child_claims(child: c)),
         stderr_tail: known_red_child_stderr_tail(child: c)
       }
     )
@@ -869,13 +785,13 @@ fn known_red_died_text(d: ChildDiedWithoutVerdicts) -> String {
 type KnownRedDerivation {
   head: String
   children: Int
-  subjects_owed: List<KnownRedSubject>
-  dispatched: List<KnownRedPlacedSubject>
-  rows: List<KnownRedDerivationRow>
-  coverage: List<KnownRedPopulationCoverage>
-  reconciliation: LedgerReconciliation
-  defects: List<KnownRedSubjectDefect>
-  refusals: List<KnownRedDerivationRefusal>
+  subjects_owed: std.types.List<KnownRedSubject>
+  dispatched: std.types.List<KnownRedPlacedSubject>
+  rows: std.types.List<KnownRedDerivationRow>
+  coverage: std.types.List<KnownRedPopulationCoverage>
+  reconciliation: v2.workflow.floor_terminal_ledger.LedgerReconciliation
+  defects: std.types.List<KnownRedSubjectDefect>
+  refusals: std.types.List<KnownRedDerivationRefusal>
 }
 
 type KnownRedPopulationCoverage {
@@ -887,20 +803,20 @@ type KnownRedPopulationCoverage {
 
 fn known_red_is_well_formed(subject: KnownRedSubject) -> Bool {
   match known_red_defect_of(subject: subject) {
-    Present { value: _ } => false
-    Absent => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 
 fn known_red_dispatched(
-  placed: List<KnownRedPlacedSubject>,
-  children: List<KnownRedChildRun>
-) -> List<KnownRedPlacedSubject> {
+  placed: std.types.List<KnownRedPlacedSubject>,
+  children: std.types.List<KnownRedChildRun>
+) -> std.types.List<KnownRedPlacedSubject> {
   let asked = known_red_asked_claims(children: children)
   filter(xs: placed, predicate: fn(x) { known_red_placed_was_asked(placed_subject: x, asked: asked) })
 }
 
-fn known_red_asked_claims(children: List<KnownRedChildRun>) -> List<ClaimRun> {
+fn known_red_asked_claims(children: std.types.List<KnownRedChildRun>) -> std.types.List<gunbc.instruments.host_prelude.ClaimRun> {
   fold(
     xs: children,
     init: [],
@@ -908,27 +824,27 @@ fn known_red_asked_claims(children: List<KnownRedChildRun>) -> List<ClaimRun> {
   )
 }
 
-fn known_red_placed_was_asked(placed_subject: KnownRedPlacedSubject, asked: List<ClaimRun>) -> Bool {
-  contains(xs: asked, item: known_red_placed_identity_claim(placed: placed_subject), eq: known_red_same_claim)
+fn known_red_placed_was_asked(placed_subject: KnownRedPlacedSubject, asked: std.types.List<gunbc.instruments.host_prelude.ClaimRun>) -> Bool {
+  std.algebra.contains(xs: asked, item: known_red_placed_identity_claim(placed: placed_subject), eq: known_red_same_claim)
 }
 
-fn known_red_same_claim(a: ClaimRun, b: ClaimRun) -> Bool {
+fn known_red_same_claim(a: gunbc.instruments.host_prelude.ClaimRun, b: gunbc.instruments.host_prelude.ClaimRun) -> Bool {
   a.entry == b.entry && a.function == b.function
 }
 
-fn known_red_missing_dispatch(subjects: List<KnownRedSubject>, dispatched: List<KnownRedPlacedSubject>) -> List<String> {
+fn known_red_missing_dispatch(subjects: std.types.List<KnownRedSubject>, dispatched: std.types.List<KnownRedPlacedSubject>) -> std.types.List<String> {
   let well_formed = known_red_dispatchable(subjects: subjects)
   map(
     filter(xs: well_formed, predicate: fn(x) { !known_red_identity_dispatched(identity: x.identity, dispatched: dispatched) }),
-    x => witness_identity_qualified_name(identity: x.identity)
+    x => v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: x.identity)
   )
 }
 
-fn known_red_identity_dispatched(identity: WitnessIdentity, dispatched: List<KnownRedPlacedSubject>) -> Bool {
+fn known_red_identity_dispatched(identity: v2.workflow.floor2_prepared_subject.WitnessIdentity, dispatched: std.types.List<KnownRedPlacedSubject>) -> Bool {
   any(xs: dispatched, predicate: fn(x) { known_red_same_identity(a: identity, b: x.identity) })
 }
 
-fn known_red_ambiguous_verdict_names(children: List<KnownRedChildRun>) -> List<String> {
+fn known_red_ambiguous_verdict_names(children: std.types.List<KnownRedChildRun>) -> std.types.List<String> {
   known_red_dedupe_texts(
     xs: fold(
       xs: children,
@@ -938,22 +854,22 @@ fn known_red_ambiguous_verdict_names(children: List<KnownRedChildRun>) -> List<S
   )
 }
 
-fn known_red_clashing_names_in_child(child: KnownRedChildRun) -> List<String> {
+fn known_red_clashing_names_in_child(child: KnownRedChildRun) -> std.types.List<String> {
   fold(
     xs: known_red_child_claims(child: child),
     init: [],
     f: (acc, n) =>
-      if length(xs: filter(xs: known_red_child_claims(child: child), predicate: fn(c) { c.function == n.function })) > 1
+      if std.algebra.length(xs: filter(xs: known_red_child_claims(child: child), predicate: fn(c) { c.function == n.function })) > 1
         && !any(xs: acc, predicate: fn(a) { a == n.function })
       {
-        list_snoc_item(xs: acc, item: n.function)
+        std.algebra.list_snoc_item(xs: acc, item: n.function)
       } else {
         acc
       }
   )
 }
 
-fn known_red_dedupe_identities(xs: List<WitnessIdentity>) -> List<WitnessIdentity> {
+fn known_red_dedupe_identities(xs: std.types.List<v2.workflow.floor2_prepared_subject.WitnessIdentity>) -> std.types.List<v2.workflow.floor2_prepared_subject.WitnessIdentity> {
   fold(
     xs: xs,
     init: [],
@@ -961,16 +877,16 @@ fn known_red_dedupe_identities(xs: List<WitnessIdentity>) -> List<WitnessIdentit
       if any(xs: acc, predicate: fn(a) { known_red_same_identity(a: a, b: x) }) {
         acc
       } else {
-        list_snoc_item(xs: acc, item: x)
+        std.algebra.list_snoc_item(xs: acc, item: x)
       }
   )
 }
 
-fn known_red_dedupe_texts(xs: List<String>) -> List<String> {
+fn known_red_dedupe_texts(xs: std.types.List<String>) -> std.types.List<String> {
   fold(
     xs: xs,
     init: [],
-    f: (acc, x) => if any(xs: acc, predicate: fn(a) { a == x }) { acc } else { list_snoc_item(xs: acc, item: x) }
+    f: (acc, x) => if any(xs: acc, predicate: fn(a) { a == x }) { acc } else { std.algebra.list_snoc_item(xs: acc, item: x) }
   )
 }
 
@@ -978,8 +894,8 @@ fn known_red_dedupe_texts(xs: List<String>) -> List<String> {
 
 fn known_red_fold(
   head: String,
-  subjects: List<KnownRedSubject>,
-  children: List<KnownRedChildRun>
+  subjects: std.types.List<KnownRedSubject>,
+  children: std.types.List<KnownRedChildRun>
 ) -> KnownRedDerivation {
   let evidence = known_red_printed_evidence(children: children)
   let rows = map(
@@ -1001,7 +917,7 @@ fn known_red_fold(
   let dispatched = known_red_dispatched(placed: placed, children: children)
   KnownRedDerivation {
     head: head,
-    children: length(xs: children),
+    children: std.algebra.length(xs: children),
     subjects_owed: subjects,
     dispatched: dispatched,
     rows: rows,
@@ -1022,10 +938,10 @@ fn known_red_fold(
 
 fn known_red_projection(
   subject: KnownRedSubject,
-  evidence: List<KnownRedPrintedEvidence>
-) -> ClaimDisposition {
-  claim_disposition(
-    row: ClaimTerminalRow {
+  evidence: std.types.List<KnownRedPrintedEvidence>
+) -> v2.workflow.floor_terminal_ledger.ClaimDisposition {
+  v2.workflow.floor_terminal_ledger.claim_disposition(
+    row: v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
       identity: subject.identity,
       expectation: known_red_expectation_of(s: subject),
       terminal: known_red_subject_terminal(subject: subject, evidence: evidence)
@@ -1037,10 +953,10 @@ type KnownRedPrintedEvidence {
   entry: String,
   printed: String,
   line: String,
-  terminal: Optional<ClaimAttemptTerminal>
+  terminal: std.optional.Optional<v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal>
 }
 
-fn known_red_printed_evidence(children: List<KnownRedChildRun>) -> List<KnownRedPrintedEvidence> {
+fn known_red_printed_evidence(children: std.types.List<KnownRedChildRun>) -> std.types.List<KnownRedPrintedEvidence> {
   fold(
     xs: children,
     init: [],
@@ -1048,7 +964,7 @@ fn known_red_printed_evidence(children: List<KnownRedChildRun>) -> List<KnownRed
   )
 }
 
-fn known_red_child_evidence(child: KnownRedChildRun) -> List<KnownRedPrintedEvidence> {
+fn known_red_child_evidence(child: KnownRedChildRun) -> std.types.List<KnownRedPrintedEvidence> {
   known_red_evidence_step(
     rest: known_red_child_verdict_lines(child: child),
     claims: known_red_child_claims(child: child),
@@ -1057,32 +973,32 @@ fn known_red_child_evidence(child: KnownRedChildRun) -> List<KnownRedPrintedEvid
 }
 
 fn known_red_evidence_step(
-  rest: List<String>,
-  claims: List<ClaimRun>,
-  out: List<KnownRedPrintedEvidence>
-) -> List<KnownRedPrintedEvidence> {
+  rest: std.types.List<String>,
+  claims: std.types.List<gunbc.instruments.host_prelude.ClaimRun>,
+  out: std.types.List<KnownRedPrintedEvidence>
+) -> std.types.List<KnownRedPrintedEvidence> {
   match rest {
-    Empty => out
-    Cons { head: h, tail: t } =>
+    std.algebra.Empty => out
+    std.algebra.Cons { head: h, tail: t } =>
       known_red_evidence_step(
         rest: t,
         claims: claims,
-        out: list_snoc_item(xs: out, item: known_red_claim_evidence(line: h, claims: claims))
+        out: std.algebra.list_snoc_item(xs: out, item: known_red_claim_evidence(line: h, claims: claims))
       )
   }
 }
 
-fn known_red_claim_evidence(line: String, claims: List<ClaimRun>) -> KnownRedPrintedEvidence {
+fn known_red_claim_evidence(line: String, claims: std.types.List<gunbc.instruments.host_prelude.ClaimRun>) -> KnownRedPrintedEvidence {
   let printed = known_red_verdict_name_of(line: line)
   match known_red_claim_explaining(claims: claims, printed: printed) {
-    Present { value: c } =>
+    std.optional.Present { value: c } =>
       KnownRedPrintedEvidence {
         entry: c.entry,
         printed: printed,
         line: line,
         terminal: known_red_terminal_of_line(line: line, function: c.function)
       }
-    Absent =>
+    std.optional.Absent =>
       KnownRedPrintedEvidence {
         entry: "",
         printed: printed,
@@ -1092,12 +1008,12 @@ fn known_red_claim_evidence(line: String, claims: List<ClaimRun>) -> KnownRedPri
   }
 }
 
-fn known_red_claim_explaining(claims: List<ClaimRun>, printed: String) -> Optional<ClaimRun> {
+fn known_red_claim_explaining(claims: std.types.List<gunbc.instruments.host_prelude.ClaimRun>, printed: String) -> std.optional.Optional<gunbc.instruments.host_prelude.ClaimRun> {
   match claims {
-    Empty => Absent
-    Cons { head: h, tail: t } =>
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: h, tail: t } =>
       if h.function == printed || h.entry == printed {
-        Present { value: h }
+        std.optional.Present { value: h }
       } else {
         known_red_claim_explaining(claims: t, printed: printed)
       }
@@ -1105,15 +1021,15 @@ fn known_red_claim_explaining(claims: List<ClaimRun>, printed: String) -> Option
 }
 
 fn known_red_verdict_name_of(line: String) -> String {
-  known_red_label_cut(s: trim(s: line), i: 0)
+  known_red_label_cut(s: std.algebra.trim(s: line), i: 0)
 }
 
 fn known_red_label_cut(s: String, i: Int) -> String {
   if i >= string_length(s: s) {
-    trim(s: s)
+    std.algebra.trim(s: s)
   } else {
     if char_at(s: s, pos: i) == " " {
-      trim(s: substring(s: s, start: 0, end: i))
+      std.algebra.trim(s: substring(s: s, start: 0, end: i))
     } else {
       known_red_label_cut(s: s, i: i + 1)
     }
@@ -1132,15 +1048,15 @@ fn known_red_evidence_is_of(
 
 fn known_red_evidence_for(
   subject: KnownRedSubject,
-  evidence: List<KnownRedPrintedEvidence>
-) -> List<KnownRedPrintedEvidence> {
+  evidence: std.types.List<KnownRedPrintedEvidence>
+) -> std.types.List<KnownRedPrintedEvidence> {
   filter(
     xs: evidence,
     predicate: fn(e) { known_red_evidence_is_of(evidence: e, subject: subject) }
   )
 }
 
-fn known_red_duplicated_identities(rows: List<KnownRedDerivationRow>) -> List<WitnessIdentity> {
+fn known_red_duplicated_identities(rows: std.types.List<KnownRedDerivationRow>) -> std.types.List<v2.workflow.floor2_prepared_subject.WitnessIdentity> {
   known_red_dup_step(
     rest: rows,
     seen: [],
@@ -1149,13 +1065,13 @@ fn known_red_duplicated_identities(rows: List<KnownRedDerivationRow>) -> List<Wi
 }
 
 fn known_red_dup_step(
-  rest: List<KnownRedDerivationRow>,
-  seen: List<WitnessIdentity>,
-  out: List<WitnessIdentity>
-) -> List<WitnessIdentity> {
+  rest: std.types.List<KnownRedDerivationRow>,
+  seen: std.types.List<v2.workflow.floor2_prepared_subject.WitnessIdentity>,
+  out: std.types.List<v2.workflow.floor2_prepared_subject.WitnessIdentity>
+) -> std.types.List<v2.workflow.floor2_prepared_subject.WitnessIdentity> {
   match rest {
-    Empty => out
-    Cons { head: h, tail: t } =>
+    std.algebra.Empty => out
+    std.algebra.Cons { head: h, tail: t } =>
       if any(xs: out, predicate: fn(o) { known_red_same_identity(a: o, b: h.identity) }) {
         known_red_dup_step(rest: t, seen: seen, out: out)
       } else {
@@ -1163,12 +1079,12 @@ fn known_red_dup_step(
           known_red_dup_step(
             rest: t,
             seen: seen,
-            out: list_snoc_item(xs: out, item: h.identity)
+            out: std.algebra.list_snoc_item(xs: out, item: h.identity)
           )
         } else {
           known_red_dup_step(
             rest: t,
-            seen: list_snoc_item(xs: seen, item: h.identity),
+            seen: std.algebra.list_snoc_item(xs: seen, item: h.identity),
             out: out
           )
         }
@@ -1178,29 +1094,29 @@ fn known_red_dup_step(
 
 fn known_red_printed_count(
   subject: KnownRedSubject,
-  evidence: List<KnownRedPrintedEvidence>
+  evidence: std.types.List<KnownRedPrintedEvidence>
 ) -> Int {
-  length(xs: known_red_evidence_for(subject: subject, evidence: evidence))
+  std.algebra.length(xs: known_red_evidence_for(subject: subject, evidence: evidence))
 }
 
 fn known_red_subject_terminal(
   subject: KnownRedSubject,
-  evidence: List<KnownRedPrintedEvidence>
-) -> ClaimAttemptTerminal {
+  evidence: std.types.List<KnownRedPrintedEvidence>
+) -> v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal {
   match known_red_evidence_for(subject: subject, evidence: evidence) {
-    Empty => NotAttempted { halted_by: known_red_no_line_cause }
-    Cons { head: h, tail: _ } =>
+    std.algebra.Empty => v2.workflow.floor_terminal_ledger.NotAttempted { halted_by: known_red_no_line_cause }
+    std.algebra.Cons { head: h, tail: _ } =>
       match h.terminal {
-        Present { value: t } => t
-        Absent => NotAttempted { halted_by: known_red_undecodable_cause }
+        std.optional.Present { value: t } => t
+        std.optional.Absent => v2.workflow.floor_terminal_ledger.NotAttempted { halted_by: known_red_undecodable_cause }
       }
   }
 }
 
 fn known_red_foreign_evidence(
-  subjects: List<KnownRedSubject>,
-  evidence: List<KnownRedPrintedEvidence>
-) -> List<WitnessIdentity> {
+  subjects: std.types.List<KnownRedSubject>,
+  evidence: std.types.List<KnownRedPrintedEvidence>
+) -> std.types.List<v2.workflow.floor2_prepared_subject.WitnessIdentity> {
   known_red_dedupe_identities(
     xs: map(
       filter(
@@ -1212,15 +1128,15 @@ fn known_red_foreign_evidence(
           )
         }
       ),
-      e => WitnessIdentity { module_path: "", function: e.printed }
+      e => v2.workflow.floor2_prepared_subject.WitnessIdentity { module_path: "", function: e.printed }
     )
   )
 }
 
 fn known_red_repeatedly_printed_evidence(
-  subjects: List<KnownRedSubject>,
-  evidence: List<KnownRedPrintedEvidence>
-) -> List<WitnessIdentity> {
+  subjects: std.types.List<KnownRedSubject>,
+  evidence: std.types.List<KnownRedPrintedEvidence>
+) -> std.types.List<v2.workflow.floor2_prepared_subject.WitnessIdentity> {
   map(
     filter(
       xs: subjects,
@@ -1234,9 +1150,9 @@ fn known_red_repeatedly_printed_evidence(
 }
 
 fn known_red_contradicted_evidence(
-  subjects: List<KnownRedSubject>,
-  evidence: List<KnownRedPrintedEvidence>
-) -> List<WitnessIdentity> {
+  subjects: std.types.List<KnownRedSubject>,
+  evidence: std.types.List<KnownRedPrintedEvidence>
+) -> std.types.List<v2.workflow.floor2_prepared_subject.WitnessIdentity> {
   map(
     filter(
       xs: subjects,
@@ -1248,49 +1164,49 @@ fn known_red_contradicted_evidence(
 
 fn known_red_subject_lines_contradict(
   subject: KnownRedSubject,
-  evidence: List<KnownRedPrintedEvidence>
+  evidence: std.types.List<KnownRedPrintedEvidence>
 ) -> Bool {
   match known_red_evidence_for(subject: subject, evidence: evidence) {
-    Empty => false
-    Cons { head: h, tail: t } => known_red_contradict_step(rest: t, first: h)
+    std.algebra.Empty => false
+    std.algebra.Cons { head: h, tail: t } => known_red_contradict_step(rest: t, first: h)
   }
 }
 
 fn known_red_contradict_step(
-  rest: List<KnownRedPrintedEvidence>,
+  rest: std.types.List<KnownRedPrintedEvidence>,
   first: KnownRedPrintedEvidence
 ) -> Bool {
   match rest {
-    Empty => false
-    Cons { head: h, tail: t } =>
+    std.algebra.Empty => false
+    std.algebra.Cons { head: h, tail: t } =>
       !known_red_optional_terminals_equal(a: first.terminal, b: h.terminal)
         || known_red_contradict_step(rest: t, first: first)
   }
 }
 
 fn known_red_optional_terminals_equal(
-  a: Optional<ClaimAttemptTerminal>,
-  b: Optional<ClaimAttemptTerminal>
+  a: std.optional.Optional<v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal>,
+  b: std.optional.Optional<v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal>
 ) -> Bool {
   match a {
-    Absent => match b { Absent => true Present { value: _ } => false }
-    Present { value: x } =>
+    std.optional.Absent => match b { std.optional.Absent => true std.optional.Present { value: _ } => false }
+    std.optional.Present { value: x } =>
       match b {
-        Absent => false
-        Present { value: y } => known_red_terminals_equal(a: x, b: y)
+        std.optional.Absent => false
+        std.optional.Present { value: y } => known_red_terminals_equal(a: x, b: y)
       }
   }
 }
 
-fn known_red_undecodable_lines(evidence: List<KnownRedPrintedEvidence>) -> List<String> {
+fn known_red_undecodable_lines(evidence: std.types.List<KnownRedPrintedEvidence>) -> std.types.List<String> {
   known_red_dedupe_texts(
     xs: map(
       filter(
         xs: evidence,
         predicate: fn(e) {
           match e.terminal {
-            Absent => true
-            Present { value: _ } => false
+            std.optional.Absent => true
+            std.optional.Present { value: _ } => false
           }
         }
       ),
@@ -1299,31 +1215,31 @@ fn known_red_undecodable_lines(evidence: List<KnownRedPrintedEvidence>) -> List<
   )
 }
 
-fn known_red_terminals_equal(a: ClaimAttemptTerminal, b: ClaimAttemptTerminal) -> Bool {
+fn known_red_terminals_equal(a: v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal, b: v2.workflow.floor_terminal_ledger.ClaimAttemptTerminal) -> Bool {
   match a {
-    Returned { observation: o } =>
+    v2.workflow.floor_terminal_ledger.Returned { observation: o } =>
       match b {
-        Returned { observation: p } => known_red_observations_equal(a: o, b: p)
+        v2.workflow.floor_terminal_ledger.Returned { observation: p } => known_red_observations_equal(a: o, b: p)
         _ => false
       }
-    RuntimeErrored { message: m } =>
+    v2.workflow.floor_terminal_ledger.RuntimeErrored { message: m } =>
       match b {
-        RuntimeErrored { message: n } => m == n
+        v2.workflow.floor_terminal_ledger.RuntimeErrored { message: n } => m == n
         _ => false
       }
-    Panicked { payload: p } =>
+    v2.workflow.floor_terminal_ledger.Panicked { payload: p } =>
       match b {
-        Panicked { payload: q } => p == q
+        v2.workflow.floor_terminal_ledger.Panicked { payload: q } => p == q
         _ => false
       }
-    NotAttempted { halted_by: h } =>
+    v2.workflow.floor_terminal_ledger.NotAttempted { halted_by: h } =>
       match b {
-        NotAttempted { halted_by: k } => h == k
+        v2.workflow.floor_terminal_ledger.NotAttempted { halted_by: k } => h == k
         _ => false
       }
-    BudgetRefused { safety: s } =>
+    v2.workflow.floor_terminal_ledger.BudgetRefused { safety: s } =>
       match b {
-        BudgetRefused { safety: t } => known_red_safety_equal(a: s, b: t)
+        v2.workflow.floor_terminal_ledger.BudgetRefused { safety: t } => known_red_safety_equal(a: s, b: t)
         _ => false
       }
     HostToolUnresolved { name: n, probed: p } =>
@@ -1331,9 +1247,9 @@ fn known_red_terminals_equal(a: ClaimAttemptTerminal, b: ClaimAttemptTerminal) -
         HostToolUnresolved { name: m, probed: q } => n == m && known_red_texts_equal(a: p, b: q)
         _ => false
       }
-    RouteGap { operation: o, ground: g } =>
+    v2.workflow.floor_terminal_ledger.RouteGap { operation: o, ground: g } =>
       match b {
-        RouteGap { operation: p, ground: h } => o == p && known_red_ground_equal(a: g, b: h)
+        v2.workflow.floor_terminal_ledger.RouteGap { operation: p, ground: h } => o == p && known_red_ground_equal(a: g, b: h)
         _ => false
       }
     SubjectUnresolved { entry: e, cause: c } =>
@@ -1344,7 +1260,7 @@ fn known_red_terminals_equal(a: ClaimAttemptTerminal, b: ClaimAttemptTerminal) -
   }
 }
 
-fn known_red_subject_cause_equal(a: SubjectUnresolvedCause, b: SubjectUnresolvedCause) -> Bool {
+fn known_red_subject_cause_equal(a: v2.workflow.floor_terminal_ledger.SubjectUnresolvedCause, b: v2.workflow.floor_terminal_ledger.SubjectUnresolvedCause) -> Bool {
   match a {
     EntryMissing {} => match b { EntryMissing {} => true _ => false }
     ResolveInfrastructure { detail: d } =>
@@ -1355,33 +1271,33 @@ fn known_red_subject_cause_equal(a: SubjectUnresolvedCause, b: SubjectUnresolved
   }
 }
 
-fn known_red_observations_equal(a: ClaimObservation, b: ClaimObservation) -> Bool {
+fn known_red_observations_equal(a: v2.workflow.floor_terminal_ledger.ClaimObservation, b: v2.workflow.floor_terminal_ledger.ClaimObservation) -> Bool {
   match a {
-    ObservedVerdict { holds: x } =>
+    v2.workflow.floor_terminal_ledger.ObservedVerdict { holds: x } =>
       match b {
-        ObservedVerdict { holds: y } => x == y
-        ObservationUnrepresentable { reason: _ } => false
+        v2.workflow.floor_terminal_ledger.ObservedVerdict { holds: y } => x == y
+        v2.workflow.floor_terminal_ledger.ObservationUnrepresentable { reason: _ } => false
       }
-    ObservationUnrepresentable { reason: _ } =>
+    v2.workflow.floor_terminal_ledger.ObservationUnrepresentable { reason: _ } =>
       match b {
-        ObservedVerdict { holds: _ } => false
-        ObservationUnrepresentable { reason: _ } => true
+        v2.workflow.floor_terminal_ledger.ObservedVerdict { holds: _ } => false
+        v2.workflow.floor_terminal_ledger.ObservationUnrepresentable { reason: _ } => true
       }
   }
 }
 
-fn known_red_safety_equal(a: ClaimSafetyOutcome, b: ClaimSafetyOutcome) -> Bool {
+fn known_red_safety_equal(a: v2.workflow.floor_terminal_ledger.ClaimSafetyOutcome, b: v2.workflow.floor_terminal_ledger.ClaimSafetyOutcome) -> Bool {
   match a {
     CompletedWithinSafetyLimits => match b { CompletedWithinSafetyLimits => true _ => false }
-    SafetyInterrupted { raised_by: r, elapsed_cpu_at_least: c, elapsed_wall_at_least: w } =>
+    v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: r, elapsed_cpu_at_least: c, elapsed_wall_at_least: w } =>
       match b {
-        SafetyInterrupted { raised_by: s, elapsed_cpu_at_least: d, elapsed_wall_at_least: v } =>
+        v2.workflow.floor_terminal_ledger.SafetyInterrupted { raised_by: s, elapsed_cpu_at_least: d, elapsed_wall_at_least: v } =>
           r == s && c == d && w == v
         _ => false
       }
-    CompletedPastSafetyLimit { observed_cpu: c, observed_wall: w, preemption: p } =>
+    v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: c, observed_wall: w, preemption: p } =>
       match b {
-        CompletedPastSafetyLimit { observed_cpu: d, observed_wall: v, preemption: q } =>
+        v2.workflow.floor_terminal_ledger.CompletedPastSafetyLimit { observed_cpu: d, observed_wall: v, preemption: q } =>
           c == d && w == v && known_red_preemption_equal(a: p, b: q)
         _ => false
       }
@@ -1391,70 +1307,70 @@ fn known_red_safety_equal(a: ClaimSafetyOutcome, b: ClaimSafetyOutcome) -> Bool 
 fn known_red_preemption_equal(a: ClaimPreemptionReachability, b: ClaimPreemptionReachability) -> Bool {
   match a {
     CooperativelyPollable => match b { CooperativelyPollable => true _ => false }
-    ReachabilityUnobserved => match b { ReachabilityUnobserved => true _ => false }
-    OpaqueHostCallUnbounded { operation: o } =>
+    v2.workflow.floor_terminal_ledger.ReachabilityUnobserved => match b { v2.workflow.floor_terminal_ledger.ReachabilityUnobserved => true _ => false }
+    v2.workflow.floor_terminal_ledger.OpaqueHostCallUnbounded { operation: o } =>
       match b {
-        OpaqueHostCallUnbounded { operation: p } => o == p
+        v2.workflow.floor_terminal_ledger.OpaqueHostCallUnbounded { operation: p } => o == p
         _ => false
       }
   }
 }
 
-fn known_red_ground_equal(a: FloorRouteGapGround, b: FloorRouteGapGround) -> Bool {
+fn known_red_ground_equal(a: v2.workflow.floor_route_gap.FloorRouteGapGround, b: v2.workflow.floor_route_gap.FloorRouteGapGround) -> Bool {
   match a {
-    UnpublishedMockCase => match b { UnpublishedMockCase => true _ => false }
-    NoMockResponse => match b { NoMockResponse => true _ => false }
-    FilesystemRemoval => match b { FilesystemRemoval => true _ => false }
+    v2.workflow.floor_route_gap.UnpublishedMockCase => match b { v2.workflow.floor_route_gap.UnpublishedMockCase => true _ => false }
+    v2.workflow.floor_route_gap.NoMockResponse => match b { v2.workflow.floor_route_gap.NoMockResponse => true _ => false }
+    v2.workflow.floor_route_gap.FilesystemRemoval => match b { v2.workflow.floor_route_gap.FilesystemRemoval => true _ => false }
   }
 }
 
-fn known_red_texts_equal(a: List<String>, b: List<String>) -> Bool {
+fn known_red_texts_equal(a: std.types.List<String>, b: std.types.List<String>) -> Bool {
   match a {
-    Empty => match b { Empty => true Cons { head: _, tail: _ } => false }
-    Cons { head: h, tail: t } =>
+    std.algebra.Empty => match b { std.algebra.Empty => true std.algebra.Cons { head: _, tail: _ } => false }
+    std.algebra.Cons { head: h, tail: t } =>
       match b {
-        Empty => false
-        Cons { head: k, tail: m } => h == k && known_red_texts_equal(a: t, b: m)
+        std.algebra.Empty => false
+        std.algebra.Cons { head: k, tail: m } => h == k && known_red_texts_equal(a: t, b: m)
       }
   }
 }
 
-fn known_red_subject_defects(subjects: List<KnownRedSubject>) -> List<KnownRedSubjectDefect> {
+fn known_red_subject_defects(subjects: std.types.List<KnownRedSubject>) -> std.types.List<KnownRedSubjectDefect> {
   subjects
     |> fold(
       init: [],
       f: (acc, s) =>
         match known_red_defect_of(subject: s) {
-          Present { value: d } => list_snoc_item(xs: acc, item: d)
-          Absent => acc
+          std.optional.Present { value: d } => std.algebra.list_snoc_item(xs: acc, item: d)
+          std.optional.Absent => acc
         }
     )
 }
 
 
 fn known_red_entry_exists(entry: String) -> Bool {
-  shell.Test.IsFile(path: entry, expect: ExpectSuccess).is_file
+  shell.Test.IsFile(path: entry, expect: gunbc.output_policy.ExpectSuccess).is_file
 }
 
 fn known_red_argv_is_well_formed(subject: KnownRedSubject) -> Bool {
   match subject.entry {
     Placed { path: p } =>
-      match gunbc_test_claims_argv(
-        source_roots: witness_layer_roots,
-        claims: [ClaimRun { entry: p, function: subject.function }],
-        mode: HermeticBatch
+      match gunbc.instruments.host_prelude.gunbc_test_claims_argv(
+        source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
+        claims: [(gunbc.instruments.host_prelude.ClaimRun { entry: p, function: subject.function })],
+        mode: gunbc.gunbc_cli_command.HermeticBatch
       ) {
-        TestClaimsArgvBuilt { argv: _ } => true
-        TestClaimsArgvRefused { entry: _, function: _, reason: _ } => false
+        gunbc.instruments.host_prelude.TestClaimsArgvBuilt { argv: _ } => true
+        gunbc.instruments.host_prelude.TestClaimsArgvRefused { entry: _, function: _, reason: _ } => false
       }
     Underivable { name: _, cause: _ } => false
   }
 }
 
-fn known_red_defect_of(subject: KnownRedSubject) -> Optional<KnownRedSubjectDefect> {
+fn known_red_defect_of(subject: KnownRedSubject) -> std.optional.Optional<KnownRedSubjectDefect> {
   match subject.entry {
     Underivable { name: n, cause: c } =>
-      Present {
+      std.optional.Present {
         value: RosterNameUnderivable {
           identity: subject.identity,
           name: n,
@@ -1463,11 +1379,11 @@ fn known_red_defect_of(subject: KnownRedSubject) -> Optional<KnownRedSubjectDefe
       }
     Placed { path: p } =>
       if !known_red_entry_exists(entry: p) {
-        Present {
+        std.optional.Present {
           value: WetEntryFileAbsent { identity: subject.identity, entry: p }
         }
       } else if !known_red_argv_is_well_formed(subject: subject) {
-        Present {
+        std.optional.Present {
           value: ClaimArgvRefused {
             identity: subject.identity,
             entry: p,
@@ -1475,17 +1391,17 @@ fn known_red_defect_of(subject: KnownRedSubject) -> Optional<KnownRedSubjectDefe
           }
         }
       } else {
-        Absent
+        std.optional.Absent
       }
   }
 }
 
 fn known_red_reconciliation(
-  subjects: List<KnownRedSubject>,
-  rows: List<KnownRedDerivationRow>,
-  evidence: List<KnownRedPrintedEvidence>
-) -> LedgerReconciliation {
-  LedgerReconciliation {
+  subjects: std.types.List<KnownRedSubject>,
+  rows: std.types.List<KnownRedDerivationRow>,
+  evidence: std.types.List<KnownRedPrintedEvidence>
+) -> v2.workflow.floor_terminal_ledger.LedgerReconciliation {
+  v2.workflow.floor_terminal_ledger.LedgerReconciliation {
     planned_without_terminal: filter(
       xs: subjects,
       predicate: fn(s) { !known_red_subject_was_observed(rows: rows, s: s) }
@@ -1497,25 +1413,25 @@ fn known_red_reconciliation(
 }
 
 fn known_red_ledger(
-  subjects: List<KnownRedSubject>,
-  rows: List<KnownRedDerivationRow>,
-  evidence: List<KnownRedPrintedEvidence>
-) -> TerminalLedger {
+  subjects: std.types.List<KnownRedSubject>,
+  rows: std.types.List<KnownRedDerivationRow>,
+  evidence: std.types.List<KnownRedPrintedEvidence>
+) -> v2.workflow.floor_terminal_ledger.TerminalLedger {
   let report = known_red_reconciliation(subjects: subjects, rows: rows, evidence: evidence)
-  TerminalLedger {
+  v2.workflow.floor_terminal_ledger.TerminalLedger {
     binding: known_red_ledger_binding(head: known_red_head_of(rows: rows)),
     rows: map(
       rows,
       r =>
-        ClaimTerminalRow {
+        v2.workflow.floor_terminal_ledger.ClaimTerminalRow {
           identity: r.identity,
           expectation: r.expectation,
           terminal: r.terminal
         }
     ),
     publication: if known_red_reconciliation_is_empty(r: report) {
-        LedgerFinalized {
-          row_count: length(xs: rows),
+        v2.workflow.floor_terminal_ledger.LedgerFinalized {
+          row_count: std.algebra.length(xs: rows),
           digest: known_red_head_of(rows: rows)
         }
       } else {
@@ -1524,30 +1440,30 @@ fn known_red_ledger(
   }
 }
 
-fn known_red_ledger_binding(head: String) -> LedgerBinding {
-  LedgerBinding {
-    repository_snapshot: UnpublishedWorkingTree,
-    prepared_subject: content_hash_atom(value: head)
+fn known_red_ledger_binding(head: String) -> v2.workflow.floor_terminal_ledger.LedgerBinding {
+  v2.workflow.floor_terminal_ledger.LedgerBinding {
+    repository_snapshot: v2.workflow.floor_terminal_ledger.UnpublishedWorkingTree,
+    prepared_subject: std.content_hash.content_hash_atom(value: head)
   }
 }
 
-fn known_red_head_of(rows: List<KnownRedDerivationRow>) -> String {
+fn known_red_head_of(rows: std.types.List<KnownRedDerivationRow>) -> String {
   match rows {
-    Empty => ""
-    Cons { head: h, tail: _ } => h.head
+    std.algebra.Empty => ""
+    std.algebra.Cons { head: h, tail: _ } => h.head
   }
 }
 
-fn known_red_reconciliation_is_empty(r: LedgerReconciliation) -> Bool {
-  length(xs: r.planned_without_terminal) == 0
-    && length(xs: r.terminal_without_planned) == 0
-    && length(xs: r.terminal_duplicated) == 0
+fn known_red_reconciliation_is_empty(r: v2.workflow.floor_terminal_ledger.LedgerReconciliation) -> Bool {
+  std.algebra.length(xs: r.planned_without_terminal) == 0
+    && std.algebra.length(xs: r.terminal_without_planned) == 0
+    && std.algebra.length(xs: r.terminal_duplicated) == 0
 }
 
 fn known_red_coverage(
-  subjects: List<KnownRedSubject>,
-  rows: List<KnownRedDerivationRow>
-) -> List<KnownRedPopulationCoverage> {
+  subjects: std.types.List<KnownRedSubject>,
+  rows: std.types.List<KnownRedDerivationRow>
+) -> std.types.List<KnownRedPopulationCoverage> {
   [
     known_red_coverage_of(population: WetLane, subjects: subjects, rows: rows, cause: ""),
     known_red_coverage_of(
@@ -1561,16 +1477,16 @@ fn known_red_coverage(
 
 fn known_red_coverage_of(
   population: KnownRedSubjectPopulation,
-  subjects: List<KnownRedSubject>,
-  rows: List<KnownRedDerivationRow>,
+  subjects: std.types.List<KnownRedSubject>,
+  rows: std.types.List<KnownRedDerivationRow>,
   cause: String
   ) -> KnownRedPopulationCoverage {
   let owed = filter(xs: subjects, predicate: fn(s) { s.origin == population })
   let executed = filter(xs: rows, predicate: fn(r) { known_red_row_counts_as_executed(row: r, population: population) })
   KnownRedPopulationCoverage {
     population: population,
-    subject_count: length(xs: owed),
-    executed_count: length(xs: executed),
+    subject_count: std.algebra.length(xs: owed),
+    executed_count: std.algebra.length(xs: executed),
     uncovered_cause: cause
   }
 }
@@ -1579,7 +1495,7 @@ fn known_red_row_counts_as_executed(row: KnownRedDerivationRow, population: Know
   row.origin == population && known_red_row_was_observed(row: row)
 }
 
-fn known_red_subject_was_observed(rows: List<KnownRedDerivationRow>, s: KnownRedSubject) -> Bool {
+fn known_red_subject_was_observed(rows: std.types.List<KnownRedDerivationRow>, s: KnownRedSubject) -> Bool {
   any(
     xs: rows,
     predicate: fn(r) {
@@ -1590,13 +1506,13 @@ fn known_red_subject_was_observed(rows: List<KnownRedDerivationRow>, s: KnownRed
 
 fn known_red_row_was_observed(row: KnownRedDerivationRow) -> Bool {
   match row.terminal {
-    Returned { observation: _ } => true
-    RuntimeErrored { message: _ } => false
-    Panicked { payload: _ } => false
-    NotAttempted { halted_by: _ } => false
-    BudgetRefused { safety: _ } => false
+    v2.workflow.floor_terminal_ledger.Returned { observation: _ } => true
+    v2.workflow.floor_terminal_ledger.RuntimeErrored { message: _ } => false
+    v2.workflow.floor_terminal_ledger.Panicked { payload: _ } => false
+    v2.workflow.floor_terminal_ledger.NotAttempted { halted_by: _ } => false
+    v2.workflow.floor_terminal_ledger.BudgetRefused { safety: _ } => false
     HostToolUnresolved { name: _, probed: _ } => false
-    RouteGap { operation: _, ground: _ } => false
+    v2.workflow.floor_terminal_ledger.RouteGap { operation: _, ground: _ } => false
     SubjectUnresolved { entry: _, cause: _ } => false
   }
 }
@@ -1605,17 +1521,17 @@ type KnownRedDerivationRefusal
   = LocalRepoWetExecutorNotInvoked { scheduled: Int }
   | WitnessBinRefusedToBuild { cause: String }
   | HeadCommitUnreadable
-  | ReconciliationIncomplete { report: LedgerReconciliation }
-  | StaleEnrolmentNowPassing { identities: List<String> }
-  | UnaccountedRedWithoutEnrolment { identities: List<String> }
-  | SubjectDefectsCarried { defects: List<String> }
-  | DispatchedPopulationNotComplete { missing: List<String> }
-  | ChildExitedNonzeroWithoutVerdicts { children: List<String> }
-  | VerdictIdentityAmbiguous { names: List<String> }
-  | PrintedLineUndecodable { lines: List<String> }
-  | PrintedLinesContradict { identities: List<WitnessIdentity> }
-  | PrintedLineDuplicated { identities: List<WitnessIdentity> }
-  | PrintedWordingUntied { markers: List<String> }
+  | ReconciliationIncomplete { report: v2.workflow.floor_terminal_ledger.LedgerReconciliation }
+  | StaleEnrolmentNowPassing { identities: std.types.List<String> }
+  | UnaccountedRedWithoutEnrolment { identities: std.types.List<String> }
+  | SubjectDefectsCarried { defects: std.types.List<String> }
+  | DispatchedPopulationNotComplete { missing: std.types.List<String> }
+  | ChildExitedNonzeroWithoutVerdicts { children: std.types.List<String> }
+  | VerdictIdentityAmbiguous { names: std.types.List<String> }
+  | PrintedLineUndecodable { lines: std.types.List<String> }
+  | PrintedLinesContradict { identities: std.types.List<v2.workflow.floor2_prepared_subject.WitnessIdentity> }
+  | PrintedLineDuplicated { identities: std.types.List<v2.workflow.floor2_prepared_subject.WitnessIdentity> }
+  | PrintedWordingUntied { markers: std.types.List<String> }
 
 fn known_red_refusal_name(r: KnownRedDerivationRefusal) -> String {
   match r {
@@ -1637,15 +1553,15 @@ fn known_red_refusal_name(r: KnownRedDerivationRefusal) -> String {
 }
 
 fn known_red_refusals(
-  subjects: List<KnownRedSubject>,
-  children: List<KnownRedChildRun>,
-  dispatched: List<KnownRedPlacedSubject>,
-  rows: List<KnownRedDerivationRow>,
-  report: LedgerReconciliation,
-  defects: List<KnownRedSubjectDefect>,
-  evidence: List<KnownRedPrintedEvidence>
-) -> List<KnownRedDerivationRefusal> {
-  let scheduled = length(xs: subjects)
+  subjects: std.types.List<KnownRedSubject>,
+  children: std.types.List<KnownRedChildRun>,
+  dispatched: std.types.List<KnownRedPlacedSubject>,
+  rows: std.types.List<KnownRedDerivationRow>,
+  report: v2.workflow.floor_terminal_ledger.LedgerReconciliation,
+  defects: std.types.List<KnownRedSubjectDefect>,
+  evidence: std.types.List<KnownRedPrintedEvidence>
+) -> std.types.List<KnownRedDerivationRefusal> {
+  let scheduled = std.algebra.length(xs: subjects)
   let no_spawn =
     if scheduled > 0 && !known_red_any_verdict(children: children) {
       [LocalRepoWetExecutorNotInvoked { scheduled: scheduled }]
@@ -1659,7 +1575,7 @@ fn known_red_refusals(
       f: (acc, c) =>
         match c {
           NotStarted { claims: _, cause: e } =>
-            if length(xs: acc) == 0 {
+            if std.algebra.length(xs: acc) == 0 {
               [WitnessBinRefusedToBuild { cause: e }]
             } else {
               acc
@@ -1683,48 +1599,48 @@ fn known_red_refusals(
   let stale = known_red_stale_enrolments(rows: rows)
   let unaccounted = known_red_unaccounted_reds(rows: rows)
   let carried =
-    if length(xs: defects) > 0 {
+    if std.algebra.length(xs: defects) > 0 {
       [SubjectDefectsCarried { defects: known_red_defect_texts(defects: defects) }]
     } else {
       []
     }
   let missing = known_red_missing_dispatch(subjects: subjects, dispatched: dispatched)
   let under_dispatched =
-    if length(xs: missing) > 0 {
+    if std.algebra.length(xs: missing) > 0 {
       [DispatchedPopulationNotComplete { missing: missing }]
     } else {
       []
     }
   let died_without_verdicts =
-    if length(xs: died) > 0 {
+    if std.algebra.length(xs: died) > 0 {
       [ChildExitedNonzeroWithoutVerdicts { children: map(died, d => known_red_died_text(d: d)) }]
     } else {
       []
     }
   let repeated = known_red_repeatedly_printed_evidence(subjects: subjects, evidence: evidence)
   let printed_repeated =
-    if length(xs: repeated) > 0 {
+    if std.algebra.length(xs: repeated) > 0 {
       [PrintedLineDuplicated { identities: repeated }]
     } else {
       []
     }
   let contradicted = known_red_contradicted_evidence(subjects: subjects, evidence: evidence)
   let printed_contradicted =
-    if length(xs: contradicted) > 0 {
+    if std.algebra.length(xs: contradicted) > 0 {
       [PrintedLinesContradict { identities: contradicted }]
     } else {
       []
     }
   let undecodable = known_red_undecodable_lines(evidence: evidence)
   let printed_undecodable =
-    if length(xs: undecodable) > 0 {
+    if std.algebra.length(xs: undecodable) > 0 {
       [PrintedLineUndecodable { lines: undecodable }]
     } else {
       []
     }
   let ambiguous = known_red_ambiguous_verdict_names(children: children)
   let verdict_name_ambiguous =
-    if length(xs: ambiguous) > 0 {
+    if std.algebra.length(xs: ambiguous) > 0 {
       [VerdictIdentityAmbiguous { names: map(ambiguous, a => concat(a, " carried twice by one child")) }]
     } else {
       []
@@ -1732,13 +1648,13 @@ fn known_red_refusals(
   concat(
     concat(concat(no_spawn, bin_refused), concat(head_unreadable, incomplete)),
     concat(
-      if length(xs: stale) > 0 {
+      if std.algebra.length(xs: stale) > 0 {
         [StaleEnrolmentNowPassing { identities: stale }]
       } else {
         []
       },
       concat(
-        if length(xs: unaccounted) > 0 {
+        if std.algebra.length(xs: unaccounted) > 0 {
           [UnaccountedRedWithoutEnrolment { identities: unaccounted }]
         } else {
           []
@@ -1761,47 +1677,47 @@ fn known_red_refusals(
   )
 }
 
-fn known_red_stale_enrolments(rows: List<KnownRedDerivationRow>) -> List<String> {
+fn known_red_stale_enrolments(rows: std.types.List<KnownRedDerivationRow>) -> std.types.List<String> {
   filter(xs: rows, predicate: fn(r) { known_red_is_stale(d: r.disposition) })
     |> map(r => known_red_row_qualified(r: r))
 }
 
-fn known_red_unaccounted_reds(rows: List<KnownRedDerivationRow>) -> List<String> {
+fn known_red_unaccounted_reds(rows: std.types.List<KnownRedDerivationRow>) -> std.types.List<String> {
   filter(
     xs: rows,
     predicate: fn(r) {
-      r.disposition == Failed && !known_red_row_is_enrolled(row: r)
+      r.disposition == v2.workflow.floor_terminal_ledger.Failed && !known_red_row_is_enrolled(row: r)
     }
   )
     |> map(r => known_red_row_qualified(r: r))
 }
 
 fn known_red_row_is_enrolled(row: KnownRedDerivationRow) -> Bool {
-  row.expectation == ExpectedRed
+  row.expectation == v2.workflow.floor_terminal_ledger.ExpectedRed
 }
 
 fn known_red_subject_defect_text(d: KnownRedSubjectDefect) -> String {
   match d {
     WetEntryFileAbsent { identity: i, entry: e } =>
       concat("WetEntryFileAbsent ",
-        concat(witness_identity_qualified_name(identity: i),
+        concat(v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: i),
           concat(" entry=", concat(e, " (the harness refuses a whole batch containing an entry it cannot stat)"))))
     RosterNameUnderivable { identity: i, name: n, cause: c } =>
       concat("RosterNameUnderivable ",
-        concat(witness_identity_qualified_name(identity: i),
+        concat(v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: i),
           concat(" name=", concat(n, concat(" cause=", c)))))
     ClaimArgvRefused { identity: i, entry: e, function: f } =>
       concat("ClaimArgvRefused ",
-        concat(witness_identity_qualified_name(identity: i),
+        concat(v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: i),
           concat(" entry=", concat(e, concat(" function=", f)))))
   }
 }
 
-fn known_red_defect_texts(defects: List<KnownRedSubjectDefect>) -> List<String> {
+fn known_red_defect_texts(defects: std.types.List<KnownRedSubjectDefect>) -> std.types.List<String> {
   map(defects, d => known_red_subject_defect_text(d: d))
 }
 
-fn known_red_held_rows(rows: List<KnownRedDerivationRow>) -> List<KnownRedDerivationRow> {
+fn known_red_held_rows(rows: std.types.List<KnownRedDerivationRow>) -> std.types.List<KnownRedDerivationRow> {
   filter(xs: rows, predicate: fn(r) { known_red_is_held(d: r.disposition) })
 }
 
@@ -1819,7 +1735,7 @@ fn known_red_report(d: KnownRedDerivation) -> String {
           concat(
             " for owed ",
             concat(
-              known_red_int_text(n: length(xs: d.rows)),
+              known_red_int_text(n: std.algebra.length(xs: d.rows)),
               concat(
                 " witnesses over ",
                 concat(
@@ -1827,7 +1743,7 @@ fn known_red_report(d: KnownRedDerivation) -> String {
                   concat(
                     " entries, dispatched ",
                     concat(
-                      known_red_int_text(n: length(xs: d.dispatched)),
+                      known_red_int_text(n: std.algebra.length(xs: d.dispatched)),
                       concat(
                         " largest child ",
                         known_red_int_text(n: known_red_largest_child_claims(placed: known_red_dispatchable(subjects: d.subjects_owed)))
@@ -1845,10 +1761,10 @@ fn known_red_report(d: KnownRedDerivation) -> String {
   let held = known_red_held_rows(rows: d.rows)
   let held_header = concat(
     "KnownRedHeld (enrolled in floor_expected_red, still FAILING at this head — the debt is real): ",
-    known_red_int_text(n: length(xs: held))
+    known_red_int_text(n: std.algebra.length(xs: held))
   )
   let held_lines = map(held, r => known_red_row_line(row: r))
-  let stale_count = length(
+  let stale_count = std.algebra.length(
     xs: filter(xs: d.rows, predicate: fn(r) { known_red_is_stale(d: r.disposition) })
   )
   let stale_header = concat(
@@ -1859,11 +1775,11 @@ fn known_red_report(d: KnownRedDerivation) -> String {
     r => known_red_row_line(row: r))
   let unaccounted = filter(
     xs: d.rows,
-    predicate: fn(r) { r.disposition == Failed && !known_red_row_is_enrolled(row: r) }
+    predicate: fn(r) { r.disposition == v2.workflow.floor_terminal_ledger.Failed && !known_red_row_is_enrolled(row: r) }
   )
   let unaccounted_header = concat(
     "THE LIST — ExpectedToHold claims that FAIL at this head, with no entry in floor_expected_red: ",
-    known_red_int_text(n: length(xs: unaccounted))
+    known_red_int_text(n: std.algebra.length(xs: unaccounted))
   )
   let unaccounted_lines = map(unaccounted, r => known_red_row_line(row: r))
   let coverage_lines = map(d.coverage, c => known_red_coverage_line(c: c))
@@ -1942,13 +1858,13 @@ fn known_red_coverage_line(c: KnownRedPopulationCoverage) -> String {
   )
 }
 
-fn known_red_reconciliation_lines(report: LedgerReconciliation) -> List<String> {
+fn known_red_reconciliation_lines(report: v2.workflow.floor_terminal_ledger.LedgerReconciliation) -> std.types.List<String> {
   concat(
     concat(
-      map(report.planned_without_terminal, i => concat("  owed, no verdict: ", witness_identity_qualified_name(identity: i))),
-      map(report.terminal_without_planned, i => concat("  verdict, not owed: ", witness_identity_qualified_name(identity: i)))
+      map(report.planned_without_terminal, i => concat("  owed, no verdict: ", v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: i))),
+      map(report.terminal_without_planned, i => concat("  verdict, not owed: ", v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: i)))
     ),
-    map(report.terminal_duplicated, i => concat("  duplicated identity: ", witness_identity_qualified_name(identity: i)))
+    map(report.terminal_duplicated, i => concat("  duplicated identity: ", v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: i)))
   )
 }
 
@@ -1966,12 +1882,12 @@ fn known_red_refusal_detail(r: KnownRedDerivationRefusal) -> String {
     ReconciliationIncomplete { report: rep } => concat(
       ": owed-without-verdict ",
       concat(
-        known_red_int_text(n: length(xs: rep.planned_without_terminal)),
+        known_red_int_text(n: std.algebra.length(xs: rep.planned_without_terminal)),
         concat(
           ", verdict-without-owed ",
           concat(
-            known_red_int_text(n: length(xs: rep.terminal_without_planned)),
-            concat(", duplicated ", known_red_int_text(n: length(xs: rep.terminal_duplicated)))
+            known_red_int_text(n: std.algebra.length(xs: rep.terminal_without_planned)),
+            concat(", duplicated ", known_red_int_text(n: std.algebra.length(xs: rep.terminal_duplicated)))
           )
         )
       )
@@ -1987,7 +1903,7 @@ fn known_red_refusal_detail(r: KnownRedDerivationRefusal) -> String {
       concat(
         ": ",
         concat(
-          join(map(its, i => witness_identity_qualified_name(identity: i)), ", "),
+          join(map(its, i => v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: i)), ", "),
           " (printed more than once by the children, always with the same terminal)"
         )
       )
@@ -1997,7 +1913,7 @@ fn known_red_refusal_detail(r: KnownRedDerivationRefusal) -> String {
       concat(
         ": ",
         concat(
-          join(map(its, i => witness_identity_qualified_name(identity: i)), ", "),
+          join(map(its, i => v2.workflow.floor2_prepared_subject.witness_identity_qualified_name(identity: i)), ", "),
           " (printed more than once with terminals that do not agree)"
         )
       )
@@ -2008,29 +1924,29 @@ fn known_red_refusal_detail(r: KnownRedDerivationRefusal) -> String {
   }
 }
 
-fn known_red_disposition_name(d: ClaimDisposition) -> String {
+fn known_red_disposition_name(d: v2.workflow.floor_terminal_ledger.ClaimDisposition) -> String {
   match d {
-    Passed => "Passed"
-    Failed => "Failed"
-    KnownRedHeld => "KnownRedHeld"
-    KnownRedNowPassing => "KnownRedNowPassing"
+    v2.workflow.floor_terminal_ledger.Passed => "Passed"
+    v2.workflow.floor_terminal_ledger.Failed => "Failed"
+    v2.workflow.floor_terminal_ledger.KnownRedHeld => "KnownRedHeld"
+    v2.workflow.floor_terminal_ledger.KnownRedNowPassing => "KnownRedNowPassing"
     BudgetRefusedBeforeVerdict => "BudgetRefusedBeforeVerdict"
     PassedOverBudget => "PassedOverBudget"
     BudgetTerminalWithoutSafetyCause => "BudgetTerminalWithoutSafetyCause"
-    HostToolUnresolvedBeforeVerdict => "HostToolUnresolvedBeforeVerdict"
+    v2.workflow.floor_terminal_ledger.HostToolUnresolvedBeforeVerdict => "HostToolUnresolvedBeforeVerdict"
     RouteGapBeforeVerdict => "RouteGapBeforeVerdict"
     RuntimeErroredBeforeVerdict => "RuntimeErroredBeforeVerdict"
     PanickedBeforeVerdict => "PanickedBeforeVerdict"
-    NotAttemptedAfterAbort => "NotAttemptedAfterAbort"
+    v2.workflow.floor_terminal_ledger.NotAttemptedAfterAbort => "NotAttemptedAfterAbort"
     ObservationUnreadableBeforeVerdict => "ObservationUnreadableBeforeVerdict"
     SubjectUnresolvedBeforeVerdict => "SubjectUnresolvedBeforeVerdict"
   }
 }
 
-fn known_red_expectation_name(e: ClaimExpectation) -> String {
+fn known_red_expectation_name(e: v2.workflow.floor_terminal_ledger.ClaimExpectation) -> String {
   match e {
-    ExpectedToHold => "ExpectedToHold"
-    ExpectedRed => "ExpectedRed"
+    v2.workflow.floor_terminal_ledger.ExpectedToHold => "ExpectedToHold"
+    v2.workflow.floor_terminal_ledger.ExpectedRed => "ExpectedRed"
   }
 }
 
@@ -2057,39 +1973,39 @@ fn known_red_exit_code_of(r: KnownRedDerivationRefusal) -> Int {
   }
 }
 
-fn known_red_exit_code_of_all(refusals: List<KnownRedDerivationRefusal>) -> Int {
-  if length(xs: filter(xs: refusals, predicate: fn(r) { known_red_exit_code_of(r: r) == 1 })) > 0 {
+fn known_red_exit_code_of_all(refusals: std.types.List<KnownRedDerivationRefusal>) -> Int {
+  if std.algebra.length(xs: filter(xs: refusals, predicate: fn(r) { known_red_exit_code_of(r: r) == 1 })) > 0 {
     1
-  } else if length(xs: refusals) > 0 {
+  } else if std.algebra.length(xs: refusals) > 0 {
     2
   } else {
     0
   }
 }
 
-fn known_red_derivation_exit() -> CliWireResponse {
+fn known_red_derivation_exit() -> gunbc.cli_wire.CliWireResponse {
   let head_opt = known_red_head_sha()
   match head_opt {
-    Absent =>
-      CliWirePrintable {
+    std.optional.Absent =>
+      gunbc.cli_wire.CliWirePrintable {
         bytes: "known-red derivation: git.Inspect.HeadCommit returned no 40-char head; refusing to print a receipt without a commit\n",
-        exit: ExitFailure { code: 2, reason: "known-red-derivation: NO OBSERVATION — head unreadable, so no receipt names a commit" }
+        exit: std.process.ExitFailure { code: 2, reason: "known-red-derivation: NO OBSERVATION — head unreadable, so no receipt names a commit" }
       }
-    Present { value: head } => {
+    std.optional.Present { value: head } => {
       let subjects = known_red_subjects()
       let children = known_red_collect_at(
-        root: git.Inspect.Toplevel().path,
+        root: extdeps.git.inspect.git.Inspect.Toplevel().path,
         placed: known_red_dispatchable(subjects: subjects)
       )
       let derived = known_red_fold(head: head, subjects: subjects, children: children)
       let bytes = known_red_report(d: derived)
       let code = known_red_exit_code_of_all(refusals: derived.refusals)
       if code == 0 {
-        CliWirePrintable { bytes: bytes, exit: ExitSuccess }
+        gunbc.cli_wire.CliWirePrintable { bytes: bytes, exit: std.process.ExitSuccess }
       } else if code == 2 {
-        CliWirePrintable {
+        gunbc.cli_wire.CliWirePrintable {
           bytes: bytes,
-          exit: ExitFailure {
+          exit: std.process.ExitFailure {
             code: 2,
             reason: concat(
               "known-red-derivation: NO OBSERVATION — ",
@@ -2098,9 +2014,9 @@ fn known_red_derivation_exit() -> CliWireResponse {
           }
         }
       } else {
-        CliWirePrintable {
+        gunbc.cli_wire.CliWirePrintable {
           bytes: bytes,
-          exit: ExitFailure {
+          exit: std.process.ExitFailure {
             code: 1,
             reason: concat(
               "known-red-derivation: observation did not hold — ",
@@ -2113,11 +2029,11 @@ fn known_red_derivation_exit() -> CliWireResponse {
   }
 }
 
-fn known_red_head_sha() -> Optional<String> {
-  let head = git.Inspect.HeadCommit(expect: ExpectSuccess)
-  if head.success && length(xs: head.sha) == 40 {
-    Present { value: head.sha }
+fn known_red_head_sha() -> std.optional.Optional<String> {
+  let head = extdeps.git.inspect.git.Inspect.HeadCommit(expect: gunbc.output_policy.ExpectSuccess)
+  if head.success && std.algebra.length(xs: head.sha) == 40 {
+    std.optional.Present { value: head.sha }
   } else {
-    Absent
+    std.optional.Absent
   }
 }

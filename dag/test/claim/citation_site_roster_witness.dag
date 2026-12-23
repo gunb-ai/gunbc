@@ -1,25 +1,7 @@
 module test.claim.citation_site_roster_witness
 
-import std.types { Bool, Int, List, String }
-import std.algebra { length, string_contains }
-import std.integer { int_to_decimal_string }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.decl_ref { DeclField, DeclarationRef }
-import gunbc.generated_artifact { artifact_path, CitationSiteRosterSeedProjectionGeneratedRsArtifact }
-import gunbc.citation_site_roster_seed_projection_emit {
-  citation_site_arm_const_name,
-  citation_site_const_section,
-  citation_site_rows_for_arm,
-}
-import v2.compiler.decl_ref_disposition_roster {
-  CitationSite,
-  CitationSiteArm,
-  DeclRefDisposition,
-  citation_site_disposition_roster,
-  decl_ref_disposition_roster,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data projection_seed_path: String = "src/v1/stage0/src/citation_site_roster_seed_projection_generated.rs"
 
@@ -35,19 +17,19 @@ data site_roster_rows: Int = 70
 
 data site_rows_joining_the_cited_side_roster: Int = 33
 
-fn all_arms() -> List<CitationSiteArm> {
+fn all_arms() -> std.types.List<v2.compiler.decl_ref_disposition_roster.CitationSiteArm> {
   [PreExistingCitationDebt, FixtureCarrierCitationExemption, NextRungTriggerCitation, PlantedControlCitation]
 }
 
-fn cited_owner_key(cited: DeclarationRef) -> String {
+fn cited_owner_key(cited: std.decl_ref.DeclarationRef) -> String {
   concat(cited.module_path, concat(".", cited.decl_name))
 }
 
-fn cited_subject_key(cited: DeclarationRef) -> String {
+fn cited_subject_key(cited: std.decl_ref.DeclarationRef) -> String {
   concat(cited_owner_key(cited: cited), cited_field_key(field: cited.field))
 }
 
-fn cited_field_key(field: DeclField) -> String {
+fn cited_field_key(field: std.decl_ref.DeclField) -> String {
   match field {
     WholeDeclaration => "#whole"
     NamedField { field_name: name } => concat("#", name)
@@ -55,38 +37,38 @@ fn cited_field_key(field: DeclField) -> String {
   }
 }
 
-fn cited_side_subject_key(d: DeclRefDisposition) -> String {
+fn cited_side_subject_key(d: v2.compiler.decl_ref_disposition_roster.DeclRefDisposition) -> String {
   match d.subject {
     CitedDeclaration { reference: reference } => cited_subject_key(cited: reference)
     _ => ""
   }
 }
 
-fn cited_side_owner_key(d: DeclRefDisposition) -> String {
+fn cited_side_owner_key(d: v2.compiler.decl_ref_disposition_roster.DeclRefDisposition) -> String {
   match d.subject {
     CitedDeclaration { reference: reference } => cited_owner_key(cited: reference)
     _ => ""
   }
 }
 
-fn cited_side_subject_keys() -> List<String> {
-  decl_ref_disposition_roster.map(d => cited_side_subject_key(d: d)).filter(k => k != "")
+fn cited_side_subject_keys() -> std.types.List<String> {
+  v2.compiler.decl_ref_disposition_roster.decl_ref_disposition_roster.map(d => cited_side_subject_key(d: d)).filter(k => k != "")
 }
 
-fn cited_side_owner_keys() -> List<String> {
-  decl_ref_disposition_roster.map(d => cited_side_owner_key(d: d)).filter(k => k != "")
+fn cited_side_owner_keys() -> std.types.List<String> {
+  v2.compiler.decl_ref_disposition_roster.decl_ref_disposition_roster.map(d => cited_side_owner_key(d: d)).filter(k => k != "")
 }
 
 fn joining_site_count() -> Int {
   let keys = cited_side_subject_keys()
-  length(xs: citation_site_disposition_roster.filter(row => any(keys, k => k == cited_subject_key(cited: row.cited))))
+  std.algebra.length(xs: v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster.filter(row => any(keys, k => k == cited_subject_key(cited: row.cited))))
 }
 
 fn forked_site_count() -> Int {
   let owners = cited_side_owner_keys()
   let subjects = cited_side_subject_keys()
-  length(
-    xs: citation_site_disposition_roster.filter(
+  std.algebra.length(
+    xs: v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster.filter(
       row =>
         any(owners, k => k == cited_owner_key(cited: row.cited))
           && !any(subjects, k => k == cited_subject_key(cited: row.cited))
@@ -95,11 +77,11 @@ fn forked_site_count() -> Int {
 }
 
 fn duplicated_site_count() -> Int {
-  let rows = citation_site_disposition_roster
-  length(
+  let rows = v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster
+  std.algebra.length(
     xs: rows.filter(
       row =>
-        length(
+        std.algebra.length(
           xs: rows.filter(other =>
             other.citing_module == row.citing_module
               && other.citing_declaration == row.citing_declaration
@@ -110,36 +92,36 @@ fn duplicated_site_count() -> Int {
   )
 }
 
-fn arm_count(arm: CitationSiteArm) -> Int {
-  length(xs: citation_site_rows_for_arm(arm: arm))
+fn arm_count(arm: v2.compiler.decl_ref_disposition_roster.CitationSiteArm) -> Int {
+  std.algebra.length(xs: gunbc.citation_site_roster_seed_projection_emit.citation_site_rows_for_arm(arm: arm))
 }
 
-fn sites_citing_module(module_path: String) -> List<CitationSite> {
-  citation_site_disposition_roster.filter(row => row.cited.module_path == module_path)
+fn sites_citing_module(module_path: String) -> std.types.List<v2.compiler.decl_ref_disposition_roster.CitationSite> {
+  v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster.filter(row => row.cited.module_path == module_path)
 }
 
-fn sites_in_module(module_path: String) -> List<CitationSite> {
-  citation_site_disposition_roster.filter(row => row.citing_module == module_path)
+fn sites_in_module(module_path: String) -> std.types.List<v2.compiler.decl_ref_disposition_roster.CitationSite> {
+  v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster.filter(row => row.citing_module == module_path)
 }
 
-fn arm_const_section_head(arm: CitationSiteArm) -> String {
+fn arm_const_section_head(arm: v2.compiler.decl_ref_disposition_roster.CitationSiteArm) -> String {
   concat(
     "pub const ",
     concat(
-      citation_site_arm_const_name(arm: arm),
-      concat(": [CitationSiteRow; ", concat(int_to_decimal_string(value: arm_count(arm: arm)), "] = "))
+      gunbc.citation_site_roster_seed_projection_emit.citation_site_arm_const_name(arm: arm),
+      concat(": [CitationSiteRow; ", concat(std.integer.int_to_decimal_string(value: arm_count(arm: arm)), "] = "))
     )
   )
 }
 
 test fn the_projection_seed_path_is_the_registered_artifact() -> Bool {
-  artifact_path(a: CitationSiteRosterSeedProjectionGeneratedRsArtifact) == projection_seed_path
+  gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.CitationSiteRosterSeedProjectionGeneratedRsArtifact) == projection_seed_path
 }
 
 test fn the_four_arm_consts_hold_every_site_row() -> Bool {
   let arms = all_arms()
-  arm_count(arm: PreExistingCitationDebt) + arm_count(arm: FixtureCarrierCitationExemption) + arm_count(arm: NextRungTriggerCitation) + arm_count(arm: PlantedControlCitation) == length(xs: citation_site_disposition_roster)
-    && length(xs: arms) == 4
+  arm_count(arm: PreExistingCitationDebt) + arm_count(arm: FixtureCarrierCitationExemption) + arm_count(arm: NextRungTriggerCitation) + arm_count(arm: PlantedControlCitation) == std.algebra.length(xs: v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster)
+    && std.algebra.length(xs: arms) == 4
 }
 
 test fn the_arm_populations_are_the_frozen_ones() -> Bool {
@@ -147,7 +129,7 @@ test fn the_arm_populations_are_the_frozen_ones() -> Bool {
     && arm_count(arm: FixtureCarrierCitationExemption) == fixture_carrier_citation_exemption_rows
     && arm_count(arm: NextRungTriggerCitation) == next_rung_trigger_citation_rows
     && arm_count(arm: PlantedControlCitation) == planted_control_citation_rows
-    && length(xs: citation_site_disposition_roster) == site_roster_rows
+    && std.algebra.length(xs: v2.compiler.decl_ref_disposition_roster.citation_site_disposition_roster) == site_roster_rows
 }
 
 test fn no_site_row_is_listed_twice() -> Bool {
@@ -155,13 +137,13 @@ test fn no_site_row_is_listed_twice() -> Bool {
 }
 
 test fn each_arm_projects_its_own_seed_const() -> Bool {
-  all(all_arms(), arm => string_contains(s: citation_site_const_section(arm: arm), pattern: arm_const_section_head(arm: arm)))
+  all(all_arms(), arm => std.algebra.string_contains(s: gunbc.citation_site_roster_seed_projection_emit.citation_site_const_section(arm: arm), pattern: arm_const_section_head(arm: arm)))
 }
 
 test fn the_spent_citation_debt_row_stays_spent() -> Bool {
-  length(xs: sites_citing_module(module_path: "v1.compiler.05_emit")) == 0
-    && length(xs: sites_in_module(module_path: "gunbc.empty_decl_file_checkpoint_bypass")) == 0
-    && length(xs: sites_citing_module(module_path: "v1.compiler.emit")) == 0
+  std.algebra.length(xs: sites_citing_module(module_path: "v1.compiler.05_emit")) == 0
+    && std.algebra.length(xs: sites_in_module(module_path: "gunbc.empty_decl_file_checkpoint_bypass")) == 0
+    && std.algebra.length(xs: sites_citing_module(module_path: "v1.compiler.emit")) == 0
 }
 
 test fn the_site_roster_joins_the_cited_side_roster_where_it_claims_to() -> Bool {

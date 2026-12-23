@@ -1,59 +1,25 @@
 module test.claim.google_oidc_verdict_witness
 
-import std.types { Bool, NonEmptyStr, String, Email, List, FilePath }
-import std.integer { UInt8 }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.auth.jwt {
-  NumericDate, NumericDateWholeSeconds, NumericDateFractionalSeconds,
-  JwtStringOrUri, JwtBareString, JwtUriString, JwtAudience, JwtAudienceSingle, JwtAudienceMultiple,
-  JwtCompactSerialization,
-  jwt_string_or_uri_wire,
-}
-import extdeps.auth.jwks {
-  JwkRsaPublicKey, JwksSignatureAlgorithm, JwksAlgRs256, JwksKeySelected, JwksKeyNotFound,
-  jwks_select_key,
-}
-import gunbc.host_state_root { isolated_host_state_tree }
-import gunbc.auth.oidc_id_token_verification {
-  OidcIdTokenWire, OidcIdTokenWireDecoded, OidcIdTokenWireRefused, OidcIdTokenHeader,
-  oidc_id_token_wire_decode, rsa_spki_of_jwk, DerRefused, DerOctets,
-  JwksResolve, JwksResolveRefused, JwksResolved, JwksServedFrom, JwksServedFromOrigin,
-  Rs256Verification, Rs256SignatureValid, Rs256SignatureInvalid, Rs256VerificationUnrealizable,
-  oidc_id_token_signature_of_parts, oidc_id_token_signature_of_verification, broker_jwks_cache_root,
-}
-import extdeps.auth.oidc {
-  OidcIdTokenClaims, OidcStandardClaims, OidcHostedDomain,
-  OidcLoginScope, OidcScopeOpenId, OidcScopeEmail, OidcScopeProfile, oidc_login_scope_label,
-  RelativeReturnPath, ReturnPathAdmitted, ReturnPathRefused, admit_login_return_path,
-  OidcLoginTransaction, OidcPkceCodeVerifier, login_transaction_expired,
-  JsonWebKeyRef, OidcIdTokenSignature, OidcIdTokenSignatureVerified, OidcIdTokenSignatureRefused,
-  OidcIdTokenVerdictPolicy, OidcIdTokenVerdict,
-  OidcIdTokenVerified, OidcIdTokenRefused,
-  OidcIdTokenSignatureRefusal, OidcIdTokenIssuerMismatch, OidcIdTokenAudienceNotAdmitted,
-  OidcIdTokenExpired, OidcIdTokenExpiryNotWholeSeconds, OidcIdTokenNonceMismatch,
-  OidcIdTokenEmailUnverified, OidcIdTokenHostedDomainMismatch,
-  verify_oidc_id_token,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn claims_with(
-  issuer: JwtStringOrUri,
-  audience: JwtAudience,
-  expires_at: NumericDate,
-  nonce: NonEmptyStr?,
-  hosted_domain: OidcHostedDomain?,
+  issuer: extdeps.auth.jwt.JwtStringOrUri,
+  audience: extdeps.auth.jwt.JwtAudience,
+  expires_at: extdeps.auth.jwt.NumericDate,
+  nonce: std.types.NonEmptyStr?,
+  hosted_domain: extdeps.auth.oidc.OidcHostedDomain?,
   email_verified: Bool?,
-) -> OidcIdTokenClaims {
-  OidcIdTokenClaims {
+) -> extdeps.auth.oidc.OidcIdTokenClaims {
+  extdeps.auth.oidc.OidcIdTokenClaims {
     issuer: issuer,
-    subject: JwtBareString { value: "sub-123" as NonEmptyStr },
+    subject: extdeps.auth.jwt.JwtBareString { value: "sub-123" as std.types.NonEmptyStr },
     audience: audience,
     expires_at: expires_at,
-    issued_at: NumericDateWholeSeconds { seconds: 1000 },
+    issued_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 1000 },
     auth_time: none, nonce: nonce, acr: none, amr: none, azp: none, session_id: none,
     hosted_domain: hosted_domain,
-    standard: OidcStandardClaims {
+    standard: extdeps.auth.oidc.OidcStandardClaims {
       email: Present { value: "person@gunb.ai" },
       email_verified: email_verified,
       name: Present { value: "A Person" },
@@ -62,131 +28,131 @@ fn claims_with(
   }
 }
 
-fn control_issuer() -> JwtStringOrUri {
-  JwtUriString { value: "https://accounts.google.com" as NonEmptyStr, scheme: "https" as NonEmptyStr }
+fn control_issuer() -> extdeps.auth.jwt.JwtStringOrUri {
+  extdeps.auth.jwt.JwtUriString { value: "https://accounts.google.com" as std.types.NonEmptyStr, scheme: "https" as std.types.NonEmptyStr }
 }
 
-fn control_audience() -> JwtAudience {
-  JwtAudienceSingle { value: JwtBareString { value: "tracker-web-prod" as NonEmptyStr } }
+fn control_audience() -> extdeps.auth.jwt.JwtAudience {
+  extdeps.auth.jwt.JwtAudienceSingle { value: extdeps.auth.jwt.JwtBareString { value: "tracker-web-prod" as std.types.NonEmptyStr } }
 }
 
-fn control_claims() -> OidcIdTokenClaims {
+fn control_claims() -> extdeps.auth.oidc.OidcIdTokenClaims {
   claims_with(
     issuer: control_issuer(),
     audience: control_audience(),
-    expires_at: NumericDateWholeSeconds { seconds: 2000 },
-    nonce: Present { value: "nonce-abc" as NonEmptyStr },
-    hosted_domain: Present { value: OidcHostedDomain { domain: "gunb.ai" as NonEmptyStr } },
+    expires_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 2000 },
+    nonce: Present { value: "nonce-abc" as std.types.NonEmptyStr },
+    hosted_domain: Present { value: extdeps.auth.oidc.OidcHostedDomain { domain: "gunb.ai" as std.types.NonEmptyStr } },
     email_verified: Present { value: true },
   )
 }
 
 fn policy_with(
-  admitted_audiences: List<JwtStringOrUri>,
-  observed_at: NumericDate,
-) -> OidcIdTokenVerdictPolicy {
-  OidcIdTokenVerdictPolicy {
+  admitted_audiences: std.types.List<extdeps.auth.jwt.JwtStringOrUri>,
+  observed_at: extdeps.auth.jwt.NumericDate,
+) -> extdeps.auth.oidc.OidcIdTokenVerdictPolicy {
+  extdeps.auth.oidc.OidcIdTokenVerdictPolicy {
     expected_issuer: control_issuer(),
     admitted_audiences: admitted_audiences,
-    expected_hosted_domain: OidcHostedDomain { domain: "gunb.ai" as NonEmptyStr },
-    expected_nonce: Present { value: "nonce-abc" as NonEmptyStr },
+    expected_hosted_domain: extdeps.auth.oidc.OidcHostedDomain { domain: "gunb.ai" as std.types.NonEmptyStr },
+    expected_nonce: Present { value: "nonce-abc" as std.types.NonEmptyStr },
     observed_at: observed_at,
   }
 }
 
-fn control_policy() -> OidcIdTokenVerdictPolicy {
+fn control_policy() -> extdeps.auth.oidc.OidcIdTokenVerdictPolicy {
   policy_with(
-    admitted_audiences: [JwtBareString { value: "tracker-web-prod" as NonEmptyStr }],
-    observed_at: NumericDateWholeSeconds { seconds: 1500 },
+    admitted_audiences: [extdeps.auth.jwt.JwtBareString { value: "tracker-web-prod" as std.types.NonEmptyStr }],
+    observed_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 1500 },
   )
 }
 
-fn verified_signature() -> OidcIdTokenSignature {
-  OidcIdTokenSignatureVerified {
-    key: JsonWebKeyRef {
+fn verified_signature() -> extdeps.auth.oidc.OidcIdTokenSignature {
+  extdeps.auth.oidc.OidcIdTokenSignatureVerified {
+    key: extdeps.auth.oidc.JsonWebKeyRef {
       issuer: control_issuer(),
-      key_id: "witness-key" as NonEmptyStr,
+      key_id: "witness-key" as std.types.NonEmptyStr,
     },
   }
 }
 
-fn verdict_for(claims: OidcIdTokenClaims, policy: OidcIdTokenVerdictPolicy) -> OidcIdTokenVerdict {
-  verify_oidc_id_token(claims: claims, signature: verified_signature(), policy: policy)
+fn verdict_for(claims: extdeps.auth.oidc.OidcIdTokenClaims, policy: extdeps.auth.oidc.OidcIdTokenVerdictPolicy) -> extdeps.auth.oidc.OidcIdTokenVerdict {
+  extdeps.auth.oidc.verify_oidc_id_token(claims: claims, signature: verified_signature(), policy: policy)
 }
 
 test fn a_fully_conforming_token_verifies() -> Bool {
   match verdict_for(claims: control_claims(), policy: control_policy()) {
-    OidcIdTokenVerified { claims: c } => c.subject == control_claims().subject
-    OidcIdTokenRefused { cause: _ } => false
+    extdeps.auth.oidc.OidcIdTokenVerified { claims: c } => c.subject == control_claims().subject
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: _ } => false
   }
 }
 
 test fn a_refused_signature_refuses_before_any_claim_check() -> Bool {
-  match verify_oidc_id_token(
+  match extdeps.auth.oidc.verify_oidc_id_token(
     claims: control_claims(),
-    signature: OidcIdTokenSignatureRefused { reason: "no JWKS key matched the token header" },
+    signature: (extdeps.auth.oidc.OidcIdTokenSignatureRefused { reason: "no JWKS key matched the token header" }),
     policy: control_policy(),
   ) {
-    OidcIdTokenVerified { claims: _ } => false
-    OidcIdTokenRefused { cause: OidcIdTokenSignatureRefusal { reason: r } } =>
+    extdeps.auth.oidc.OidcIdTokenVerified { claims: _ } => false
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: extdeps.auth.oidc.OidcIdTokenSignatureRefusal { reason: r } } =>
       r == "no JWKS key matched the token header"
-    OidcIdTokenRefused { cause: _ } => false
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: _ } => false
   }
 }
 
 test fn a_wrong_issuer_refuses_with_both_sides_named() -> Bool {
   let claims = claims_with(
-    issuer: JwtUriString { value: "https://issuer.evil.example" as NonEmptyStr, scheme: "https" as NonEmptyStr },
+    issuer: extdeps.auth.jwt.JwtUriString { value: "https://issuer.evil.example" as std.types.NonEmptyStr, scheme: "https" as std.types.NonEmptyStr },
     audience: control_audience(),
-    expires_at: NumericDateWholeSeconds { seconds: 2000 },
-    nonce: Present { value: "nonce-abc" as NonEmptyStr },
-    hosted_domain: Present { value: OidcHostedDomain { domain: "gunb.ai" as NonEmptyStr } },
+    expires_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 2000 },
+    nonce: Present { value: "nonce-abc" as std.types.NonEmptyStr },
+    hosted_domain: Present { value: extdeps.auth.oidc.OidcHostedDomain { domain: "gunb.ai" as std.types.NonEmptyStr } },
     email_verified: Present { value: true },
   )
   match verdict_for(claims: claims, policy: control_policy()) {
-    OidcIdTokenVerified { claims: _ } => false
-    OidcIdTokenRefused {
-      cause: OidcIdTokenIssuerMismatch { presented: p, expected: e },
+    extdeps.auth.oidc.OidcIdTokenVerified { claims: _ } => false
+    extdeps.auth.oidc.OidcIdTokenRefused {
+      cause: extdeps.auth.oidc.OidcIdTokenIssuerMismatch { presented: p, expected: e },
     } =>
-      jwt_string_or_uri_wire(value: p) == "https://issuer.evil.example"
-        && jwt_string_or_uri_wire(value: e) == "https://accounts.google.com"
-    OidcIdTokenRefused { cause: _ } => false
+      extdeps.auth.jwt.jwt_string_or_uri_wire(value: p) == "https://issuer.evil.example"
+        && extdeps.auth.jwt.jwt_string_or_uri_wire(value: e) == "https://accounts.google.com"
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: _ } => false
   }
 }
 
 test fn a_token_for_another_client_refuses_at_the_audience_arm() -> Bool {
   let claims = claims_with(
     issuer: control_issuer(),
-    audience: JwtAudienceSingle { value: JwtBareString { value: "approvals-web-prod" as NonEmptyStr } },
-    expires_at: NumericDateWholeSeconds { seconds: 2000 },
-    nonce: Present { value: "nonce-abc" as NonEmptyStr },
-    hosted_domain: Present { value: OidcHostedDomain { domain: "gunb.ai" as NonEmptyStr } },
+    audience: extdeps.auth.jwt.JwtAudienceSingle { value: extdeps.auth.jwt.JwtBareString { value: "approvals-web-prod" as std.types.NonEmptyStr } },
+    expires_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 2000 },
+    nonce: Present { value: "nonce-abc" as std.types.NonEmptyStr },
+    hosted_domain: Present { value: extdeps.auth.oidc.OidcHostedDomain { domain: "gunb.ai" as std.types.NonEmptyStr } },
     email_verified: Present { value: true },
   )
   match verdict_for(claims: claims, policy: control_policy()) {
-    OidcIdTokenVerified { claims: _ } => false
-    OidcIdTokenRefused { cause: OidcIdTokenAudienceNotAdmitted { presented: _, admitted: _ } } => true
-    OidcIdTokenRefused { cause: _ } => false
+    extdeps.auth.oidc.OidcIdTokenVerified { claims: _ } => false
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: extdeps.auth.oidc.OidcIdTokenAudienceNotAdmitted { presented: _, admitted: _ } } => true
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: _ } => false
   }
 }
 
 test fn one_admitted_audience_among_several_presented_verifies() -> Bool {
   let claims = claims_with(
     issuer: control_issuer(),
-    audience: JwtAudienceMultiple {
+    audience: extdeps.auth.jwt.JwtAudienceMultiple {
       values: [
-        JwtBareString { value: "other-client" as NonEmptyStr },
-        JwtBareString { value: "tracker-web-prod" as NonEmptyStr },
+        extdeps.auth.jwt.JwtBareString { value: "other-client" as std.types.NonEmptyStr },
+        extdeps.auth.jwt.JwtBareString { value: "tracker-web-prod" as std.types.NonEmptyStr },
       ],
     },
-    expires_at: NumericDateWholeSeconds { seconds: 2000 },
-    nonce: Present { value: "nonce-abc" as NonEmptyStr },
-    hosted_domain: Present { value: OidcHostedDomain { domain: "gunb.ai" as NonEmptyStr } },
+    expires_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 2000 },
+    nonce: Present { value: "nonce-abc" as std.types.NonEmptyStr },
+    hosted_domain: Present { value: extdeps.auth.oidc.OidcHostedDomain { domain: "gunb.ai" as std.types.NonEmptyStr } },
     email_verified: Present { value: true },
   )
   match verdict_for(claims: claims, policy: control_policy()) {
-    OidcIdTokenVerified { claims: _ } => true
-    OidcIdTokenRefused { cause: _ } => false
+    extdeps.auth.oidc.OidcIdTokenVerified { claims: _ } => true
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: _ } => false
   }
 }
 
@@ -194,19 +160,19 @@ test fn an_expired_token_refuses_at_the_expiry_arm() -> Bool {
   let claims = claims_with(
     issuer: control_issuer(),
     audience: control_audience(),
-    expires_at: NumericDateWholeSeconds { seconds: 1499 },
-    nonce: Present { value: "nonce-abc" as NonEmptyStr },
-    hosted_domain: Present { value: OidcHostedDomain { domain: "gunb.ai" as NonEmptyStr } },
+    expires_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 1499 },
+    nonce: Present { value: "nonce-abc" as std.types.NonEmptyStr },
+    hosted_domain: Present { value: extdeps.auth.oidc.OidcHostedDomain { domain: "gunb.ai" as std.types.NonEmptyStr } },
     email_verified: Present { value: true },
   )
   let policy = policy_with(
-    admitted_audiences: [JwtBareString { value: "tracker-web-prod" as NonEmptyStr }],
-    observed_at: NumericDateWholeSeconds { seconds: 1500 },
+    admitted_audiences: [extdeps.auth.jwt.JwtBareString { value: "tracker-web-prod" as std.types.NonEmptyStr }],
+    observed_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 1500 },
   )
   match verdict_for(claims: claims, policy: policy) {
-    OidcIdTokenVerified { claims: _ } => false
-    OidcIdTokenRefused { cause: OidcIdTokenExpired { expires_at: _, observed_at: _ } } => true
-    OidcIdTokenRefused { cause: _ } => false
+    extdeps.auth.oidc.OidcIdTokenVerified { claims: _ } => false
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: extdeps.auth.oidc.OidcIdTokenExpired { expires_at: _, observed_at: _ } } => true
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: _ } => false
   }
 }
 
@@ -214,16 +180,16 @@ test fn a_fractional_expiry_refuses_rather_than_rounding() -> Bool {
   let claims = claims_with(
     issuer: control_issuer(),
     audience: control_audience(),
-    expires_at: NumericDateFractionalSeconds { whole_seconds: 2000, fractional_digits: "5" as NonEmptyStr },
-    nonce: Present { value: "nonce-abc" as NonEmptyStr },
-    hosted_domain: Present { value: OidcHostedDomain { domain: "gunb.ai" as NonEmptyStr } },
+    expires_at: extdeps.auth.jwt.NumericDateFractionalSeconds { whole_seconds: 2000, fractional_digits: "5" as std.types.NonEmptyStr },
+    nonce: Present { value: "nonce-abc" as std.types.NonEmptyStr },
+    hosted_domain: Present { value: extdeps.auth.oidc.OidcHostedDomain { domain: "gunb.ai" as std.types.NonEmptyStr } },
     email_verified: Present { value: true },
   )
   match verdict_for(claims: claims, policy: control_policy()) {
-    OidcIdTokenVerified { claims: _ } => false
-    OidcIdTokenRefused { cause: OidcIdTokenExpiryNotWholeSeconds { reason: r } } =>
+    extdeps.auth.oidc.OidcIdTokenVerified { claims: _ } => false
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: extdeps.auth.oidc.OidcIdTokenExpiryNotWholeSeconds { reason: r } } =>
       string_contains(s: r, pattern: "expiry carries a fractional-seconds component")
-    OidcIdTokenRefused { cause: _ } => false
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: _ } => false
   }
 }
 
@@ -231,16 +197,16 @@ test fn a_wrong_nonce_refuses_at_the_nonce_arm() -> Bool {
   let claims = claims_with(
     issuer: control_issuer(),
     audience: control_audience(),
-    expires_at: NumericDateWholeSeconds { seconds: 2000 },
-    nonce: Present { value: "nonce-other" as NonEmptyStr },
-    hosted_domain: Present { value: OidcHostedDomain { domain: "gunb.ai" as NonEmptyStr } },
+    expires_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 2000 },
+    nonce: Present { value: "nonce-other" as std.types.NonEmptyStr },
+    hosted_domain: Present { value: extdeps.auth.oidc.OidcHostedDomain { domain: "gunb.ai" as std.types.NonEmptyStr } },
     email_verified: Present { value: true },
   )
   match verdict_for(claims: claims, policy: control_policy()) {
-    OidcIdTokenVerified { claims: _ } => false
-    OidcIdTokenRefused { cause: OidcIdTokenNonceMismatch { presented: p, expected: e } } =>
-      p == Present { value: "nonce-other" as NonEmptyStr } && e == "nonce-abc" as NonEmptyStr
-    OidcIdTokenRefused { cause: _ } => false
+    extdeps.auth.oidc.OidcIdTokenVerified { claims: _ } => false
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: extdeps.auth.oidc.OidcIdTokenNonceMismatch { presented: p, expected: e } } =>
+      p == Present { value: "nonce-other" as std.types.NonEmptyStr } && e == "nonce-abc" as std.types.NonEmptyStr
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: _ } => false
   }
 }
 
@@ -248,16 +214,16 @@ test fn an_unverified_email_refuses() -> Bool {
   let claims = claims_with(
     issuer: control_issuer(),
     audience: control_audience(),
-    expires_at: NumericDateWholeSeconds { seconds: 2000 },
-    nonce: Present { value: "nonce-abc" as NonEmptyStr },
-    hosted_domain: Present { value: OidcHostedDomain { domain: "gunb.ai" as NonEmptyStr } },
+    expires_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 2000 },
+    nonce: Present { value: "nonce-abc" as std.types.NonEmptyStr },
+    hosted_domain: Present { value: extdeps.auth.oidc.OidcHostedDomain { domain: "gunb.ai" as std.types.NonEmptyStr } },
     email_verified: Present { value: false },
   )
   match verdict_for(claims: claims, policy: control_policy()) {
-    OidcIdTokenVerified { claims: _ } => false
-    OidcIdTokenRefused { cause: OidcIdTokenEmailUnverified { email_verified: v } } =>
+    extdeps.auth.oidc.OidcIdTokenVerified { claims: _ } => false
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: extdeps.auth.oidc.OidcIdTokenEmailUnverified { email_verified: v } } =>
       v == Present { value: false }
-    OidcIdTokenRefused { cause: _ } => false
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: _ } => false
   }
 }
 
@@ -265,19 +231,19 @@ test fn an_absent_email_verified_refuses() -> Bool {
   let claims = claims_with(
     issuer: control_issuer(),
     audience: control_audience(),
-    expires_at: NumericDateWholeSeconds { seconds: 2000 },
-    nonce: Present { value: "nonce-abc" as NonEmptyStr },
-    hosted_domain: Present { value: OidcHostedDomain { domain: "gunb.ai" as NonEmptyStr } },
+    expires_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 2000 },
+    nonce: Present { value: "nonce-abc" as std.types.NonEmptyStr },
+    hosted_domain: Present { value: extdeps.auth.oidc.OidcHostedDomain { domain: "gunb.ai" as std.types.NonEmptyStr } },
     email_verified: none,
   )
   match verdict_for(claims: claims, policy: control_policy()) {
-    OidcIdTokenVerified { claims: _ } => false
-    OidcIdTokenRefused { cause: OidcIdTokenEmailUnverified { email_verified: v } } =>
+    extdeps.auth.oidc.OidcIdTokenVerified { claims: _ } => false
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: extdeps.auth.oidc.OidcIdTokenEmailUnverified { email_verified: v } } =>
       match v {
         Present { value: _ } => false
         Absent => true
       }
-    OidcIdTokenRefused { cause: _ } => false
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: _ } => false
   }
 }
 
@@ -285,16 +251,16 @@ test fn a_wrong_hosted_domain_refuses() -> Bool {
   let claims = claims_with(
     issuer: control_issuer(),
     audience: control_audience(),
-    expires_at: NumericDateWholeSeconds { seconds: 2000 },
-    nonce: Present { value: "nonce-abc" as NonEmptyStr },
-    hosted_domain: Present { value: OidcHostedDomain { domain: "other-corp.example" as NonEmptyStr } },
+    expires_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 2000 },
+    nonce: Present { value: "nonce-abc" as std.types.NonEmptyStr },
+    hosted_domain: Present { value: extdeps.auth.oidc.OidcHostedDomain { domain: "other-corp.example" as std.types.NonEmptyStr } },
     email_verified: Present { value: true },
   )
   match verdict_for(claims: claims, policy: control_policy()) {
-    OidcIdTokenVerified { claims: _ } => false
-    OidcIdTokenRefused { cause: OidcIdTokenHostedDomainMismatch { presented: p, expected: _ } } =>
-      p == Present { value: OidcHostedDomain { domain: "other-corp.example" as NonEmptyStr } }
-    OidcIdTokenRefused { cause: _ } => false
+    extdeps.auth.oidc.OidcIdTokenVerified { claims: _ } => false
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: extdeps.auth.oidc.OidcIdTokenHostedDomainMismatch { presented: p, expected: _ } } =>
+      p == Present { value: extdeps.auth.oidc.OidcHostedDomain { domain: "other-corp.example" as std.types.NonEmptyStr } }
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: _ } => false
   }
 }
 
@@ -302,25 +268,25 @@ test fn an_absent_hosted_domain_refuses() -> Bool {
   let claims = claims_with(
     issuer: control_issuer(),
     audience: control_audience(),
-    expires_at: NumericDateWholeSeconds { seconds: 2000 },
-    nonce: Present { value: "nonce-abc" as NonEmptyStr },
+    expires_at: extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 2000 },
+    nonce: Present { value: "nonce-abc" as std.types.NonEmptyStr },
     hosted_domain: none,
     email_verified: Present { value: true },
   )
   match verdict_for(claims: claims, policy: control_policy()) {
-    OidcIdTokenVerified { claims: _ } => false
-    OidcIdTokenRefused { cause: OidcIdTokenHostedDomainMismatch { presented: p, expected: _ } } =>
+    extdeps.auth.oidc.OidcIdTokenVerified { claims: _ } => false
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: extdeps.auth.oidc.OidcIdTokenHostedDomainMismatch { presented: p, expected: _ } } =>
       match p {
         Present { value: _ } => false
         Absent => true
       }
-    OidcIdTokenRefused { cause: _ } => false
+    extdeps.auth.oidc.OidcIdTokenRefused { cause: _ } => false
   }
 }
 
 test fn the_hd_and_picture_claim_vocabulary_is_representable() -> Bool {
   let claims = control_claims()
-  claims.hosted_domain == Present { value: OidcHostedDomain { domain: "gunb.ai" as NonEmptyStr } }
+  claims.hosted_domain == Present { value: extdeps.auth.oidc.OidcHostedDomain { domain: "gunb.ai" as std.types.NonEmptyStr } }
     && match claims.standard.picture {
       Present { value: _ } => false
       Absent => true
@@ -328,37 +294,37 @@ test fn the_hd_and_picture_claim_vocabulary_is_representable() -> Bool {
 }
 
 test fn login_scopes_are_restricted_to_openid_email_profile() -> Bool {
-  oidc_login_scope_label(scope: OidcScopeOpenId) == "openid"
-    && oidc_login_scope_label(scope: OidcScopeEmail) == "email"
-    && oidc_login_scope_label(scope: OidcScopeProfile) == "profile"
+  extdeps.auth.oidc.oidc_login_scope_label(scope: extdeps.auth.oidc.OidcScopeOpenId) == "openid"
+    && extdeps.auth.oidc.oidc_login_scope_label(scope: extdeps.auth.oidc.OidcScopeEmail) == "email"
+    && extdeps.auth.oidc.oidc_login_scope_label(scope: extdeps.auth.oidc.OidcScopeProfile) == "profile"
 }
 
 test fn return_path_admission_keeps_the_redirect_on_the_origin() -> Bool {
-  match admit_login_return_path(raw: "/issue/abc") {
-    ReturnPathAdmitted { path: p } => (p.path as String) == "/issue/abc"
-    ReturnPathRefused { raw: _, reason: _ } => false
+  match extdeps.auth.oidc.admit_login_return_path(raw: "/issue/abc") {
+    extdeps.auth.oidc.ReturnPathAdmitted { path: p } => (p.path as String) == "/issue/abc"
+    extdeps.auth.oidc.ReturnPathRefused { raw: _, reason: _ } => false
   }
-  && match admit_login_return_path(raw: "//evil.example/x") {
-    ReturnPathAdmitted { path: _ } => false
-    ReturnPathRefused { raw: _, reason: r } => string_contains(s: r, pattern: "protocol-relative")
+  && match extdeps.auth.oidc.admit_login_return_path(raw: "//evil.example/x") {
+    extdeps.auth.oidc.ReturnPathAdmitted { path: _ } => false
+    extdeps.auth.oidc.ReturnPathRefused { raw: _, reason: r } => string_contains(s: r, pattern: "protocol-relative")
   }
-  && match admit_login_return_path(raw: "https://evil.example/x") {
-    ReturnPathAdmitted { path: _ } => false
-    ReturnPathRefused { raw: _, reason: r } => string_contains(s: r, pattern: "must be relative")
+  && match extdeps.auth.oidc.admit_login_return_path(raw: "https://evil.example/x") {
+    extdeps.auth.oidc.ReturnPathAdmitted { path: _ } => false
+    extdeps.auth.oidc.ReturnPathRefused { raw: _, reason: r } => string_contains(s: r, pattern: "must be relative")
   }
 }
 
 test fn a_login_transaction_expires_at_its_bound() -> Bool {
-  let t = OidcLoginTransaction {
-    state: "state-1" as NonEmptyStr,
-    nonce: "nonce-abc" as NonEmptyStr,
+  let t = extdeps.auth.oidc.OidcLoginTransaction {
+    state: "state-1" as std.types.NonEmptyStr,
+    nonce: "nonce-abc" as std.types.NonEmptyStr,
     created_at: "2026-09-25T00:00:00Z",
     expires_at: "2026-09-25T00:10:00Z",
-    verifier: OidcPkceCodeVerifier { verifier: "verifier-xyz" as NonEmptyStr },
-    return_path: RelativeReturnPath { path: "/" as NonEmptyStr },
+    verifier: extdeps.auth.oidc.OidcPkceCodeVerifier { verifier: "verifier-xyz" as std.types.NonEmptyStr },
+    return_path: extdeps.auth.oidc.RelativeReturnPath { path: "/" as std.types.NonEmptyStr },
   }
-  !login_transaction_expired(t: t, observed_at: "2026-09-25T00:05:00Z")
-    && login_transaction_expired(t: t, observed_at: "2026-09-25T00:10:01Z")
+  !extdeps.auth.oidc.login_transaction_expired(t: t, observed_at: "2026-09-25T00:05:00Z")
+    && extdeps.auth.oidc.login_transaction_expired(t: t, observed_at: "2026-09-25T00:10:01Z")
 }
 data witness_fixture_header_segment: String = "eyJhbGciOiJSUzI1NiIsImtpZCI6ImZpeHR1cmUta2V5LTEiLCJ0eXAiOiJKV1QifQ"
 
@@ -374,20 +340,20 @@ fn witness_fixture_wire() -> String {
   join([witness_fixture_header_segment, ".", witness_fixture_payload_segment, ".", "c2ln"], "")
 }
 
-fn witness_fixture_spki_octets() -> List<UInt8> {
+fn witness_fixture_spki_octets() -> std.types.List<std.integer.UInt8> {
   [48, 60, 48, 13, 6, 9, 42, 134, 72, 134, 247, 13, 1, 1, 1, 5, 0, 3, 43, 0, 48, 40, 2, 33, 0, 169,
    210, 127, 242, 61, 113, 165, 56, 27, 211, 38, 103, 79, 52, 0, 63, 63, 191, 180, 239, 235, 104,
    144, 210, 88, 56, 180, 75, 67, 74, 239, 7, 2, 3, 1, 0, 1]
 }
 
-data witness_fixture_key_id: NonEmptyStr = "fixture-key-1" as NonEmptyStr
+data witness_fixture_key_id: std.types.NonEmptyStr = "fixture-key-1" as std.types.NonEmptyStr
 
-data witness_fixture_key_n: NonEmptyStr = "AKnSf_I9caU4G9MmZ080AD8_v7Tv62iQ0lg4tEtDSu8H" as NonEmptyStr
+data witness_fixture_key_n: std.types.NonEmptyStr = "AKnSf_I9caU4G9MmZ080AD8_v7Tv62iQ0lg4tEtDSu8H" as std.types.NonEmptyStr
 
-data witness_fixture_key_e: NonEmptyStr = "AQAB" as NonEmptyStr
+data witness_fixture_key_e: std.types.NonEmptyStr = "AQAB" as std.types.NonEmptyStr
 
-fn witness_fixture_key() -> JwkRsaPublicKey {
-  JwkRsaPublicKey {
+fn witness_fixture_key() -> extdeps.auth.jwks.JwkRsaPublicKey {
+  extdeps.auth.jwks.JwkRsaPublicKey {
     key_id: witness_fixture_key_id,
     modulus_b64url: witness_fixture_key_n,
     exponent_b64url: witness_fixture_key_e,
@@ -395,22 +361,22 @@ fn witness_fixture_key() -> JwkRsaPublicKey {
 }
 
 test fn the_wire_decode_reads_header_claims_and_signing_input() -> Bool {
-  match oidc_id_token_wire_decode(token: witness_fixture_wire() as JwtCompactSerialization) {
-    OidcIdTokenWireRefused { reason: _ } => false
-    OidcIdTokenWireDecoded { claims: c, header: h, signing_input: si } =>
+  match gunbc.auth.oidc_id_token_verification.oidc_id_token_wire_decode(token: witness_fixture_wire() as extdeps.auth.jwt.JwtCompactSerialization) {
+    gunbc.auth.oidc_id_token_verification.OidcIdTokenWireRefused { reason: _ } => false
+    gunbc.auth.oidc_id_token_verification.OidcIdTokenWireDecoded { claims: c, header: h, signing_input: si } =>
       match h.algorithm {
-        JwksAlgRs256 => true
+        extdeps.auth.jwks.JwksAlgRs256 => true
       }
         && (h.key_id as String) == "fixture-key-1"
-        && jwt_string_or_uri_wire(value: c.issuer) == "https://accounts.google.com"
-        && jwt_string_or_uri_wire(value: c.subject) == "fixture-sub-1"
+        && extdeps.auth.jwt.jwt_string_or_uri_wire(value: c.issuer) == "https://accounts.google.com"
+        && extdeps.auth.jwt.jwt_string_or_uri_wire(value: c.subject) == "fixture-sub-1"
         && match c.audience {
-          JwtAudienceSingle { value: a } => jwt_string_or_uri_wire(value: a) == "fixture-client"
-          JwtAudienceMultiple { values: _ } => false
+          extdeps.auth.jwt.JwtAudienceSingle { value: a } => extdeps.auth.jwt.jwt_string_or_uri_wire(value: a) == "fixture-client"
+          extdeps.auth.jwt.JwtAudienceMultiple { values: _ } => false
         }
         && match c.expires_at {
-          NumericDateWholeSeconds { seconds: s } => s == 2000000000
-          NumericDateFractionalSeconds { whole_seconds: _, fractional_digits: _ } => false
+          extdeps.auth.jwt.NumericDateWholeSeconds { seconds: s } => s == 2000000000
+          extdeps.auth.jwt.NumericDateFractionalSeconds { whole_seconds: _, fractional_digits: _ } => false
         }
         && match c.nonce {
           Present { value: n } => (n as String) == "fixture-nonce"
@@ -429,119 +395,119 @@ test fn the_wire_decode_reads_header_claims_and_signing_input() -> Bool {
 }
 
 test fn the_wire_decode_keeps_fractional_digits_and_refuses_missing_core() -> Bool {
-  match oidc_id_token_wire_decode(token: join([witness_fixture_header_segment, ".", witness_fixture_fractional_payload_segment, ".c2ln"], "") as JwtCompactSerialization) {
-    OidcIdTokenWireRefused { reason: _ } => false
-    OidcIdTokenWireDecoded { claims: c, header: _, signing_input: _ } =>
+  match gunbc.auth.oidc_id_token_verification.oidc_id_token_wire_decode(token: join([witness_fixture_header_segment, ".", witness_fixture_fractional_payload_segment, ".c2ln"], "") as extdeps.auth.jwt.JwtCompactSerialization) {
+    gunbc.auth.oidc_id_token_verification.OidcIdTokenWireRefused { reason: _ } => false
+    gunbc.auth.oidc_id_token_verification.OidcIdTokenWireDecoded { claims: c, header: _, signing_input: _ } =>
       match c.expires_at {
-        NumericDateFractionalSeconds { whole_seconds: w, fractional_digits: f } =>
+        extdeps.auth.jwt.NumericDateFractionalSeconds { whole_seconds: w, fractional_digits: f } =>
           w == 2000000000 && (f as String) == "5"
-        NumericDateWholeSeconds { seconds: _ } => false
+        extdeps.auth.jwt.NumericDateWholeSeconds { seconds: _ } => false
       }
   }
-    && match oidc_id_token_wire_decode(token: join([witness_fixture_header_segment, ".", witness_fixture_noexp_payload_segment, ".c2ln"], "") as JwtCompactSerialization) {
-      OidcIdTokenWireRefused { reason: r } => string_contains(s: r, pattern: "exp")
-      OidcIdTokenWireDecoded { claims: _, header: _, signing_input: _ } => false
+    && match gunbc.auth.oidc_id_token_verification.oidc_id_token_wire_decode(token: join([witness_fixture_header_segment, ".", witness_fixture_noexp_payload_segment, ".c2ln"], "") as extdeps.auth.jwt.JwtCompactSerialization) {
+      gunbc.auth.oidc_id_token_verification.OidcIdTokenWireRefused { reason: r } => string_contains(s: r, pattern: "exp")
+      gunbc.auth.oidc_id_token_verification.OidcIdTokenWireDecoded { claims: _, header: _, signing_input: _ } => false
     }
-    && match oidc_id_token_wire_decode(token: join([witness_fixture_badalg_header_segment, ".", witness_fixture_payload_segment, ".c2ln"], "") as JwtCompactSerialization) {
-      OidcIdTokenWireRefused { reason: r } => string_contains(s: r, pattern: "RS256")
-      OidcIdTokenWireDecoded { claims: _, header: _, signing_input: _ } => false
+    && match gunbc.auth.oidc_id_token_verification.oidc_id_token_wire_decode(token: join([witness_fixture_badalg_header_segment, ".", witness_fixture_payload_segment, ".c2ln"], "") as extdeps.auth.jwt.JwtCompactSerialization) {
+      gunbc.auth.oidc_id_token_verification.OidcIdTokenWireRefused { reason: r } => string_contains(s: r, pattern: "RS256")
+      gunbc.auth.oidc_id_token_verification.OidcIdTokenWireDecoded { claims: _, header: _, signing_input: _ } => false
     }
-    && match oidc_id_token_wire_decode(token: "two.segments" as JwtCompactSerialization) {
-      OidcIdTokenWireRefused { reason: _ } => true
-      OidcIdTokenWireDecoded { claims: _, header: _, signing_input: _ } => false
+    && match gunbc.auth.oidc_id_token_verification.oidc_id_token_wire_decode(token: "two.segments" as extdeps.auth.jwt.JwtCompactSerialization) {
+      gunbc.auth.oidc_id_token_verification.OidcIdTokenWireRefused { reason: _ } => true
+      gunbc.auth.oidc_id_token_verification.OidcIdTokenWireDecoded { claims: _, header: _, signing_input: _ } => false
     }
 }
 
 test fn the_spki_assembly_matches_openssl_s_own_document() -> Bool {
-  match rsa_spki_of_jwk(key: witness_fixture_key()) {
-    DerRefused { reason: _ } => false
-    DerOctets { octets: assembled } => assembled == witness_fixture_spki_octets()
+  match gunbc.auth.oidc_id_token_verification.rsa_spki_of_jwk(key: witness_fixture_key()) {
+    gunbc.auth.oidc_id_token_verification.DerRefused { reason: _ } => false
+    gunbc.auth.oidc_id_token_verification.DerOctets { octets: assembled } => assembled == witness_fixture_spki_octets()
   }
 }
 
 test fn jwks_selection_answers_the_announced_kid_and_refuses_the_unknown() -> Bool {
-  match jwks_select_key(keys: [witness_fixture_key()], key_id: witness_fixture_key_id) {
-    JwksKeySelected { key: k } => (k.key_id as String) == "fixture-key-1"
-    JwksKeyNotFound { key_id: _ } => false
+  match extdeps.auth.jwks.jwks_select_key(keys: [witness_fixture_key()], key_id: witness_fixture_key_id) {
+    extdeps.auth.jwks.JwksKeySelected { key: k } => (k.key_id as String) == "fixture-key-1"
+    extdeps.auth.jwks.JwksKeyNotFound { key_id: _ } => false
   }
-    && match jwks_select_key(keys: [witness_fixture_key()], key_id: "no-such-key" as NonEmptyStr) {
-      JwksKeySelected { key: _ } => false
-      JwksKeyNotFound { key_id: k } => (k as String) == "no-such-key"
+    && match extdeps.auth.jwks.jwks_select_key(keys: [witness_fixture_key()], key_id: "no-such-key" as std.types.NonEmptyStr) {
+      extdeps.auth.jwks.JwksKeySelected { key: _ } => false
+      extdeps.auth.jwks.JwksKeyNotFound { key_id: k } => (k as String) == "no-such-key"
     }
 }
 
-fn supplied_decoded_wire() -> OidcIdTokenWire {
-  OidcIdTokenWireDecoded {
+fn supplied_decoded_wire() -> gunbc.auth.oidc_id_token_verification.OidcIdTokenWire {
+  gunbc.auth.oidc_id_token_verification.OidcIdTokenWireDecoded {
     claims: control_claims(),
-    header: OidcIdTokenHeader { algorithm: JwksAlgRs256, key_id: witness_fixture_key_id },
+    header: gunbc.auth.oidc_id_token_verification.OidcIdTokenHeader { algorithm: extdeps.auth.jwks.JwksAlgRs256, key_id: witness_fixture_key_id },
     signing_input: concat(concat(witness_fixture_header_segment, "."), witness_fixture_payload_segment),
   }
 }
 
 test fn a_jwks_fetch_failure_refuses_the_signature_and_never_verifies() -> Bool {
-  match oidc_id_token_signature_of_parts(
+  match gunbc.auth.oidc_id_token_verification.oidc_id_token_signature_of_parts(
     wire: supplied_decoded_wire(),
-    resolved: JwksResolveRefused { step: "fetch", reason: "the origin did not answer" },
+    resolved: (gunbc.auth.oidc_id_token_verification.JwksResolveRefused { step: "fetch", reason: "the origin did not answer" }),
     signature_segment: "c2ln",
-    cache: broker_jwks_cache_root(tree: isolated_host_state_tree(dir: "/witness-unused")),
-    verify_id: "witness" as NonEmptyStr,
+    cache: gunbc.auth.oidc_id_token_verification.broker_jwks_cache_root(tree: gunbc.host_state_root.isolated_host_state_tree(dir: "/witness-unused")),
+    verify_id: "witness" as std.types.NonEmptyStr,
   ) {
-    OidcIdTokenSignatureRefused { reason: r } =>
+    extdeps.auth.oidc.OidcIdTokenSignatureRefused { reason: r } =>
       string_contains(s: r, pattern: "fetch")
         && string_contains(s: r, pattern: "the origin did not answer")
-        && match oidc_id_token_signature_of_parts(
+        && match gunbc.auth.oidc_id_token_verification.oidc_id_token_signature_of_parts(
           wire: supplied_decoded_wire(),
-          resolved: JwksResolved { body: "{\"keys\":[]}", served_from: JwksServedFromOrigin },
+          resolved: (gunbc.auth.oidc_id_token_verification.JwksResolved { body: "{\"keys\":[]}", served_from: gunbc.auth.oidc_id_token_verification.JwksServedFromOrigin }),
           signature_segment: "c2ln",
-          cache: broker_jwks_cache_root(tree: isolated_host_state_tree(dir: "/witness-unused")),
-          verify_id: "witness" as NonEmptyStr,
+          cache: gunbc.auth.oidc_id_token_verification.broker_jwks_cache_root(tree: gunbc.host_state_root.isolated_host_state_tree(dir: "/witness-unused")),
+          verify_id: "witness" as std.types.NonEmptyStr,
         ) {
-          OidcIdTokenSignatureRefused { reason: r2 } => string_contains(s: r2, pattern: "no JWKS key answers")
-          OidcIdTokenSignatureVerified { key: _ } => false
+          extdeps.auth.oidc.OidcIdTokenSignatureRefused { reason: r2 } => string_contains(s: r2, pattern: "no JWKS key answers")
+          extdeps.auth.oidc.OidcIdTokenSignatureVerified { key: _ } => false
         }
-    OidcIdTokenSignatureVerified { key: _ } => false
+    extdeps.auth.oidc.OidcIdTokenSignatureVerified { key: _ } => false
   }
 }
 
 test fn only_an_affirmative_realization_mints_the_verified_arm() -> Bool {
-  match oidc_id_token_signature_of_verification(key: witness_fixture_key(), verification: Rs256SignatureValid) {
-    OidcIdTokenSignatureVerified { key: ref } =>
+  match gunbc.auth.oidc_id_token_verification.oidc_id_token_signature_of_verification(key: witness_fixture_key(), verification: gunbc.auth.oidc_id_token_verification.Rs256SignatureValid) {
+    extdeps.auth.oidc.OidcIdTokenSignatureVerified { key: ref } =>
       (ref.key_id as String) == "fixture-key-1"
-        && jwt_string_or_uri_wire(value: ref.issuer) == "https://accounts.google.com"
-    OidcIdTokenSignatureRefused { reason: _ } => false
+        && extdeps.auth.jwt.jwt_string_or_uri_wire(value: ref.issuer) == "https://accounts.google.com"
+    extdeps.auth.oidc.OidcIdTokenSignatureRefused { reason: _ } => false
   }
-    && match oidc_id_token_signature_of_verification(key: witness_fixture_key(), verification: Rs256SignatureInvalid { detail: "bad signature" }) {
-      OidcIdTokenSignatureRefused { reason: r } => string_contains(s: r, pattern: "bad signature")
-      OidcIdTokenSignatureVerified { key: _ } => false
+    && match gunbc.auth.oidc_id_token_verification.oidc_id_token_signature_of_verification(key: witness_fixture_key(), verification: (gunbc.auth.oidc_id_token_verification.Rs256SignatureInvalid { detail: "bad signature" })) {
+      extdeps.auth.oidc.OidcIdTokenSignatureRefused { reason: r } => string_contains(s: r, pattern: "bad signature")
+      extdeps.auth.oidc.OidcIdTokenSignatureVerified { key: _ } => false
     }
-    && match oidc_id_token_signature_of_verification(key: witness_fixture_key(), verification: Rs256VerificationUnrealizable { detail: "openssl absent" }) {
-      OidcIdTokenSignatureRefused { reason: r } => string_contains(s: r, pattern: "openssl absent")
-      OidcIdTokenSignatureVerified { key: _ } => false
+    && match gunbc.auth.oidc_id_token_verification.oidc_id_token_signature_of_verification(key: witness_fixture_key(), verification: (gunbc.auth.oidc_id_token_verification.Rs256VerificationUnrealizable { detail: "openssl absent" })) {
+      extdeps.auth.oidc.OidcIdTokenSignatureRefused { reason: r } => string_contains(s: r, pattern: "openssl absent")
+      extdeps.auth.oidc.OidcIdTokenSignatureVerified { key: _ } => false
     }
 }
 
 test fn the_realized_signature_feeds_the_landed_verdict_fold() -> Bool {
-  match oidc_id_token_wire_decode(token: witness_fixture_wire() as JwtCompactSerialization) {
-    OidcIdTokenWireRefused { reason: _ } => false
-    OidcIdTokenWireDecoded { claims: c, header: _, signing_input: _ } =>
-      match verify_oidc_id_token(
+  match gunbc.auth.oidc_id_token_verification.oidc_id_token_wire_decode(token: witness_fixture_wire() as extdeps.auth.jwt.JwtCompactSerialization) {
+    gunbc.auth.oidc_id_token_verification.OidcIdTokenWireRefused { reason: _ } => false
+    gunbc.auth.oidc_id_token_verification.OidcIdTokenWireDecoded { claims: c, header: _, signing_input: _ } =>
+      match extdeps.auth.oidc.verify_oidc_id_token(
         claims: c,
-        signature: OidcIdTokenSignatureVerified {
-          key: JsonWebKeyRef {
-            issuer: JwtUriString { value: "https://accounts.google.com" as NonEmptyStr, scheme: "https" as NonEmptyStr },
+        signature: (extdeps.auth.oidc.OidcIdTokenSignatureVerified {
+          key: (extdeps.auth.oidc.JsonWebKeyRef {
+            issuer: (extdeps.auth.jwt.JwtUriString { value: "https://accounts.google.com" as std.types.NonEmptyStr, scheme: "https" as std.types.NonEmptyStr }),
             key_id: witness_fixture_key_id,
-          },
-        },
-        policy: OidcIdTokenVerdictPolicy {
-          expected_issuer: JwtUriString { value: "https://accounts.google.com" as NonEmptyStr, scheme: "https" as NonEmptyStr },
-          admitted_audiences: [JwtBareString { value: "fixture-client" as NonEmptyStr }],
-          expected_hosted_domain: OidcHostedDomain { domain: "gunb.ai" as NonEmptyStr },
-          expected_nonce: Present { value: "fixture-nonce" as NonEmptyStr },
-          observed_at: NumericDateWholeSeconds { seconds: 1700000000 },
-        },
+          }),
+        }),
+        policy: (extdeps.auth.oidc.OidcIdTokenVerdictPolicy {
+          expected_issuer: (extdeps.auth.jwt.JwtUriString { value: "https://accounts.google.com" as std.types.NonEmptyStr, scheme: "https" as std.types.NonEmptyStr }),
+          admitted_audiences: [(extdeps.auth.jwt.JwtBareString { value: "fixture-client" as std.types.NonEmptyStr })],
+          expected_hosted_domain: (extdeps.auth.oidc.OidcHostedDomain { domain: "gunb.ai" as std.types.NonEmptyStr }),
+          expected_nonce: Present { value: "fixture-nonce" as std.types.NonEmptyStr },
+          observed_at: (extdeps.auth.jwt.NumericDateWholeSeconds { seconds: 1700000000 }),
+        }),
       ) {
-        OidcIdTokenVerified { claims: v } => jwt_string_or_uri_wire(value: v.subject) == "fixture-sub-1"
-        OidcIdTokenRefused { cause: _ } => false
+        extdeps.auth.oidc.OidcIdTokenVerified { claims: v } => extdeps.auth.jwt.jwt_string_or_uri_wire(value: v.subject) == "fixture-sub-1"
+        extdeps.auth.oidc.OidcIdTokenRefused { cause: _ } => false
       }
   }
 }
