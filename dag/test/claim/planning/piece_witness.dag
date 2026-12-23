@@ -189,6 +189,14 @@ test fn the_interpreter_is_not_deleted_before_the_native_route_runs_tests_and_se
   all(native, id => set_contains(reached, id)) && !any(native, id => set_contains(reached_without, id))
 }
 
+test fn native_test_and_serve_each_wait_for_run_and_not_for_each_other() -> Bool {
+  let index = gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan)
+  let tests = gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.native_gunbc_tests_claims.native_gunbc_tests_claims.id)
+  let serves = gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.native_gunbc_serves.native_gunbc_serves.id)
+  all([tests, serves], reached => set_contains(reached, gunbc.planning.piece.native_gunbc_runs_an_entry.native_gunbc_runs_an_entry.id) && set_contains(reached, gunbc.planning.piece.target_invocation_rules_run_from_dag.target_invocation_rules_run_from_dag.id))
+    && !set_contains(tests, gunbc.planning.piece.native_gunbc_serves.native_gunbc_serves.id) && !set_contains(serves, gunbc.planning.piece.native_gunbc_tests_claims.native_gunbc_tests_claims.id)
+}
+
 test fn the_old_compilers_deletion_does_not_wait_for_embedded_rust() -> Bool {
   let index = gunbc.planning.piece.plan_index(given: gunbc.planning.plan.plan)
   !set_contains(gunbc.planning.piece.reached_from(index: index, piece: gunbc.planning.piece.v1_deletion_program.v1_deletion_program.id), gunbc.planning.piece.embedded_rust_is_modeled.embedded_rust_is_modeled.id)
