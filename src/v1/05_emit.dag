@@ -2562,18 +2562,19 @@ fn target_realizes_rest_result(target: v1.compiler.artifact.RenderTarget) -> Boo
 }
 
 fn rest_result_not_realized_fact(target: v1.compiler.artifact.RenderTarget) -> String {
-  concat("the ", render_target_name(target: target), " target has no realization of extdeps.transports.rest RestResult: a rest operation's answered and refused arms are lowered only by the rust renderer")
+  concat("the ", render_target_name(target: target), concat(" target has no realization of ", concat(v1.compiler.infer.rest_result_carrier_qualified_name(), ": a rest operation's answered and refused arms are lowered only by the rust renderer")))
 }
 
 fn rest_result_module_in_closure(typed: v1.compiler.infer_items.ResolvedGraph) -> Bool {
-  typed.modules |> any(tm => v1.compiler.infer_env.authored_name(env: tm.type_env, node: tm.module) == "extdeps.transports.rest")
+  let home = v1.compiler.infer.rest_result_carrier_declaration.module_path as String
+  typed.modules |> any(tm => v1.compiler.infer_env.authored_name(env: tm.type_env, node: tm.module) == home)
 }
 
 fn rest_emission_refusal_fact(target: v1.compiler.artifact.RenderTarget, result_module_in_closure: Bool) -> String? {
   if !target_realizes_rest_result(target: target) {
     Present { value: rest_result_not_realized_fact(target: target) }
   } else if !result_module_in_closure {
-    Present { value: "extdeps.transports.rest is not in the emitted closure, so the operation's RestResult has no emitted declaration: import RestResult from extdeps.transports.rest in the module that declares this service" }
+    Present { value: concat(v1.compiler.infer.rest_result_carrier_qualified_name(), " is not in the emitted closure, so the operation's result carrier has no emitted declaration: the module that declares this service must reach the carrier's module") }
   } else {
     none
   }

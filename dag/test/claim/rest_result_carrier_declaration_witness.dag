@@ -1,0 +1,14 @@
+module test.claim.rest_result_carrier_declaration_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+data qualified_arms_source: String = "module rest_carrier_probe.qualified\n\nservice test.RestCarrierQualified \{\n  config \{ endpoint: \"https://192.0.2.1\" \}\n\n  operation ReadKey \{\n    output \{\n      data: String from \"data\"\n    \}\n    readonly\n    transport rest \{ method: extdeps.ietf.http_semantics.GET, path: \"/v1/key\" \}\n  \}\n\}\n\nfn probe() -> Bool \{\n  match test.RestCarrierQualified.ReadKey() \{\n    extdeps.transports.rest.RestAnswered \{ answer: _ \} => true\n    extdeps.transports.rest.RestRefused \{ refusal: _ \} => false\n  \}\n\}\n"
+
+data homonym_carrier_source: String = "module rest_carrier_probe.homonym\n\ntype RestResult<B> = LocalAnswered \{ body: B \} | LocalRefused\n\nservice test.RestCarrierHomonym \{\n  config \{ endpoint: \"https://192.0.2.1\" \}\n\n  operation ReadKey \{\n    output \{\n      data: String from \"data\"\n    \}\n    readonly\n    transport rest \{ method: extdeps.ietf.http_semantics.GET, path: \"/v1/key\" \}\n  \}\n\}\n\nfn local_is_answered(r: rest_carrier_probe.homonym.RestResult<String>) -> Bool \{\n  match r \{\n    rest_carrier_probe.homonym.LocalAnswered \{ body: _ \} => true\n    rest_carrier_probe.homonym.LocalRefused => false\n  \}\n\}\n\nfn probe() -> Bool \{\n  match test.RestCarrierHomonym.ReadKey() \{\n    extdeps.transports.rest.RestAnswered \{ answer: _ \} => true\n    extdeps.transports.rest.RestRefused \{ refusal: _ \} => false\n  \}\n\}\n"
+
+test data a_rest_call_resolves_its_carrier_with_no_carrier_import: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(qualified_arms_source)))
+
+test data a_rest_call_resolves_its_carrier_past_a_homonym_in_scope: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(homonym_carrier_source)))

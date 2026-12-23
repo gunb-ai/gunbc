@@ -7014,12 +7014,11 @@ fn build_params_scope(scope: InferScope, params: List<v1.std.core.Node>) -> Infe
   }
 }
 
-type RestCarrierDeclaration {
-  home_module: String
-  type_name: String
-}
+data rest_result_carrier_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "extdeps.transports.rest", decl_name: "RestResult")
 
-data rest_result_carrier_declaration: RestCarrierDeclaration = RestCarrierDeclaration { home_module: "extdeps.transports.rest", type_name: "RestResult" }
+fn rest_result_carrier_qualified_name() -> String {
+  concat(rest_result_carrier_declaration.module_path as String, concat(".", rest_result_carrier_declaration.decl_name as String))
+}
 
 type RestOperationResultType {
   resolved_result: v1.std.core.Node?
@@ -7030,19 +7029,31 @@ fn rest_operation_result_type(resolution: v1.compiler.infer_lookup.KnownMethodRe
   match resolution.result_type {
     Present { value: body } =>
       if resolution.rest_operation {
-        let carrier_name = rest_result_carrier_declaration.type_name
-        let carrier = v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: carrier_name, span: kernel_span(name: carrier_name), ident_span: Present { value: kernel_span(name: carrier_name) }, children: [body], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: none, expr_data: v1.std.core.NoExprData }
-        let decl = v1.compiler.infer_resolve.resolve_generic_use_decl(env: scope.type_env, n: carrier)
-        match decl.params |> first {
-          Present { value: body_slot } =>
-            RestOperationResultType {
-              resolved_result: Present { value: v1.compiler.infer_resolve.generic_declaration_application(n: carrier, decl: decl, type_name: carrier_name, resolved_args: [body], slot_bindings: map_insert(empty_map(), v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: body_slot), body), env: scope.type_env) },
-              diagnostics: []
+        let carrier_name = rest_result_carrier_qualified_name()
+        let carrier = v1.std.core.Node { ident: Absent, occurrence_identity: std.occurrence_identity.OccurrenceSynthetic, name: carrier_name, span: kernel_span(name: carrier_name), ident_span: Present { value: kernel_span(name: carrier_name) }, children: [body], connective: v1.std.core.NoConnective, params: [], inferred: none, return_cardinality: v1.std.core.Required, uses: [], body: none, transport: none, properties: [], type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: v1.std.core.NotAModuleItem, declaration_marker: v1.std.core.Unmarked, declaration: Present { value: rest_result_carrier_declaration }, expr_data: v1.std.core.NoExprData }
+        let carrier_decl = v1.compiler.infer_env.declaration_node_of_ref(d: rest_result_carrier_declaration, env: scope.type_env)
+        let body_slot = match carrier_decl {
+          Present { value: decl } => decl.params |> first
+          Absent => none
+        }
+        match carrier_decl {
+          Present { value: decl } =>
+            match body_slot {
+              Present { value: slot } =>
+                RestOperationResultType {
+                  resolved_result: Present { value: v1.compiler.infer_resolve.generic_declaration_application(n: carrier, decl: decl, type_name: carrier_name, resolved_args: [body], slot_bindings: map_insert(empty_map(), v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: slot), body), env: scope.type_env) },
+                  diagnostics: []
+                }
+              Absent =>
+                RestOperationResultType {
+                  resolved_result: none,
+                  diagnostics: [v1.std.core.make_error_node(diagnostic: v1.std.core.UnresolvedType { name: concat(carrier_name, " (the rest result carrier declares no body type parameter)"), span: site }, module_name: scope.module_name)]
+                }
             }
           Absent =>
             RestOperationResultType {
               resolved_result: none,
-              diagnostics: [v1.std.core.make_error_node(diagnostic: v1.std.core.UnresolvedType { name: concat(rest_result_carrier_declaration.home_module, concat(" ", concat(carrier_name, " (import it where a rest operation is called)"))), span: site }, module_name: scope.module_name)]
+              diagnostics: [v1.std.core.make_error_node(diagnostic: v1.std.core.UnresolvedType { name: concat(carrier_name, " (the rest result carrier is not declared in this program's closure)"), span: site }, module_name: scope.module_name)]
             }
         }
       } else {
@@ -9091,7 +9102,11 @@ fn infer_expr_body(texpr: v1.std.core.Node, scope: InferScope, expected: v1.std.
       let pipe_fb = match rest_result.resolved_result {
         Present { value: rt } => MethodPipeFallback { result_ty: rt, kernel_diags: rest_result.diagnostics }
         Absent =>
-          method_pipe_map_keys_values_fallback(recv_rt: recv_rt, method_name: method_name, scope: scope, span: span)
+          if (rest_result.diagnostics |> count) > 0 {
+            MethodPipeFallback { result_ty: v1.std.core.error_type, kernel_diags: rest_result.diagnostics }
+          } else {
+            method_pipe_map_keys_values_fallback(recv_rt: recv_rt, method_name: method_name, scope: scope, span: span)
+          }
       }
       let base_result_type = pipe_fb.result_ty
       let method_tv_mc = if method_resolution.semantics == none {
@@ -14140,7 +14155,7 @@ fn runtime_key_reader_seed_names(modules: List<v1.compiler.resolve.ResolvedModul
         }
       RestCarrier { name: _ } =>
         if graph_has_rest_service(modules: modules, source_indices: source_indices) {
-          concat(acc, [rest_result_carrier_declaration.type_name])
+          concat(acc, [rest_result_carrier_qualified_name()])
         } else {
           acc
         }
@@ -14161,7 +14176,7 @@ fn runtime_key_reader_row_edges(item: v1.std.core.Node, source_indices: Map<Stri
         }
       RestCarrier { name: name } =>
         if item.module_item_kind == v1.std.core.ModuleItemService && service_is_rest_declared(item: item, source_indices: source_indices) {
-          list_push(acc: acc, item: RealizationEdge { reader: name, name: rest_result_carrier_declaration.type_name, span: item.span })
+          list_push(acc: acc, item: RealizationEdge { reader: name, name: rest_result_carrier_qualified_name(), span: item.span })
         } else {
           acc
         }
