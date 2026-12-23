@@ -1,17 +1,7 @@
 module test.claim.native_reference_control_wet
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.algebra { Cons, Empty, FreeSemigroup, string_contains }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
-import extdeps.exec.program { ProgramIdentity, uncataloged_program }
-import extdeps.shell.exec { ProcessObservation, ProcessRan, ProcessNotSpawned, process_observation }
-import gunbc.command_runner { run_shell_command_observe_outcome }
-import v2.cli.reference_check { reference_check_holds_head, reference_check_refused_head }
-import v2.cli.population_verb_names { cli_verb_check_references }
-import v2.cli.parse_verdict_invocation { cli_option_source_root }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 data door_binary: String = "target/v2-native-cli/v2-native-cli-gen-one"
 data live_dag_root: String = "dag"
 data live_v2_root: String = "src/v2"
@@ -30,54 +20,54 @@ data finding_type_parameter: String = "#gunbc.annotation_reference_home::Annotat
 data finding_malformed_coordinate: String = "#gunbc.annotation_reference_home: malformed coordinate"
 data planted_absent_finding: String = "#gunbc.annotation_reference_home::PlantedDeclarationThatDoesNotExist: no such finding"
 
-fn door_program() -> ProgramIdentity = uncataloged_program(invocation: door_binary as NonEmptyStr)
+fn door_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.uncataloged_program(invocation: door_binary as std.types.NonEmptyStr)
 
-fn check_references_argv(root: String) -> ArgvCommand {
-  argv_command(
+fn check_references_argv(root: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: door_program(),
-    arguments: [cli_verb_check_references, cli_option_source_root, root]
+    arguments: [v2.cli.population_verb_names.cli_verb_check_references, v2.cli.parse_verdict_invocation.cli_option_source_root, root]
   )
 }
 
-fn live_roots_argv() -> ArgvCommand {
-  argv_command(
+fn live_roots_argv() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(
     program: door_program(),
-    arguments: [cli_verb_check_references, cli_option_source_root, live_dag_root, cli_option_source_root, live_v2_root]
+    arguments: [v2.cli.population_verb_names.cli_verb_check_references, v2.cli.parse_verdict_invocation.cli_option_source_root, live_dag_root, v2.cli.parse_verdict_invocation.cli_option_source_root, live_v2_root]
   )
 }
 
-fn door_run(argv: ArgvCommand) -> ProcessObservation {
-  match run_shell_command_observe_outcome(command: argv, transport: LocalExec) {
-    ProcessRan { observation: observation } => observation
-    ProcessNotSpawned { program: _, cause: _ } =>
-      process_observation(exit_code: not_spawned_exit, stdout: "", stderr: "the built door did not spawn")
+fn door_run(argv: extdeps.exec.command.ArgvCommand) -> extdeps.shell.exec.ProcessObservation {
+  match gunbc.command_runner.run_shell_command_observe_outcome(command: argv, transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRan { observation: observation } => observation
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } =>
+      extdeps.shell.exec.process_observation(exit_code: not_spawned_exit, stdout: "", stderr: "the built door did not spawn")
   }
 }
 
-fn live_roots_run() -> ProcessObservation = door_run(argv: live_roots_argv())
+fn live_roots_run() -> extdeps.shell.exec.ProcessObservation = door_run(argv: live_roots_argv())
 
-fn holds_run() -> ProcessObservation = door_run(argv: check_references_argv(root: holds_root))
+fn holds_run() -> extdeps.shell.exec.ProcessObservation = door_run(argv: check_references_argv(root: holds_root))
 
-fn refused_run() -> ProcessObservation = door_run(argv: check_references_argv(root: refused_root))
+fn refused_run() -> extdeps.shell.exec.ProcessObservation = door_run(argv: check_references_argv(root: refused_root))
 
 test fn the_live_governed_roots_resolve_every_marked_reference() -> Bool {
   let run = live_roots_run()
   run.exit_code == admitted_exit
-    && starts_with(s: run.stdout, prefix: reference_check_holds_head)
+    && starts_with(s: run.stdout, prefix: v2.cli.reference_check.reference_check_holds_head)
     && string_contains(s: run.stdout, pattern: " marked reference(s), ")
 }
 
 test fn the_holding_fixture_resolves_every_marker() -> Bool {
   let run = holds_run()
   run.exit_code == admitted_exit
-    && starts_with(s: run.stdout, prefix: reference_check_holds_head)
+    && starts_with(s: run.stdout, prefix: v2.cli.reference_check.reference_check_holds_head)
     && string_contains(s: run.stdout, pattern: holds_count_line)
 }
 
 test fn the_refusing_fixture_resolves_only_its_one_good_marker() -> Bool {
   let run = refused_run()
   run.exit_code == door_refusal_exit
-    && starts_with(s: run.stdout, prefix: reference_check_refused_head)
+    && starts_with(s: run.stdout, prefix: v2.cli.reference_check.reference_check_refused_head)
     && string_contains(s: run.stdout, pattern: refused_count_line)
 }
 
@@ -109,7 +99,7 @@ test fn a_planted_finding_is_not_accepted_and_a_refusal_is_never_a_hold() -> Boo
   let refused = refused_run()
   let holds = holds_run()
   !string_contains(s: refused.stdout, pattern: planted_absent_finding)
-    && !starts_with(s: holds.stdout, prefix: reference_check_refused_head)
-    && !starts_with(s: refused.stdout, prefix: reference_check_holds_head)
+    && !starts_with(s: holds.stdout, prefix: v2.cli.reference_check.reference_check_refused_head)
+    && !starts_with(s: refused.stdout, prefix: v2.cli.reference_check.reference_check_holds_head)
     && refused.exit_code != holds.exit_code
 }
