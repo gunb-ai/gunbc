@@ -107,11 +107,11 @@ fn pool_event_decode(text: String) -> product.capacity.event_chain.EventDecode<P
   product.capacity.event_json.chain_event_decode(text: text, schema: pool_event_schema, kind_decode: fn(doc, word) { pool_event_kind_decode(doc: doc, word: word) })
 }
 
-fn pool_apply_event<Q: Quantity, S: Scale>(pool: product.capacity.pool.Pool<Q, S>, env: product.capacity.event_chain.ChainEnvelope<PoolEvent>) -> product.capacity.pool.PoolOutcome<Q, S> {
+fn pool_apply_event<Q: std.measure.Quantity, S: std.measure.Scale>(pool: product.capacity.pool.Pool<Q, S>, env: product.capacity.event_chain.ChainEnvelope<PoolEvent>) -> product.capacity.pool.PoolOutcome<Q, S> {
   pool_apply_payload(pool: pool, payload: env.event.payload, at: env.event.recorded_at, identity: env.id as String as std.types.NonEmptyStr)
 }
 
-fn pool_apply_payload<Q: Quantity, S: Scale>(pool: product.capacity.pool.Pool<Q, S>, payload: PoolEvent, at: std.types.EpochSecs, identity: std.types.NonEmptyStr) -> product.capacity.pool.PoolOutcome<Q, S> {
+fn pool_apply_payload<Q: std.measure.Quantity, S: std.measure.Scale>(pool: product.capacity.pool.Pool<Q, S>, payload: PoolEvent, at: std.types.EpochSecs, identity: std.types.NonEmptyStr) -> product.capacity.pool.PoolOutcome<Q, S> {
   match payload {
     PoolAcquired { reference: r, amount: a, term_seconds: t } => product.capacity.pool.pool_replay_acquire(pool: pool, reference: r, amount: std.measure.Measure { count: a }, at: at, term_seconds: t)
     PoolSettled { reference: r, actual: a } => product.capacity.pool.pool_settle(pool: pool, reference: r, actual: std.measure.Measure { count: a }, at: at)
@@ -122,21 +122,21 @@ fn pool_apply_payload<Q: Quantity, S: Scale>(pool: product.capacity.pool.Pool<Q,
   }
 }
 
-type PoolFold<Q: Quantity, S: Scale>
+type PoolFold<Q: std.measure.Quantity, S: std.measure.Scale>
   = PoolFolded { pool: product.capacity.pool.Pool<Q, S>, generation: std.nat.Nat }
   | PoolFoldRefused { at_event: product.capacity.event_chain.EventId, wire: String }
 
-type FoldAcc<Q: Quantity, S: Scale> {
+type FoldAcc<Q: std.measure.Quantity, S: std.measure.Scale> {
   pool: product.capacity.pool.Pool<Q, S>
   generation: std.nat.Nat
   refused: PoolFold<Q, S>?
 }
 
-fn pool_fold<Q: Quantity, S: Scale>(root: product.capacity.pool.Pool<Q, S>, oldest_first: std.types.List<product.capacity.event_chain.ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
+fn pool_fold<Q: std.measure.Quantity, S: std.measure.Scale>(root: product.capacity.pool.Pool<Q, S>, oldest_first: std.types.List<product.capacity.event_chain.ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
   pool_fold_from(start: root, generation: 0, oldest_first: oldest_first)
 }
 
-fn pool_fold_from<Q: Quantity, S: Scale>(start: product.capacity.pool.Pool<Q, S>, generation: std.nat.Nat, oldest_first: std.types.List<product.capacity.event_chain.ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
+fn pool_fold_from<Q: std.measure.Quantity, S: std.measure.Scale>(start: product.capacity.pool.Pool<Q, S>, generation: std.nat.Nat, oldest_first: std.types.List<product.capacity.event_chain.ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
   let acc = fold(oldest_first, init: FoldAcc { pool: start, generation: generation, refused: none }, f: (st, env) =>
     match st.refused {
       std.optional.Present { value: _ } => st
@@ -152,7 +152,7 @@ fn pool_fold_from<Q: Quantity, S: Scale>(start: product.capacity.pool.Pool<Q, S>
   }
 }
 
-type SeatRequest<Q: Quantity, S: Scale> {
+type SeatRequest<Q: std.measure.Quantity, S: std.measure.Scale> {
   reference: std.types.NonEmptyStr
   amount: std.measure.Measure<Q, S, std.nat.Nat>
   at: std.types.EpochSecs
@@ -165,7 +165,7 @@ type SeatProposal
 
 data pool_full_wire: String = "pool-full"
 
-fn seat_refusal_wire<Q: Quantity, S: Scale>(r: product.capacity.pool.PoolRefusal<Q, S>) -> String {
+fn seat_refusal_wire<Q: std.measure.Quantity, S: std.measure.Scale>(r: product.capacity.pool.PoolRefusal<Q, S>) -> String {
   match r {
     product.capacity.pool.LedgerRefusal { refusal: lr } =>
       match lr {
@@ -183,7 +183,7 @@ fn seat_refusal_wire<Q: Quantity, S: Scale>(r: product.capacity.pool.PoolRefusal
   }
 }
 
-fn propose_acquire<Q: Quantity, S: Scale>(pool: product.capacity.pool.Pool<Q, S>, generation: std.nat.Nat, head: product.capacity.event_chain.HeadExpectation, partition: product.capacity.event_chain.PartitionId, actor: std.types.NonEmptyStr, request: SeatRequest<Q, S>) -> SeatProposal {
+fn propose_acquire<Q: std.measure.Quantity, S: std.measure.Scale>(pool: product.capacity.pool.Pool<Q, S>, generation: std.nat.Nat, head: product.capacity.event_chain.HeadExpectation, partition: product.capacity.event_chain.PartitionId, actor: std.types.NonEmptyStr, request: SeatRequest<Q, S>) -> SeatProposal {
   match product.capacity.pool.pool_acquire(pool: pool, reference: request.reference, amount: request.amount, at: request.at, term_seconds: request.term_seconds) {
     product.capacity.pool.PoolRefused { refusal: r } => SeatRefused { wire: seat_refusal_wire(r: r) }
     product.capacity.pool.PoolAdvanced { pool: _ } => SeatProposed {
@@ -199,7 +199,7 @@ fn propose_acquire<Q: Quantity, S: Scale>(pool: product.capacity.pool.Pool<Q, S>
   }
 }
 
-fn grant_from_admission<Q: Quantity, S: Scale>(request: SeatRequest<Q, S>, admission: product.capacity.event_chain.AppendDecision, policy: product.capacity.lease.LeasePolicy) -> product.capacity.lease.LeaseGrant? {
+fn grant_from_admission<Q: std.measure.Quantity, S: std.measure.Scale>(request: SeatRequest<Q, S>, admission: product.capacity.event_chain.AppendDecision, policy: product.capacity.lease.LeasePolicy) -> product.capacity.lease.LeaseGrant? {
   match admission {
     product.capacity.event_chain.AppendStale { expected: _, observed: _ } => none
     product.capacity.event_chain.AppendAdmitted { new_head: h, generation: g } =>
@@ -233,7 +233,7 @@ type PoolCheckpoint {
   retired: std.types.List<std.types.NonEmptyStr>
 }
 
-fn pool_lease_is_retired<Q: Quantity, S: Scale>(lease: product.capacity.pool.PoolLease<Q, S>) -> Bool {
+fn pool_lease_is_retired<Q: std.measure.Quantity, S: std.measure.Scale>(lease: product.capacity.pool.PoolLease<Q, S>) -> Bool {
   match lease.encumbrance.state {
     extdeps.accounting.encumbrance.Released { reason: _, released_at: _ } => true
     extdeps.accounting.encumbrance.Held { maximum_liability: _ } => false
@@ -241,7 +241,7 @@ fn pool_lease_is_retired<Q: Quantity, S: Scale>(lease: product.capacity.pool.Poo
   }
 }
 
-fn pool_checkpoint_lease_of<Q: Quantity, S: Scale>(lease: product.capacity.pool.PoolLease<Q, S>) -> PoolCheckpointLease? {
+fn pool_checkpoint_lease_of<Q: std.measure.Quantity, S: std.measure.Scale>(lease: product.capacity.pool.PoolLease<Q, S>) -> PoolCheckpointLease? {
   match lease.encumbrance.state {
     extdeps.accounting.encumbrance.Released { reason: _, released_at: _ } => none
     extdeps.accounting.encumbrance.Held { maximum_liability: m } => std.optional.Present { value: PoolCheckpointLease { reference: lease.encumbrance.reference, acquired_at: lease.acquired_at, expires_at: lease.expires_at, state: CheckpointHeld { maximum_liability: std.measure.measure_count(m) } } }
@@ -253,7 +253,7 @@ type PoolCheckpointProposal
   = PoolCheckpointProposed { checkpoint: PoolCheckpoint }
   | PoolCheckpointInadmissible { reason: String }
 
-fn pool_checkpoint_of<Q: Quantity, S: Scale>(pool: product.capacity.pool.Pool<Q, S>, compacts: product.capacity.event_chain.EventId, generation: std.nat.Nat) -> PoolCheckpointProposal {
+fn pool_checkpoint_of<Q: std.measure.Quantity, S: std.measure.Scale>(pool: product.capacity.pool.Pool<Q, S>, compacts: product.capacity.event_chain.EventId, generation: std.nat.Nat) -> PoolCheckpointProposal {
   match pool.replenishment {
     product.capacity.pool.LapseAtPeriodEnd { period: _ } => PoolCheckpointInadmissible { reason: "the pool lapses at a period end, and a checkpoint carries leases only, so a re-anchored period would not survive it" }
     product.capacity.pool.NoReplenishment =>
@@ -268,7 +268,7 @@ fn pool_checkpoint_of<Q: Quantity, S: Scale>(pool: product.capacity.pool.Pool<Q,
   }
 }
 
-fn pool_lease_of_checkpoint<Q: Quantity, S: Scale>(lease: PoolCheckpointLease) -> product.capacity.pool.PoolLease<Q, S> {
+fn pool_lease_of_checkpoint<Q: std.measure.Quantity, S: std.measure.Scale>(lease: PoolCheckpointLease) -> product.capacity.pool.PoolLease<Q, S> {
   product.capacity.pool.PoolLease {
     encumbrance: extdeps.accounting.encumbrance.Encumbrance {
       reference: lease.reference,
@@ -282,7 +282,7 @@ fn pool_lease_of_checkpoint<Q: Quantity, S: Scale>(lease: PoolCheckpointLease) -
   }
 }
 
-fn pool_retired_lease<Q: Quantity, S: Scale>(reference: std.types.NonEmptyStr, at: std.types.EpochSecs) -> product.capacity.pool.PoolLease<Q, S> {
+fn pool_retired_lease<Q: std.measure.Quantity, S: std.measure.Scale>(reference: std.types.NonEmptyStr, at: std.types.EpochSecs) -> product.capacity.pool.PoolLease<Q, S> {
   product.capacity.pool.PoolLease {
     encumbrance: extdeps.accounting.encumbrance.Encumbrance { reference: reference, state: extdeps.accounting.encumbrance.Released { reason: pool_checkpoint_kind as std.types.NonEmptyStr, released_at: to_string(at) } },
     acquired_at: at,
@@ -290,7 +290,7 @@ fn pool_retired_lease<Q: Quantity, S: Scale>(reference: std.types.NonEmptyStr, a
   }
 }
 
-fn pool_fold_over<Q: Quantity, S: Scale>(root: product.capacity.pool.Pool<Q, S>, base: product.capacity.event_chain.ChainEnvelope<PoolCheckpoint>?, oldest_first: std.types.List<product.capacity.event_chain.ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
+fn pool_fold_over<Q: std.measure.Quantity, S: std.measure.Scale>(root: product.capacity.pool.Pool<Q, S>, base: product.capacity.event_chain.ChainEnvelope<PoolCheckpoint>?, oldest_first: std.types.List<product.capacity.event_chain.ChainEnvelope<PoolEvent>>) -> PoolFold<Q, S> {
   match base {
     std.optional.Absent => pool_fold(root: root, oldest_first: oldest_first)
     std.optional.Present { value: b } =>

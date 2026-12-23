@@ -5,7 +5,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Su
 
 fn fixture_srv3_host_converge() -> gunbc.host.host_converge.HostConverge {
   gunbc.host.host_converge.HostConverge {
-    identity: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    identity: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     knobs: [
       gunbc.host.host_converge.ConvergeKnob {
         slice: gunbc.host.host_converge.GunbcSlice,
@@ -51,7 +51,7 @@ test fn witness_converge_apply_fail_closed_on_knob_frontier() -> Bool {
 }
 
 test fn witness_thin_invocation_argv() -> Bool {
-  let inv = gunbc.fleet.fleet_converge_apply.fleet_converge_thin_invocation(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+  let inv = gunbc.fleet.fleet_converge_apply.fleet_converge_thin_invocation(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   inv.argv.length() == 4
 }
 
@@ -71,7 +71,7 @@ test fn witness_emit_artifact_transport_rejects_shell_command() -> Bool {
     policy: gunbc.host.host_converge.ConvergePolicyDerived { hosts: [fixture_srv3_host_converge()], image_baked: [] },
     transport: gunbc.host.host_effect.EmitArtifactThenThinRun {
       bootstrap: gunbc.host.host_effect.BootstrapFragment { script: "true" },
-      invocation: gunbc.fleet.fleet_converge_apply.fleet_converge_thin_invocation(host: gunbc.fleet.fleet_host_identity.operator_host_srv3),
+      invocation: gunbc.fleet.fleet_converge_apply.fleet_converge_thin_invocation(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
     }
   ))
 }
@@ -84,7 +84,7 @@ fn witness_reconciliation_failure_reason(r: std.realization_reconcile.Reconcilia
 }
 
 test fn witness_emit_artifact_transport_dispatches_the_typed_thin_run() -> Bool {
-  match gunbc.fleet.fleet_converge_apply.fleet_compute_host_for_identity(identity: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  match gunbc.fleet.fleet_converge_apply.fleet_compute_host_for_identity(identity: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     std.optional.Absent => false
     std.optional.Present { value: h } => {
       let effect = gunbc.host.host_effect.ConvergePlan { policy: fixture_srv3_host_converge() }
@@ -94,7 +94,7 @@ test fn witness_emit_artifact_transport_dispatches_the_typed_thin_run() -> Bool 
         evidence: gunbc.host.host_effect.host_effect_identity_evidence,
         transport: gunbc.host.host_effect.EmitArtifactThenThinRun {
           bootstrap: gunbc.host.host_effect.BootstrapFragment { script: "" },
-          invocation: gunbc.fleet.fleet_converge_apply.fleet_converge_thin_invocation(host: gunbc.fleet.fleet_host_identity.operator_host_srv3),
+          invocation: gunbc.fleet.fleet_converge_apply.fleet_converge_thin_invocation(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
         },
       )
       let local = gunbc.host.host_effect_realize.host_effect_apply(
@@ -109,7 +109,7 @@ test fn witness_emit_artifact_transport_dispatches_the_typed_thin_run() -> Bool 
         evidence: gunbc.host.host_effect.host_effect_identity_evidence,
         transport: gunbc.host.host_effect.EmitArtifactThenThinRun {
           bootstrap: gunbc.host.host_effect.BootstrapFragment { script: "true" },
-          invocation: gunbc.fleet.fleet_converge_apply.fleet_converge_thin_invocation(host: gunbc.fleet.fleet_host_identity.operator_host_srv3),
+          invocation: gunbc.fleet.fleet_converge_apply.fleet_converge_thin_invocation(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
         },
       )
       witness_reconciliation_failure_reason(r: emitted) == witness_reconciliation_failure_reason(r: local)
@@ -122,11 +122,11 @@ test fn witness_emit_artifact_transport_dispatches_the_typed_thin_run() -> Bool 
 }
 
 test fn witness_thin_invocation_argv_derives_from_the_converge_shape_authority() -> Bool {
-  let expected = ["gunbc", "converge", "--host", gunbc.fleet.fleet_host_identity.operator_host_srv3 as String]
-  gunbc.fleet.fleet_converge_apply.fleet_converge_thin_invocation(host: gunbc.fleet.fleet_host_identity.operator_host_srv3).argv == expected
-    && gunbc.fleet.fleet_converge_apply.fleet_converge_thin_invocation(host: gunbc.fleet.fleet_host_identity.operator_host_srv3).argv
+  let expected = ["gunbc", "converge", "--host", gunbc.fleet.fleet_host_identity.operator_host_74c35a as String]
+  gunbc.fleet.fleet_converge_apply.fleet_converge_thin_invocation(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a).argv == expected
+    && gunbc.fleet.fleet_converge_apply.fleet_converge_thin_invocation(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a).argv
     == concat(
       [gunbc.cli_invoke.gunbc_bin_name],
-      gunbc.cli_invoke.invocation_words_bare(words: gunbc.cli_invoke.gunbc_converge_invocation_words(host: gunbc.fleet.fleet_host_identity.operator_host_srv3 as String))
+      gunbc.cli_invoke.invocation_words_bare(words: gunbc.cli_invoke.gunbc_converge_invocation_words(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a as String))
     )
 }
