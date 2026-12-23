@@ -280,7 +280,7 @@ pub fn census_declaration_identity(
     }
 }
 
-pub fn data_value_is_callable(n: Rc<Node>) -> bool {
+pub fn data_value_annotation_is_arrow(n: Rc<Node>) -> bool {
     match n.type_annotation.clone() {
         Some(ann) => (ann.connective.clone() == Connective::Arrow),
         std::option::Option::None => match n.inferred.clone().as_deref().cloned() {
@@ -304,7 +304,7 @@ pub fn callable_kind_admits(node: Rc<Node>, admit_data_values: bool) -> bool {
                 crate::v1_compiler_infer_items::ItemKind::ServiceItem => false,
                 crate::v1_compiler_infer_items::ItemKind::ResourceItem => false,
                 crate::v1_compiler_infer_items::ItemKind::DataItem => {
-                    (admit_data_values.clone() && data_value_is_callable(node.clone()))
+                    (admit_data_values.clone() && data_value_annotation_is_arrow(node.clone()))
                 }
                 crate::v1_compiler_infer_items::ItemKind::FnItem => true,
                 crate::v1_compiler_infer_items::ItemKind::OtherItem => true,
