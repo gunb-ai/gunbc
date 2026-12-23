@@ -109,13 +109,13 @@ test fn a_pure_handler_whose_startup_alone_demands_an_admitted_effect_is_admitte
 
 test fn a_program_reference_to_an_undeclared_descriptor_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   nipw_provider_unavailable(fixture: nipw_run(entry_source: nipw_with(descriptor: "", driver_program: nipw_program_ref(), ingress: nipw_ingress, handler: nipw_default_handler(), extra: "", imports: ""), peers: []),
-    subject: "nipw.serve.program -- its module does not declare it"
+    subject: "nipw.serve.program"
   )
 }
 
 test fn a_program_reference_to_a_module_outside_the_source_pool_refuses_at_closure_acquisition() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   nipw_provider_unavailable(fixture: nipw_run(entry_source: nipw_with(descriptor: nipw_default_descriptor(module_path: "nipw.serve"), driver_program: nipw_ref(module_path: "nipw.elsewhere", decl_name: "program"), ingress: nipw_ingress, handler: nipw_default_handler(), extra: "", imports: ""), peers: []),
-    subject: "nipw.elsewhere.program -- its module is not in the source pool"
+    subject: "nipw.elsewhere.program"
   )
 }
 
@@ -231,7 +231,7 @@ test fn a_program_reference_built_from_a_homonym_of_declaration_ref_refuses() ->
 fn nipw_provider_unavailable(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest, subject: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: fixture,
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("GeneratedProviderUnavailable"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("GeneratedProviderUnavailable"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_is(subject_name: subject), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
     cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 1,
     measure: gunbc.instruments.multi_module_compile_fixture.measure_rows()
@@ -262,7 +262,7 @@ test fn descriptor_and_handler_modules_named_only_by_declaration_refs_join_the_c
 test fn a_handler_reference_whose_module_is_outside_the_source_pool_refuses_at_closure_acquisition() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   nipw_provider_unavailable(fixture: nipw_run(entry_source: nipw_reference_only_entry_source,
     peers: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "nipw/program.dag", content: nipw_descriptor_module_source(handler_module: "nipw.absent_handlers"))]),
-    subject: "nipw.absent_handlers.handle -- its module is not in the source pool"
+    subject: "nipw.absent_handlers.handle"
   )
 }
 
@@ -270,6 +270,6 @@ test fn a_handler_reference_to_a_declaration_its_module_lacks_refuses_at_closure
   let program = gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "nipw/program.dag", content: nipw_descriptor_module_source(handler_module: "nipw.handlers"))
   let handlers = gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(path: "nipw/handlers.dag", content: "module nipw.handlers\nfn unrelated() -> String \{\n  \"unrelated\"\n\}\n")
   nipw_provider_unavailable(fixture: nipw_run(entry_source: nipw_reference_only_entry_source, peers: [program, handlers]),
-    subject: "nipw.handlers.handle -- its module does not declare it"
+    subject: "nipw.handlers.handle"
   )
 }
