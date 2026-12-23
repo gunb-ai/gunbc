@@ -51,3 +51,21 @@ test fn qualified_present_requires_the_declared_payload() -> gunbc.instruments.m
     expected_class: "TypeMismatch" as std.types.NonEmptyStr
   )
 }
+
+test fn none_seeded_fold_accepts_its_first_present_payload() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    fixture: gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+      modules: [
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "std/optional.dag",
+          content: "module std.optional\ntype Optional<T> = Absent | Present { value: T }\n"
+        ),
+        gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+          path: "reader.dag",
+          content: "module reader\nfn first_label(xs: List<String>) -> String? {\n  fold(xs, init: none, f: (acc, x) =>\n    match acc {\n      std.optional.Present { value: v } => acc\n      std.optional.Absent => std.optional.Present { value: x }\n    })\n}\n"
+        )
+      ],
+      entry: "reader.dag"
+    )
+  )
+}
