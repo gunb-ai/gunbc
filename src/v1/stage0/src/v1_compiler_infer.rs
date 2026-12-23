@@ -2513,7 +2513,7 @@ pub fn record_lit_expected_fields(
             std::option::Option::None => match variant_owner_node(scope.clone(), tn.clone()) {
                 Some(parent) => match crate::v1_std_core::find_child_named(
                     parent.clone(),
-                    tn.clone(),
+                    crate::v1_std_core::qualified_last_segment(tn.clone()),
                     scope.type_env.source_indices.clone(),
                 ) {
                     Some(variant) => variant.children.clone(),
@@ -7747,7 +7747,6 @@ pub fn structured_application_record_lit_nominal_name(
 pub fn structured_application_lit_is_declared_optional_variant(
     formal: Rc<Node>,
     lit_name: String,
-    actual_expr: Rc<Node>,
     scope: Rc<InferScope>,
 ) -> bool {
     {
@@ -7761,86 +7760,13 @@ pub fn structured_application_lit_is_declared_optional_variant(
                 crate::v1_std_core::with_required_cardinality(formal.clone())
             }
         };
-        if (formal.return_cardinality.clone() != crate::v1_std_core::Cardinality::CardOptional) {
-            crate::v1_std_core::has_child_named(
-                formal_resolved.clone(),
-                lit_name.clone(),
-                source_indices.clone(),
-            )
-        } else {
-            if ((lit_name.clone() == "Present".to_string())
-                || (lit_name.clone() == "Absent".to_string()))
-            {
-                true
-            } else {
-                if crate::v1_compiler_infer_patterns::qualified_constructor_is_std_optional(
-                    lit_name.clone(),
-                    scope.type_env.clone(),
-                ) {
-                    structured_application_qualified_optional_payload_matches(
-                        formal.clone(),
-                        actual_expr,
-                        scope.clone(),
-                    )
-                } else {
-                    crate::v1_std_core::has_child_named(
-                        formal_resolved.clone(),
-                        lit_name.clone(),
-                        source_indices.clone(),
-                    )
-                }
-            }
-        }
-    }
-}
-
-pub fn structured_application_qualified_optional_payload_matches(
-    formal: Rc<Node>,
-    actual_expr: Rc<Node>,
-    scope: Rc<InferScope>,
-) -> bool {
-    {
-        let source_indices = scope.type_env.source_indices.clone();
-        let value_inits = Rc::new({
-            let mut __result = Vec::new();
-            for ci in actual_expr.children.clone().iter().cloned() {
-                if (crate::v1_std_core::field_init_node_name_at(ci.clone(), source_indices.clone())
-                    == "value".to_string())
-                {
-                    __result.push(ci);
-                }
-            }
-            __result
-        });
-        if ((value_inits.clone().len() as i64) != 1) {
+        if ((formal.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional)
+            && ((lit_name.clone() == "Present".to_string())
+                || (lit_name.clone() == "Absent".to_string())))
+        {
             true
         } else {
-            match value_inits.clone().first().cloned() {
-                Some(ci) => match infer_expr_body(
-                    crate::v1_std_core::field_init_node_value(ci.clone()),
-                    scope.clone(),
-                    std::option::Option::None,
-                )
-                .typed
-                .inferred
-                .clone()
-                .as_deref()
-                .cloned()
-                {
-                    Some(crate::v1_std_core::InferredNode::Resolved {
-                        node: payload_type, ..
-                    }) => crate::v1_compiler_infer_types::node_type_compatible(
-                        crate::v1_std_core::with_required_cardinality(formal),
-                        payload_type.clone(),
-                        source_indices.clone(),
-                        Rc::new(TextJudgment::TextJudgedIn {
-                            env: scope.type_env.clone(),
-                        }),
-                    ),
-                    _ => true,
-                },
-                std::option::Option::None => true,
-            }
+            crate::v1_std_core::has_child_named(formal_resolved, lit_name.clone(), source_indices)
         }
     }
 }
@@ -10716,7 +10642,7 @@ pub fn structured_application_site_type_mismatch_with_peeled(
                                             } else {
                                                 {
                                                     let lit_nominal = structured_application_record_lit_nominal_name(lit_name.clone(), scope.clone());
-                                                    if ((lit_name.clone() == "".to_string()) || structured_application_lit_is_declared_optional_variant(formal.clone(), lit_name.clone(), actual_expr.clone(), scope.clone())) {
+                                                    if ((lit_name.clone() == "".to_string()) || structured_application_lit_is_declared_optional_variant(formal.clone(), lit_name.clone(), scope.clone())) {
                                     false
                                 } else {
                                     if match record_lit_alias_struct_expansion(lit_name.clone(), scope.clone()) {
@@ -21330,7 +21256,6 @@ if type_node_is_established(cpt.clone(), scope.type_env.source_indices.clone()) 
     }
 }
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct VariantConstructorOwner {
     pub parent: Rc<crate::v1_std_core::Node>,
     pub variant_name: String,

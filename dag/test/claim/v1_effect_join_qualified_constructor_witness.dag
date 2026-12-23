@@ -164,7 +164,7 @@ test fn qualified_positional_constructor_under_shadowing_resolves_per_module() -
 }
 
 test fn qualified_positional_constructor_with_cross_module_payload_is_refused() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vepc_manifest_two(vepc_pair_a, vepc_pair_b, "zz/specimen/crosser.dag", vepc_consumer_cross_payload), selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("TypeMismatch"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "ZzBoxB"), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vepc_manifest_two(vepc_pair_a, vepc_pair_b, "zz/specimen/crosser.dag", vepc_consumer_cross_payload), selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("DeclaredTypeNotInhabited"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "ZzBoxB"), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 test fn bare_positional_constructor_shape_is_unchanged() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
@@ -185,4 +185,59 @@ test fn qualified_positional_wrong_arity_is_refused() -> gunbc.instruments.multi
 
 test fn qualified_function_call_stays_a_call() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vepc_manifest_one(vepc_fns, "zz/specimen/consumer.dag", vepc_consumer_fns), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+data vepc_gen_owner: String = join([
+  "module zz.specimen.gen",
+  "",
+  "type ZzBoxA { n: Int }",
+  "",
+  "type ZzGenSum<T> = ZzPos(ZzBoxA) | ZzOther(T)"
+], "\n")
+
+data vepc_foreign: String = join([
+  "module zz.specimen.foreign",
+  "",
+  "type ZzBoxB { m: Int }"
+], "\n")
+
+data vepc_consumer_shadow_generic_right: String = join([
+  "module zz.specimen.consumer",
+  "",
+  "type LocalShadow = ZzPos(Int) | LocalNil",
+  "",
+  "fn shadowed_right(b: zz.specimen.gen.ZzBoxA) -> Int {",
+  "  let v = zz.specimen.gen.ZzPos(b)",
+  "  1",
+  "}"
+], "\n")
+
+data vepc_consumer_shadow_generic_wrong: String = join([
+  "module zz.specimen.consumer",
+  "",
+  "type LocalShadow = ZzPos(Int) | LocalNil",
+  "",
+  "fn shadowed_wrong(w: zz.specimen.foreign.ZzBoxB) -> Int {",
+  "  let v = zz.specimen.gen.ZzPos(w)",
+  "  1",
+  "}"
+], "\n")
+
+fn vepc_manifest_gen_foreign_consumer(gen_source: String, foreign_source: String, consumer_path: String, consumer_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
+    [
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("zz/specimen/gen.dag", gen_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("zz/specimen/foreign.dag", foreign_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(consumer_path, consumer_source)
+    ],
+    consumer_path
+  )
+}
+
+test fn qualified_positional_generic_under_shadowing_accepts_the_right_payload() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vepc_manifest_gen_foreign_consumer(vepc_gen_owner, vepc_foreign, "zz/specimen/consumer.dag", vepc_consumer_shadow_generic_right), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn qualified_positional_generic_under_shadowing_refuses_the_wrong_payload() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: vepc_manifest_gen_foreign_consumer(vepc_gen_owner, vepc_foreign, "zz/specimen/consumer.dag", vepc_consumer_shadow_generic_wrong), selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(class_filter: gunbc.instruments.multi_module_compile_fixture.class_is("DeclaredTypeNotInhabited"), subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_contains(subject_substring: "ZzBoxB"), severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
