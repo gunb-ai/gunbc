@@ -22,9 +22,6 @@
 //! NOT A FALLBACK. Admission only delays the client; it never runs anything here instead, and a
 //! malformed cap refuses (exit 2) rather than silently running uncapped.
 
-use crate::source_layout_seed_projection_generated::{
-    LAYOUT_DAG_SOURCE_ROOT, LAYOUT_V2_SOURCE_ROOT,
-};
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -681,10 +678,7 @@ impl RemoteClientProgram {
             super::source_layout_lookup::module_storage_relative(REMOTE_BUILD_CLIENT_MODULE)
                 .map_err(|_| format!("no source path for {REMOTE_BUILD_CLIENT_MODULE}"))?;
         Ok(Self {
-            source_roots: vec![
-                LAYOUT_DAG_SOURCE_ROOT.to_string(),
-                LAYOUT_V2_SOURCE_ROOT.to_string(),
-            ],
+            source_roots: vec!["dag".to_string(), "src/v2".to_string()],
             entry_path,
             qualified_declaration: format!(
                 "{REMOTE_BUILD_CLIENT_MODULE}.{REMOTE_BUILD_CLIENT_ENTRY_DECL}"

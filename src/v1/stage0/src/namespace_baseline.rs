@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::cli_run::DAG_PARSE_SWEEP_ROOTS;
-use crate::source_layout_seed_projection_generated::LAYOUT_DAG_SOURCE_ROOT;
+use crate::source_layout_seed_projection_generated::LAYOUT_DEFAULT_TREE_DIRECTORY;
 
 // ---------------------------------------------------------------------------
 // ACQUISITION — git over the workspace, and the two sides of one diff
@@ -147,7 +147,6 @@ const ENVIRONMENT_MODULE_PATH: &str = "dag/extdeps/languages/dag/syntax.dag";
 /// module imports it (`dag_syntax_spec` builds `SyntaxSpec { .. }`), so it is in every closure this
 /// reader ever evaluates -- its absence is itself a refusal.
 const STD_SYNTAX_MODULE: &str = "std.syntax";
-
 /// Why an environment could not be produced for a revision.
 ///
 /// EVERY ARM IS A REFUSAL, NEVER A SUBSTITUTION. The tempting arm when a base environment cannot be
@@ -339,30 +338,31 @@ fn materialize_revision_closure_at(
     dest: &std::path::Path,
 ) -> Result<(), EnvironmentLoadRefusal> {
     let scan = revision_scratch_root("closure-scan");
-    let outcome = materialize_revision_paths(repo, revision, &scan, &[LAYOUT_DAG_SOURCE_ROOT])
-        .and_then(|()| revision_closure_paths_in(&scan, revision, entry_rel))
-        .and_then(|closure| {
-            for rel in &closure {
-                let to = dest.join(rel);
-                if let Some(parent) = to.parent() {
-                    std::fs::create_dir_all(parent).map_err(|e| {
+    let outcome =
+        materialize_revision_paths(repo, revision, &scan, &[LAYOUT_DEFAULT_TREE_DIRECTORY])
+            .and_then(|()| revision_closure_paths_in(&scan, revision, entry_rel))
+            .and_then(|closure| {
+                for rel in &closure {
+                    let to = dest.join(rel);
+                    if let Some(parent) = to.parent() {
+                        std::fs::create_dir_all(parent).map_err(|e| {
+                            EnvironmentLoadRefusal::RevisionUnreadable {
+                                revision: revision.to_string(),
+                                step: "create closure directory".to_string(),
+                                cause: format!("{}: {e}", parent.display()),
+                            }
+                        })?;
+                    }
+                    std::fs::copy(scan.join(rel), &to).map_err(|e| {
                         EnvironmentLoadRefusal::RevisionUnreadable {
                             revision: revision.to_string(),
-                            step: "create closure directory".to_string(),
-                            cause: format!("{}: {e}", parent.display()),
+                            step: "copy closure member".to_string(),
+                            cause: format!("{rel}: {e}"),
                         }
                     })?;
                 }
-                std::fs::copy(scan.join(rel), &to).map_err(|e| {
-                    EnvironmentLoadRefusal::RevisionUnreadable {
-                        revision: revision.to_string(),
-                        step: "copy closure member".to_string(),
-                        cause: format!("{rel}: {e}"),
-                    }
-                })?;
-            }
-            Ok(())
-        });
+                Ok(())
+            });
     let _ = std::fs::remove_dir_all(&scan);
     outcome?;
     if !dest.join(entry_rel).exists() {
@@ -380,8 +380,9 @@ pub fn revision_closure_paths(
     entry_rel: &str,
 ) -> Result<BTreeSet<String>, EnvironmentLoadRefusal> {
     let scan = revision_scratch_root("closure-scan");
-    let outcome = materialize_revision_paths(repo, revision, &scan, &[LAYOUT_DAG_SOURCE_ROOT])
-        .and_then(|()| revision_closure_paths_in(&scan, revision, entry_rel));
+    let outcome =
+        materialize_revision_paths(repo, revision, &scan, &[LAYOUT_DEFAULT_TREE_DIRECTORY])
+            .and_then(|()| revision_closure_paths_in(&scan, revision, entry_rel));
     let _ = std::fs::remove_dir_all(&scan);
     outcome
 }
@@ -403,7 +404,7 @@ fn revision_closure_paths_in(
         cause,
     };
     let mut declaring: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-    let mut pending = vec![root.join(LAYOUT_DAG_SOURCE_ROOT)];
+    let mut pending = vec![root.join(LAYOUT_DEFAULT_TREE_DIRECTORY)];
     while let Some(dir) = pending.pop() {
         let entries = std::fs::read_dir(&dir)
             .map_err(|e| unreadable("list revision tree", format!("{}: {e}", dir.display())))?;
@@ -736,7 +737,7 @@ fn evaluate_owned_item_in(
             path: entry.display().to_string(),
         });
     }
-    let dag_root = root.join(LAYOUT_DAG_SOURCE_ROOT);
+    let dag_root = root.join(LAYOUT_DEFAULT_TREE_DIRECTORY);
     let entry_display = entry.display().to_string();
     let roots = [dag_root.display().to_string()];
     let resolved = super::demand_acquire::DemandAcquisition::for_entry(

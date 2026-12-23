@@ -833,10 +833,6 @@ pub(super) fn serve_workspace_verification(
 mod tests {
     use super::*;
 
-    use crate::source_layout_seed_projection_generated::{
-        LAYOUT_DAG_SOURCE_ROOT, LAYOUT_V2_SOURCE_ROOT,
-    };
-
     fn serve_manifest(closure: &str) -> Manifest {
         Manifest {
             inputs: None,
@@ -948,14 +944,8 @@ mod tests {
         fs::write(&override_file, &original).unwrap();
         let roots = [
             fixture.to_string_lossy().into_owned(),
-            workspace
-                .join(LAYOUT_DAG_SOURCE_ROOT)
-                .to_string_lossy()
-                .into_owned(),
-            workspace
-                .join(LAYOUT_V2_SOURCE_ROOT)
-                .to_string_lossy()
-                .into_owned(),
+            workspace.join("dag").to_string_lossy().into_owned(),
+            workspace.join("src/v2").to_string_lossy().into_owned(),
         ];
         // Keep the authored closure free of the compiler lens, which has its
         // own v2.std.coercion module with the same basename as the provider.

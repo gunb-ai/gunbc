@@ -180,41 +180,6 @@ test fn the_projection_states_the_default_tree_and_the_governed_roots_as_the_lay
     )
 }
 
-test fn each_governed_root_is_named_by_the_projection_from_its_own_tree_row() -> Bool {
-  let accessors = gunbc.source_layout.layout_governed_root_accessors()
-  std.algebra.length(xs: accessors) == 2
-    && gunbc.source_layout.layout_governed_root_accessor_directories() == gunbc.source_layout.layout_governed_roots()
-    && all(
-      accessors,
-      accessor =>
-        gunbc.source_layout.layout_governed_root_accessor_is_its_tree(accessor: accessor)
-          && std.algebra.string_contains(
-            s: gunbc.source_layout_seed_projection_emit.governed_root_accessor_section(),
-            pattern: concat(
-              concat("pub const ", accessor.const_name),
-              concat(": &str = ", concat(quoted(accessor.directory), ";"))
-            )
-          )
-      )
-    && std.algebra.string_contains(
-      s: gunbc.source_layout_seed_projection_emit.governed_root_accessor_section(),
-      pattern: concat(
-        "pub fn layout_governed_root_directories() -> [&'static str; ",
-        concat(
-          std.integer.int_to_decimal_string(value: std.algebra.length(xs: accessors)),
-          concat("] \{\n    [", concat(accessors.map(accessor => accessor.const_name).join(", "), "]\n\}"))
-        )
-      )
-    )
-}
-
-test fn the_projected_governed_roots_admit_every_row_and_refuse_a_root_outside_the_set() -> Bool {
-  let const_block = gunbc.source_layout_seed_projection_emit.governed_roots_section()
-  let outside = ["", "src", "src/v1", "src/v2compiler", " src/v2", "dag/nested", "dagx", "dag "]
-  all(gunbc.source_layout.layout_governed_roots(), root => std.algebra.string_contains(s: const_block, pattern: quoted(root)))
-    && all(outside, candidate => !std.algebra.string_contains(s: const_block, pattern: quoted(candidate)))
-}
-
 test fn each_identifier_class_section_carries_the_authoritys_ranges() -> Bool {
   let start_ranges = gunbc.source_layout.layout_identifier_start_code_point_ranges()
   let continue_ranges = gunbc.source_layout.layout_identifier_continue_code_point_ranges()
