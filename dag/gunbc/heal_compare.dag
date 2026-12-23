@@ -539,6 +539,15 @@ fn heal_repair_report_for(step: HealRepairStep, generation: Int, report: String)
   }
 }
 
+fn heal_action_is_progress(action: HealRepairAction) -> Bool {
+  match action { WriteProgressReport => true  _ => false }
+}
+
+fn heal_plan_opens_with_progress(actions: List<HealRepairAction>) -> Bool {
+  let first = fold(actions, init: "", f: fn(acc, a) { if acc != "" { acc } else { if heal_action_is_progress(action: a) { "progress" } else { "other" } } })
+  first == "progress"
+}
+
 fn heal_repair_act(action: HealRepairAction, emitted_src: String, work: String, report: String, generation: Int) -> String {
   match action {
     WriteProgressReport =>
@@ -581,7 +590,7 @@ fn heal_repair_verdict(outcome: HealCheckOutcome, generation: Int) -> ProcessExi
     HealNotEmittable { cause: _ } => exit_failure(reason: report)
     HealChecked { work: w, mirrors: _, artifacts: _, findings: fs } =>
       match heal_repair_step(findings: fs, generation: generation) {
-        RepairAtFixedPoint => heal_report_written(work: w, report: heal_repair_report_for(step: RepairAtFixedPoint{}, generation: generation, report: report))
+        RepairAtFixedPoint => heal_report_written(work: w, report: heal_repair_report_for(step: RepairAtFixedPoint, generation: generation, report: report))
         RepairNeedsAuthor { findings: bad } => exit_failure(reason: concat("heal-repair: refused, these findings need an author:\n", join(map(bad, f => heal_finding_line(f: f)), "\n")))
         RepairOutOfGenerations => exit_failure(reason: concat(concat("heal-repair: no fixed point after ", to_string(heal_repair_max_generations)), concat(" generations; still drifting:\n", report)))
         RepairApply { actions: acts } => {

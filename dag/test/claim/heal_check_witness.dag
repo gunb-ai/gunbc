@@ -187,19 +187,16 @@ test fn neither_polarity_of_the_refusal_admits_the_mirror() -> Bool {
 
 test fn a_repair_of_a_drifted_mirror_ends_with_the_recheck_process() -> Bool {
   let acts = heal_repair_actions(findings: [MirrorDrifted { basename: "a.rs" }], generation: 2)
-  match acts {
-    [] => false
-    [WriteProgressReport, ...] => match list_last(xs: acts) {
+  heal_plan_opens_with_progress(actions: acts)
+    && match list_last(xs: acts) {
       Present { value: a } => match a { RecheckInFreshProcess { generation: g } => g == 3  _ => false }
       Absent => false
     }
-    _ => false
-  }
 }
 
 test fn each_repair_step_writes_the_report_that_step_owns() -> Bool {
-  let applying = heal_repair_report_for(step: RepairApply { actions: [] }, generation: 4, report: "heal-check: Drifted mirrors=3 artifacts=13 findings=2")
-  let standing = heal_repair_report_for(step: RepairAtFixedPoint{}, generation: 4, report: "heal-check: FixedPoint mirrors=199 artifacts=13")
+  let applying = heal_repair_report_for(step: heal_repair_step(findings: [MirrorDrifted { basename: "a.rs" }], generation: 4), generation: 4, report: "heal-check: Drifted mirrors=3 artifacts=13 findings=2")
+  let standing = heal_repair_report_for(step: heal_repair_step(findings: [], generation: 4), generation: 4, report: "heal-check: FixedPoint mirrors=199 artifacts=13")
   string_contains(s: applying, pattern: "this line is not the verdict")
     && !string_contains(s: applying, pattern: "heal-repair: fixed point")
     && string_contains(s: standing, pattern: "heal-repair: fixed point at generation 4")
