@@ -1,20 +1,23 @@
 module test.claim.front_end_input_parse_consumer
 
-import std.types { Bool, List, String }
+import std.types { Bool, Int, List, Map, String }
 import std.algebra { empty_map, fold_list, map_insert }
 import std.optional { Absent, Present }
-import v2.cli.population_verbs { PopulationBegun, PopulationDeclarationDuplicated, PopulationParse, ReportCounts, parse_verdict_reuse_off, population_member_verdict, population_parse_begin, population_parse_go }
+import v2.cli.population_verbs { PopulationBegun, PopulationDeclarationDuplicated, PopulationParse, ReportCounts, parse_verdict_reuse_off, population_member_verdict, population_parse_begin, population_parse_go, population_parse_member_release }
 import v2.cli.repository_layout { repository_storage_layout }
 import v2.cli.shared_input_view {
   SharedInputFilePresent,
+  SharedInputPresent,
   SharedInputView,
   shared_input_census_phase_tag_count,
-  shared_input_view_tags,
   shared_input_declare,
+  shared_input_read,
+  shared_input_read_of,
   shared_input_retained_files,
   shared_input_retained_lexes,
   shared_input_retained_sources,
   shared_input_view_empty,
+  shared_input_view_tags,
 }
 import v2.compiler.module_acquisition { AcquiredFromFile, AcquiredModule, AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, MemberParse, MemberParseRefused, MemberParses, SourceRootBinding, acquisition_env }
 import v2.compiler.source_authority { ModuleFileRef, module_file_key }
@@ -41,6 +44,12 @@ data fixture_fe_roster_name: String = "gunbc.rung_drop.roster"
 data fixture_fe_alpha_relative: String = "gunbc/rung_drop/fe_alpha_row.dag"
 
 data fixture_fe_beta_relative: String = "gunbc/rung_drop/fe_beta_row.dag"
+
+data fixture_fe_single_row: String = "gunbc.guarantee_stall.fe_single_row"
+
+data fixture_fe_guarantee_roster: String = "gunbc.guarantee_stall.roster"
+
+data fixture_fe_single_relative: String = "gunbc/guarantee_stall/fe_single_row.dag"
 
 fn bindings_at(root: String) -> List<SourceRootBinding> {
   [SourceRootBinding { tree: DagTree {}, host_directory: root }]
@@ -108,17 +117,8 @@ fn fe_beta_key() -> String {
   module_file_key(file: ModuleFileRef { tree: DagTree {}, relative_path: fixture_fe_beta_relative })
 }
 
-fn fe_walk(names: List<String>, f: fn(PopulationParse, SharedInputView) -> Bool) -> Bool {
-  with_env_at(root: fixture_roster_root, f: fn(env) {
-    begin_tally(fn(tally) {
-      let step = population_parse_go(view: shared_input_declare(view: shared_input_view_empty(env: env), names: names), pending: names, tally: tally)
-      f(step.tally, step.view)
-    })
-  })
-}
-
-fn fe_row_first_names() -> List<String> {
-  [fixture_fe_row_alpha, fixture_fe_row_beta, fixture_fe_roster_name]
+fn fe_single_key() -> String {
+  module_file_key(file: ModuleFileRef { tree: DagTree {}, relative_path: fixture_fe_single_relative })
 }
 
 fn key_phase_count(view: SharedInputView, name: String, phase: String) -> Int {
@@ -131,49 +131,94 @@ fn nothing_resides(view: SharedInputView) -> Bool {
     && shared_input_retained_lexes(view: view) == 0
 }
 
+fn name_set(names: List<String>) -> Map<String, Bool> {
+  fold_list(xs: names, empty: empty_map(), cons: fn(acc, name) { map_insert(m: acc, key: name, value: true) })
+}
+
+fn release_member(view: SharedInputView, name: String, pending: List<String>, consumed: List<String>, f: fn(SharedInputView) -> Bool) -> Bool {
+  match shared_input_read_of(view: view, name: name) {
+    SharedInputPresent { member: member } =>
+      f(population_parse_member_release(view: view, name: name, member: member, pending_names: name_set(names: pending), consumed: name_set(names: consumed)))
+    _ => false
+  }
+}
+
 test fn the_parse_walk_serves_derived_roster_siblings_from_held_bytes_holds() -> Bool {
-  fe_walk(fe_row_first_names(), fn(tally, view) {
-    tally.parsed == 3
-      && key_phase_count(view: view, name: fixture_fe_row_alpha, phase: "read") == 1
-      && key_phase_count(view: view, name: fixture_fe_row_beta, phase: "read") == 1
-      && key_phase_count(view: view, name: fixture_fe_roster_name, phase: "read") == 1
-      && key_phase_count(view: view, name: fe_alpha_key(), phase: "derived_row_read") == 1
-      && key_phase_count(view: view, name: fe_beta_key(), phase: "derived_row_read") == 1
-      && key_phase_count(view: view, name: fe_alpha_key(), phase: "read") == 0
-      && key_phase_count(view: view, name: fe_beta_key(), phase: "read") == 0
-      && key_phase_count(view: view, name: fe_alpha_key(), phase: "file_reuse") == 0
-      && key_phase_count(view: view, name: fe_beta_key(), phase: "file_reuse") == 0
-      && key_phase_count(view: view, name: fixture_fe_row_alpha, phase: "tokenize") == 1
-      && key_phase_count(view: view, name: fixture_fe_row_beta, phase: "tokenize") == 1
-      && key_phase_count(view: view, name: fixture_fe_roster_name, phase: "tokenize") == 1
+  with_env_at(root: fixture_roster_root, f: fn(env) {
+    begin_tally(fn(tally) {
+      let names = [fixture_fe_single_row, fixture_fe_guarantee_roster]
+      let step = population_parse_go(view: shared_input_declare(view: shared_input_view_empty(env: env), names: names), pending: names, tally: tally)
+      step.tally.parsed == 2
+        && key_phase_count(view: step.view, name: fixture_fe_single_row, phase: "read") == 1
+        && key_phase_count(view: step.view, name: fixture_fe_guarantee_roster, phase: "read") == 1
+        && key_phase_count(view: step.view, name: fixture_fe_single_row, phase: "tokenize") == 1
+        && key_phase_count(view: step.view, name: fixture_fe_guarantee_roster, phase: "tokenize") == 1
+        && key_phase_count(view: step.view, name: fe_single_key(), phase: "derived_row_read") == 1
+        && key_phase_count(view: step.view, name: fe_single_key(), phase: "read") == 0
+        && key_phase_count(view: step.view, name: fe_single_key(), phase: "file_reuse") == 0
+        && nothing_resides(view: step.view)
+    })
   })
 }
 
-test fn nothing_resides_after_the_walk_releases_the_roster_and_its_inputs_holds() -> Bool {
-  fe_walk(fe_row_first_names(), fn(tally, view) { tally.parsed == 3 && nothing_resides(view: view) })
-}
-
 test fn a_roster_demanded_first_leaves_its_rows_to_be_served_from_retained_bytes_holds() -> Bool {
-  fe_walk([fixture_fe_roster_name, fixture_fe_row_beta, fixture_fe_row_alpha], fn(tally, view) {
-    tally.parsed == 3
-      && key_phase_count(view: view, name: fe_alpha_key(), phase: "read") == 1
-      && key_phase_count(view: view, name: fe_beta_key(), phase: "read") == 1
-      && key_phase_count(view: view, name: fe_alpha_key(), phase: "file_reuse") == 1
-      && key_phase_count(view: view, name: fe_beta_key(), phase: "file_reuse") == 1
-      && key_phase_count(view: view, name: fixture_fe_row_alpha, phase: "read") == 1
-      && key_phase_count(view: view, name: fixture_fe_row_beta, phase: "read") == 1
-      && key_phase_count(view: view, name: fixture_fe_row_alpha, phase: "tokenize") == 1
-      && key_phase_count(view: view, name: fixture_fe_row_beta, phase: "tokenize") == 1
-      && nothing_resides(view: view)
+  with_env_at(root: fixture_roster_root, f: fn(env) {
+    let names = [fixture_fe_roster_name, fixture_fe_row_beta, fixture_fe_row_alpha]
+    let view = shared_input_declare(view: shared_input_view_empty(env: env), names: names)
+    let roster_view = shared_input_read(view: view, name: fixture_fe_roster_name)
+    release_member(view: roster_view, name: fixture_fe_roster_name, pending: names, consumed: [], f: fn(released) {
+      let beta_view = shared_input_read(view: released, name: fixture_fe_row_beta)
+      release_member(view: beta_view, name: fixture_fe_row_beta, pending: names, consumed: [fixture_fe_roster_name], f: fn(after_beta) {
+        let alpha_view = shared_input_read(view: after_beta, name: fixture_fe_row_alpha)
+        release_member(view: alpha_view, name: fixture_fe_row_alpha, pending: names, consumed: [fixture_fe_roster_name, fixture_fe_row_beta], f: fn(done) {
+          key_phase_count(view: done, name: fe_alpha_key(), phase: "read") == 1
+            && key_phase_count(view: done, name: fe_beta_key(), phase: "read") == 1
+            && key_phase_count(view: done, name: fe_alpha_key(), phase: "file_reuse") == 1
+            && key_phase_count(view: done, name: fe_beta_key(), phase: "file_reuse") == 1
+            && key_phase_count(view: done, name: fixture_fe_row_alpha, phase: "read") == 1
+            && key_phase_count(view: done, name: fixture_fe_row_beta, phase: "read") == 1
+            && key_phase_count(view: done, name: fixture_fe_roster_name, phase: "read") == 1
+            && shared_input_census_phase_tag_count(view: done, allowed: ["tokenize"]) == 0
+            && nothing_resides(view: done)
+        })
+      })
+    })
   })
 }
 
 test fn a_walk_that_never_demands_the_unseen_sibling_still_leaves_nothing_resident_holds() -> Bool {
-  fe_walk([fixture_fe_row_alpha, fixture_fe_roster_name], fn(tally, view) {
-    tally.parsed == 2
-      && key_phase_count(view: view, name: fe_beta_key(), phase: "read") == 1
-      && key_phase_count(view: view, name: fe_alpha_key(), phase: "derived_row_read") == 1
-      && nothing_resides(view: view)
+  with_env_at(root: fixture_roster_root, f: fn(env) {
+    let names = [fixture_fe_row_alpha, fixture_fe_roster_name]
+    let view = shared_input_declare(view: shared_input_view_empty(env: env), names: names)
+    let alpha_view = shared_input_read(view: view, name: fixture_fe_row_alpha)
+    release_member(view: alpha_view, name: fixture_fe_row_alpha, pending: names, consumed: [], f: fn(released) {
+      let roster_view = shared_input_read(view: released, name: fixture_fe_roster_name)
+      release_member(view: roster_view, name: fixture_fe_roster_name, pending: names, consumed: [fixture_fe_row_alpha], f: fn(done) {
+        key_phase_count(view: done, name: fe_beta_key(), phase: "read") == 1
+          && key_phase_count(view: done, name: fe_alpha_key(), phase: "derived_row_read") == 1
+          && key_phase_count(view: done, name: fe_alpha_key(), phase: "file_reuse") == 0
+          && nothing_resides(view: done)
+      })
+    })
+  })
+}
+
+test fn a_release_keeps_only_the_siblings_still_owed_by_the_pending_list_holds() -> Bool {
+  with_env_at(root: fixture_roster_root, f: fn(env) {
+    let names = [fixture_fe_roster_name, fixture_fe_row_beta]
+    let view = shared_input_declare(view: shared_input_view_empty(env: env), names: names)
+    let roster_view = shared_input_read(view: view, name: fixture_fe_roster_name)
+    release_member(view: roster_view, name: fixture_fe_roster_name, pending: names, consumed: [], f: fn(released) {
+      let beta_view = shared_input_read(view: released, name: fixture_fe_row_beta)
+      release_member(view: beta_view, name: fixture_fe_row_beta, pending: names, consumed: [fixture_fe_roster_name], f: fn(done) {
+        key_phase_count(view: done, name: fe_beta_key(), phase: "read") == 1
+          && key_phase_count(view: done, name: fe_beta_key(), phase: "file_reuse") == 1
+          && key_phase_count(view: done, name: fe_alpha_key(), phase: "read") == 1
+          && key_phase_count(view: done, name: fe_alpha_key(), phase: "file_reuse") == 0
+          && shared_input_census_phase_tag_count(view: done, allowed: ["tokenize"]) == 0
+          && nothing_resides(view: done)
+      })
+    })
   })
 }
 
