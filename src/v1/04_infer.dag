@@ -5875,7 +5875,7 @@ fn callable_applied_argument_disagrees(
     else {
       callable_applied_position_disagrees(
         left: left, right: right,
-        owner: owner, env: env, source_indices: source_indices, inside_instantiation: false)
+        owner: owner, env: env, source_indices: source_indices)
     }
   }
 }
@@ -5919,7 +5919,7 @@ fn callable_applied_position_pair_disagrees(
     else {
       callable_applied_position_disagrees(
         left: left, right: right,
-        owner: owner, env: env, source_indices: source_indices, inside_instantiation: true)
+        owner: owner, env: env, source_indices: source_indices)
     }
   }
 }
@@ -5927,16 +5927,10 @@ fn callable_applied_position_pair_disagrees(
 fn callable_applied_position_cross_head_disagrees(
   left: Node,
   right: Node,
-  inside_instantiation: Bool,
   env: TypeEnv,
   source_indices: Map<String, NewlineIndex>
 ) -> Bool {
-  let judged = !node_type_compatible(left: left, right: right, source_indices: source_indices, text: TextJudgedIn { env: env })
-  if inside_instantiation {
-    if (left.declaration != none) && (right.declaration != none) { true }
-    else { judged }
-  }
-  else { judged }
+  !node_type_compatible(left: left, right: right, source_indices: source_indices, text: TextJudgedIn { env: env })
 }
 
 fn callable_settled_instantiation_args_disagree(
@@ -5963,14 +5957,13 @@ fn callable_applied_position_disagrees(
   right: Node,
   owner: Node,
   env: TypeEnv,
-  source_indices: Map<String, NewlineIndex>,
-  inside_instantiation: Bool
+  source_indices: Map<String, NewlineIndex>
 ) -> Bool {
   match settled_type(n: left, source_indices: source_indices, env: env, fuel: 16) {
-    Absent => callable_applied_position_cross_head_disagrees(left: left, right: right, inside_instantiation: inside_instantiation, env: env, source_indices: source_indices)
+    Absent => callable_applied_position_cross_head_disagrees(left: left, right: right, env: env, source_indices: source_indices)
     Present { value: left_settled } =>
       match settled_type(n: right, source_indices: source_indices, env: env, fuel: 16) {
-        Absent => callable_applied_position_cross_head_disagrees(left: left, right: right, inside_instantiation: inside_instantiation, env: env, source_indices: source_indices)
+        Absent => callable_applied_position_cross_head_disagrees(left: left, right: right, env: env, source_indices: source_indices)
         Present { value: right_settled } =>
           if declaration_ref_eq(a: left_settled.head, b: right_settled.head) {
             callable_settled_instantiation_args_disagree(
