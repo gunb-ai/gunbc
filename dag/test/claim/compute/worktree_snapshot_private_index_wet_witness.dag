@@ -5,8 +5,8 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Re
 
 fn wet_git(repo: String, args: std.types.List<String>) -> String? {
   match gunbc.compute.test_run.test_exec(git: "git", workdir: repo, args: args) {
-    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
-    gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => std.optional.Present { value: stdout }
+    gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+    gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => std.optional.Present { value: stdout }
   }
 }
 
@@ -49,9 +49,9 @@ fn wet_snapshot_holds(repo: String) -> Bool {
       let b = wet_git(repo: repo, args: ["show", concat(commit, ":b.txt")])
       let leftovers = match wet_git(repo: repo, args: ["rev-parse", "--absolute-git-dir"]) {
         std.optional.Absent => "unread"
-        std.optional.Present { value: git_dir } => match gunbc.compute.work_provider_local.compute_exec(program: "/usr/bin/env", workdir: repo, args: ["find", std.algebra.trim(s: git_dir), "-maxdepth", "1", "-name", "gunbc-snapshot-index.*"]) {
-          gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => "unread"
-          gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => std.algebra.trim(s: stdout)
+        std.optional.Present { value: git_dir } => match gunbc.compute.compute_exec.compute_exec(program: "/usr/bin/env", workdir: repo, args: ["find", std.algebra.trim(s: git_dir), "-maxdepth", "1", "-name", "gunbc-snapshot-index.*"]) {
+          gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => "unread"
+          gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => std.algebra.trim(s: stdout)
         }
       }
       before != "unread"
