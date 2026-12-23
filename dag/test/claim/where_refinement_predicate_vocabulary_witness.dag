@@ -290,3 +290,37 @@ test fn w_lower_hex_64_declaration_refuses_the_probe_value() -> Bool {
 test fn w_lower_hex_128_declaration_refuses_the_probe_value() -> Bool {
   !std.content_hash.lower_hex_128(value: "zz") && std.content_hash.lower_hex_128(value: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
 }
+
+data deferred_at_compile_time_reason: String = ": predicate deferred at compile time"
+
+data unenrolled_no_table_row_reason: String = ": predicate not enforced at compile time"
+
+fn probe_reason_rows(p: WherePredicateProbe, reason: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: probe_fixture(p: p),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_subject_contains(
+      subject_substring: reason,
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_advisory()
+    ),
+    cmp: cmp,
+    k: k,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+}
+
+test fn w_deliberate_deferrals_are_observable_as_deferrals() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(
+    probes_of_enforcement(wanted: gunbc.where_refinement_predicate_vocabulary.DeferredAtCompileTime)
+      |> map(p => gunbc.instruments.multi_module_compile_fixture.rows_all([
+           probe_reason_rows(p: p, reason: deferred_at_compile_time_reason, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+           probe_reason_rows(p: p, reason: unenrolled_no_table_row_reason, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)])))
+)
+}
+
+test fn w_unenrolled_spellings_are_observable_as_unenrolled() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all(
+    probes_of_enforcement(wanted: gunbc.where_refinement_predicate_vocabulary.UnenrolledNoTableRow)
+      |> map(p => gunbc.instruments.multi_module_compile_fixture.rows_all([
+           probe_reason_rows(p: p, reason: unenrolled_no_table_row_reason, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1),
+           probe_reason_rows(p: p, reason: deferred_at_compile_time_reason, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)])))
+)
+}
