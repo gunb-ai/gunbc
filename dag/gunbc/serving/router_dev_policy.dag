@@ -1132,8 +1132,8 @@ type RouterDevHostRoster {
 fn router_dev_host_roster() -> std.types.List<RouterDevHostRoster> {
   [
     RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, layout: gunbc.serving.serving_layout.host_6ce85c_layout, namings: router_dev_h11_namings() },
-    RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, layout: gunbc.serving.serving_layout.srv3_layout, namings: router_dev_srv3_namings() },
-    RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_srv4, layout: gunbc.serving.serving_layout.srv4_layout, namings: router_dev_srv4_namings() },
+    RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: gunbc.serving.serving_layout.srv3_layout, namings: router_dev_srv3_namings() },
+    RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: gunbc.serving.serving_layout.srv4_layout, namings: router_dev_srv4_namings() },
   ]
 }
 
@@ -1164,8 +1164,8 @@ fn router_dev_first_party_for_roster(roster: std.types.List<RouterDevHostRoster>
 fn router_dev_first_party_for(h11: gunbc.serving.serving_layout.ServingLayoutResult, srv3: gunbc.serving.serving_layout.ServingLayoutResult, srv4: gunbc.serving.serving_layout.ServingLayoutResult) -> RouterDevFirstParty {
   router_dev_first_party_for_roster([
     RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, layout: h11, namings: router_dev_h11_namings() },
-    RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, layout: srv3, namings: router_dev_srv3_namings() },
-    RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_srv4, layout: srv4, namings: router_dev_srv4_namings() },
+    RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: srv3, namings: router_dev_srv3_namings() },
+    RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: srv4, namings: router_dev_srv4_namings() },
   ])
 }
 
@@ -1174,8 +1174,8 @@ fn router_dev_first_party() -> RouterDevFirstParty {
 }
 
 fn router_dev_head_shaped() -> std.types.List<RouterDevShaped> {
-  match gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
-    std.optional.Absent => [RouterDevShapeRefused { reason: concat("router head refused: srv1 (the machine ", concat(gunbc.fleet.fleet_host_identity.operator_host_srv1 as String, " that runs the router and its local vLLM head) has no tailnet name, so its engine's address cannot be derived on the fleet tailnet; a router upstream NEVER falls back to a loopback or LAN address — register srv1's hostname (gunbc.hostname_allocation) or take the head off the router route")) }]
+  match gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    std.optional.Absent => [RouterDevShapeRefused { reason: concat("router head refused: srv1 (the machine ", concat(gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String, " that runs the router and its local vLLM head) has no tailnet name, so its engine's address cannot be derived on the fleet tailnet; a router upstream NEVER falls back to a loopback or LAN address — register srv1's hostname (gunbc.hostname_allocation) or take the head off the router route")) }]
     std.optional.Present { value: engine_host } => [
       router_dev_shaped(shape: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile, deployment: gunbc.serving.serving_replica_profile.srv1_vllm_replica_0_profile.id as String), row: (cap, retention, rests) => RouterDevUpstream { name: "srv1-vllm", scheme: UpstreamHttps, host: engine_host as String, port: 18000, tls_name: std.optional.Present { value: "pool-card" }, model: "Qwen3.8-Flash-Next", capacity: cap, max_model_len: 229376, path_prefix: "", retiring_names: [], in_service: true, retention: retention, effort_effects: qwen3_effort_rules(), capacity_rests_on: rests }),
       router_dev_shaped(shape: gunbc.serving.serving_replica_profile.replica_shape_named(p: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile, deployment: gunbc.serving.serving_replica_profile.srv1_vllm_replica_1_profile.id as String), row: (cap, retention, rests) => RouterDevUpstream { name: "srv1-vllm-1", scheme: UpstreamHttps, host: engine_host as String, port: 18001, tls_name: std.optional.Present { value: "pool-card" }, model: "Qwen3.8-Flash-Next", capacity: cap, max_model_len: 229376, path_prefix: "", retiring_names: [], in_service: true, retention: retention, effort_effects: qwen3_effort_rules(), capacity_rests_on: rests }),

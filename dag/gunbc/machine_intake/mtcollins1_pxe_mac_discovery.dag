@@ -4,7 +4,7 @@ module gunbc.machine_intake.mtcollins1_pxe_mac_discovery
 data mtcollins1_pxe_mac_discovery_label: std.types.NonEmptyStr = "mtcollins1 pxe mac-discovery cycle (next-boot PXE override, power cycle, no media, no boot verdict)" as std.types.NonEmptyStr
 
 fn mtcollins1_pxe_mac_discovery_host() -> gunbc.host.managed_host.ManagedHost? {
-  match gunbc.host.managed_host.managed_membership_for(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as std.types.NonEmptyStr) {
+  match gunbc.host.managed_host.managed_membership_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr) {
     std.optional.Absent => none
     std.optional.Present { value: m } => std.optional.Present { value: gunbc.host.managed_host.membership_host(membership: m) }
   }
@@ -190,7 +190,7 @@ fn mtcollins1_pxe_mac_discovery_wet() -> std.process.ProcessExit {
               match gunbc.host.bmc_control_binding.bmc_control_route_account(route: route) {
                 std.optional.Absent => mtcollins1_pxe_mac_discovery_refused(label: label, run_id: run_id, sha: sha, refusal: PreHoldNoManagedAccount)
                 std.optional.Present { value: account } =>
-                  match gunbc.host.managed_host_unit_hold.boot_run_acquire_unit_hold(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, run_id: run_id as std.types.NonEmptyStr, tree: gunbc.host_state_root.host_state_tree()) {
+                  match gunbc.host.managed_host_unit_hold.boot_run_acquire_unit_hold(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df, run_id: run_id as std.types.NonEmptyStr, tree: gunbc.host_state_root.host_state_tree()) {
                     gunbc.host.managed_host_unit_hold.UnitHoldRefused { reason: r } =>
                       mtcollins1_pxe_mac_discovery_finish_without_hold(run_id: run_id, sha: sha, stage: DiscoveryHoldRefused { reason: r as String }, step_exit: std.process.exit_failure(reason: concat(label, concat(": unit hold refused: ", r as String))))
                     gunbc.host.managed_host_unit_hold.UnitHeld { proof: p } =>
