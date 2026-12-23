@@ -481,13 +481,15 @@ fn heal_install_one(basename: String, emitted_src: String, expect_present: Bool)
 }
 
 type HealRepairAction
-  = WriteSeedBuildArtifacts
+  = WriteProgressReport
+  | WriteSeedBuildArtifacts
   | InstallMirror { basename: String, expect_present: Bool }
   | WritePartitionCrates
   | RebuildCompiler
   | RecheckInFreshProcess { generation: Int }
 
 fn heal_repair_actions(findings: List<HealFinding>, generation: Int) -> List<HealRepairAction> {
+  let progress = [WriteProgressReport]
   let artifacts = if any(findings, f => match f { ArtifactDrifted { path: _ } => true  _ => false }) { [WriteSeedBuildArtifacts] } else { [] }
   let mirrors = fold(findings, init: [], f: fn(acc, f) {
     match f {
@@ -497,7 +499,7 @@ fn heal_repair_actions(findings: List<HealFinding>, generation: Int) -> List<Hea
     }
   })
   let partitions = if any(findings, f => match f { PartitionCrateDrifted { path: _ } => true  _ => false }) { [WritePartitionCrates] } else { [] }
-  concat(concat(concat(artifacts, mirrors), partitions), [RebuildCompiler, RecheckInFreshProcess { generation: generation + 1 }])
+  concat(progress, concat(concat(artifacts, mirrors), concat(partitions, [RebuildCompiler, RecheckInFreshProcess { generation: generation + 1 }])))
 }
 
 type HealRepairStep
@@ -528,8 +530,22 @@ fn heal_repair_progress_report(generation: Int, report: String) -> String {
   concat(concat(concat(concat(concat("heal-repair: generation ", to_string(generation)), " is repairing these findings; "), heal_repair_recheck_writes_last), "\n"), report)
 }
 
-fn heal_repair_act(action: HealRepairAction, emitted_src: String) -> String {
+fn heal_repair_report_for(step: HealRepairStep, generation: Int, report: String) -> String {
+  match step {
+    RepairAtFixedPoint => concat(concat("heal-repair: fixed point at generation ", to_string(generation)), "\n") + report,
+    RepairOutOfGenerations => concat(concat("heal-repair: generation ", to_string(generation)), "\n") + report,
+    RepairApply{} => heal_repair_progress_report(generation: generation, report: report),
+    _ => report,
+  }
+}
+
+fn heal_repair_act(action: HealRepairAction, emitted_src: String, work: String, report: String, generation: Int) -> String {
   match action {
+    WriteProgressReport =>
+      match heal_report_written(work: work, report: heal_repair_progress_report(generation: generation, report: report)) {
+        ExitSuccess => ""
+        ExitFailure { code: _, reason: r } => r
+      }
     WriteSeedBuildArtifacts =>
       match main_wet() {
         ExitSuccess => ""
@@ -565,17 +581,16 @@ fn heal_repair_verdict(outcome: HealCheckOutcome, generation: Int) -> ProcessExi
     HealNotEmittable { cause: _ } => exit_failure(reason: report)
     HealChecked { work: w, mirrors: _, artifacts: _, findings: fs } =>
       match heal_repair_step(findings: fs, generation: generation) {
-        RepairAtFixedPoint => heal_report_written(work: w, report: concat(concat(concat("heal-repair: fixed point at generation ", to_string(generation)), "\n"), report))
+        RepairAtFixedPoint => heal_report_written(work: w, report: heal_repair_report_for(step: RepairAtFixedPoint{}, generation: generation, report: report))
         RepairNeedsAuthor { findings: bad } => exit_failure(reason: concat("heal-repair: refused, these findings need an author:\n", join(map(bad, f => heal_finding_line(f: f)), "\n")))
         RepairOutOfGenerations => exit_failure(reason: concat(concat("heal-repair: no fixed point after ", to_string(heal_repair_max_generations)), concat(" generations; still drifting:\n", report)))
         RepairApply { actions: acts } => {
           let emitted_src = heal_join_path(dir: heal_join_path(dir: w, name: "emitted"), name: "src")
-          let written = heal_report_written(work: w, report: heal_repair_progress_report(generation: generation, report: report))
-          let err = fold(acts, init: "", f: fn(e, a) { if e != "" { e } else { heal_repair_act(action: a, emitted_src: emitted_src) } })
+          let err = fold(acts, init: "", f: fn(e, a) { if e != "" { e } else { heal_repair_act(action: a, emitted_src: emitted_src, work: w, report: report, generation: generation) } })
           if err != "" {
             exit_failure(reason: concat(concat(concat("heal-repair: generation ", to_string(generation)), ": "), err))
           } else {
-            written
+            ExitSuccess
           }
         }
       }
