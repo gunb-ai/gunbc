@@ -2220,7 +2220,7 @@ pub fn repeated_direct_call_subject(roots: &[String]) -> Result<Vec<String>, Str
 
 /// How many files one compile starts from. A group that fails before typing is halved, so the size
 /// moves cost and never the answer.
-const MODULES_JUDGED_TOGETHER: usize = 256;
+const MODULES_JUDGED_TOGETHER: usize = 1024;
 
 /// Compile `subject` in groups and hand `judge` each group's context with the modules no earlier
 /// group judged. Shared dependencies are typed once per group.
@@ -2286,6 +2286,9 @@ pub fn judge_each_module_once(
             v1_interpreter::ExecutionMode::Hermetic,
         );
         judge(&ctx, &|f| fresh.contains(&workspace_relative_repo_path(f)));
+        for file in &fresh {
+            println!("JUDGED\t{file}");
+        }
         judged.extend(fresh);
         eprintln!(
             "[judge-each-module-once] judged={} blocked={} of={} typed_here={}",
