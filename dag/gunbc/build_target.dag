@@ -1,32 +1,5 @@
 module gunbc.build_target
 
-import extdeps.bazel.label {
-  Label, RootPackage, TargetName, render_label, label_eq,
-  LabelCanonicalityCause, LabelCanonical, LabelNonCanonical, label_canonicality,
-}
-import extdeps.bazel.test_status {
-  BlazeTestStatus,
-  TestStatusNoStatus, TestStatusPassed, TestStatusTimeout,
-  TestStatusFailed, TestStatusIncomplete,
-  TestStatusFlaky, TestStatusRemoteFailure,
-  TestStatusFailedToBuild, TestStatusHaltedBeforeTesting,
-}
-import extdeps.bazel.build_event_stream { AbortReason }
-import v2.workflow.floor_terminal_ledger {
-  ClaimDisposition,
-  Passed, Failed, KnownRedHeld, KnownRedNowPassing, BudgetRefusedBeforeVerdict,
-  PassedOverBudget, BudgetTerminalWithoutSafetyCause, HostToolUnresolvedBeforeVerdict,
-  RouteGapBeforeVerdict, RuntimeErroredBeforeVerdict, ObservationUnreadableBeforeVerdict, SubjectUnresolvedBeforeVerdict,
-  PanickedBeforeVerdict, NotAttemptedAfterAbort,
-}
-import gunbc.target_binding {
-  TargetProducer,
-  HeadsReadingDifferentialProducer,
-  HeadsReadingDifferentialStanding,
-}
-import std.optional { Optional, Present, Absent }
-import std.types { String, Bool, NonEmptyStr }
-import std.integer { Int }
 
 type TargetKind
   = BuildRule
@@ -34,29 +7,29 @@ type TargetKind
   | AggregateAlias
 
 type BuildTarget {
-  label: Label
+  label: extdeps.bazel.label.Label
   kind: TargetKind
-  dependencies: List<Label>
+  dependencies: List<extdeps.bazel.label.Label>
 }
 
 fn target_identity(t: BuildTarget) -> String {
-  render_label(l: t.label)
+  extdeps.bazel.label.render_label(l: t.label)
 }
 
 fn target_eq(a: BuildTarget, b: BuildTarget) -> Bool {
-  label_eq(a: a.label, b: b.label)
+  extdeps.bazel.label.label_eq(a: a.label, b: b.label)
 }
 
-fn required_aggregate_target_name() -> NonEmptyStr { "required" }
+fn required_aggregate_target_name() -> std.types.NonEmptyStr { "required" }
 
-fn required_aggregate_label() -> Label {
-  Label {
-    package: RootPackage {}
-    target: TargetName { name: required_aggregate_target_name() }
+fn required_aggregate_label() -> extdeps.bazel.label.Label {
+  extdeps.bazel.label.Label {
+    package: extdeps.bazel.label.RootPackage {}
+    target: extdeps.bazel.label.TargetName { name: required_aggregate_target_name() }
   }
 }
 
-fn required_aggregate_target(dependencies: List<Label>) -> BuildTarget {
+fn required_aggregate_target(dependencies: List<extdeps.bazel.label.Label>) -> BuildTarget {
   BuildTarget {
     label: required_aggregate_label()
     kind: AggregateAlias {}
@@ -65,84 +38,84 @@ fn required_aggregate_target(dependencies: List<Label>) -> BuildTarget {
 }
 
 fn is_required_aggregate(t: BuildTarget) -> Bool {
-  label_eq(a: t.label, b: required_aggregate_label())
+  extdeps.bazel.label.label_eq(a: t.label, b: required_aggregate_label())
 }
 
 type BuildStanding
   = TargetCompleted { success: Bool }
-  | TargetAborted { reason: AbortReason }
+  | TargetAborted { reason: extdeps.bazel.build_event_stream.AbortReason }
 
 type TestStanding
   = NotATestTarget
-  | TestRunByFloor { disposition: ClaimDisposition }
-  | TestReportedByBazel { status: BlazeTestStatus }
-  | TestMeasuredByHeadsReadingDifferential { standing: HeadsReadingDifferentialStanding }
+  | TestRunByFloor { disposition: v2.workflow.floor_terminal_ledger.ClaimDisposition }
+  | TestReportedByBazel { status: extdeps.bazel.test_status.BlazeTestStatus }
+  | TestMeasuredByHeadsReadingDifferential { standing: gunbc.target_binding.HeadsReadingDifferentialStanding }
 
 type TargetStanding {
-  target: Label
+  target: extdeps.bazel.label.Label
   build: BuildStanding
   test: TestStanding
 }
 
 type StandingCause
   = BuildDidNotSucceed
-  | BuildWasAborted { reason: AbortReason }
-  | FloorDispositionUnsatisfied { disposition: ClaimDisposition }
-  | BazelTestStatusUnsatisfied { status: BlazeTestStatus }
-  | TestProducerOutsideRequiredAggregate { producer: TargetProducer }
+  | BuildWasAborted { reason: extdeps.bazel.build_event_stream.AbortReason }
+  | FloorDispositionUnsatisfied { disposition: v2.workflow.floor_terminal_ledger.ClaimDisposition }
+  | BazelTestStatusUnsatisfied { status: extdeps.bazel.test_status.BlazeTestStatus }
+  | TestProducerOutsideRequiredAggregate { producer: gunbc.target_binding.TargetProducer }
 
 type StandingVerdict
   = StandingSatisfied
   | StandingUnsatisfied { cause: StandingCause }
 
-fn claim_disposition_verdict(d: ClaimDisposition) -> StandingVerdict {
+fn claim_disposition_verdict(d: v2.workflow.floor_terminal_ledger.ClaimDisposition) -> StandingVerdict {
   match d {
-    Passed => StandingSatisfied {}
-    PassedOverBudget => StandingSatisfied {}
-    KnownRedHeld => StandingSatisfied {}
-    Failed => StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: Failed {} } }
-    KnownRedNowPassing =>
-      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: KnownRedNowPassing {} } }
-    BudgetRefusedBeforeVerdict =>
-      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: BudgetRefusedBeforeVerdict {} } }
-    BudgetTerminalWithoutSafetyCause =>
-      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: BudgetTerminalWithoutSafetyCause {} } }
-    HostToolUnresolvedBeforeVerdict =>
-      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: HostToolUnresolvedBeforeVerdict {} } }
-    RouteGapBeforeVerdict =>
-      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: RouteGapBeforeVerdict {} } }
-    RuntimeErroredBeforeVerdict =>
-      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: RuntimeErroredBeforeVerdict {} } }
-    PanickedBeforeVerdict =>
-      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: PanickedBeforeVerdict {} } }
-    NotAttemptedAfterAbort =>
-      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: NotAttemptedAfterAbort {} } }
-    ObservationUnreadableBeforeVerdict =>
-      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: ObservationUnreadableBeforeVerdict {} } }
-    SubjectUnresolvedBeforeVerdict =>
-      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: SubjectUnresolvedBeforeVerdict {} } }
+    v2.workflow.floor_terminal_ledger.Passed => StandingSatisfied {}
+    v2.workflow.floor_terminal_ledger.PassedOverBudget => StandingSatisfied {}
+    v2.workflow.floor_terminal_ledger.KnownRedHeld => StandingSatisfied {}
+    v2.workflow.floor_terminal_ledger.Failed => StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: v2.workflow.floor_terminal_ledger.Failed {} } }
+    v2.workflow.floor_terminal_ledger.KnownRedNowPassing =>
+      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: v2.workflow.floor_terminal_ledger.KnownRedNowPassing {} } }
+    v2.workflow.floor_terminal_ledger.BudgetRefusedBeforeVerdict =>
+      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: v2.workflow.floor_terminal_ledger.BudgetRefusedBeforeVerdict {} } }
+    v2.workflow.floor_terminal_ledger.BudgetTerminalWithoutSafetyCause =>
+      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: v2.workflow.floor_terminal_ledger.BudgetTerminalWithoutSafetyCause {} } }
+    v2.workflow.floor_terminal_ledger.HostToolUnresolvedBeforeVerdict =>
+      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: v2.workflow.floor_terminal_ledger.HostToolUnresolvedBeforeVerdict {} } }
+    v2.workflow.floor_terminal_ledger.RouteGapBeforeVerdict =>
+      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: v2.workflow.floor_terminal_ledger.RouteGapBeforeVerdict {} } }
+    v2.workflow.floor_terminal_ledger.RuntimeErroredBeforeVerdict =>
+      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: v2.workflow.floor_terminal_ledger.RuntimeErroredBeforeVerdict {} } }
+    v2.workflow.floor_terminal_ledger.PanickedBeforeVerdict =>
+      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: v2.workflow.floor_terminal_ledger.PanickedBeforeVerdict {} } }
+    v2.workflow.floor_terminal_ledger.NotAttemptedAfterAbort =>
+      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: v2.workflow.floor_terminal_ledger.NotAttemptedAfterAbort {} } }
+    v2.workflow.floor_terminal_ledger.ObservationUnreadableBeforeVerdict =>
+      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: v2.workflow.floor_terminal_ledger.ObservationUnreadableBeforeVerdict {} } }
+    v2.workflow.floor_terminal_ledger.SubjectUnresolvedBeforeVerdict =>
+      StandingUnsatisfied { cause: FloorDispositionUnsatisfied { disposition: v2.workflow.floor_terminal_ledger.SubjectUnresolvedBeforeVerdict {} } }
   }
 }
 
-fn blaze_test_status_verdict(s: BlazeTestStatus) -> StandingVerdict {
+fn blaze_test_status_verdict(s: extdeps.bazel.test_status.BlazeTestStatus) -> StandingVerdict {
   match s {
-    TestStatusPassed => StandingSatisfied {}
-    TestStatusNoStatus =>
-      StandingUnsatisfied { cause: BazelTestStatusUnsatisfied { status: TestStatusNoStatus {} } }
-    TestStatusFlaky =>
-      StandingUnsatisfied { cause: BazelTestStatusUnsatisfied { status: TestStatusFlaky {} } }
-    TestStatusTimeout =>
-      StandingUnsatisfied { cause: BazelTestStatusUnsatisfied { status: TestStatusTimeout {} } }
-    TestStatusFailed =>
-      StandingUnsatisfied { cause: BazelTestStatusUnsatisfied { status: TestStatusFailed {} } }
-    TestStatusIncomplete =>
-      StandingUnsatisfied { cause: BazelTestStatusUnsatisfied { status: TestStatusIncomplete {} } }
-    TestStatusRemoteFailure =>
-      StandingUnsatisfied { cause: BazelTestStatusUnsatisfied { status: TestStatusRemoteFailure {} } }
-    TestStatusFailedToBuild =>
-      StandingUnsatisfied { cause: BazelTestStatusUnsatisfied { status: TestStatusFailedToBuild {} } }
-    TestStatusHaltedBeforeTesting =>
-      StandingUnsatisfied { cause: BazelTestStatusUnsatisfied { status: TestStatusHaltedBeforeTesting {} } }
+    extdeps.bazel.test_status.TestStatusPassed => StandingSatisfied {}
+    extdeps.bazel.test_status.TestStatusNoStatus =>
+      StandingUnsatisfied { cause: BazelTestStatusUnsatisfied { status: extdeps.bazel.test_status.TestStatusNoStatus {} } }
+    extdeps.bazel.test_status.TestStatusFlaky =>
+      StandingUnsatisfied { cause: BazelTestStatusUnsatisfied { status: extdeps.bazel.test_status.TestStatusFlaky {} } }
+    extdeps.bazel.test_status.TestStatusTimeout =>
+      StandingUnsatisfied { cause: BazelTestStatusUnsatisfied { status: extdeps.bazel.test_status.TestStatusTimeout {} } }
+    extdeps.bazel.test_status.TestStatusFailed =>
+      StandingUnsatisfied { cause: BazelTestStatusUnsatisfied { status: extdeps.bazel.test_status.TestStatusFailed {} } }
+    extdeps.bazel.test_status.TestStatusIncomplete =>
+      StandingUnsatisfied { cause: BazelTestStatusUnsatisfied { status: extdeps.bazel.test_status.TestStatusIncomplete {} } }
+    extdeps.bazel.test_status.TestStatusRemoteFailure =>
+      StandingUnsatisfied { cause: BazelTestStatusUnsatisfied { status: extdeps.bazel.test_status.TestStatusRemoteFailure {} } }
+    extdeps.bazel.test_status.TestStatusFailedToBuild =>
+      StandingUnsatisfied { cause: BazelTestStatusUnsatisfied { status: extdeps.bazel.test_status.TestStatusFailedToBuild {} } }
+    extdeps.bazel.test_status.TestStatusHaltedBeforeTesting =>
+      StandingUnsatisfied { cause: BazelTestStatusUnsatisfied { status: extdeps.bazel.test_status.TestStatusHaltedBeforeTesting {} } }
   }
 }
 
@@ -160,7 +133,7 @@ fn test_standing_verdict(t: TestStanding) -> StandingVerdict {
     TestRunByFloor { disposition: d } => claim_disposition_verdict(d: d)
     TestReportedByBazel { status: s } => blaze_test_status_verdict(s: s)
     TestMeasuredByHeadsReadingDifferential { standing: _ } => StandingUnsatisfied {
-      cause: TestProducerOutsideRequiredAggregate { producer: HeadsReadingDifferentialProducer {} }
+      cause: TestProducerOutsideRequiredAggregate { producer: gunbc.target_binding.HeadsReadingDifferentialProducer {} }
     }
   }
 }
@@ -173,9 +146,9 @@ fn target_standing_verdict(s: TargetStanding) -> StandingVerdict {
 }
 
 type AggregateFinding
-  = DependencyUnsatisfied { target: Label, cause: StandingCause }
-  | DependencyStandingAbsent { target: Label }
-  | DependencyLabelNotCanonical { target: Label, cause: LabelCanonicalityCause }
+  = DependencyUnsatisfied { target: extdeps.bazel.label.Label, cause: StandingCause }
+  | DependencyStandingAbsent { target: extdeps.bazel.label.Label }
+  | DependencyLabelNotCanonical { target: extdeps.bazel.label.Label, cause: extdeps.bazel.label.LabelCanonicalityCause }
 
 type AggregateStanding
   = AggregateSatisfied { dependency_count: Int }
@@ -188,8 +161,8 @@ type TargetStandingIndex sole_constructor {
 }
 
 type TargetStandingIndexRefusal
-  = StandingLabelNotCanonical { target: Label, cause: LabelCanonicalityCause }
-  | DuplicateTargetStanding { target: Label, standings: List<TargetStanding> }
+  = StandingLabelNotCanonical { target: extdeps.bazel.label.Label, cause: extdeps.bazel.label.LabelCanonicalityCause }
+  | DuplicateTargetStanding { target: extdeps.bazel.label.Label, standings: List<TargetStanding> }
 
 type TargetStandingIndexBuild
   = TargetStandingIndexReady { index: TargetStandingIndex }
@@ -197,36 +170,36 @@ type TargetStandingIndexBuild
 
 type TargetStandingIndexAcc {
   index: TargetStandingIndex
-  refusal: Optional<TargetStandingIndexRefusal>
+  refusal: std.optional.Optional<TargetStandingIndexRefusal>
 }
 
 fn index_standing(acc: TargetStandingIndexAcc, standing: TargetStanding) -> TargetStandingIndexAcc {
   match acc.refusal {
-    Present { value: _ } => acc
-    Absent => match label_canonicality(label: standing.target) {
-      LabelNonCanonical { cause: cause } => TargetStandingIndexAcc {
+    std.optional.Present { value: _ } => acc
+    std.optional.Absent => match extdeps.bazel.label.label_canonicality(label: standing.target) {
+      extdeps.bazel.label.LabelNonCanonical { cause: cause } => TargetStandingIndexAcc {
         index: acc.index
-        refusal: Present {
+        refusal: std.optional.Present {
           value: StandingLabelNotCanonical { target: standing.target, cause: cause }
         }
       }
-      LabelCanonical => {
-        let key = render_label(l: standing.target)
+      extdeps.bazel.label.LabelCanonical => {
+        let key = extdeps.bazel.label.render_label(l: standing.target)
         match lookup(acc.index.standings_by_identity, key) {
-          Present { value: existing } => TargetStandingIndexAcc {
+          std.optional.Present { value: existing } => TargetStandingIndexAcc {
             index: acc.index
-            refusal: Present {
+            refusal: std.optional.Present {
               value: DuplicateTargetStanding {
                 target: standing.target
                 standings: [existing, standing]
               }
             }
           }
-          Absent => TargetStandingIndexAcc {
+          std.optional.Absent => TargetStandingIndexAcc {
             index: TargetStandingIndex {
               standings_by_identity: map_insert(acc.index.standings_by_identity, key, standing)
             }
-            refusal: Absent {}
+            refusal: std.optional.Absent {}
           }
         }
       }
@@ -237,35 +210,35 @@ fn index_standing(acc: TargetStandingIndexAcc, standing: TargetStanding) -> Targ
 fn build_target_standing_index(standings: List<TargetStanding>) -> TargetStandingIndexBuild {
   let empty = TargetStandingIndexAcc {
     index: TargetStandingIndex { standings_by_identity: empty_map() }
-    refusal: Absent {}
+    refusal: std.optional.Absent {}
   }
   let indexed = fold(standings, init: empty, f: fn(acc, standing) {
     index_standing(acc: acc, standing: standing)
   })
   match indexed.refusal {
-    Present { value: cause } => TargetStandingIndexRefused { cause: cause }
-    Absent => TargetStandingIndexReady { index: indexed.index }
+    std.optional.Present { value: cause } => TargetStandingIndexRefused { cause: cause }
+    std.optional.Absent => TargetStandingIndexReady { index: indexed.index }
   }
 }
 
 type TargetStandingLookup
   = TargetStandingFound { standing: TargetStanding }
-  | StandingNotObserved { target: Label }
-  | StandingLookupLabelNotCanonical { target: Label, cause: LabelCanonicalityCause }
+  | StandingNotObserved { target: extdeps.bazel.label.Label }
+  | StandingLookupLabelNotCanonical { target: extdeps.bazel.label.Label, cause: extdeps.bazel.label.LabelCanonicalityCause }
 
-fn target_standing_lookup(index: TargetStandingIndex, target: Label) -> TargetStandingLookup {
-  match label_canonicality(label: target) {
-    LabelNonCanonical { cause: cause } =>
+fn target_standing_lookup(index: TargetStandingIndex, target: extdeps.bazel.label.Label) -> TargetStandingLookup {
+  match extdeps.bazel.label.label_canonicality(label: target) {
+    extdeps.bazel.label.LabelNonCanonical { cause: cause } =>
       StandingLookupLabelNotCanonical { target: target, cause: cause }
-    LabelCanonical =>
-      match lookup(index.standings_by_identity, render_label(l: target)) {
-        Present { value: s } => TargetStandingFound { standing: s }
-        Absent => StandingNotObserved { target: target }
+    extdeps.bazel.label.LabelCanonical =>
+      match lookup(index.standings_by_identity, extdeps.bazel.label.render_label(l: target)) {
+        std.optional.Present { value: s } => TargetStandingFound { standing: s }
+        std.optional.Absent => StandingNotObserved { target: target }
       }
   }
 }
 
-fn dependency_finding(index: TargetStandingIndex, dep: Label) -> List<AggregateFinding> {
+fn dependency_finding(index: TargetStandingIndex, dep: extdeps.bazel.label.Label) -> List<AggregateFinding> {
   match target_standing_lookup(index: index, target: dep) {
     StandingLookupLabelNotCanonical { target: t, cause: c } =>
       [DependencyLabelNotCanonical { target: t, cause: c }]
@@ -325,38 +298,38 @@ fn required_gate_decision(a: AggregateStanding) -> RequiredGateDecision {
   }
 }
 
-fn blaze_test_status_of_claim_disposition(d: ClaimDisposition) -> BlazeTestStatus {
+fn blaze_test_status_of_claim_disposition(d: v2.workflow.floor_terminal_ledger.ClaimDisposition) -> extdeps.bazel.test_status.BlazeTestStatus {
   match d {
-    Passed => TestStatusPassed {}
-    PassedOverBudget => TestStatusPassed {}
-    Failed => TestStatusFailed {}
-    KnownRedHeld => TestStatusFailed {}
-    KnownRedNowPassing => TestStatusPassed {}
-    BudgetRefusedBeforeVerdict => TestStatusTimeout {}
-    BudgetTerminalWithoutSafetyCause => TestStatusIncomplete {}
-    HostToolUnresolvedBeforeVerdict => TestStatusIncomplete {}
-    RouteGapBeforeVerdict => TestStatusIncomplete {}
-    RuntimeErroredBeforeVerdict => TestStatusFailed {}
-    PanickedBeforeVerdict => TestStatusFailed {}
-    NotAttemptedAfterAbort => TestStatusHaltedBeforeTesting {}
-    ObservationUnreadableBeforeVerdict => TestStatusIncomplete {}
-    SubjectUnresolvedBeforeVerdict => TestStatusIncomplete {}
+    v2.workflow.floor_terminal_ledger.Passed => extdeps.bazel.test_status.TestStatusPassed {}
+    v2.workflow.floor_terminal_ledger.PassedOverBudget => extdeps.bazel.test_status.TestStatusPassed {}
+    v2.workflow.floor_terminal_ledger.Failed => extdeps.bazel.test_status.TestStatusFailed {}
+    v2.workflow.floor_terminal_ledger.KnownRedHeld => extdeps.bazel.test_status.TestStatusFailed {}
+    v2.workflow.floor_terminal_ledger.KnownRedNowPassing => extdeps.bazel.test_status.TestStatusPassed {}
+    v2.workflow.floor_terminal_ledger.BudgetRefusedBeforeVerdict => extdeps.bazel.test_status.TestStatusTimeout {}
+    v2.workflow.floor_terminal_ledger.BudgetTerminalWithoutSafetyCause => extdeps.bazel.test_status.TestStatusIncomplete {}
+    v2.workflow.floor_terminal_ledger.HostToolUnresolvedBeforeVerdict => extdeps.bazel.test_status.TestStatusIncomplete {}
+    v2.workflow.floor_terminal_ledger.RouteGapBeforeVerdict => extdeps.bazel.test_status.TestStatusIncomplete {}
+    v2.workflow.floor_terminal_ledger.RuntimeErroredBeforeVerdict => extdeps.bazel.test_status.TestStatusFailed {}
+    v2.workflow.floor_terminal_ledger.PanickedBeforeVerdict => extdeps.bazel.test_status.TestStatusFailed {}
+    v2.workflow.floor_terminal_ledger.NotAttemptedAfterAbort => extdeps.bazel.test_status.TestStatusHaltedBeforeTesting {}
+    v2.workflow.floor_terminal_ledger.ObservationUnreadableBeforeVerdict => extdeps.bazel.test_status.TestStatusIncomplete {}
+    v2.workflow.floor_terminal_ledger.SubjectUnresolvedBeforeVerdict => extdeps.bazel.test_status.TestStatusIncomplete {}
   }
 }
 
 type BlazeTestStatusExport
-  = BlazeTestStatusExported { status: BlazeTestStatus }
-  | TestStandingNotExportable { producer: TargetProducer }
+  = BlazeTestStatusExported { status: extdeps.bazel.test_status.BlazeTestStatus }
+  | TestStandingNotExportable { producer: gunbc.target_binding.TargetProducer }
 
 fn blaze_test_status_of_test_standing(t: TestStanding) -> BlazeTestStatusExport {
   match t {
-    NotATestTarget => BlazeTestStatusExported { status: TestStatusNoStatus {} }
+    NotATestTarget => BlazeTestStatusExported { status: extdeps.bazel.test_status.TestStatusNoStatus {} }
     TestReportedByBazel { status: s } => BlazeTestStatusExported { status: s }
     TestRunByFloor { disposition: d } => BlazeTestStatusExported {
       status: blaze_test_status_of_claim_disposition(d: d)
     }
     TestMeasuredByHeadsReadingDifferential { standing: _ } => TestStandingNotExportable {
-      producer: HeadsReadingDifferentialProducer {}
+      producer: gunbc.target_binding.HeadsReadingDifferentialProducer {}
     }
   }
 }

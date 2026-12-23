@@ -1,14 +1,10 @@
 module gunbc.recurring_failure_mode.a_multi_file_roster_apply_writes_an_earlier_file_before_refusing_a_later_one
 
-import std.types { NonEmptyStr }
-import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { StructurallyGuaranteed }
-import gunbc.rung_climb { ClimbableButUnbuilt }
 
-data a_multi_file_roster_apply_writes_an_earlier_file_before_refusing_a_later_one: RecurringFailureMode = RecurringFailureMode {
-  identity: "a_multi_file_roster_apply_writes_an_earlier_file_before_refusing_a_later_one" as NonEmptyStr,
+data a_multi_file_roster_apply_writes_an_earlier_file_before_refusing_a_later_one: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "a_multi_file_roster_apply_writes_an_earlier_file_before_refusing_a_later_one" as std.types.NonEmptyStr,
 
-  rung: RungRead { found_at: FoundBelowTheLadder, standing: BelowCeiling { current: FoundBelowTheLadder, ceiling: StructurallyGuaranteed, blocker: ClimbableButUnbuilt, trigger_capability: "atomic publication of the COMPLETE prepared file set (or an equivalent transaction/recovery mechanism) so readers cannot observe a partial generation, e.g. a staged generation behind ONE atomic pointer update with consumers resolving through it, and the filesystem atomicity assumptions declared (a per-entry rename is atomic for one file only, so staging every file and renaming each into place still exposes a partial tree when a later rename fails)" } },
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder, standing: gunbc.recurring_failure_mode.BelowCeiling { current: gunbc.recurring_failure_mode.FoundBelowTheLadder, ceiling: gunbc.guarantee_rung.StructurallyGuaranteed, blocker: gunbc.rung_climb.ClimbableButUnbuilt, trigger_capability: "atomic publication of the COMPLETE prepared file set (or an equivalent transaction/recovery mechanism) so readers cannot observe a partial generation, e.g. a staged generation behind ONE atomic pointer update with consumers resolving through it, and the filesystem atomicity assumptions declared (a per-entry rename is atomic for one file only, so staging every file and renaming each into place still exposes a partial tree when a later rename fails)" } },
 
   receipts: [
     "INVALID STATE: v2.workflow.roster_import_sweep roster_import_sweep_apply_occurrences_exit, given several files, writes an earlier file's edit and then refuses a later file, leaving a tree with an import and no rename (or any other half of one rename). A refusal that fires after a write is not a stop: it leaves the deficit in the tree.",

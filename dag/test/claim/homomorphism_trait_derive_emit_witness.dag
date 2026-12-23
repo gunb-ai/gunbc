@@ -1,26 +1,18 @@
 module test.claim.homomorphism_trait_derive_emit_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn w_item_own_generic_param_applied_type_emits() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_witness.homomorphism\n\ntype Homomorphism<C, Source, Target> {\n  source: C<Source>\n  target: C<Target>\n  map: fn(Source) -> Target\n}\n"))
+fn w_item_own_generic_param_applied_type_emits() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_witness.homomorphism\n\ntype Homomorphism<C, Source, Target> {\n  source: C<Source>\n  target: C<Target>\n  map: fn(Source) -> Target\n}\n"))
 }
 
-fn w_unknown_type_head_still_refuses() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module("module generic_item_witness.unknown_head\n\ntype BadApply<X> {\n  field: NotInClosure<X>\n}\n"))
+fn w_unknown_type_head_still_refuses() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module generic_item_witness.unknown_head\n\ntype BadApply<X> {\n  field: NotInClosure<X>\n}\n"))
 }
 
-test data item_own_generic_param_applied_type_positive: CompileFixtureRow =
-  row_with_emitted_text(w_item_own_generic_param_applied_type_emits(), "src/generic_item_witness_homomorphism.rs", ["struct Homomorphism<C, Source, Target>"], ["trait_derive_emit: generic item", "compile_error!"])
+test data item_own_generic_param_applied_type_positive: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_item_own_generic_param_applied_type_emits(), "src/generic_item_witness_homomorphism.rs", ["struct Homomorphism<C, Source, Target>"], ["trait_derive_emit: generic item", "compile_error!"])
 
-test data unknown_type_head_refusal_negative_control: CompileFixtureRow =
-  row_with_emitted_text(w_unknown_type_head_still_refuses(), "src/generic_item_witness_unknown_head.rs", ["trait_derive_emit: generic item 'BadApply' has a field applying type 'NotInClosure'"], [])
+test data unknown_type_head_refusal_negative_control: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_unknown_type_head_still_refuses(), "src/generic_item_witness_unknown_head.rs", ["trait_derive_emit: generic item 'BadApply' has a field applying type 'NotInClosure'"], [])

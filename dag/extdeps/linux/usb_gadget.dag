@@ -1,109 +1,101 @@
 module extdeps.linux.usb_gadget
 
-import std.types { NonEmptyStr, String, Int, Bool, List }
-import std.algebra { list_append }
-import std.decl_ref { decl_ref }
-import extdeps.exec.command { ArgvCommand, shell_command_render }
-import extdeps.tools.gnu_coreutils { ln_symbolic_force_into_directory_command, rm_force_command, rmdir_command }
-import extdeps.tools.mkdir { mkdir_parents_command_at, mkdir_path_resolved_program }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https,
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https,
     locator: "docs.kernel.org/usb/gadget_configfs.html",
   }
 }
 
 type MassStorageLun {
-  backing_device: NonEmptyStr
+  backing_device: std.types.NonEmptyStr
   cdrom: Bool
   read_only: Bool
   removable: Bool
 }
 
 type UsbGadget {
-  config_root: NonEmptyStr
-  name: NonEmptyStr
-  id_vendor: NonEmptyStr
-  id_product: NonEmptyStr
-  manufacturer: NonEmptyStr
-  product: NonEmptyStr
-  serial: NonEmptyStr
-  config_label: NonEmptyStr
+  config_root: std.types.NonEmptyStr
+  name: std.types.NonEmptyStr
+  id_vendor: std.types.NonEmptyStr
+  id_product: std.types.NonEmptyStr
+  manufacturer: std.types.NonEmptyStr
+  product: std.types.NonEmptyStr
+  serial: std.types.NonEmptyStr
+  config_label: std.types.NonEmptyStr
   lun: MassStorageLun
-  udc: NonEmptyStr
+  udc: std.types.NonEmptyStr
 }
 
 type ConfigfsOp
-  = ConfigfsMkdir { path: NonEmptyStr }
-  | ConfigfsWriteAttr { path: NonEmptyStr, value: String }
-  | ConfigfsLinkFunction { function: NonEmptyStr, configuration: NonEmptyStr }
-  | ConfigfsUnlinkFunction { function: NonEmptyStr, configuration: NonEmptyStr }
-  | ConfigfsRmdir { path: NonEmptyStr }
+  = ConfigfsMkdir { path: std.types.NonEmptyStr }
+  | ConfigfsWriteAttr { path: std.types.NonEmptyStr, value: String }
+  | ConfigfsLinkFunction { function: std.types.NonEmptyStr, configuration: std.types.NonEmptyStr }
+  | ConfigfsUnlinkFunction { function: std.types.NonEmptyStr, configuration: std.types.NonEmptyStr }
+  | ConfigfsRmdir { path: std.types.NonEmptyStr }
 
-fn usb_gadget_dir(gadget: UsbGadget) -> NonEmptyStr {
-  join([gadget.config_root as String, "/", gadget.name as String], "") as NonEmptyStr
+fn usb_gadget_dir(gadget: UsbGadget) -> std.types.NonEmptyStr {
+  join([gadget.config_root as String, "/", gadget.name as String], "") as std.types.NonEmptyStr
 }
 
 fn gadget_bool_bit(b: Bool) -> String {
   if b { "1" } else { "0" }
 }
 
-fn usb_gadget_setup_ops(gadget: UsbGadget) -> List<ConfigfsOp> {
+fn usb_gadget_setup_ops(gadget: UsbGadget) -> std.types.List<ConfigfsOp> {
   let g = usb_gadget_dir(gadget: gadget) as String
   let strings = join([g, "/strings/0x409"], "")
   let func = join([g, "/functions/mass_storage.0"], "")
   let lun = join([func, "/lun.0"], "")
   let config = join([g, "/configs/", gadget.config_label as String], "")
   [
-    ConfigfsMkdir { path: g as NonEmptyStr },
-    ConfigfsWriteAttr { path: join([g, "/idVendor"], "") as NonEmptyStr, value: gadget.id_vendor as String },
-    ConfigfsWriteAttr { path: join([g, "/idProduct"], "") as NonEmptyStr, value: gadget.id_product as String },
-    ConfigfsMkdir { path: strings as NonEmptyStr },
-    ConfigfsWriteAttr { path: join([strings, "/manufacturer"], "") as NonEmptyStr, value: gadget.manufacturer as String },
-    ConfigfsWriteAttr { path: join([strings, "/product"], "") as NonEmptyStr, value: gadget.product as String },
-    ConfigfsWriteAttr { path: join([strings, "/serialnumber"], "") as NonEmptyStr, value: gadget.serial as String },
-    ConfigfsMkdir { path: func as NonEmptyStr },
-    ConfigfsWriteAttr { path: join([lun, "/removable"], "") as NonEmptyStr, value: gadget_bool_bit(b: gadget.lun.removable) },
-    ConfigfsWriteAttr { path: join([lun, "/cdrom"], "") as NonEmptyStr, value: gadget_bool_bit(b: gadget.lun.cdrom) },
-    ConfigfsWriteAttr { path: join([lun, "/ro"], "") as NonEmptyStr, value: gadget_bool_bit(b: gadget.lun.read_only) },
-    ConfigfsWriteAttr { path: join([lun, "/file"], "") as NonEmptyStr, value: gadget.lun.backing_device as String },
-    ConfigfsMkdir { path: join([config, "/strings/0x409"], "") as NonEmptyStr },
-    ConfigfsWriteAttr { path: join([config, "/strings/0x409/configuration"], "") as NonEmptyStr, value: gadget.config_label as String },
+    ConfigfsMkdir { path: g as std.types.NonEmptyStr },
+    ConfigfsWriteAttr { path: join([g, "/idVendor"], "") as std.types.NonEmptyStr, value: gadget.id_vendor as String },
+    ConfigfsWriteAttr { path: join([g, "/idProduct"], "") as std.types.NonEmptyStr, value: gadget.id_product as String },
+    ConfigfsMkdir { path: strings as std.types.NonEmptyStr },
+    ConfigfsWriteAttr { path: join([strings, "/manufacturer"], "") as std.types.NonEmptyStr, value: gadget.manufacturer as String },
+    ConfigfsWriteAttr { path: join([strings, "/product"], "") as std.types.NonEmptyStr, value: gadget.product as String },
+    ConfigfsWriteAttr { path: join([strings, "/serialnumber"], "") as std.types.NonEmptyStr, value: gadget.serial as String },
+    ConfigfsMkdir { path: func as std.types.NonEmptyStr },
+    ConfigfsWriteAttr { path: join([lun, "/removable"], "") as std.types.NonEmptyStr, value: gadget_bool_bit(b: gadget.lun.removable) },
+    ConfigfsWriteAttr { path: join([lun, "/cdrom"], "") as std.types.NonEmptyStr, value: gadget_bool_bit(b: gadget.lun.cdrom) },
+    ConfigfsWriteAttr { path: join([lun, "/ro"], "") as std.types.NonEmptyStr, value: gadget_bool_bit(b: gadget.lun.read_only) },
+    ConfigfsWriteAttr { path: join([lun, "/file"], "") as std.types.NonEmptyStr, value: gadget.lun.backing_device as String },
+    ConfigfsMkdir { path: join([config, "/strings/0x409"], "") as std.types.NonEmptyStr },
+    ConfigfsWriteAttr { path: join([config, "/strings/0x409/configuration"], "") as std.types.NonEmptyStr, value: gadget.config_label as String },
     ConfigfsLinkFunction { function: "mass_storage.0", configuration: gadget.config_label },
-    ConfigfsWriteAttr { path: join([g, "/UDC"], "") as NonEmptyStr, value: gadget.udc as String },
+    ConfigfsWriteAttr { path: join([g, "/UDC"], "") as std.types.NonEmptyStr, value: gadget.udc as String },
   ]
 }
 
-fn usb_gadget_teardown_ops(gadget: UsbGadget) -> List<ConfigfsOp> {
+fn usb_gadget_teardown_ops(gadget: UsbGadget) -> std.types.List<ConfigfsOp> {
   let g = usb_gadget_dir(gadget: gadget) as String
   [
-    ConfigfsWriteAttr { path: join([g, "/UDC"], "") as NonEmptyStr, value: "" },
+    ConfigfsWriteAttr { path: join([g, "/UDC"], "") as std.types.NonEmptyStr, value: "" },
     ConfigfsUnlinkFunction { function: "mass_storage.0", configuration: gadget.config_label },
-    ConfigfsRmdir { path: join([g, "/functions/mass_storage.0"], "") as NonEmptyStr },
-    ConfigfsRmdir { path: join([g, "/configs/", gadget.config_label as String, "/strings/0x409"], "") as NonEmptyStr },
-    ConfigfsRmdir { path: join([g, "/configs/", gadget.config_label as String], "") as NonEmptyStr },
-    ConfigfsRmdir { path: join([g, "/strings/0x409"], "") as NonEmptyStr },
-    ConfigfsRmdir { path: g as NonEmptyStr },
+    ConfigfsRmdir { path: join([g, "/functions/mass_storage.0"], "") as std.types.NonEmptyStr },
+    ConfigfsRmdir { path: join([g, "/configs/", gadget.config_label as String, "/strings/0x409"], "") as std.types.NonEmptyStr },
+    ConfigfsRmdir { path: join([g, "/configs/", gadget.config_label as String], "") as std.types.NonEmptyStr },
+    ConfigfsRmdir { path: join([g, "/strings/0x409"], "") as std.types.NonEmptyStr },
+    ConfigfsRmdir { path: g as std.types.NonEmptyStr },
   ]
 }
 
 type ConfigfsOpCommand
-  = ConfigfsOpRunsArgv { command: ArgvCommand }
-  | ConfigfsOpWritesAttr { path: NonEmptyStr, value: String }
+  = ConfigfsOpRunsArgv { command: extdeps.exec.command.ArgvCommand }
+  | ConfigfsOpWritesAttr { path: std.types.NonEmptyStr, value: String }
 
 type ConfigfsPathVerdict
-  = ConfigfsPathInside { path: NonEmptyStr }
-  | ConfigfsPathEscaped { path: NonEmptyStr }
-  | ConfigfsPathOutside { path: NonEmptyStr }
+  = ConfigfsPathInside { path: std.types.NonEmptyStr }
+  | ConfigfsPathEscaped { path: std.types.NonEmptyStr }
+  | ConfigfsPathOutside { path: std.types.NonEmptyStr }
 
 fn configfs_path_has_dot_segment(path: String) -> Bool {
   any(split(s: path, delimiter: "/"), seg => seg == "." || seg == "..")
 }
 
-fn configfs_path_verdict(gadget: UsbGadget, path: NonEmptyStr) -> ConfigfsPathVerdict {
+fn configfs_path_verdict(gadget: UsbGadget, path: std.types.NonEmptyStr) -> ConfigfsPathVerdict {
   let class_prefix = join([gadget.config_root as String, "/"], "")
   let gadget_dir = usb_gadget_dir(gadget: gadget) as String
   let gadget_prefix = join([gadget_dir, "/"], "")
@@ -119,10 +111,10 @@ fn configfs_path_verdict(gadget: UsbGadget, path: NonEmptyStr) -> ConfigfsPathVe
 }
 
 type ConfigfsNameVerdict
-  = ConfigfsNameWellFormed { name: NonEmptyStr }
-  | ConfigfsNameNotASegment { name: NonEmptyStr }
+  = ConfigfsNameWellFormed { name: std.types.NonEmptyStr }
+  | ConfigfsNameNotASegment { name: std.types.NonEmptyStr }
 
-fn configfs_name_verdict(name: NonEmptyStr) -> ConfigfsNameVerdict {
+fn configfs_name_verdict(name: std.types.NonEmptyStr) -> ConfigfsNameVerdict {
   let n = name as String
   if n == "" || string_contains(s: n, pattern: "/") || n == "." || n == ".." || starts_with(s: n, prefix: ".") {
     ConfigfsNameNotASegment { name: name }
@@ -132,24 +124,24 @@ fn configfs_name_verdict(name: NonEmptyStr) -> ConfigfsNameVerdict {
 }
 
 type ConfigfsPreparedDisposition
-  = ConfigfsPreparedMkdir { path: NonEmptyStr }
-  | ConfigfsPreparedWriteAttr { path: NonEmptyStr, value: String }
-  | ConfigfsPreparedLinkFunction { gadget_dir: NonEmptyStr, function: NonEmptyStr, configuration: NonEmptyStr }
-  | ConfigfsPreparedUnlinkFunction { gadget_dir: NonEmptyStr, function: NonEmptyStr, configuration: NonEmptyStr }
-  | ConfigfsPreparedRmdir { path: NonEmptyStr }
+  = ConfigfsPreparedMkdir { path: std.types.NonEmptyStr }
+  | ConfigfsPreparedWriteAttr { path: std.types.NonEmptyStr, value: String }
+  | ConfigfsPreparedLinkFunction { gadget_dir: std.types.NonEmptyStr, function: std.types.NonEmptyStr, configuration: std.types.NonEmptyStr }
+  | ConfigfsPreparedUnlinkFunction { gadget_dir: std.types.NonEmptyStr, function: std.types.NonEmptyStr, configuration: std.types.NonEmptyStr }
+  | ConfigfsPreparedRmdir { path: std.types.NonEmptyStr }
 
 type ConfigfsPreparedOp sole_constructor { disposition: ConfigfsPreparedDisposition }
 
 type ConfigfsStaging
-  = ConfigfsStagingReady { operations: List<ConfigfsPreparedOp> }
-  | ConfigfsStagingRefused { reason: NonEmptyStr }
+  = ConfigfsStagingReady { operations: std.types.List<ConfigfsPreparedOp> }
+  | ConfigfsStagingRefused { reason: std.types.NonEmptyStr }
 
 fn configfs_staging_refused_outside_mount(op_path: String) -> ConfigfsStaging {
   ConfigfsStagingRefused {
     reason: join(
       ["configfs op names a path outside the gadget configfs mount: ", op_path],
       "",
-    ) as NonEmptyStr,
+    ) as std.types.NonEmptyStr,
   }
 }
 
@@ -158,7 +150,7 @@ fn configfs_staging_refused_escape(op_path: String) -> ConfigfsStaging {
     reason: join(
       ["configfs op path escapes the gadget directory it was validated against: ", op_path],
       "",
-    ) as NonEmptyStr,
+    ) as std.types.NonEmptyStr,
   }
 }
 
@@ -167,7 +159,7 @@ fn configfs_staging_refused_name(bad_name: String) -> ConfigfsStaging {
     reason: join(
       ["configfs operation name is not a single well-formed path segment: ", bad_name],
       "",
-    ) as NonEmptyStr,
+    ) as std.types.NonEmptyStr,
   }
 }
 
@@ -176,13 +168,13 @@ fn configfs_staging_refused_gadget_name(bad_name: String) -> ConfigfsStaging {
     reason: join(
       ["gadget name is not a single well-formed configfs path segment: ", bad_name],
       "",
-    ) as NonEmptyStr,
+    ) as std.types.NonEmptyStr,
   }
 }
 
 fn configfs_op_prepared(gadget: UsbGadget, op: ConfigfsOp) -> ConfigfsStaging
   admit_callers: [
-    decl_ref(module_path: "extdeps.linux.usb_gadget", decl_name: "configfs_staging_of"),
+    std.decl_ref.decl_ref(module_path: "extdeps.linux.usb_gadget", decl_name: "configfs_staging_of"),
   ]
 {
   let g = usb_gadget_dir(gadget: gadget)
@@ -253,7 +245,7 @@ fn configfs_op_prepared(gadget: UsbGadget, op: ConfigfsOp) -> ConfigfsStaging
   }
 }
 
-fn configfs_staging_of(gadget: UsbGadget, ops: List<ConfigfsOp>) -> ConfigfsStaging {
+fn configfs_staging_of(gadget: UsbGadget, ops: std.types.List<ConfigfsOp>) -> ConfigfsStaging {
   match configfs_name_verdict(name: gadget.name) {
     ConfigfsNameNotASegment { name: bad } =>
       configfs_staging_refused_gadget_name(bad_name: bad as String)
@@ -268,7 +260,7 @@ fn configfs_staging_of(gadget: UsbGadget, ops: List<ConfigfsOp>) -> ConfigfsStag
               match configfs_op_prepared(gadget: gadget, op: op) {
                 ConfigfsStagingRefused { reason: r } => ConfigfsStagingRefused { reason: r },
                 ConfigfsStagingReady { operations: minted } =>
-                  ConfigfsStagingReady { operations: list_append(left: os, right: minted) },
+                  ConfigfsStagingReady { operations: std.algebra.list_append(left: os, right: minted) },
               },
           },
       )
@@ -287,28 +279,28 @@ fn configfs_prepared_realization(op: ConfigfsPreparedOp) -> ConfigfsOpCommand {
   match op.disposition {
     ConfigfsPreparedMkdir { path: p } =>
       ConfigfsOpRunsArgv {
-        command: mkdir_parents_command_at(mkdir_binary: mkdir_path_resolved_program, path: p as String),
+        command: extdeps.tools.mkdir.mkdir_parents_command_at(mkdir_binary: extdeps.tools.mkdir.mkdir_path_resolved_program, path: p as String),
       }
     ConfigfsPreparedWriteAttr { path: p, value: v } => ConfigfsOpWritesAttr { path: p, value: v }
     ConfigfsPreparedLinkFunction { gadget_dir: g, function: f, configuration: c } =>
       ConfigfsOpRunsArgv {
-        command: ln_symbolic_force_into_directory_command(
+        command: extdeps.tools.gnu_coreutils.ln_symbolic_force_into_directory_command(
           target: join([g as String, "/functions/", f as String], ""),
           directory: join([g as String, "/configs/", c as String, "/"], ""),
         ),
       }
     ConfigfsPreparedUnlinkFunction { gadget_dir: g, function: f, configuration: c } =>
       ConfigfsOpRunsArgv {
-        command: rm_force_command(path: join([g as String, "/configs/", c as String, "/", f as String], "")),
+        command: extdeps.tools.gnu_coreutils.rm_force_command(path: join([g as String, "/configs/", c as String, "/", f as String], "")),
       }
     ConfigfsPreparedRmdir { path: p } =>
-      ConfigfsOpRunsArgv { command: rmdir_command(path: p as String) }
+      ConfigfsOpRunsArgv { command: extdeps.tools.gnu_coreutils.rmdir_command(path: p as String) }
   }
 }
 
 fn configfs_op_command_display(cmd: ConfigfsOpCommand) -> String {
   match cmd {
-    ConfigfsOpRunsArgv { command: c } => shell_command_render(command: c)
+    ConfigfsOpRunsArgv { command: c } => extdeps.exec.command.shell_command_render(command: c)
     ConfigfsOpWritesAttr { path: p, value: v } => join(["write-attr ", p as String, " = ", v], "")
   }
 }

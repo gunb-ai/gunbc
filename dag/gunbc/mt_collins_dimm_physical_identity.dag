@@ -1,32 +1,11 @@
 module gunbc.mt_collins_dimm_physical_identity
 
-import std.types { NonEmptyStr, List }
-import std.algebra { length }
-import gunbc.specification_citation_read_provenance { SpecificationCitationReadByteComparison, mt_collins_2u_citation_read_comparison }
-import extdeps.ampere.mt_collins_2u_user_guide.subject {
-  MtCollins2uMemoryTopologyCitation, memory_topology_citation,
-}
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.roster_frontier { FrontierRow, DeclSubject }
-import std.dissolution { UnboundDissolution }
-import extdeps.ampere.mt_collins_product_brief.memory_population {
-  MtCollinsChannelConnectorPair, MtCollinsDimmPopulationRow,
-  PopulationRoleResolved, PopulationRoleRefused,
-  mt_collins_channel_connector_pairs, mt_collins_population_role_of_pair,
-  mt_collins_population_16_dimms,
-}
-import extdeps.ampere.mt_collins_getting_started_guide.dimm_layout {
-  MtCollinsDimmFigureBank, MtCollinsDimmDiagramLegend, MtCollinsChassisFigureOrientation,
-  dimm_figure_banks, dimm_figure_connector_label_prefix, one_dpc_diagram_legend, additional_two_dpc_diagram_legend,
-  chassis_figure_orientation, motherboard_photo_colours,
-}
 
 type MtCollinsPhysicalIdentificationGap
-  = ConnectorSilkscreenNotEstablished { basis: NonEmptyStr }
-  | PhysicalColourRoleNotEstablished { basis: NonEmptyStr }
+  = ConnectorSilkscreenNotEstablished { basis: std.types.NonEmptyStr }
+  | PhysicalColourRoleNotEstablished { basis: std.types.NonEmptyStr }
 
-data physical_identification_gaps: List<MtCollinsPhysicalIdentificationGap> = [
+data physical_identification_gaps: std.types.List<MtCollinsPhysicalIdentificationGap> = [
   ConnectorSilkscreenNotEstablished {
     basis: "J1-J32 are Figure 9 annotations in Collins GSG Issue 1.05, not an all-connector silkscreen photograph. Its Figures 10 and 12 and the 1U/2U Issue 1.00 board-replacement drawings do not establish the text printed beside every connector. Not found in the inspected documents; a readable board photograph or explicit vendor drawing is required.",
   },
@@ -36,11 +15,11 @@ data physical_identification_gaps: List<MtCollinsPhysicalIdentificationGap> = [
 ]
 
 type MtCollinsDimmDiagramIdentity {
-  connector: Nat
-  diagram_label: NonEmptyStr
-  channel: MtCollinsChannelConnectorPair
-  bank: MtCollinsDimmFigureBank
-  legend: MtCollinsDimmDiagramLegend
+  connector: std.nat.Nat
+  diagram_label: std.types.NonEmptyStr
+  channel: extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelConnectorPair
+  bank: extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank
+  legend: extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmDiagramLegend
 }
 
 type MtCollinsDimmIdentityRefusalCause
@@ -53,13 +32,13 @@ type MtCollinsDimmIdentityRefusalCause
 
 type MtCollinsDimmIdentityOutcome
   = DimmDiagramIdentityResolved { identity: MtCollinsDimmDiagramIdentity }
-  | DimmDiagramIdentityRefused { connector: Nat, cause: MtCollinsDimmIdentityRefusalCause }
+  | DimmDiagramIdentityRefused { connector: std.nat.Nat, cause: MtCollinsDimmIdentityRefusalCause }
 
-fn connector_occurrences(connectors: List<Nat>, connector: Nat) -> Nat {
+fn connector_occurrences(connectors: std.types.List<std.nat.Nat>, connector: std.nat.Nat) -> std.nat.Nat {
   fold(connectors, init: 0, f: (acc, c) => if c == connector { acc + 1 } else { acc })
 }
 
-fn resolve_dimm_diagram_identity(connector: Nat, banks: List<MtCollinsDimmFigureBank>, pairs: List<MtCollinsChannelConnectorPair>) -> MtCollinsDimmIdentityOutcome {
+fn resolve_dimm_diagram_identity(connector: std.nat.Nat, banks: std.types.List<extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsDimmFigureBank>, pairs: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelConnectorPair>) -> MtCollinsDimmIdentityOutcome {
   let layout_count = fold(banks, init: 0, f: (acc, bank) => acc + connector_occurrences(connectors: bank.connectors_left_to_right, connector: connector))
   let matching_banks = filter(banks, bank => connector_occurrences(connectors: bank.connectors_left_to_right, connector: connector) > 0)
   let matching_pairs = filter(pairs, pair => pair.table_left_connector == connector || pair.table_right_connector == connector)
@@ -81,15 +60,15 @@ fn resolve_dimm_diagram_identity(connector: Nat, banks: List<MtCollinsDimmFigure
     if bank.processor_socket != pair.processor_socket {
       DimmDiagramIdentityRefused { connector: connector, cause: ProcessorSocketDisagrees }
     } else {
-      match mt_collins_population_role_of_pair(pair: pair) {
-        PopulationRoleRefused { refusal: _ } => DimmDiagramIdentityRefused { connector: connector, cause: PopulationRoleUnresolved }
-        PopulationRoleResolved { role: r } => DimmDiagramIdentityResolved {
+      match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_population_role_of_pair(pair: pair) {
+        extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRoleRefused { refusal: _ } => DimmDiagramIdentityRefused { connector: connector, cause: PopulationRoleUnresolved }
+        extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRoleResolved { role: r } => DimmDiagramIdentityResolved {
           identity: MtCollinsDimmDiagramIdentity {
             connector: connector,
-            diagram_label: concat(dimm_figure_connector_label_prefix, to_string(connector)) as NonEmptyStr,
+            diagram_label: concat(extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.dimm_figure_connector_label_prefix, to_string(connector)) as std.types.NonEmptyStr,
             channel: pair,
             bank: bank,
-            legend: if connector == r.connector_used_at_one_dpc { one_dpc_diagram_legend } else { additional_two_dpc_diagram_legend },
+            legend: if connector == r.connector_used_at_one_dpc { extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.one_dpc_diagram_legend } else { extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.additional_two_dpc_diagram_legend },
           }
         }
       }
@@ -100,21 +79,21 @@ fn resolve_dimm_diagram_identity(connector: Nat, banks: List<MtCollinsDimmFigure
 
 type MtCollinsDimmPopulationIdentity
   = PopulationDiagramResolved {
-      population: MtCollinsDimmPopulationRow,
-      slots: List<MtCollinsDimmDiagramIdentity>,
-      orientation: MtCollinsChassisFigureOrientation,
-      physical_gaps: List<MtCollinsPhysicalIdentificationGap>,
-      photographed_colours: List<NonEmptyStr>,
-      user_guide_citation: MtCollins2uMemoryTopologyCitation,
-      mirror_read: SpecificationCitationReadByteComparison,
+      population: extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsDimmPopulationRow,
+      slots: std.types.List<MtCollinsDimmDiagramIdentity>,
+      orientation: extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.MtCollinsChassisFigureOrientation,
+      physical_gaps: std.types.List<MtCollinsPhysicalIdentificationGap>,
+      photographed_colours: std.types.List<std.types.NonEmptyStr>,
+      user_guide_citation: extdeps.ampere.mt_collins_2u_user_guide.subject.MtCollins2uMemoryTopologyCitation,
+      mirror_read: gunbc.specification_citation_read_provenance.SpecificationCitationReadByteComparison,
     }
-  | PopulationDiagramRefused { unresolved: List<MtCollinsDimmIdentityOutcome> }
-  | PopulationCountDisagrees { declared: Nat, listed: Nat }
-  | PopulationConnectorRepeated { connectors: List<Nat> }
+  | PopulationDiagramRefused { unresolved: std.types.List<MtCollinsDimmIdentityOutcome> }
+  | PopulationCountDisagrees { declared: std.nat.Nat, listed: std.nat.Nat }
+  | PopulationConnectorRepeated { connectors: std.types.List<std.nat.Nat> }
 
 type MtCollinsDimmIdentityTally {
-  slots: List<MtCollinsDimmDiagramIdentity>
-  unresolved: List<MtCollinsDimmIdentityOutcome>
+  slots: std.types.List<MtCollinsDimmDiagramIdentity>
+  unresolved: std.types.List<MtCollinsDimmIdentityOutcome>
 }
 
 fn tally_dimm_identity(acc: MtCollinsDimmIdentityTally, outcome: MtCollinsDimmIdentityOutcome) -> MtCollinsDimmIdentityTally {
@@ -124,23 +103,23 @@ fn tally_dimm_identity(acc: MtCollinsDimmIdentityTally, outcome: MtCollinsDimmId
   }
 }
 
-fn population_diagram_identity(population: MtCollinsDimmPopulationRow) -> MtCollinsDimmPopulationIdentity {
+fn population_diagram_identity(population: extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsDimmPopulationRow) -> MtCollinsDimmPopulationIdentity {
   let repeated = filter(population.connectors, c => connector_occurrences(connectors: population.connectors, connector: c) != 1)
-  if length(xs: population.connectors) != population.dimm_count {
-    PopulationCountDisagrees { declared: population.dimm_count, listed: length(xs: population.connectors) }
-  } else { if length(xs: repeated) > 0 {
+  if std.algebra.length(xs: population.connectors) != population.dimm_count {
+    PopulationCountDisagrees { declared: population.dimm_count, listed: std.algebra.length(xs: population.connectors) }
+  } else { if std.algebra.length(xs: repeated) > 0 {
     PopulationConnectorRepeated { connectors: repeated }
   } else {
-  let tally = fold(population.connectors, init: MtCollinsDimmIdentityTally { slots: [], unresolved: [] }, f: (acc, c) => tally_dimm_identity(acc: acc, outcome: resolve_dimm_diagram_identity(connector: c, banks: dimm_figure_banks, pairs: mt_collins_channel_connector_pairs)))
-  if length(xs: tally.unresolved) == 0 {
+  let tally = fold(population.connectors, init: MtCollinsDimmIdentityTally { slots: [], unresolved: [] }, f: (acc, c) => tally_dimm_identity(acc: acc, outcome: resolve_dimm_diagram_identity(connector: c, banks: extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.dimm_figure_banks, pairs: extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_connector_pairs)))
+  if std.algebra.length(xs: tally.unresolved) == 0 {
     PopulationDiagramResolved {
       population: population,
       slots: tally.slots,
-      orientation: chassis_figure_orientation,
+      orientation: extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.chassis_figure_orientation,
       physical_gaps: physical_identification_gaps,
-      photographed_colours: motherboard_photo_colours.visible_connector_colours,
-      user_guide_citation: memory_topology_citation,
-      mirror_read: mt_collins_2u_citation_read_comparison,
+      photographed_colours: extdeps.ampere.mt_collins_getting_started_guide.dimm_layout.motherboard_photo_colours.visible_connector_colours,
+      user_guide_citation: extdeps.ampere.mt_collins_2u_user_guide.subject.memory_topology_citation,
+      mirror_read: gunbc.specification_citation_read_provenance.mt_collins_2u_citation_read_comparison,
     }
   } else {
     PopulationDiagramRefused { unresolved: tally.unresolved }
@@ -149,17 +128,17 @@ fn population_diagram_identity(population: MtCollinsDimmPopulationRow) -> MtColl
 }
 
 fn sixteen_dimm_diagram_identity() -> MtCollinsDimmPopulationIdentity {
-  population_diagram_identity(population: mt_collins_population_16_dimms)
+  population_diagram_identity(population: extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_population_16_dimms)
 }
 
-data operator_projection_frontier: FrontierRow = FrontierRow {
-  subject: DeclSubject { ref: DeclarationRef {
+data operator_projection_frontier: std.roster_frontier.FrontierRow = std.roster_frontier.FrontierRow {
+  subject: std.roster_frontier.DeclSubject { ref: std.decl_ref.DeclarationRef {
     module_path: "gunbc.mt_collins_dimm_physical_identity",
     decl_name: "population_diagram_identity",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   } },
   reason: "The operator-facing projection now exists for a bound managed host on this board: gunbc.machine_intake.dimm_physical_orientation host_dimm_slot_map consumes this join through figure_population_identity, renders physical left-to-right slots with the physical identification gaps, and refuses count-inconsistent or unresolved populations. It still renders nothing for the real unit: it refuses until a firmware anchor resolves the view orientation and the operator reports which chassis end they face.",
-  dissolution: UnboundDissolution {
+  dissolution: std.dissolution.UnboundDissolution {
     description: "host_dimm_slot_map returns SlotMapRendered for the bound mtcollins1 host on its production rows: gunbc.machine_intake.mtcollins1_physical_orientation mtcollins1_placement_anchors resolves to one hypothesis and the anchors carry a ViewpointReported frame. Colour-only or silkscreen-specific instructions still require separately cited physical evidence; a diagram legend does not discharge that boundary.",
   },
 }

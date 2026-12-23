@@ -1,20 +1,7 @@
 module test.claim.self_host_emitted_contract_driver_witness
 
-import std.algebra { fold_list }
-import gunbc.instruments.self_host_curated_seed_linked_harness {
-  CsslWitnessDriver,
-  CuratedSeedLinkedClaimRun,
-  cssl_contract_driver_main_source,
-  cssl_contract_interpreted_claim_function,
-  cssl_driver_claim_runs,
-  cssl_fault_run_detected_the_planted_fault
-}
-import gunbc.instruments.self_host_module_behavioral_transport_roster {
-  ModuleBehavioralTransportConfig,
-  compiler_module_behavioral_transport_roster
-}
 
-data designed_contract_driver: CsslWitnessDriver = CsslWitnessDriver {
+data designed_contract_driver: gunbc.instruments.self_host_curated_seed_linked_harness.CsslWitnessDriver = gunbc.instruments.self_host_curated_seed_linked_harness.CsslWitnessDriver {
   contract_entry_rel: "src/designed/contract_test.dag",
   contract_module: "designed.pkg.contract",
   contract_function: "designed_contract_holds"
@@ -23,7 +10,7 @@ data designed_contract_driver: CsslWitnessDriver = CsslWitnessDriver {
 data designed_pass_marker: String = "DESIGNED_RECEIPT: PASS"
 
 fn designed_main_source() -> String {
-  cssl_contract_driver_main_source(
+  gunbc.instruments.self_host_curated_seed_linked_harness.cssl_contract_driver_main_source(
     contract_module: "designed.pkg.contract",
     contract_function: "designed_contract_holds",
     pass_marker: designed_pass_marker
@@ -44,23 +31,23 @@ test fn the_rendered_driver_prints_the_rows_pass_marker_and_its_fail_marker() ->
 }
 
 test fn the_fail_marker_the_driver_prints_is_the_one_the_harness_detects() -> Bool {
-  cssl_fault_run_detected_the_planted_fault(
+  gunbc.instruments.self_host_curated_seed_linked_harness.cssl_fault_run_detected_the_planted_fault(
     fault_exit_ok: false,
     fault_stdout: "emitted contract inject_fault=true holds=false\nDESIGNED_RECEIPT: FAIL\n",
     pass_marker: designed_pass_marker
   )
-    && !cssl_fault_run_detected_the_planted_fault(
+    && !gunbc.instruments.self_host_curated_seed_linked_harness.cssl_fault_run_detected_the_planted_fault(
       fault_exit_ok: true,
       fault_stdout: "emitted contract inject_fault=true holds=true\nDESIGNED_RECEIPT: PASS\n",
       pass_marker: designed_pass_marker
     )
 }
 
-fn claim_run_count(driver: CsslWitnessDriver, runs: List<CuratedSeedLinkedClaimRun>) -> Int {
-  cssl_driver_claim_runs(driver: driver, claim_runs: runs) |> count
+fn claim_run_count(driver: gunbc.instruments.self_host_curated_seed_linked_harness.CsslWitnessDriver, runs: List<gunbc.instruments.self_host_curated_seed_linked_harness.CuratedSeedLinkedClaimRun>) -> Int {
+  gunbc.instruments.self_host_curated_seed_linked_harness.cssl_driver_claim_runs(driver: driver, claim_runs: runs) |> count
 }
 
-fn names_the_interpreted_contract(runs: List<CuratedSeedLinkedClaimRun>) -> Bool {
+fn names_the_interpreted_contract(runs: List<gunbc.instruments.self_host_curated_seed_linked_harness.CuratedSeedLinkedClaimRun>) -> Bool {
   (runs
     |> filter(r => r.entry_rel == "src/designed/contract_test.dag"
       && r.function == "designed_contract_holds_and_its_planted_fault_does_not")
@@ -68,21 +55,21 @@ fn names_the_interpreted_contract(runs: List<CuratedSeedLinkedClaimRun>) -> Bool
 }
 
 test fn a_row_adds_its_interpreted_contract_to_the_claim_runs() -> Bool {
-  let declared = [CuratedSeedLinkedClaimRun { entry_rel: "src/other_test.dag", function: "other_claim" }]
-  names_the_interpreted_contract(runs: cssl_driver_claim_runs(driver: designed_contract_driver, claim_runs: declared))
+  let declared = [gunbc.instruments.self_host_curated_seed_linked_harness.CuratedSeedLinkedClaimRun { entry_rel: "src/other_test.dag", function: "other_claim" }]
+  names_the_interpreted_contract(runs: gunbc.instruments.self_host_curated_seed_linked_harness.cssl_driver_claim_runs(driver: designed_contract_driver, claim_runs: declared))
     && claim_run_count(driver: designed_contract_driver, runs: declared) == 2
     && claim_run_count(driver: designed_contract_driver, runs: []) == 1
     && !names_the_interpreted_contract(runs: declared)
 }
 
-fn row_contract_is_under_the_contract_directory(cfg: ModuleBehavioralTransportConfig) -> Bool {
+fn row_contract_is_under_the_contract_directory(cfg: gunbc.instruments.self_host_module_behavioral_transport_roster.ModuleBehavioralTransportConfig) -> Bool {
   string_contains(s: cfg.driver.contract_entry_rel, pattern: "src/v2/test/claim/self_host_contract/")
     && string_contains(s: cfg.driver.contract_module, pattern: "v2.test.claim.self_host_contract.")
     && cfg.driver.contract_function != ""
 }
 
 test fn every_roster_row_names_its_own_contract() -> Bool {
-  let rows = compiler_module_behavioral_transport_roster
+  let rows = gunbc.instruments.self_host_module_behavioral_transport_roster.compiler_module_behavioral_transport_roster
   (rows |> count) > 0
     && (rows |> filter(cfg => row_contract_is_under_the_contract_directory(cfg: cfg)) |> count) == (rows |> count)
     && (rows

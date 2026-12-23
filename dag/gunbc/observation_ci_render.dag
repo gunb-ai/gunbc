@@ -1,192 +1,74 @@
 module gunbc.observation_ci_render
 
-import std.types { String, NonEmptyStr, Bool, List }
-import std.nat { Nat }
-import std.measure {
-  Nanosecond,
-  Millisecond,
-  ByteSize,
-  BasisPoint,
-  nanosecond,
-  nanosecond_count,
-  nanoseconds_per_millisecond,
-  nanosecond_to_millisecond_floor,
-  millisecond,
-  millisecond_count,
-  byte_size,
-  byte_size_count,
-  basis_point,
-  basis_point_count,
-  events_per_minute_count,
-  gibibyte_scale_factor_bytes,
-  milliseconds_per_second,
-  seconds_per_minute,
-}
-import std.symbols { SymbolId, Tier, Emoji, Unicode, Ascii, StatusPulse, StatusDwell, StatusBlocked, StatusRefused, StatusTimedOut, StatusFinal, NodeCompleted, NodeFailed, NodeRunning, NodeSkipped }
-import std.disposition { Disposition, Terminal }
-import gunbc.witness.witness_row_cost {
-  SharedFillPayer,
-  SharedFillDisposition,
-  shared_fill_disposition,
-  shared_fill_disposition_tag,
-  shared_fill_payer_tag,
-}
-import extdeps.render.glyphs { resolve_symbol }
-import gunbc.host.memory_stall_refusal {
-  MemoryStallObservation,
-  memory_stall_major_fault_rate,
-  memory_stall_self_cpu_share,
-}
-import extdeps.github.log_annotations { annotation_group_prefix, annotation_endgroup, neutralize_workflow_commands }
-import std.render_repeat_string_bootstrap { repeat_string }
+data ci_one_decimal: std.nat.Nat = 10
 
-import gunbc.observation_duration_render {
-  ci_human_duration,
-  ci_human_elapsed,
-}
-import std.observation {
-  ClassDone,
-  ClassFailed,
-  ObservationSubject,
-  ObservationSegment,
-  RunSegment,
-  BatchSegment,
-  EntrySegment,
-  ModuleSegment,
-  DeclarationSegment,
-  PhaseSegment,
-  observation_subject_render,
-  observation_subject_contains,
-  observation_declaration_key,
-  Measured,
-  MeasuredValue,
-  MeasuredUnavailable,
-  ObservationEvent,
-  ObservationOutcome,
-  Done,
-  Refused,
-  Failed,
-  TimedOut,
-  Skipped,
-  Final,
-  ObservationTransition,
-  Begin,
-  Step,
-  Concluded,
-  ObservationEventClass,
-  ClassRefused,
-  ClassBlocked,
-  ClassDwellEscalation,
-  observation_event_class,
-  observation_presentation,
-  observation_class_density,
-  ObservationGrain,
-  BatchGrain,
-  observation_subject_prefix_at_grain,
-  ObservationRollup,
-  ObservationCounts,
-  ObservationDensity,
-  RoutineCollapsible,
-  SummaryAlwaysShown,
-  AnomalyExpanded,
-  observation_class_is_intrinsic_anomaly,
-  AttentionLevel,
-  Ambient,
-  Notable,
-  Anomaly,
-  AttentionBasis,
-  observation_attention,
-  DwellThreshold,
-  observation_dwell_threshold,
-  observation_escalation_depth,
-  observation_escalation_subject,
-  SchedulerHold,
-  PsiPressure,
-  CurrentHighWater,
-  observation_hold_resource,
-  ContendedResource,
-  MemoryBudget,
-  AdmissionWindow,
-  MaturationReserve,
-  observation_wall,
-  clock_basis_label,
-}
-import std.roster_frontier { FrontierRow, PathSubject }
-import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
-
-data ci_one_decimal: Nat = 10
-
-fn ci_gibibyte_tenths(b: ByteSize) -> Nat {
-  (byte_size_count(b) * ci_one_decimal) / gibibyte_scale_factor_bytes()
+fn ci_gibibyte_tenths(b: std.measure.ByteSize) -> std.nat.Nat {
+  (std.measure.byte_size_count(b) * ci_one_decimal) / std.measure.gibibyte_scale_factor_bytes()
 }
 
-
-
-fn ci_tenths_text(tenths: Nat) -> String {
+fn ci_tenths_text(tenths: std.nat.Nat) -> String {
   concat(to_string(tenths / 10), concat(".", to_string(tenths % 10)))
 }
 
-fn ci_human_bytes(b: ByteSize) -> String {
+fn ci_human_bytes(b: std.measure.ByteSize) -> String {
   concat(ci_tenths_text(tenths: ci_gibibyte_tenths(b: b)), " GiB")
 }
 
-fn ci_human_percent(bp: BasisPoint) -> String {
-  concat(ci_tenths_text(tenths: basis_point_count(bp: bp) / 10), "%")
+fn ci_human_percent(bp: std.measure.BasisPoint) -> String {
+  concat(ci_tenths_text(tenths: std.measure.basis_point_count(bp: bp) / 10), "%")
 }
 
-
-
-fn ci_measured_bytes_text(m: Measured<ByteSize>) -> String {
+fn ci_measured_bytes_text(m: std.observation.Measured<std.measure.ByteSize>) -> String {
   match m {
-    MeasuredValue { value: b } => ci_human_bytes(b: b)
-    MeasuredUnavailable { cause: c } => concat("unreadable (", concat(c, ")"))
+    std.observation.MeasuredValue { value: b } => ci_human_bytes(b: b)
+    std.observation.MeasuredUnavailable { cause: c } => concat("unreadable (", concat(c, ")"))
   }
 }
 
-fn ci_measured_elapsed_text(m: Measured<Nanosecond>) -> String {
+fn ci_measured_elapsed_text(m: std.observation.Measured<std.measure.Nanosecond>) -> String {
   match m {
-    MeasuredValue { value: d } => ci_human_elapsed(d: d)
-    MeasuredUnavailable { cause: c } => concat("unreadable (", concat(c, ")"))
+    std.observation.MeasuredValue { value: d } => gunbc.observation_duration_render.ci_human_elapsed(d: d)
+    std.observation.MeasuredUnavailable { cause: c } => concat("unreadable (", concat(c, ")"))
   }
 }
 
-fn ci_measured_percent_text(m: Measured<BasisPoint>) -> String {
+fn ci_measured_percent_text(m: std.observation.Measured<std.measure.BasisPoint>) -> String {
   match m {
-    MeasuredValue { value: bp } => ci_human_percent(bp: bp)
-    MeasuredUnavailable { cause: c } => concat("unreadable (", concat(c, ")"))
+    std.observation.MeasuredValue { value: bp } => ci_human_percent(bp: bp)
+    std.observation.MeasuredUnavailable { cause: c } => concat("unreadable (", concat(c, ")"))
   }
 }
 
-fn ci_glyph(id: SymbolId, tier: Tier) -> String {
-  match resolve_symbol(id: id, tier: tier) {
+fn ci_glyph(id: std.symbols.SymbolId, tier: std.symbols.Tier) -> String {
+  match extdeps.render.glyphs.resolve_symbol(id: id, tier: tier) {
     Present { value: g } => g
     Absent => "?"
   }
 }
 
 type RenderedLine {
-  glyph: SymbolId
+  glyph: std.symbols.SymbolId
   text: String
-  attention: AttentionLevel
+  attention: std.observation.AttentionLevel
 }
 
 type LinePlacement
   = InsideCollapsedGroup
   | OutsideGroup
 
-fn ci_line_placement(attention: AttentionLevel) -> LinePlacement {
+fn ci_line_placement(attention: std.observation.AttentionLevel) -> LinePlacement {
   match attention {
-    Ambient => InsideCollapsedGroup
-    Notable => OutsideGroup
-    Anomaly => OutsideGroup
+    std.observation.Ambient => InsideCollapsedGroup
+    std.observation.Notable => OutsideGroup
+    std.observation.Anomaly => OutsideGroup
   }
 }
 
-fn ci_render_line(line: RenderedLine, tier: Tier) -> String {
+fn ci_render_line(line: RenderedLine, tier: std.symbols.Tier) -> String {
   concat(ci_glyph(id: line.glyph, tier: tier), concat(" ", line.text))
 }
 
-fn ci_subject_leaf_text(subject: ObservationSubject) -> String {
+fn ci_subject_leaf_text(subject: std.observation.ObservationSubject) -> String {
   let a = ci_subject_activity(subject: subject)
   let detail = ci_subject_detail_text(subject: subject)
   if detail != "" {
@@ -211,29 +93,29 @@ type ObservationActivity {
   phase: String
 }
 
-fn ci_subject_activity(subject: ObservationSubject) -> ObservationActivity {
+fn ci_subject_activity(subject: std.observation.ObservationSubject) -> ObservationActivity {
   fold(
     subject.segments,
     init: ObservationActivity { run: "", batch: "", entry: "", module_path: "", declaration: "", phase: "" },
     f: (acc, seg) =>
       match seg {
-        RunSegment { id: i } =>
+        std.observation.RunSegment { id: i } =>
           ObservationActivity { run: i, batch: acc.batch, entry: acc.entry, module_path: acc.module_path, declaration: acc.declaration, phase: acc.phase }
-        BatchSegment { index: _, label: l } =>
+        std.observation.BatchSegment { index: _, label: l } =>
           ObservationActivity { run: acc.run, batch: l, entry: acc.entry, module_path: acc.module_path, declaration: acc.declaration, phase: acc.phase }
-        EntrySegment { source_path: p } =>
+        std.observation.EntrySegment { source_path: p } =>
           ObservationActivity { run: acc.run, batch: acc.batch, entry: p, module_path: acc.module_path, declaration: acc.declaration, phase: acc.phase }
-        ModuleSegment { module_path: m } =>
+        std.observation.ModuleSegment { module_path: m } =>
           ObservationActivity { run: acc.run, batch: acc.batch, entry: acc.entry, module_path: m, declaration: acc.declaration, phase: acc.phase }
-        DeclarationSegment { declaration: d } =>
-          ObservationActivity { run: acc.run, batch: acc.batch, entry: acc.entry, module_path: acc.module_path, declaration: observation_declaration_key(d: d), phase: acc.phase }
-        PhaseSegment { name: n } =>
+        std.observation.DeclarationSegment { declaration: d } =>
+          ObservationActivity { run: acc.run, batch: acc.batch, entry: acc.entry, module_path: acc.module_path, declaration: std.observation.observation_declaration_key(d: d), phase: acc.phase }
+        std.observation.PhaseSegment { name: n } =>
           ObservationActivity { run: acc.run, batch: acc.batch, entry: acc.entry, module_path: acc.module_path, declaration: acc.declaration, phase: n }
       }
   )
 }
 
-fn ci_subject_activity_text(subject: ObservationSubject) -> String {
+fn ci_subject_activity_text(subject: std.observation.ObservationSubject) -> String {
   let a = ci_subject_activity(subject: subject)
   if a.batch != "" {
     a.batch
@@ -246,7 +128,7 @@ fn ci_subject_activity_text(subject: ObservationSubject) -> String {
   }
 }
 
-fn ci_subject_detail_text(subject: ObservationSubject) -> String {
+fn ci_subject_detail_text(subject: std.observation.ObservationSubject) -> String {
   let a = ci_subject_activity(subject: subject)
   if a.module_path != "" && a.phase != "" {
     concat(a.phase, concat(" ", a.module_path))
@@ -261,102 +143,102 @@ fn ci_subject_detail_text(subject: ObservationSubject) -> String {
   }
 }
 
-fn ci_outcome_text(o: ObservationOutcome) -> String {
+fn ci_outcome_text(o: std.observation.ObservationOutcome) -> String {
   match o {
-    Done => "done"
-    Refused { diagnostic: d } => concat("refused: ", d)
-    Failed { error: e, output: _ } => concat("failed: ", e)
-    TimedOut { basis: k, budget: b, elapsed: e } =>
+    std.observation.Done => "done"
+    std.observation.Refused { diagnostic: d } => concat("refused: ", d)
+    std.observation.Failed { error: e, output: _ } => concat("failed: ", e)
+    std.observation.TimedOut { basis: k, budget: b, elapsed: e } =>
       concat(
         "timed out after ",
         concat(
-          ci_human_duration(d: e),
+          gunbc.observation_duration_render.ci_human_duration(d: e),
           concat(
             " ",
             concat(
-              clock_basis_label(b: k) as String,
-              concat(" (budget ", concat(ci_human_duration(d: b), concat(" ", concat(clock_basis_label(b: k) as String, ")"))))
+              std.measure.clock_basis_label(b: k) as String,
+              concat(" (budget ", concat(gunbc.observation_duration_render.ci_human_duration(d: b), concat(" ", concat(std.measure.clock_basis_label(b: k) as String, ")"))))
             )
           )
         )
       )
-    Skipped { reason: r } => concat("skipped: ", r)
-    Final { shown_failures: n } => concat("finished with ", concat(to_string(n), " problems shown"))
+    std.observation.Skipped { reason: r } => concat("skipped: ", r)
+    std.observation.Final { shown_failures: n } => concat("finished with ", concat(to_string(n), " problems shown"))
   }
 }
 
-fn ci_duration_suffix(wall: Measured<Nanosecond>) -> String {
+fn ci_duration_suffix(wall: std.observation.Measured<std.measure.Nanosecond>) -> String {
   match wall {
-    MeasuredValue { value: w } => concat(" in ", ci_human_elapsed(d: w))
-    MeasuredUnavailable { cause: c } => concat(" (duration unmeasured: ", concat(c, ")"))
+    std.observation.MeasuredValue { value: w } => concat(" in ", gunbc.observation_duration_render.ci_human_elapsed(d: w))
+    std.observation.MeasuredUnavailable { cause: c } => concat(" (duration unmeasured: ", concat(c, ")"))
   }
 }
 
-fn ci_event_line_at_attention(event: ObservationEvent, attention: AttentionLevel) -> RenderedLine {
-  let presentation = observation_presentation(c: observation_event_class(event: event))
+fn ci_event_line_at_attention(event: std.observation.ObservationEvent, attention: std.observation.AttentionLevel) -> RenderedLine {
+  let presentation = std.observation.observation_presentation(c: std.observation.observation_event_class(event: event))
   let subject = ci_subject_leaf_text(subject: event.subject)
   match event.transition {
-    Begin =>
+    std.observation.Begin =>
       RenderedLine { glyph: presentation.glyph, text: concat("started ", subject), attention: attention }
-    Step { k: k, n: n } =>
+    std.observation.Step { k: k, n: n } =>
       RenderedLine {
         glyph: presentation.glyph,
         text: concat(subject, concat(": ", concat(to_string(k), concat(" of ", to_string(n))))),
         attention: attention
       }
-    Concluded { outcome: o } =>
+    std.observation.Concluded { outcome: o } =>
       RenderedLine {
         glyph: presentation.glyph,
-        text: concat(subject, concat(" ", concat(ci_outcome_text(o: o), ci_duration_suffix(wall: observation_wall(event: event))))),
+        text: concat(subject, concat(" ", concat(ci_outcome_text(o: o), ci_duration_suffix(wall: std.observation.observation_wall(event: event))))),
         attention: attention
       }
   }
 }
 
-fn ci_event_line(event: ObservationEvent, basis: AttentionBasis) -> RenderedLine {
+fn ci_event_line(event: std.observation.ObservationEvent, basis: std.observation.AttentionBasis) -> RenderedLine {
   ci_event_line_at_attention(
     event: event,
-    attention: observation_attention(event: event, basis: basis)
+    attention: std.observation.observation_attention(event: event, basis: basis)
   )
 }
 
 type HeartbeatSample {
-  elapsed: Millisecond
-  active: ObservationSubject
-  cpu: Measured<Millisecond>
-  major_faults: Measured<Nat>
-  rss: Measured<ByteSize>
-  cgroup_charge: Measured<ByteSize>
-  cgroup_high_events: Measured<Nat>
-  cgroup_max_events: Measured<Nat>
-  cgroup_local_high_events: Measured<Nat>
-  host_swap_in: Measured<Nat>
-  host_major_faults: Measured<Nat>
-  stall: Measured<MemoryStallObservation>
+  elapsed: std.measure.Millisecond
+  active: std.observation.ObservationSubject
+  cpu: std.observation.Measured<std.measure.Millisecond>
+  major_faults: std.observation.Measured<std.nat.Nat>
+  rss: std.observation.Measured<std.measure.ByteSize>
+  cgroup_charge: std.observation.Measured<std.measure.ByteSize>
+  cgroup_high_events: std.observation.Measured<std.nat.Nat>
+  cgroup_max_events: std.observation.Measured<std.nat.Nat>
+  cgroup_local_high_events: std.observation.Measured<std.nat.Nat>
+  host_swap_in: std.observation.Measured<std.nat.Nat>
+  host_major_faults: std.observation.Measured<std.nat.Nat>
+  stall: std.observation.Measured<gunbc.host.memory_stall_refusal.MemoryStallObservation>
 }
 
-fn ci_measured_count_text(m: Measured<Nat>) -> String {
+fn ci_measured_count_text(m: std.observation.Measured<std.nat.Nat>) -> String {
   match m {
-    MeasuredValue { value: n } => to_string(n)
-    MeasuredUnavailable { cause: c } => concat("unreadable (", concat(c, ")"))
+    std.observation.MeasuredValue { value: n } => to_string(n)
+    std.observation.MeasuredUnavailable { cause: c } => concat("unreadable (", concat(c, ")"))
   }
 }
 
-fn ci_measured_duration_text(m: Measured<Millisecond>) -> String {
+fn ci_measured_duration_text(m: std.observation.Measured<std.measure.Millisecond>) -> String {
   match m {
-    MeasuredValue { value: d } => ci_human_duration(d: d)
-    MeasuredUnavailable { cause: c } => concat("unreadable (", concat(c, ")"))
+    std.observation.MeasuredValue { value: d } => gunbc.observation_duration_render.ci_human_duration(d: d)
+    std.observation.MeasuredUnavailable { cause: c } => concat("unreadable (", concat(c, ")"))
   }
 }
 
-fn ci_measured_stall_text(m: Measured<MemoryStallObservation>) -> String {
+fn ci_measured_stall_text(m: std.observation.Measured<gunbc.host.memory_stall_refusal.MemoryStallObservation>) -> String {
   match m {
-    MeasuredValue { value: o } =>
+    std.observation.MeasuredValue { value: o } =>
       concat(
-        to_string(events_per_minute_count(r: memory_stall_major_fault_rate(o: o))),
-        concat(" faults/min at ", concat(ci_human_percent(bp: memory_stall_self_cpu_share(o: o)), " user cpu"))
+        to_string(std.measure.events_per_minute_count(r: gunbc.host.memory_stall_refusal.memory_stall_major_fault_rate(o: o))),
+        concat(" faults/min at ", concat(ci_human_percent(bp: gunbc.host.memory_stall_refusal.memory_stall_self_cpu_share(o: o)), " user cpu"))
       )
-    MeasuredUnavailable { cause: c } => concat("unreadable (", concat(c, ")"))
+    std.observation.MeasuredUnavailable { cause: c } => concat("unreadable (", concat(c, ")"))
   }
 }
 
@@ -380,17 +262,17 @@ fn ci_heartbeat_line(sample: HeartbeatSample) -> RenderedLine {
     concat("stall ", ci_measured_stall_text(m: sample.stall))
   ], ", ")
   RenderedLine {
-    glyph: StatusPulse,
-    text: concat(ci_human_duration(d: sample.elapsed), concat(" in — ", concat(identity, concat(". ", vitals)))),
-    attention: Ambient
+    glyph: std.symbols.StatusPulse,
+    text: concat(gunbc.observation_duration_render.ci_human_duration(d: sample.elapsed), concat(" in — ", concat(identity, concat(". ", vitals)))),
+    attention: std.observation.Ambient
   }
 }
 
-fn ci_hold_cause_text(hold: SchedulerHold) -> String {
+fn ci_hold_cause_text(hold: std.observation.SchedulerHold) -> String {
   match hold {
-    PsiPressure { avg10: bp } =>
+    std.observation.PsiPressure { avg10: bp } =>
       concat("blocked on memory reclaim (pressure ", concat(ci_human_percent(bp: bp), ")"))
-    CurrentHighWater { current: c, high_water: hw } =>
+    std.observation.CurrentHighWater { current: c, high_water: hw } =>
       concat("blocked on the memory high-water line (", concat(ci_human_bytes(b: c), concat(" of ", concat(ci_human_bytes(b: hw), ")"))))
     WindowFull { active: _, target: _ } => "blocked on scheduler admission"
     SwapGrowth { delta: _ } => "blocked on scheduler admission"
@@ -400,42 +282,42 @@ fn ci_hold_cause_text(hold: SchedulerHold) -> String {
   }
 }
 
-fn ci_escalation_line(quiet_subject: ObservationSubject, active_leaf: ObservationSubject, quiet: Millisecond, t: DwellThreshold) -> RenderedLine {
-  let surfaced = observation_escalation_subject(quiet_subject: quiet_subject, active_leaf: active_leaf, quiet: quiet, t: t)
+fn ci_escalation_line(quiet_subject: std.observation.ObservationSubject, active_leaf: std.observation.ObservationSubject, quiet: std.measure.Millisecond, t: std.observation.DwellThreshold) -> RenderedLine {
+  let surfaced = std.observation.observation_escalation_subject(quiet_subject: quiet_subject, active_leaf: active_leaf, quiet: quiet, t: t)
   RenderedLine {
-    glyph: StatusDwell,
+    glyph: std.symbols.StatusDwell,
     text: concat(
       ci_subject_leaf_text(subject: surfaced),
-      concat(" has been quiet for ", concat(ci_human_duration(d: quiet), " — still working"))
+      concat(" has been quiet for ", concat(gunbc.observation_duration_render.ci_human_duration(d: quiet), " — still working"))
     ),
-    attention: Notable
+    attention: std.observation.Notable
   }
 }
 
-fn ci_escalation_blocked_line(quiet_subject: ObservationSubject, active_leaf: ObservationSubject, quiet: Millisecond, t: DwellThreshold, hold: SchedulerHold) -> RenderedLine {
-  let surfaced = observation_escalation_subject(quiet_subject: quiet_subject, active_leaf: active_leaf, quiet: quiet, t: t)
+fn ci_escalation_blocked_line(quiet_subject: std.observation.ObservationSubject, active_leaf: std.observation.ObservationSubject, quiet: std.measure.Millisecond, t: std.observation.DwellThreshold, hold: std.observation.SchedulerHold) -> RenderedLine {
+  let surfaced = std.observation.observation_escalation_subject(quiet_subject: quiet_subject, active_leaf: active_leaf, quiet: quiet, t: t)
   RenderedLine {
-    glyph: StatusBlocked,
+    glyph: std.symbols.StatusBlocked,
     text: concat(
       ci_subject_leaf_text(subject: surfaced),
-      concat(" quiet for ", concat(ci_human_duration(d: quiet), concat(" — ", ci_hold_cause_text(hold: hold))))
+      concat(" quiet for ", concat(gunbc.observation_duration_render.ci_human_duration(d: quiet), concat(" — ", ci_hold_cause_text(hold: hold))))
     ),
-    attention: Anomaly
+    attention: std.observation.Anomaly
   }
 }
 
-data ci_escalation_exponents: List<Int> = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+data ci_escalation_exponents: std.types.List<Int> = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 
 type EscalationScan {
-  count: Nat
-  threshold: Nat
+  count: std.nat.Nat
+  threshold: std.nat.Nat
 }
 
-fn ci_escalation_emission_count(quiet: Millisecond, t: DwellThreshold) -> Nat {
-  let q = millisecond_count(m: quiet)
+fn ci_escalation_emission_count(quiet: std.measure.Millisecond, t: std.observation.DwellThreshold) -> std.nat.Nat {
+  let q = std.measure.millisecond_count(m: quiet)
   let scanned = fold(
     ci_escalation_exponents,
-    init: EscalationScan { count: 0, threshold: millisecond_count(m: t.period) },
+    init: EscalationScan { count: 0, threshold: std.measure.millisecond_count(m: t.period) },
     f: (acc, k) =>
       if acc.threshold <= q {
         EscalationScan { count: acc.count + 1, threshold: acc.threshold * 2 }
@@ -446,8 +328,8 @@ fn ci_escalation_emission_count(quiet: Millisecond, t: DwellThreshold) -> Nat {
   scanned.count
 }
 
-fn ci_window_is_responsive(quiet: Millisecond, t: DwellThreshold) -> Bool {
-  if millisecond_count(m: quiet) <= millisecond_count(m: t.period) {
+fn ci_window_is_responsive(quiet: std.measure.Millisecond, t: std.observation.DwellThreshold) -> Bool {
+  if std.measure.millisecond_count(m: quiet) <= std.measure.millisecond_count(m: t.period) {
     true
   } else {
     ci_escalation_emission_count(quiet: quiet, t: t) > 0
@@ -455,32 +337,32 @@ fn ci_window_is_responsive(quiet: Millisecond, t: DwellThreshold) -> Bool {
 }
 
 fn ci_group_open(title: String) -> String {
-  concat(annotation_group_prefix, title)
+  concat(extdeps.github.log_annotations.annotation_group_prefix, title)
 }
 
 fn ci_group_close() -> String {
-  annotation_endgroup
+  extdeps.github.log_annotations.annotation_endgroup
 }
 
-fn ci_collapsed_summary(green_count: Nat) -> String {
+fn ci_collapsed_summary(green_count: std.nat.Nat) -> String {
   concat("… ", concat(to_string(green_count), " more finished cleanly"))
 }
 
 type FloorRunSummary {
-  entries_complete: Nat
-  entries_total: Nat
-  refusals: Nat
-  failures: Nat
-  wall: Millisecond
+  entries_complete: std.nat.Nat
+  entries_total: std.nat.Nat
+  refusals: std.nat.Nat
+  failures: std.nat.Nat
+  wall: std.measure.Millisecond
 }
 
-fn ci_run_summary_glyph(summary: FloorRunSummary) -> SymbolId {
+fn ci_run_summary_glyph(summary: FloorRunSummary) -> std.symbols.SymbolId {
   if summary.failures > 0 {
-    NodeFailed
+    std.symbols.NodeFailed
   } else if summary.refusals > 0 {
-    StatusRefused
+    std.symbols.StatusRefused
   } else {
-    NodeCompleted
+    std.symbols.NodeCompleted
   }
 }
 
@@ -491,51 +373,51 @@ fn ci_run_summary_line(summary: FloorRunSummary) -> RenderedLine {
     text: concat(
       to_string(summary.entries_complete),
       concat(" of ", concat(to_string(summary.entries_total),
-      concat(" entries finished in ", concat(ci_human_duration(d: summary.wall),
+      concat(" entries finished in ", concat(gunbc.observation_duration_render.ci_human_duration(d: summary.wall),
       concat(", ", concat(to_string(summary.refusals),
       concat(" refused and ", concat(to_string(summary.failures), " failed"))))))))
     ),
-    attention: if problems == 0 { Ambient } else { Anomaly }
+    attention: if problems == 0 { std.observation.Ambient } else { std.observation.Anomaly }
   }
 }
 
-fn ci_refusal_restate_line(subject: ObservationSubject, diagnostic: NonEmptyStr) -> RenderedLine {
+fn ci_refusal_restate_line(subject: std.observation.ObservationSubject, diagnostic: std.types.NonEmptyStr) -> RenderedLine {
   RenderedLine {
-    glyph: StatusRefused,
-    text: concat(observation_subject_render(subject: subject), concat(" — ", neutralize_workflow_commands(text: diagnostic))),
-    attention: Anomaly
+    glyph: std.symbols.StatusRefused,
+    text: concat(std.observation.observation_subject_render(subject: subject), concat(" — ", extdeps.github.log_annotations.neutralize_workflow_commands(text: diagnostic))),
+    attention: std.observation.Anomaly
   }
 }
 
-fn ci_measurement_rss_line(label: NonEmptyStr, rss: Measured<ByteSize>) -> RenderedLine {
+fn ci_measurement_rss_line(label: std.types.NonEmptyStr, rss: std.observation.Measured<std.measure.ByteSize>) -> RenderedLine {
   RenderedLine {
-    glyph: StatusPulse,
+    glyph: std.symbols.StatusPulse,
     text: concat(label, concat(" — ", ci_measured_bytes_text(m: rss))),
-    attention: Ambient
+    attention: std.observation.Ambient
   }
 }
 
-fn ci_file_effect_line(event: ObservationEvent, operand: NonEmptyStr, clause: String) -> RenderedLine {
-  let presentation = observation_presentation(c: observation_event_class(event: event))
+fn ci_file_effect_line(event: std.observation.ObservationEvent, operand: std.types.NonEmptyStr, clause: String) -> RenderedLine {
+  let presentation = std.observation.observation_presentation(c: std.observation.observation_event_class(event: event))
   let subject = ci_subject_leaf_text(subject: event.subject)
   let detail = if clause == "" { "" } else { concat(" (", concat(clause, ")")) }
   match event.transition {
-    Begin =>
+    std.observation.Begin =>
       RenderedLine {
         glyph: presentation.glyph,
         text: concat("started ", concat(subject, concat(" ", concat(operand, detail)))),
-        attention: Ambient
+        attention: std.observation.Ambient
       }
-    _ => ci_event_line_at_attention(event: event, attention: Ambient)
+    _ => ci_event_line_at_attention(event: event, attention: std.observation.Ambient)
   }
 }
 
-data observation_ci_render_disposition: Disposition = Terminal {
+data observation_ci_render_disposition: std.disposition.Disposition = std.disposition.Terminal {
   reason: "The CI-log renderer is Terminal, not a scaffold: append-only line projection is what the GitHub Actions medium IS, not an interim stand-in for a richer one. The TTY renderer is a sibling projection of the same carriers rather than this module's successor, and the dashboard is a third. What dissolves later is the hand-rolled emit sites this renderer replaces, each counted by the P3 census."
 }
 
 type RoutineProjection
-  = FoldedIntoRollup { at: ObservationSubject }
+  = FoldedIntoRollup { at: std.observation.ObservationSubject }
   | EmittedAtLeaf { reason: LeafEmissionReason }
 
 type LeafEmissionReason
@@ -545,17 +427,17 @@ type LeafEmissionReason
   | NoAncestorAtGrain
 
 fn ci_routine_projection(
-  event: ObservationEvent,
-  grain: ObservationGrain?,
+  event: std.observation.ObservationEvent,
+  grain: std.observation.ObservationGrain?,
 ) -> RoutineProjection {
-  match observation_class_density(c: observation_event_class(event: event)) {
-    AnomalyExpanded => EmittedAtLeaf { reason: AnomalyPierces }
-    SummaryAlwaysShown => EmittedAtLeaf { reason: RunSummaryShown }
-    RoutineCollapsible =>
+  match std.observation.observation_class_density(c: std.observation.observation_event_class(event: event)) {
+    std.observation.AnomalyExpanded => EmittedAtLeaf { reason: AnomalyPierces }
+    std.observation.SummaryAlwaysShown => EmittedAtLeaf { reason: RunSummaryShown }
+    std.observation.RoutineCollapsible =>
       match grain {
         Absent => EmittedAtLeaf { reason: LeafGrainRequested }
         Present { value: g } =>
-          match observation_subject_prefix_at_grain(subject: event.subject, grain: g) {
+          match std.observation.observation_subject_prefix_at_grain(subject: event.subject, grain: g) {
             Absent => EmittedAtLeaf { reason: NoAncestorAtGrain }
             Present { value: ancestor } => FoldedIntoRollup { at: ancestor }
           }
@@ -563,19 +445,19 @@ fn ci_routine_projection(
   }
 }
 
-fn ci_rollup_summary_glyph(rollup: ObservationRollup) -> SymbolId {
+fn ci_rollup_summary_glyph(rollup: std.observation.ObservationRollup) -> std.symbols.SymbolId {
   if rollup.counts.failed > 0 {
-    NodeFailed
+    std.symbols.NodeFailed
   } else if rollup.counts.refused > 0 {
-    StatusRefused
+    std.symbols.StatusRefused
   } else if rollup.counts.timed_out > 0 {
-    StatusTimedOut
+    std.symbols.StatusTimedOut
   } else {
-    NodeCompleted
+    std.symbols.NodeCompleted
   }
 }
 
-fn ci_rollup_measurement_note(rollup: ObservationRollup) -> String {
+fn ci_rollup_measurement_note(rollup: std.observation.ObservationRollup) -> String {
   if rollup.measurement_absent == 0 {
     ""
   } else {
@@ -583,14 +465,14 @@ fn ci_rollup_measurement_note(rollup: ObservationRollup) -> String {
   }
 }
 
-fn ci_rollup_peak_text(rollup: ObservationRollup) -> String {
+fn ci_rollup_peak_text(rollup: std.observation.ObservationRollup) -> String {
   match rollup.peak_rss {
-    MeasuredValue { value: v } => concat(" · peak ", ci_measured_bytes_text(m: rollup.peak_rss))
-    MeasuredUnavailable { cause: _ } => ""
+    std.observation.MeasuredValue { value: v } => concat(" · peak ", ci_measured_bytes_text(m: rollup.peak_rss))
+    std.observation.MeasuredUnavailable { cause: _ } => ""
   }
 }
 
-fn ci_batch_summary_line(rollup: ObservationRollup) -> RenderedLine {
+fn ci_batch_summary_line(rollup: std.observation.ObservationRollup) -> RenderedLine {
   let problems = rollup.counts.refused + rollup.counts.failed + rollup.counts.timed_out
   RenderedLine {
     glyph: ci_rollup_summary_glyph(rollup: rollup),
@@ -606,11 +488,11 @@ fn ci_batch_summary_line(rollup: ObservationRollup) -> RenderedLine {
       ci_rollup_peak_text(rollup: rollup),
       ci_rollup_measurement_note(rollup: rollup),
     ], ""),
-    attention: if problems == 0 { Ambient } else { Anomaly }
+    attention: if problems == 0 { std.observation.Ambient } else { std.observation.Anomaly }
   }
 }
 
-fn ci_population_reconciliation_text(declared: Nat, classified: Nat) -> String {
+fn ci_population_reconciliation_text(declared: std.nat.Nat, classified: std.nat.Nat) -> String {
   if classified == declared {
     ""
   } else if classified < declared {
@@ -621,19 +503,19 @@ fn ci_population_reconciliation_text(declared: Nat, classified: Nat) -> String {
 }
 
 fn ci_batch_summary_text(
-  batch_index: Nat,
-  batch_label: NonEmptyStr,
-  declared_population: Nat,
-  passed: Nat,
-  unaffected: Nat,
-  deferred: Nat,
-  failed: Nat,
-  work: Nanosecond,
+  batch_index: std.nat.Nat,
+  batch_label: std.types.NonEmptyStr,
+  declared_population: std.nat.Nat,
+  passed: std.nat.Nat,
+  unaffected: std.nat.Nat,
+  deferred: std.nat.Nat,
+  failed: std.nat.Nat,
+  work: std.measure.Nanosecond,
 ) -> String {
   let classified = passed + unaffected + failed
   ci_render_line(
     line: RenderedLine {
-      glyph: if failed > 0 { NodeFailed } else { NodeCompleted },
+      glyph: if failed > 0 { std.symbols.NodeFailed } else { std.symbols.NodeCompleted },
       text: join([
         batch_label,
         " — ",
@@ -641,39 +523,24 @@ fn ci_batch_summary_text(
         to_string(unaffected), " unaffected · ",
         to_string(deferred), " deferred · ",
         to_string(failed), " failed · ",
-        ci_measured_elapsed_text(m: MeasuredValue { value: work }),
+        ci_measured_elapsed_text(m: std.observation.MeasuredValue { value: work }),
         " work",
         ci_population_reconciliation_text(declared: declared_population, classified: classified),
       ], ""),
-      attention: if failed > 0 { Anomaly } else { Ambient }
+      attention: if failed > 0 { std.observation.Anomaly } else { std.observation.Ambient }
     },
-    tier: Ascii,
+    tier: std.symbols.Ascii,
   )
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 fn ci_shared_fill_row_text(
   cache: String,
   key: String,
-  fill: Millisecond,
-  inclusive: Millisecond,
-  payer: SharedFillPayer,
-  consumer_claims: Nat,
-  consumer_modules: Nat,
+  fill: std.measure.Millisecond,
+  inclusive: std.measure.Millisecond,
+  payer: gunbc.witness.witness_row_cost.SharedFillPayer,
+  consumer_claims: std.nat.Nat,
+  consumer_modules: std.nat.Nat,
   modules: String,
 ) -> String {
   concat(
@@ -687,15 +554,15 @@ fn ci_shared_fill_row_text(
           concat(
             " fill_ms=",
             concat(
-              to_string(millisecond_count(m: fill)),
+              to_string(std.measure.millisecond_count(m: fill)),
               concat(
                 " inclusive_ms=",
               concat(
-                to_string(millisecond_count(m: inclusive)),
+                to_string(std.measure.millisecond_count(m: inclusive)),
               concat(
                 " paid_by=",
                 concat(
-                  shared_fill_payer_tag(payer: payer),
+                  gunbc.witness.witness_row_cost.shared_fill_payer_tag(payer: payer),
                   concat(
                     " consumer_claims=",
                     concat(
@@ -707,8 +574,8 @@ fn ci_shared_fill_row_text(
                           concat(
                             " disposition=",
                             concat(
-                              shared_fill_disposition_tag(
-                                disposition: shared_fill_disposition(
+                              gunbc.witness.witness_row_cost.shared_fill_disposition_tag(
+                                disposition: gunbc.witness.witness_row_cost.shared_fill_disposition(
                                   payer: payer,
                                   consumer_modules: consumer_modules
                                 )
@@ -748,7 +615,7 @@ fn ci_shared_fill_unattributed_text(
   phase: String,
   cache: String,
   key: String,
-  hits: Nat,
+  hits: std.nat.Nat,
 ) -> String {
   concat(
     "[floor-shared-fill-unattributed] frame=",
@@ -769,10 +636,10 @@ fn ci_shared_fill_unattributed_text(
 }
 
 fn ci_shared_fill_total_text(
-  fills: Nat,
-  fill: Millisecond,
-  shared_fill: Millisecond,
-  unattributed_hits: Nat,
+  fills: std.nat.Nat,
+  fill: std.measure.Millisecond,
+  shared_fill: std.measure.Millisecond,
+  unattributed_hits: std.nat.Nat,
 ) -> String {
   concat(
     "[floor-shared-fill] TOTAL fills=",
@@ -781,11 +648,11 @@ fn ci_shared_fill_total_text(
       concat(
         " fill_ms=",
         concat(
-          to_string(millisecond_count(m: fill)),
+          to_string(std.measure.millisecond_count(m: fill)),
           concat(
             " shared_fill_ms=",
             concat(
-              to_string(millisecond_count(m: shared_fill)),
+              to_string(std.measure.millisecond_count(m: shared_fill)),
               concat(" unattributed_hits=", to_string(unattributed_hits))
             )
           )
@@ -795,6 +662,6 @@ fn ci_shared_fill_total_text(
   )
 }
 
-data non_fold_residue_frontier: List<FrontierRow> = [
-  FrontierRow { subject: PathSubject { path: "ci_file_effect_line" }, reason: nfr_reason_typed_census_ca5ed1724b, dissolution: nfr_dissolve_owning_fold },
+data non_fold_residue_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.FrontierRow { subject: std.roster_frontier.PathSubject { path: "ci_file_effect_line" }, reason: gunbc.non_fold_residue.nfr_reason_typed_census_ca5ed1724b, dissolution: gunbc.non_fold_residue.nfr_dissolve_owning_fold },
 ]

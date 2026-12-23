@@ -1,32 +1,20 @@
 module gunbc.machine_intake.mtcollins1_census_qemu_toolchain_converge
 
-import std.types { NonEmptyStr, String }
-import std.process { ProcessExit, exit_failure }
-import std.optional { Present, Absent }
-import gunbc.hostname_read { HostnameShortCaptured }
-import gunbc.runner.runner_microvm_host_ready {
-  MicrovmHostBound, MicrovmHostBindingRefused, microvm_host_binding_wet, microvm_host_binding_refusal_text, executor_home_wet,
-}
-import gunbc.runner.runner_qemu_toolchain {
-  qemu_toolchain_location, qemu_toolchain_archives, place_qemu_toolchain_wet, qemu_toolchain_placement_text,
-}
-import gunbc.runner.runner_qemu_host_standing { observe_qemu_host_standing_wet }
-import gunbc.machine_intake.mtcollins1_census_qemu_host_observe { census_qemu_install_dir, census_qemu_host_verdict_wet }
 
-fn mtcollins1_census_qemu_toolchain_converge_wet() -> ProcessExit {
-  match microvm_host_binding_wet() {
-    MicrovmHostBindingRefused { cause: c } =>
-      exit_failure(reason: join(["mtcollins1_census_qemu_toolchain_converge: ", microvm_host_binding_refusal_text(c: c)], ""))
-    MicrovmHostBound { spec: _, host: bound } =>
-      match executor_home_wet() {
-        Absent => exit_failure(reason: "mtcollins1_census_qemu_toolchain_converge: HOME is unset, so the job user's install root cannot be named")
-        Present { value: home } => {
-          let location = qemu_toolchain_location(home: home, install_dir: census_qemu_install_dir)
-          let placement = place_qemu_toolchain_wet(location: location, archives: qemu_toolchain_archives())
-          census_qemu_host_verdict_wet(
+fn mtcollins1_census_qemu_toolchain_converge_wet() -> std.process.ProcessExit {
+  match gunbc.runner.runner_microvm_host_ready.microvm_host_binding_wet() {
+    gunbc.runner.runner_microvm_host_ready.MicrovmHostBindingRefused { cause: c } =>
+      std.process.exit_failure(reason: join(["mtcollins1_census_qemu_toolchain_converge: ", gunbc.runner.runner_microvm_host_ready.microvm_host_binding_refusal_text(c: c)], ""))
+    gunbc.runner.runner_microvm_host_ready.MicrovmHostBound { spec: _, host: bound } =>
+      match gunbc.runner.runner_microvm_host_ready.executor_home_wet() {
+        std.optional.Absent => std.process.exit_failure(reason: "mtcollins1_census_qemu_toolchain_converge: HOME is unset, so the job user's install root cannot be named")
+        std.optional.Present { value: home } => {
+          let location = gunbc.runner.runner_qemu_toolchain.qemu_toolchain_location(home: home, install_dir: gunbc.machine_intake.mtcollins1_census_qemu_host_observe.census_qemu_install_dir)
+          let placement = gunbc.runner.runner_qemu_toolchain.place_qemu_toolchain_wet(location: location, archives: gunbc.runner.runner_qemu_toolchain.qemu_toolchain_archives())
+          gunbc.machine_intake.mtcollins1_census_qemu_host_observe.census_qemu_host_verdict_wet(
             entry: "mtcollins1_census_qemu_toolchain_converge",
-            preamble: concat(qemu_toolchain_placement_text(p: placement), "\n"),
-            standing: observe_qemu_host_standing_wet(host: HostnameShortCaptured { value: bound as String }, root: location.root as String),
+            preamble: concat(gunbc.runner.runner_qemu_toolchain.qemu_toolchain_placement_text(p: placement), "\n"),
+            standing: gunbc.runner.runner_qemu_host_standing.observe_qemu_host_standing_wet(host: gunbc.hostname_read.HostnameShortCaptured { value: bound as String }, root: location.root as String),
           )
         }
       }

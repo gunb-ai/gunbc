@@ -1,89 +1,54 @@
 module gunbc.information_query
 
-import std.types { String, NonEmptyStr, List, Bool, EpochMs }
-import std.nat { Nat }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.uri { Uri }
-import extdeps.external_authority { ExternalAuthority }
-import std.citation {
-  CitationRetrievalRequest,
-  CitationRetrievalObservation,
-  CitationVerificationOutcome,
-  CitationRepresentationVerified,
-  CitationRepresentationMismatch,
-  CitationRepresentationIdentityIncomparable,
-  CitationRepresentationObservationMissing,
-  CitationVerificationRefused,
-  CitationVerificationRefusalCause,
-  CitationVerificationReceipt,
-  CitationSelector,
-  RepresentationByteDomain,
-}
-import std.claim_evidence {
-  RecordedFact,
-  RecordedFactId,
-  InferenceRuleId,
-  EvidenceProvenance,
-  EvidenceFreshness,
-  EvidenceFidelity,
-  EvidenceDirection,
-  EvidenceLink,
-  EvidenceInsufficiency,
-  EvidenceInference,
-  EvidenceApplicable,
-  EvidenceInsufficient,
-  EvidenceInferenceFold,
-  evidence_inference_fold,
-}
 
-data information_query_frontier_dissolution: DissolutionCondition = unbound_dissolution(
-  description: "the harness declares a tool that routes a stated information need through gunbc.information_retrieval, at which point this pair has a consumer outside itself and this condition can be rebound to that declaration; if it does not land, both modules are deleted rather than left standing" as NonEmptyStr,
+data information_query_frontier_dissolution: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "the harness declares a tool that routes a stated information need through gunbc.information_retrieval, at which point this pair has a consumer outside itself and this condition can be rebound to that declaration; if it does not land, both modules are deleted rather than left standing" as std.types.NonEmptyStr,
 )
 
 type InformationTemporalScope
   = Current
   | TimeInvariant
-  | AsOf { instant: EpochMs }
-  | During { start: EpochMs, end: EpochMs }
+  | AsOf { instant: std.types.EpochMs }
+  | During { start: std.types.EpochMs, end: std.types.EpochMs }
 
 type SearchLead {
-  provider: NonEmptyStr
-  observed_at: EpochMs
-  rank: Nat
-  locator: Uri
+  provider: std.types.NonEmptyStr
+  observed_at: std.types.EpochMs
+  rank: std.nat.Nat
+  locator: extdeps.uri.Uri
   title: String
   snippet: String
 }
 
-fn search_lead_retrieval_request(lead: SearchLead) -> CitationRetrievalRequest {
-  CitationRetrievalRequest { locator: lead.locator }
+fn search_lead_retrieval_request(lead: SearchLead) -> std.citation.CitationRetrievalRequest {
+  std.citation.CitationRetrievalRequest { locator: lead.locator }
 }
 
-type InformationFact = CitationVerificationReceipt<CitationSelector>
+type InformationFact = std.citation.CitationVerificationReceipt<std.citation.CitationSelector>
 
 type InformationEvidenceProbeIndependence
   = SoleRetrieval
-  | IndependentOfLead { basis: NonEmptyStr }
+  | IndependentOfLead { basis: std.types.NonEmptyStr }
 
-type InformationInference = EvidenceInference<InformationFact, InformationTemporalScope, ExternalAuthority, RepresentationByteDomain, InformationEvidenceProbeIndependence>
+type InformationInference = std.claim_evidence.EvidenceInference<InformationFact, InformationTemporalScope, extdeps.external_authority.ExternalAuthority, std.citation.RepresentationByteDomain, InformationEvidenceProbeIndependence>
 
 type InformationEvidence
   = InformationEvidenceInferred { inference: InformationInference }
-  | InformationEvidenceUnavailable { cause: CitationVerificationRefusalCause }
-  | InformationEvidenceUnobservable { detail: NonEmptyStr }
+  | InformationEvidenceUnavailable { cause: std.citation.CitationVerificationRefusalCause }
+  | InformationEvidenceUnobservable { detail: std.types.NonEmptyStr }
 
-data information_query_inference_rule: InferenceRuleId = "retrieved-representation-verified-against-expected-pin" as InferenceRuleId
+data information_query_inference_rule: std.claim_evidence.InferenceRuleId = "retrieved-representation-verified-against-expected-pin" as std.claim_evidence.InferenceRuleId
 
 fn information_evidence_insufficient(
-  fact_id: RecordedFactId,
+  fact_id: std.claim_evidence.RecordedFactId,
   receipt: InformationFact,
   scope: InformationTemporalScope,
   independence: InformationEvidenceProbeIndependence,
-  reason: NonEmptyStr,
+  reason: std.types.NonEmptyStr,
 ) -> InformationEvidence {
-  InformationEvidenceInferred { inference: EvidenceInsufficient {
-    insufficiency: EvidenceInsufficiency {
-      fact: RecordedFact { id: fact_id, value: receipt },
+  InformationEvidenceInferred { inference: std.claim_evidence.EvidenceInsufficient {
+    insufficiency: std.claim_evidence.EvidenceInsufficiency {
+      fact: std.claim_evidence.RecordedFact { id: fact_id, value: receipt },
       claim: scope,
       inference_rule: information_query_inference_rule,
       probe_independence: independence,
@@ -93,61 +58,61 @@ fn information_evidence_insufficient(
 }
 
 fn information_evidence_from_verification(
-  fact_id: RecordedFactId,
-  outcome: CitationVerificationOutcome<CitationSelector>,
+  fact_id: std.claim_evidence.RecordedFactId,
+  outcome: std.citation.CitationVerificationOutcome<std.citation.CitationSelector>,
   scope: InformationTemporalScope,
-  direction: EvidenceDirection,
-  authority: ExternalAuthority,
-  provenance: EvidenceProvenance,
-  freshness_basis: NonEmptyStr,
-  fidelity_losses: List<NonEmptyStr>,
+  direction: std.claim_evidence.EvidenceDirection,
+  authority: extdeps.external_authority.ExternalAuthority,
+  provenance: std.claim_evidence.EvidenceProvenance,
+  freshness_basis: std.types.NonEmptyStr,
+  fidelity_losses: std.types.List<std.types.NonEmptyStr>,
   independence: InformationEvidenceProbeIndependence,
 ) -> InformationEvidence {
   match outcome {
-    CitationRepresentationVerified { receipt } =>
-      InformationEvidenceInferred { inference: EvidenceApplicable {
-        link: EvidenceLink {
-          fact: RecordedFact { id: fact_id, value: receipt },
+    std.citation.CitationRepresentationVerified { receipt } =>
+      InformationEvidenceInferred { inference: std.claim_evidence.EvidenceApplicable {
+        link: std.claim_evidence.EvidenceLink {
+          fact: std.claim_evidence.RecordedFact { id: fact_id, value: receipt },
           direction: direction,
           inference_rule: information_query_inference_rule,
           authority: authority,
           provenance: provenance,
-          freshness: EvidenceFreshness {
+          freshness: std.claim_evidence.EvidenceFreshness {
             maximum_conclusion: scope,
             basis: freshness_basis,
           },
-          fidelity: EvidenceFidelity {
+          fidelity: std.claim_evidence.EvidenceFidelity {
             boundary: receipt.target.expected_pin.subject.byte_domain,
             losses: fidelity_losses,
           },
           probe_independence: independence,
         },
       } }
-    CitationRepresentationMismatch { receipt } =>
+    std.citation.CitationRepresentationMismatch { receipt } =>
       information_evidence_insufficient(
         fact_id: fact_id,
         receipt: receipt,
         scope: scope,
         independence: independence,
-        reason: "retrieved representation does not reconcile with the expected pin: the bytes examined are not the bytes cited" as NonEmptyStr,
+        reason: "retrieved representation does not reconcile with the expected pin: the bytes examined are not the bytes cited" as std.types.NonEmptyStr,
       )
-    CitationRepresentationIdentityIncomparable { receipt } =>
+    std.citation.CitationRepresentationIdentityIncomparable { receipt } =>
       information_evidence_insufficient(
         fact_id: fact_id,
         receipt: receipt,
         scope: scope,
         independence: independence,
-        reason: "expected and observed representation identities are not comparable, so reconciliation was never performed" as NonEmptyStr,
+        reason: "expected and observed representation identities are not comparable, so reconciliation was never performed" as std.types.NonEmptyStr,
       )
-    CitationRepresentationObservationMissing { receipt } =>
+    std.citation.CitationRepresentationObservationMissing { receipt } =>
       information_evidence_insufficient(
         fact_id: fact_id,
         receipt: receipt,
         scope: scope,
         independence: independence,
-        reason: "no representation observation accompanies the citation target" as NonEmptyStr,
+        reason: "no representation observation accompanies the citation target" as std.types.NonEmptyStr,
       )
-    CitationVerificationRefused { cause } =>
+    std.citation.CitationVerificationRefused { cause } =>
       InformationEvidenceUnavailable { cause: cause }
   }
 }
@@ -155,9 +120,9 @@ fn information_evidence_from_verification(
 fn information_evidence_is_admissible(evidence: InformationEvidence) -> Bool {
   match evidence {
     InformationEvidenceInferred { inference } =>
-      evidence_inference_fold(
+      std.claim_evidence.evidence_inference_fold(
         inference: inference,
-        fold: EvidenceInferenceFold {
+        fold: std.claim_evidence.EvidenceInferenceFold {
           applicable: fn(_) { true },
           insufficient: fn(_) { false },
         },

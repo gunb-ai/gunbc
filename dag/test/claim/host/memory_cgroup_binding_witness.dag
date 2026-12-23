@@ -1,272 +1,239 @@
 module test.claim.host.memory_cgroup_binding_witness
 
-import gunbc.host.memory_policy {
-  CgroupBindRequest,
-  CgroupBindRequested,
-  CgroupBindRequestUnreadable,
-  CgroupBindDecision,
-  BindNotRequested,
-  BindUnnecessaryLimitAlreadyBinds,
-  BindApplicable,
-  BindRefused,
-  MemoryControllerUnavailable,
-  CgroupTreeNotWritable,
-  RequestNotBelowMachineMemory,
-  MachineMemoryUnreadable,
-  RequestUnreadable,
-  RequestNotAboveCurrentUsage,
-  CurrentUsageUnreadable,
-}
-import std.measure { ByteSize, byte_size, byte_size_count }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.host.host_budget_source {
-  HostBudgetObservation,
-  HostBudgetObserved,
-  BudgetSourceCgroupMemoryHigh,
-  BudgetSourceCgroupMemoryMax,
-  BudgetSourceDarwinPhysicalMemory,
-}
-import gunbc.host.memory_cgroup_binding {
-  cgroup_bind_decision,
-  cgroup_bind_decision_refuses,
-  cgroup_bind_decision_writes,
-  cgroup_bind_decision_refusal_text,
-  cgroup_bind_decision_note,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn ten_gib() -> gunbc.host.memory_policy.CgroupBindRequest<std.measure.ByteSize> {
+  gunbc.host.memory_policy.CgroupBindRequested { bound: std.measure.byte_size(count: 10737418240) }
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn ten_gib() -> CgroupBindRequest<ByteSize> {
-  CgroupBindRequested { bound: byte_size(count: 10737418240) }
-}
-
-fn memory_max_bound_observation() -> HostBudgetObservation {
-  HostBudgetObserved {
-    source: BudgetSourceCgroupMemoryMax { cgroup_dir: "/sys/fs/cgroup/actions-runner.slice" },
-    bytes: byte_size(count: 16106127360)
+fn memory_max_bound_observation() -> gunbc.host.host_budget_source.HostBudgetObservation {
+  gunbc.host.host_budget_source.HostBudgetObserved {
+    source: gunbc.host.host_budget_source.BudgetSourceCgroupMemoryMax { cgroup_dir: "/sys/fs/cgroup/actions-runner.slice" },
+    bytes: std.measure.byte_size(count: 16106127360)
   }
 }
 
-fn memory_high_observation() -> HostBudgetObservation {
-  HostBudgetObserved {
-    source: BudgetSourceCgroupMemoryHigh { cgroup_dir: "/sys/fs/cgroup/actions-runner.slice" },
-    bytes: byte_size(count: 16106127360)
+fn memory_high_observation() -> gunbc.host.host_budget_source.HostBudgetObservation {
+  gunbc.host.host_budget_source.HostBudgetObserved {
+    source: gunbc.host.host_budget_source.BudgetSourceCgroupMemoryHigh { cgroup_dir: "/sys/fs/cgroup/actions-runner.slice" },
+    bytes: std.measure.byte_size(count: 16106127360)
   }
 }
 
-fn darwin_observation() -> HostBudgetObservation {
-  HostBudgetObserved {
-    source: BudgetSourceDarwinPhysicalMemory,
-    bytes: byte_size(count: 17179869184)
+fn darwin_observation() -> gunbc.host.host_budget_source.HostBudgetObservation {
+  gunbc.host.host_budget_source.HostBudgetObserved {
+    source: gunbc.host.host_budget_source.BudgetSourceDarwinPhysicalMemory,
+    bytes: std.measure.byte_size(count: 17179869184)
   }
 }
 
 test fn an_unbounded_action_on_a_sized_machine_binds() -> Bool {
-  match cgroup_bind_decision(
+  match gunbc.host.memory_cgroup_binding.cgroup_bind_decision(
     request: Present { value: ten_gib() },
     existing: Absent,
-    machine_memory: Present { value: byte_size(count: 26448039936) },
-    current_usage: Present { value: byte_size(count: 1073741824) },
+    machine_memory: Present { value: std.measure.byte_size(count: 26448039936) },
+    current_usage: Present { value: std.measure.byte_size(count: 1073741824) },
     memory_controller_available: true,
     cgroup_tree_writable: true
   ) {
-    BindApplicable { bound: bound } => byte_size_count(b: bound) == 10737418240
-    BindNotRequested => false
-    BindUnnecessaryLimitAlreadyBinds { source: _ } => false
-    BindRefused { cause: _ } => false
+    gunbc.host.memory_policy.BindApplicable { bound: bound } => std.measure.byte_size_count(b: bound) == 10737418240
+    gunbc.host.memory_policy.BindNotRequested => false
+    gunbc.host.memory_policy.BindUnnecessaryLimitAlreadyBinds { source: _ } => false
+    gunbc.host.memory_policy.BindRefused { cause: _ } => false
   }
 }
 
 test fn RED_a_bound_not_below_machine_memory_refuses_and_names_both_quantities() -> Bool {
-  let decision = cgroup_bind_decision(
+  let decision = gunbc.host.memory_cgroup_binding.cgroup_bind_decision(
     request: Present { value: ten_gib() },
     existing: Absent,
-    machine_memory: Present { value: byte_size(count: 7838253056) },
-    current_usage: Present { value: byte_size(count: 1073741824) },
+    machine_memory: Present { value: std.measure.byte_size(count: 7838253056) },
+    current_usage: Present { value: std.measure.byte_size(count: 1073741824) },
     memory_controller_available: true,
     cgroup_tree_writable: true
   )
-  cgroup_bind_decision_refuses(d: decision)
-    && !cgroup_bind_decision_writes(d: decision)
-    && string_contains(s: cgroup_bind_decision_refusal_text(d: decision), pattern: "MemoryCgroupBindRefused")
-    && string_contains(s: cgroup_bind_decision_refusal_text(d: decision), pattern: "10737418240")
-    && string_contains(s: cgroup_bind_decision_refusal_text(d: decision), pattern: "7838253056")
+  gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refuses(d: decision)
+    && !gunbc.host.memory_cgroup_binding.cgroup_bind_decision_writes(d: decision)
+    && string_contains(s: gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refusal_text(d: decision), pattern: "MemoryCgroupBindRefused")
+    && string_contains(s: gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refusal_text(d: decision), pattern: "10737418240")
+    && string_contains(s: gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refusal_text(d: decision), pattern: "7838253056")
     && string_contains(
-      s: cgroup_bind_decision_refusal_text(d: decision),
+      s: gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refusal_text(d: decision),
       pattern: "size the executor larger than the bound"
     )
 }
 
 test fn the_machine_boundary_is_strict_on_both_sides() -> Bool {
-  let equal = cgroup_bind_decision(
-    request: Present { value: CgroupBindRequested { bound: byte_size(count: 7838253056) } },
+  let equal = gunbc.host.memory_cgroup_binding.cgroup_bind_decision(
+    request: Present { value: gunbc.host.memory_policy.CgroupBindRequested { bound: std.measure.byte_size(count: 7838253056) } },
     existing: Absent,
-    machine_memory: Present { value: byte_size(count: 7838253056) },
-    current_usage: Present { value: byte_size(count: 1073741824) },
+    machine_memory: Present { value: std.measure.byte_size(count: 7838253056) },
+    current_usage: Present { value: std.measure.byte_size(count: 1073741824) },
     memory_controller_available: true,
     cgroup_tree_writable: true
   )
-  let below = cgroup_bind_decision(
-    request: Present { value: CgroupBindRequested { bound: byte_size(count: 7838253055) } },
+  let below = gunbc.host.memory_cgroup_binding.cgroup_bind_decision(
+    request: Present { value: gunbc.host.memory_policy.CgroupBindRequested { bound: std.measure.byte_size(count: 7838253055) } },
     existing: Absent,
-    machine_memory: Present { value: byte_size(count: 7838253056) },
-    current_usage: Present { value: byte_size(count: 1073741824) },
+    machine_memory: Present { value: std.measure.byte_size(count: 7838253056) },
+    current_usage: Present { value: std.measure.byte_size(count: 1073741824) },
     memory_controller_available: true,
     cgroup_tree_writable: true
   )
-  cgroup_bind_decision_refuses(d: equal) && cgroup_bind_decision_writes(d: below)
+  gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refuses(d: equal) && gunbc.host.memory_cgroup_binding.cgroup_bind_decision_writes(d: below)
 }
 
 test fn RED_an_unwritable_or_uncontrolled_tree_refuses_rather_than_proceeding_unbounded() -> Bool {
-  let no_controller = cgroup_bind_decision(
+  let no_controller = gunbc.host.memory_cgroup_binding.cgroup_bind_decision(
     request: Present { value: ten_gib() },
     existing: Absent,
-    machine_memory: Present { value: byte_size(count: 26448039936) },
-    current_usage: Present { value: byte_size(count: 1073741824) },
+    machine_memory: Present { value: std.measure.byte_size(count: 26448039936) },
+    current_usage: Present { value: std.measure.byte_size(count: 1073741824) },
     memory_controller_available: false,
     cgroup_tree_writable: true
   )
-  let not_writable = cgroup_bind_decision(
+  let not_writable = gunbc.host.memory_cgroup_binding.cgroup_bind_decision(
     request: Present { value: ten_gib() },
     existing: Absent,
-    machine_memory: Present { value: byte_size(count: 26448039936) },
-    current_usage: Present { value: byte_size(count: 1073741824) },
+    machine_memory: Present { value: std.measure.byte_size(count: 26448039936) },
+    current_usage: Present { value: std.measure.byte_size(count: 1073741824) },
     memory_controller_available: true,
     cgroup_tree_writable: false
   )
-  cgroup_bind_decision_refuses(d: no_controller)
-    && cgroup_bind_decision_refuses(d: not_writable)
-    && !cgroup_bind_decision_writes(d: no_controller)
-    && !cgroup_bind_decision_writes(d: not_writable)
-    && string_contains(s: cgroup_bind_decision_refusal_text(d: no_controller), pattern: "memory controller")
-    && string_contains(s: cgroup_bind_decision_refusal_text(d: not_writable), pattern: "not writable")
+  gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refuses(d: no_controller)
+    && gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refuses(d: not_writable)
+    && !gunbc.host.memory_cgroup_binding.cgroup_bind_decision_writes(d: no_controller)
+    && !gunbc.host.memory_cgroup_binding.cgroup_bind_decision_writes(d: not_writable)
+    && string_contains(s: gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refusal_text(d: no_controller), pattern: "memory controller")
+    && string_contains(s: gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refusal_text(d: not_writable), pattern: "not writable")
 }
 
 test fn RED_an_unreadable_machine_refuses_rather_than_assuming_the_request_fits() -> Bool {
-  let decision = cgroup_bind_decision(
+  let decision = gunbc.host.memory_cgroup_binding.cgroup_bind_decision(
     request: Present { value: ten_gib() },
     existing: Absent,
     machine_memory: Absent,
-    current_usage: Present { value: byte_size(count: 1073741824) },
+    current_usage: Present { value: std.measure.byte_size(count: 1073741824) },
     memory_controller_available: true,
     cgroup_tree_writable: true
   )
-  cgroup_bind_decision_refuses(d: decision)
-    && string_contains(s: cgroup_bind_decision_refusal_text(d: decision), pattern: "unreadable")
+  gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refuses(d: decision)
+    && string_contains(s: gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refusal_text(d: decision), pattern: "unreadable")
 }
 
 test fn a_process_already_bound_by_memory_max_is_not_written_to() -> Bool {
-  let decision = cgroup_bind_decision(
+  let decision = gunbc.host.memory_cgroup_binding.cgroup_bind_decision(
     request: Present { value: ten_gib() },
     existing: Present { value: memory_max_bound_observation() },
-    machine_memory: Present { value: byte_size(count: 26448039936) },
-    current_usage: Present { value: byte_size(count: 1073741824) },
+    machine_memory: Present { value: std.measure.byte_size(count: 26448039936) },
+    current_usage: Present { value: std.measure.byte_size(count: 1073741824) },
     memory_controller_available: true,
     cgroup_tree_writable: true
   )
-  !cgroup_bind_decision_refuses(d: decision)
-    && !cgroup_bind_decision_writes(d: decision)
-    && string_contains(s: cgroup_bind_decision_note(d: decision), pattern: "unnecessary")
-    && string_contains(s: cgroup_bind_decision_note(d: decision), pattern: "actions-runner.slice")
+  !gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refuses(d: decision)
+    && !gunbc.host.memory_cgroup_binding.cgroup_bind_decision_writes(d: decision)
+    && string_contains(s: gunbc.host.memory_cgroup_binding.cgroup_bind_decision_note(d: decision), pattern: "unnecessary")
+    && string_contains(s: gunbc.host.memory_cgroup_binding.cgroup_bind_decision_note(d: decision), pattern: "actions-runner.slice")
 }
 
 test fn no_request_is_a_no_op_even_where_a_request_would_have_refused() -> Bool {
-  let decision = cgroup_bind_decision(
+  let decision = gunbc.host.memory_cgroup_binding.cgroup_bind_decision(
     request: Absent,
     existing: Absent,
-    machine_memory: Present { value: byte_size(count: 7838253056) },
-    current_usage: Present { value: byte_size(count: 1073741824) },
+    machine_memory: Present { value: std.measure.byte_size(count: 7838253056) },
+    current_usage: Present { value: std.measure.byte_size(count: 1073741824) },
     memory_controller_available: false,
     cgroup_tree_writable: false
   )
-  !cgroup_bind_decision_refuses(d: decision)
-    && !cgroup_bind_decision_writes(d: decision)
-    && cgroup_bind_decision_refusal_text(d: decision) == ""
-    && string_contains(s: cgroup_bind_decision_note(d: decision), pattern: "not requested")
+  !gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refuses(d: decision)
+    && !gunbc.host.memory_cgroup_binding.cgroup_bind_decision_writes(d: decision)
+    && gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refusal_text(d: decision) == ""
+    && string_contains(s: gunbc.host.memory_cgroup_binding.cgroup_bind_decision_note(d: decision), pattern: "not requested")
 }
 
 
 test fn RED_an_unreadable_request_refuses_rather_than_becoming_no_request() -> Bool {
-  let decision = cgroup_bind_decision(
-    request: Present { value: CgroupBindRequestUnreadable { raw: "twelve gigs" } },
+  let decision = gunbc.host.memory_cgroup_binding.cgroup_bind_decision(
+    request: Present { value: gunbc.host.memory_policy.CgroupBindRequestUnreadable { raw: "twelve gigs" } },
     existing: Absent,
-    machine_memory: Present { value: byte_size(count: 26448039936) },
-    current_usage: Present { value: byte_size(count: 1073741824) },
+    machine_memory: Present { value: std.measure.byte_size(count: 26448039936) },
+    current_usage: Present { value: std.measure.byte_size(count: 1073741824) },
     memory_controller_available: true,
     cgroup_tree_writable: true
   )
-  cgroup_bind_decision_refuses(d: decision)
-    && !cgroup_bind_decision_writes(d: decision)
-    && string_contains(s: cgroup_bind_decision_refusal_text(d: decision), pattern: "twelve gigs")
+  gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refuses(d: decision)
+    && !gunbc.host.memory_cgroup_binding.cgroup_bind_decision_writes(d: decision)
+    && string_contains(s: gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refusal_text(d: decision), pattern: "twelve gigs")
     && string_contains(
-      s: cgroup_bind_decision_refusal_text(d: decision),
+      s: gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refusal_text(d: decision),
       pattern: "refused rather than treated as no request"
     )
 }
 
 test fn RED_a_bound_not_above_current_usage_refuses_including_zero() -> Bool {
-  let zero = cgroup_bind_decision(
-    request: Present { value: CgroupBindRequested { bound: byte_size(count: 0) } },
+  let zero = gunbc.host.memory_cgroup_binding.cgroup_bind_decision(
+    request: Present { value: gunbc.host.memory_policy.CgroupBindRequested { bound: std.measure.byte_size(count: 0) } },
     existing: Absent,
-    machine_memory: Present { value: byte_size(count: 26448039936) },
-    current_usage: Present { value: byte_size(count: 1073741824) },
+    machine_memory: Present { value: std.measure.byte_size(count: 26448039936) },
+    current_usage: Present { value: std.measure.byte_size(count: 1073741824) },
     memory_controller_available: true,
     cgroup_tree_writable: true
   )
-  let at_usage = cgroup_bind_decision(
-    request: Present { value: CgroupBindRequested { bound: byte_size(count: 1073741824) } },
+  let at_usage = gunbc.host.memory_cgroup_binding.cgroup_bind_decision(
+    request: Present { value: gunbc.host.memory_policy.CgroupBindRequested { bound: std.measure.byte_size(count: 1073741824) } },
     existing: Absent,
-    machine_memory: Present { value: byte_size(count: 26448039936) },
-    current_usage: Present { value: byte_size(count: 1073741824) },
+    machine_memory: Present { value: std.measure.byte_size(count: 26448039936) },
+    current_usage: Present { value: std.measure.byte_size(count: 1073741824) },
     memory_controller_available: true,
     cgroup_tree_writable: true
   )
-  let one_above = cgroup_bind_decision(
-    request: Present { value: CgroupBindRequested { bound: byte_size(count: 1073741825) } },
+  let one_above = gunbc.host.memory_cgroup_binding.cgroup_bind_decision(
+    request: Present { value: gunbc.host.memory_policy.CgroupBindRequested { bound: std.measure.byte_size(count: 1073741825) } },
     existing: Absent,
-    machine_memory: Present { value: byte_size(count: 26448039936) },
-    current_usage: Present { value: byte_size(count: 1073741824) },
+    machine_memory: Present { value: std.measure.byte_size(count: 26448039936) },
+    current_usage: Present { value: std.measure.byte_size(count: 1073741824) },
     memory_controller_available: true,
     cgroup_tree_writable: true
   )
-  cgroup_bind_decision_refuses(d: zero)
-    && cgroup_bind_decision_refuses(d: at_usage)
-    && cgroup_bind_decision_writes(d: one_above)
+  gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refuses(d: zero)
+    && gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refuses(d: at_usage)
+    && gunbc.host.memory_cgroup_binding.cgroup_bind_decision_writes(d: one_above)
     && string_contains(
-      s: cgroup_bind_decision_refusal_text(d: zero),
+      s: gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refusal_text(d: zero),
       pattern: "not above what this process ALREADY holds"
     )
 }
 
 test fn RED_a_non_bounding_observation_does_not_suppress_the_bind() -> Bool {
-  let under_high = cgroup_bind_decision(
+  let under_high = gunbc.host.memory_cgroup_binding.cgroup_bind_decision(
     request: Present { value: ten_gib() },
     existing: Present { value: memory_high_observation() },
-    machine_memory: Present { value: byte_size(count: 26448039936) },
-    current_usage: Present { value: byte_size(count: 1073741824) },
+    machine_memory: Present { value: std.measure.byte_size(count: 26448039936) },
+    current_usage: Present { value: std.measure.byte_size(count: 1073741824) },
     memory_controller_available: true,
     cgroup_tree_writable: true
   )
-  let on_darwin = cgroup_bind_decision(
+  let on_darwin = gunbc.host.memory_cgroup_binding.cgroup_bind_decision(
     request: Present { value: ten_gib() },
     existing: Present { value: darwin_observation() },
-    machine_memory: Present { value: byte_size(count: 26448039936) },
-    current_usage: Present { value: byte_size(count: 1073741824) },
+    machine_memory: Present { value: std.measure.byte_size(count: 26448039936) },
+    current_usage: Present { value: std.measure.byte_size(count: 1073741824) },
     memory_controller_available: true,
     cgroup_tree_writable: true
   )
-  cgroup_bind_decision_writes(d: under_high) && cgroup_bind_decision_writes(d: on_darwin)
+  gunbc.host.memory_cgroup_binding.cgroup_bind_decision_writes(d: under_high) && gunbc.host.memory_cgroup_binding.cgroup_bind_decision_writes(d: on_darwin)
 }
 
 test fn RED_an_unreadable_current_usage_refuses() -> Bool {
-  let decision = cgroup_bind_decision(
+  let decision = gunbc.host.memory_cgroup_binding.cgroup_bind_decision(
     request: Present { value: ten_gib() },
     existing: Absent,
-    machine_memory: Present { value: byte_size(count: 26448039936) },
+    machine_memory: Present { value: std.measure.byte_size(count: 26448039936) },
     current_usage: Absent,
     memory_controller_available: true,
     cgroup_tree_writable: true
   )
-  cgroup_bind_decision_refuses(d: decision)
-    && !cgroup_bind_decision_writes(d: decision)
+  gunbc.host.memory_cgroup_binding.cgroup_bind_decision_refuses(d: decision)
+    && !gunbc.host.memory_cgroup_binding.cgroup_bind_decision_writes(d: decision)
 }

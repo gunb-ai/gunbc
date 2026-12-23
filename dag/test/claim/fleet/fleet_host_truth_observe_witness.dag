@@ -1,47 +1,28 @@
 module test.claim.fleet.fleet_host_truth_observe_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.measure { ByteSize, byte_size }
-import extdeps.systemd { SystemdCgroupMemoryLimit, MemoryLimitBytes, MemoryLimitUnbounded, MemoryLimitAbsent }
-import gunbc.fleet.fleet_host_truth_read {
-  HostTruthRead, HostTruthObserved, HostTruthReadBlank, HostTruthReadRefused, HostTruthVerdict, HostTruthFollowsDesiredState, HostTruthDiverges, HostTruthRefused, HostTruthNothingRead,
-  HostTruthExpectation, HostTruthDeclared, HostTruthNothingDeclared,
-  HostTruthAxis, host_truth_axes_match,
-  fleet_host_truth_verdict_for_host, fleet_truth_admits_host,
-}
-import gunbc.fleet.fleet_host_truth_sources { host_truth_cap_read }
-import gunbc.fleet.fleet_host_truth_observe {
-  host_truth_observe_reads, host_truth_observe_expectations, host_truth_observe_verdict,
-  host_truth_observe_cap_expectation,
-  host_truth_observe_identity_refusal, host_truth_observe_pci_refusal, host_truth_observe_unit_refusal,
-  host_truth_observe_exit,
-}
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_desired }
 
 data witness_run_id: String = "converge-2026-11-23"
 
-fn refused_on_axis(reads: List<HostTruthRead>, axis: HostTruthAxis) -> Bool {
+fn refused_on_axis(reads: std.types.List<gunbc.fleet.fleet_host_truth_read.HostTruthRead>, axis: gunbc.fleet.fleet_host_truth_read.HostTruthAxis) -> Bool {
   reads.filter(read => match read {
-    HostTruthReadRefused { host: _, axis: a, cause: _ } => host_truth_axes_match(left: a, right: axis)
+    gunbc.fleet.fleet_host_truth_read.HostTruthReadRefused { host: _, axis: a, cause: _ } => gunbc.fleet.fleet_host_truth_read.host_truth_axes_match(left: a, right: axis)
     _ => false
   }).length() > 0
 }
 
-fn value_read_on_axis(reads: List<HostTruthRead>, axis: HostTruthAxis) -> Bool {
+fn value_read_on_axis(reads: std.types.List<gunbc.fleet.fleet_host_truth_read.HostTruthRead>, axis: gunbc.fleet.fleet_host_truth_read.HostTruthAxis) -> Bool {
   reads.filter(read => match read {
-    HostTruthReadRefused { host: _, axis: a, cause: _ } => host_truth_axes_match(left: a, right: axis)
-    _ => host_truth_axes_match(left: host_truth_read_axis(read: read), right: axis)
+    gunbc.fleet.fleet_host_truth_read.HostTruthReadRefused { host: _, axis: a, cause: _ } => gunbc.fleet.fleet_host_truth_read.host_truth_axes_match(left: a, right: axis)
+    _ => gunbc.fleet.fleet_host_truth_read.host_truth_axes_match(left: host_truth_read_axis(read: read), right: axis)
   }).length() > 0
 }
 
 test fn test_the_reads_are_two_values_and_three_refusals() -> Bool {
-  let reads = host_truth_observe_reads(
-    host: "srv1" as NonEmptyStr,
+  let reads = gunbc.fleet.fleet_host_truth_observe.host_truth_observe_reads(
+    host: "srv1" as std.types.NonEmptyStr,
     at_run: witness_run_id,
-    cap_limit: MemoryLimitBytes { bytes: gunbc_runner_slot_desired().memory_max },
-    swap_limit: MemoryLimitAbsent,
+    cap_limit: extdeps.systemd.MemoryLimitBytes { bytes: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max },
+    swap_limit: extdeps.systemd.MemoryLimitAbsent,
   )
   reads.length() == 5
     && value_read_on_axis(reads: reads, axis: TruthCapBindsDeclaredWorkingSet)
@@ -52,11 +33,11 @@ test fn test_the_reads_are_two_values_and_three_refusals() -> Bool {
 }
 
 test fn test_the_three_unread_axes_are_always_refused() -> Bool {
-  let reads = host_truth_observe_reads(
-    host: "srv1" as NonEmptyStr,
+  let reads = gunbc.fleet.fleet_host_truth_observe.host_truth_observe_reads(
+    host: "srv1" as std.types.NonEmptyStr,
     at_run: witness_run_id,
-    cap_limit: MemoryLimitBytes { bytes: gunbc_runner_slot_desired().memory_max },
-    swap_limit: MemoryLimitBytes { bytes: gunbc_runner_slot_desired().memory_swap_max },
+    cap_limit: extdeps.systemd.MemoryLimitBytes { bytes: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max },
+    swap_limit: extdeps.systemd.MemoryLimitBytes { bytes: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_swap_max },
   )
   refused_on_axis(reads: reads, axis: TruthIdentityAnchoredNotAddressed)
     && refused_on_axis(reads: reads, axis: TruthDeclaredHardwareEnumerates)
@@ -64,123 +45,123 @@ test fn test_the_three_unread_axes_are_always_refused() -> Bool {
 }
 
 test fn test_the_three_refusals_alone_cannot_admit() -> Bool {
-  let reads: List<HostTruthRead> = [
-    host_truth_observe_identity_refusal(host: "srv1" as NonEmptyStr),
-    host_truth_observe_pci_refusal(host: "srv1" as NonEmptyStr),
-    host_truth_observe_unit_refusal(host: "srv1" as NonEmptyStr),
+  let reads: std.types.List<gunbc.fleet.fleet_host_truth_read.HostTruthRead> = [
+    gunbc.fleet.fleet_host_truth_observe.host_truth_observe_identity_refusal(host: "srv1" as std.types.NonEmptyStr),
+    gunbc.fleet.fleet_host_truth_observe.host_truth_observe_pci_refusal(host: "srv1" as std.types.NonEmptyStr),
+    gunbc.fleet.fleet_host_truth_observe.host_truth_observe_unit_refusal(host: "srv1" as std.types.NonEmptyStr),
   ]
-  let verdict = fleet_host_truth_verdict_for_host(host: "srv1" as NonEmptyStr, reads: reads, expectations: [])
+  let verdict = gunbc.fleet.fleet_host_truth_read.fleet_host_truth_verdict_for_host(host: "srv1" as std.types.NonEmptyStr, reads: reads, expectations: [])
   match verdict {
-    HostTruthRefused { host: _, refusals: rs } => rs.length() >= 3 && !fleet_truth_admits_host(verdict: verdict)
+    gunbc.fleet.fleet_host_truth_read.HostTruthRefused { host: _, refusals: rs } => rs.length() >= 3 && !gunbc.fleet.fleet_host_truth_read.fleet_truth_admits_host(verdict: verdict)
     _ => false
   }
 }
 
 test fn RED_a_host_with_all_readable_axes_benign_is_still_not_admitted() -> Bool {
-  let verdict = host_truth_observe_verdict(
-    host: "srv1" as NonEmptyStr,
+  let verdict = gunbc.fleet.fleet_host_truth_observe.host_truth_observe_verdict(
+    host: "srv1" as std.types.NonEmptyStr,
     at_run: witness_run_id,
-    cap_limit: MemoryLimitBytes { bytes: gunbc_runner_slot_desired().memory_max },
-    swap_limit: MemoryLimitAbsent,
+    cap_limit: extdeps.systemd.MemoryLimitBytes { bytes: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max },
+    swap_limit: extdeps.systemd.MemoryLimitAbsent,
   )
   match verdict {
-    HostTruthFollowsDesiredState { host: _, compared: _, undeclared: _ } => false
-    _ => !fleet_truth_admits_host(verdict: verdict)
+    gunbc.fleet.fleet_host_truth_read.HostTruthFollowsDesiredState { host: _, compared: _, undeclared: _ } => false
+    _ => !gunbc.fleet.fleet_host_truth_read.fleet_truth_admits_host(verdict: verdict)
   }
 }
 
 test fn RED_the_three_refusals_are_what_keep_a_benign_host_from_being_admitted() -> Bool {
-  let cap_only_reads: List<HostTruthRead> = [
-    host_truth_cap_read(host: "srv1" as NonEmptyStr, at_run: witness_run_id, limit: MemoryLimitBytes { bytes: gunbc_runner_slot_desired().memory_max }),
+  let cap_only_reads: std.types.List<gunbc.fleet.fleet_host_truth_read.HostTruthRead> = [
+    gunbc.fleet.fleet_host_truth_sources.host_truth_cap_read(host: "srv1" as std.types.NonEmptyStr, at_run: witness_run_id, limit: extdeps.systemd.MemoryLimitBytes { bytes: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max }),
   ]
-  let cap_only_expectations: List<HostTruthExpectation> = [ host_truth_observe_cap_expectation(host: "srv1" as NonEmptyStr) ]
-  let admitted = fleet_truth_admits_host(fleet_host_truth_verdict_for_host(host: "srv1" as NonEmptyStr, reads: cap_only_reads, expectations: cap_only_expectations))
-  let with_refusals: List<HostTruthRead> = [
-    host_truth_cap_read(host: "srv1" as NonEmptyStr, at_run: witness_run_id, limit: MemoryLimitBytes { bytes: gunbc_runner_slot_desired().memory_max }),
-    host_truth_observe_identity_refusal(host: "srv1" as NonEmptyStr),
-    host_truth_observe_pci_refusal(host: "srv1" as NonEmptyStr),
-    host_truth_observe_unit_refusal(host: "srv1" as NonEmptyStr),
+  let cap_only_expectations: std.types.List<gunbc.fleet.fleet_host_truth_read.HostTruthExpectation> = [ gunbc.fleet.fleet_host_truth_observe.host_truth_observe_cap_expectation(host: "srv1" as std.types.NonEmptyStr) ]
+  let admitted = gunbc.fleet.fleet_host_truth_read.fleet_truth_admits_host(gunbc.fleet.fleet_host_truth_read.fleet_host_truth_verdict_for_host(host: "srv1" as std.types.NonEmptyStr, reads: cap_only_reads, expectations: cap_only_expectations))
+  let with_refusals: std.types.List<gunbc.fleet.fleet_host_truth_read.HostTruthRead> = [
+    gunbc.fleet.fleet_host_truth_sources.host_truth_cap_read(host: "srv1" as std.types.NonEmptyStr, at_run: witness_run_id, limit: extdeps.systemd.MemoryLimitBytes { bytes: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max }),
+    gunbc.fleet.fleet_host_truth_observe.host_truth_observe_identity_refusal(host: "srv1" as std.types.NonEmptyStr),
+    gunbc.fleet.fleet_host_truth_observe.host_truth_observe_pci_refusal(host: "srv1" as std.types.NonEmptyStr),
+    gunbc.fleet.fleet_host_truth_observe.host_truth_observe_unit_refusal(host: "srv1" as std.types.NonEmptyStr),
   ]
-  let refused_verdict = fleet_host_truth_verdict_for_host(host: "srv1" as NonEmptyStr, reads: with_refusals, expectations: cap_only_expectations)
-  admitted && !fleet_truth_admits_host(verdict: refused_verdict)
+  let refused_verdict = gunbc.fleet.fleet_host_truth_read.fleet_host_truth_verdict_for_host(host: "srv1" as std.types.NonEmptyStr, reads: with_refusals, expectations: cap_only_expectations)
+  admitted && !gunbc.fleet.fleet_host_truth_read.fleet_truth_admits_host(verdict: refused_verdict)
 }
 
 test fn test_the_expectations_are_the_two_readable_axes_only() -> Bool {
-  let expectations = host_truth_observe_expectations(host: "srv1" as NonEmptyStr)
-  let cap_declared = expectations.filter(e => host_truth_axes_match(left: expectation_axis(e), right: TruthCapBindsDeclaredWorkingSet)).length() == 1
-  let swap_declared = expectations.filter(e => host_truth_axes_match(left: expectation_axis(e), right: TruthSlotSwapBackingDeclared)).length() == 1
-  let identity_absent = expectations.filter(e => host_truth_axes_match(left: expectation_axis(e), right: TruthIdentityAnchoredNotAddressed)).length() == 0
-  let pci_absent = expectations.filter(e => host_truth_axes_match(left: expectation_axis(e), right: TruthDeclaredHardwareEnumerates)).length() == 0
-  let unit_absent = expectations.filter(e => host_truth_axes_match(left: expectation_axis(e), right: TruthEnabledUnitHasItsHardware)).length() == 0
+  let expectations = gunbc.fleet.fleet_host_truth_observe.host_truth_observe_expectations(host: "srv1" as std.types.NonEmptyStr)
+  let cap_declared = expectations.filter(e => gunbc.fleet.fleet_host_truth_read.host_truth_axes_match(left: expectation_axis(e), right: TruthCapBindsDeclaredWorkingSet)).length() == 1
+  let swap_declared = expectations.filter(e => gunbc.fleet.fleet_host_truth_read.host_truth_axes_match(left: expectation_axis(e), right: TruthSlotSwapBackingDeclared)).length() == 1
+  let identity_absent = expectations.filter(e => gunbc.fleet.fleet_host_truth_read.host_truth_axes_match(left: expectation_axis(e), right: TruthIdentityAnchoredNotAddressed)).length() == 0
+  let pci_absent = expectations.filter(e => gunbc.fleet.fleet_host_truth_read.host_truth_axes_match(left: expectation_axis(e), right: TruthDeclaredHardwareEnumerates)).length() == 0
+  let unit_absent = expectations.filter(e => gunbc.fleet.fleet_host_truth_read.host_truth_axes_match(left: expectation_axis(e), right: TruthEnabledUnitHasItsHardware)).length() == 0
   expectations.length() == 2 && cap_declared && swap_declared && identity_absent && pci_absent && unit_absent
 }
 
 test fn RED_a_host_with_no_readable_data_is_refused_not_admitted() -> Bool {
-  let verdict = host_truth_observe_verdict(
-    host: "dan" as NonEmptyStr,
+  let verdict = gunbc.fleet.fleet_host_truth_observe.host_truth_observe_verdict(
+    host: "dan" as std.types.NonEmptyStr,
     at_run: witness_run_id,
-    cap_limit: MemoryLimitAbsent,
-    swap_limit: MemoryLimitAbsent,
+    cap_limit: extdeps.systemd.MemoryLimitAbsent,
+    swap_limit: extdeps.systemd.MemoryLimitAbsent,
   )
   match verdict {
-    HostTruthRefused { host: _, refusals: rs } => rs.length() == 5 && !fleet_truth_admits_host(verdict: verdict)
+    gunbc.fleet.fleet_host_truth_read.HostTruthRefused { host: _, refusals: rs } => rs.length() == 5 && !gunbc.fleet.fleet_host_truth_read.fleet_truth_admits_host(verdict: verdict)
     _ => false
   }
 }
 
-fn observe_exit_case(host_name: String, cap_limit: SystemdCgroupMemoryLimit, swap_limit: SystemdCgroupMemoryLimit) -> ProcessExit {
-  let h = host_name as NonEmptyStr
-  let reads = host_truth_observe_reads(host: h, at_run: witness_run_id, cap_limit: cap_limit, swap_limit: swap_limit)
-  let verdict = fleet_host_truth_verdict_for_host(host: h, reads: reads, expectations: host_truth_observe_expectations(host: h))
-  host_truth_observe_exit(host: h, reads: reads, verdict: verdict)
+fn observe_exit_case(host_name: String, cap_limit: extdeps.systemd.SystemdCgroupMemoryLimit, swap_limit: extdeps.systemd.SystemdCgroupMemoryLimit) -> std.process.ProcessExit {
+  let h = host_name as std.types.NonEmptyStr
+  let reads = gunbc.fleet.fleet_host_truth_observe.host_truth_observe_reads(host: h, at_run: witness_run_id, cap_limit: cap_limit, swap_limit: swap_limit)
+  let verdict = gunbc.fleet.fleet_host_truth_read.fleet_host_truth_verdict_for_host(host: h, reads: reads, expectations: gunbc.fleet.fleet_host_truth_observe.host_truth_observe_expectations(host: h))
+  gunbc.fleet.fleet_host_truth_observe.host_truth_observe_exit(host: h, reads: reads, verdict: verdict)
 }
 
 test fn test_a_held_host_exits_zero() -> Bool {
-  match observe_exit_case("srv1", MemoryLimitBytes { bytes: gunbc_runner_slot_desired().memory_max }, MemoryLimitBytes { bytes: gunbc_runner_slot_desired().memory_swap_max }) {
-    ExitSuccess => true
+  match observe_exit_case("srv1", (extdeps.systemd.MemoryLimitBytes { bytes: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max }), (extdeps.systemd.MemoryLimitBytes { bytes: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_swap_max })) {
+    std.process.ExitSuccess => true
     _ => false
   }
 }
 
 test fn test_a_divergent_host_exits_one() -> Bool {
-  match observe_exit_case("srv4", MemoryLimitBytes { bytes: byte_size(count: 1073741824) }, MemoryLimitBytes { bytes: gunbc_runner_slot_desired().memory_swap_max }) {
-    ExitFailure { code: c, reason: _ } => c == 1
+  match observe_exit_case("srv4", (extdeps.systemd.MemoryLimitBytes { bytes: std.measure.byte_size(count: 1073741824) }), (extdeps.systemd.MemoryLimitBytes { bytes: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_swap_max })) {
+    std.process.ExitFailure { code: c, reason: _ } => c == 1
     _ => false
   }
 }
 
 test fn RED_a_host_that_cannot_be_read_is_not_green() -> Bool {
-  match observe_exit_case("dan", MemoryLimitAbsent, MemoryLimitBytes { bytes: gunbc_runner_slot_desired().memory_swap_max }) {
-    ExitFailure { code: c, reason: _ } => c == 2
+  match observe_exit_case("dan", extdeps.systemd.MemoryLimitAbsent, (extdeps.systemd.MemoryLimitBytes { bytes: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_swap_max })) {
+    std.process.ExitFailure { code: c, reason: _ } => c == 2
     _ => false
   }
 }
 
 test fn RED_an_unreadable_swap_ceiling_is_not_green() -> Bool {
-  match observe_exit_case("butch", MemoryLimitBytes { bytes: gunbc_runner_slot_desired().memory_max }, MemoryLimitAbsent) {
-    ExitFailure { code: c, reason: _ } => c == 2
+  match observe_exit_case("butch", (extdeps.systemd.MemoryLimitBytes { bytes: gunbc.runner.runner_slot_desired.gunbc_runner_slot_desired().memory_max }), extdeps.systemd.MemoryLimitAbsent) {
+    std.process.ExitFailure { code: c, reason: _ } => c == 2
     _ => false
   }
 }
 
 test fn test_divergence_outranks_a_missing_read() -> Bool {
-  match observe_exit_case("srv2", MemoryLimitAbsent, MemoryLimitBytes { bytes: byte_size(count: 1073741824) }) {
-    ExitFailure { code: c, reason: _ } => c == 1
+  match observe_exit_case("srv2", extdeps.systemd.MemoryLimitAbsent, (extdeps.systemd.MemoryLimitBytes { bytes: std.measure.byte_size(count: 1073741824) })) {
+    std.process.ExitFailure { code: c, reason: _ } => c == 1
     _ => false
   }
 }
 
-fn expectation_axis(expectation: HostTruthExpectation) -> HostTruthAxis {
+fn expectation_axis(expectation: gunbc.fleet.fleet_host_truth_read.HostTruthExpectation) -> gunbc.fleet.fleet_host_truth_read.HostTruthAxis {
   match expectation {
-    HostTruthDeclared { host: _, axis: a, expected: _, declared_by: _ } => a
-    HostTruthNothingDeclared { host: _, axis: a } => a
+    gunbc.fleet.fleet_host_truth_read.HostTruthDeclared { host: _, axis: a, expected: _, declared_by: _ } => a
+    gunbc.fleet.fleet_host_truth_read.HostTruthNothingDeclared { host: _, axis: a } => a
   }
 }
 
-fn host_truth_read_axis(read: HostTruthRead) -> HostTruthAxis {
+fn host_truth_read_axis(read: gunbc.fleet.fleet_host_truth_read.HostTruthRead) -> gunbc.fleet.fleet_host_truth_read.HostTruthAxis {
   match read {
-    HostTruthObserved { host: _, axis: a, at_run: _, observed: _, receipt: _ } => a
-    HostTruthReadBlank { host: _, axis: a } => a
-    HostTruthReadRefused { host: _, axis: a, cause: _ } => a
+    gunbc.fleet.fleet_host_truth_read.HostTruthObserved { host: _, axis: a, at_run: _, observed: _, receipt: _ } => a
+    gunbc.fleet.fleet_host_truth_read.HostTruthReadBlank { host: _, axis: a } => a
+    gunbc.fleet.fleet_host_truth_read.HostTruthReadRefused { host: _, axis: a, cause: _ } => a
   }
 }

@@ -1,50 +1,38 @@
 module gunbc.roadmap.roadmap_decomposition
 
-import gunbc.planning.piece { Piece, MintedIdentity, Tests, TestsThatExist, TestsOwed, Approval }
-import gunbc.planning.plan { plan }
-import std.types { String, Int, Bool, List, Map }
-import std.integer { nat_to_int }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.optional { Optional }
-import std.nat { Nat, Zero, Succ }
-import std.algebra { Cons, Empty, empty_map, map_insert, map_lookup, contains, FreeSemigroup }
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, LeafPath, ClaimGrain, Pathless, AtPath, roadmap_parent_ids, roadmap_parent_index, roadmap_parent_ids_in }
 
-import gunbc.roadmap.roadmap_authority { declared_roadmap_edges, nid }
-import gunbc.planning.plan_as_roadmap { plan_roadmap_node_ids }
 
 type Population
-  = Produced { producer: DeclarationRef, members: Int, on: String }
+  = Produced { producer: std.decl_ref.DeclarationRef, members: Int, on: String }
   | Reading { members: Int, on: String, basis: String }
   | FindingsOf { probe: String }
 
 type Evidence
   = Builds
-  | RunsWitness { witness: DeclarationRef }
+  | RunsWitness { witness: std.decl_ref.DeclarationRef }
 
 type WorkPiece
   = Leaf { label: String, days: Int?, evidence: Evidence }
-  | Family { label: String, days: Int, population: Population, owner: RoadmapNodeId }
+  | Family { label: String, days: Int, population: Population, owner: gunbc.roadmap.roadmap_model.RoadmapNodeId }
   | Join { label: String }
-  | Decision { label: String, alternatives: List<String> }
-  | Composite { label: String, stages: List<WorkStage> }
+  | Decision { label: String, alternatives: std.types.List<String> }
+  | Composite { label: String, stages: std.types.List<WorkStage> }
 
-type WorkStage { pieces: List<WorkPiece> }
+type WorkStage { pieces: std.types.List<WorkPiece> }
 
 type PieceKind = LeafKind | FamilyKind | JoinKind | DecisionKind | CompositeKind
 
 type StageDependency {
-  item: RoadmapNodeId
+  item: gunbc.roadmap.roadmap_model.RoadmapNodeId
   from_stage: Int
   into_stage: Int
 }
 
 type WorkDecomposition {
-  node: RoadmapNodeId
-  identity: MintedIdentity
-  waits_on: List<StageDependency>
-  stages: List<WorkStage>
+  node: gunbc.roadmap.roadmap_model.RoadmapNodeId
+  identity: gunbc.planning.piece.MintedIdentity
+  waits_on: std.types.List<StageDependency>
+  stages: std.types.List<WorkStage>
 }
 
 data leaf_days_max: Int = 5
@@ -53,37 +41,37 @@ data decision_days: Int = 1
 fn leaf(label: String, days: Int) -> WorkPiece { Leaf { label: label, days: Present { value: days }, evidence: Builds } }
 
 fn probe(label: String, days: Int, module_path: String, decl_name: String) -> WorkPiece {
-  Leaf { label: label, days: Present { value: days }, evidence: RunsWitness { witness: decl_ref(module_path: module_path, decl_name: decl_name) } }
+  Leaf { label: label, days: Present { value: days }, evidence: RunsWitness { witness: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name) } }
 }
 
 fn produced_family(label: String, days: Int, members: Int, on: String, module_path: String, decl_name: String, owner: String) -> WorkPiece {
-  Family { label: label, days: days, population: Produced { producer: decl_ref(module_path: module_path, decl_name: decl_name), members: members, on: on }, owner: nid(s: owner) }
+  Family { label: label, days: days, population: Produced { producer: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name), members: members, on: on }, owner: gunbc.roadmap.roadmap_authority.nid(s: owner) }
 }
 
 fn reading_family(label: String, days: Int, members: Int, on: String, basis: String, owner: String) -> WorkPiece {
-  Family { label: label, days: days, population: Reading { members: members, on: on, basis: basis }, owner: nid(s: owner) }
+  Family { label: label, days: days, population: Reading { members: members, on: on, basis: basis }, owner: gunbc.roadmap.roadmap_authority.nid(s: owner) }
 }
 
 fn findings_family(label: String, days: Int, probe: String, owner: String) -> WorkPiece {
-  Family { label: label, days: days, population: FindingsOf { probe: probe }, owner: nid(s: owner) }
+  Family { label: label, days: days, population: FindingsOf { probe: probe }, owner: gunbc.roadmap.roadmap_authority.nid(s: owner) }
 }
 
 fn join(label: String) -> WorkPiece { Join { label: label } }
 
-fn decision(label: String, alternatives: List<String>) -> WorkPiece { Decision { label: label, alternatives: alternatives } }
+fn decision(label: String, alternatives: std.types.List<String>) -> WorkPiece { Decision { label: label, alternatives: alternatives } }
 
-fn stages_of(stages: List<List<WorkPiece>>) -> List<WorkStage> {
+fn stages_of(stages: std.types.List<std.types.List<WorkPiece>>) -> std.types.List<WorkStage> {
   fold(stages, init: [], f: fn(acc, s) { concat(acc, [WorkStage { pieces: s }]) })
 }
 
-fn piece(label: String, stages: List<List<WorkPiece>>) -> WorkPiece { Composite { label: label, stages: stages_of(stages: stages) } }
+fn piece(label: String, stages: std.types.List<std.types.List<WorkPiece>>) -> WorkPiece { Composite { label: label, stages: stages_of(stages: stages) } }
 
 fn waits(item: String, from_stage: Int, into_stage: Int) -> StageDependency {
-  StageDependency { item: nid(s: item), from_stage: from_stage, into_stage: into_stage }
+  StageDependency { item: gunbc.roadmap.roadmap_authority.nid(s: item), from_stage: from_stage, into_stage: into_stage }
 }
 
-fn decomposition(node: String, identity: MintedIdentity, waits_on: List<StageDependency>, stages: List<List<WorkPiece>>) -> WorkDecomposition {
-  WorkDecomposition { node: nid(s: node), identity: identity, waits_on: waits_on, stages: stages_of(stages: stages) }
+fn decomposition(node: String, identity: gunbc.planning.piece.MintedIdentity, waits_on: std.types.List<StageDependency>, stages: std.types.List<std.types.List<WorkPiece>>) -> WorkDecomposition {
+  WorkDecomposition { node: gunbc.roadmap.roadmap_authority.nid(s: node), identity: identity, waits_on: waits_on, stages: stages_of(stages: stages) }
 }
 
 type UnprobedFamily {
@@ -93,12 +81,12 @@ type UnprobedFamily {
 
 type LeafPricing
   = Priced { days: Int }
-  | Unpriced { families: FreeSemigroup<UnprobedFamily> }
+  | Unpriced { families: std.algebra.FreeSemigroup<UnprobedFamily> }
   | DayEstimateAbsent
 
 type LeafCount
   = Counted { members: Int }
-  | Uncounted { families: FreeSemigroup<UnprobedFamily> }
+  | Uncounted { families: std.algebra.FreeSemigroup<UnprobedFamily> }
 
 type PopulationCardinality
   = Known { members: Int }
@@ -112,12 +100,12 @@ fn population_cardinality(p: Population) -> PopulationCardinality {
   }
 }
 
-fn findings_unprobed(label: String, probe: String) -> FreeSemigroup<UnprobedFamily> {
-  FreeSemigroup { head: UnprobedFamily { family: label, probe: probe }, tail: Empty }
+fn findings_unprobed(label: String, probe: String) -> std.algebra.FreeSemigroup<UnprobedFamily> {
+  std.algebra.FreeSemigroup { head: UnprobedFamily { family: label, probe: probe }, tail: std.algebra.Empty }
 }
 
-fn fs_append(a: FreeSemigroup<UnprobedFamily>, b: FreeSemigroup<UnprobedFamily>) -> FreeSemigroup<UnprobedFamily> {
-  FreeSemigroup { head: a.head, tail: concat(a.tail, Cons { head: b.head, tail: b.tail }) }
+fn fs_append(a: std.algebra.FreeSemigroup<UnprobedFamily>, b: std.algebra.FreeSemigroup<UnprobedFamily>) -> std.algebra.FreeSemigroup<UnprobedFamily> {
+  std.algebra.FreeSemigroup { head: a.head, tail: concat(a.tail, std.algebra.Cons { head: b.head, tail: b.tail }) }
 }
 
 fn merge_pricing(a: LeafPricing, b: LeafPricing) -> LeafPricing {
@@ -162,7 +150,7 @@ fn piece_leaf_count(p: WorkPiece) -> LeafCount {
   }
 }
 
-fn stages_leaf_count(stages: List<WorkStage>) -> LeafCount {
+fn stages_leaf_count(stages: std.types.List<WorkStage>) -> LeafCount {
   fold(stages, init: Counted { members: 0 }, f: fn(acc, s) { fold(s.pieces, init: acc, f: fn(a, p) { merge_count(a: a, b: piece_leaf_count(p: p)) }) })
 }
 
@@ -182,7 +170,7 @@ fn piece_leaf_days(p: WorkPiece) -> LeafPricing {
   }
 }
 
-fn stages_leaf_days(stages: List<WorkStage>) -> LeafPricing {
+fn stages_leaf_days(stages: std.types.List<WorkStage>) -> LeafPricing {
   fold(stages, init: Priced { days: 0 }, f: fn(acc, s) { fold(s.pieces, init: acc, f: fn(a, p) { merge_pricing(a: a, b: piece_leaf_days(p: p)) }) })
 }
 
@@ -199,7 +187,7 @@ fn piece_findings_families(p: WorkPiece) -> Int {
   }
 }
 
-fn stages_findings_families(stages: List<WorkStage>) -> Int {
+fn stages_findings_families(stages: std.types.List<WorkStage>) -> Int {
   fold(stages, init: 0, f: fn(acc, s) { acc + fold(s.pieces, init: 0, f: fn(a, p) { a + piece_findings_families(p: p) }) })
 }
 
@@ -216,7 +204,7 @@ fn piece_leaf_days_within(p: WorkPiece) -> Bool {
   }
 }
 
-fn stages_leaf_days_within(stages: List<WorkStage>) -> Bool {
+fn stages_leaf_days_within(stages: std.types.List<WorkStage>) -> Bool {
   all(stages, s => all(s.pieces, p => piece_leaf_days_within(p: p)))
 }
 
@@ -233,11 +221,11 @@ fn piece_stages_nonempty(p: WorkPiece) -> Bool {
   }
 }
 
-fn stages_nonempty(stages: List<WorkStage>) -> Bool {
+fn stages_nonempty(stages: std.types.List<WorkStage>) -> Bool {
   all(stages, s => count(s.pieces) >= 1 && all(s.pieces, p => piece_stages_nonempty(p: p)))
 }
 
-fn piece_leaf_labels(p: WorkPiece) -> List<String> {
+fn piece_leaf_labels(p: WorkPiece) -> std.types.List<String> {
   match p {
     Leaf { label, days, evidence } => [label]
     Family { label, days, population, owner } => []
@@ -247,11 +235,11 @@ fn piece_leaf_labels(p: WorkPiece) -> List<String> {
   }
 }
 
-fn stages_leaf_labels(stages: List<WorkStage>) -> List<String> {
+fn stages_leaf_labels(stages: std.types.List<WorkStage>) -> std.types.List<String> {
   fold(stages, init: [], f: fn(acc, s) { concat(acc, fold(s.pieces, init: [], f: fn(a, p) { concat(a, piece_leaf_labels(p: p)) })) })
 }
 
-fn piece_findings_probes(p: WorkPiece) -> List<String> {
+fn piece_findings_probes(p: WorkPiece) -> std.types.List<String> {
   match p {
     Leaf { label, days, evidence } => []
     Family { label, days, population, owner } => population_probe(p: population)
@@ -261,7 +249,7 @@ fn piece_findings_probes(p: WorkPiece) -> List<String> {
   }
 }
 
-fn population_probe(p: Population) -> List<String> {
+fn population_probe(p: Population) -> std.types.List<String> {
   match p {
     Produced { producer, members, on } => []
     Reading { members, on, basis } => []
@@ -269,7 +257,7 @@ fn population_probe(p: Population) -> List<String> {
   }
 }
 
-fn stages_findings_probes(stages: List<WorkStage>) -> List<String> {
+fn stages_findings_probes(stages: std.types.List<WorkStage>) -> std.types.List<String> {
   fold(stages, init: [], f: fn(acc, s) { concat(acc, fold(s.pieces, init: [], f: fn(a, p) { concat(a, piece_findings_probes(p: p)) })) })
 }
 
@@ -282,7 +270,7 @@ fn decompositions_findings_probes_exist() -> Bool {
   all(roadmap_decompositions, d => decomposition_findings_probes_exist(d: d))
 }
 
-fn piece_owners(p: WorkPiece) -> List<RoadmapNodeId> {
+fn piece_owners(p: WorkPiece) -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId> {
   match p {
     Leaf { label, days, evidence } => []
     Family { label, days, population, owner } => [owner]
@@ -292,28 +280,28 @@ fn piece_owners(p: WorkPiece) -> List<RoadmapNodeId> {
   }
 }
 
-fn stages_owners(stages: List<WorkStage>) -> List<RoadmapNodeId> {
+fn stages_owners(stages: std.types.List<WorkStage>) -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId> {
   fold(stages, init: [], f: fn(acc, s) { concat(acc, fold(s.pieces, init: [], f: fn(a, p) { concat(a, piece_owners(p: p)) })) })
 }
 
-fn count_for_node(counts: Map<RoadmapNodeId, Int>, node: RoadmapNodeId) -> Int {
-  match map_lookup(m: counts, key: node) {
+fn count_for_node(counts: std.types.Map<gunbc.roadmap.roadmap_model.RoadmapNodeId, Int>, node: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> Int {
+  match std.algebra.map_lookup(m: counts, key: node) {
     Present { value: n } => n
     Absent => 0
   }
 }
 
-fn node_id_counts(ids: List<RoadmapNodeId>) -> Map<RoadmapNodeId, Int> {
-  let empty: Map<RoadmapNodeId, Int> = empty_map()
-  fold(ids, init: empty, f: (acc, id) => match map_lookup(m: acc, key: id) {
-    Absent => map_insert(m: acc, key: id, value: 1)
-    Present { value: n } => map_insert(m: acc, key: id, value: n + 1)
+fn node_id_counts(ids: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>) -> std.types.Map<gunbc.roadmap.roadmap_model.RoadmapNodeId, Int> {
+  let empty: std.types.Map<gunbc.roadmap.roadmap_model.RoadmapNodeId, Int> = std.algebra.empty_map()
+  fold(ids, init: empty, f: (acc, id) => match std.algebra.map_lookup(m: acc, key: id) {
+    Absent => std.algebra.map_insert(m: acc, key: id, value: 1)
+    Present { value: n } => std.algebra.map_insert(m: acc, key: id, value: n + 1)
   })
 }
 
-data declared_node_counts: Map<RoadmapNodeId, Int> = node_id_counts(ids: plan_roadmap_node_ids())
+data declared_node_counts: std.types.Map<gunbc.roadmap.roadmap_model.RoadmapNodeId, Int> = node_id_counts(ids: gunbc.planning.plan_as_roadmap.plan_roadmap_node_ids())
 
-fn node_is_declared(node: RoadmapNodeId) -> Bool {
+fn node_is_declared(node: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> Bool {
   count_for_node(counts: declared_node_counts, node: node) == 1
 }
 
@@ -321,22 +309,22 @@ fn decompositions_owners_declared() -> Bool {
   all(roadmap_decompositions, d => all(stages_owners(stages: d.stages), o => node_is_declared(node: o)))
 }
 
-fn decompositions_in(pieces: List<WorkDecomposition>, node: RoadmapNodeId) -> List<WorkDecomposition> {
+fn decompositions_in(pieces: std.types.List<WorkDecomposition>, node: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> std.types.List<WorkDecomposition> {
   filter(pieces, d => d.node == node)
 }
 
-fn decomposition_for(node: RoadmapNodeId) -> List<WorkDecomposition> {
+fn decomposition_for(node: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> std.types.List<WorkDecomposition> {
   decompositions_in(pieces: roadmap_decompositions, node: node)
 }
 
-fn decomposition_has_leaf_path(path: LeafPath) -> Bool {
+fn decomposition_has_leaf_path(path: gunbc.roadmap.roadmap_model.LeafPath) -> Bool {
   decomposition_has_leaf_path_in(pieces: roadmap_decompositions, path: path)
 }
 
-fn decomposition_has_leaf_path_in(pieces: List<WorkDecomposition>, path: LeafPath) -> Bool {
-  let stage_index: Int = nat_to_int(n: path.stage)
-  let piece_index: Int = nat_to_int(n: path.piece)
-  let member_index: Int = nat_to_int(n: path.member)
+fn decomposition_has_leaf_path_in(pieces: std.types.List<WorkDecomposition>, path: gunbc.roadmap.roadmap_model.LeafPath) -> Bool {
+  let stage_index: Int = std.integer.nat_to_int(n: path.stage)
+  let piece_index: Int = std.integer.nat_to_int(n: path.piece)
+  let member_index: Int = std.integer.nat_to_int(n: path.member)
   let ds = filter(pieces, d => d.identity == path.identity)
   if count(ds) != 1 {
     false
@@ -364,33 +352,33 @@ fn decomposition_has_leaf_path_in(pieces: List<WorkDecomposition>, path: LeafPat
 }
 
 type ClaimedGrainRefusal
-  = LeafPathUnknown { path: LeafPath }
-  | LeafWrongItem { path: LeafPath, expected: RoadmapNodeId }
-  | PathlessOnDecomposed { node: RoadmapNodeId }
-  | DecompositionAmbiguous { node: RoadmapNodeId, count: Int }
+  = LeafPathUnknown { path: gunbc.roadmap.roadmap_model.LeafPath }
+  | LeafWrongItem { path: gunbc.roadmap.roadmap_model.LeafPath, expected: gunbc.roadmap.roadmap_model.RoadmapNodeId }
+  | PathlessOnDecomposed { node: gunbc.roadmap.roadmap_model.RoadmapNodeId }
+  | DecompositionAmbiguous { node: gunbc.roadmap.roadmap_model.RoadmapNodeId, count: Int }
 
 type ClaimedGrainVerdict
-  = Admitted { grain: ClaimGrain }
+  = Admitted { grain: gunbc.roadmap.roadmap_model.ClaimGrain }
   | Refused { reason: ClaimedGrainRefusal }
 
-fn roadmap_claimed_grain_admissible(node: RoadmapNodeId, grain: ClaimGrain) -> ClaimedGrainVerdict {
+fn roadmap_claimed_grain_admissible(node: gunbc.roadmap.roadmap_model.RoadmapNodeId, grain: gunbc.roadmap.roadmap_model.ClaimGrain) -> ClaimedGrainVerdict {
   roadmap_claimed_grain_admissible_in(pieces: roadmap_decompositions, node: node, grain: grain)
 }
 
-fn roadmap_claimed_grain_admissible_in(pieces: List<WorkDecomposition>, node: RoadmapNodeId, grain: ClaimGrain) -> ClaimedGrainVerdict {
+fn roadmap_claimed_grain_admissible_in(pieces: std.types.List<WorkDecomposition>, node: gunbc.roadmap.roadmap_model.RoadmapNodeId, grain: gunbc.roadmap.roadmap_model.ClaimGrain) -> ClaimedGrainVerdict {
   let ds = decompositions_in(pieces: pieces, node: node)
   let c = count(ds)
   if c > 1 {
     Refused { reason: DecompositionAmbiguous { node: node, count: c } }
   } else if c == 0 {
     match grain {
-      Pathless => Admitted { grain: Pathless }
-      AtPath { path } => Refused { reason: LeafPathUnknown { path: path } }
+      gunbc.roadmap.roadmap_model.Pathless => Admitted { grain: gunbc.roadmap.roadmap_model.Pathless }
+      gunbc.roadmap.roadmap_model.AtPath { path } => Refused { reason: LeafPathUnknown { path: path } }
     }
   } else {
     match grain {
-      Pathless => Refused { reason: PathlessOnDecomposed { node: node } }
-      AtPath { path } =>
+      gunbc.roadmap.roadmap_model.Pathless => Refused { reason: PathlessOnDecomposed { node: node } }
+      gunbc.roadmap.roadmap_model.AtPath { path } =>
         if any(ds, d => d.identity != path.identity) {
           Refused { reason: LeafWrongItem { path: path, expected: node } }
         } else if decomposition_has_leaf_path_in(pieces: pieces, path: path) {
@@ -404,30 +392,30 @@ fn roadmap_claimed_grain_admissible_in(pieces: List<WorkDecomposition>, node: Ro
 
 fn roadmap_claimed_grain_refusal_text(reason: ClaimedGrainRefusal) -> String {
   match reason {
-    LeafPathUnknown { path } => "the claimed leaf stage/" + to_string(value: nat_to_int(n: path.stage)) + "/" + to_string(value: nat_to_int(n: path.piece)) + "/" + to_string(value: nat_to_int(n: path.member)) + " is not a leaf the item's decomposition has"
+    LeafPathUnknown { path } => "the claimed leaf stage/" + to_string(value: std.integer.nat_to_int(n: path.stage)) + "/" + to_string(value: std.integer.nat_to_int(n: path.piece)) + "/" + to_string(value: std.integer.nat_to_int(n: path.member)) + " is not a leaf the item's decomposition has"
     LeafWrongItem { path, expected } => "the claimed leaf carries identity '" + (path.identity as String) + "', which is not the identity of '" + (expected as String) + "', the item the claim is being recorded against"
     PathlessOnDecomposed { node } => "the item '" + (node as String) + "' has a decomposition, so its claim must name a leaf (a whole-item claim is refused from the first landing)"
     DecompositionAmbiguous { node, count } => "the item '" + (node as String) + "' has " + to_string(value: count) + " decompositions; a claim is refused until exactly one is declared"
   }
 }
 
-fn stages_per_node(pieces: List<WorkDecomposition>) -> Map<RoadmapNodeId, Int> {
-  let empty: Map<RoadmapNodeId, Int> = empty_map()
+fn stages_per_node(pieces: std.types.List<WorkDecomposition>) -> std.types.Map<gunbc.roadmap.roadmap_model.RoadmapNodeId, Int> {
+  let empty: std.types.Map<gunbc.roadmap.roadmap_model.RoadmapNodeId, Int> = std.algebra.empty_map()
   fold(pieces, init: empty, f: (acc, d) =>
-    map_insert(m: acc, key: d.node, value: count_for_node(counts: acc, node: d.node) + count(d.stages)))
+    std.algebra.map_insert(m: acc, key: d.node, value: count_for_node(counts: acc, node: d.node) + count(d.stages)))
 }
 
-data scheduled_stages: Map<RoadmapNodeId, Int> = stages_per_node(pieces: roadmap_decompositions)
-data declared_parents: Map<String, List<RoadmapNodeId>> = roadmap_parent_index(edges: declared_roadmap_edges())
+data scheduled_stages: std.types.Map<gunbc.roadmap.roadmap_model.RoadmapNodeId, Int> = stages_per_node(pieces: roadmap_decompositions)
+data declared_parents: std.types.Map<String, std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>> = gunbc.roadmap.roadmap_model.roadmap_parent_index(edges: gunbc.roadmap.roadmap_authority.declared_roadmap_edges())
 
-fn dependency_fits(d: WorkDecomposition, w: StageDependency, parents: Map<RoadmapNodeId, Int>, parent_stages: Int) -> Bool {
+fn dependency_fits(d: WorkDecomposition, w: StageDependency, parents: std.types.Map<gunbc.roadmap.roadmap_model.RoadmapNodeId, Int>, parent_stages: Int) -> Bool {
   count_for_node(counts: parents, node: w.item) == 1
     && w.from_stage >= 0 && w.from_stage < parent_stages
     && w.into_stage >= 0 && w.into_stage < count(d.stages)
 }
 
-fn declared_parent_counts(node: RoadmapNodeId) -> Map<RoadmapNodeId, Int> {
-  node_id_counts(ids: roadmap_parent_ids_in(parents: declared_parents, node: node))
+fn declared_parent_counts(node: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> std.types.Map<gunbc.roadmap.roadmap_model.RoadmapNodeId, Int> {
+  node_id_counts(ids: gunbc.roadmap.roadmap_model.roadmap_parent_ids_in(parents: declared_parents, node: node))
 }
 
 fn dependency_is_well_formed(d: WorkDecomposition, w: StageDependency) -> Bool {
@@ -445,10 +433,10 @@ fn decompositions_dependencies_well_formed() -> Bool {
   all(roadmap_decompositions, d => decomposition_dependencies_well_formed(d: d))
 }
 
-fn waits_cover_parents(d: WorkDecomposition, parents: List<RoadmapNodeId>, stages: Map<RoadmapNodeId, Int>) -> Bool {
+fn waits_cover_parents(d: WorkDecomposition, parents: std.types.List<gunbc.roadmap.roadmap_model.RoadmapNodeId>, stages: std.types.Map<gunbc.roadmap.roadmap_model.RoadmapNodeId, Int>) -> Bool {
   if count(parents) == 0 { true } else {
     let wait_counts = node_id_counts(ids: map(d.waits_on, w => w.item))
-    all(parents, p => match map_lookup(m: stages, key: p) {
+    all(parents, p => match std.algebra.map_lookup(m: stages, key: p) {
       Absent => true
       Present { value: _ } => count_for_node(counts: wait_counts, node: p) > 0
     })
@@ -456,11 +444,11 @@ fn waits_cover_parents(d: WorkDecomposition, parents: List<RoadmapNodeId>, stage
 }
 
 fn decomposition_waits_on_every_decomposed_parent(d: WorkDecomposition) -> Bool {
-  waits_cover_parents(d: d, parents: roadmap_parent_ids(edges: declared_roadmap_edges(), node: d.node), stages: scheduled_stages)
+  waits_cover_parents(d: d, parents: gunbc.roadmap.roadmap_model.roadmap_parent_ids(edges: gunbc.roadmap.roadmap_authority.declared_roadmap_edges(), node: d.node), stages: scheduled_stages)
 }
 
 fn decompositions_wait_on_every_decomposed_parent() -> Bool {
-  all(roadmap_decompositions, d => waits_cover_parents(d: d, parents: roadmap_parent_ids_in(parents: declared_parents, node: d.node), stages: scheduled_stages))
+  all(roadmap_decompositions, d => waits_cover_parents(d: d, parents: gunbc.roadmap.roadmap_model.roadmap_parent_ids_in(parents: declared_parents, node: d.node), stages: scheduled_stages))
 }
 
 fn decomposition_has_node(d: WorkDecomposition) -> Bool {
@@ -486,47 +474,47 @@ fn decomposition_leaf_days() -> LeafPricing { fold(roadmap_decompositions, init:
 
 fn decomposition_findings_families() -> Int { fold(roadmap_decompositions, init: 0, f: fn(acc, d) { acc + stages_findings_families(stages: d.stages) }) }
 
-fn schedule_piece(p: Piece) -> WorkDecomposition {
+fn schedule_piece(p: gunbc.planning.piece.Piece) -> WorkDecomposition {
   let evidence = fold(p.checks, init: Builds, f: (acc, check) => match check {
-    Tests { route: _, subject: TestsThatExist { anchor } } => RunsWitness { witness: anchor }
-    Tests { route: _, subject: TestsOwed { module_path: _ } } => acc
-    Approval { principal: _ } => acc
+    gunbc.planning.piece.Tests { route: _, subject: gunbc.planning.piece.TestsThatExist { anchor } } => RunsWitness { witness: anchor }
+    gunbc.planning.piece.Tests { route: _, subject: gunbc.planning.piece.TestsOwed { module_path: _ } } => acc
+    gunbc.planning.piece.Approval { principal: _ } => acc
   })
   WorkDecomposition {
-    node: nid(s: p.id as String),
+    node: gunbc.roadmap.roadmap_authority.nid(s: p.id as String),
     identity: p.identity,
     waits_on: map(p.needs, n => waits(item: n as String, from_stage: 0, into_stage: 0)),
     stages: [WorkStage { pieces: [Leaf { label: p.name, days: Absent, evidence: evidence }] }],
   }
 }
 
-data roadmap_decompositions: List<WorkDecomposition> = map(plan.pieces, p => schedule_piece(p: p))
+data roadmap_decompositions: std.types.List<WorkDecomposition> = map(gunbc.planning.plan.plan.pieces, p => schedule_piece(p: p))
 
 type OccurrenceCount = Declared | Assumed
 
 type Occurrence {
-  path: LeafPath
+  path: gunbc.roadmap.roadmap_model.LeafPath
   count_source: OccurrenceCount
 }
 
 type OccurrenceEdge {
-  from: LeafPath
-  to: LeafPath
+  from: gunbc.roadmap.roadmap_model.LeafPath
+  to: gunbc.roadmap.roadmap_model.LeafPath
 }
 
 type ExpansionRefusal =
-    DependencyClaimRefused { item: RoadmapNodeId }
-  | NonPositiveDeclaredCount { item: RoadmapNodeId }
-  | NotUniquelyDecomposed { item: RoadmapNodeId }
+    DependencyClaimRefused { item: gunbc.roadmap.roadmap_model.RoadmapNodeId }
+  | NonPositiveDeclaredCount { item: gunbc.roadmap.roadmap_model.RoadmapNodeId }
+  | NotUniquelyDecomposed { item: gunbc.roadmap.roadmap_model.RoadmapNodeId }
 
 type UnexpandedComposite {
-  path: LeafPath
+  path: gunbc.roadmap.roadmap_model.LeafPath
   nested_days: LeafPricing
 }
 
 type WaitSide = From | Into
 
-type UnresolvedWaitReason = EndpointEmitsNoOccurrence { kinds: List<PieceKind> }
+type UnresolvedWaitReason = EndpointEmitsNoOccurrence { kinds: std.types.List<PieceKind> }
 
 type UnresolvedWait {
   row: StageDependency
@@ -536,44 +524,44 @@ type UnresolvedWait {
 }
 
 type Expansion
-  = Expanded { occurrences: List<Occurrence>, edges: List<OccurrenceEdge>, omitted_composites: List<UnexpandedComposite>, unresolved_waits: List<UnresolvedWait> }
+  = Expanded { occurrences: std.types.List<Occurrence>, edges: std.types.List<OccurrenceEdge>, omitted_composites: std.types.List<UnexpandedComposite>, unresolved_waits: std.types.List<UnresolvedWait> }
   | ExpansionRejected { cause: ExpansionRefusal }
 
-fn members_occurrences(item: RoadmapNodeId, identity: MintedIdentity, stage: Nat, piece: Nat, remaining: Nat, index: Nat, source: OccurrenceCount) -> List<Occurrence> {
+fn members_occurrences(item: gunbc.roadmap.roadmap_model.RoadmapNodeId, identity: gunbc.planning.piece.MintedIdentity, stage: std.nat.Nat, piece: std.nat.Nat, remaining: std.nat.Nat, index: std.nat.Nat, source: OccurrenceCount) -> std.types.List<Occurrence> {
   match remaining {
-    Zero => []
-    Succ { prev: k } => concat(
+    std.nat.Zero => []
+    std.nat.Succ { prev: k } => concat(
       [ member_occurrence(item: item, identity: identity, stage: stage, piece: piece, member: index, source: source) ],
-      members_occurrences(item: item, identity: identity, stage: stage, piece: piece, remaining: k, index: Succ { prev: index }, source: source),
+      members_occurrences(item: item, identity: identity, stage: stage, piece: piece, remaining: k, index: std.nat.Succ { prev: index }, source: source),
     )
   }
 }
 
 type OccurrenceBuild
-  = OccsBuilt { occurrences: List<Occurrence> }
-  | OccsRejected { item: RoadmapNodeId }
+  = OccsBuilt { occurrences: std.types.List<Occurrence> }
+  | OccsRejected { item: gunbc.roadmap.roadmap_model.RoadmapNodeId }
 
-fn member_occurrence(item: RoadmapNodeId, identity: MintedIdentity, stage: Nat, piece: Nat, member: Nat, source: OccurrenceCount) -> Occurrence {
-  Occurrence { path: LeafPath { identity: identity, stage: stage, piece: piece, member: member }, count_source: source }
+fn member_occurrence(item: gunbc.roadmap.roadmap_model.RoadmapNodeId, identity: gunbc.planning.piece.MintedIdentity, stage: std.nat.Nat, piece: std.nat.Nat, member: std.nat.Nat, source: OccurrenceCount) -> Occurrence {
+  Occurrence { path: gunbc.roadmap.roadmap_model.LeafPath { identity: identity, stage: stage, piece: piece, member: member }, count_source: source }
 }
 
-fn declared_member_nat(n: Int) -> Optional<Nat> {
-  match checked_int_to_nat(n: n) {
+fn declared_member_nat(n: Int) -> std.optional.Optional<std.nat.Nat> {
+  match std.checked_arithmetic.checked_int_to_nat(n: n) {
     Absent => Absent
     Present { value: k } => match k {
-      Zero => Absent
-      Succ { prev: m } => Present { value: Succ { prev: m } }
+      std.nat.Zero => Absent
+      std.nat.Succ { prev: m } => Present { value: std.nat.Succ { prev: m } }
     }
   }
 }
 
-fn piece_occurrences(item: RoadmapNodeId, identity: MintedIdentity, stage: Nat, piece: Nat, p: WorkPiece, findings_count: Nat) -> OccurrenceBuild {
+fn piece_occurrences(item: gunbc.roadmap.roadmap_model.RoadmapNodeId, identity: gunbc.planning.piece.MintedIdentity, stage: std.nat.Nat, piece: std.nat.Nat, p: WorkPiece, findings_count: std.nat.Nat) -> OccurrenceBuild {
   match p {
-    Leaf { label, days, evidence } => OccsBuilt { occurrences: [ member_occurrence(item: item, identity: identity, stage: stage, piece: piece, member: Zero, source: Declared) ] }
+    Leaf { label, days, evidence } => OccsBuilt { occurrences: [ member_occurrence(item: item, identity: identity, stage: stage, piece: piece, member: std.nat.Zero, source: Declared) ] }
     Family { label, days, population, owner } => match population_cardinality(p: population) {
-      Unprobed { probe: _ } => OccsBuilt { occurrences: members_occurrences(item: item, identity: identity, stage: stage, piece: piece, remaining: findings_count, index: Zero, source: Assumed) }
+      Unprobed { probe: _ } => OccsBuilt { occurrences: members_occurrences(item: item, identity: identity, stage: stage, piece: piece, remaining: findings_count, index: std.nat.Zero, source: Assumed) }
       Known { members } => match declared_member_nat(n: members) {
-        Present { value: k } => OccsBuilt { occurrences: members_occurrences(item: item, identity: identity, stage: stage, piece: piece, remaining: k, index: Zero, source: Declared) }
+        Present { value: k } => OccsBuilt { occurrences: members_occurrences(item: item, identity: identity, stage: stage, piece: piece, remaining: k, index: std.nat.Zero, source: Declared) }
         Absent => OccsRejected { item: item }
       }
     }
@@ -583,14 +571,14 @@ fn piece_occurrences(item: RoadmapNodeId, identity: MintedIdentity, stage: Nat, 
   }
 }
 
-fn stage_pieces_occurrences(item: RoadmapNodeId, identity: MintedIdentity, stage: Nat, pieces: List<WorkPiece>, piece: Nat, findings_count: Nat) -> OccurrenceBuild {
+fn stage_pieces_occurrences(item: gunbc.roadmap.roadmap_model.RoadmapNodeId, identity: gunbc.planning.piece.MintedIdentity, stage: std.nat.Nat, pieces: std.types.List<WorkPiece>, piece: std.nat.Nat, findings_count: std.nat.Nat) -> OccurrenceBuild {
   match pieces {
-    Empty => OccsBuilt { occurrences: [] }
-    Cons { head: p, tail: rest } =>
+    std.algebra.Empty => OccsBuilt { occurrences: [] }
+    std.algebra.Cons { head: p, tail: rest } =>
       match piece_occurrences(item: item, identity: identity, stage: stage, piece: piece, p: p, findings_count: findings_count) {
         OccsRejected { item: bad } => OccsRejected { item: bad }
         OccsBuilt { occurrences: head_occs } =>
-          match stage_pieces_occurrences(item: item, identity: identity, stage: stage, pieces: rest, piece: Succ { prev: piece }, findings_count: findings_count) {
+          match stage_pieces_occurrences(item: item, identity: identity, stage: stage, pieces: rest, piece: (std.nat.Succ { prev: piece }), findings_count: findings_count) {
             OccsRejected { item: bad } => OccsRejected { item: bad }
             OccsBuilt { occurrences: tail_occs } => OccsBuilt { occurrences: concat(head_occs, tail_occs) }
           }
@@ -598,18 +586,18 @@ fn stage_pieces_occurrences(item: RoadmapNodeId, identity: MintedIdentity, stage
   }
 }
 
-fn stage_occurrences(item: RoadmapNodeId, identity: MintedIdentity, stage: Nat, st: WorkStage, findings_count: Nat) -> OccurrenceBuild {
-  stage_pieces_occurrences(item: item, identity: identity, stage: stage, pieces: st.pieces, piece: Zero, findings_count: findings_count)
+fn stage_occurrences(item: gunbc.roadmap.roadmap_model.RoadmapNodeId, identity: gunbc.planning.piece.MintedIdentity, stage: std.nat.Nat, st: WorkStage, findings_count: std.nat.Nat) -> OccurrenceBuild {
+  stage_pieces_occurrences(item: item, identity: identity, stage: stage, pieces: st.pieces, piece: std.nat.Zero, findings_count: findings_count)
 }
 
-fn stages_occurrences(item: RoadmapNodeId, identity: MintedIdentity, stages: List<WorkStage>, stage: Nat, findings_count: Nat) -> OccurrenceBuild {
+fn stages_occurrences(item: gunbc.roadmap.roadmap_model.RoadmapNodeId, identity: gunbc.planning.piece.MintedIdentity, stages: std.types.List<WorkStage>, stage: std.nat.Nat, findings_count: std.nat.Nat) -> OccurrenceBuild {
   match stages {
-    Empty => OccsBuilt { occurrences: [] }
-    Cons { head: st, tail: rest } =>
+    std.algebra.Empty => OccsBuilt { occurrences: [] }
+    std.algebra.Cons { head: st, tail: rest } =>
       match stage_occurrences(item: item, identity: identity, stage: stage, st: st, findings_count: findings_count) {
         OccsRejected { item: bad } => OccsRejected { item: bad }
         OccsBuilt { occurrences: head_occs } =>
-          match stages_occurrences(item: item, identity: identity, stages: rest, stage: Succ { prev: stage }, findings_count: findings_count) {
+          match stages_occurrences(item: item, identity: identity, stages: rest, stage: (std.nat.Succ { prev: stage }), findings_count: findings_count) {
             OccsRejected { item: bad } => OccsRejected { item: bad }
             OccsBuilt { occurrences: tail_occs } => OccsBuilt { occurrences: concat(head_occs, tail_occs) }
           }
@@ -617,15 +605,15 @@ fn stages_occurrences(item: RoadmapNodeId, identity: MintedIdentity, stages: Lis
   }
 }
 
-fn all_occurrences(d: WorkDecomposition, findings_count: Nat) -> OccurrenceBuild {
-  stages_occurrences(item: d.node, identity: d.identity, stages: d.stages, stage: Zero, findings_count: findings_count)
+fn all_occurrences(d: WorkDecomposition, findings_count: std.nat.Nat) -> OccurrenceBuild {
+  stages_occurrences(item: d.node, identity: d.identity, stages: d.stages, stage: std.nat.Zero, findings_count: findings_count)
 }
 
-fn occurrences_by_stage(occs: List<Occurrence>) -> Map<Int, List<Occurrence>> {
-  let groups: Map<Int, List<Occurrence>> = fold(occs, init: empty_map(), f: fn(m, o) {
-    match map_lookup(m: m, key: nat_to_int(n: o.path.stage)) {
-      Present { value: prev } => map_insert(m: m, key: nat_to_int(n: o.path.stage), value: concat([o], prev))
-      Absent => map_insert(m: m, key: nat_to_int(n: o.path.stage), value: [o])
+fn occurrences_by_stage(occs: std.types.List<Occurrence>) -> std.types.Map<Int, std.types.List<Occurrence>> {
+  let groups: std.types.Map<Int, std.types.List<Occurrence>> = fold(occs, init: std.algebra.empty_map(), f: fn(m, o) {
+    match std.algebra.map_lookup(m: m, key: std.integer.nat_to_int(n: o.path.stage)) {
+      Present { value: prev } => std.algebra.map_insert(m: m, key: std.integer.nat_to_int(n: o.path.stage), value: concat([o], prev))
+      Absent => std.algebra.map_insert(m: m, key: std.integer.nat_to_int(n: o.path.stage), value: [o])
     }
   })
   groups
@@ -635,7 +623,7 @@ type UniqueDecomposition
   = UniqueFound { d: WorkDecomposition }
   | UniqueRejected { cause: ExpansionRefusal }
 
-fn unique_decomposition(item: RoadmapNodeId) -> UniqueDecomposition {
+fn unique_decomposition(item: gunbc.roadmap.roadmap_model.RoadmapNodeId) -> UniqueDecomposition {
   let ds = decomposition_for(node: item)
   if count(ds) == 1 {
     match ds[0] {
@@ -648,22 +636,22 @@ fn unique_decomposition(item: RoadmapNodeId) -> UniqueDecomposition {
 }
 
 type ParentResolution
-  = Resolved { occurrences: List<Occurrence> }
-  | EmitsNoOccurrence { kinds: List<PieceKind> }
+  = Resolved { occurrences: std.types.List<Occurrence> }
+  | EmitsNoOccurrence { kinds: std.types.List<PieceKind> }
   | Rejected { cause: ExpansionRefusal }
 
-fn nearest_nonempty_stage(groups: Map<Int, List<Occurrence>>, k: Nat) -> Int? {
-  match map_lookup(m: groups, key: nat_to_int(n: k)) {
-    Present { value: _ } => Present { value: nat_to_int(n: k) }
+fn nearest_nonempty_stage(groups: std.types.Map<Int, std.types.List<Occurrence>>, k: std.nat.Nat) -> Int? {
+  match std.algebra.map_lookup(m: groups, key: std.integer.nat_to_int(n: k)) {
+    Present { value: _ } => Present { value: std.integer.nat_to_int(n: k) }
     Absent => match k {
-      Zero => Absent
-      Succ { prev: j } => nearest_nonempty_stage(groups: groups, k: j)
+      std.nat.Zero => Absent
+      std.nat.Succ { prev: j } => nearest_nonempty_stage(groups: groups, k: j)
     }
   }
 }
 
-fn nearest_nonempty_at_or_below(groups: Map<Int, List<Occurrence>>, named: Int) -> Int? {
-  match checked_int_to_nat(n: named) {
+fn nearest_nonempty_at_or_below(groups: std.types.Map<Int, std.types.List<Occurrence>>, named: Int) -> Int? {
+  match std.checked_arithmetic.checked_int_to_nat(n: named) {
     Absent => Absent
     Present { value: k } => nearest_nonempty_stage(groups: groups, k: k)
   }
@@ -683,32 +671,32 @@ fn piece_kind_eq(a: PieceKind, b: PieceKind) -> Bool {
   a == b
 }
 
-fn stage_kinds(st: WorkStage) -> List<PieceKind> {
+fn stage_kinds(st: WorkStage) -> std.types.List<PieceKind> {
   map(st.pieces, piece_kind)
 }
 
-fn span_kinds(stages: List<WorkStage>, named: Int) -> List<PieceKind> {
+fn span_kinds(stages: std.types.List<WorkStage>, named: Int) -> std.types.List<PieceKind> {
   distinct_kinds(span_kinds_at(stages: stages, remaining: named))
 }
 
-fn span_kinds_at(stages: List<WorkStage>, remaining: Int) -> List<PieceKind> {
+fn span_kinds_at(stages: std.types.List<WorkStage>, remaining: Int) -> std.types.List<PieceKind> {
   if remaining < 0 {
     []
   } else {
     match stages {
-      Empty => []
-      Cons { head: st, tail: rest } => concat(stage_kinds(st), span_kinds_at(stages: rest, remaining: remaining - 1))
+      std.algebra.Empty => []
+      std.algebra.Cons { head: st, tail: rest } => concat(stage_kinds(st), span_kinds_at(stages: rest, remaining: remaining - 1))
     }
   }
 }
 
-fn distinct_kinds(ks: List<PieceKind>) -> List<PieceKind> {
+fn distinct_kinds(ks: std.types.List<PieceKind>) -> std.types.List<PieceKind> {
   fold(ks, init: [], f: fn(acc, k) {
-    if !contains(xs: acc, item: k, eq: piece_kind_eq) { concat(acc, [k]) } else { acc }
+    if !std.algebra.contains(xs: acc, item: k, eq: piece_kind_eq) { concat(acc, [k]) } else { acc }
   })
 }
 
-fn resolve_parent_occurrences(item: RoadmapNodeId, from_stage: Int, findings_count: Nat) -> ParentResolution {
+fn resolve_parent_occurrences(item: gunbc.roadmap.roadmap_model.RoadmapNodeId, from_stage: Int, findings_count: std.nat.Nat) -> ParentResolution {
   match unique_decomposition(item: item) {
     UniqueRejected { cause } => Rejected { cause: cause }
     UniqueFound { d: pd } =>
@@ -719,28 +707,28 @@ fn resolve_parent_occurrences(item: RoadmapNodeId, from_stage: Int, findings_cou
   }
 }
 
-fn resolve_from_parent_occurrences(item: RoadmapNodeId, occs: List<Occurrence>, from_stage: Int, stages: List<WorkStage>) -> ParentResolution {
-  let pgroups: Map<Int, List<Occurrence>> = occurrences_by_stage(occs: occs)
+fn resolve_from_parent_occurrences(item: gunbc.roadmap.roadmap_model.RoadmapNodeId, occs: std.types.List<Occurrence>, from_stage: Int, stages: std.types.List<WorkStage>) -> ParentResolution {
+  let pgroups: std.types.Map<Int, std.types.List<Occurrence>> = occurrences_by_stage(occs: occs)
   match nearest_nonempty_at_or_below(groups: pgroups, named: from_stage) {
     Absent => EmitsNoOccurrence { kinds: span_kinds(stages: stages, named: from_stage) }
     Present { value: j } =>
-      match map_lookup(m: pgroups, key: j) {
+      match std.algebra.map_lookup(m: pgroups, key: j) {
         Absent => EmitsNoOccurrence { kinds: span_kinds(stages: stages, named: from_stage) }
         Present { value: ps } => Resolved { occurrences: ps }
       }
   }
 }
 
-fn stage_barrier_edges(occs: List<Occurrence>) -> List<OccurrenceEdge> {
-  let groups: Map<Int, List<Occurrence>> = occurrences_by_stage(occs: occs)
+fn stage_barrier_edges(occs: std.types.List<Occurrence>) -> std.types.List<OccurrenceEdge> {
+  let groups: std.types.Map<Int, std.types.List<Occurrence>> = occurrences_by_stage(occs: occs)
   flat_map(occs, o =>
     match o.path.stage {
-      Zero => []
-      Succ { prev: below } =>
+      std.nat.Zero => []
+      std.nat.Succ { prev: below } =>
         match nearest_nonempty_stage(groups: groups, k: below) {
           Absent => []
           Present { value: j } =>
-            match map_lookup(m: groups, key: j) {
+            match std.algebra.map_lookup(m: groups, key: j) {
               Absent => []
               Present { value: lower } => map(lower, u => OccurrenceEdge { from: u.path, to: o.path })
             }
@@ -751,11 +739,11 @@ fn stage_barrier_edges(occs: List<Occurrence>) -> List<OccurrenceEdge> {
 
 
 type WaitsEdges
-  = WaitsBuilt { edges: List<OccurrenceEdge>, unresolved: List<UnresolvedWait> }
+  = WaitsBuilt { edges: std.types.List<OccurrenceEdge>, unresolved: std.types.List<UnresolvedWait> }
   | WaitsRejected { cause: ExpansionRefusal }
 
-fn waits_on_edges(d: WorkDecomposition, occs: List<Occurrence>, findings_count: Nat) -> WaitsEdges {
-  let groups: Map<Int, List<Occurrence>> = occurrences_by_stage(occs: occs)
+fn waits_on_edges(d: WorkDecomposition, occs: std.types.List<Occurrence>, findings_count: std.nat.Nat) -> WaitsEdges {
+  let groups: std.types.Map<Int, std.types.List<Occurrence>> = occurrences_by_stage(occs: occs)
   fold(d.waits_on, init: WaitsBuilt { edges: [], unresolved: [] }, f: fn(acc, w) {
     match acc {
       WaitsRejected { cause } => acc
@@ -766,7 +754,7 @@ fn waits_on_edges(d: WorkDecomposition, occs: List<Occurrence>, findings_count: 
         Resolved { occurrences: ps } => match nearest_nonempty_at_or_below(groups: groups, named: w.into_stage) {
           Absent =>
             WaitsBuilt { edges: edges, unresolved: concat([ UnresolvedWait { row: w, side: Into, stage: w.into_stage, reason: EndpointEmitsNoOccurrence { kinds: span_kinds(stages: d.stages, named: w.into_stage) } } ], unresolved) }
-          Present { value: j } => match map_lookup(m: groups, key: j) {
+          Present { value: j } => match std.algebra.map_lookup(m: groups, key: j) {
             Absent =>
               WaitsBuilt { edges: edges, unresolved: concat([ UnresolvedWait { row: w, side: Into, stage: w.into_stage, reason: EndpointEmitsNoOccurrence { kinds: span_kinds(stages: d.stages, named: w.into_stage) } } ], unresolved) }
             Present { value: cs } =>
@@ -778,38 +766,38 @@ fn waits_on_edges(d: WorkDecomposition, occs: List<Occurrence>, findings_count: 
   })
 }
 
-fn composite_reports(item: RoadmapNodeId, identity: MintedIdentity, stages: List<WorkStage>, stage: Nat) -> List<UnexpandedComposite> {
+fn composite_reports(item: gunbc.roadmap.roadmap_model.RoadmapNodeId, identity: gunbc.planning.piece.MintedIdentity, stages: std.types.List<WorkStage>, stage: std.nat.Nat) -> std.types.List<UnexpandedComposite> {
   match stages {
-    Empty => []
-    Cons { head: st, tail: rest } => concat(
+    std.algebra.Empty => []
+    std.algebra.Cons { head: st, tail: rest } => concat(
       stage_composite_reports(item: item, identity: identity, stage: stage, st: st),
-      composite_reports(item: item, identity: identity, stages: rest, stage: Succ { prev: stage }),
+      composite_reports(item: item, identity: identity, stages: rest, stage: std.nat.Succ { prev: stage }),
     )
   }
 }
 
-fn stage_composite_reports(item: RoadmapNodeId, identity: MintedIdentity, stage: Nat, st: WorkStage) -> List<UnexpandedComposite> {
-  piece_list_composite_reports(item: item, identity: identity, stage: stage, pieces: st.pieces, piece: Zero)
+fn stage_composite_reports(item: gunbc.roadmap.roadmap_model.RoadmapNodeId, identity: gunbc.planning.piece.MintedIdentity, stage: std.nat.Nat, st: WorkStage) -> std.types.List<UnexpandedComposite> {
+  piece_list_composite_reports(item: item, identity: identity, stage: stage, pieces: st.pieces, piece: std.nat.Zero)
 }
 
-fn piece_list_composite_reports(item: RoadmapNodeId, identity: MintedIdentity, stage: Nat, pieces: List<WorkPiece>, piece: Nat) -> List<UnexpandedComposite> {
+fn piece_list_composite_reports(item: gunbc.roadmap.roadmap_model.RoadmapNodeId, identity: gunbc.planning.piece.MintedIdentity, stage: std.nat.Nat, pieces: std.types.List<WorkPiece>, piece: std.nat.Nat) -> std.types.List<UnexpandedComposite> {
   match pieces {
-    Empty => []
-    Cons { head: p, tail: rest } => concat(
+    std.algebra.Empty => []
+    std.algebra.Cons { head: p, tail: rest } => concat(
       piece_composite_report(item: item, identity: identity, stage: stage, piece: piece, p: p),
-      piece_list_composite_reports(item: item, identity: identity, stage: stage, pieces: rest, piece: Succ { prev: piece }),
+      piece_list_composite_reports(item: item, identity: identity, stage: stage, pieces: rest, piece: std.nat.Succ { prev: piece }),
     )
   }
 }
 
-fn piece_composite_report(item: RoadmapNodeId, identity: MintedIdentity, stage: Nat, piece: Nat, p: WorkPiece) -> List<UnexpandedComposite> {
+fn piece_composite_report(item: gunbc.roadmap.roadmap_model.RoadmapNodeId, identity: gunbc.planning.piece.MintedIdentity, stage: std.nat.Nat, piece: std.nat.Nat, p: WorkPiece) -> std.types.List<UnexpandedComposite> {
   match p {
-    Composite { label, stages } => [ UnexpandedComposite { path: LeafPath { identity: identity, stage: stage, piece: piece, member: Zero }, nested_days: piece_leaf_days(p: p) } ]
+    Composite { label, stages } => [ UnexpandedComposite { path: gunbc.roadmap.roadmap_model.LeafPath { identity: identity, stage: stage, piece: piece, member: std.nat.Zero }, nested_days: piece_leaf_days(p: p) } ]
     _ => []
   }
 }
 
-fn expand_decomposition(d: WorkDecomposition, findings_count: Nat) -> Expansion {
+fn expand_decomposition(d: WorkDecomposition, findings_count: std.nat.Nat) -> Expansion {
   if !decomposition_dependencies_well_formed(d: d) {
     ExpansionRejected { cause: DependencyClaimRefused { item: d.node } }
   } else {
@@ -822,7 +810,7 @@ fn expand_decomposition(d: WorkDecomposition, findings_count: Nat) -> Expansion 
             Expanded {
               occurrences: occs,
               edges: concat(stage_barrier_edges(occs: occs), edges),
-              omitted_composites: composite_reports(item: d.node, identity: d.identity, stages: d.stages, stage: Zero),
+              omitted_composites: composite_reports(item: d.node, identity: d.identity, stages: d.stages, stage: std.nat.Zero),
               unresolved_waits: unresolved,
             }
         }
@@ -830,7 +818,7 @@ fn expand_decomposition(d: WorkDecomposition, findings_count: Nat) -> Expansion 
   }
 }
 
-fn expand_node(item: RoadmapNodeId, findings_count: Nat) -> Expansion {
+fn expand_node(item: gunbc.roadmap.roadmap_model.RoadmapNodeId, findings_count: std.nat.Nat) -> Expansion {
   match unique_decomposition(item: item) {
     UniqueRejected { cause } => ExpansionRejected { cause: cause }
     UniqueFound { d: d } => expand_decomposition(d: d, findings_count: findings_count)
@@ -841,10 +829,10 @@ fn occurrence_is_offered_claimable(o: Occurrence) -> Bool {
   o.count_source == Declared && decomposition_has_leaf_path(path: o.path)
 }
 
-fn piece_member_days(d: WorkDecomposition, path: LeafPath) -> Optional<Int> {
-  let stage_index: Int = nat_to_int(n: path.stage)
-  let piece_index: Int = nat_to_int(n: path.piece)
-  let member_index: Int = nat_to_int(n: path.member)
+fn piece_member_days(d: WorkDecomposition, path: gunbc.roadmap.roadmap_model.LeafPath) -> std.optional.Optional<Int> {
+  let stage_index: Int = std.integer.nat_to_int(n: path.stage)
+  let piece_index: Int = std.integer.nat_to_int(n: path.piece)
+  let member_index: Int = std.integer.nat_to_int(n: path.member)
   match d.stages[stage_index] {
     Absent => Absent
     Present { value: st } => match st.pieces[piece_index] {

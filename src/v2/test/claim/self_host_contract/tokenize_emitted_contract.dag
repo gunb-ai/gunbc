@@ -1,14 +1,10 @@
 module v2.test.claim.self_host_contract.tokenize_emitted_contract
 
-import v2.compiler.tokenize { tokenize }
-import v2.std.compilers.lexing { LexRules, ModeledLexRules, LexRuleSet, TokenRule, LiteralPattern }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import std.host_text { chars }
 
-fn tkc_a_only_rules() -> LexRules {
-  ModeledLexRules {
-    root: LexRuleSet {
-      rules: [TokenRule { token_class: ^a_token, pattern: LiteralPattern { text: chars(text: "a") } }],
+fn tkc_a_only_rules() -> v2.std.compilers.lexing.LexRules {
+  v2.std.compilers.lexing.ModeledLexRules {
+    root: v2.std.compilers.lexing.LexRuleSet {
+      rules: [v2.std.compilers.lexing.TokenRule { token_class: ^a_token, pattern: v2.std.compilers.lexing.LiteralPattern { text: std.host_text.chars(text: "a") } }],
       modes: []
     }
   }
@@ -17,10 +13,10 @@ fn tkc_a_only_rules() -> LexRules {
 type TkcReading = TkcAccepted { tokens: Int } | TkcRefusedAsUnrecognized | TkcRefusedOtherwise
 
 fn tkc_tokenize(text: String) -> TkcReading {
-  match tokenize(text: text, file: ^self_host_tokenize_witness, rules: tkc_a_only_rules()) {
-    Accepted { value: stream, diagnostics: _ } => TkcAccepted { tokens: stream.all |> count }
-    Rejected { diagnostics: d } =>
-      if diagnostics_fatal_reason(d: d) == ^tokenize_lex_e1_unrecognized_char {
+  match v2.compiler.tokenize.tokenize(text: text, file: ^self_host_tokenize_witness, rules: tkc_a_only_rules()) {
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } => TkcAccepted { tokens: stream.all |> count }
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      if v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^tokenize_lex_e1_unrecognized_char {
         TkcRefusedAsUnrecognized
       } else {
         TkcRefusedOtherwise

@@ -1,99 +1,7 @@
 module test.claim.claude_code_dispatch_witness
 
-import gunbc.roadmap.dispatch_worker_unit_confinement { ClaudeCodeProvider, CodexDispatchProvider, CursorDispatchProvider, GunbcHarnessProvider, ReplayDispatchProvider }
-import std.types { Bool, Int, List, NonEmptyStr, String, FilePath }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.claim_evidence { RecordedFactId }
-import std.measure { basis_point_count }
-import std.optional { Present, Absent }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import extdeps.llm.claude_code_stream_json {
-  ClaudeCodeStreamLine,
-  ClaudeCodeRateLimitEventLine,
-  ClaudeCodeResultLine,
-  ClaudeCodeOtherLine,
-  ClaudeCodeSystemLine,
-  ClaudeCodeAssistantLine,
-  ClaudeCodeUserLine,
-  ClaudeCodeLineUnreadable,
-  StreamLineNotJson,
-  StreamLineMemberMissing,
-  StreamLineMemberMalformed,
-  claude_code_stream_line,
-}
-import extdeps.posix.shell_command_language { admit_posix_shell_name, PosixShellNameAdmitted, PosixShellNameRefused }
-import gunbc.roadmap.roadmap_belt_actuate {
-  BeltSpawnOutcome, Spawned, SpawnFailed, SpawnNotAdmitted,
-  belt_snapshot_disposition, SnapshotConsumedByChild, SnapshotDiscardRequired,
-}
-import gunbc.roadmap.roadmap_launch_admission { launch_identity_exemplar, LaunchTransitionInhibited }
-import gunbc.claude_code_limit_standing {
-  ClaudeCodeStandingReading,
-  ClaudeCodeStandingRead,
-  ClaudeCodeStandingUnreadable,
-  claude_code_standing_from_trip,
-}
-import gunbc.provider_standing {
-  ProviderStandingBundle,
-  ProviderLimitObservation,
-  LimitDispatchDrawAutomatic,
-  LimitDispatchDrawAccount,
-  LimitCredentialLabel,
-  LimitUnavailableUntilReset,
-  LimitObservedAvailable,
-  LimitObservationUnobserved,
-  LimitExhausted,
-  LimitWarning,
-  LimitResetAt,
-  LimitResetInstantUnobserved,
-  ProviderNativeLimitBucket,
-  ProviderAccountLimit,
-  AuthenticationAuthenticated,
-  AuthenticationRefreshFailed,
-  ToolEnvironmentReady,
-  provider_standing_bundle_is_selection_eligible,
-  provider_standing_from_observed_bundle,
-  provider_standing_inventory_unobserved,
-}
-import gunbc.claude_code_credential {
-  claude_code_harness_credential_label,
-  claude_code_oauth_harness_host_path,
-  claude_code_oauth_harness_secret_ref,
-  claude_code_custody_path,
-}
-import gunbc.dispatch_selection {
-  ProviderInventory,
-  OfferClaude,
-  OfferCodex,
-  OfferCursor,
-  ClaudeOAuthTokenSecretRef,
-  ClaudeStateRootRef,
-  ClaudeApiKeySecretRef,
-  DispatchSelectionResolved,
-  DispatchSelectionRefused,
-  ResolvedClaude,
-  ResolvedCodex,
-  ResolvedCursor,
-  NoDerivedSizingExpectation,
-  claude_dispatch_credential,
-  inventory_with_observed_standing,
-  provider_inventory_for_instance,
-  provider_selection_request_for_kind,
-  resolve_dispatch_selection,
-  claude_offer_for_instance,
-}
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
-import extdeps.llm.cli_lifecycle { ClaudeCliProvider, CodexCliProvider, CursorCliProvider }
-import extdeps.llm.cli { ReasoningMedium, ProviderAccountDefaultModel }
-import gunbc.roadmap.roadmap_dispatch_actuator { DispatchExecutorRequestDecoded, DispatchExecutorRequestUnknown, ExecutorDefault, ExecutorVendor, ExecutorReplay, RecordedAttemptFingerprint, DispatchActuatorSelectionOk, DispatchActuatorSelectionRefused, decode_dispatch_executor_request, dispatch_tmux_session_scope_for_recorded, claude_credential_custody_source, ClaudeCustodyBound, ClaudeCustodyUnbound, snapshot_custody_declaration }
-import gunbc.dispatch_credential_snapshot { ClaudeFromSnapshot, CursorFromSnapshot }
-import gunbc.worker_turn_snapshot_custody {
-  claude_worker_turn_snapshot_custody,
-  cursor_worker_turn_snapshot_custody,
-}
-import std.algebra { length }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data receipt_rate_limit_allowed: String = "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed\",\"resetsAt\":1791190800,\"rateLimitType\":\"five_hour\",\"overageStatus\":\"rejected\",\"overageDisabledReason\":\"org_level_disabled\",\"isUsingOverage\":false,\"unifiedWindows\":{\"five_hour\":{\"utilization\":0.01,\"resetsAt\":1791190800},\"seven_day\":{\"utilization\":0.45,\"resetsAt\":1791554400}}},\"uuid\":\"u1\",\"session_id\":\"s1\"}"
 
@@ -111,80 +19,80 @@ data planted_rate_limit_utilization_string: String = "{\"type\":\"rate_limit_eve
 
 data planted_assistant_line: String = "{\"type\":\"assistant\",\"message\":{\"content\":[]}}"
 
-fn trip(lines: List<String>) -> String {
+fn trip(lines: std.types.List<String>) -> String {
   join(lines, "\n")
 }
 
-fn standing_of(stdout: String) -> ClaudeCodeStandingReading {
-  claude_code_standing_from_trip(
-    credential_label: claude_code_harness_credential_label,
+fn standing_of(stdout: String) -> gunbc.claude_code_limit_standing.ClaudeCodeStandingReading {
+  gunbc.claude_code_limit_standing.claude_code_standing_from_trip(
+    credential_label: gunbc.claude_code_credential.claude_code_harness_credential_label,
     stdout: stdout,
-    tool_environment: ToolEnvironmentReady,
+    tool_environment: gunbc.provider_standing.ToolEnvironmentReady,
   )
 }
 
 fn eligible_automatic(stdout: String) -> Bool {
   match standing_of(stdout: stdout) {
-    ClaudeCodeStandingRead { bundle } =>
-      provider_standing_bundle_is_selection_eligible(bundle: bundle, draw: LimitDispatchDrawAutomatic)
-    ClaudeCodeStandingUnreadable { line_index: _, gap: _ } => false
+    gunbc.claude_code_limit_standing.ClaudeCodeStandingRead { bundle } =>
+      gunbc.provider_standing.provider_standing_bundle_is_selection_eligible(bundle: bundle, draw: gunbc.provider_standing.LimitDispatchDrawAutomatic)
+    gunbc.claude_code_limit_standing.ClaudeCodeStandingUnreadable { line_index: _, gap: _ } => false
   }
 }
 
-fn limits_of(stdout: String) -> List<ProviderLimitObservation> {
+fn limits_of(stdout: String) -> std.types.List<gunbc.provider_standing.ProviderLimitObservation> {
   match standing_of(stdout: stdout) {
-    ClaudeCodeStandingRead { bundle } => bundle.limits
-    ClaudeCodeStandingUnreadable { line_index: _, gap: _ } => []
+    gunbc.claude_code_limit_standing.ClaudeCodeStandingRead { bundle } => bundle.limits
+    gunbc.claude_code_limit_standing.ClaudeCodeStandingUnreadable { line_index: _, gap: _ } => []
   }
 }
 
 test fn the_captured_rate_limit_line_decodes_both_windows_in_basis_points() -> Bool {
-  match claude_code_stream_line(line: receipt_rate_limit_allowed) {
-    ClaudeCodeRateLimitEventLine { info } =>
+  match extdeps.llm.claude_code_stream_json.claude_code_stream_line(line: receipt_rate_limit_allowed) {
+    extdeps.llm.claude_code_stream_json.ClaudeCodeRateLimitEventLine { info } =>
       info.status as String == "allowed"
-        && length(xs: info.windows) == 2
-        && any(info.windows, w => w.name as String == "five_hour" && basis_point_count(bp: w.utilization) == 100)
-        && any(info.windows, w => w.name as String == "seven_day" && basis_point_count(bp: w.utilization) == 4500)
-    ClaudeCodeResultLine { result: _ } => false
-    ClaudeCodeOtherLine { event_type: _ } => false
-    ClaudeCodeSystemLine => false
-    ClaudeCodeAssistantLine { has_tool_use: _ } => false
-    ClaudeCodeUserLine { has_tool_result: _ } => false
-    ClaudeCodeLineUnreadable { gap: _ } => false
+        && std.algebra.length(xs: info.windows) == 2
+        && any(info.windows, w => w.name as String == "five_hour" && std.measure.basis_point_count(bp: w.utilization) == 100)
+        && any(info.windows, w => w.name as String == "seven_day" && std.measure.basis_point_count(bp: w.utilization) == 4500)
+    extdeps.llm.claude_code_stream_json.ClaudeCodeResultLine { result: _ } => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeOtherLine { event_type: _ } => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeSystemLine => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeAssistantLine { has_tool_use: _ } => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeUserLine { has_tool_result: _ } => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeLineUnreadable { gap: _ } => false
   }
 }
 
 test fn the_unauthorized_result_carries_is_error_and_numeric_status() -> Bool {
-  match claude_code_stream_line(line: receipt_result_unauthorized) {
-    ClaudeCodeResultLine { result } =>
+  match extdeps.llm.claude_code_stream_json.claude_code_stream_line(line: receipt_result_unauthorized) {
+    extdeps.llm.claude_code_stream_json.ClaudeCodeResultLine { result } =>
       result.is_error
         && match result.api_error_status {
-             Present { value: code } => code == 401
-             Absent => false
+             std.optional.Present { value: code } => code == 401
+             std.optional.Absent => false
            }
-    ClaudeCodeRateLimitEventLine { info: _ } => false
-    ClaudeCodeOtherLine { event_type: _ } => false
-    ClaudeCodeSystemLine => false
-    ClaudeCodeAssistantLine { has_tool_use: _ } => false
-    ClaudeCodeUserLine { has_tool_result: _ } => false
-    ClaudeCodeLineUnreadable { gap: _ } => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeRateLimitEventLine { info: _ } => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeOtherLine { event_type: _ } => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeSystemLine => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeAssistantLine { has_tool_use: _ } => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeUserLine { has_tool_result: _ } => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeLineUnreadable { gap: _ } => false
   }
 }
 
 test fn a_string_utilization_refuses_naming_the_member() -> Bool {
-  match claude_code_stream_line(line: planted_rate_limit_utilization_string) {
-    ClaudeCodeLineUnreadable { gap } =>
+  match extdeps.llm.claude_code_stream_json.claude_code_stream_line(line: planted_rate_limit_utilization_string) {
+    extdeps.llm.claude_code_stream_json.ClaudeCodeLineUnreadable { gap } =>
       match gap {
-        StreamLineMemberMalformed { member } => member == "unifiedWindows.five_hour.utilization"
-        StreamLineMemberMissing { member: _ } => false
-        StreamLineNotJson => false
+        extdeps.llm.claude_code_stream_json.StreamLineMemberMalformed { member } => member == "unifiedWindows.five_hour.utilization"
+        extdeps.llm.claude_code_stream_json.StreamLineMemberMissing { member: _ } => false
+        extdeps.llm.claude_code_stream_json.StreamLineNotJson => false
       }
-    ClaudeCodeRateLimitEventLine { info: _ } => false
-    ClaudeCodeResultLine { result: _ } => false
-    ClaudeCodeOtherLine { event_type: _ } => false
-    ClaudeCodeSystemLine => false
-    ClaudeCodeAssistantLine { has_tool_use: _ } => false
-    ClaudeCodeUserLine { has_tool_result: _ } => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeRateLimitEventLine { info: _ } => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeResultLine { result: _ } => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeOtherLine { event_type: _ } => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeSystemLine => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeAssistantLine { has_tool_use: _ } => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeUserLine { has_tool_result: _ } => false
   }
 }
 
@@ -194,19 +102,19 @@ data planted_rate_limit_negative_reset: String = "{\"type\":\"rate_limit_event\"
 data planted_rate_limit_empty_type: String = "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":\"allowed\",\"rateLimitType\":\"\",\"unifiedWindows\":{}}}"
 
 fn refuses_naming(line: String, member: String) -> Bool {
-  match claude_code_stream_line(line: line) {
-    ClaudeCodeLineUnreadable { gap } =>
+  match extdeps.llm.claude_code_stream_json.claude_code_stream_line(line: line) {
+    extdeps.llm.claude_code_stream_json.ClaudeCodeLineUnreadable { gap } =>
       match gap {
-        StreamLineMemberMalformed { member: m } => m == member
-        StreamLineMemberMissing { member: _ } => false
-        StreamLineNotJson => false
+        extdeps.llm.claude_code_stream_json.StreamLineMemberMalformed { member: m } => m == member
+        extdeps.llm.claude_code_stream_json.StreamLineMemberMissing { member: _ } => false
+        extdeps.llm.claude_code_stream_json.StreamLineNotJson => false
       }
-    ClaudeCodeRateLimitEventLine { info: _ } => false
-    ClaudeCodeResultLine { result: _ } => false
-    ClaudeCodeOtherLine { event_type: _ } => false
-    ClaudeCodeSystemLine => false
-    ClaudeCodeAssistantLine { has_tool_use: _ } => false
-    ClaudeCodeUserLine { has_tool_result: _ } => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeRateLimitEventLine { info: _ } => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeResultLine { result: _ } => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeOtherLine { event_type: _ } => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeSystemLine => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeAssistantLine { has_tool_use: _ } => false
+    extdeps.llm.claude_code_stream_json.ClaudeCodeUserLine { has_tool_result: _ } => false
   }
 }
 
@@ -221,12 +129,12 @@ test fn the_captured_trip_is_eligible_and_authenticated() -> Bool {
   let stdout = trip(lines: [planted_assistant_line, receipt_rate_limit_allowed, receipt_result_success])
   eligible_automatic(stdout: stdout)
     && match standing_of(stdout: stdout) {
-         ClaudeCodeStandingRead { bundle } =>
+         gunbc.claude_code_limit_standing.ClaudeCodeStandingRead { bundle } =>
            match bundle.authentication {
-             AuthenticationAuthenticated => true
+             gunbc.provider_standing.AuthenticationAuthenticated => true
              _ => false
            }
-         ClaudeCodeStandingUnreadable { line_index: _, gap: _ } => false
+         gunbc.claude_code_limit_standing.ClaudeCodeStandingUnreadable { line_index: _, gap: _ } => false
        }
 }
 
@@ -235,14 +143,14 @@ test fn a_rejected_five_hour_window_blocks_until_its_reset() -> Bool {
   !eligible_automatic(stdout: stdout)
     && any(limits_of(stdout: stdout), o =>
          match o {
-           LimitUnavailableUntilReset { subject, cause: _, reset, reason: _ } =>
+           gunbc.provider_standing.LimitUnavailableUntilReset { subject, cause: _, reset, reason: _ } =>
              match subject {
-               ProviderNativeLimitBucket { credential: _, native_key } => native_key as String == "five_hour"
+               gunbc.provider_standing.ProviderNativeLimitBucket { credential: _, native_key } => native_key as String == "five_hour"
                _ => false
              }
                && match reset {
-                    LimitResetAt { at } => at == 1791190800
-                    LimitResetInstantUnobserved => false
+                    gunbc.provider_standing.LimitResetAt { at } => at == 1791190800
+                    gunbc.provider_standing.LimitResetInstantUnobserved => false
                   }
            _ => false
          })
@@ -253,9 +161,9 @@ test fn a_full_seven_day_window_is_exhausted_under_an_allowed_five_hour_status()
   !eligible_automatic(stdout: stdout)
     && any(limits_of(stdout: stdout), o =>
          match o {
-           LimitExhausted { subject, native_token: _ } =>
+           gunbc.provider_standing.LimitExhausted { subject, native_token: _ } =>
              match subject {
-               ProviderNativeLimitBucket { credential: _, native_key } => native_key as String == "seven_day"
+               gunbc.provider_standing.ProviderNativeLimitBucket { credential: _, native_key } => native_key as String == "seven_day"
                _ => false
              }
            _ => false
@@ -267,9 +175,9 @@ test fn a_rejection_naming_no_window_is_held_at_account_scope() -> Bool {
   !eligible_automatic(stdout: stdout)
     && any(limits_of(stdout: stdout), o =>
          match o {
-           LimitUnavailableUntilReset { subject, cause: _, reset: _, reason: _ } =>
+           gunbc.provider_standing.LimitUnavailableUntilReset { subject, cause: _, reset: _, reason: _ } =>
              match subject {
-               ProviderAccountLimit { credential: _ } => true
+               gunbc.provider_standing.ProviderAccountLimit { credential: _ } => true
                _ => false
              }
            _ => false
@@ -278,16 +186,16 @@ test fn a_rejection_naming_no_window_is_held_at_account_scope() -> Bool {
 
 test fn an_exhausted_credential_does_not_block_a_draw_on_another_label() -> Bool {
   match standing_of(stdout: trip(lines: [planted_rate_limit_five_hour_rejected, receipt_result_success])) {
-    ClaudeCodeStandingRead { bundle } =>
-      !provider_standing_bundle_is_selection_eligible(
+    gunbc.claude_code_limit_standing.ClaudeCodeStandingRead { bundle } =>
+      !gunbc.provider_standing.provider_standing_bundle_is_selection_eligible(
         bundle: bundle,
-        draw: LimitDispatchDrawAccount { credential: LimitCredentialLabel { label: claude_code_harness_credential_label } },
+        draw: gunbc.provider_standing.LimitDispatchDrawAccount { credential: gunbc.provider_standing.LimitCredentialLabel { label: gunbc.claude_code_credential.claude_code_harness_credential_label } },
       )
-        && provider_standing_bundle_is_selection_eligible(
+        && gunbc.provider_standing.provider_standing_bundle_is_selection_eligible(
              bundle: bundle,
-             draw: LimitDispatchDrawAccount { credential: LimitCredentialLabel { label: "gmail2" as NonEmptyStr } },
+             draw: gunbc.provider_standing.LimitDispatchDrawAccount { credential: gunbc.provider_standing.LimitCredentialLabel { label: "gmail2" as std.types.NonEmptyStr } },
            )
-    ClaudeCodeStandingUnreadable { line_index: _, gap: _ } => false
+    gunbc.claude_code_limit_standing.ClaudeCodeStandingUnreadable { line_index: _, gap: _ } => false
   }
 }
 
@@ -295,12 +203,12 @@ test fn an_unauthorized_trip_is_ineligible_on_authentication() -> Bool {
   let stdout = trip(lines: [receipt_rate_limit_allowed, receipt_result_unauthorized])
   !eligible_automatic(stdout: stdout)
     && match standing_of(stdout: stdout) {
-         ClaudeCodeStandingRead { bundle } =>
+         gunbc.claude_code_limit_standing.ClaudeCodeStandingRead { bundle } =>
            match bundle.authentication {
-             AuthenticationRefreshFailed { reason: _ } => true
+             gunbc.provider_standing.AuthenticationRefreshFailed { reason: _ } => true
              _ => false
            }
-         ClaudeCodeStandingUnreadable { line_index: _, gap: _ } => false
+         gunbc.claude_code_limit_standing.ClaudeCodeStandingUnreadable { line_index: _, gap: _ } => false
        }
 }
 
@@ -309,83 +217,83 @@ test fn a_trip_without_a_rate_limit_line_is_ineligible() -> Bool {
   !eligible_automatic(stdout: stdout)
     && any(limits_of(stdout: stdout), o =>
          match o {
-           LimitObservationUnobserved { reason: _ } => true
+           gunbc.provider_standing.LimitObservationUnobserved { reason: _ } => true
            _ => false
          })
 }
 
 test fn an_unreadable_line_refuses_the_whole_trip() -> Bool {
   match standing_of(stdout: trip(lines: [receipt_result_success, planted_rate_limit_utilization_string])) {
-    ClaudeCodeStandingUnreadable { line_index, gap: _ } => line_index == 1
-    ClaudeCodeStandingRead { bundle: _ } => false
+    gunbc.claude_code_limit_standing.ClaudeCodeStandingUnreadable { line_index, gap: _ } => line_index == 1
+    gunbc.claude_code_limit_standing.ClaudeCodeStandingRead { bundle: _ } => false
   }
 }
 
 test fn the_executor_word_decodes_over_the_provider_labels() -> Bool {
-  let claude = match decode_dispatch_executor_request(word: "claude") {
-    DispatchExecutorRequestDecoded { request } =>
+  let claude = match gunbc.roadmap.roadmap_dispatch_actuator.decode_dispatch_executor_request(word: "claude") {
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchExecutorRequestDecoded { request } =>
       match request {
-        ExecutorVendor { provider } =>
+        gunbc.roadmap.roadmap_dispatch_actuator.ExecutorVendor { provider } =>
           match provider {
-            ClaudeCodeProvider => true
-            CodexDispatchProvider => false
-            CursorDispatchProvider => false
-            GunbcHarnessProvider => false
-            ReplayDispatchProvider => false
+            gunbc.roadmap.dispatch_worker_unit_confinement.ClaudeCodeProvider => true
+            gunbc.roadmap.dispatch_worker_unit_confinement.CodexDispatchProvider => false
+            gunbc.roadmap.dispatch_worker_unit_confinement.CursorDispatchProvider => false
+            gunbc.roadmap.dispatch_worker_unit_confinement.GunbcHarnessProvider => false
+            gunbc.roadmap.dispatch_worker_unit_confinement.ReplayDispatchProvider => false
           }
-        ExecutorDefault => false
-        ExecutorReplay { recording_id: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.ExecutorDefault => false
+        gunbc.roadmap.roadmap_dispatch_actuator.ExecutorReplay { recording_id: _ } => false
       }
-    DispatchExecutorRequestUnknown { word: _, known: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchExecutorRequestUnknown { word: _, known: _ } => false
   }
-  let absent = match decode_dispatch_executor_request(word: "") {
-    DispatchExecutorRequestDecoded { request } =>
+  let absent = match gunbc.roadmap.roadmap_dispatch_actuator.decode_dispatch_executor_request(word: "") {
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchExecutorRequestDecoded { request } =>
       match request {
-        ExecutorDefault => true
-        ExecutorVendor { provider: _ } => false
-        ExecutorReplay { recording_id: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.ExecutorDefault => true
+        gunbc.roadmap.roadmap_dispatch_actuator.ExecutorVendor { provider: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.ExecutorReplay { recording_id: _ } => false
       }
-    DispatchExecutorRequestUnknown { word: _, known: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchExecutorRequestUnknown { word: _, known: _ } => false
   }
-  let harness = match decode_dispatch_executor_request(word: "gunbc-harness") {
-    DispatchExecutorRequestDecoded { request } =>
+  let harness = match gunbc.roadmap.roadmap_dispatch_actuator.decode_dispatch_executor_request(word: "gunbc-harness") {
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchExecutorRequestDecoded { request } =>
       match request {
-        ExecutorDefault => true
-        ExecutorVendor { provider: _ } => false
-        ExecutorReplay { recording_id: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.ExecutorDefault => true
+        gunbc.roadmap.roadmap_dispatch_actuator.ExecutorVendor { provider: _ } => false
+        gunbc.roadmap.roadmap_dispatch_actuator.ExecutorReplay { recording_id: _ } => false
       }
-    DispatchExecutorRequestUnknown { word: _, known: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchExecutorRequestUnknown { word: _, known: _ } => false
   }
   claude && absent && harness
 }
 
 test fn an_unknown_executor_word_refuses_naming_the_accepted_set() -> Bool {
-  match decode_dispatch_executor_request(word: "claude-max") {
-    DispatchExecutorRequestUnknown { word, known } =>
+  match gunbc.roadmap.roadmap_dispatch_actuator.decode_dispatch_executor_request(word: "claude-max") {
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchExecutorRequestUnknown { word, known } =>
       word == "claude-max" && any(known, k => k == "claude") && any(known, k => k == "gunbc-harness")
-    DispatchExecutorRequestDecoded { request: _ } => false
+    gunbc.roadmap.roadmap_dispatch_actuator.DispatchExecutorRequestDecoded { request: _ } => false
   }
 }
 
-data spawn_argv_tail: List<String> = ["env", "CLAUDE_CODE_NO_FLICKER=1", "claude", "--session-id", "u"]
+data spawn_argv_tail: std.types.List<String> = ["env", "CLAUDE_CODE_NO_FLICKER=1", "claude", "--session-id", "u"]
 
 test fn the_dispatch_credential_is_held_in_its_custody_file() -> Bool {
-  match claude_credential_custody_source() {
-    ClaudeCustodyBound { custody } =>
-      (custody.path as String) == (claude_code_oauth_harness_host_path as String)
-        && (custody.path as String) == (snapshot_custody_declaration(executor: ClaudeFromSnapshot).path as String)
-        && (snapshot_custody_declaration(executor: ClaudeFromSnapshot).path as String)
-          == (claude_worker_turn_snapshot_custody.path as String)
-        && (snapshot_custody_declaration(executor: CursorFromSnapshot).path as String)
-          == (cursor_worker_turn_snapshot_custody.path as String)
-    ClaudeCustodyUnbound { reason: _ } => false
+  match gunbc.roadmap.roadmap_dispatch_actuator.claude_credential_custody_source() {
+    gunbc.roadmap.roadmap_dispatch_actuator.ClaudeCustodyBound { custody } =>
+      (custody.path as String) == (gunbc.claude_code_credential.claude_code_oauth_harness_host_path as String)
+        && (custody.path as String) == (gunbc.roadmap.roadmap_dispatch_actuator.snapshot_custody_declaration(executor: gunbc.dispatch_credential_snapshot.ClaudeFromSnapshot).path as String)
+        && (gunbc.roadmap.roadmap_dispatch_actuator.snapshot_custody_declaration(executor: gunbc.dispatch_credential_snapshot.ClaudeFromSnapshot).path as String)
+          == (gunbc.worker_turn_snapshot_custody.claude_worker_turn_snapshot_custody.path as String)
+        && (gunbc.roadmap.roadmap_dispatch_actuator.snapshot_custody_declaration(executor: gunbc.dispatch_credential_snapshot.CursorFromSnapshot).path as String)
+          == (gunbc.worker_turn_snapshot_custody.cursor_worker_turn_snapshot_custody.path as String)
+    gunbc.roadmap.roadmap_dispatch_actuator.ClaudeCustodyUnbound { reason: _ } => false
   }
 }
 
 fn name_refused(spelling: String) -> Bool {
-  match admit_posix_shell_name(spelling: spelling) {
-    PosixShellNameRefused { spelling: _ } => true
-    PosixShellNameAdmitted { name: _ } => false
+  match extdeps.posix.shell_command_language.admit_posix_shell_name(spelling: spelling) {
+    extdeps.posix.shell_command_language.PosixShellNameRefused { spelling: _ } => true
+    extdeps.posix.shell_command_language.PosixShellNameAdmitted { name: _ } => false
   }
 }
 
@@ -398,68 +306,68 @@ test fn only_a_posix_name_is_admitted_into_the_env_wrapper() -> Bool {
     && name_refused(spelling: "")
 }
 
-fn discard_required(o: BeltSpawnOutcome) -> Bool {
-  match belt_snapshot_disposition(outcome: o) {
-    SnapshotDiscardRequired => true
-    SnapshotConsumedByChild => false
+fn discard_required(o: gunbc.roadmap.roadmap_belt_actuate.BeltSpawnOutcome) -> Bool {
+  match gunbc.roadmap.roadmap_belt_actuate.belt_snapshot_disposition(outcome: o) {
+    gunbc.roadmap.roadmap_belt_actuate.SnapshotDiscardRequired => true
+    gunbc.roadmap.roadmap_belt_actuate.SnapshotConsumedByChild => false
   }
 }
 
 test fn only_a_launched_child_consumes_the_snapshot() -> Bool {
-  let id = launch_identity_exemplar()
-  !discard_required(o: Spawned { node_id: "x", session_name: "gunbc-dispatch-x", provider: "claude", launch: id })
-    && discard_required(o: SpawnFailed { node_id: "x", step: "claude-cli", detail: "preflight refused", provider: "claude", launch: id })
-    && discard_required(o: SpawnNotAdmitted { node_id: "x", refusal: LaunchTransitionInhibited { reason: "r" } })
+  let id = gunbc.roadmap.roadmap_launch_admission.launch_identity_exemplar()
+  !discard_required(o: gunbc.roadmap.roadmap_belt_actuate.Spawned { node_id: "x", session_name: "gunbc-dispatch-x", provider: "claude", launch: id })
+    && discard_required(o: gunbc.roadmap.roadmap_belt_actuate.SpawnFailed { node_id: "x", step: "claude-cli", detail: "preflight refused", provider: "claude", launch: id })
+    && discard_required(o: gunbc.roadmap.roadmap_belt_actuate.SpawnNotAdmitted { node_id: "x", refusal: gunbc.roadmap.roadmap_launch_admission.LaunchTransitionInhibited { reason: "r" } })
 }
 
 
-fn srv1_declared() -> ProviderInventory {
-  provider_inventory_for_instance(instance: srv1_live_dashboard_instance())
+fn srv1_declared() -> gunbc.dispatch_selection.ProviderInventory {
+  gunbc.dispatch_selection.provider_inventory_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())
 }
 
-fn select_claude_over(inventory: ProviderInventory) -> Bool {
-  match resolve_dispatch_selection(
+fn select_claude_over(inventory: gunbc.dispatch_selection.ProviderInventory) -> Bool {
+  match gunbc.dispatch_selection.resolve_dispatch_selection(
     inventory: inventory,
-    request: provider_selection_request_for_kind(kind: ClaudeCliProvider),
-    sizing_expectation: NoDerivedSizingExpectation,
+    request: gunbc.dispatch_selection.provider_selection_request_for_kind(kind: extdeps.llm.cli_lifecycle.ClaudeCliProvider),
+    sizing_expectation: gunbc.dispatch_selection.NoDerivedSizingExpectation,
   ) {
-    DispatchSelectionResolved { receipt } =>
+    gunbc.dispatch_selection.DispatchSelectionResolved { receipt } =>
       match receipt.provider_kind {
-        ClaudeCliProvider => true
-        CodexCliProvider => false
-        CursorCliProvider => false
+        extdeps.llm.cli_lifecycle.ClaudeCliProvider => true
+        extdeps.llm.cli_lifecycle.CodexCliProvider => false
+        extdeps.llm.cli_lifecycle.CursorCliProvider => false
       }
-    DispatchSelectionRefused { sizing_expectation: _, requested_selection: _, reason: _ } => false
+    gunbc.dispatch_selection.DispatchSelectionRefused { sizing_expectation: _, requested_selection: _, reason: _ } => false
   }
 }
 
-fn observed(stdout: String) -> ProviderInventory {
+fn observed(stdout: String) -> gunbc.dispatch_selection.ProviderInventory {
   match standing_of(stdout: stdout) {
-    ClaudeCodeStandingRead { bundle } =>
-      inventory_with_observed_standing(
+    gunbc.claude_code_limit_standing.ClaudeCodeStandingRead { bundle } =>
+      gunbc.dispatch_selection.inventory_with_observed_standing(
         inventory: srv1_declared(),
-        kind: ClaudeCliProvider,
-        standing: provider_standing_from_observed_bundle(
-          fact_id: "witness-claude-trip" as RecordedFactId,
-          provider: claude_offer_for_instance(instance: srv1_live_dashboard_instance()).instance,
+        kind: extdeps.llm.cli_lifecycle.ClaudeCliProvider,
+        standing: gunbc.provider_standing.provider_standing_from_observed_bundle(
+          fact_id: "witness-claude-trip" as std.claim_evidence.RecordedFactId,
+          provider: gunbc.dispatch_selection.claude_offer_for_instance(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()).instance,
           bundle: bundle,
         ),
       )
-    ClaudeCodeStandingUnreadable { line_index: _, gap: _ } => srv1_declared()
+    gunbc.claude_code_limit_standing.ClaudeCodeStandingUnreadable { line_index: _, gap: _ } => srv1_declared()
   }
 }
 
 test fn the_declared_claude_row_carries_the_setup_token_credential() -> Bool {
   any(srv1_declared().offers, offer =>
     match offer {
-      OfferClaude { offer: o } =>
+      gunbc.dispatch_selection.OfferClaude { offer: o } =>
         match o.credential {
-          ClaudeOAuthTokenSecretRef { secret_ref } => secret_ref.secret == claude_code_oauth_harness_secret_ref.secret
-          ClaudeStateRootRef { root: _ } => false
-          ClaudeApiKeySecretRef { secret_ref: _ } => false
+          gunbc.dispatch_selection.ClaudeOAuthTokenSecretRef { secret_ref } => secret_ref.secret == gunbc.claude_code_credential.claude_code_oauth_harness_secret_ref.secret
+          gunbc.dispatch_selection.ClaudeStateRootRef { root: _ } => false
+          gunbc.dispatch_selection.ClaudeApiKeySecretRef { secret_ref: _ } => false
         }
-      OfferCodex { offer: _ } => false
-      OfferCursor { offer: _ } => false
+      gunbc.dispatch_selection.OfferCodex { offer: _ } => false
+      gunbc.dispatch_selection.OfferCursor { offer: _ } => false
     })
 }
 
@@ -473,49 +381,49 @@ test fn an_observed_eligible_trip_makes_claude_selectable_and_an_exhausted_one_d
 }
 
 test fn the_receipt_names_the_setup_token_secret_the_spawn_binds() -> Bool {
-  match resolve_dispatch_selection(
+  match gunbc.dispatch_selection.resolve_dispatch_selection(
     inventory: observed(stdout: trip(lines: [receipt_rate_limit_allowed, receipt_result_success])),
-    request: provider_selection_request_for_kind(kind: ClaudeCliProvider),
-    sizing_expectation: NoDerivedSizingExpectation,
+    request: gunbc.dispatch_selection.provider_selection_request_for_kind(kind: extdeps.llm.cli_lifecycle.ClaudeCliProvider),
+    sizing_expectation: gunbc.dispatch_selection.NoDerivedSizingExpectation,
   ) {
-    DispatchSelectionResolved { receipt } =>
+    gunbc.dispatch_selection.DispatchSelectionResolved { receipt } =>
       match receipt.resolved_selection {
-        ResolvedClaude { selection: s, instance: _ } =>
+        gunbc.dispatch_selection.ResolvedClaude { selection: s, instance: _ } =>
           match s.credential {
-            ClaudeOAuthTokenSecretRef { secret_ref } => secret_ref.secret == claude_code_oauth_harness_secret_ref.secret
-            ClaudeStateRootRef { root: _ } => false
-            ClaudeApiKeySecretRef { secret_ref: _ } => false
+            gunbc.dispatch_selection.ClaudeOAuthTokenSecretRef { secret_ref } => secret_ref.secret == gunbc.claude_code_credential.claude_code_oauth_harness_secret_ref.secret
+            gunbc.dispatch_selection.ClaudeStateRootRef { root: _ } => false
+            gunbc.dispatch_selection.ClaudeApiKeySecretRef { secret_ref: _ } => false
           }
-        ResolvedCodex { selection: _, instance: _, account_binding: _ } => false
-        ResolvedCursor { selection: _, instance: _ } => false
+        gunbc.dispatch_selection.ResolvedCodex { selection: _, instance: _, account_binding: _ } => false
+        gunbc.dispatch_selection.ResolvedCursor { selection: _, instance: _ } => false
       }
-    DispatchSelectionRefused { sizing_expectation: _, requested_selection: _, reason: _ } => false
+    gunbc.dispatch_selection.DispatchSelectionRefused { sizing_expectation: _, requested_selection: _, reason: _ } => false
   }
 }
 
 test fn a_recorded_fingerprint_scopes_the_session_over_the_default_selection() -> Bool {
-  let node = "node-claude" as NonEmptyStr as RoadmapNodeId
-  let harness_selection = DispatchActuatorSelectionOk {
-    provider: GunbcHarnessProvider,
-    effort: ReasoningMedium,
-    model: ProviderAccountDefaultModel,
-    process_fingerprint: "gunbc" as NonEmptyStr,
+  let node = "node-claude" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId
+  let harness_selection = gunbc.roadmap.roadmap_dispatch_actuator.DispatchActuatorSelectionOk {
+    provider: gunbc.roadmap.dispatch_worker_unit_confinement.GunbcHarnessProvider,
+    effort: extdeps.llm.cli.ReasoningMedium,
+    model: extdeps.llm.cli.ProviderAccountDefaultModel,
+    process_fingerprint: "gunbc" as std.types.NonEmptyStr,
   }
-  let recorded = match dispatch_tmux_session_scope_for_recorded(
+  let recorded = match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_tmux_session_scope_for_recorded(
     node_id: node,
-    recorded: [RecordedAttemptFingerprint { node_id: "node-claude", fingerprint: "claude" as NonEmptyStr }],
+    recorded: [(gunbc.roadmap.roadmap_dispatch_actuator.RecordedAttemptFingerprint { node_id: "node-claude", fingerprint: "claude" as std.types.NonEmptyStr })],
     selection: harness_selection,
   ) {
-    Present { value: scope } => scope.expected_process_fingerprint as String == "claude"
-    Absent => false
+    std.optional.Present { value: scope } => scope.expected_process_fingerprint as String == "claude"
+    std.optional.Absent => false
   }
-  let fallback = match dispatch_tmux_session_scope_for_recorded(
+  let fallback = match gunbc.roadmap.roadmap_dispatch_actuator.dispatch_tmux_session_scope_for_recorded(
     node_id: node,
-    recorded: [RecordedAttemptFingerprint { node_id: "other-node", fingerprint: "claude" as NonEmptyStr }],
+    recorded: [(gunbc.roadmap.roadmap_dispatch_actuator.RecordedAttemptFingerprint { node_id: "other-node", fingerprint: "claude" as std.types.NonEmptyStr })],
     selection: harness_selection,
   ) {
-    Present { value: scope } => scope.expected_process_fingerprint as String == "gunbc"
-    Absent => false
+    std.optional.Present { value: scope } => scope.expected_process_fingerprint as String == "gunbc"
+    std.optional.Absent => false
   }
   recorded && fallback
 }

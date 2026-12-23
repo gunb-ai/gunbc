@@ -1,41 +1,35 @@
 module extdeps.networkmanager.nmcli
 
-import std.types { NonEmptyStr, String, List, Int, Bool }
-import std.algebra { trim, list_head, list_tail }
-import std.optional { Present, Absent, Optional }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "networkmanager.dev/docs/api/latest/nm-settings-nmcli.html"
   }
 }
 
-data nmcli_manual_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data nmcli_manual_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "networkmanager.dev/docs/api/latest/nmcli.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.networkmanager.nmcli",
       decl_name: "NmWirelessPowersave",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [nmcli_manual_authority]
 }
 
-data nmcli_binary_name: NonEmptyStr = "nmcli" as NonEmptyStr
+data nmcli_binary_name: std.types.NonEmptyStr = "nmcli" as std.types.NonEmptyStr
 
-data nm_wireless_powersave_property: NonEmptyStr = "802-11-wireless.powersave" as NonEmptyStr
+data nm_wireless_powersave_property: std.types.NonEmptyStr = "802-11-wireless.powersave" as std.types.NonEmptyStr
 
 type NmWirelessPowersave
   = NmPowersaveDefault
@@ -61,39 +55,39 @@ fn nm_wireless_powersave_nick(v: NmWirelessPowersave) -> String {
   }
 }
 
-data nm_keyfile_profile_dir: NonEmptyStr = "/etc/NetworkManager/system-connections/" as NonEmptyStr
+data nm_keyfile_profile_dir: std.types.NonEmptyStr = "/etc/NetworkManager/system-connections/" as std.types.NonEmptyStr
 
-data nm_keyfile_wireless_powersave_key: NonEmptyStr = "wifi.powersave" as NonEmptyStr
+data nm_keyfile_wireless_powersave_key: std.types.NonEmptyStr = "wifi.powersave" as std.types.NonEmptyStr
 
-data nm_wireless_ssid_property: NonEmptyStr = "802-11-wireless.ssid" as NonEmptyStr
+data nm_wireless_ssid_property: std.types.NonEmptyStr = "802-11-wireless.ssid" as std.types.NonEmptyStr
 
-data nm_wireless_powersave_values: List<NmWirelessPowersave> = [NmPowersaveDefault, NmPowersaveIgnore, NmPowersaveDisable, NmPowersaveEnable]
+data nm_wireless_powersave_values: std.types.List<NmWirelessPowersave> = [NmPowersaveDefault, NmPowersaveIgnore, NmPowersaveDisable, NmPowersaveEnable]
 
 type NmPowersaveRead
   = NmPowersaveReadValue { value: NmWirelessPowersave }
   | NmPowersaveUnreadable { text: String }
 
 fn nm_wireless_powersave_of_getter(stdout: String) -> NmPowersaveRead {
-  let t = trim(s: stdout)
+  let t = std.algebra.trim(s: stdout)
   match first(filter(nm_wireless_powersave_values, v => nm_wireless_powersave_nick(v: v) == t)) {
-    Present { value: v } => NmPowersaveReadValue { value: v }
-    Absent => NmPowersaveUnreadable { text: t }
+    std.optional.Present { value: v } => NmPowersaveReadValue { value: v }
+    std.optional.Absent => NmPowersaveUnreadable { text: t }
   }
 }
 
-fn nmcli_connection_property_get_argv(connection: NonEmptyStr, property: NonEmptyStr) -> List<String> {
+fn nmcli_connection_property_get_argv(connection: std.types.NonEmptyStr, property: std.types.NonEmptyStr) -> std.types.List<String> {
   [nmcli_binary_name as String, "-g", property as String, "connection", "show", connection as String]
 }
 
-fn nmcli_wireless_powersave_modify_argv(connection: NonEmptyStr, value: NmWirelessPowersave) -> List<String> {
+fn nmcli_wireless_powersave_modify_argv(connection: std.types.NonEmptyStr, value: NmWirelessPowersave) -> std.types.List<String> {
   [
     nmcli_binary_name as String, "connection", "modify", connection as String,
     nm_wireless_powersave_property as String, to_string(nm_wireless_powersave_numeric(v: value)),
   ]
 }
 
-data nm_connection_auth_retries_property: NonEmptyStr = "connection.auth-retries" as NonEmptyStr
-data nm_connection_autoconnect_retries_property: NonEmptyStr = "connection.autoconnect-retries" as NonEmptyStr
+data nm_connection_auth_retries_property: std.types.NonEmptyStr = "connection.auth-retries" as std.types.NonEmptyStr
+data nm_connection_autoconnect_retries_property: std.types.NonEmptyStr = "connection.autoconnect-retries" as std.types.NonEmptyStr
 
 type NmRetryBudget
   = NmRetryGlobalDefault
@@ -113,10 +107,10 @@ type NmRetryBudgetRead
   | NmRetryBudgetUnreadable { text: String }
 
 fn nm_retry_budget_of_getter(stdout: String) -> NmRetryBudgetRead {
-  let t = trim(s: stdout)
+  let t = std.algebra.trim(s: stdout)
   match parse_int(s: t) {
-    Absent => NmRetryBudgetUnreadable { text: t }
-    Present { value: n } =>
+    std.optional.Absent => NmRetryBudgetUnreadable { text: t }
+    std.optional.Present { value: n } =>
       if n == -1 { NmRetryBudgetReadValue { value: NmRetryGlobalDefault } }
       else if n == 0 { NmRetryBudgetReadValue { value: NmRetryIndefinitely } }
       else if n > 0 { NmRetryBudgetReadValue { value: NmRetryCount { count: n } } }
@@ -124,19 +118,19 @@ fn nm_retry_budget_of_getter(stdout: String) -> NmRetryBudgetRead {
   }
 }
 
-fn nmcli_retry_budget_modify_argv(connection: NonEmptyStr, property: NonEmptyStr, value: NmRetryBudget) -> List<String> {
+fn nmcli_retry_budget_modify_argv(connection: std.types.NonEmptyStr, property: std.types.NonEmptyStr, value: NmRetryBudget) -> std.types.List<String> {
   [
     nmcli_binary_name as String, "connection", "modify", connection as String,
     property as String, to_string(nm_retry_budget_numeric(v: value)),
   ]
 }
 
-fn nmcli_active_connections_argv() -> List<String> {
+fn nmcli_active_connections_argv() -> std.types.List<String> {
   [nmcli_binary_name as String, "-t", "-f", "UUID,DEVICE,NAME", "connection", "show", "--active"]
 }
 
 type NmActiveConnection {
-  uuid: NonEmptyStr
+  uuid: std.types.NonEmptyStr
   name: String
 }
 
@@ -152,51 +146,51 @@ type NmActiveLine {
 }
 
 fn nm_active_line(line: String) -> NmActiveLine? {
-  match list_head(split(s: line, delimiter: ":")) {
-    Absent => none
-    Present { value: u } =>
-      match list_tail(split(s: line, delimiter: ":")) {
-        Absent => none
-        Present { value: rest } =>
-          match list_head(rest) {
-            Absent => none
-            Present { value: d } =>
-              match list_tail(rest) {
-                Absent => none
-                Present { value: name_parts } =>
-                  Present { value: NmActiveLine { uuid: u, device: d, name: replace(s: join(name_parts, ":"), from: "\\:", to: ":") } }
+  match std.algebra.list_head(split(s: line, delimiter: ":")) {
+    std.optional.Absent => none
+    std.optional.Present { value: u } =>
+      match std.algebra.list_tail(split(s: line, delimiter: ":")) {
+        std.optional.Absent => none
+        std.optional.Present { value: rest } =>
+          match std.algebra.list_head(rest) {
+            std.optional.Absent => none
+            std.optional.Present { value: d } =>
+              match std.algebra.list_tail(rest) {
+                std.optional.Absent => none
+                std.optional.Present { value: name_parts } =>
+                  std.optional.Present { value: NmActiveLine { uuid: u, device: d, name: replace(s: join(name_parts, ":"), from: "\\:", to: ":") } }
               }
           }
       }
   }
 }
 
-fn nm_active_connection_on(interface: NonEmptyStr, stdout: String) -> NmActiveConnectionRead {
-  let lines = filter(split(s: trim(s: stdout), delimiter: "\n"), l => trim(s: l) != "")
+fn nm_active_connection_on(interface: std.types.NonEmptyStr, stdout: String) -> NmActiveConnectionRead {
+  let lines = filter(split(s: std.algebra.trim(s: stdout), delimiter: "\n"), l => std.algebra.trim(s: l) != "")
   let parsed = map(lines, l => nm_active_line(line: l))
-  let no_flags: List<Bool> = []
+  let no_flags: std.types.List<Bool> = []
   let malformed = flat_map(parsed, x => match x {
-    Present { value: _ } => no_flags
-    Absent => [true]
+    std.optional.Present { value: _ } => no_flags
+    std.optional.Absent => [true]
   })
-  let none_found: List<NmActiveLine> = []
+  let none_found: std.types.List<NmActiveLine> = []
   let on_device = flat_map(parsed, x => match x {
-    Present { value: r } => if r.device == (interface as String) { [r] } else { none_found }
-    Absent => none_found
+    std.optional.Present { value: r } => if r.device == (interface as String) { [r] } else { none_found }
+    std.optional.Absent => none_found
   })
-  if length(malformed) > 0 { NmActiveConnectionUnreadable { text: trim(s: stdout) } }
+  if length(malformed) > 0 { NmActiveConnectionUnreadable { text: std.algebra.trim(s: stdout) } }
   else if length(on_device) > 1 { NmActiveConnectionUnreadable { text: join(["more than one active profile on ", interface as String], "") } }
   else {
     match first(on_device) {
-      Absent => NmNoActiveConnection
-      Present { value: r } =>
-        if r.uuid == "" { NmActiveConnectionUnreadable { text: trim(s: stdout) } }
-        else { NmActiveConnectionOn { connection: NmActiveConnection { uuid: r.uuid as NonEmptyStr, name: r.name } } }
+      std.optional.Absent => NmNoActiveConnection
+      std.optional.Present { value: r } =>
+        if r.uuid == "" { NmActiveConnectionUnreadable { text: std.algebra.trim(s: stdout) } }
+        else { NmActiveConnectionOn { connection: NmActiveConnection { uuid: r.uuid as std.types.NonEmptyStr, name: r.name } } }
     }
   }
 }
 
-fn nmcli_device_state_get_argv(interface: NonEmptyStr) -> List<String> {
+fn nmcli_device_state_get_argv(interface: std.types.NonEmptyStr) -> std.types.List<String> {
   [nmcli_binary_name as String, "-g", "GENERAL.STATE", "device", "show", interface as String]
 }
 
@@ -207,13 +201,13 @@ type NmDeviceStateRead
   | NmDeviceStateUnreadable { text: String }
 
 fn nm_device_state_of_getter(stdout: String) -> NmDeviceStateRead {
-  let t = trim(s: stdout)
+  let t = std.algebra.trim(s: stdout)
   match first(split(s: t, delimiter: " ")) {
-    Absent => NmDeviceStateUnreadable { text: t }
-    Present { value: head } =>
+    std.optional.Absent => NmDeviceStateUnreadable { text: t }
+    std.optional.Present { value: head } =>
       match parse_int(s: head) {
-        Absent => NmDeviceStateUnreadable { text: t }
-        Present { value: code } =>
+        std.optional.Absent => NmDeviceStateUnreadable { text: t }
+        std.optional.Present { value: code } =>
           if code == 100 { NmDeviceActivated }
           else if code == 30 { NmDeviceDisconnected }
           else { NmDeviceOtherState { code: code } }
@@ -221,25 +215,25 @@ fn nm_device_state_of_getter(stdout: String) -> NmDeviceStateRead {
   }
 }
 
-fn nmcli_connection_filenames_argv() -> List<String> {
+fn nmcli_connection_filenames_argv() -> std.types.List<String> {
   [nmcli_binary_name as String, "-t", "-f", "UUID,FILENAME", "connection", "show"]
 }
 
 type NmConnectionFilenameRead
-  = NmConnectionFilename { path: NonEmptyStr }
+  = NmConnectionFilename { path: std.types.NonEmptyStr }
   | NmConnectionFilenameUnreadable { text: String }
 
-fn nm_connection_filename_of(uuid: NonEmptyStr, stdout: String) -> NmConnectionFilenameRead {
+fn nm_connection_filename_of(uuid: std.types.NonEmptyStr, stdout: String) -> NmConnectionFilenameRead {
   let prefix = join([uuid as String, ":"], "")
-  let rows: List<String> = filter(split(s: trim(s: stdout), delimiter: "\n"), l => starts_with(s: l, prefix: prefix))
+  let rows: std.types.List<String> = filter(split(s: std.algebra.trim(s: stdout), delimiter: "\n"), l => starts_with(s: l, prefix: prefix))
   if length(rows) != 1 { NmConnectionFilenameUnreadable { text: join([to_string(length(rows)), " listing rows for ", uuid as String], "") } }
   else {
     match first(rows) {
-      Absent => NmConnectionFilenameUnreadable { text: "no listing row" }
-      Present { value: row } => {
+      std.optional.Absent => NmConnectionFilenameUnreadable { text: "no listing row" }
+      std.optional.Present { value: row } => {
         let path = replace(s: substring(s: row, start: length(prefix), end: length(row)), from: "\\:", to: ":")
-        if trim(s: path) == "" { NmConnectionFilenameUnreadable { text: join(["empty FILENAME for ", uuid as String], "") } }
-        else { NmConnectionFilename { path: trim(s: path) as NonEmptyStr } }
+        if std.algebra.trim(s: path) == "" { NmConnectionFilenameUnreadable { text: join(["empty FILENAME for ", uuid as String], "") } }
+        else { NmConnectionFilename { path: std.algebra.trim(s: path) as std.types.NonEmptyStr } }
       }
     }
   }

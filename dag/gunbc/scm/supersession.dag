@@ -1,41 +1,34 @@
 module gunbc.scm.supersession
 
-import std.types { Bool, String }
-import std.decl_ref { DeclarationRef }
-import gunbc.scm.object_store { ObjectId, object_id_eq }
-import gunbc.scm.load_standing {
-  LoadStanding, LoadComplete, LoadPartial, LoadUnsupportedProtocol,
-  LoadDocumentMalformed, LoadIdentityCollision, LoadRequirementAtWrongKind,
-}
 
 type HeadSlot {
   slot: String
-  generation: ObjectId
+  generation: gunbc.scm.object_store.ObjectId
 }
 
 type SupersessionEvidence sole_constructor {
   slot: String
-  observed_generation: ObjectId
-  examined_root: ObjectId
+  observed_generation: gunbc.scm.object_store.ObjectId
+  examined_root: gunbc.scm.object_store.ObjectId
   schema_identity: String
-  standing: LoadStanding
-  authority: DeclarationRef
+  standing: gunbc.scm.load_standing.LoadStanding
+  authority: std.decl_ref.DeclarationRef
 }
 
 type SupersessionWarrant sole_constructor {
   slot: String
-  superseded_generation: ObjectId
-  installed_generation: ObjectId
+  superseded_generation: gunbc.scm.object_store.ObjectId
+  installed_generation: gunbc.scm.object_store.ObjectId
   schema_identity: String
-  authority: DeclarationRef
+  authority: std.decl_ref.DeclarationRef
 }
 
 type SupersessionRefusalCause
-  = StandingDoesNotPermit { standing: LoadStanding }
+  = StandingDoesNotPermit { standing: gunbc.scm.load_standing.LoadStanding }
   | EvidenceNamesAnotherSlot { evidence_slot: String, actuation_slot: String }
-  | EvidenceExaminedAnotherDocument { observed: ObjectId, examined: ObjectId }
-  | GenerationMovedUnderEvidence { observed: ObjectId, current: ObjectId }
-  | ProposedGenerationIsTheObserved { generation: ObjectId }
+  | EvidenceExaminedAnotherDocument { observed: gunbc.scm.object_store.ObjectId, examined: gunbc.scm.object_store.ObjectId }
+  | GenerationMovedUnderEvidence { observed: gunbc.scm.object_store.ObjectId, current: gunbc.scm.object_store.ObjectId }
+  | ProposedGenerationIsTheObserved { generation: gunbc.scm.object_store.ObjectId }
 
 type SupersessionOutcome
   = SupersessionApplied { slot: HeadSlot, warrant: SupersessionWarrant }
@@ -43,11 +36,11 @@ type SupersessionOutcome
 
 fn mint_supersession_evidence(
   slot: String,
-  observed_generation: ObjectId,
-  examined_root: ObjectId,
+  observed_generation: gunbc.scm.object_store.ObjectId,
+  examined_root: gunbc.scm.object_store.ObjectId,
   schema_identity: String,
-  standing: LoadStanding,
-  authority: DeclarationRef,
+  standing: gunbc.scm.load_standing.LoadStanding,
+  authority: std.decl_ref.DeclarationRef,
 ) -> SupersessionEvidence
   admit_callers: [
     decl_ref(module_path: "gunbc.scm.supersession", decl_name: "observe_generation"),
@@ -63,10 +56,10 @@ fn mint_supersession_evidence(
 
 fn observe_generation(
   slot: HeadSlot,
-  examined_root: ObjectId,
+  examined_root: gunbc.scm.object_store.ObjectId,
   schema_identity: String,
-  standing: LoadStanding,
-  authority: DeclarationRef,
+  standing: gunbc.scm.load_standing.LoadStanding,
+  authority: std.decl_ref.DeclarationRef,
 ) -> SupersessionEvidence {
   mint_supersession_evidence(
     slot: slot.slot,
@@ -78,24 +71,24 @@ fn observe_generation(
   )
 }
 
-fn standing_permission_refusal(standing: LoadStanding) -> SupersessionRefusalCause? {
+fn standing_permission_refusal(standing: gunbc.scm.load_standing.LoadStanding) -> SupersessionRefusalCause? {
   match standing {
-    LoadDocumentMalformed => none
-    LoadComplete => Present { value: StandingDoesNotPermit { standing: LoadComplete } }
-    LoadPartial => Present { value: StandingDoesNotPermit { standing: LoadPartial } }
-    LoadUnsupportedProtocol =>
-      Present { value: StandingDoesNotPermit { standing: LoadUnsupportedProtocol } }
-    LoadRequirementAtWrongKind =>
-      Present { value: StandingDoesNotPermit { standing: LoadRequirementAtWrongKind } }
-    LoadIdentityCollision =>
-      Present { value: StandingDoesNotPermit { standing: LoadIdentityCollision } }
+    gunbc.scm.load_standing.LoadDocumentMalformed => none
+    gunbc.scm.load_standing.LoadComplete => Present { value: StandingDoesNotPermit { standing: gunbc.scm.load_standing.LoadComplete } }
+    gunbc.scm.load_standing.LoadPartial => Present { value: StandingDoesNotPermit { standing: gunbc.scm.load_standing.LoadPartial } }
+    gunbc.scm.load_standing.LoadUnsupportedProtocol =>
+      Present { value: StandingDoesNotPermit { standing: gunbc.scm.load_standing.LoadUnsupportedProtocol } }
+    gunbc.scm.load_standing.LoadRequirementAtWrongKind =>
+      Present { value: StandingDoesNotPermit { standing: gunbc.scm.load_standing.LoadRequirementAtWrongKind } }
+    gunbc.scm.load_standing.LoadIdentityCollision =>
+      Present { value: StandingDoesNotPermit { standing: gunbc.scm.load_standing.LoadIdentityCollision } }
   }
 }
 
 fn supersession_refusal(
   slot: HeadSlot,
   evidence: SupersessionEvidence,
-  proposed_generation: ObjectId,
+  proposed_generation: gunbc.scm.object_store.ObjectId,
 ) -> SupersessionRefusalCause? {
   if evidence.slot != slot.slot {
     Present {
@@ -108,21 +101,21 @@ fn supersession_refusal(
     match standing_permission_refusal(standing: evidence.standing) {
       Present { value: cause } => Present { value: cause }
       Absent =>
-        if !object_id_eq(left: evidence.examined_root, right: evidence.observed_generation) {
+        if !gunbc.scm.object_store.object_id_eq(left: evidence.examined_root, right: evidence.observed_generation) {
           Present {
             value: EvidenceExaminedAnotherDocument {
               observed: evidence.observed_generation,
               examined: evidence.examined_root,
             },
           }
-        } else if !object_id_eq(left: evidence.observed_generation, right: slot.generation) {
+        } else if !gunbc.scm.object_store.object_id_eq(left: evidence.observed_generation, right: slot.generation) {
           Present {
             value: GenerationMovedUnderEvidence {
               observed: evidence.observed_generation,
               current: slot.generation,
             },
           }
-        } else if object_id_eq(left: proposed_generation, right: slot.generation) {
+        } else if gunbc.scm.object_store.object_id_eq(left: proposed_generation, right: slot.generation) {
           Present { value: ProposedGenerationIsTheObserved { generation: proposed_generation } }
         } else {
           none
@@ -133,10 +126,10 @@ fn supersession_refusal(
 
 fn mint_supersession_warrant(
   slot: String,
-  superseded_generation: ObjectId,
-  installed_generation: ObjectId,
+  superseded_generation: gunbc.scm.object_store.ObjectId,
+  installed_generation: gunbc.scm.object_store.ObjectId,
   schema_identity: String,
-  authority: DeclarationRef,
+  authority: std.decl_ref.DeclarationRef,
 ) -> SupersessionWarrant
   admit_callers: [
     decl_ref(module_path: "gunbc.scm.supersession", decl_name: "supersede_head_slot"),
@@ -152,7 +145,7 @@ fn mint_supersession_warrant(
 fn supersede_head_slot(
   slot: HeadSlot,
   evidence: SupersessionEvidence,
-  proposed_generation: ObjectId,
+  proposed_generation: gunbc.scm.object_store.ObjectId,
 ) -> SupersessionOutcome {
   match supersession_refusal(
     slot: slot,

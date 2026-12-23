@@ -1,32 +1,19 @@
 module v2.test.claim.parse.parse_test_type_decl_modifier_g0_parse_probe
 
-import std.types { List }
-import v2.compiler.parse { parse_module }
-import v2.compiler.program_assembly { dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.grammar { node_atom_identity_optional }
-import v2.std.language_model { LanguageModel }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol, node_subtree_nodes, symbol_lexeme }
-import std.algebra { fold_list, list_snoc_item }
-import std.optional { Absent, Present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data probe_cached_lm: LanguageModel = dag_language_model()
+data probe_cached_lm: v2.std.language_model.LanguageModel = v2.extdeps.languages.dag.dag_language_model()
 
 fn parse_outcome(src: String) -> String {
   let lm = probe_cached_lm
-  match tokenize_prepared(text: src, file: ^probe, prepared: dag_prepared_lex()) {
-    Rejected { diagnostics: _ } => "TOKENIZE_REFUSED"
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: d } =>
-          symbol_lexeme(sym: fold_list(xs: d.tail, empty: d.head.reason, cons: fn(_acc, diag) { diag.reason }))
-        Accepted { value: _, diagnostics: _ } => "ACCEPTED"
+  match v2.compiler.tokenize.tokenize_prepared(text: src, file: ^probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "TOKENIZE_REFUSED"
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: d } =>
+          v2.std.node.symbol_lexeme(sym: std.algebra.fold_list(xs: d.tail, empty: d.head.reason, cons: fn(_acc, diag) { diag.reason }))
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "ACCEPTED"
       }
   }
 }
@@ -63,21 +50,21 @@ test fn sole_constructor_as_a_caret_symbol_still_parses_holds() -> Bool {
   parse_outcome(src: modifier_spelling_as_caret_source) == "ACCEPTED"
 }
 
-fn caret_tree_atom_identities() -> List<Symbol> {
+fn caret_tree_atom_identities() -> std.types.List<v2.std.node.Symbol> {
   let lm = probe_cached_lm
-  match tokenize_prepared(text: modifier_spelling_as_caret_source, file: ^probe, prepared: dag_prepared_lex()) {
-    Rejected { diagnostics: _ } => [^caret_probe_tokenize_refused]
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => [^caret_probe_parse_refused]
-        Accepted { value: art, diagnostics: _ } =>
-          fold_list(
-            xs: node_subtree_nodes(root: art.tree),
+  match v2.compiler.tokenize.tokenize_prepared(text: modifier_spelling_as_caret_source, file: ^probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => [^caret_probe_tokenize_refused]
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => [^caret_probe_parse_refused]
+        v2.std.diagnostic.Accepted { value: art, diagnostics: _ } =>
+          std.algebra.fold_list(
+            xs: v2.std.node.node_subtree_nodes(root: art.tree),
             empty: [],
             cons: fn(acc, n) {
-              match node_atom_identity_optional(node: n) {
-                Present { value: id } => list_snoc_item(xs: acc, item: id)
-                Absent => acc
+              match v2.std.grammar.node_atom_identity_optional(node: n) {
+                std.optional.Present { value: id } => std.algebra.list_snoc_item(xs: acc, item: id)
+                std.optional.Absent => acc
               }
             }
           )
@@ -85,25 +72,25 @@ fn caret_tree_atom_identities() -> List<Symbol> {
   }
 }
 
-fn caret_tree_carries(identity: Symbol) -> Bool {
-  fold_list(xs: caret_tree_atom_identities(), empty: false, cons: fn(acc, id) { acc || id == identity })
+fn caret_tree_carries(identity: v2.std.node.Symbol) -> Bool {
+  std.algebra.fold_list(xs: caret_tree_atom_identities(), empty: false, cons: fn(acc, id) { acc || id == identity })
 }
 
-fn parsed_tree_carries_atom(src: String, identity: Symbol) -> Bool {
+fn parsed_tree_carries_atom(src: String, identity: v2.std.node.Symbol) -> Bool {
   let lm = probe_cached_lm
-  match tokenize_prepared(text: src, file: ^probe, prepared: dag_prepared_lex()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: ts, diagnostics: _ } =>
-      match parse_module(tokens: ts, grammar: lm.grammar) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: art, diagnostics: _ } =>
-          fold_list(
-            xs: node_subtree_nodes(root: art.tree),
+  match v2.compiler.tokenize.tokenize_prepared(text: src, file: ^probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: art, diagnostics: _ } =>
+          std.algebra.fold_list(
+            xs: v2.std.node.node_subtree_nodes(root: art.tree),
             empty: false,
             cons: fn(acc, n) {
-              match node_atom_identity_optional(node: n) {
-                Present { value: id } => acc || id == identity
-                Absent => acc
+              match v2.std.grammar.node_atom_identity_optional(node: n) {
+                std.optional.Present { value: id } => acc || id == identity
+                std.optional.Absent => acc
               }
             }
           )

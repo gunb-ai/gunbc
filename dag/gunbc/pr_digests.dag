@@ -1,8 +1,5 @@
 module gunbc.pr_digests
 
-import std.types { NonEmptyStr }
-import extdeps.github.errors { GitHubErrorShape }
-import extdeps.github.pulls { PullReview, ReviewComment }
 
 
 type MergeReadinessVerdict
@@ -10,7 +7,7 @@ type MergeReadinessVerdict
   | NotReady { first_reason: String, more_reasons: List<String> }
 
 type AttachedUrl {
-  url: NonEmptyStr
+  url: std.types.NonEmptyStr
   container: AttachedUrlContainer
   context: AttachedUrlTextContext
 }
@@ -34,8 +31,8 @@ service gunbc.PrDigests {
     requires none
     input {
       pr: extdeps.github.pulls.PullRequest
-      reviews: List<PullReview>
-      review_line_comments: List<ReviewComment>
+      reviews: List<extdeps.github.pulls.PullReview>
+      review_line_comments: List<extdeps.github.pulls.ReviewComment>
     }
     output {
       urls: List<AttachedUrl>
@@ -58,7 +55,7 @@ service gunbc.PrDigests {
     requires none
     input {
       pr: extdeps.github.pulls.PullRequest
-      reviews: List<PullReview>
+      reviews: List<extdeps.github.pulls.PullReview>
     }
     output {
       verdict: MergeReadinessVerdict
@@ -69,7 +66,7 @@ service gunbc.PrDigests {
   operation ClassifyRestFallback {
     requires none
     input {
-      error: GitHubErrorShape
+      error: extdeps.github.errors.GitHubErrorShape
     }
     output {
       reason: RestFallbackReason?

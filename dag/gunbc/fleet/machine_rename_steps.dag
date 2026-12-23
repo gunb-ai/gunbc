@@ -1,33 +1,24 @@
 module gunbc.fleet.machine_rename_steps
 
-import std.types { NonEmptyStr, String }
-import std.optional { Absent, Present }
-import product.host_identity { HostIdentity }
-import extdeps.dhcp.v4 { DhcpLeaseObservation }
-import extdeps.dns.domain_name { DnsLabel }
-import gunbc.network_identity_subsumption { dynamic_lease_reports_hostname }
-import std.change { KeyedApplyHunk, KeyedUnchanged }
-import gunbc.host.host_identity_knob { host_identity_patch_from_intents }
-import gunbc.fleet.machine_name_projection { MachineNameProjection }
 
 type RenameReading {
-  machine: HostIdentity
+  machine: product.host_identity.HostIdentity
   os: String
-  tail: NonEmptyStr
+  tail: std.types.NonEmptyStr
   dns: String?
-  lease: DhcpLeaseObservation?
+  lease: extdeps.dhcp.v4.DhcpLeaseObservation?
 }
 
 type RenameRehearsal
-  = RehearseHostnameChange { guard: NonEmptyStr, settle: NonEmptyStr }
-  | RehearseTailnetChange { guard: NonEmptyStr, settle: NonEmptyStr }
-  | AwaitMagicDns { expected: NonEmptyStr }
-  | AwaitLeaseReadBack { expected: NonEmptyStr }
-  | NetworkNamesConfirmed { projection: MachineNameProjection }
+  = RehearseHostnameChange { guard: std.types.NonEmptyStr, settle: std.types.NonEmptyStr }
+  | RehearseTailnetChange { guard: std.types.NonEmptyStr, settle: std.types.NonEmptyStr }
+  | AwaitMagicDns { expected: std.types.NonEmptyStr }
+  | AwaitLeaseReadBack { expected: std.types.NonEmptyStr }
+  | NetworkNamesConfirmed { projection: gunbc.fleet.machine_name_projection.MachineNameProjection }
   | RehearsalRefused { reason: String }
 
 fn rehearse_rename_step(
-  source: MachineNameProjection, target: MachineNameProjection, observed: RenameReading,
+  source: gunbc.fleet.machine_name_projection.MachineNameProjection, target: gunbc.fleet.machine_name_projection.MachineNameProjection, observed: RenameReading,
 ) -> RenameRehearsal {
   let prior = source.hostname
   let desired = target.hostname
@@ -36,11 +27,11 @@ fn rehearse_rename_step(
   } else if prior == desired || observed.os == "" || (observed.tail != prior && observed.tail != desired) {
     RehearsalRefused { reason: "missing OS hostname, unchanged name or a tailnet name outside the admitted pair" }
   } else {
-    match host_identity_patch_from_intents(
+    match gunbc.host.host_identity_knob.host_identity_patch_from_intents(
       base_hostname: prior as String, observed_hostname: observed.os, desired_hostname: desired as String,
     ) {
-      KeyedApplyHunk { from: _, to: _ } => RehearseHostnameChange { guard: prior, settle: desired }
-      KeyedUnchanged =>
+      std.change.KeyedApplyHunk { from: _, to: _ } => RehearseHostnameChange { guard: prior, settle: desired }
+      std.change.KeyedUnchanged =>
         if observed.tail != desired {
           RehearseTailnetChange { guard: observed.tail, settle: desired }
         } else {
@@ -52,24 +43,24 @@ fn rehearse_rename_step(
 }
 
 fn check_rename_resolution(
-  target: MachineNameProjection, dns: String?, lease: DhcpLeaseObservation?,
+  target: gunbc.fleet.machine_name_projection.MachineNameProjection, dns: String?, lease: extdeps.dhcp.v4.DhcpLeaseObservation?,
 ) -> RenameRehearsal {
   let expected = target.tailnet as String
   let magic_dns_matches = match dns {
-    Absent => false
-    Present { value: wire } => wire == expected || wire == concat(expected, ".")
+    std.optional.Absent => false
+    std.optional.Present { value: wire } => wire == expected || wire == concat(expected, ".")
   }
   if !magic_dns_matches {
     AwaitMagicDns { expected: target.tailnet }
   } else {
     match lease {
-      Present { value: row } =>
-        if dynamic_lease_reports_hostname(lease: row, desired: target.hostname as DnsLabel) {
+      std.optional.Present { value: row } =>
+        if gunbc.network_identity_subsumption.dynamic_lease_reports_hostname(lease: row, desired: target.hostname as extdeps.dns.domain_name.DnsLabel) {
           NetworkNamesConfirmed { projection: target }
         } else {
           AwaitLeaseReadBack { expected: target.hostname }
         }
-      Absent => AwaitLeaseReadBack { expected: target.hostname }
+      std.optional.Absent => AwaitLeaseReadBack { expected: target.hostname }
     }
   }
 }

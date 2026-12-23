@@ -1,7 +1,5 @@
 module v2.test.lens_identity_captured_navigation
 
-import v2.std.node { NotADeclaration }
-import std.algebra { length }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -14,11 +12,11 @@ fn synth_atom(id: Symbol) -> Node {
 }
 
 fn synth_named_edge(name: Symbol, target: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
+  Edge { label: Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
 fn synth_positional_edge(target: Node) -> Edge {
-  Edge { label: Positional, target: target, declaration: NotADeclaration }
+  Edge { label: Positional, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
 fn synth_conj(children: List<Edge>) -> Node {
@@ -91,7 +89,7 @@ test fn red_control_bare_identity_mention_is_flagged_suspect() -> Bool {
     scrutinee_name_sym: ^grammar_production_identity_node_projection,
     mentions: [^probe_leaked_identity_mention]
   )
-  length(xs: fs) == 1 && any_suspect(fs: fs)
+  std.algebra.length(xs: fs) == 1 && any_suspect(fs: fs)
 }
 
 test fn green_control_sanctioned_single_reduction_not_flagged() -> Bool {
@@ -99,7 +97,7 @@ test fn green_control_sanctioned_single_reduction_not_flagged() -> Bool {
     scrutinee_name_sym: ^grammar_production_identity_node_projection,
     mentions: [^node_atom_identity_optional, ^probe_present_binder_mention]
   )
-  length(xs: fs) == 0
+  std.algebra.length(xs: fs) == 0
 }
 
 test fn unrelated_scrutinee_name_not_flagged() -> Bool {
@@ -107,7 +105,7 @@ test fn unrelated_scrutinee_name_not_flagged() -> Bool {
     scrutinee_name_sym: ^grammar_production_captured_node_projection,
     mentions: [^probe_leaked_identity_mention]
   )
-  length(xs: fs) == 0
+  std.algebra.length(xs: fs) == 0
 }
 
 fn discrepancy_count(xs: List<FidelityDiscrepancy>) -> Int {

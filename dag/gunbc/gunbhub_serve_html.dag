@@ -1,20 +1,18 @@
 module gunbc.gunbhub_serve_html
 
-import std.markup { Fragment, Element, FragmentText }
-import extdeps.languages.html { EmitOk, EmitRejected, try_serialize_html_source }
 
-fn sample_html_page() -> Fragment {
-  Element {
+fn sample_html_page() -> std.markup.Fragment {
+  std.markup.Element {
     tag: "p",
     attributes: [],
-    children: [ FragmentText { content: "gunbhub" } ],
+    children: [ std.markup.FragmentText { content: "gunbhub" } ],
   }
 }
 
 fn witness_html_consumer_serializes() -> Bool {
-  match try_serialize_html_source(node: sample_html_page()) {
-    EmitOk { html: h } => h == "<p>gunbhub</p>"
-    EmitRejected { reason: _ } => false
+  match extdeps.languages.html.try_serialize_html_source(node: sample_html_page()) {
+    extdeps.languages.html.EmitOk { html: h } => h == "<p>gunbhub</p>"
+    extdeps.languages.html.EmitRejected { reason: _ } => false
   }
 }
 

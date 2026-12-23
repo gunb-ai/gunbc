@@ -1,49 +1,16 @@
 module gunbc.machine_intake.mtcollins1_boot_dry_realization
 
-import extdeps.tools.gnu_coreutils { readlink_command }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.measure { Second, second, second_count }
-import std.algebra { trim, list_snoc_item }
-import std.operation_argv { OperationRef }
-import v2.std.operation_realization {
-  OperationRealization, OperationBinding, OperationCall, OperationStep,
-  OperationObserved, OperationHarnessFault, ShellObserved, FileObserved,
-  virtual_delay_binding, operation_input_text,
-}
-import gunbc.bmc_model { BmcWorld, bmc_advance, bmc_with_sol_session, bmc_power_is_on }
-import gunbc.bmc_dry_realization { bmc_bindings, megarac_bindings, bmc_ipmi_operation, sleep_delay_seconds_operation }
-import gunbc.megarac_media_model { MegaRacMediaWorld, megarac_media_advance }
-import gunbc.filesystem_model { ModeledFilesystem, ModeledFile, filesystem_bindings, filesystem_ownership_bindings, private_secret_file_bindings, fs_with_file, fs_file, fs_write, content_bytes, fs_without_file }
-import extdeps.transports.file { FileOperationSucceeded }
-import gunbc.process_environment_model { ModeledVariable, environment_binding }
-import gunbc.host_command_model { ModeledInvocation, exact_invocation_binding, local_command_words, shell_exec_run_argv_operation }
-import extdeps.transports.shell { ShellExchangeObservation, ShellProcessExited }
-import extdeps.exec.command { env_prefixed_command }
-import extdeps.tools.env { EnvSet }
-import extdeps.ssh.openssh_client_commands { ssh_add_list_identities_command }
-import extdeps.bmc.ipmitool_observed_output { ipmitool_sol_activate_preamble }
-import extdeps.bmc.ipmi { ipmitool_sol_operational_banner }
-import gunbc.machine_intake.sol_hold { sol_hold_exit_record_prefix }
-import gunbc.machine_intake.mtcollins1_sol_notice_facts { mtcollins1_sol_notice_ready_suffix, mtcollins1_sol_notice_token_env }
-import gunbc.machine_intake.mtcollins1_boot_run { mtcollins1_sol_notice_watcher_path }
-import gunbc.fleet.fleet_ssh_access { fleet_automation_ssh_key_fingerprint }
-import gunbc.remote_host_model { ModeledRemoteHost, remote_host_binding }
-import gunbc.wall_clock_model { ModeledWallClock, wall_clock_bindings, wall_clock_unix }
-import extdeps.units.iso8601_calendar { iso8601_utc_text }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.measure { millisecond }
-import std.operation_argv { InputText, InputTextList }
 
 type MtCollins1BootWorld {
-  bmc: BmcWorld
-  fs: ModeledFilesystem
-  environment: List<ModeledVariable>
+  bmc: gunbc.bmc_model.BmcWorld
+  fs: gunbc.filesystem_model.ModeledFilesystem
+  environment: std.types.List<gunbc.process_environment_model.ModeledVariable>
   agent: ModeledSshAgent
-  remote_hosts: List<ModeledRemoteHost>
-  clock: ModeledWallClock
+  remote_hosts: std.types.List<gunbc.remote_host_model.ModeledRemoteHost>
+  clock: gunbc.wall_clock_model.ModeledWallClock
   worker: ModeledWorker
   console: ModeledHostConsole
-  media: MegaRacMediaWorld
+  media: gunbc.megarac_media_model.MegaRacMediaWorld
   mktemp_refused: Bool
 }
 
@@ -52,11 +19,11 @@ type ModeledSshAgent {
   holds_fleet_key: Bool
 }
 
-fn agent_listing(agent: ModeledSshAgent) -> ShellExchangeObservation {
+fn agent_listing(agent: ModeledSshAgent) -> extdeps.transports.shell.ShellExchangeObservation {
   if agent.holds_fleet_key {
-    ShellProcessExited { exit_code: 0, stdout: join(["256 ", fleet_automation_ssh_key_fingerprint, " fleet-automation@gunbc (ED25519)\n"], ""), stderr: "" }
+    extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: join(["256 ", gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key_fingerprint, " fleet-automation@gunbc (ED25519)\n"], ""), stderr: "" }
   } else {
-    ShellProcessExited { exit_code: 1, stdout: "The agent has no identities.\n", stderr: "" }
+    extdeps.transports.shell.ShellProcessExited { exit_code: 1, stdout: "The agent has no identities.\n", stderr: "" }
   }
 }
 
@@ -72,27 +39,27 @@ type ModeledProcess {
 
 type ModeledWorker {
   next_pid: Int
-  processes: List<ModeledProcess>
+  processes: std.types.List<ModeledProcess>
   uptime_at_origin: Int
   principal: String
 }
 
 type TimedConsoleLine {
-  after: Second
+  after: std.measure.Second
   text: String
 }
 
 type ModeledHostConsole {
-  lines: List<TimedConsoleLine>
+  lines: std.types.List<TimedConsoleLine>
   emitted: Int
-  boot: Second?
+  boot: std.measure.Second?
 }
 
-fn with_bmc(w: MtCollins1BootWorld, bmc: BmcWorld) -> MtCollins1BootWorld {
+fn with_bmc(w: MtCollins1BootWorld, bmc: gunbc.bmc_model.BmcWorld) -> MtCollins1BootWorld {
   MtCollins1BootWorld { bmc: bmc, fs: w.fs, environment: w.environment, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused }
 }
 
-fn with_fs(w: MtCollins1BootWorld, fs: ModeledFilesystem) -> MtCollins1BootWorld {
+fn with_fs(w: MtCollins1BootWorld, fs: gunbc.filesystem_model.ModeledFilesystem) -> MtCollins1BootWorld {
   MtCollins1BootWorld { bmc: w.bmc, fs: fs, environment: w.environment, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused }
 }
 
@@ -104,14 +71,14 @@ fn with_console(w: MtCollins1BootWorld, console: ModeledHostConsole) -> MtCollin
   MtCollins1BootWorld { bmc: w.bmc, fs: w.fs, environment: w.environment, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: console, media: w.media, mktemp_refused: w.mktemp_refused }
 }
 
-fn with_media(w: MtCollins1BootWorld, media: MegaRacMediaWorld) -> MtCollins1BootWorld {
+fn with_media(w: MtCollins1BootWorld, media: gunbc.megarac_media_model.MegaRacMediaWorld) -> MtCollins1BootWorld {
   MtCollins1BootWorld { bmc: w.bmc, fs: w.fs, environment: w.environment, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: w.console, media: media, mktemp_refused: w.mktemp_refused }
 }
 
-fn appended(fs: ModeledFilesystem, path: String, text: String) -> ModeledFilesystem {
-  match fs_file(fs: fs, path: path) {
-    Present { value: f } => fs_with_file(fs: fs, path: path, content: concat(f.content, text))
-    Absent => fs_with_file(fs: fs, path: path, content: text)
+fn appended(fs: gunbc.filesystem_model.ModeledFilesystem, path: String, text: String) -> gunbc.filesystem_model.ModeledFilesystem {
+  match gunbc.filesystem_model.fs_file(fs: fs, path: path) {
+    Present { value: f } => gunbc.filesystem_model.fs_with_file(fs: fs, path: path, content: concat(f.content, text))
+    Absent => gunbc.filesystem_model.fs_with_file(fs: fs, path: path, content: text)
   }
 }
 
@@ -131,21 +98,21 @@ fn worker_process(pid: Int, start_ticks: Int) -> ModeledProcess {
 
 data proc_self_pid_namespace_link: String = "/proc/self/ns/pid"
 
-fn worker_process_started(fs: ModeledFilesystem, boot_id: String, pid_namespace: String, pid: Int, start_ticks: Int) -> ModeledFilesystem {
+fn worker_process_started(fs: gunbc.filesystem_model.ModeledFilesystem, boot_id: String, pid_namespace: String, pid: Int, start_ticks: Int) -> gunbc.filesystem_model.ModeledFilesystem {
   let line = proc_stat_line(p: worker_process(pid: pid, start_ticks: start_ticks))
-  let with_ns = fs_with_file(fs: fs, path: proc_self_pid_namespace_link, content: pid_namespace)
-  fs_with_file(fs: fs_with_file(fs: fs_with_file(fs: with_ns, path: proc_boot_id_file, content: concat(boot_id, "\n")), path: "/proc/self/stat", content: line), path: proc_stat_path(pid: pid), content: line)
+  let with_ns = gunbc.filesystem_model.fs_with_file(fs: fs, path: proc_self_pid_namespace_link, content: pid_namespace)
+  gunbc.filesystem_model.fs_with_file(fs: gunbc.filesystem_model.fs_with_file(fs: gunbc.filesystem_model.fs_with_file(fs: with_ns, path: proc_boot_id_file, content: concat(boot_id, "\n")), path: "/proc/self/stat", content: line), path: proc_stat_path(pid: pid), content: line)
 }
 
-fn readlink_answer(w: MtCollins1BootWorld, path: String) -> ShellExchangeObservation {
-  match fs_file(fs: w.fs, path: path) {
-    Present { value: f } => ShellProcessExited { exit_code: 0, stdout: concat(f.content, "\n"), stderr: "" }
-    Absent => ShellProcessExited { exit_code: 1, stdout: "", stderr: "" }
+fn readlink_answer(w: MtCollins1BootWorld, path: String) -> extdeps.transports.shell.ShellExchangeObservation {
+  match gunbc.filesystem_model.fs_file(fs: w.fs, path: path) {
+    Present { value: f } => extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: concat(f.content, "\n"), stderr: "" }
+    Absent => extdeps.transports.shell.ShellProcessExited { exit_code: 1, stdout: "", stderr: "" }
   }
 }
 
-fn worker_process_killed(fs: ModeledFilesystem, pid: Int) -> ModeledFilesystem {
-  fs_without_file(fs: fs_without_file(fs: fs, path: proc_stat_path(pid: pid)), path: "/proc/self/stat")
+fn worker_process_killed(fs: gunbc.filesystem_model.ModeledFilesystem, pid: Int) -> gunbc.filesystem_model.ModeledFilesystem {
+  gunbc.filesystem_model.fs_without_file(fs: gunbc.filesystem_model.fs_without_file(fs: fs, path: proc_stat_path(pid: pid)), path: "/proc/self/stat")
 }
 
 fn proc_stat_line(p: ModeledProcess) -> String {
@@ -156,17 +123,17 @@ fn process_identity(p: ModeledProcess) -> String {
   join([to_string(p.pid), " ", to_string(p.start_time), "\n"], "")
 }
 
-fn start_ticks(w: MtCollins1BootWorld, now: Second) -> Int {
-  (w.worker.uptime_at_origin + (second_count(s: now) as Int)) * 100
+fn start_ticks(w: MtCollins1BootWorld, now: std.measure.Second) -> Int {
+  (w.worker.uptime_at_origin + (std.measure.second_count(s: now) as Int)) * 100
 }
 
-fn process_visible(fs: ModeledFilesystem, p: ModeledProcess) -> ModeledFilesystem {
-  fs_with_file(fs: fs_with_file(fs: fs, path: proc_stat_path(pid: p.pid), content: proc_stat_line(p: p)), path: proc_cmdline_path(pid: p.pid), content: p.cmdline)
+fn process_visible(fs: gunbc.filesystem_model.ModeledFilesystem, p: ModeledProcess) -> gunbc.filesystem_model.ModeledFilesystem {
+  gunbc.filesystem_model.fs_with_file(fs: gunbc.filesystem_model.fs_with_file(fs: fs, path: proc_stat_path(pid: p.pid), content: proc_stat_line(p: p)), path: proc_cmdline_path(pid: p.pid), content: p.cmdline)
 }
 
-fn process_gone(fs: ModeledFilesystem, p: ModeledProcess) -> ModeledFilesystem {
-  let without = fs_without_file(fs: fs_without_file(fs: fs, path: proc_stat_path(pid: p.pid)), path: proc_cmdline_path(pid: p.pid))
-  if p.diagnostic_path == "" { without } else { appended(fs: without, path: p.diagnostic_path, text: concat(sol_hold_exit_record_prefix, "0\n")) }
+fn process_gone(fs: gunbc.filesystem_model.ModeledFilesystem, p: ModeledProcess) -> gunbc.filesystem_model.ModeledFilesystem {
+  let without = gunbc.filesystem_model.fs_without_file(fs: gunbc.filesystem_model.fs_without_file(fs: fs, path: proc_stat_path(pid: p.pid)), path: proc_cmdline_path(pid: p.pid))
+  if p.diagnostic_path == "" { without } else { appended(fs: without, path: p.diagnostic_path, text: concat(gunbc.machine_intake.sol_hold.sol_hold_exit_record_prefix, "0\n")) }
 }
 
 fn process_dead(p: ModeledProcess) -> ModeledProcess {
@@ -183,53 +150,53 @@ fn is_collector(p: ModeledProcess) -> Bool {
   p.comm == "ipmitool"
 }
 
-fn live_collectors(w: MtCollins1BootWorld) -> List<ModeledProcess> {
+fn live_collectors(w: MtCollins1BootWorld) -> std.types.List<ModeledProcess> {
   filter(w.worker.processes, p => p.alive && is_collector(p: p))
 }
 
-fn started(w: MtCollins1BootWorld, p: ModeledProcess, fs: ModeledFilesystem) -> MtCollins1BootWorld {
-  with_worker(w: with_fs(w: w, fs: if p.alive { process_visible(fs: fs, p: p) } else { fs }), worker: ModeledWorker { next_pid: p.pid + 1, processes: list_snoc_item(xs: w.worker.processes, item: p), uptime_at_origin: w.worker.uptime_at_origin, principal: w.worker.principal })
+fn started(w: MtCollins1BootWorld, p: ModeledProcess, fs: gunbc.filesystem_model.ModeledFilesystem) -> MtCollins1BootWorld {
+  with_worker(w: with_fs(w: w, fs: if p.alive { process_visible(fs: fs, p: p) } else { fs }), worker: ModeledWorker { next_pid: p.pid + 1, processes: std.algebra.list_snoc_item(xs: w.worker.processes, item: p), uptime_at_origin: w.worker.uptime_at_origin, principal: w.worker.principal })
 }
 
 fn with_notice_watcher(w: MtCollins1BootWorld, capture_path: String, token: String) -> MtCollins1BootWorld {
-  let p = ModeledProcess { pid: w.worker.next_pid, start_time: start_ticks(w: w, now: second(count: 0)), comm: "bash", cmdline: "bash -c gunbc-sol-notice-watch", capture_path: capture_path, diagnostic_path: "", alive: true }
-  let fs = fs_with_file(fs: fs_with_file(fs: w.fs, path: concat(capture_path, mtcollins1_sol_notice_ready_suffix), content: concat(token, "\n")), path: mtcollins1_sol_notice_watcher_path(capture_path: capture_path), content: process_identity(p: p))
-  let env = list_snoc_item(xs: w.environment, item: ModeledVariable { name: mtcollins1_sol_notice_token_env as String, value: token })
+  let p = ModeledProcess { pid: w.worker.next_pid, start_time: start_ticks(w: w, now: std.measure.second(count: 0)), comm: "bash", cmdline: "bash -c gunbc-sol-notice-watch", capture_path: capture_path, diagnostic_path: "", alive: true }
+  let fs = gunbc.filesystem_model.fs_with_file(fs: gunbc.filesystem_model.fs_with_file(fs: w.fs, path: concat(capture_path, gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_notice_ready_suffix), content: concat(token, "\n")), path: gunbc.machine_intake.mtcollins1_boot_run.mtcollins1_sol_notice_watcher_path(capture_path: capture_path), content: process_identity(p: p))
+  let env = std.algebra.list_snoc_item(xs: w.environment, item: gunbc.process_environment_model.ModeledVariable { name: gunbc.machine_intake.mtcollins1_sol_notice_facts.mtcollins1_sol_notice_token_env as String, value: token })
   started(w: MtCollins1BootWorld { bmc: w.bmc, fs: w.fs, environment: env, agent: w.agent, remote_hosts: w.remote_hosts, clock: w.clock, worker: w.worker, console: w.console, media: w.media, mktemp_refused: w.mktemp_refused }, p: p, fs: fs)
 }
 
-fn exited_step<S>(state: S, stdout: String, exit_code: Int) -> OperationStep<S> {
-  OperationObserved { observation: ShellObserved { observation: ShellProcessExited { exit_code: exit_code, stdout: stdout, stderr: "" } }, state: state, elapsed: second(count: 1) }
+fn exited_step<S>(state: S, stdout: String, exit_code: Int) -> v2.std.operation_realization.OperationStep<S> {
+  v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: exit_code, stdout: stdout, stderr: "" } }, state: state, elapsed: std.measure.second(count: 1) }
 }
 
-fn sdr_dump_handler(w: MtCollins1BootWorld, call: OperationCall) -> OperationStep<MtCollins1BootWorld> {
-  match operation_input_text(invocation: call.invocation, name: "sdr_cache_file") {
-    Absent => OperationHarnessFault { reason: "sdr dump was dispatched without a cache file" as NonEmptyStr }
+fn sdr_dump_handler(w: MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<MtCollins1BootWorld> {
+  match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "sdr_cache_file") {
+    Absent => v2.std.operation_realization.OperationHarnessFault { reason: "sdr dump was dispatched without a cache file" as std.types.NonEmptyStr }
     Present { value: path } => {
-      let written = fs_write(fs: w.fs, path: path, content: "<modeled sdr repository dump>", create_new: false)
+      let written = gunbc.filesystem_model.fs_write(fs: w.fs, path: path, content: "<modeled sdr repository dump>", create_new: false)
       exited_step(state: with_fs(w: w, fs: written.fs), stdout: join(["Dumping Sensor Data Repository to '", path, "'\n"], ""), exit_code: 0)
     }
   }
 }
 
-fn sol_activate_held_handler(w: MtCollins1BootWorld, call: OperationCall) -> OperationStep<MtCollins1BootWorld> {
-  match operation_input_text(invocation: call.invocation, name: "capture_path") {
-    Absent => OperationHarnessFault { reason: "ActivateHeld was dispatched without a capture path" as NonEmptyStr }
-    Present { value: capture } => match operation_input_text(invocation: call.invocation, name: "pid_path") {
-      Absent => OperationHarnessFault { reason: "ActivateHeld was dispatched without a pid path" as NonEmptyStr }
-      Present { value: pid_path } => match operation_input_text(invocation: call.invocation, name: "client_diagnostic_path") {
-        Absent => OperationHarnessFault { reason: "ActivateHeld was dispatched without a client diagnostic path" as NonEmptyStr }
+fn sol_activate_held_handler(w: MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<MtCollins1BootWorld> {
+  match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "capture_path") {
+    Absent => v2.std.operation_realization.OperationHarnessFault { reason: "ActivateHeld was dispatched without a capture path" as std.types.NonEmptyStr }
+    Present { value: capture } => match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "pid_path") {
+      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "ActivateHeld was dispatched without a pid path" as std.types.NonEmptyStr }
+      Present { value: pid_path } => match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "client_diagnostic_path") {
+        Absent => v2.std.operation_realization.OperationHarnessFault { reason: "ActivateHeld was dispatched without a client diagnostic path" as std.types.NonEmptyStr }
         Present { value: diag } => {
-          let program = match operation_input_text(invocation: call.invocation, name: "ipmitool") { Present { value: p } => p Absent => "ipmitool" }
+          let program = match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "ipmitool") { Present { value: p } => p Absent => "ipmitool" }
           let already = w.bmc.sol_session_open
           let p = ModeledProcess { pid: w.worker.next_pid, start_time: start_ticks(w: w, now: call.now), comm: "ipmitool", cmdline: concat(program, " -H bmc -I lanplus sol activate"), capture_path: capture, diagnostic_path: diag, alive: !already }
-          let published = fs_write(fs: w.fs, path: pid_path, content: process_identity(p: p), create_new: false).fs
-          let preamble = filter(split(s: ipmitool_sol_activate_preamble, delimiter: "\n"), l => l != "")
-          let banner = join(map(filter(preamble, l => string_contains(s: l, pattern: ipmitool_sol_operational_banner)), l => concat(l, "\n")), "")
-          let stderr = join(map(filter(preamble, l => !string_contains(s: l, pattern: ipmitool_sol_operational_banner)), l => concat(l, "\n")), "")
-          let fs = if already { appended(fs: published, path: diag, text: concat("Info: SOL payload already active on another session\n", concat(sol_hold_exit_record_prefix, "1\n"))) }
+          let published = gunbc.filesystem_model.fs_write(fs: w.fs, path: pid_path, content: process_identity(p: p), create_new: false).fs
+          let preamble = filter(split(s: extdeps.bmc.ipmitool_observed_output.ipmitool_sol_activate_preamble, delimiter: "\n"), l => l != "")
+          let banner = join(map(filter(preamble, l => string_contains(s: l, pattern: extdeps.bmc.ipmi.ipmitool_sol_operational_banner)), l => concat(l, "\n")), "")
+          let stderr = join(map(filter(preamble, l => !string_contains(s: l, pattern: extdeps.bmc.ipmi.ipmitool_sol_operational_banner)), l => concat(l, "\n")), "")
+          let fs = if already { appended(fs: published, path: diag, text: concat("Info: SOL payload already active on another session\n", concat(gunbc.machine_intake.sol_hold.sol_hold_exit_record_prefix, "1\n"))) }
                    else { appended(fs: appended(fs: published, path: capture, text: banner), path: diag, text: stderr) }
-          let bmc = if already { w.bmc } else { bmc_with_sol_session(world: w.bmc, open: true) }
+          let bmc = if already { w.bmc } else { gunbc.bmc_model.bmc_with_sol_session(world: w.bmc, open: true) }
           exited_step(state: with_bmc(w: started(w: w, p: p, fs: fs), bmc: bmc), stdout: "", exit_code: 0)
         }
       }
@@ -237,62 +204,62 @@ fn sol_activate_held_handler(w: MtCollins1BootWorld, call: OperationCall) -> Ope
   }
 }
 
-fn sol_deactivate_handler(w: MtCollins1BootWorld, call: OperationCall) -> OperationStep<MtCollins1BootWorld> {
-  exited_step(state: with_bmc(w: exit_processes(w: w, ending: is_collector), bmc: bmc_with_sol_session(world: w.bmc, open: false)), stdout: "", exit_code: 0)
+fn sol_deactivate_handler(w: MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<MtCollins1BootWorld> {
+  exited_step(state: with_bmc(w: exit_processes(w: w, ending: is_collector), bmc: gunbc.bmc_model.bmc_with_sol_session(world: w.bmc, open: false)), stdout: "", exit_code: 0)
 }
 
-fn sol_release_held_handler(w: MtCollins1BootWorld, call: OperationCall) -> OperationStep<MtCollins1BootWorld> {
-  match operation_input_text(invocation: call.invocation, name: "pid_path") {
-    Absent => OperationHarnessFault { reason: "ReleaseHeld was dispatched without a pid path" as NonEmptyStr }
-    Present { value: pid_path } => match fs_file(fs: w.fs, path: pid_path) {
+fn sol_release_held_handler(w: MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<MtCollins1BootWorld> {
+  match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "pid_path") {
+    Absent => v2.std.operation_realization.OperationHarnessFault { reason: "ReleaseHeld was dispatched without a pid path" as std.types.NonEmptyStr }
+    Present { value: pid_path } => match gunbc.filesystem_model.fs_file(fs: w.fs, path: pid_path) {
       Absent => exited_step(state: w, stdout: "", exit_code: 0)
       Present { value: record } => {
-        let named = trim(s: record.content)
-        exited_step(state: exit_processes(w: w, ending: fn(p) { trim(s: process_identity(p: p)) == named }), stdout: "", exit_code: 0)
+        let named = std.algebra.trim(s: record.content)
+        exited_step(state: exit_processes(w: w, ending: fn(p) { std.algebra.trim(s: process_identity(p: p)) == named }), stdout: "", exit_code: 0)
       }
     }
   }
 }
 
-fn smpro_refused_handler(w: MtCollins1BootWorld, call: OperationCall) -> OperationStep<MtCollins1BootWorld> {
-  OperationObserved {
-    observation: ShellObserved { observation: ShellProcessExited { exit_code: 1, stdout: "", stderr: "Unable to send RAW command (channel=0x0 netfn=0x6 lun=0x0 cmd=0x52 rsp=0xff): Unspecified error\n" } },
+fn smpro_refused_handler(w: MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<MtCollins1BootWorld> {
+  v2.std.operation_realization.OperationObserved {
+    observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 1, stdout: "", stderr: "Unable to send RAW command (channel=0x0 netfn=0x6 lun=0x0 cmd=0x52 rsp=0xff): Unspecified error\n" } },
     state: w,
-    elapsed: second(count: 1),
+    elapsed: std.measure.second(count: 1),
   }
 }
 
-data linux_procfs_read_uptime_operation: OperationRef = OperationRef {
+data linux_procfs_read_uptime_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef {
   path: "dag/extdeps/linux/procfs.dag",
   service: "linux.Procfs",
   operation: "ReadUptime",
 }
 
-fn uptime_handler(w: MtCollins1BootWorld, call: OperationCall) -> OperationStep<MtCollins1BootWorld> {
-  let up = w.worker.uptime_at_origin + (second_count(s: call.now) as Int)
+fn uptime_handler(w: MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<MtCollins1BootWorld> {
+  let up = w.worker.uptime_at_origin + (std.measure.second_count(s: call.now) as Int)
   let record = join([to_string(up), ".00 ", to_string(up), ".00\n"], "")
-  OperationObserved {
-    observation: FileObserved { observation: FileOperationSucceeded { byte_count: content_bytes(s: record), content: record } },
+  v2.std.operation_realization.OperationObserved {
+    observation: v2.std.operation_realization.FileObserved { observation: extdeps.transports.file.FileOperationSucceeded { byte_count: gunbc.filesystem_model.content_bytes(s: record), content: record } },
     state: w,
-    elapsed: second(count: 0),
+    elapsed: std.measure.second(count: 0),
   }
 }
 
-fn console_advance(w: MtCollins1BootWorld, now: Second) -> MtCollins1BootWorld {
+fn console_advance(w: MtCollins1BootWorld, now: std.measure.Second) -> MtCollins1BootWorld {
   if count(w.console.lines) == 0 { w } else { console_advance_booted(w: w, now: now) }
 }
 
-fn console_advance_booted(w: MtCollins1BootWorld, now: Second) -> MtCollins1BootWorld {
+fn console_advance_booted(w: MtCollins1BootWorld, now: std.measure.Second) -> MtCollins1BootWorld {
   match w.bmc.host_booted_at {
     Absent => w
     Present { value: booted } => {
-      let fresh = match w.console.boot { Present { value: b } => second_count(s: b) != second_count(s: booted) Absent => true }
+      let fresh = match w.console.boot { Present { value: b } => std.measure.second_count(s: b) != std.measure.second_count(s: booted) Absent => true }
       let console = if fresh { ModeledHostConsole { lines: w.console.lines, emitted: 0, boot: Present { value: booted } } } else { w.console }
       if !fresh && console.emitted >= count(console.lines) { w } else {
-      let elapsed = (second_count(s: now) as Int) - (second_count(s: booted) as Int)
-      let due = filter(console.lines.skip(n: console.emitted), l => (second_count(s: l.after) as Int) <= elapsed)
+      let elapsed = (std.measure.second_count(s: now) as Int) - (std.measure.second_count(s: booted) as Int)
+      let due = filter(console.lines.skip(n: console.emitted), l => (std.measure.second_count(s: l.after) as Int) <= elapsed)
       let printed = concat_text(lines: due)
-      let listening = w.bmc.sol_session_open && bmc_power_is_on(world: w.bmc)
+      let listening = w.bmc.sol_session_open && gunbc.bmc_model.bmc_power_is_on(world: w.bmc)
       let fs = if listening { fold(live_collectors(w: w), init: w.fs, f: fn(acc, p) { appended(fs: acc, path: p.capture_path, text: printed) }) } else { w.fs }
       with_console(w: with_fs(w: w, fs: fs), console: ModeledHostConsole { lines: console.lines, emitted: console.emitted + count(due), boot: console.boot })
       }
@@ -300,7 +267,7 @@ fn console_advance_booted(w: MtCollins1BootWorld, now: Second) -> MtCollins1Boot
   }
 }
 
-fn concat_text(lines: List<TimedConsoleLine>) -> String {
+fn concat_text(lines: std.types.List<TimedConsoleLine>) -> String {
   join(map(lines, l => concat(l.text, "\n")), "")
 }
 
@@ -314,18 +281,18 @@ fn boot_world_idle(w: MtCollins1BootWorld) -> Bool {
     && (match w.media.withdraw_at { Absent => true Present { value: _ } => false })
 }
 
-fn boot_advance(w: MtCollins1BootWorld, now: Second) -> MtCollins1BootWorld {
-  let stepped = if boot_world_idle(w: w) { w } else { with_media(w: with_bmc(w: w, bmc: bmc_advance(world: w.bmc, now: now)), media: megarac_media_advance(world: w.media, now: now)) }
+fn boot_advance(w: MtCollins1BootWorld, now: std.measure.Second) -> MtCollins1BootWorld {
+  let stepped = if boot_world_idle(w: w) { w } else { with_media(w: with_bmc(w: w, bmc: gunbc.bmc_model.bmc_advance(world: w.bmc, now: now)), media: gunbc.megarac_media_model.megarac_media_advance(world: w.media, now: now)) }
   console_advance(w: collectors_follow_session(w: stepped), now: now)
 }
 
-data sol_hold_activate_held_operation: OperationRef = OperationRef {
+data sol_hold_activate_held_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef {
   path: "dag/gunbc/machine_intake/sol_hold.dag",
   service: "gunbc.machine_intake.sol_hold",
   operation: "ActivateHeld",
 }
 
-data os_hostname_read_short_operation: OperationRef = OperationRef {
+data os_hostname_read_short_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef {
   path: "dag/extdeps/tools/hostname.dag",
   service: "os.Hostname",
   operation: "ReadShort",
@@ -335,24 +302,24 @@ data dry_worker_short_hostname: String = "srv1"
 
 data dry_worker_checkout: String = "/home/runner/work/gunbc/gunbc"
 
-fn hostname_handler(w: MtCollins1BootWorld, call: OperationCall) -> OperationStep<MtCollins1BootWorld> {
-  OperationObserved {
-    observation: ShellObserved { observation: ShellProcessExited { exit_code: 0, stdout: concat(dry_worker_short_hostname, "\n"), stderr: "" } },
+fn hostname_handler(w: MtCollins1BootWorld, call: v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<MtCollins1BootWorld> {
+  v2.std.operation_realization.OperationObserved {
+    observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: concat(dry_worker_short_hostname, "\n"), stderr: "" } },
     state: w,
-    elapsed: second(count: 0),
+    elapsed: std.measure.second(count: 0),
   }
 }
 
-data sol_hold_release_held_operation: OperationRef = OperationRef {
+data sol_hold_release_held_operation: std.operation_argv.OperationRef = std.operation_argv.OperationRef {
   path: "dag/gunbc/machine_intake/sol_hold.dag",
   service: "gunbc.machine_intake.sol_hold",
   operation: "ReleaseHeld",
 }
 
-fn mtcollins1_boot_dry_realization(identity: NonEmptyStr, initial: MtCollins1BootWorld, epoch: Second) -> OperationRealization<MtCollins1BootWorld> {
+fn mtcollins1_boot_dry_realization(identity: std.types.NonEmptyStr, initial: MtCollins1BootWorld, epoch: std.measure.Second) -> v2.std.operation_realization.OperationRealization<MtCollins1BootWorld> {
   let bmc = concat(
-    bmc_bindings(get: fn(w) { w.bmc }, put: with_bmc),
-    megarac_bindings(
+    gunbc.bmc_dry_realization.bmc_bindings(get: fn(w) { w.bmc }, put: with_bmc),
+    gunbc.bmc_dry_realization.megarac_bindings(
       get: fn(w) { w.media },
       put: with_media,
       fs: fn(w) { w.fs },
@@ -361,39 +328,39 @@ fn mtcollins1_boot_dry_realization(identity: NonEmptyStr, initial: MtCollins1Boo
   )
   let files = concat(
     concat(
-      filesystem_bindings(get: fn(w) { w.fs }, put: with_fs, cwd: fn(w) { dry_worker_checkout }),
-      filesystem_ownership_bindings(get: fn(w) { w.fs }, put: with_fs, cwd: fn(w) { dry_worker_checkout }, principal: fn(w) { w.worker.principal }),
+      gunbc.filesystem_model.filesystem_bindings(get: fn(w) { w.fs }, put: with_fs, cwd: fn(w) { dry_worker_checkout }),
+      gunbc.filesystem_model.filesystem_ownership_bindings(get: fn(w) { w.fs }, put: with_fs, cwd: fn(w) { dry_worker_checkout }, principal: fn(w) { w.worker.principal }),
     ),
-    private_secret_file_bindings(get: fn(w) { w.fs }, put: with_fs, cwd: fn(w) { dry_worker_checkout }, mktemp_refused: fn(w) { w.mktemp_refused }),
+    gunbc.filesystem_model.private_secret_file_bindings(get: fn(w) { w.fs }, put: with_fs, cwd: fn(w) { dry_worker_checkout }, mktemp_refused: fn(w) { w.mktemp_refused }),
   )
-  let local_commands = exact_invocation_binding(at: shell_exec_run_argv_operation, inputs: ["program", "arguments"], table: [
-    ModeledInvocation {
-      words: local_command_words(command: env_prefixed_command(bindings: [EnvSet { name: "SSH_AUTH_SOCK", value: initial.agent.socket }], command: ssh_add_list_identities_command())),
+  let local_commands = gunbc.host_command_model.exact_invocation_binding(at: gunbc.host_command_model.shell_exec_run_argv_operation, inputs: ["program", "arguments"], table: [
+    gunbc.host_command_model.ModeledInvocation {
+      words: gunbc.host_command_model.local_command_words(command: extdeps.exec.command.env_prefixed_command(bindings: [std.env_binding.EnvSet { name: "SSH_AUTH_SOCK", value: initial.agent.socket }], command: extdeps.ssh.openssh_client_commands.ssh_add_list_identities_command())),
       answer: fn(w) { agent_listing(agent: w.agent) },
     },
-    ModeledInvocation {
-      words: local_command_words(command: readlink_command(path: proc_self_pid_namespace_link)),
+    gunbc.host_command_model.ModeledInvocation {
+      words: gunbc.host_command_model.local_command_words(command: extdeps.tools.gnu_coreutils.readlink_command(path: proc_self_pid_namespace_link)),
       answer: fn(w) { readlink_answer(w: w, path: proc_self_pid_namespace_link) },
     },
   ])
   let spanning = [
-    OperationBinding { at: bmc_ipmi_operation(operation: "SdrDumpAuthenticated"), handler: sdr_dump_handler },
-    OperationBinding { at: bmc_ipmi_operation(operation: "SolDeactivate"), handler: sol_deactivate_handler },
-    OperationBinding { at: bmc_ipmi_operation(operation: "MasterWriteReadAuthenticated"), handler: smpro_refused_handler },
-    OperationBinding { at: sol_hold_activate_held_operation, handler: sol_activate_held_handler },
-    OperationBinding { at: sol_hold_release_held_operation, handler: sol_release_held_handler },
-    OperationBinding { at: linux_procfs_read_uptime_operation, handler: uptime_handler },
-    OperationBinding { at: os_hostname_read_short_operation, handler: hostname_handler },
+    v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "SdrDumpAuthenticated"), handler: sdr_dump_handler },
+    v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "SolDeactivate"), handler: sol_deactivate_handler },
+    v2.std.operation_realization.OperationBinding { at: gunbc.bmc_dry_realization.bmc_ipmi_operation(operation: "MasterWriteReadAuthenticated"), handler: smpro_refused_handler },
+    v2.std.operation_realization.OperationBinding { at: sol_hold_activate_held_operation, handler: sol_activate_held_handler },
+    v2.std.operation_realization.OperationBinding { at: sol_hold_release_held_operation, handler: sol_release_held_handler },
+    v2.std.operation_realization.OperationBinding { at: linux_procfs_read_uptime_operation, handler: uptime_handler },
+    v2.std.operation_realization.OperationBinding { at: os_hostname_read_short_operation, handler: hostname_handler },
   ]
-  OperationRealization {
+  v2.std.operation_realization.OperationRealization {
     identity: identity,
     initial: initial,
     epoch: epoch,
-    bindings: concat(concat(concat(concat(bmc, files), wall_clock_bindings(get: fn(w) { w.clock })), spanning), [
-      environment_binding(get: fn(w) { w.environment }),
-      virtual_delay_binding(at: sleep_delay_seconds_operation, seconds_input: "seconds"),
+    bindings: concat(concat(concat(concat(bmc, files), gunbc.wall_clock_model.wall_clock_bindings(get: fn(w) { w.clock })), spanning), [
+      gunbc.process_environment_model.environment_binding(get: fn(w) { w.environment }),
+      v2.std.operation_realization.virtual_delay_binding(at: gunbc.bmc_dry_realization.sleep_delay_seconds_operation, seconds_input: "seconds"),
       local_commands,
-      remote_host_binding(get: fn(w) { w.remote_hosts }),
+      gunbc.remote_host_model.remote_host_binding(get: fn(w) { w.remote_hosts }),
     ]),
     advance: boot_advance,
   }

@@ -1,12 +1,9 @@
 module test.fixture.demanded_scope.rest_carrier_wire_rows_grain_consumer
 
-import std.types { NonEmptyStr, Int }
-import test.fixture.demanded_scope.rest_carrier_wire_rows_grain { RosterCarrierPageWire }
-import extdeps.transports.rest { RestAnswered, RestRefused }
 
-fn roster_carrier_page_count(org: NonEmptyStr) -> Int uses net: Network {
-  match fleetroster.RosterCarrierRest.GetCarrierPage(org: org, per_page: 100) {
-    RestAnswered { answer } => answer.result.total
-    RestRefused { refusal: _ } => 0
+fn roster_carrier_page_count(org: std.types.NonEmptyStr) -> Int uses net: Network {
+  match test.fixture.demanded_scope.rest_carrier_wire_rows_grain.fleetroster.RosterCarrierRest.GetCarrierPage(org: org, per_page: 100) {
+    extdeps.transports.rest.RestAnswered { answer } => answer.result.total
+    extdeps.transports.rest.RestRefused { refusal: _ } => 0
   }
 }

@@ -1,63 +1,43 @@
 module gunbc.auth.github_deployment_environment
 
-import std.types { String, NonEmptyStr, List, Bool, Int }
-import std.algebra { FreeSemigroup }
-import std.host_text { concat_separated }
-import std.decl_ref { DeclarationRef, declaration_ref_display_key }
-import gunbc.design_ruling { srv15_arrival_reviewer_selected_by_operator }
-import extdeps.github.github { GitHubUser, UserType, User }
-import extdeps.github.deployment_environments {
-  GitHubEnvironmentProtectionSettings,
-  SelectedBranchesAndTags, DeploymentBranchPolicyRule, DeploymentBranchPolicyRefType, PolicyRefBranch, PolicyRefTag,
-  RequiredReviewers,
-  EnvironmentDeploymentBranchPolicy,
-  EnvironmentReviewerRequirement,
-  AllBranchesAndTags,
-  ProtectedBranchesOnly,
-  NoRequiredReviewers,
-}
-import gunbc.auth.arrival_federation_pair {
-  host_021171_arrival_federation_pair,
-  arrival_lane_environment,
-}
 
-data srv1_production_environment_name: NonEmptyStr = "srv1-production"
+data srv1_production_environment_name: std.types.NonEmptyStr = "srv1-production"
 
-data srv1_production_required_protection: GitHubEnvironmentProtectionSettings = GitHubEnvironmentProtectionSettings {
+data srv1_production_required_protection: extdeps.github.deployment_environments.GitHubEnvironmentProtectionSettings = extdeps.github.deployment_environments.GitHubEnvironmentProtectionSettings {
   name: srv1_production_environment_name as String,
-  deployment_branch_policy: SelectedBranchesAndTags { rules: [DeploymentBranchPolicyRule { name: "main", ref_type: PolicyRefBranch }] },
-  reviewer_requirement: NoRequiredReviewers,
+  deployment_branch_policy: extdeps.github.deployment_environments.SelectedBranchesAndTags { rules: [extdeps.github.deployment_environments.DeploymentBranchPolicyRule { name: "main", ref_type: extdeps.github.deployment_environments.PolicyRefBranch }] },
+  reviewer_requirement: extdeps.github.deployment_environments.NoRequiredReviewers,
 }
 
 type EnvironmentProtectionStanding
-  = EnvironmentProtectionUnobserved { required: GitHubEnvironmentProtectionSettings, read_obligation: String }
-  | EnvironmentProtectionHolds { required: GitHubEnvironmentProtectionSettings }
-  | EnvironmentProtectionDiverges { required: GitHubEnvironmentProtectionSettings, detail: String }
+  = EnvironmentProtectionUnobserved { required: extdeps.github.deployment_environments.GitHubEnvironmentProtectionSettings, read_obligation: String }
+  | EnvironmentProtectionHolds { required: extdeps.github.deployment_environments.GitHubEnvironmentProtectionSettings }
+  | EnvironmentProtectionDiverges { required: extdeps.github.deployment_environments.GitHubEnvironmentProtectionSettings, detail: String }
 
 data srv1_production_protection_standing: EnvironmentProtectionStanding = EnvironmentProtectionUnobserved {
   required: srv1_production_required_protection,
   read_obligation: "GET /repos/gunb-ai/gunbc/environments/srv1-production (and its deployment-branch-policy / required-reviewers) must show deployment_branch_policy { protected_branches: false, custom_branch_policies: true } with exactly one branch rule named main in GET .../deployment-branch-policies and no required_reviewers protection rule. The operator applies that in the GitHub environment UI; the workflow file cannot.",
 }
 
-fn deployment_rule_is_a_branch(rule: DeploymentBranchPolicyRule) -> Bool {
+fn deployment_rule_is_a_branch(rule: extdeps.github.deployment_environments.DeploymentBranchPolicyRule) -> Bool {
   match rule.ref_type {
-    PolicyRefBranch => true
-    PolicyRefTag => false
+    extdeps.github.deployment_environments.PolicyRefBranch => true
+    extdeps.github.deployment_environments.PolicyRefTag => false
   }
 }
 
-fn environment_protection_restricts_to_main(settings: GitHubEnvironmentProtectionSettings) -> Bool {
+fn environment_protection_restricts_to_main(settings: extdeps.github.deployment_environments.GitHubEnvironmentProtectionSettings) -> Bool {
   match settings.deployment_branch_policy {
-    SelectedBranchesAndTags { rules: rs } => count(rs) == 1 && any(rs, r => r.name == "main" && deployment_rule_is_a_branch(rule: r))
-    AllBranchesAndTags => false
-    ProtectedBranchesOnly => false
+    extdeps.github.deployment_environments.SelectedBranchesAndTags { rules: rs } => count(rs) == 1 && any(rs, r => r.name == "main" && deployment_rule_is_a_branch(rule: r))
+    extdeps.github.deployment_environments.AllBranchesAndTags => false
+    extdeps.github.deployment_environments.ProtectedBranchesOnly => false
   }
 }
 
-fn environment_protection_requires_reviewers(settings: GitHubEnvironmentProtectionSettings) -> Bool {
+fn environment_protection_requires_reviewers(settings: extdeps.github.deployment_environments.GitHubEnvironmentProtectionSettings) -> Bool {
   match settings.reviewer_requirement {
-    RequiredReviewers => true
-    NoRequiredReviewers => false
+    extdeps.github.deployment_environments.RequiredReviewers => true
+    extdeps.github.deployment_environments.NoRequiredReviewers => false
   }
 }
 
@@ -67,65 +47,65 @@ fn srv1_production_required_protection_is_the_boundary() -> Bool {
     && (srv1_production_required_protection.name as String) == (srv1_production_environment_name as String)
 }
 
-data host_021171_arrival_environment_name: NonEmptyStr =
-  arrival_lane_environment(pair: host_021171_arrival_federation_pair, lane: "arrival")
+data host_021171_arrival_environment_name: std.types.NonEmptyStr =
+  gunbc.auth.arrival_federation_pair.arrival_lane_environment(pair: gunbc.auth.arrival_federation_pair.host_021171_arrival_federation_pair, lane: "arrival")
 
 type ArrivalReviewerDecision
-  = ArrivalReviewerAwaitingOperatorDecision { candidates: List<NonEmptyStr>, decision_obligation: String }
-  | ArrivalReviewerDecided { principal: GitHubUser, ruling: DeclarationRef }
+  = ArrivalReviewerAwaitingOperatorDecision { candidates: std.types.List<std.types.NonEmptyStr>, decision_obligation: String }
+  | ArrivalReviewerDecided { principal: extdeps.github.github.GitHubUser, ruling: std.decl_ref.DeclarationRef }
 
 data host_021171_arrival_reviewer_decision: ArrivalReviewerDecision = ArrivalReviewerDecided {
-  principal: GitHubUser {
+  principal: extdeps.github.github.GitHubUser {
     login: "briansrls",
     id: 11205878,
-    type: User,
+    type: extdeps.github.github.User,
   },
-  ruling: srv15_arrival_reviewer_selected_by_operator.reference,
+  ruling: gunbc.design_ruling.srv15_arrival_reviewer_selected_by_operator.reference,
 }
 
 type EnvironmentReviewerGate
   = ReviewersNotRequired
-  | ReviewersRequired { reviewers: FreeSemigroup<GitHubUser> }
+  | ReviewersRequired { reviewers: std.algebra.FreeSemigroup<extdeps.github.github.GitHubUser> }
 
 type ArrivalEnvironmentProtection {
-  environment: NonEmptyStr
-  branch_policy: DeploymentBranchPolicyRule
+  environment: std.types.NonEmptyStr
+  branch_policy: extdeps.github.deployment_environments.DeploymentBranchPolicyRule
   reviewers: EnvironmentReviewerGate
 }
 
 fn arrival_reviewer_gate_of(decision: ArrivalReviewerDecision) -> EnvironmentReviewerGate {
   match decision {
     ArrivalReviewerDecided { principal: principal, ruling: _ } =>
-      ReviewersRequired { reviewers: FreeSemigroup { head: principal, tail: [] } }
+      ReviewersRequired { reviewers: std.algebra.FreeSemigroup { head: principal, tail: [] } }
     ArrivalReviewerAwaitingOperatorDecision { candidates: _, decision_obligation: _ } =>
       ReviewersNotRequired
   }
 }
 
-fn arrival_settings_reviewer_requirement(reviewers: EnvironmentReviewerGate) -> EnvironmentReviewerRequirement {
+fn arrival_settings_reviewer_requirement(reviewers: EnvironmentReviewerGate) -> extdeps.github.deployment_environments.EnvironmentReviewerRequirement {
   match reviewers {
-    ReviewersNotRequired => NoRequiredReviewers
-    ReviewersRequired { reviewers: _ } => RequiredReviewers
+    ReviewersNotRequired => extdeps.github.deployment_environments.NoRequiredReviewers
+    ReviewersRequired { reviewers: _ } => extdeps.github.deployment_environments.RequiredReviewers
   }
 }
 
-fn arrival_environment_protection_settings(protection: ArrivalEnvironmentProtection) -> GitHubEnvironmentProtectionSettings {
-  GitHubEnvironmentProtectionSettings {
+fn arrival_environment_protection_settings(protection: ArrivalEnvironmentProtection) -> extdeps.github.deployment_environments.GitHubEnvironmentProtectionSettings {
+  extdeps.github.deployment_environments.GitHubEnvironmentProtectionSettings {
     name: protection.environment as String,
-    deployment_branch_policy: SelectedBranchesAndTags { rules: [protection.branch_policy] },
+    deployment_branch_policy: extdeps.github.deployment_environments.SelectedBranchesAndTags { rules: [protection.branch_policy] },
     reviewer_requirement: arrival_settings_reviewer_requirement(reviewers: protection.reviewers),
   }
 }
 
 data host_021171_arrival_environment_protection: ArrivalEnvironmentProtection = ArrivalEnvironmentProtection {
   environment: host_021171_arrival_environment_name,
-  branch_policy: DeploymentBranchPolicyRule { name: "main", ref_type: PolicyRefBranch },
+  branch_policy: extdeps.github.deployment_environments.DeploymentBranchPolicyRule { name: "main", ref_type: extdeps.github.deployment_environments.PolicyRefBranch },
   reviewers: arrival_reviewer_gate_of(decision: host_021171_arrival_reviewer_decision),
 }
 
 data host_021171_arrival_protection_standing: EnvironmentProtectionStanding = EnvironmentProtectionUnobserved {
   required: arrival_environment_protection_settings(protection: host_021171_arrival_environment_protection),
-  read_obligation: concat_separated(
+  read_obligation: std.host_text.concat_separated(
     fields: [
       "After creation, GET /repos/gunb-ai/gunbc/environments/", host_021171_arrival_environment_name as String,
       " (and its deployment-branch-policy / required-reviewers) must show deployment_branch_policy { protected_branches: false, custom_branch_policies: true } with exactly one branch rule named main in GET .../deployment-branch-policies and a required_reviewers protection rule listing exactly the principal carried by gunbc.design_ruling srv15_arrival_reviewer_selected_by_operator (the operator-selected reviewer, cited there by GitHub user id -- login and numeric id read from that ruling's consumer, gunbc.auth.github_deployment_environment.host_021171_arrival_reviewer_decision). The operator applies that in the GitHub environment UI or the API call reproduces it exactly; the workflow file cannot.",

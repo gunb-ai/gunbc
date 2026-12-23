@@ -1,72 +1,62 @@
 module test.claim.complexity_accumulator_copy_roster_gate
 
-import v2.lens.complexity_accumulator_copy.roster_gate {
-  file_gate,
-  source_finding_standing,
-  NoSuspect,
-  SuspectObserved,
-  FindingNotEstablished
-}
-import v2.lens.common.source_analysis_standing { SourceTokenizationRejected }
-import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn accumulator_copy_roster_gate_entry_live_tree_disposition() -> LiveTreeDisposition {
-  ReadsLiveTree
+fn accumulator_copy_roster_gate_entry_live_tree_disposition() -> std.live_tree.LiveTreeDisposition {
+  std.live_tree.ReadsLiveTree
 }
 
 test fn roster_machine_code_zero_suspects_within_ratchet() -> Bool {
-  accumulator_copy_roster_gate_entry_live_tree_disposition() == ReadsLiveTree
-    && file_gate(path: "src/v2/extdeps/languages/machine_code.dag", refusal_ceiling: 0)
+  accumulator_copy_roster_gate_entry_live_tree_disposition() == std.live_tree.ReadsLiveTree
+    && v2.lens.complexity_accumulator_copy.roster_gate.file_gate(path: "src/v2/extdeps/languages/machine_code.dag", refusal_ceiling: 0)
 }
 
 fn roster_compile_stage_file_gate_walk() -> Bool {
-  file_gate(path: "src/v2/compiler/compile.dag", refusal_ceiling: 1)
+  v2.lens.complexity_accumulator_copy.roster_gate.file_gate(path: "src/v2/compiler/compile.dag", refusal_ceiling: 1)
 }
 
 fn roster_glob_discovery_file_gate_walk() -> Bool {
-  file_gate(path: "src/v2/test/workflow/glob_discovery_law.dag", refusal_ceiling: 0)
+  v2.lens.complexity_accumulator_copy.roster_gate.file_gate(path: "src/v2/test/workflow/glob_discovery_law.dag", refusal_ceiling: 0)
 }
 
 fn roster_lens_traversal_file_gate_walk() -> Bool {
-  file_gate(path: "src/v2/lens/complexity_accumulator_copy/analyze.dag", refusal_ceiling: 4)
+  v2.lens.complexity_accumulator_copy.roster_gate.file_gate(path: "src/v2/lens/complexity_accumulator_copy/analyze.dag", refusal_ceiling: 4)
 }
 
 test fn roster_lens_cost_model_zero_suspects_within_ratchet() -> Bool {
-  file_gate(path: "src/v2/lens/complexity_accumulator_copy.dag", refusal_ceiling: 0)
+  v2.lens.complexity_accumulator_copy.roster_gate.file_gate(path: "src/v2/lens/complexity_accumulator_copy.dag", refusal_ceiling: 0)
 }
 
 test fn roster_std_algebra_zero_suspects_within_ratchet() -> Bool {
-  file_gate(path: "dag/std/algebra.dag", refusal_ceiling: 3)
+  v2.lens.complexity_accumulator_copy.roster_gate.file_gate(path: "dag/std/algebra.dag", refusal_ceiling: 3)
 }
 
 data planted_copy_snippet: String = "module planted\n\nfn f(xs: List<Int>) -> Int {\n  fold(xs, init: 0, f: fn(acc, x) { list_append(left: x, right: acc) })\n}\n"
 
 test fn red_control_planted_copy_still_alarms() -> Bool {
-  match source_finding_standing(source_text: planted_copy_snippet) {
-    SuspectObserved { suspects: _ } => true
-    NoSuspect => false
-    FindingNotEstablished { cause: _ } => false
+  match v2.lens.complexity_accumulator_copy.roster_gate.source_finding_standing(source_text: planted_copy_snippet) {
+    v2.lens.complexity_accumulator_copy.roster_gate.SuspectObserved { suspects: _ } => true
+    v2.lens.complexity_accumulator_copy.roster_gate.NoSuspect => false
+    v2.lens.complexity_accumulator_copy.roster_gate.FindingNotEstablished { cause: _ } => false
   }
 }
 
 data unreadable_snippet: String = "@@@ not dag source @@@ )( unterminated \""
 
 test fn an_unreadable_subject_is_not_established_rather_than_clean() -> Bool {
-  match source_finding_standing(source_text: unreadable_snippet) {
-    FindingNotEstablished { cause: cause } => cause == SourceTokenizationRejected
-    NoSuspect => false
-    SuspectObserved { suspects: _ } => false
+  match v2.lens.complexity_accumulator_copy.roster_gate.source_finding_standing(source_text: unreadable_snippet) {
+    v2.lens.complexity_accumulator_copy.roster_gate.FindingNotEstablished { cause: cause } => cause == v2.lens.common.source_analysis_standing.SourceTokenizationRejected
+    v2.lens.complexity_accumulator_copy.roster_gate.NoSuspect => false
+    v2.lens.complexity_accumulator_copy.roster_gate.SuspectObserved { suspects: _ } => false
   }
 }
 
 test fn a_readable_clean_subject_is_established_clean() -> Bool {
-  match source_finding_standing(source_text: sanctioned_clean_snippet) {
-    NoSuspect => true
-    SuspectObserved { suspects: _ } => false
-    FindingNotEstablished { cause: _ } => false
+  match v2.lens.complexity_accumulator_copy.roster_gate.source_finding_standing(source_text: sanctioned_clean_snippet) {
+    v2.lens.complexity_accumulator_copy.roster_gate.NoSuspect => true
+    v2.lens.complexity_accumulator_copy.roster_gate.SuspectObserved { suspects: _ } => false
+    v2.lens.complexity_accumulator_copy.roster_gate.FindingNotEstablished { cause: _ } => false
   }
 }
 

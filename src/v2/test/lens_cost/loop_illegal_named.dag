@@ -1,53 +1,37 @@
 module v2.test.lens_cost.loop_illegal_named
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.lens.cost { cost_lens }
-import v2.std.node {
-  Atom,
-  ComputationNode,
-  Edge,
-  Loop,
-  Authored,
-  Node,
-  Positional,
-  TypeNode,
-  LoopBoundEdge,
-  core_edge_label,
-  NotADeclaration
-}
-import v2.std.witness { Violates }
 
-data loop_illegal_named_body_leaf: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^loop_illegal_named_body_atom } },
+data loop_illegal_named_body_leaf: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^loop_illegal_named_body_atom } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data loop_illegal_named_measure_leaf: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^loop_illegal_named_measure_atom } },
+data loop_illegal_named_measure_leaf: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^loop_illegal_named_measure_atom } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data loop_illegal_named_extra_leaf: Node = Node {
-  kind: TypeNode { connective: Atom { identity: ^loop_illegal_named_extra_atom } },
+data loop_illegal_named_extra_leaf: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^loop_illegal_named_extra_atom } },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data loop_illegal_named_input: Node = Node {
-  kind: ComputationNode { behavior: Loop },
+data loop_illegal_named_input: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.ComputationNode { behavior: v2.std.node.Loop },
   children: [
-    Edge { label: Positional, target: loop_illegal_named_body_leaf, declaration: NotADeclaration },
-    Edge { label: core_edge_label(marker: LoopBoundEdge), target: loop_illegal_named_measure_leaf, declaration: NotADeclaration },
-    Edge { label: Authored { name: ^loop_illegal_named_extra_atom }, target: loop_illegal_named_extra_leaf, declaration: NotADeclaration }
+    v2.std.node.Edge { label: v2.std.node.Positional, target: loop_illegal_named_body_leaf, declaration: v2.std.node.NotADeclaration },
+    v2.std.node.Edge { label: v2.std.node.core_edge_label(marker: v2.std.node.LoopBoundEdge), target: loop_illegal_named_measure_leaf, declaration: v2.std.node.NotADeclaration },
+    v2.std.node.Edge { label: v2.std.node.Authored { name: ^loop_illegal_named_extra_atom }, target: loop_illegal_named_extra_leaf, declaration: v2.std.node.NotADeclaration }
   ],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
 test fn loop_illegal_named_claim_holds() -> Bool {
-  match cost_lens(n: loop_illegal_named_input) {
-    Violates { diagnostic: d } => d.reason == ^cardinality_loop_bound_malformed
+  match v2.lens.cost.cost_lens(n: loop_illegal_named_input) {
+    v2.std.witness.Violates { diagnostic: d } => d.reason == ^cardinality_loop_bound_malformed
     _ => false
   }
 }

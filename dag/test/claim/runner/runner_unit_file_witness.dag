@@ -1,121 +1,32 @@
 module test.claim.runner.runner_unit_file_witness
 
-import gunbc.runner.runner_user_session_receipt { ReceiptAbsent }
-import std.types { Bool, String, NonEmptyStr, Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.github.actions { RunnerSpec, SelfHosted, HostedRunner, RunsOnExpression, UbuntuLatest }
-import extdeps.github.org_admin_auth {
-  github_app_jwt_header_json,
-  github_api_accept_header,
-  github_api_version_header,
-  github_app_installation_access_token_url_prefix
-}
-import extdeps.github.actions_jit_runner { github_jit_config_path_suffix }
-import extdeps.systemd.unit_file {
-  ExitTypeMain,
-  KillModeProcess,
-  SystemdUnitFile,
-  ServiceUnitFile,
-  Description,
-  After,
-  Wants,
-  StartLimitIntervalSec,
-  ServiceType, SimpleMode,
-  ServiceUser,
-  WorkingDirectory,
-  ExecStart,
-  Restart,
-  RestartSec,
-  ServiceExitType,
-  ServiceKillMode,
-  TimeoutStopSec,
-  Installable,
-  WantedBy,
-  serialize_systemd_unit_file,
-}
-import extdeps.languages.json.emit { json_string, json_array, serialize_json }
-import gunbc.runner.runner_lifecycle { runner_lifecycle_jit_wrapper_path }
-import gunbc.runner.runner_unit_file {
-  runner_jit_wrapper_script,
-  RunnerJitWrapperRefused,
-  RunnerJitWrapperScript,
-  runner_app_id_env_name,
-  runner_installation_id_env_name,
-  runner_org_env_name,
-  runner_app_pem_env_name,
-  runner_slot_dir_env_name,
-  runner_name_prefix_env_name,
-  runner_labels_json_env_name,
-  runner_job_user_env_name,
-  runner_group_id_env_name,
-}
-import gunbc.runner.runner_unit {
-  RunnerUnitLifecycleIntent,
-  gunbc_runner_lifecycle_intent,
-  gunbc_runner_main_exits_when_incarnation_ends,
-  lifecycle_intent_stops_finished_incarnation,
-}
-import gunbc.runner.runner_host_deploy {
-  admitted_deploy_for,
-  RunnerHostDeploy }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
-import extdeps.docker.endpoint { docker_rootless_unix_endpoint }
-import gunbc.compile_permit_scope {
-  CompileParallelismRealization,
-  InvocationLocalCargo,
-  BorrowerDeathCapacityDisposition,
-  CapacityLostUntilPoolRestart,
-  CapacityPreservedByInvocationLifetime,
-  CapacityPreservedByServerReclamation,
-  borrower_death_capacity_disposition
-}
-import std.measure { hardware_thread_count }
-import gunbc.runner.runner_unit_file {
-  RunnerUnitFileRendered,
-  RunnerUnitFileRefused,
-  RunnerUnitText,
-  RunnerUnitTextRefused,
-  runner_unit_file,
-  gunbc_runner_unit_file,
-  runner_unit_text,
-  runner_unit_system_path,
-  runner_unit_environment,
-  runner_unit_quoted_environment,
-  runner_unit_app_environment,
-  runner_slot_instance_directory,
-  gunbc_runner_unit_depriv_dropin_text_from_reading,
-  gunbc_runner_unit_fragment_from_deploy,
-  RunnerJobUserUidReading,
-  JobUserUidObserved,
-  JobUserUidUnobserved,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn srv1_spec() -> extdeps.github.actions.RunnerSpec {
+  extdeps.github.actions.SelfHosted { labels: ["self-hosted", "linux", "arm64", "srv1"] }
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn srv1_spec() -> RunnerSpec {
-  SelfHosted { labels: ["self-hosted", "linux", "arm64", "srv1"] }
-}
-
-fn rendered_text(intent: RunnerUnitLifecycleIntent) -> String {
-  match runner_unit_text(
-    rendering: runner_unit_file(
+fn rendered_text(intent: gunbc.runner.runner_unit.RunnerUnitLifecycleIntent) -> String {
+  match gunbc.runner.runner_unit_file.runner_unit_text(
+    rendering: gunbc.runner.runner_unit_file.runner_unit_file(
       deploy: wt_srv1_deploy(),
       spec: srv1_spec(),
       permit_scope: live_realization(),
       intent: intent,
     ),
   ) {
-    RunnerUnitText { text: t } => t
-    RunnerUnitTextRefused { reason: _ } => ""
+    gunbc.runner.runner_unit_file.RunnerUnitText { text: t } => t
+    gunbc.runner.runner_unit_file.RunnerUnitTextRefused { reason: _ } => ""
   }
 }
 
-fn as_installed_intent() -> RunnerUnitLifecycleIntent {
-  RunnerUnitLifecycleIntent { exit_type: ExitTypeMain, kill_mode: KillModeProcess }
+fn as_installed_intent() -> gunbc.runner.runner_unit.RunnerUnitLifecycleIntent {
+  gunbc.runner.runner_unit.RunnerUnitLifecycleIntent { exit_type: extdeps.systemd.unit_file.ExitTypeMain, kill_mode: extdeps.systemd.unit_file.KillModeProcess }
 }
 
 test fn the_rendered_unit_carries_the_declared_teardown_pair() -> Bool {
-  let text = rendered_text(intent: gunbc_runner_lifecycle_intent)
+  let text = rendered_text(intent: gunbc.runner.runner_unit.gunbc_runner_lifecycle_intent)
   string_contains(s: text, pattern: "\nExitType=main\n")
     && string_contains(s: text, pattern: "\nKillMode=control-group\n")
 }
@@ -124,50 +35,50 @@ test fn the_as_installed_teardown_renders_differently_and_cannot_be_mistaken_for
   let live = rendered_text(intent: as_installed_intent())
   string_contains(s: live, pattern: "\nKillMode=process\n")
     && !string_contains(s: live, pattern: "control-group")
-    && live != rendered_text(intent: gunbc_runner_lifecycle_intent)
+    && live != rendered_text(intent: gunbc.runner.runner_unit.gunbc_runner_lifecycle_intent)
 }
 
 test fn the_rendered_intent_is_the_one_that_stops_a_finished_incarnation() -> Bool {
-  lifecycle_intent_stops_finished_incarnation(
-    intent: gunbc_runner_lifecycle_intent,
-    main_exits_when_incarnation_ends: gunbc_runner_main_exits_when_incarnation_ends,
+  gunbc.runner.runner_unit.lifecycle_intent_stops_finished_incarnation(
+    intent: gunbc.runner.runner_unit.gunbc_runner_lifecycle_intent,
+    main_exits_when_incarnation_ends: gunbc.runner.runner_unit.gunbc_runner_main_exits_when_incarnation_ends,
   )
-    && !lifecycle_intent_stops_finished_incarnation(
+    && !gunbc.runner.runner_unit.lifecycle_intent_stops_finished_incarnation(
       intent: as_installed_intent(),
-      main_exits_when_incarnation_ends: gunbc_runner_main_exits_when_incarnation_ends,
+      main_exits_when_incarnation_ends: gunbc.runner.runner_unit.gunbc_runner_main_exits_when_incarnation_ends,
     )
 }
 
 test fn the_network_ordering_dependency_survives_the_redesign() -> Bool {
-  let text = rendered_text(intent: gunbc_runner_lifecycle_intent)
+  let text = rendered_text(intent: gunbc.runner.runner_unit.gunbc_runner_lifecycle_intent)
   string_contains(s: text, pattern: "\nAfter=network-online.target\n")
     && string_contains(s: text, pattern: "\nWants=network-online.target\n")
 }
 
 test fn the_start_rate_limiter_is_disabled_for_a_restart_per_job_unit() -> Bool {
-  string_contains(s: rendered_text(intent: gunbc_runner_lifecycle_intent), pattern: "\nStartLimitIntervalSec=0\n")
+  string_contains(s: rendered_text(intent: gunbc.runner.runner_unit.gunbc_runner_lifecycle_intent), pattern: "\nStartLimitIntervalSec=0\n")
 }
 
 test fn the_unit_advertises_no_retired_host_pool() -> Bool {
-  let text = rendered_text(intent: gunbc_runner_lifecycle_intent)
+  let text = rendered_text(intent: gunbc.runner.runner_unit.gunbc_runner_lifecycle_intent)
   !string_contains(s: text, pattern: "MAKEFLAGS")
     && !string_contains(s: text, pattern: "CTRL_JOBSERVER_FIFO")
     && !string_contains(s: text, pattern: "ctrl-jobserver")
 }
 
 test fn the_unit_does_not_restate_the_converged_task_ceiling() -> Bool {
-  !string_contains(s: rendered_text(intent: gunbc_runner_lifecycle_intent), pattern: "TasksMax")
+  !string_contains(s: rendered_text(intent: gunbc.runner.runner_unit.gunbc_runner_lifecycle_intent), pattern: "TasksMax")
 }
 
 test fn the_advertised_labels_are_the_selector_workflows_pin_against() -> Bool {
   string_contains(
-    s: rendered_text(intent: gunbc_runner_lifecycle_intent),
+    s: rendered_text(intent: gunbc.runner.runner_unit.gunbc_runner_lifecycle_intent),
     pattern: "\nEnvironment='LABELS_JSON=[\"self-hosted\", \"linux\", \"arm64\", \"srv1\"]'\n",
   )
 }
 
 test fn the_app_identity_reaches_the_wrapper_from_its_own_authority() -> Bool {
-  let text = rendered_text(intent: gunbc_runner_lifecycle_intent)
+  let text = rendered_text(intent: gunbc.runner.runner_unit.gunbc_runner_lifecycle_intent)
   string_contains(s: text, pattern: "\nEnvironment=APP_ID=2653532\n")
     && string_contains(s: text, pattern: "\nEnvironment=INSTALLATION_ID=104134109\n")
     && string_contains(s: text, pattern: "\nEnvironment=ORG=gunb-ai\n")
@@ -175,7 +86,7 @@ test fn the_app_identity_reaches_the_wrapper_from_its_own_authority() -> Bool {
 }
 
 test fn every_per_slot_path_is_written_as_a_template_instance() -> Bool {
-  let text = rendered_text(intent: gunbc_runner_lifecycle_intent)
+  let text = rendered_text(intent: gunbc.runner.runner_unit.gunbc_runner_lifecycle_intent)
   string_contains(s: text, pattern: "\nWorkingDirectory=/opt/actions-runner/%i\n")
     && string_contains(s: text, pattern: "\nEnvironment=RUNNER_DIR=/opt/actions-runner/%i\n")
     && string_contains(s: text, pattern: "\nEnvironment=RUNNER_NAME_PREFIX=%i\n")
@@ -183,70 +94,70 @@ test fn every_per_slot_path_is_written_as_a_template_instance() -> Bool {
 }
 
 test fn the_unit_is_installed_where_the_drop_in_directory_hangs_off() -> Bool {
-  runner_unit_system_path == "/etc/systemd/system/actions-runner@.service"
+  gunbc.runner.runner_unit_file.runner_unit_system_path == "/etc/systemd/system/actions-runner@.service"
 }
 
 test fn the_base_unit_leaves_the_privilege_drop_to_its_drop_in() -> Bool {
-  let text = rendered_text(intent: gunbc_runner_lifecycle_intent)
+  let text = rendered_text(intent: gunbc.runner.runner_unit.gunbc_runner_lifecycle_intent)
   string_contains(s: text, pattern: "\nUser=briansrls\n")
     && !string_contains(s: text, pattern: "\nUser=root\n")
 }
 
-fn fixture_cited_job_user_uid() -> RunnerJobUserUidReading {
-  JobUserUidObserved { uid: 4242, passwd_line: "ghrunner:x:4242:4242::/home/ghrunner:/usr/sbin/nologin" as NonEmptyStr }
+fn fixture_cited_job_user_uid() -> gunbc.runner.runner_unit_file.RunnerJobUserUidReading {
+  gunbc.runner.runner_unit_file.JobUserUidObserved { uid: 4242, passwd_line: "ghrunner:x:4242:4242::/home/ghrunner:/usr/sbin/nologin" as std.types.NonEmptyStr }
 }
 
 test fn the_depriv_dropin_carries_root_the_job_user_the_ci_cache_and_rootless_docker() -> Bool {
-  match gunbc_runner_unit_depriv_dropin_text_from_reading(
+  match gunbc.runner.runner_unit_file.gunbc_runner_unit_depriv_dropin_text_from_reading(
     deploy: wt_srv1_deploy(),
-    host: operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
     reading: fixture_cited_job_user_uid(),
   ) {
-    RunnerUnitTextRefused { reason: _ } => false
-    RunnerUnitText { text: text } =>
+    gunbc.runner.runner_unit_file.RunnerUnitTextRefused { reason: _ } => false
+    gunbc.runner.runner_unit_file.RunnerUnitText { text: text } =>
       string_contains(s: text, pattern: "\nUser=root\n")
         && string_contains(s: text, pattern: "\nEnvironment=CTRL_RUNNER_JOB_USER=ghrunner\n")
         && string_contains(s: text, pattern: "\nEnvironment=SCCACHE_DIR=/var/lib/ctrl/sccache-ci\n")
         && string_contains(s: text, pattern: "\nEnvironment=SCCACHE_SERVER_UDS=/var/lib/ctrl/sccache-ci/server.sock\n")
         && string_contains(s: text, pattern: "\nEnvironment=SCCACHE_IDLE_TIMEOUT=0\n")
         && string_contains(s: text, pattern: "\nEnvironment=SCCACHE_ERROR_LOG=/var/lib/ctrl/sccache-ci/sccache-server.log\n")
-        && string_contains(s: text, pattern: concat("\nEnvironment=DOCKER_HOST=", docker_rootless_unix_endpoint(uid: 4242), "\n"))
+        && string_contains(s: text, pattern: concat("\nEnvironment=DOCKER_HOST=", extdeps.docker.endpoint.docker_rootless_unix_endpoint(uid: 4242), "\n"))
   }
 }
 
 test fn the_depriv_user_is_the_deploy_unit_user_not_a_neighbour_row() -> Bool {
-  let poisoned = RunnerHostDeploy {
+  let poisoned = gunbc.runner.runner_host_deploy.RunnerHostDeploy {
     host: wt_srv1_deploy().host,
     ssh_target: wt_srv1_deploy().ssh_target,
     runner_user: wt_srv1_deploy().runner_user,
-    unit_user: "fixture-unit" as NonEmptyStr,
+    unit_user: "fixture-unit" as std.types.NonEmptyStr,
     job_user: wt_srv1_deploy().job_user,
     app: wt_srv1_deploy().app,
     runner_count: wt_srv1_deploy().runner_count,
   }
-  match gunbc_runner_unit_depriv_dropin_text_from_reading(
+  match gunbc.runner.runner_unit_file.gunbc_runner_unit_depriv_dropin_text_from_reading(
     deploy: poisoned,
-    host: operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
     reading: fixture_cited_job_user_uid(),
   ) {
-    RunnerUnitTextRefused { reason: _ } => false
-    RunnerUnitText { text: text } =>
+    gunbc.runner.runner_unit_file.RunnerUnitTextRefused { reason: _ } => false
+    gunbc.runner.runner_unit_file.RunnerUnitText { text: text } =>
       string_contains(s: text, pattern: "\nUser=fixture-unit\n")
         && !string_contains(s: text, pattern: "\nUser=root\n")
   }
 }
 
 test fn an_unread_uid_refuses_depriv_docker_host() -> Bool {
-  match gunbc_runner_unit_depriv_dropin_text_from_reading(deploy: wt_srv1_deploy(), host: operator_host_srv3, reading: JobUserUidUnobserved { cause: "fixture: not read" as NonEmptyStr }) {
-    RunnerUnitTextRefused { reason: r } => string_contains(s: r as String, pattern: "was not read")
-    RunnerUnitText { text: _ } => false
+  match gunbc.runner.runner_unit_file.gunbc_runner_unit_depriv_dropin_text_from_reading(deploy: wt_srv1_deploy(), host: gunbc.fleet.fleet_host_identity.operator_host_srv3, reading: (gunbc.runner.runner_unit_file.JobUserUidUnobserved { cause: "fixture: not read" as std.types.NonEmptyStr })) {
+    gunbc.runner.runner_unit_file.RunnerUnitTextRefused { reason: r } => string_contains(s: r as String, pattern: "was not read")
+    gunbc.runner.runner_unit_file.RunnerUnitText { text: _ } => false
   }
 }
 
 test fn the_fragment_for_a_host_pins_that_host_and_still_leaves_root_to_depriv() -> Bool {
-  match gunbc_runner_unit_fragment_from_deploy(deploy: wt_srv3_deploy(), host: operator_host_srv3, receipt: ReceiptAbsent) {
-    RunnerUnitTextRefused { reason: _ } => false
-    RunnerUnitText { text: t } =>
+  match gunbc.runner.runner_unit_file.gunbc_runner_unit_fragment_from_deploy(deploy: wt_srv3_deploy(), host: gunbc.fleet.fleet_host_identity.operator_host_srv3, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
+    gunbc.runner.runner_unit_file.RunnerUnitTextRefused { reason: _ } => false
+    gunbc.runner.runner_unit_file.RunnerUnitText { text: t } =>
       string_contains(s: t, pattern: "srv3")
         && string_contains(s: t, pattern: "\nUser=briansrls\n")
         && !string_contains(s: t, pattern: "\nUser=root\n")
@@ -257,73 +168,73 @@ test fn the_fragment_for_a_host_pins_that_host_and_still_leaves_root_to_depriv()
 }
 
 test fn the_fragment_from_deploy_uses_the_passed_row_not_a_second_lookup() -> Bool {
-  let poisoned = RunnerHostDeploy {
+  let poisoned = gunbc.runner.runner_host_deploy.RunnerHostDeploy {
     host: wt_srv1_deploy().host,
     ssh_target: wt_srv1_deploy().ssh_target,
-    runner_user: "fixture-runner" as NonEmptyStr,
+    runner_user: "fixture-runner" as std.types.NonEmptyStr,
     unit_user: wt_srv1_deploy().unit_user,
     job_user: wt_srv1_deploy().job_user,
     app: wt_srv1_deploy().app,
     runner_count: wt_srv1_deploy().runner_count,
   }
-  match gunbc_runner_unit_fragment_from_deploy(deploy: poisoned, host: operator_host_srv3, receipt: ReceiptAbsent) {
-    RunnerUnitTextRefused { reason: _ } => false
-    RunnerUnitText { text: t } =>
+  match gunbc.runner.runner_unit_file.gunbc_runner_unit_fragment_from_deploy(deploy: poisoned, host: gunbc.fleet.fleet_host_identity.operator_host_srv3, receipt: gunbc.runner.runner_user_session_receipt.ReceiptAbsent) {
+    gunbc.runner.runner_unit_file.RunnerUnitTextRefused { reason: _ } => false
+    gunbc.runner.runner_unit_file.RunnerUnitText { text: t } =>
       string_contains(s: t, pattern: "\nUser=fixture-runner\n")
         && !string_contains(s: t, pattern: "\nUser=briansrls\n")
   }
 }
 
-fn refusal_reason(spec: RunnerSpec) -> String {
-  match gunbc_runner_unit_file(
+fn refusal_reason(spec: extdeps.github.actions.RunnerSpec) -> String {
+  match gunbc.runner.runner_unit_file.gunbc_runner_unit_file(
     deploy: wt_srv1_deploy(),
     spec: spec,
     permit_scope: live_realization(),
   ) {
-    RunnerUnitFileRefused { reason: r } => r as String
-    RunnerUnitFileRendered { file: _ } => ""
+    gunbc.runner.runner_unit_file.RunnerUnitFileRefused { reason: r } => r as String
+    gunbc.runner.runner_unit_file.RunnerUnitFileRendered { file: _ } => ""
   }
 }
 
 test fn a_hosted_runner_spec_refuses_rather_than_rendering_an_empty_label_set() -> Bool {
-  let reason = refusal_reason(spec: HostedRunner { label: UbuntuLatest })
+  let reason = refusal_reason(spec: extdeps.github.actions.HostedRunner { label: extdeps.github.actions.UbuntuLatest })
   string_contains(s: reason, pattern: "GitHub-hosted")
     && string_contains(s: reason, pattern: "wrong host")
 }
 
 test fn an_unresolved_runs_on_expression_refuses_as_unknown_not_as_absent() -> Bool {
-  let reason = refusal_reason(spec: RunsOnExpression { expression: "${{ matrix.runner }}" })
+  let reason = refusal_reason(spec: extdeps.github.actions.RunsOnExpression { expression: "${{ matrix.runner }}" })
   string_contains(s: reason, pattern: "unknown rather than empty")
     && string_contains(s: reason, pattern: "matrix.runner")
-    && reason != refusal_reason(spec: HostedRunner { label: UbuntuLatest })
+    && reason != refusal_reason(spec: extdeps.github.actions.HostedRunner { label: extdeps.github.actions.UbuntuLatest })
 }
 
 
-fn live_realization() -> CompileParallelismRealization {
-  InvocationLocalCargo { jobs_per_slot: hardware_thread_count(count: 5) }
+fn live_realization() -> gunbc.compile_permit_scope.CompileParallelismRealization {
+  gunbc.compile_permit_scope.InvocationLocalCargo { jobs_per_slot: std.measure.hardware_thread_count(count: 5) }
 }
 
 fn invocation_local_text() -> String {
-  match runner_unit_text(
-    rendering: runner_unit_file(
+  match gunbc.runner.runner_unit_file.runner_unit_text(
+    rendering: gunbc.runner.runner_unit_file.runner_unit_file(
       deploy: wt_srv1_deploy(),
       spec: srv1_spec(),
-      permit_scope: InvocationLocalCargo { jobs_per_slot: hardware_thread_count(count: 8) },
-      intent: gunbc_runner_lifecycle_intent,
+      permit_scope: (gunbc.compile_permit_scope.InvocationLocalCargo { jobs_per_slot: std.measure.hardware_thread_count(count: 8) }),
+      intent: gunbc.runner.runner_unit.gunbc_runner_lifecycle_intent,
     ),
   ) {
-    RunnerUnitText { text: t } => t
-    RunnerUnitTextRefused { reason: _ } => ""
+    gunbc.runner.runner_unit_file.RunnerUnitText { text: t } => t
+    gunbc.runner.runner_unit_file.RunnerUnitTextRefused { reason: _ } => ""
   }
 }
 
 test fn w_invocation_local_parallelism_preserves_capacity_by_lifetime() -> Bool {
-  match borrower_death_capacity_disposition(
-    realization: InvocationLocalCargo { jobs_per_slot: hardware_thread_count(count: 8) },
+  match gunbc.compile_permit_scope.borrower_death_capacity_disposition(
+    realization: (gunbc.compile_permit_scope.InvocationLocalCargo { jobs_per_slot: std.measure.hardware_thread_count(count: 8) }),
   ) {
-    CapacityPreservedByInvocationLifetime => true
-    CapacityLostUntilPoolRestart => false
-    CapacityPreservedByServerReclamation => false
+    gunbc.compile_permit_scope.CapacityPreservedByInvocationLifetime => true
+    gunbc.compile_permit_scope.CapacityLostUntilPoolRestart => false
+    gunbc.compile_permit_scope.CapacityPreservedByServerReclamation => false
   }
 }
 
@@ -340,68 +251,68 @@ test fn w_the_cutover_arm_drops_the_daemon_ordering() -> Bool {
 
 
 fn expected_labels_json() -> String {
-  serialize_json(v: json_array(elements: [
-    json_string(s: "self-hosted"),
-    json_string(s: "linux"),
-    json_string(s: "arm64"),
-    json_string(s: "srv1"),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_array(elements: [
+    extdeps.languages.json.emit.json_string(s: "self-hosted"),
+    extdeps.languages.json.emit.json_string(s: "linux"),
+    extdeps.languages.json.emit.json_string(s: "arm64"),
+    extdeps.languages.json.emit.json_string(s: "srv1"),
   ]))
 }
 
-fn rendered_or_refused(realization: CompileParallelismRealization) -> String {
-  match runner_unit_file(
+fn rendered_or_refused(realization: gunbc.compile_permit_scope.CompileParallelismRealization) -> String {
+  match gunbc.runner.runner_unit_file.runner_unit_file(
     deploy: wt_srv1_deploy(),
     spec: srv1_spec(),
     permit_scope: realization,
-    intent: gunbc_runner_lifecycle_intent,
+    intent: gunbc.runner.runner_unit.gunbc_runner_lifecycle_intent,
   ) {
-    RunnerUnitFileRendered { file: f } => serialize_systemd_unit_file(file: f)
-    RunnerUnitFileRefused { reason: r } => join(["REFUSED: ", r as String], "")
+    gunbc.runner.runner_unit_file.RunnerUnitFileRendered { file: f } => extdeps.systemd.unit_file.serialize_systemd_unit_file(file: f)
+    gunbc.runner.runner_unit_file.RunnerUnitFileRefused { reason: r } => join(["REFUSED: ", r as String], "")
   }
 }
 
-fn expected_invocation_local_unit_file(jobs: String) -> SystemdUnitFile {
-  ServiceUnitFile {
+fn expected_invocation_local_unit_file(jobs: String) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.ServiceUnitFile {
     unit: [
-      Description { text: "Ephemeral GitHub Actions Runner (%i)" as NonEmptyStr },
-      After { target: "network-online.target" as NonEmptyStr },
-      Wants { target: "network-online.target" as NonEmptyStr },
-      StartLimitIntervalSec { duration: "0" as NonEmptyStr },
+      extdeps.systemd.unit_file.Description { text: "Ephemeral GitHub Actions Runner (%i)" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.After { target: "network-online.target" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Wants { target: "network-online.target" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.StartLimitIntervalSec { duration: "0" as std.types.NonEmptyStr },
     ],
     service: concat(
       [
-        ServiceType { mode: SimpleMode },
-        ServiceUser { name: wt_srv1_deploy().runner_user },
-        WorkingDirectory { path: runner_slot_instance_directory() as NonEmptyStr },
+        extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.SimpleMode },
+        extdeps.systemd.unit_file.ServiceUser { name: wt_srv1_deploy().runner_user },
+        extdeps.systemd.unit_file.WorkingDirectory { path: gunbc.runner.runner_unit_file.runner_slot_instance_directory() as std.types.NonEmptyStr },
       ],
       concat(
-        runner_unit_app_environment(app: wt_srv1_deploy().app),
+        gunbc.runner.runner_unit_file.runner_unit_app_environment(app: wt_srv1_deploy().app),
         [
-          runner_unit_environment(name: "RUNNER_DIR", value: runner_slot_instance_directory()),
-          runner_unit_environment(name: "RUNNER_NAME_PREFIX", value: "%i"),
-          runner_unit_quoted_environment(name: "LABELS_JSON", value: expected_labels_json()),
-          runner_unit_environment(name: "CARGO_BUILD_JOBS", value: jobs),
-          ExecStart { command: runner_lifecycle_jit_wrapper_path as NonEmptyStr },
-          Restart { policy: "always" as NonEmptyStr },
-          RestartSec { duration: "5" as NonEmptyStr },
-          ServiceExitType { exit_type: gunbc_runner_lifecycle_intent.exit_type },
-          ServiceKillMode { mode: gunbc_runner_lifecycle_intent.kill_mode },
-          TimeoutStopSec { duration: "5min" as NonEmptyStr },
+          gunbc.runner.runner_unit_file.runner_unit_environment(name: "RUNNER_DIR", value: gunbc.runner.runner_unit_file.runner_slot_instance_directory()),
+          gunbc.runner.runner_unit_file.runner_unit_environment(name: "RUNNER_NAME_PREFIX", value: "%i"),
+          gunbc.runner.runner_unit_file.runner_unit_quoted_environment(name: "LABELS_JSON", value: expected_labels_json()),
+          gunbc.runner.runner_unit_file.runner_unit_environment(name: "CARGO_BUILD_JOBS", value: jobs),
+          extdeps.systemd.unit_file.ExecStart { command: gunbc.runner.runner_lifecycle.runner_lifecycle_jit_wrapper_path as std.types.NonEmptyStr },
+          extdeps.systemd.unit_file.Restart { policy: "always" as std.types.NonEmptyStr },
+          extdeps.systemd.unit_file.RestartSec { duration: "5" as std.types.NonEmptyStr },
+          extdeps.systemd.unit_file.ServiceExitType { exit_type: gunbc.runner.runner_unit.gunbc_runner_lifecycle_intent.exit_type },
+          extdeps.systemd.unit_file.ServiceKillMode { mode: gunbc.runner.runner_unit.gunbc_runner_lifecycle_intent.kill_mode },
+          extdeps.systemd.unit_file.TimeoutStopSec { duration: "5min" as std.types.NonEmptyStr },
         ],
       ),
     ),
-    install: Installable { directives: [WantedBy { target: "multi-user.target" as NonEmptyStr }] },
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "multi-user.target" as std.types.NonEmptyStr }] },
   }
 }
 
 test fn w_the_cutover_arm_has_exactly_its_intended_complete_shape() -> Bool {
   rendered_or_refused(
-    realization: InvocationLocalCargo { jobs_per_slot: hardware_thread_count(count: 8) },
-  ) == serialize_systemd_unit_file(file: expected_invocation_local_unit_file(jobs: "8"))
+    realization: gunbc.compile_permit_scope.InvocationLocalCargo { jobs_per_slot: std.measure.hardware_thread_count(count: 8) },
+  ) == extdeps.systemd.unit_file.serialize_systemd_unit_file(file: expected_invocation_local_unit_file(jobs: "8"))
 }
 
-fn wt_missing_deploy() -> RunnerHostDeploy {
-  RunnerHostDeploy {
+fn wt_missing_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
+  gunbc.runner.runner_host_deploy.RunnerHostDeploy {
     host: "wt-unadmitted",
     ssh_target: "unadmitted@invalid.example",
     runner_user: "unadmitted",
@@ -412,38 +323,38 @@ fn wt_missing_deploy() -> RunnerHostDeploy {
   }
 }
 
-fn wt_srv1_deploy() -> RunnerHostDeploy {
-  match admitted_deploy_for(host: operator_host_srv1) {
+fn wt_srv1_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: operator_host_srv1) {
     Present { value: d } => d
     Absent => wt_missing_deploy()
   }
 }
 
-fn wt_srv3_deploy() -> RunnerHostDeploy {
-  match admitted_deploy_for(host: operator_host_srv3) {
+fn wt_srv3_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
     Present { value: d } => d
     Absent => wt_missing_deploy()
   }
 }
 
 fn witness_wrapper_script_text() -> String {
-  match runner_jit_wrapper_script() {
-    RunnerJitWrapperScript { script: s } => s
-    RunnerJitWrapperRefused { cause: c } => c
+  match gunbc.runner.runner_unit_file.runner_jit_wrapper_script() {
+    gunbc.runner.runner_unit_file.RunnerJitWrapperScript { script: s } => s
+    gunbc.runner.runner_unit_file.RunnerJitWrapperRefused { cause: c } => c
   }
 }
 
 test fn the_wrapper_gates_each_contract_variable_by_its_rendered_name() -> Bool {
   let script = witness_wrapper_script_text()
-  string_contains(s: script, pattern: "'printenv' '"+ runner_app_id_env_name +"'")
-    && string_contains(s: script, pattern: "'printenv' '"+ runner_installation_id_env_name +"'")
-    && string_contains(s: script, pattern: "'printenv' '"+ runner_org_env_name +"'")
-    && string_contains(s: script, pattern: "'printenv' '"+ runner_app_pem_env_name +"'")
-    && string_contains(s: script, pattern: "'printenv' '"+ runner_slot_dir_env_name +"'")
-    && string_contains(s: script, pattern: "'printenv' '"+ runner_name_prefix_env_name +"'")
-    && string_contains(s: script, pattern: "'printenv' '"+ runner_labels_json_env_name +"'")
-    && string_contains(s: script, pattern: "'printenv' '"+ runner_job_user_env_name +"'")
-    && string_contains(s: script, pattern: "'printenv' '"+ runner_group_id_env_name +"'")
+  string_contains(s: script, pattern: "'printenv' '"+ gunbc.runner.runner_unit_file.runner_app_id_env_name +"'")
+    && string_contains(s: script, pattern: "'printenv' '"+ gunbc.runner.runner_unit_file.runner_installation_id_env_name +"'")
+    && string_contains(s: script, pattern: "'printenv' '"+ gunbc.runner.runner_unit_file.runner_org_env_name +"'")
+    && string_contains(s: script, pattern: "'printenv' '"+ gunbc.runner.runner_unit_file.runner_app_pem_env_name +"'")
+    && string_contains(s: script, pattern: "'printenv' '"+ gunbc.runner.runner_unit_file.runner_slot_dir_env_name +"'")
+    && string_contains(s: script, pattern: "'printenv' '"+ gunbc.runner.runner_unit_file.runner_name_prefix_env_name +"'")
+    && string_contains(s: script, pattern: "'printenv' '"+ gunbc.runner.runner_unit_file.runner_labels_json_env_name +"'")
+    && string_contains(s: script, pattern: "'printenv' '"+ gunbc.runner.runner_host_deploy.runner_job_user_env_name +"'")
+    && string_contains(s: script, pattern: "'printenv' '"+ gunbc.runner.runner_host_deploy.runner_group_id_env_name +"'")
 }
 
 
@@ -460,19 +371,19 @@ test fn the_wrapper_script_bakes_no_app_values_or_brace_expansions() -> Bool {
 
 test fn the_wrapper_never_fabricates_the_runner_group_id() -> Bool {
   let script = witness_wrapper_script_text()
-  !string_contains(s: script, pattern: runner_group_id_env_name + "=1")
+  !string_contains(s: script, pattern: gunbc.runner.runner_host_deploy.runner_group_id_env_name + "=1")
     && string_contains(s: script, pattern: "RUNNER_GROUP_ID=$('printenv' 'RUNNER_GROUP_ID' || 'true')")
-    && string_contains(s: script, pattern: "'-z' \"\"$"+ runner_group_id_env_name +"\"\"")
+    && string_contains(s: script, pattern: "'-z' \"\"$"+ gunbc.runner.runner_host_deploy.runner_group_id_env_name +"\"\"")
     && !string_contains(s: script, pattern: "\"runner_group_id\":1")
 }
 
 test fn the_wrapper_reads_upstream_facts_from_their_owning_datums() -> Bool {
   let script = witness_wrapper_script_text()
-  string_contains(s: script, pattern: github_api_accept_header)
-    && string_contains(s: script, pattern: github_api_version_header)
-    && string_contains(s: script, pattern: github_jit_config_path_suffix)
-    && string_contains(s: script, pattern: github_app_jwt_header_json)
-    && string_contains(s: script, pattern: github_app_installation_access_token_url_prefix)
+  string_contains(s: script, pattern: extdeps.github.org_admin_auth.github_api_accept_header)
+    && string_contains(s: script, pattern: extdeps.github.org_admin_auth.github_api_version_header)
+    && string_contains(s: script, pattern: extdeps.github.actions_jit_runner.github_jit_config_path_suffix)
+    && string_contains(s: script, pattern: extdeps.github.org_admin_auth.github_app_jwt_header_json)
+    && string_contains(s: script, pattern: extdeps.github.org_admin_auth.github_app_installation_access_token_url_prefix)
 }
 
 test fn the_wrapper_header_files_are_unpredictable_and_always_cleaned() -> Bool {

@@ -1,45 +1,35 @@
 module v2.test.claim.execution.infer_declaration_formation
 
-import v2.compiler.infer { inferred_facts_resolved_type }
-import v2.compiler.inferred_tree { DerivedGrounding, GroundingNotDerived }
-import v2.compiler.refinement_discharge { infer_and_discharge }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Atom, Conj, Disj, Authored, Node, Positional, Symbol, TypeNode, node_subtree_nodes, StructuralLabel }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.witness { Holds, Violates }
-import v2.std.type_binder { node_inferred_subtree_nodes }
-import v2.test.claim.type_param_binder_frame { tpb_assemble }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type FormationVerdict
-  = FormationInferred { not_derived: Int, target: Symbol, missing_facts: Int }
+  = FormationInferred { not_derived: Int, target: v2.std.node.Symbol, missing_facts: Int }
   | FormationRefused
 
-fn formation_kind_tag(n: Node) -> Symbol {
+fn formation_kind_tag(n: v2.std.node.Node) -> v2.std.node.Symbol {
   match n.kind {
-    TypeNode { connective: Disj } => ^formation_sum
-    TypeNode { connective: Conj } => ^formation_conj
-    TypeNode { connective: Atom { identity: id } } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Disj } => ^formation_sum
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => ^formation_conj
+    v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } =>
       if id == ^kind_type_denotation { ^formation_type_denotation } else { ^formation_atom }
     _ => ^formation_other
   }
 }
 
-fn formation_declared_target(root: Node, name: Symbol) -> Optional<Node> {
-  fold(node_subtree_nodes(root: root), init: optional_absent(), f: fn(acc, n) {
+fn formation_declared_target(root: v2.std.node.Node, name: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  fold(v2.std.node.node_subtree_nodes(root: root), init: std.optional.optional_absent(), f: fn(acc, n) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
-        fold(n.children, init: optional_absent(), f: fn(a, e) {
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
+        fold(n.children, init: std.optional.optional_absent(), f: fn(a, e) {
           match a {
-            Present { value: _ } => a
-            Absent =>
+            std.optional.Present { value: _ } => a
+            std.optional.Absent =>
               match e.label {
-                StructuralLabel { label: _ } => a
-                Authored { name: l } => if l == name { optional_present(value: e.target) } else { a }
-                Positional => a
+                v2.std.node.StructuralLabel { label: _ } => a
+                v2.std.node.Authored { name: l } => if l == name { std.optional.optional_present(value: e.target) } else { a }
+                v2.std.node.Positional => a
               }
           }
         })
@@ -47,39 +37,39 @@ fn formation_declared_target(root: Node, name: Symbol) -> Optional<Node> {
   })
 }
 
-fn formation_verdict_of(src: String, name: Symbol) -> FormationVerdict {
-  match tpb_assemble(src: src) {
-    Rejected { diagnostics: _ } => FormationRefused
-    Accepted { value: root, diagnostics: _ } =>
-      match infer_and_discharge(tree: root) {
-        Rejected { diagnostics: _ } => FormationRefused
-        Accepted { value: t, diagnostics: _ } =>
-          let not_derived = fold(node_subtree_nodes(root: t.root), init: 0, f: fn(acc, n) {
+fn formation_verdict_of(src: String, name: v2.std.node.Symbol) -> FormationVerdict {
+  match v2.test.claim.type_param_binder_frame.tpb_assemble(src: src) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => FormationRefused
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      match v2.compiler.refinement_discharge.infer_and_discharge(tree: root) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => FormationRefused
+        v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
+          let not_derived = fold(v2.std.node.node_subtree_nodes(root: t.root), init: 0, f: fn(acc, n) {
             match t.facts.lookup(n) {
-              Absent => acc
-              Present { value: f } =>
+              std.optional.Absent => acc
+              std.optional.Present { value: f } =>
                 match f.grounding {
-                  DerivedGrounding { grounding: _ } => acc
-                  GroundingNotDerived { node: _, site: _ } => acc + 1
+                  v2.compiler.inferred_tree.DerivedGrounding { grounding: _ } => acc
+                  v2.compiler.inferred_tree.GroundingNotDerived { node: _, site: _ } => acc + 1
                 }
             }
           })
           let target = match formation_declared_target(root: t.root, name: name) {
-            Absent => ^formation_undeclared
-            Present { value: d } =>
+            std.optional.Absent => ^formation_undeclared
+            std.optional.Present { value: d } =>
               match t.facts.lookup(d) {
-                Absent => ^formation_no_facts
-                Present { value: f } =>
-                  match inferred_facts_resolved_type(facts: f) {
-                    Holds { value: ty } => formation_kind_tag(n: ty)
-                    Violates { diagnostic: _ } => ^formation_not_derived
+                std.optional.Absent => ^formation_no_facts
+                std.optional.Present { value: f } =>
+                  match v2.compiler.infer.inferred_facts_resolved_type(facts: f) {
+                    v2.std.witness.Holds { value: ty } => formation_kind_tag(n: ty)
+                    v2.std.witness.Violates { diagnostic: _ } => ^formation_not_derived
                   }
               }
           }
-          let missing_facts = fold(node_inferred_subtree_nodes(root: t.root), init: 0, f: fn(acc, n) {
+          let missing_facts = fold(v2.std.type_binder.node_inferred_subtree_nodes(root: t.root), init: 0, f: fn(acc, n) {
             match t.facts.lookup(n) {
-              Absent => acc + 1
-              Present { value: _ } => acc
+              std.optional.Absent => acc + 1
+              std.optional.Present { value: _ } => acc
             }
           })
           FormationInferred { not_derived: not_derived, target: target, missing_facts: missing_facts }

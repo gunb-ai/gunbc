@@ -1,137 +1,118 @@
 module gunbc.fabric.fabric_storage_file_blobs
 
-import std.types { String, NonEmptyStr, Bool, FilePath }
-import std.optional { Present, Absent }
-import std.measure { ByteSize, byte_size }
-import std.content_hash { sha256_hex_digest, sha256_hex_of_text }
-import std.bytes { utf8_encode_bytes, bytes_octets }
-import std.fabric_blob {
-  FabricBlobAddress, FabricBlobReading, fabric_blob_address_eq, fabric_blob_object_name, fabric_blob_reading_digest, fabric_blob_reading_size, fabric_blob_fits,
-}
-import gunbc.fabric.fabric_blob_placement { fabric_workspace_chunk_key, fabric_workspace_chunk_prefix, fabric_workspace_object_bound }
-import extdeps.shell
-import extdeps.crypto.hash { sha256sum_line_digest }
-import extdeps.crypto.hash
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  FilesystemExactRead, FilesystemExactPathRead, FilesystemExactPathAbsent, FilesystemExactPathUnreadable, FilesystemExactPathKindUnrecognized,
-  filesystem_exact_read, filesystem_failure_kind_name,
-  FilesystemCreateNew, FilesystemCreated, FilesystemCreateTargetOccupied, FilesystemCreateRefused, FilesystemCreateKindUnrecognized,
-  filesystem_create_new,
-}
 
 type FabricBlobFilePutVerdict
-  = FabricBlobFileStored { address: FabricBlobAddress, path: NonEmptyStr }
-  | FabricBlobFilePutRefused { address: FabricBlobAddress, cause: NonEmptyStr }
+  = FabricBlobFileStored { address: std.fabric_blob.FabricBlobAddress, path: std.types.NonEmptyStr }
+  | FabricBlobFilePutRefused { address: std.fabric_blob.FabricBlobAddress, cause: std.types.NonEmptyStr }
 
 type FabricBlobFileAnswer
-  = FabricBlobFileContent { address: FabricBlobAddress, path: NonEmptyStr, content: NonEmptyStr, size: ByteSize }
-  | FabricBlobFileMissing { address: FabricBlobAddress }
-  | FabricBlobFileFault { address: FabricBlobAddress, cause: NonEmptyStr }
+  = FabricBlobFileContent { address: std.fabric_blob.FabricBlobAddress, path: std.types.NonEmptyStr, content: std.types.NonEmptyStr, size: std.measure.ByteSize }
+  | FabricBlobFileMissing { address: std.fabric_blob.FabricBlobAddress }
+  | FabricBlobFileFault { address: std.fabric_blob.FabricBlobAddress, cause: std.types.NonEmptyStr }
 
-fn fabric_chunk_file_admissible(address: FabricBlobAddress) -> Bool {
-  match sha256_hex_digest(hex: fabric_blob_object_name(address: address) as String) {
-    Present { value: _ } => true
-    Absent => false
+fn fabric_chunk_file_admissible(address: std.fabric_blob.FabricBlobAddress) -> Bool {
+  match std.content_hash.sha256_hex_digest(hex: std.fabric_blob.fabric_blob_object_name(address: address) as String) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn fabric_chunk_file_path(root: NonEmptyStr, address: FabricBlobAddress) -> String {
-  join([root as String, "/", fabric_workspace_chunk_key(address: address) as String], "")
+fn fabric_chunk_file_path(root: std.types.NonEmptyStr, address: std.fabric_blob.FabricBlobAddress) -> String {
+  join([root as String, "/", gunbc.fabric.fabric_blob_placement.fabric_workspace_chunk_key(address: address) as String], "")
 }
 
 fn fabric_chunk_file_digest(path: String) -> String? {
-  let observed = crypto.Sha256Sum.File(path: path)
+  let observed = extdeps.crypto.hash.crypto.Sha256Sum.File(path: path)
   if observed.success == false {
     none
   } else {
-    match sha256sum_line_digest(line: observed.line) {
-      Present { value: d } => Present { value: d.hex as String }
-      Absent => none
+    match extdeps.crypto.hash.sha256sum_line_digest(line: observed.line) {
+      std.optional.Present { value: d } => std.optional.Present { value: d.hex as String }
+      std.optional.Absent => none
     }
   }
 }
 
 fn fabric_chunk_hex_eq(a: String, b: String) -> Bool {
-  match sha256_hex_digest(hex: a) {
-    Absent => false
-    Present { value: x } =>
-      match sha256_hex_digest(hex: b) {
-        Absent => false
-        Present { value: y } => fabric_blob_address_eq(a: FabricBlobAddress { key: x }, b: FabricBlobAddress { key: y })
+  match std.content_hash.sha256_hex_digest(hex: a) {
+    std.optional.Absent => false
+    std.optional.Present { value: x } =>
+      match std.content_hash.sha256_hex_digest(hex: b) {
+        std.optional.Absent => false
+        std.optional.Present { value: y } => std.fabric_blob.fabric_blob_address_eq(a: std.fabric_blob.FabricBlobAddress { key: x }, b: std.fabric_blob.FabricBlobAddress { key: y })
       }
   }
 }
 
-fn fabric_blob_file_put(root: NonEmptyStr, address: FabricBlobAddress, reading: FabricBlobReading, content: NonEmptyStr) -> FabricBlobFilePutVerdict {
+fn fabric_blob_file_put(root: std.types.NonEmptyStr, address: std.fabric_blob.FabricBlobAddress, reading: std.fabric_blob.FabricBlobReading, content: std.types.NonEmptyStr) -> FabricBlobFilePutVerdict {
   if !fabric_chunk_file_admissible(address: address) {
     FabricBlobFilePutRefused { address: address, cause: "the address spelling is not a 64-digit lower-hex SHA-256; no chunk name is minted from it" }
-  } else if !fabric_blob_address_eq(a: address, b: FabricBlobAddress { key: fabric_blob_reading_digest(reading: reading) }) {
+  } else if !std.fabric_blob.fabric_blob_address_eq(a: address, b: (std.fabric_blob.FabricBlobAddress { key: std.fabric_blob.fabric_blob_reading_digest(reading: reading) })) {
     FabricBlobFilePutRefused { address: address, cause: "the staged reading does not digest to the address being placed" }
-  } else if !fabric_blob_fits(size: fabric_blob_reading_size(reading: reading), bound: fabric_workspace_object_bound()) {
+  } else if !std.fabric_blob.fabric_blob_fits(size: std.fabric_blob.fabric_blob_reading_size(reading: reading), bound: gunbc.fabric.fabric_blob_placement.fabric_workspace_object_bound()) {
     FabricBlobFilePutRefused { address: address, cause: "the reading exceeds the workspace chunk bound" }
-  } else if !fabric_chunk_hex_eq(a: sha256_hex_of_text(text: content as String), b: fabric_blob_object_name(address: address) as String) {
+  } else if !fabric_chunk_hex_eq(a: std.content_hash.sha256_hex_of_text(text: content as String), b: std.fabric_blob.fabric_blob_object_name(address: address) as String) {
     FabricBlobFilePutRefused { address: address, cause: "the supplied content does not digest to the address it would be published under; nothing is published" }
   } else {
-    let dir = join([root as String, "/", fabric_workspace_chunk_prefix as String], "") as NonEmptyStr
-    if !shell.Mkdir.Parents(path: dir).success {
+    let dir = join([root as String, "/", gunbc.fabric.fabric_blob_placement.fabric_workspace_chunk_prefix as String], "") as std.types.NonEmptyStr
+    if !extdeps.shell.shell.Mkdir.Parents(path: dir).success {
       FabricBlobFilePutRefused { address: address, cause: "the chunks' area could not be made beneath the store's root" }
     } else {
       let path = fabric_chunk_file_path(root: root, address: address)
-      let w = Filesystem.WriteCreateNew(path: path as FilePath, content: content as String)
-    let created = filesystem_create_new(path: w.path, success: w.success, error: w.error, error_kind: w.error_kind)
+      let w = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: path as std.types.FilePath, content: content as String)
+    let created = extdeps.filesystem.filesystem_io.filesystem_create_new(path: w.path, success: w.success, error: w.error, error_kind: w.error_kind)
     match created {
-      FilesystemCreated { path: p } =>
+      extdeps.filesystem.filesystem_io.FilesystemCreated { path: p } =>
         match fabric_chunk_file_digest(path: p as String) {
           none => FabricBlobFilePutRefused { address: address, cause: "the chunk just written could not be digested" }
-          Present { value: hex } =>
-            if fabric_chunk_hex_eq(a: hex, b: fabric_blob_object_name(address: address) as String) {
+          std.optional.Present { value: hex } =>
+            if fabric_chunk_hex_eq(a: hex, b: std.fabric_blob.fabric_blob_object_name(address: address) as String) {
               FabricBlobFileStored { address: address, path: p }
             } else {
               FabricBlobFilePutRefused { address: address, cause: "the bytes that landed do not digest to the address they were placed under" }
             }
         }
-      FilesystemCreateTargetOccupied { path: _ } =>
+      extdeps.filesystem.filesystem_io.FilesystemCreateTargetOccupied { path: _ } =>
         match fabric_chunk_file_digest(path: path) {
           none => FabricBlobFilePutRefused { address: address, cause: "the occupied chunk name could not be digested" }
-          Present { value: hex } =>
-            if fabric_chunk_hex_eq(a: hex, b: fabric_blob_object_name(address: address) as String) {
-              FabricBlobFileStored { address: address, path: path as NonEmptyStr }
+          std.optional.Present { value: hex } =>
+            if fabric_chunk_hex_eq(a: hex, b: std.fabric_blob.fabric_blob_object_name(address: address) as String) {
+              FabricBlobFileStored { address: address, path: path as std.types.NonEmptyStr }
             } else {
               FabricBlobFilePutRefused { address: address, cause: "a different object already holds this chunk name" }
             }
         }
-      FilesystemCreateRefused { path: _, kind: k, error: _ } =>
-        FabricBlobFilePutRefused { address: address, cause: concat("chunk publication refused: ", filesystem_failure_kind_name(kind: k)) as NonEmptyStr }
-      FilesystemCreateKindUnrecognized { path: _, observed: o, error: _ } =>
-        FabricBlobFilePutRefused { address: address, cause: concat("chunk publication failure kind unrecognized: ", o) as NonEmptyStr }
+      extdeps.filesystem.filesystem_io.FilesystemCreateRefused { path: _, kind: k, error: _ } =>
+        FabricBlobFilePutRefused { address: address, cause: concat("chunk publication refused: ", extdeps.filesystem.filesystem_io.filesystem_failure_kind_name(kind: k)) as std.types.NonEmptyStr }
+      extdeps.filesystem.filesystem_io.FilesystemCreateKindUnrecognized { path: _, observed: o, error: _ } =>
+        FabricBlobFilePutRefused { address: address, cause: concat("chunk publication failure kind unrecognized: ", o) as std.types.NonEmptyStr }
     }
     }
   }
 }
 
-fn fabric_blob_file_get(root: NonEmptyStr, address: FabricBlobAddress) -> FabricBlobFileAnswer {
+fn fabric_blob_file_get(root: std.types.NonEmptyStr, address: std.fabric_blob.FabricBlobAddress) -> FabricBlobFileAnswer {
   if !fabric_chunk_file_admissible(address: address) {
     FabricBlobFileFault { address: address, cause: "the address spelling is not a 64-digit lower-hex SHA-256; nothing is asked of the plane" }
   } else {
     let path = fabric_chunk_file_path(root: root, address: address)
-    let read = Filesystem.Read(path: path as FilePath)
-    let exact = filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind)
+    let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path as std.types.FilePath)
+    let exact = extdeps.filesystem.filesystem_io.filesystem_exact_read(path: path, content: read.content, success: read.success, error: read.error, error_kind: read.error_kind)
     match exact {
-      FilesystemExactPathAbsent { path: _ } => FabricBlobFileMissing { address: address }
-      FilesystemExactPathUnreadable { path: _, kind: k, error: _ } =>
-        FabricBlobFileFault { address: address, cause: concat("chunk unreadable: ", filesystem_failure_kind_name(kind: k)) as NonEmptyStr }
-      FilesystemExactPathKindUnrecognized { path: _, observed: o, error: _ } =>
-        FabricBlobFileFault { address: address, cause: concat("chunk read failure kind unrecognized: ", o) as NonEmptyStr }
-      FilesystemExactPathRead { path: _, content: c } =>
-        if !fabric_chunk_hex_eq(a: sha256_hex_of_text(text: c), b: fabric_blob_object_name(address: address) as String) {
+      extdeps.filesystem.filesystem_io.FilesystemExactPathAbsent { path: _ } => FabricBlobFileMissing { address: address }
+      extdeps.filesystem.filesystem_io.FilesystemExactPathUnreadable { path: _, kind: k, error: _ } =>
+        FabricBlobFileFault { address: address, cause: concat("chunk unreadable: ", extdeps.filesystem.filesystem_io.filesystem_failure_kind_name(kind: k)) as std.types.NonEmptyStr }
+      extdeps.filesystem.filesystem_io.FilesystemExactPathKindUnrecognized { path: _, observed: o, error: _ } =>
+        FabricBlobFileFault { address: address, cause: concat("chunk read failure kind unrecognized: ", o) as std.types.NonEmptyStr }
+      extdeps.filesystem.filesystem_io.FilesystemExactPathRead { path: _, content: c } =>
+        if !fabric_chunk_hex_eq(a: std.content_hash.sha256_hex_of_text(text: c), b: std.fabric_blob.fabric_blob_object_name(address: address) as String) {
           FabricBlobFileFault { address: address, cause: "the bytes captured under this name do not digest to the address the name carries; they are not delivered" }
         } else {
           FabricBlobFileContent {
             address: address,
-            path: path as NonEmptyStr,
-            content: c as NonEmptyStr,
-            size: byte_size(count: count(bytes_octets(b: utf8_encode_bytes(s: c)))),
+            path: path as std.types.NonEmptyStr,
+            content: c as std.types.NonEmptyStr,
+            size: std.measure.byte_size(count: count(std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: c)))),
           }
         }
     }

@@ -1,136 +1,115 @@
 module test.claim.board_seat_witness
-import std.types {Bool,Int,List,String}
-import product.printed_chassis.printable_assembly {PrintableAssemblySelection}
-import product.printed_chassis.board_seat {SeatPost,SeatWindow,altra_seat,BoardSeatReady,BoardSeatRefused,seat_posts,seat_windows,admitted_posts,seat_post_diameter,seat_post_pilot_depth}
-import product.printed_chassis.printed_screw_fit {m3_pilot_diameter}
-import extdeps.iso.iso_7045 {iso_7045_m3,iso_7045_row_closes,IsoPanHeadRow}
-import std.measure {micrometer}
-import product.printed_chassis.cassette {printed_parts,interfaces}
-import product.printed_chassis.tray {tray_realization,tray_parts,TrayRealized,TrayRefused,vent_spans,window_keepout}
-import product.printed_chassis.puzzle_join {Connection,RunAlongZ,RunAlongX,join_dimensions,socket_radius}
-import std.measure {micrometer_count}
-import product.printed_chassis.cassette {board_support_interface_for,cassette_revision}
-import product.printed_chassis.cassette_review {review_main_for,assembly_steps}
-import product.printed_chassis.review_realization {program_main_for,bundle_main_for}
-import gunbc.cli_wire {CliWireResponse,CliWirePrintable,CliWireUnprintable}
-import std.process {ExitSuccess,ExitFailure}
-import product.printed_chassis.printable_assembly_selection {select_printable_assembly,cassette_root_selection}
-import product.printed_chassis.printable_assembly {PrintableAssemblyReady,PrintableAssemblyRefused,ResidentialCassette,CassetteRackReview}
-import extdeps.languages.json.emit {serialize_json}
-import product.printed_chassis.residential_review {residential_assembly_for,residential_assembly,ResidentialAssemblyReady,ResidentialAssemblyRefused}
-import product.printed_chassis.assembly_geometry {Unresolved,Proposed,AssemblyPart,MechanicalInterface,ScrewIntoPrintedPilotHole}
-import product.printed_chassis.assembly_geometry {RoundPrism,Block,ProfilePrism}
 
-fn has_post(ps:List<SeatPost>,x:Int,z:Int) -> Bool {count(filter(ps,p=>p.x==x && p.z==z))==1}
+fn has_post(ps:std.types.List<product.printed_chassis.board_seat.SeatPost>,x:Int,z:Int) -> Bool {count(filter(ps,p=>p.x==x && p.z==z))==1}
 test fn seven_posts_sit_on_the_confirmed_holes() -> Bool {
- let ps=seat_posts()
+ let ps=product.printed_chassis.board_seat.seat_posts()
  count(ps)==7
   && has_post(ps:ps,x:115570,z:-100330) && has_post(ps:ps,x:115570,z:104140)
   && has_post(ps:ps,x:-41910,z:-123190) && has_post(ps:ps,x:-41910,z:31750) && has_post(ps:ps,x:-41910,z:104140)
   && has_post(ps:ps,x:-87630,z:-123190) && has_post(ps:ps,x:-107950,z:31750)
 }
 test fn the_window_is_the_retention_hole_extent_plus_its_margin() -> Bool {
- let ws=seat_windows()
+ let ws=product.printed_chassis.board_seat.seat_windows()
  count(ws)==1 && all(ws,w=>w.x0== -60 && w.x1==91940 && w.z0== -49450 && w.z1==76550)
 }
 test fn no_post_meets_the_window_and_the_post_pilot_takes_an_m3_thread() -> Bool {
- all(seat_posts(),p=>all(seat_windows(),w=>{let k=window_keepout(w:w) p.x<k.x0-4000 || p.x>k.x1+4000 || p.z<k.z0-4000 || p.z>k.z1+4000}))
-  && m3_pilot_diameter()<3000 && m3_pilot_diameter()>2387 && m3_pilot_diameter()<micrometer_count(m:seat_post_diameter)
+ all(product.printed_chassis.board_seat.seat_posts(),p=>all(product.printed_chassis.board_seat.seat_windows(),w=>{let k=product.printed_chassis.tray.window_keepout(w:w) p.x<k.x0-4000 || p.x>k.x1+4000 || p.z<k.z0-4000 || p.z>k.z1+4000}))
+  && product.printed_chassis.printed_screw_fit.m3_pilot_diameter()<3000 && product.printed_chassis.printed_screw_fit.m3_pilot_diameter()>2387 && product.printed_chassis.printed_screw_fit.m3_pilot_diameter()<std.measure.micrometer_count(m:product.printed_chassis.board_seat.seat_post_diameter)
 }
-fn tray_connections() -> List<Connection> {match tray_realization() {TrayRealized {parts:_,connections:c,interfaces:_,dock_holders:_,report:_}=>c TrayRefused {reason:_}=>[]}}
-fn tabs_clear(c:Connection,w:SeatWindow) -> Bool {
- let k=window_keepout(w:w)
- let r=socket_radius(d:join_dimensions(size:c.size))
+fn tray_connections() -> std.types.List<product.printed_chassis.puzzle_join.Connection> {match product.printed_chassis.tray.tray_realization() {product.printed_chassis.tray.TrayRealized {parts:_,connections:c,interfaces:_,dock_holders:_,report:_}=>c product.printed_chassis.tray.TrayRefused {reason:_}=>[]}}
+fn tabs_clear(c:product.printed_chassis.puzzle_join.Connection,w:product.printed_chassis.board_seat.SeatWindow) -> Bool {
+ let k=product.printed_chassis.tray.window_keepout(w:w)
+ let r=product.printed_chassis.puzzle_join.socket_radius(d:product.printed_chassis.puzzle_join.join_dimensions(size:c.size))
  match c.run {
-  RunAlongZ {x:s}=>all(c.tabs,t=>s<k.x0 || s>k.x1 || t+r<=k.z0 || t-r>=k.z1)
-  RunAlongX {z:s}=>all(c.tabs,t=>s<k.z0 || s>k.z1 || t+r<=k.x0 || t-r>=k.x1)
+  product.printed_chassis.puzzle_join.RunAlongZ {x:s}=>all(c.tabs,t=>s<k.x0 || s>k.x1 || t+r<=k.z0 || t-r>=k.z1)
+  product.printed_chassis.puzzle_join.RunAlongX {z:s}=>all(c.tabs,t=>s<k.z0 || s>k.z1 || t+r<=k.x0 || t-r>=k.x1)
  }
 }
 test fn every_connection_keeps_two_tabs_clear_of_the_window() -> Bool {
  let cs=tray_connections()
- count(cs)==4 && all(cs,c=>count(c.tabs)==2) && all(cs,c=>all(seat_windows(),w=>tabs_clear(c:c,w:w)))
+ count(cs)==4 && all(cs,c=>count(c.tabs)==2) && all(cs,c=>all(product.printed_chassis.board_seat.seat_windows(),w=>tabs_clear(c:c,w:w)))
 }
 test fn vents_split_around_posts_and_the_window() -> Bool {
- let around_h=vent_spans(x: -38165,r:7465,lo:40165,hi:107385)
- let beside_window=vent_spans(x:58095,r:7465,lo: -107385,hi: -40165)
+ let around_h=product.printed_chassis.tray.vent_spans(x: -38165,r:7465,lo:40165,hi:107385)
+ let beside_window=product.printed_chassis.tray.vent_spans(x:58095,r:7465,lo: -107385,hi: -40165)
  count(around_h)>0 && all(around_h,s=>s.hi<=31750-14465 || s.lo>=31750+14465)
   && count(beside_window)==1 && all(beside_window,s=>s.hi<= -49450-4000-7465)
 }
 test fn a_seat_with_no_posts_refuses() -> Bool {
- match admitted_posts(rows:[]) {BoardSeatRefused {cause:_}=>true BoardSeatReady {posts:_,window:_}=>false}
-  && match altra_seat() {BoardSeatReady {posts:_,window:_}=>true BoardSeatRefused {cause:_}=>false}
+ match product.printed_chassis.board_seat.admitted_posts(rows:[]) {product.printed_chassis.board_seat.BoardSeatRefused {cause:_}=>true product.printed_chassis.board_seat.BoardSeatReady {posts:_,window:_}=>false}
+  && match product.printed_chassis.board_seat.altra_seat() {product.printed_chassis.board_seat.BoardSeatReady {posts:_,window:_}=>true product.printed_chassis.board_seat.BoardSeatRefused {cause:_}=>false}
 }
 fn panel_post_pilots(id:String) -> Int {
- count(filter(flat_map(filter(printed_parts(),p=>p.id==id),p=>p.cuts),a=>match a {RoundPrism {diameter:d,length:l,axis:_,center:_}=>micrometer_count(m:d)==m3_pilot_diameter() && micrometer_count(m:l)==micrometer_count(m:seat_post_pilot_depth)+1000 Block {size:_,center:_}=>false ProfilePrism {outline:_,axis:_,length:_,center:_}=>false}))
+ count(filter(flat_map(filter(product.printed_chassis.cassette.printed_parts(),p=>p.id==id),p=>p.cuts),a=>match a {product.printed_chassis.assembly_geometry.RoundPrism {diameter:d,length:l,axis:_,center:_}=>std.measure.micrometer_count(m:d)==product.printed_chassis.printed_screw_fit.m3_pilot_diameter() && std.measure.micrometer_count(m:l)==std.measure.micrometer_count(m:product.printed_chassis.board_seat.seat_post_pilot_depth)+1000 product.printed_chassis.assembly_geometry.Block {size:_,center:_}=>false product.printed_chassis.assembly_geometry.ProfilePrism {outline:_,axis:_,length:_,center:_}=>false}))
 }
 test fn each_panel_carries_the_post_pilots_of_its_quarter_and_a_screw_each() -> Bool {
  panel_post_pilots(id:"P1")==2 && panel_post_pilots(id:"P2")==1 && panel_post_pilots(id:"P3")==3 && panel_post_pilots(id:"P4")==1
-  && count(filter(tray_parts(),p=>string_contains(s:p.id,pattern:"BOARD-M3-")))==count(seat_posts())
+  && count(filter(product.printed_chassis.tray.tray_parts(),p=>string_contains(s:p.id,pattern:"BOARD-M3-")))==count(product.printed_chassis.board_seat.seat_posts())
 }
 test fn the_board_support_interface_counts_the_posts() -> Bool {
- count(filter(interfaces(),i=>i.id=="board-support" && i.quantity==7))==1
+ count(filter(product.printed_chassis.cassette.interfaces(),i=>i.id=="board-support" && i.quantity==7))==1
 }
 
 test fn the_board_screw_head_is_the_iso_7045_m3_head() -> Bool {
- let r=iso_7045_m3
- let wrong=IsoPanHeadRow {thread:r.thread,head_diameter_max:r.head_diameter_max,head_height_max:micrometer(count: 1800),head_height_min:r.head_height_min,recess_h_penetration_max:r.recess_h_penetration_max,provenance:r.provenance}
- let heads=flat_map(filter(tray_parts(),p=>string_contains(s:p.id,pattern:"BOARD-M3-")),p=>filter(p.adds,a=>match a {RoundPrism {diameter:d,length:l,axis:_,center:_}=>micrometer_count(m:d)==5600 && micrometer_count(m:l)==2400 Block {size:_,center:_}=>false ProfilePrism {outline:_,axis:_,length:_,center:_}=>false}))
- iso_7045_row_closes(r:r) && !iso_7045_row_closes(r:wrong) && count(heads)==count(seat_posts())
+ let r=extdeps.iso.iso_7045.iso_7045_m3
+ let wrong=extdeps.iso.iso_7045.IsoPanHeadRow {thread:r.thread,head_diameter_max:r.head_diameter_max,head_height_max:std.measure.micrometer(count: 1800),head_height_min:r.head_height_min,recess_h_penetration_max:r.recess_h_penetration_max,provenance:r.provenance}
+ let heads=flat_map(filter(product.printed_chassis.tray.tray_parts(),p=>string_contains(s:p.id,pattern:"BOARD-M3-")),p=>filter(p.adds,a=>match a {product.printed_chassis.assembly_geometry.RoundPrism {diameter:d,length:l,axis:_,center:_}=>std.measure.micrometer_count(m:d)==5600 && std.measure.micrometer_count(m:l)==2400 product.printed_chassis.assembly_geometry.Block {size:_,center:_}=>false product.printed_chassis.assembly_geometry.ProfilePrism {outline:_,axis:_,length:_,center:_}=>false}))
+ extdeps.iso.iso_7045.iso_7045_row_closes(r:r) && !extdeps.iso.iso_7045.iso_7045_row_closes(r:wrong) && count(heads)==count(product.printed_chassis.board_seat.seat_posts())
 }
 
-fn carries_the_board_fastening(parts:List<AssemblyPart>,joints:List<MechanicalInterface>) -> Bool {
+fn carries_the_board_fastening(parts:std.types.List<product.printed_chassis.assembly_geometry.AssemblyPart>,joints:std.types.List<product.printed_chassis.assembly_geometry.MechanicalInterface>) -> Bool {
  let b=filter(joints,j=>j.id=="board-support")
  let screws=map(filter(parts,p=>string_contains(s:p.id,pattern:"BOARD-M3-")),p=>p.id)
- count(b)==1 && count(screws)==count(seat_posts())
-  && all(b,j=>match j.fastener {ScrewIntoPrintedPilotHole=>true _=>false} && j.quantity==count(seat_posts()) && all(screws,x=>any(j.members,m=>m==x)))
+ count(b)==1 && count(screws)==count(product.printed_chassis.board_seat.seat_posts())
+  && all(b,j=>match j.fastener {product.printed_chassis.assembly_geometry.ScrewIntoPrintedPilotHole=>true _=>false} && j.quantity==count(product.printed_chassis.board_seat.seat_posts()) && all(screws,x=>any(j.members,m=>m==x)))
 }
 test fn the_residential_root_carries_the_board_fastening_and_its_step() -> Bool {
- match residential_assembly() {
-  ResidentialAssemblyReady {parts:p,joints:j,connections:cs,pitch:_,cooling:_}=>carries_the_board_fastening(parts:p,joints:j)
-   && count(filter(assembly_steps(connections:cs,joints:j),x=>string_contains(s:x,pattern:"M3 x 8 pan-head screw")))==1
-  ResidentialAssemblyRefused {reason:_}=>false
+ match product.printed_chassis.residential_review.residential_assembly() {
+  product.printed_chassis.residential_review.ResidentialAssemblyReady {parts:p,joints:j,connections:cs,pitch:_,cooling:_}=>carries_the_board_fastening(parts:p,joints:j)
+   && count(filter(product.printed_chassis.cassette_review.assembly_steps(connections:cs,joints:j),x=>string_contains(s:x,pattern:"M3 x 8 pan-head screw")))==1
+  product.printed_chassis.residential_review.ResidentialAssemblyRefused {reason:_}=>false
  }
 }
 test fn the_rack_root_carries_the_board_fastening() -> Bool {
- match select_printable_assembly(root:CassetteRackReview) {
-  PrintableAssemblyReady {assembly:a}=>carries_the_board_fastening(parts:a.parts,joints:a.interfaces)
-  PrintableAssemblyRefused {reason:_}=>false
+ match product.printed_chassis.printable_assembly_selection.select_printable_assembly(root:product.printed_chassis.printable_assembly.CassetteRackReview) {
+  product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:a}=>carries_the_board_fastening(parts:a.parts,joints:a.interfaces)
+  product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:_}=>false
  }
 }
 
 test fn a_refused_seat_refuses_the_assembly_and_the_interface_names_why() -> Bool {
- let refused=BoardSeatRefused {cause:"seat-red-control"}
- let assembly_red=match residential_assembly_for(seat:refused) {ResidentialAssemblyRefused {reason:r}=>string_contains(s:r,pattern:"seat-red-control") _=>false}
- let interface_red=match board_support_interface_for(seat:refused).status {Unresolved=>string_contains(s:board_support_interface_for(seat:refused).requirement,pattern:"seat-red-control") && board_support_interface_for(seat:refused).quantity==0 _=>false}
- let real=match residential_assembly() {ResidentialAssemblyReady {parts:_,joints:_,connections:_,pitch:_,cooling:_}=>true _=>false}
+ let refused=product.printed_chassis.board_seat.BoardSeatRefused {cause:"seat-red-control"}
+ let assembly_red=match product.printed_chassis.residential_review.residential_assembly_for(seat:refused) {product.printed_chassis.residential_review.ResidentialAssemblyRefused {reason:r}=>string_contains(s:r,pattern:"seat-red-control") _=>false}
+ let interface_red=match product.printed_chassis.cassette.board_support_interface_for(seat:refused).status {product.printed_chassis.assembly_geometry.Unresolved=>string_contains(s:product.printed_chassis.cassette.board_support_interface_for(seat:refused).requirement,pattern:"seat-red-control") && product.printed_chassis.cassette.board_support_interface_for(seat:refused).quantity==0 _=>false}
+ let real=match product.printed_chassis.residential_review.residential_assembly() {product.printed_chassis.residential_review.ResidentialAssemblyReady {parts:_,joints:_,connections:_,pitch:_,cooling:_}=>true _=>false}
  assembly_red && interface_red && real
 }
 
 test fn the_selected_cassette_manifest_names_one_revision() -> Bool {
- match select_printable_assembly(root:ResidentialCassette) {
- PrintableAssemblyReady {assembly:a}=>{
-  let revisions=map(filter(a.presentation,kv=>kv.key=="revision"),kv=>serialize_json(v:kv.value))
-  cassette_revision=="10" && count(revisions)==1 && all(revisions,r=>r=="\"10\"") && string_contains(s:a.readme,pattern:"Cassette r10 review package")
+ match product.printed_chassis.printable_assembly_selection.select_printable_assembly(root:product.printed_chassis.printable_assembly.ResidentialCassette) {
+ product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:a}=>{
+  let revisions=map(filter(a.presentation,kv=>kv.key=="revision"),kv=>extdeps.languages.json.emit.serialize_json(v:kv.value))
+  product.printed_chassis.cassette.cassette_revision=="10" && count(revisions)==1 && all(revisions,r=>r=="\"10\"") && string_contains(s:a.readme,pattern:"Cassette r10 review package")
  }
- PrintableAssemblyRefused {reason:_}=>false
+ product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:_}=>false
  }
 }
 
-fn refuses_with(sel:PrintableAssemblySelection,cause:String) -> Bool {match sel {PrintableAssemblyRefused {reason:r}=>string_contains(s:r,pattern:cause) PrintableAssemblyReady {assembly:_}=>false}}
-fn ready(sel:PrintableAssemblySelection) -> Bool {match sel {PrintableAssemblyReady {assembly:_}=>true PrintableAssemblyRefused {reason:_}=>false}}
+fn refuses_with(sel:product.printed_chassis.printable_assembly.PrintableAssemblySelection,cause:String) -> Bool {match sel {product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:r}=>string_contains(s:r,pattern:cause) product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:_}=>false}}
+fn ready(sel:product.printed_chassis.printable_assembly.PrintableAssemblySelection) -> Bool {match sel {product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:_}=>true product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:_}=>false}}
 test fn both_cassette_roots_refuse_a_refused_seat() -> Bool {
- let refused=BoardSeatRefused {cause:"seat-red-control"}
- refuses_with(sel:cassette_root_selection(root:ResidentialCassette,seat:refused),cause:"seat-red-control")
-  && refuses_with(sel:cassette_root_selection(root:CassetteRackReview,seat:refused),cause:"seat-red-control")
-  && ready(sel:select_printable_assembly(root:ResidentialCassette)) && ready(sel:select_printable_assembly(root:CassetteRackReview))
+ let refused=product.printed_chassis.board_seat.BoardSeatRefused {cause:"seat-red-control"}
+ refuses_with(sel:product.printed_chassis.printable_assembly_selection.cassette_root_selection(root:product.printed_chassis.printable_assembly.ResidentialCassette,seat:refused),cause:"seat-red-control")
+  && refuses_with(sel:product.printed_chassis.printable_assembly_selection.cassette_root_selection(root:product.printed_chassis.printable_assembly.CassetteRackReview,seat:refused),cause:"seat-red-control")
+  && ready(sel:product.printed_chassis.printable_assembly_selection.select_printable_assembly(root:product.printed_chassis.printable_assembly.ResidentialCassette)) && ready(sel:product.printed_chassis.printable_assembly_selection.select_printable_assembly(root:product.printed_chassis.printable_assembly.CassetteRackReview))
 }
 
-fn emitter_refuses(r:CliWireResponse,cause:String) -> Bool {
- match r {CliWirePrintable {bytes:b,exit:e}=>string_contains(s:b,pattern:cause) && match e {ExitSuccess=>false ExitFailure {code:_,reason:_}=>true} CliWireUnprintable {cause:_}=>false}
+fn emitter_refuses(r:gunbc.cli_wire.CliWireResponse,cause:String) -> Bool {
+ match r {gunbc.cli_wire.CliWirePrintable {bytes:b,exit:e}=>string_contains(s:b,pattern:cause) && match e {std.process.ExitSuccess=>false std.process.ExitFailure {code:_,reason:_}=>true} gunbc.cli_wire.CliWireUnprintable {cause:_}=>false}
 }
 test fn every_rack_emitter_refuses_a_refused_seat() -> Bool {
- let refused=BoardSeatRefused {cause:"seat-red-control"}
- emitter_refuses(r:review_main_for(seat:refused),cause:"seat-red-control")
-  && emitter_refuses(r:program_main_for(seat:refused),cause:"seat-red-control")
-  && emitter_refuses(r:bundle_main_for(seat:refused),cause:"seat-red-control")
+ let refused=product.printed_chassis.board_seat.BoardSeatRefused {cause:"seat-red-control"}
+ emitter_refuses(r:product.printed_chassis.cassette_review.review_main_for(seat:refused),cause:"seat-red-control")
+  && emitter_refuses(r:product.printed_chassis.review_realization.program_main_for(seat:refused),cause:"seat-red-control")
+  && emitter_refuses(r:product.printed_chassis.review_realization.bundle_main_for(seat:refused),cause:"seat-red-control")
 }

@@ -1,29 +1,25 @@
 module test.claim.site_gunb_ai_site_witness
 
-import std.types { Bool, Int, List, String }
-import std.algebra { string_contains }
-import gunbc.site.gunb_ai_site { site_render, SiteRender, SiteRendered, SiteRenderRefused, SiteFile }
-import gunbc.site.gunb_ai_page { output_name }
 
-fn rendered_files() -> List<SiteFile> {
-  match site_render() {
-    SiteRendered { files } => files
-    SiteRenderRefused { path: _, reason: _ } => []
+fn rendered_files() -> std.types.List<gunbc.site.gunb_ai_site.SiteFile> {
+  match gunbc.site.gunb_ai_site.site_render() {
+    gunbc.site.gunb_ai_site.SiteRendered { files } => files
+    gunbc.site.gunb_ai_site.SiteRenderRefused { path: _, reason: _ } => []
   }
 }
 
-fn file_count(files: List<SiteFile>) -> Int {
+fn file_count(files: std.types.List<gunbc.site.gunb_ai_site.SiteFile>) -> Int {
   fold(files, init: 0, f: fn(acc, _) { acc + 1 })
 }
 
 fn index_bytes() -> String {
-  fold(rendered_files(), init: "", f: fn(acc, f) { if f.path == output_name { f.bytes } else { acc } })
+  fold(rendered_files(), init: "", f: fn(acc, f) { if f.path == gunbc.site.gunb_ai_page.output_name { f.bytes } else { acc } })
 }
 
 test fn witness_the_site_renders() -> Bool {
-  match site_render() {
-    SiteRendered { files: _ } => true
-    SiteRenderRefused { path: _, reason: _ } => false
+  match gunbc.site.gunb_ai_site.site_render() {
+    gunbc.site.gunb_ai_site.SiteRendered { files: _ } => true
+    gunbc.site.gunb_ai_site.SiteRenderRefused { path: _, reason: _ } => false
   }
 }
 
@@ -36,6 +32,6 @@ test fn witness_the_served_set_is_four_files_with_the_page_at_the_root() -> Bool
 
 test fn witness_every_served_asset_is_linked_by_the_page() -> Bool {
   let page = index_bytes()
-  all(rendered_files(), f => f.path == output_name
-    || string_contains(s: page, pattern: join(["\"", f.path, "\""], "")))
+  all(rendered_files(), f => f.path == gunbc.site.gunb_ai_page.output_name
+    || std.algebra.string_contains(s: page, pattern: join(["\"", f.path, "\""], "")))
 }

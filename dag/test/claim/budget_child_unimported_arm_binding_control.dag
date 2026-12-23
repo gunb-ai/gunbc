@@ -1,32 +1,28 @@
 module test.claim.budget_child_unimported_arm_binding_control
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.measure { Memory, One, byte_size }
-import extdeps.accounting.budget { Appropriation }
-import product.budget_tree { BudgetChild, BudgetNode, budget_child_named }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn appr(n: std.nat.Nat) -> Appropriation<Memory, One> {
-  Appropriation { ceiling: byte_size(count: n) }
+fn appr(n: std.nat.Nat) -> extdeps.accounting.budget.Appropriation<std.measure.Memory, std.measure.One> {
+  extdeps.accounting.budget.Appropriation { ceiling: std.measure.byte_size(count: n) }
 }
 
-fn leaf(name: String) -> BudgetNode {
-  BudgetNode { name: name, appropriation: appr(n: 10), claims: [], children: [] }
+fn leaf(name: String) -> product.budget_tree.BudgetNode {
+  product.budget_tree.BudgetNode { name: name, appropriation: appr(n: 10), claims: [], children: [] }
 }
 
-fn root() -> BudgetNode {
-  BudgetNode { name: "root", appropriation: appr(n: 100), claims: [], children: [leaf(name: "a")] }
+fn root() -> product.budget_tree.BudgetNode {
+  product.budget_tree.BudgetNode { name: "root", appropriation: appr(n: 100), claims: [], children: [leaf(name: "a")] }
 }
 
-fn classify_missing_first(child: BudgetChild) -> String {
+fn classify_missing_first(child: product.budget_tree.BudgetChild) -> String {
   match child {
     BudgetChildMissing => "missing"
     BudgetChildFound { node: _ } => "found"
   }
 }
 
-fn classify_found_first(child: BudgetChild) -> String {
+fn classify_found_first(child: product.budget_tree.BudgetChild) -> String {
   match child {
     BudgetChildFound { node: _ } => "found"
     BudgetChildMissing => "missing"
@@ -34,17 +30,17 @@ fn classify_found_first(child: BudgetChild) -> String {
 }
 
 test fn absent_missing_first_is_missing() -> Bool {
-  classify_missing_first(child: budget_child_named(node: root(), name: "nope")) == "missing"
+  classify_missing_first(child: product.budget_tree.budget_child_named(node: root(), name: "nope")) == "missing"
 }
 
 test fn present_missing_first_is_found() -> Bool {
-  classify_missing_first(child: budget_child_named(node: root(), name: "a")) == "found"
+  classify_missing_first(child: product.budget_tree.budget_child_named(node: root(), name: "a")) == "found"
 }
 
 test fn absent_found_first_is_missing() -> Bool {
-  classify_found_first(child: budget_child_named(node: root(), name: "nope")) == "missing"
+  classify_found_first(child: product.budget_tree.budget_child_named(node: root(), name: "nope")) == "missing"
 }
 
 test fn present_found_first_is_found() -> Bool {
-  classify_found_first(child: budget_child_named(node: root(), name: "a")) == "found"
+  classify_found_first(child: product.budget_tree.budget_child_named(node: root(), name: "a")) == "found"
 }
