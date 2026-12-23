@@ -2,11 +2,15 @@ module gunbc.instruments.interpreted_serve_restart_cost_probe
 
 
 import std.types { String, Int, Bool, List }
-import std.algebra { Cons, Empty, string_contains, length }
+import std.algebra { Cons, Empty, string_contains, length, list_at_optional }
 import std.host_text { starts_with, string_split_on }
 import std.optional { Optional, Present, Absent, optional_present, optional_absent }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import gunbc.instrument_targets { interpreted_serve_restart_cost_cases }
+import gunbc.roadmap.roadmap_serve {
+  interpreted_serve_probe_listing_refused_phrase,
+  interpreted_serve_probe_subject_refused_phrase,
+}
 
 
 fn interpreted_serve_probe_admit_fn_for_entry(entry: String) -> String {
@@ -430,10 +434,39 @@ fn verdict_over(
           boot2_measurements: boot2_measurements,
         )
       } else {
-        memory_verdict(
-          boot1_measurements: boot1_measurements,
-          boot2_measurements: boot2_measurements,
-        )
+        if case == "resting-memory" {
+          memory_verdict(
+            boot1_measurements: boot1_measurements,
+            boot2_measurements: boot2_measurements,
+          )
+        } else {
+          if case == "root-listing-refused" {
+            listing_verdict(
+              requests: requests,
+              boot1_statuses: boot1_statuses,
+              boot1_bodies: boot1_bodies,
+              boot1_reread_statuses: boot1_reread_statuses,
+              boot1_reread_bodies: boot1_reread_bodies,
+              boot2_statuses: boot2_statuses,
+              boot2_bodies: boot2_bodies,
+              boot2_reread_statuses: boot2_reread_statuses,
+              boot2_reread_bodies: boot2_reread_bodies,
+              arms: arms,
+            )
+          } else {
+            ExitFailure {
+              code: 2,
+              reason: concat(
+                [
+                  "interpreted-serve-restart-cost: SUBJECT-UNREACHED the case ",
+                  case,
+                  " has no verdict arm in this reader: the binding row and the reader disagree about what this run claims",
+                ],
+                "",
+              ),
+            }
+          }
+        }
       }
     }
   }
@@ -636,6 +669,199 @@ fn ready_verdict(
       }
     } else {
       ExitSuccess
+    }
+  }
+}
+
+fn status_at(statuses: List<Int>, index: Int) -> Int {
+  match list_at_optional(xs: statuses, index: index) {
+    Present { value: status } => status
+    Absent => -1
+  }
+}
+
+fn listing_body_names_refusal(body: String) -> Bool {
+  string_contains(s: body, pattern: interpreted_serve_probe_listing_refused_phrase())
+    || string_contains(s: body, pattern: interpreted_serve_probe_subject_refused_phrase())
+}
+
+fn listing_body_is_healthz(path: String) -> Bool {
+  path == "/healthz"
+}
+
+fn listing_fault_at(
+  requests: List<String>,
+  statuses: List<Int>,
+  bodies: List<String>,
+  at: Int,
+  who: String,
+) -> Optional<String> {
+  match list_at_optional(xs: requests, index: at) {
+    Absent => optional_absent()
+    Present { value: path } =>
+      if at >= statuses |> length {
+        optional_present(
+          concat(
+            [
+              who,
+              " never answered ",
+              path,
+              ": a door that dies or stalls mid-exchange answers no refusal either",
+            ],
+            "",
+          )
+        )
+      } else {
+        let status = status_at(statuses: statuses, index: at)
+        let body = match list_at_optional(xs: bodies, index: at) {
+          Absent => ""
+          Present { value: b } => b
+        }
+        if listing_body_is_healthz(path: path) {
+          if status == 200 {
+            optional_absent()
+          } else {
+            optional_present(
+              concat(
+                [
+                  who,
+                  " answered ",
+                  to_string(value: status),
+                  " on /healthz, which this door answers before evaluation and no plant reaches",
+                ],
+                "",
+              )
+            )
+          }
+        } else if status == 503 && listing_body_names_refusal(body: body) {
+          optional_absent()
+        } else {
+          optional_present(
+            concat(
+              [
+                who,
+                " answered ",
+                to_string(value: status),
+                " on ",
+                path,
+                "; a planted non-directory root must be answered with the listing refusal, cause-carrying; body: ",
+                body,
+              ],
+              "",
+            )
+          )
+        }
+      }
+  }
+}
+
+fn listing_refusals_counted(
+  requests: List<String>,
+  statuses: List<Int>,
+  bodies: List<String>,
+  at: Int,
+  seen: Int,
+) -> Int {
+  match list_at_optional(xs: requests, index: at) {
+    Absent => seen
+    Present { value: path } =>
+      if at >= statuses |> length {
+        seen
+      } else {
+        let status = status_at(statuses: statuses, index: at)
+        let body = match list_at_optional(xs: bodies, index: at) {
+          Absent => ""
+          Present { value: b } => b
+        }
+        let counted = if ! listing_body_is_healthz(path: path)
+          && status == 503
+          && listing_body_names_refusal(body: body) {
+          seen + 1
+        } else {
+          seen
+        }
+        listing_refusals_counted(
+          requests: requests,
+          statuses: statuses,
+          bodies: bodies,
+          at: at + 1,
+          seen: counted,
+        )
+      }
+  }
+}
+
+fn listing_verdict(
+  requests: List<String>,
+  boot1_statuses: List<Int>,
+  boot1_bodies: List<String>,
+  boot1_reread_statuses: List<Int>,
+  boot1_reread_bodies: List<String>,
+  boot2_statuses: List<Int>,
+  boot2_bodies: List<String>,
+  boot2_reread_statuses: List<Int>,
+  boot2_reread_bodies: List<String>,
+  arms: String,
+) -> ProcessExit {
+  if ! string_contains(s: arms, pattern: "planted a non-directory in place of the staged instance root") {
+    ExitFailure {
+      code: 2,
+      reason: "interpreted-serve-restart-cost: SUBJECT-UNREACHED the root-listing-refused case ran while the arms text does not state the plant: the verdict would judge an answer no fixture planted",
+    }
+  } else if boot1_statuses |> length == 0 || boot2_statuses |> length == 0 {
+    ExitFailure {
+      code: 2,
+      reason: "interpreted-serve-restart-cost: SUBJECT-UNREACHED one of the starts answered no request at all: nothing was refused, so nothing was judged",
+    }
+  } else {
+    match listing_fault_at(requests: requests, statuses: boot1_statuses, bodies: boot1_bodies, at: 0, who: "the fresh start") {
+      Present { value: cause } => ExitFailure {
+        code: 1,
+        reason: concat(["interpreted-serve-restart-cost: DID-NOT-HOLD ", cause], ""),
+      }
+      Absent =>
+        match listing_fault_at(requests: requests, statuses: boot2_statuses, bodies: boot2_bodies, at: 0, who: "the stored product") {
+          Present { value: cause } => ExitFailure {
+            code: 1,
+            reason: concat(["interpreted-serve-restart-cost: DID-NOT-HOLD ", cause], ""),
+          }
+          Absent =>
+            match listing_fault_at(requests: requests, statuses: boot1_reread_statuses, bodies: boot1_reread_bodies, at: 0, who: "the fresh start's reread") {
+              Present { value: cause } => ExitFailure {
+                code: 1,
+                reason: concat(["interpreted-serve-restart-cost: DID-NOT-HOLD ", cause], ""),
+              }
+              Absent =>
+                match listing_fault_at(requests: requests, statuses: boot2_reread_statuses, bodies: boot2_reread_bodies, at: 0, who: "the restart's reread") {
+                  Present { value: cause } => ExitFailure {
+                    code: 1,
+                    reason: concat(["interpreted-serve-restart-cost: DID-NOT-HOLD ", cause], ""),
+                  }
+                  Absent =>
+                    if listing_refusals_counted(
+                        requests: requests,
+                        statuses: boot1_statuses,
+                        bodies: boot1_bodies,
+                        at: 0,
+                        seen: 0,
+                      ) == 0
+                      || listing_refusals_counted(
+                          requests: requests,
+                          statuses: boot2_statuses,
+                          bodies: boot2_bodies,
+                          at: 0,
+                          seen: 0,
+                        ) == 0 {
+                      ExitFailure {
+                        code: 1,
+                        reason: "interpreted-serve-restart-cost: DID-NOT-HOLD no answer on a start named the listing refusal: the carrier concluded an absence from the failed listing instead of refusing with its cause",
+                      }
+                    } else {
+                      ExitSuccess
+                    }
+                }
+            }
+        }
     }
   }
 }
