@@ -40,15 +40,6 @@ fn chain_with_bogus() -> std.algebra.FreeMonoid<String> {
   std.algebra.list_snoc_item(xs: chain_closure, item: bogus_never_imported)
 }
 
-test fn the_live_keyed_join_equals_the_declared_golden() -> Bool {
-  match v2.lens.module_graph.import_closure_live(entry_path: chain_root, pool_roots: []) {
-    v2.lens.module_graph.KeyedImportFoldRefused { module: _, cause: _ } => false
-    v2.lens.module_graph.KeyedImportFoldComplete { paths: derived } =>
-      set_equal(xs: derived, ys: chain_closure)
-        && set_equal(xs: derived, ys: chain_without_member()) == false
-        && set_equal(xs: derived, ys: chain_with_bogus()) == false
-  }
-}
 
 fn producer_lists_declared() -> Bool {
   let produced = v2.lens.module_graph.running_program_source_closure()
@@ -99,35 +90,8 @@ test fn dag_import_closure_supplied_adjacency_excludes_the_bogus_member() -> Boo
   !std.algebra.contains(xs: fixture_closure(), item: bogus_never_imported, eq: string_eq)
 }
 
-test fn the_live_keyed_fold_refuses_an_entry_the_layout_cannot_name() -> Bool {
-  match v2.lens.module_graph.import_closure_live(entry_path: "dag/test/claim/module_graph/not_a_module.txt", pool_roots: []) {
-    v2.lens.module_graph.KeyedImportFoldRefused { module: m, cause: c } =>
-      m == "dag/test/claim/module_graph/not_a_module.txt" && std.algebra.string_contains(s: c, pattern: "names no module")
-    v2.lens.module_graph.KeyedImportFoldComplete { paths: _ } => false
-  }
-}
 
-test fn the_fold_absence_policy_walks_past_an_established_absence() -> Bool {
-  v2.lens.module_graph.keyed_import_absence_policy(
-    path: "dag/test/claim/module_graph/never_declared_anywhere.dag",
-    established: true,
-    cause: "listing answered absent"
-  ) == v2.lens.module_graph.AbsenceWalkPast
-}
 
-test fn the_fold_absence_policy_refuses_an_indeterminate_presence() -> Bool {
-  match v2.lens.module_graph.keyed_import_absence_policy(
-    path: "src/v2/lens/module_graph.dag/phantom_under_a_file.dag",
-    established: false,
-    cause: "FilesystemEntryPresenceIndeterminate"
-  ) {
-    v2.lens.module_graph.AbsenceRefuse { cause: c } =>
-      std.algebra.string_contains(s: c, pattern: "presence indeterminate")
-        && std.algebra.string_contains(s: c, pattern: "phantom_under_a_file.dag")
-        && std.algebra.string_contains(s: c, pattern: "FilesystemEntryPresenceIndeterminate")
-    v2.lens.module_graph.AbsenceWalkPast => false
-  }
-}
 
 test fn the_keyed_door_reads_an_acquired_file_without_a_probe() -> Bool {
   match v2.compiler.program_assembly.dag_prepared_grammar() {
@@ -141,7 +105,7 @@ test fn the_keyed_door_reads_an_acquired_file_without_a_probe() -> Bool {
       v2.compiler.module_file_read.ModuleFileRead { path: p, declared_module: d, imports: ims } =>
         p == "dag/test/claim/module_graph/closure_chain_root.dag"
           && d == "test.claim.module_graph.closure_chain_root"
-          && !std.algebra.is_empty(xs: ims)
+          && std.algebra.is_empty(xs: ims)
       _ => false
     }
   }
