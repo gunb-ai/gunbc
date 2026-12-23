@@ -1475,8 +1475,8 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     // subject that could not be read, one disposition row per mounted row, the summary sentence, and the
     // sentence saying which door an arm's receipt came from.
     const SUBJECT_TEMPLATES: &str = "interpreted_serve_probe_subject_templates_for_entry";
-    const SUBJECT_SOURCE: &str = "interpreted_serve_probe_subject_source_for_template";
-    const SUBJECT_OF: &str = "interpreted_serve_probe_subject_of";
+    const SUBJECT_BINDING_ROWS: &str = "interpreted_serve_probe_subject_binding_rows";
+    const BOUND_SUBJECT_PATHS: &str = "interpreted_serve_probe_bound_subject_paths";
     const SUBJECT_REFUSAL: &str = "interpreted_serve_probe_subject_refusal";
     const DISPOSITION_ROWS: &str = "interpreted_serve_probe_disposition_rows";
     const COVERAGE: &str = "interpreted_serve_probe_coverage_summary";
@@ -1510,8 +1510,8 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
             JUDGE,
             REPORT,
             SUBJECT_TEMPLATES,
-            SUBJECT_SOURCE,
-            SUBJECT_OF,
+            SUBJECT_BINDING_ROWS,
+            BOUND_SUBJECT_PATHS,
             SUBJECT_REFUSAL,
             DISPOSITION_ROWS,
             COVERAGE,
@@ -1816,68 +1816,59 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
     if let Err(outcome) = door1.send(&requests) {
         return outcome;
     }
-    let mut bound: Vec<String> = Vec::new();
-    // ONE ROW PER TEMPLATE, handed to the reader with the disposition request: `{template}|{path}` when the
-    // subject was read from a document this arm fetched, `{template}|` when the served state carried no
-    // subject of the right kind. The reader's disposition row for a compared-subject case is written from
-    // THIS and nothing else, so the report cannot say a case was compared and also that it could not be
-    // bound -- which is what the two independent derivations did on srv1 on 2026-12-13.
-    let mut binding_rows: Vec<String> = Vec::new();
-    for template in &templates {
-        let source = match one_string(
-            need!(ask_one_arg(SUBJECT_SOURCE, template)),
-            "the subject's source route",
-        ) {
-            Ok(source) => source,
-            Err(cause) => {
-                return InvocationOutcome {
-                    termination: InvocationTermination::InvocationRefused,
-                    message: format!("{label_name}: {cause}"),
-                };
-            }
+    // THE SUBJECT BINDING IS THE READER'S, IN ONE DERIVATION: the host hands the served templates and the
+    // served answers to gunbc.instruments.interpreted_serve_parity_probe and asks for the rows
+    // (`interpreted_serve_probe_subject_binding_rows`) and the bound paths
+    // (`interpreted_serve_probe_bound_subject_paths`), both derived from that module's
+    // `interpreted_serve_probe_subject_binding`. A path appears exactly where that derivation read a subject of
+    // the case's kind out of the answer served for the case's own source_route, so the report can never say a
+    // case was compared and also that it could not be bound -- the two independent derivations that
+    // contradicted each other on srv1 on 2026-12-13 are gone with this loop.
+    let ask_binding = |function: &str,
+                       templates: &[String],
+                       requests: &[String],
+                       answers: &[String]|
+     -> Result<crate::v1_interpreter::Value, String> {
+        let list = |name: &str, values: &[String]| {
+            (
+                Some(name.to_string()),
+                crate::v1_interpreter::list_value(
+                    values
+                        .iter()
+                        .map(|value| crate::v1_interpreter::str_value(value))
+                        .collect::<Vec<_>>(),
+                ),
+            )
         };
-        let body_at = requests.iter().position(|p| *p == source);
-        let answer = match body_at {
-            Some(index) => door1.bodies.get(index).cloned(),
-            None => None,
-        };
-        match answer {
-            None => binding_rows.push(format!("{template}|")),
-            Some(body) => {
-                let binding = crate::v1_interpreter::evaluate_entry(
-                    &ctx,
-                    SUBJECT_OF,
-                    &[
-                        (
-                            Some("template".to_string()),
-                            crate::v1_interpreter::str_value(template),
-                        ),
-                        (
-                            Some("body".to_string()),
-                            crate::v1_interpreter::str_value(&body),
-                        ),
-                    ],
-                );
-                match binding {
-                    Err(cause) => {
-                        return InvocationOutcome {
-                            termination: InvocationTermination::InvocationRefused,
-                            message: format!(
-                                "{label_name}: {READER} {SUBJECT_OF} failed for {template}: {cause}"
-                            ),
-                        };
-                    }
-                    Ok(value) => match present_value(&ctx, &value).and_then(|v| text(v)) {
-                        Some(path) => {
-                            bound.push(path.clone());
-                            binding_rows.push(format!("{template}|{path}"));
-                        }
-                        None => binding_rows.push(format!("{template}|")),
-                    },
-                }
-            }
-        }
-    }
+        crate::v1_interpreter::evaluate_entry(
+            &ctx,
+            function,
+            &[
+                list("templates", templates),
+                list("requests", requests),
+                list("answers", answers),
+            ],
+        )
+        .map_err(|cause| format!("{label_name}: {READER} {function} failed: {cause}"))
+    };
+    let binding_rows: Vec<String> = need!(a_string_list(
+        need!(ask_binding(
+            SUBJECT_BINDING_ROWS,
+            &templates,
+            &requests,
+            &door1.bodies
+        )),
+        "the probe's subject binding rows"
+    ));
+    let bound: Vec<String> = need!(a_string_list(
+        need!(ask_binding(
+            BOUND_SUBJECT_PATHS,
+            &templates,
+            &requests,
+            &door1.bodies
+        )),
+        "the probe's bound subject paths"
+    ));
     if let Err(outcome) = door1.send(&bound) {
         return outcome;
     }
@@ -1910,10 +1901,9 @@ fn run_interpreted_serve_program(entry: &'static str) -> InvocationOutcome {
         }
     };
     // THE DISPOSITION ROWS, AND NOTHING ELSE, SAY WHAT EACH CASE WAS. The reader writes a compared-subject
-    // row from the host's own binding result (one `{template}|{path}` row per template, `{template}|` when no
-    // subject of the right kind was served), so a case is reported as compared exactly when a path was bound
-    // and sent to both arms, and as NOT RUN exactly when it was not -- the two independent derivations that
-    // contradicted each other on srv1 (2026-12-13) are gone with this argument.
+    // row from the binding it derived itself (`interpreted_serve_probe_subject_binding` above): a case is
+    // reported as compared exactly when that derivation bound a path and both arms received it, and as NOT
+    // RUN exactly when it did not.
     let disposition_rows = need!(a_string_list(
         need!(crate::v1_interpreter::evaluate_entry(
             &ctx,
