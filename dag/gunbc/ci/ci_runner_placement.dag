@@ -341,7 +341,7 @@ fn host_partition_given(offer: gunbc.ci.ci_fleet.ComputeOffer, facts: gunbc.runn
 fn host_partition_with_session_slice(
   offer: gunbc.ci.ci_fleet.ComputeOffer,
   facts: gunbc.runner.runner_slot_allocation.HostWidthFacts,
-  cpu: CpuFacts,
+  cpu: extdeps.cpu.types.CpuFacts,
   host_id: product.host_identity.HostIdentity,
   host_ram: std.measure.ByteSize,
   headroom: std.measure.ByteSize,
@@ -372,7 +372,7 @@ fn host_partition_at_width(
   offer: gunbc.ci.ci_fleet.ComputeOffer,
   facts: gunbc.runner.runner_slot_allocation.HostWidthFacts,
   slots: Int,
-  cpu: CpuFacts,
+  cpu: extdeps.cpu.types.CpuFacts,
   host_id: product.host_identity.HostIdentity,
   host_ram: std.measure.ByteSize,
   headroom: std.measure.ByteSize,
@@ -417,7 +417,7 @@ fn host_partition_at_width(
   }
 }
 
-fn runner_deployment_at_width(offer: gunbc.ci.ci_fleet.ComputeOffer, admission: HostMemoryAdmission, host_id: product.host_identity.HostIdentity, cpu: CpuFacts, host_ram: std.measure.ByteSize, session_pool: std.measure.ByteSize, slots: Int) -> HostRunnerDeploymentStanding {
+fn runner_deployment_at_width(offer: gunbc.ci.ci_fleet.ComputeOffer, admission: HostMemoryAdmission, host_id: product.host_identity.HostIdentity, cpu: extdeps.cpu.types.CpuFacts, host_ram: std.measure.ByteSize, session_pool: std.measure.ByteSize, slots: Int) -> HostRunnerDeploymentStanding {
   if slots == 0 {
     refuse_host(host: host_id, cause: ZeroRunnerWidth)
   } else {
@@ -425,7 +425,7 @@ fn runner_deployment_at_width(offer: gunbc.ci.ci_fleet.ComputeOffer, admission: 
   }
 }
 
-fn runner_deployment_at_nonzero_width(offer: gunbc.ci.ci_fleet.ComputeOffer, admission: HostMemoryAdmission, host_id: product.host_identity.HostIdentity, cpu: CpuFacts, host_ram: std.measure.ByteSize, session_pool: std.measure.ByteSize, slots: Int) -> HostRunnerDeploymentStanding {
+fn runner_deployment_at_nonzero_width(offer: gunbc.ci.ci_fleet.ComputeOffer, admission: HostMemoryAdmission, host_id: product.host_identity.HostIdentity, cpu: extdeps.cpu.types.CpuFacts, host_ram: std.measure.ByteSize, session_pool: std.measure.ByteSize, slots: Int) -> HostRunnerDeploymentStanding {
   match host_cpu_allocation(threads: extdeps.cpu.cpu_facts_threads(cpu: cpu), reserve: gunbc.fleet.fleet_host_budget.host_cpu_reserve_threads, host_ram: host_ram, session_pool: session_pool, slots: slots) {
     HostCpuAllocationRefused { reason: ar } =>
       refuse_host(host: host_id, cause: HostCpuAllocationUnchargeable { cause: ar })
