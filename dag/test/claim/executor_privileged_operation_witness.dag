@@ -5,7 +5,7 @@ module test.claim.executor_privileged_operation_witness
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn srv3_runner_host_sudoers_artifact() -> gunbc.generated_artifact.GeneratedArtifact {
-  gunbc.generated_artifact.RunnerHostSudoersArtifact { host: gunbc.fleet.fleet_host_identity.operator_host_srv3 }
+  gunbc.generated_artifact.RunnerHostSudoersArtifact { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a }
 }
 
 fn runner_host_sudoers_bytes(host: product.host_identity.HostIdentity) -> String {
@@ -16,21 +16,21 @@ fn runner_host_sudoers_bytes(host: product.host_identity.HostIdentity) -> String
 }
 
 fn srv3_runner_host_sudoers() -> String {
-  runner_host_sudoers_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+  runner_host_sudoers_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
 }
 
 test fn witness_srv3_sudoers_is_an_enrolled_generated_artifact() -> Bool {
   gunbc.generated_artifact_registry.registry_contains(a: srv3_runner_host_sudoers_artifact())
     && gunbc.generated_artifact.artifact_path(a: srv3_runner_host_sudoers_artifact())
-      == "provisioning/srv3/gunbc-ghrunner.sudoers"
+      == join(["provisioning/", gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, "/gunbc-ghrunner.sudoers"], "")
     && gunbc.generated_artifact.artifact_is_committed(a: srv3_runner_host_sudoers_artifact())
 }
 
 test fn witness_rendered_header_names_the_hosts_own_artifact_path() -> Bool {
-  string_contains(s: srv3_runner_host_sudoers(), pattern: "provisioning/srv3/gunbc-ghrunner.sudoers")
+  string_contains(s: srv3_runner_host_sudoers(), pattern: join(["provisioning/", gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, "/gunbc-ghrunner.sudoers"], ""))
     && !string_contains(
-      s: runner_host_sudoers_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_srv1),
-      pattern: "provisioning/srv3/",
+      s: runner_host_sudoers_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318),
+      pattern: join(["provisioning/", gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, "/"], ""),
     )
 }
 
@@ -98,7 +98,7 @@ test fn witness_population_tracks_the_slot_roster() -> Bool {
 }
 test fn witness_fabric_slice_cpu_quota_grant_is_the_declared_directive() -> Bool {
   let cells = gunbc.runner.runner_host_grants.fabric_cell_host_slots(spec: gunbc.runner.runner_host_deploy.runner_host_spec_of(deploy: wt_srv1_deploy()))
-  let body = runner_host_sudoers_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+  let body = runner_host_sudoers_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
   cells.length() > 0
     && string_contains(s: body, pattern: "ALL=(root) NOPASSWD:")
     && all(cells, c =>
@@ -135,11 +135,11 @@ fn bound_covers(host: product.host_identity.HostIdentity, bound: Int) -> Bool {
 
 test fn witness_teardown_grant_bound_covers_every_committed_width_exactly() -> Bool {
   let bound = gunbc.runner.runner_host_grants.runner_slot_teardown_grant_index_bound
-  let dirs = gunbc.runner.runner_host_grants.runner_slot_grammar_dirs_to_bound(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, bound: bound)
-  bound_covers(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, bound: bound)
-    && bound_covers(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, bound: bound)
-    && bound_covers(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, bound: bound)
-    && bound_covers(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, bound: bound)
+  let dirs = gunbc.runner.runner_host_grants.runner_slot_grammar_dirs_to_bound(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, bound: bound)
+  bound_covers(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, bound: bound)
+    && bound_covers(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, bound: bound)
+    && bound_covers(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, bound: bound)
+    && bound_covers(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, bound: bound)
     && bound >= 12
     && dirs.length() == bound
     && any(dirs, d => (d as String) == "/opt/actions-runner/srv2-12")
@@ -212,14 +212,14 @@ fn wt_missing_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
 }
 
 fn wt_srv1_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
-  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     Present { value: d } => d
     Absent => wt_missing_deploy()
   }
 }
 
 fn wt_srv3_deploy() -> gunbc.runner.runner_host_deploy.RunnerHostDeploy {
-  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     Present { value: d } => d
     Absent => wt_missing_deploy()
   }

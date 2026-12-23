@@ -88,7 +88,7 @@ fn join_is_mask(op: gunbc.executor_privileged_operation.ExecutorPrivilegedOperat
 }
 
 test fn every_sudo_line_srv1_apply_emits_is_granted() -> Bool {
-  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     Absent => false
     Present { value: d } =>
       join_ungranted(text: join_apply_text(deploy: d), ops: gunbc.runner.runner_host_grants.runner_host_privileged_operations(deploy: d)) == []
@@ -97,7 +97,7 @@ test fn every_sudo_line_srv1_apply_emits_is_granted() -> Bool {
 }
 
 test fn the_membership_removal_arm_masks_inside_the_authorization_and_withholds_outside_it() -> Bool {
-  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     Absent => false
     Present { value: d } =>
       let t = join_unquoted(l: join_apply_text(deploy: d))
@@ -107,7 +107,7 @@ test fn the_membership_removal_arm_masks_inside_the_authorization_and_withholds_
 }
 
 test fn a_removed_member_outside_the_authorization_is_not_masked() -> Bool {
-  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     Absent => false
     Present { value: d } =>
       let t = join_unquoted(l: join_apply_text(deploy: d))
@@ -117,7 +117,7 @@ test fn a_removed_member_outside_the_authorization_is_not_masked() -> Bool {
 }
 
 test fn a_candidate_outside_the_hosts_grants_is_withheld_and_not_masked() -> Bool {
-  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     Absent => false
     Present { value: d } =>
       let t = join_unquoted(l: join_foreign_apply_text(deploy: d))
@@ -127,19 +127,19 @@ test fn a_candidate_outside_the_hosts_grants_is_withheld_and_not_masked() -> Boo
 }
 
 test fn the_mask_grants_are_exactly_the_hosts_maskable_units() -> Bool {
-  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     Absent => false
     Present { value: d } =>
       let masks = filter(gunbc.runner.runner_host_grants.runner_host_privileged_operations(deploy: d), op => join_is_mask(op: op))
       count(masks) > 0
-        && count(masks) == count(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_srv1))
-        && all(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), u =>
+        && count(masks) == count(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318))
+        && all(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), u =>
           count(filter(masks, op => join_grant_words(op: op) == concat("sudo -n /usr/bin/systemctl mask --now ", u as String))) == 1)
   }
 }
 
 test fn removing_the_mask_grant_for_a_masked_unit_reds_the_join() -> Bool {
-  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     Absent => false
     Present { value: d } =>
       let ops = gunbc.runner.runner_host_grants.runner_host_privileged_operations(deploy: d)
@@ -149,7 +149,7 @@ test fn removing_the_mask_grant_for_a_masked_unit_reds_the_join() -> Bool {
 }
 
 test fn removing_the_non_mask_grants_reds_the_join() -> Bool {
-  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_host_deploy.admitted_deploy_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     Absent => false
     Present { value: d } =>
       count(join_ungranted(text: join_apply_text(deploy: d), ops: filter(gunbc.runner.runner_host_grants.runner_host_privileged_operations(deploy: d), op => join_is_mask(op: op)))) > 0
