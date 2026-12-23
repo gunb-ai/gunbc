@@ -14046,7 +14046,7 @@ fn infer_item(item: v1.std.core.Node, scope: InferScope, data_values: List<v1.st
   }
   else {
     let child_results = item.children |> map(c => infer_item(item: c, scope: scope, data_values: data_values))
-    let service_rest_demand_emissions = if item.module_item_kind == v1.std.core.ModuleItemService && item.children |> any(c => service_operation_is_rest(op: c, service: item, source_indices: scope.type_env.source_indices)) {
+    let service_rest_demand_emissions = if service_is_rest_declared(item: item, source_indices: scope.type_env.source_indices) {
       infer_emissions_of_provider_demand(demand: rest_carrier_demand(site_span: item.span))
     } else {
       infer_emissions_empty()
@@ -14142,7 +14142,6 @@ fn realization_row_edges(item: v1.std.core.Node, source_indices: Map<String, v1.
 type RuntimeKeyReader =
     WireContractShape { name: String }
   | DeclaredKeyRow { name: String, reader_module: String, row_name: String }
-  | RestCarrier { name: String }
   | OperationReference { name: String }
 
 data runtime_key_readers: List<RuntimeKeyReader> = [
@@ -14153,7 +14152,6 @@ data runtime_key_readers: List<RuntimeKeyReader> = [
   DeclaredKeyRow { name: "loaded_index_runtime_named_handler_approval_broker", reader_module: "gunbc.auth.approval_broker_ingress", row_name: "approval_broker_ingress_served_handlers" },
   DeclaredKeyRow { name: "loaded_index_runtime_named_handler_serve_seam", reader_module: "test.fixture.serve_seam_ingress", row_name: "serve_seam_ingress_served_handlers" },
   DeclaredKeyRow { name: "witness_frame_host_reads", reader_module: "v2.std.witness_evaluation", row_name: "witness_frame_host_reads" },
-  RestCarrier { name: "rest_result_carrier" },
   OperationReference { name: "operation_reference_service" },
 ]
 
@@ -14195,11 +14193,6 @@ fn service_is_rest_declared(item: v1.std.core.Node, source_indices: Map<String, 
   }
 }
 
-fn graph_has_rest_service(modules: List<v1.compiler.resolve.ResolvedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  let items = fold(modules, init: [], f: (acc, m) => concat(acc, v1.std.core.module_items(n: m.module)))
-  items |> filter(i => service_is_rest_declared(item: i, source_indices: source_indices)) |> count != 0
-}
-
 fn runtime_key_reader_seed_names(modules: List<v1.compiler.resolve.ResolvedModule>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
   fold(runtime_key_readers, init: [], f: (acc, r) =>
     match r {
@@ -14210,8 +14203,7 @@ fn runtime_key_reader_seed_names(modules: List<v1.compiler.resolve.ResolvedModul
           Absent => acc
           Present { value: row } => concat(acc, concat(list_push(acc: [], item: v1.std.core.authored_name_at(source_indices: source_indices, node: row)), flat_map(runtime_key_declared_row_keys(row: row), key => realization_name_variants(name: key))))
         }
-      RestCarrier { name: _ } => acc      OperationReference { name: _ } => acc
-    })
+      OperationReference { name: _ } => acc    })
 }
 
 fn runtime_key_reader_row_edges(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<RealizationEdge> {
@@ -14225,8 +14217,7 @@ fn runtime_key_reader_row_edges(item: v1.std.core.Node, source_indices: Map<Stri
         } else {
           acc
         }
-      RestCarrier { name: _ } => acc      OperationReference { name: name } =>
-        fold(operation_reference_literals(n: item, source_indices: source_indices, acc: []), init: acc, f: (a, literal) =>
+      OperationReference { name: name } =>        fold(operation_reference_literals(n: item, source_indices: source_indices, acc: []), init: acc, f: (a, literal) =>
           match realization_record_string_field(record: literal, field_name: "service", source_indices: source_indices) {
             Present { value: service } => list_push(acc: a, item: RealizationEdge { reader: name, name: service, span: literal.span })
             Absent => a
@@ -14254,7 +14245,6 @@ fn runtime_key_reader_designates(edge: RealizationEdge) -> Bool {
   && fold(runtime_key_readers, init: false, f: (hit, r) => hit || match r {
        DeclaredKeyRow { name: n, reader_module: _, row_name: _ } => n == edge.reader
        WireContractShape { name: _ } => false
-       RestCarrier { name: _ } => false
        OperationReference { name: _ } => false
      })
 }
@@ -14570,8 +14560,9 @@ fn spelled_names_into(n: v1.std.core.Node, source_indices: Map<String, v1.std.co
   }
   let own = match n.declaration {
     Present { value: d } =>
-      if d.module_path as String == rest_result_carrier_declaration.module_path as String && d.decl_name as String == rest_result_carrier_declaration.decl_name as String {
-        map_insert(own, rest_carrier_qualified_name(), true)
+      let d_module = d.module_path as String
+      let d_decl = d.decl_name as String
+      if d_module == rest_result_carrier_declaration.module_path as String && d_decl == rest_result_carrier_declaration.decl_name as String {        map_insert(own, rest_result_carrier_qualified_name(), true)
       } else {
         map_insert(own, d.decl_name, true)
       }
@@ -14605,14 +14596,9 @@ fn demanded_declaration_names(modules: List<v1.compiler.resolve.ResolvedModule>,
   demand_wave_loop(w: first, fn_index: fn_index, source_indices: source_indices).demanded
 }
 
-fn realization_key_owner(key: String, pos: Int, length: Int) -> String? {
-  if pos >= length { none }
-  else if char_at(s: key, pos: pos) == "." { Present { value: substring(s: key, start: 0, end: pos) } }
-  else { realization_key_owner(key: key, pos: pos + 1, length: length) }
-}
-
 fn demand_wave_add(w: DemandWave, item: v1.std.core.Node, key_name: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DemandWave {
-  let owner = realization_key_owner(key: key_name, pos: 0, length: string_length(s: key_name))
+  let owner_key = v1.compiler.infer_env.qualified_all_but_last(name: key_name)
+  let owner = if owner_key == "" { none } else { Present { value: owner_key } }
   let own_names = v1.compiler.resolve.get_declared_names(item: item, source_indices: source_indices)
   fold(realization_row_names(item: item, source_indices: source_indices), init: w, f: fn(acc, nm) {
     let add_name = match owner {
@@ -19565,8 +19551,16 @@ fn scoped_module_demand(demand: DeclarationDemand, module_path: String, provider
 fn typecheck_with_provider_roots(graph: v1.compiler.resolve.ModuleGraph, source_indices: Map<String, v1.std.core.NewlineIndex>, intern_table: v1.std.core.InternTable, scope: DeclarationScope, providers: List<GeneratedDeclarationRoot>, equality_key_census: Bool, program_source_closure: List<String>, program_import_facts: List<ImportFact>) -> TypecheckPass {
   let provider_roots = fold(providers, init: empty_map(), f: (by_module, root) =>
     let module_path = root.declaration.module_path as String
+    let root_module = root.declaration.module_path as String
+    let root_name = root.declaration.decl_name as String
     let names = match map_get(by_module, module_path) { Present { value: ns } => ns  Absent => [] }
-    map_insert(by_module, module_path, concat(list_push(names, root.declaration.decl_name as String), root.dependencies)))
+    let with_root = list_push(names, root.declaration.decl_name as String)
+    map_insert(by_module, module_path,
+      if root_module == rest_result_carrier_declaration.home_module && root_name == rest_result_carrier_declaration.type_name {
+        concat(with_root, root.dependencies)
+      } else {
+        with_root
+      }))
   let intern_table = seed_kernel_intern_table(intern_table: intern_table)
   let resolved_by_name = graph.modules |> fold(init: empty_map(), f: (acc, rm) =>
     map_insert(acc, v1.std.core.authored_name_at(source_indices: source_indices, node: rm.module), rm)
