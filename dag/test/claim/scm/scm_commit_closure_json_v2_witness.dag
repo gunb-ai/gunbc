@@ -1,179 +1,27 @@
 module test.claim.scm.scm_commit_closure_json_v2_witness
 
-import std.types { String, Bool, List, Int }
 
-import extdeps.languages.json.emit {
-  JsonValue,
-  JsonKeyValue,
-  JsonObject,
-  JsonArray,
-  JsonString,
-  json_kv,
-  json_array,
-  json_object,
-  json_string,
-  json_null,
-  serialize_json,
-}
-import extdeps.languages.json.parse {
-  parse_json_document,
-  JsonDocumentParsed,
-  JsonDocumentUnreadable,
-}
 
-import v2.std.node {
-  Instantiation,
-  Node,
-  Edge,
-  EdgeLabel,
-  Authored,
-  Positional,
-  NodeKind,
-  TypeNode,
-  Connective,
-  Atom,
-  Conj,
-  Symbol,
-  node_synthetic,
-  content_hash,
-  canonicalize_node_for_content_hash,
-  NotADeclaration
-}
 
-import gunbc.scm.object_store {
-  ObjectId,
-  ObjectStore,
-  StoreOutcome,
-  Stored,
-  LocatorCollision,
-  SourceStored,
-  SourceLocatorCollision,
-  SemanticNodeTarget,
-  node_target_locator,
-  empty_store,
-  object_id_eq,
-  store_node,
-  store_object_count,
-  CopyOutcome,
-  Copied,
-  CopySourceAbsent,
-  CopyLocatorCollision,
-  copy_object,
-  StoredEdge,
-  insert_from_structure,
-  store_authored_source,
-  find_object,
-  ScmObject,
-  SemanticNodeObject,
-  AuthoredSourceObject,
-  find_authored_source_record,
-  AuthoredSourceFound,
-  AuthoredSourceAbsent,
-  AuthoredSourceIsSemanticNode,
-  AuthoredSourceIsCorpusManifest,
-  AuthoredSourceContent,
-  AuthoredSourceEmpty,
-  AuthoredSourceText,
-  authored_source_content,
-}
-import gunbc.scm.checkout {
-  Commit,
-  commit_of_root,
-  checkout,
-  CheckedOut,
-  CheckoutRefused,
-  MissingObject,
-  ObjectIsAuthoredSource,
-  ObjectIsCorpusManifest,
-}
-import std.decl_ref { DeclarationRef, decl_ref }
-import gunbc.scm.supersession {
-  HeadSlot,
-  SupersessionOutcome,
-  SupersessionApplied,
-  SupersessionRefused,
-  SupersessionRefusalCause,
-  StandingDoesNotPermit,
-  observe_generation,
-  supersede_head_slot,
-}
-import gunbc.scm.commit_closure {
-  CommitClosure,
-  admit_well_kinded_closure,
-  WellKinded,
-  NotWellKinded,
-}
-import gunbc.scm.load_standing {
-  LoadStanding,
-  LoadComplete,
-  LoadPartial,
-  LoadUnsupportedProtocol,
-  LoadDocumentMalformed,
-  LoadIdentityCollision,
-  LoadRequirementAtWrongKind,
-}
-import gunbc.scm.role_requirement_integration {
-  RoleRequirementIntegrationOutcome,
-  RoleRequirementsIntegrated,
-  RoleRequirementIntegrationRefused,
-  RoleRequirementsContested,
-  TargetRootMissing,
-  TargetRootIsAuthoredSource,
-  TargetRootIsCorpusManifest,
-  TargetChildMissing,
-  TargetChildIsAuthoredSource,
-  BindingLocatorCollision,
-  RequiredDependencyRemoved,
-  DependencyKindUnsupportedForRoleRequirementIntegration,
-  integrate_role_requirements,
-}
-import gunbc.scm.object_table_json {
-  NodeEntryUnknownKindTag,
-  NodeEntryUnknownConnectiveTag,
-  NodeEntryUnknownBehaviorTag,
-  NodeEntryUnknownLabelTag,
-  NodeTableEdgeTargetUnresolved,
-  NodeTableObjectCollision,
-  NodeTableEntryRefused,
-}
-import gunbc.scm.commit_closure_json_v2 {
-  ClosureDocNodeTableRefused,
-  ClosureDocLoadOutcome,
-  ClosureDocLoaded,
-  ClosureDocRefused,
-  ClosureDocRefusal,
-  ClosureDocFormatUnrecognized,
-  ClosureDocRootPositionUnresolved,
-  closure_document_load_standing,
-  ClosureDocMemberReadRefused,
-  ClosureDocUnexpectedMember,
-  ClosureDocTargetReferenceRefused,
-  encode_closure_document,
-  decode_closure_document,
-  ClosureDocEncodeOutcome,
-  ClosureDocEncoded,
-  ClosureDocEncodeRefused,
-  encode_complete_closure_document,
-}
 
-fn scm_image_encode_or_empty(store: ObjectStore, root: SemanticNodeTarget) -> JsonValue {
-  match admit_well_kinded_closure(closure: CommitClosure { store: store, root: root }) {
-    NotWellKinded { source_occupied: _, manifest_occupied: _ } => json_object(members: [])
-    WellKinded { admitted: image, unresolved: _ } => encode_closure_document(image: image)
+fn scm_image_encode_or_empty(store: gunbc.scm.object_store.ObjectStore, root: gunbc.scm.object_store.SemanticNodeTarget) -> extdeps.languages.json.emit.JsonValue {
+  match gunbc.scm.commit_closure.admit_well_kinded_closure(closure: (gunbc.scm.commit_closure.CommitClosure { store: store, root: root })) {
+    gunbc.scm.commit_closure.NotWellKinded { source_occupied: _, manifest_occupied: _ } => extdeps.languages.json.emit.json_object(members: [])
+    gunbc.scm.commit_closure.WellKinded { admitted: image, unresolved: _ } => gunbc.scm.commit_closure_json_v2.encode_closure_document(image: image)
   }
 }
 
-fn closure_doc_atom(identity: Symbol) -> Node {
-  node_synthetic(kind: TypeNode { connective: Atom { identity: identity } }, children: [])
+fn closure_doc_atom(identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } }, children: [])
 }
 
-fn closure_doc_named(name: Symbol, target: Node) -> Edge {
-  Edge { label: Authored { name: name }, target: target, declaration: NotADeclaration }
+fn closure_doc_named(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Authored { name: name }, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn closure_doc_program() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn closure_doc_program() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       closure_doc_named(name: ^alpha, target: closure_doc_atom(identity: ^A)),
       closure_doc_named(name: ^beta, target: closure_doc_atom(identity: ^B)),
@@ -181,16 +29,16 @@ fn closure_doc_program() -> Node {
   )
 }
 
-fn scm_image_other_program() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn scm_image_other_program() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [closure_doc_named(name: ^alpha, target: closure_doc_atom(identity: ^A))],
   )
 }
 
-fn scm_image_shared_program() -> Node {
-  node_synthetic(
-    kind: TypeNode { connective: Conj },
+fn scm_image_shared_program() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       closure_doc_named(name: ^left, target: closure_doc_atom(identity: ^S)),
       closure_doc_named(name: ^right, target: closure_doc_atom(identity: ^S)),
@@ -199,99 +47,99 @@ fn scm_image_shared_program() -> Node {
 }
 
 type ScmImagePut {
-  store: ObjectStore
-  identity: SemanticNodeTarget
+  store: gunbc.scm.object_store.ObjectStore
+  identity: gunbc.scm.object_store.SemanticNodeTarget
 }
 
-fn scm_image_put(store: ObjectStore, n: Node) -> ScmImagePut {
-  match store_node(store: store, n: n) {
-    Stored { store: s, node: node } => ScmImagePut { store: s, identity: node_target_of(reference: node) }
-    LocatorCollision { identity: i, existing: _, incoming: _ } =>
-      ScmImagePut { store: store, identity: SemanticNodeTarget { locator: i } }
+fn scm_image_put(store: gunbc.scm.object_store.ObjectStore, n: v2.std.node.Node) -> ScmImagePut {
+  match gunbc.scm.object_store.store_node(store: store, n: n) {
+    gunbc.scm.object_store.Stored { store: s, node: node } => ScmImagePut { store: s, identity: node_target_of(reference: node) }
+    gunbc.scm.object_store.LocatorCollision { identity: i, existing: _, incoming: _ } =>
+      ScmImagePut { store: store, identity: gunbc.scm.object_store.SemanticNodeTarget { locator: i } }
   }
 }
 
-fn scm_image_encoded(n: Node) -> JsonValue {
-  let put = scm_image_put(store: empty_store(), n: n)
+fn scm_image_encoded(n: v2.std.node.Node) -> extdeps.languages.json.emit.JsonValue {
+  let put = scm_image_put(store: gunbc.scm.object_store.empty_store(), n: n)
   scm_image_encode_or_empty(store: put.store, root: put.identity)
 }
 
-fn scm_image_loads_as(loaded: ClosureDocLoadOutcome, expected: Node) -> Bool {
+fn scm_image_loads_as(loaded: gunbc.scm.commit_closure_json_v2.ClosureDocLoadOutcome, expected: v2.std.node.Node) -> Bool {
   match loaded {
-    ClosureDocRefused { cause: _ } => false
-    ClosureDocLoaded { store: store, root: root } =>
-      match checkout(store: store, commit: commit_of_root(root: root)) {
-        CheckoutRefused { cause: _ } => false
-        CheckedOut { program: program } =>
-          (content_hash(n: program).digest as String)
-            == (content_hash(n: canonicalize_node_for_content_hash(n: expected)).digest as String)
+    gunbc.scm.commit_closure_json_v2.ClosureDocRefused { cause: _ } => false
+    gunbc.scm.commit_closure_json_v2.ClosureDocLoaded { store: store, root: root } =>
+      match gunbc.scm.checkout.checkout(store: store, commit: gunbc.scm.checkout.commit_of_root(root: root)) {
+        gunbc.scm.checkout.CheckoutRefused { cause: _ } => false
+        gunbc.scm.checkout.CheckedOut { program: program } =>
+          (v2.std.node.content_hash(n: program).digest as String)
+            == (v2.std.node.content_hash(n: v2.std.node.canonicalize_node_for_content_hash(n: expected)).digest as String)
       }
   }
 }
 
-fn scm_image_cause_tag(loaded: ClosureDocLoadOutcome) -> String {
+fn scm_image_cause_tag(loaded: gunbc.scm.commit_closure_json_v2.ClosureDocLoadOutcome) -> String {
   match loaded {
-    ClosureDocLoaded { store: _, root: _ } => "loaded"
-    ClosureDocRefused { cause: c } =>
+    gunbc.scm.commit_closure_json_v2.ClosureDocLoaded { store: _, root: _ } => "loaded"
+    gunbc.scm.commit_closure_json_v2.ClosureDocRefused { cause: c } =>
       match c {
-        ClosureDocMemberReadRefused { cause: _ } => "member_read"
-        ClosureDocFormatUnrecognized { found: _ } => "format"
-        ClosureDocRootPositionUnresolved { reference: _ } => "root_position"
-        ClosureDocNodeTableRefused { cause: t } =>
+        gunbc.scm.commit_closure_json_v2.ClosureDocMemberReadRefused { cause: _ } => "member_read"
+        gunbc.scm.commit_closure_json_v2.ClosureDocFormatUnrecognized { found: _ } => "format"
+        gunbc.scm.commit_closure_json_v2.ClosureDocRootPositionUnresolved { reference: _ } => "root_position"
+        gunbc.scm.commit_closure_json_v2.ClosureDocNodeTableRefused { cause: t } =>
           match t {
-            NodeTableEdgeTargetUnresolved { reference: _ } => "edge_target"
-            NodeTableObjectCollision { identity: _ } => "collision"
-            NodeTableEntryRefused { cause: e } =>
+            gunbc.scm.object_table_json.NodeTableEdgeTargetUnresolved { reference: _ } => "edge_target"
+            gunbc.scm.object_table_json.NodeTableObjectCollision { identity: _ } => "collision"
+            gunbc.scm.object_table_json.NodeTableEntryRefused { cause: e } =>
               match e {
-                NodeEntryUnknownKindTag { found: _ } => "kind"
-                NodeEntryUnknownConnectiveTag { found: _ } => "connective"
-                NodeEntryUnknownBehaviorTag { found: _ } => "behavior"
-                NodeEntryUnknownLabelTag { found: _ } => "label"
+                gunbc.scm.object_table_json.NodeEntryUnknownKindTag { found: _ } => "kind"
+                gunbc.scm.object_table_json.NodeEntryUnknownConnectiveTag { found: _ } => "connective"
+                gunbc.scm.object_table_json.NodeEntryUnknownBehaviorTag { found: _ } => "behavior"
+                gunbc.scm.object_table_json.NodeEntryUnknownLabelTag { found: _ } => "label"
                 NodeEntryTargetReferenceRefused { cause: _ } => "table_target_reference"
                 NodeEntryMemberReadRefused { cause: _ } => "table_member_read"
                 NodeEntryUnexpectedMember { context: _, key: _ } => "table_unexpected_member"
               }
           }
-        ClosureDocUnexpectedMember { key: _ } => "unexpected_member"
-        ClosureDocTargetReferenceRefused { cause: _ } => "target_reference"
+        gunbc.scm.commit_closure_json_v2.ClosureDocUnexpectedMember { key: _ } => "unexpected_member"
+        gunbc.scm.commit_closure_json_v2.ClosureDocTargetReferenceRefused { cause: _ } => "target_reference"
       }
   }
 }
 
-fn scm_image_refused(loaded: ClosureDocLoadOutcome) -> Bool {
+fn scm_image_refused(loaded: gunbc.scm.commit_closure_json_v2.ClosureDocLoadOutcome) -> Bool {
   match loaded {
-    ClosureDocRefused { cause: _ } => true
-    ClosureDocLoaded { store: _, root: _ } => false
+    gunbc.scm.commit_closure_json_v2.ClosureDocRefused { cause: _ } => true
+    gunbc.scm.commit_closure_json_v2.ClosureDocLoaded { store: _, root: _ } => false
   }
 }
 
 test fn scm_image_round_trips_to_the_same_program() -> Bool {
   scm_image_loads_as(
-    loaded: decode_closure_document(v: scm_image_encoded(n: closure_doc_program())),
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(v: scm_image_encoded(n: closure_doc_program())),
     expected: closure_doc_program(),
   )
 }
 
 test fn scm_image_round_trip_comparison_can_say_no() -> Bool {
   !scm_image_loads_as(
-    loaded: decode_closure_document(v: scm_image_encoded(n: closure_doc_program())),
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(v: scm_image_encoded(n: closure_doc_program())),
     expected: scm_image_other_program(),
   )
 }
 
 test fn scm_image_survives_serialization_to_text_and_back() -> Bool {
-  let text = serialize_json(v: scm_image_encoded(n: closure_doc_program()))
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap: _ } => false
-    JsonDocumentParsed { value: reparsed } =>
-      scm_image_loads_as(loaded: decode_closure_document(v: reparsed), expected: closure_doc_program())
+  let text = extdeps.languages.json.emit.serialize_json(v: scm_image_encoded(n: closure_doc_program()))
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => false
+    extdeps.languages.json.parse.JsonDocumentParsed { value: reparsed } =>
+      scm_image_loads_as(loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(v: reparsed), expected: closure_doc_program())
   }
 }
 
-fn scm_image_objects_member_count(acc: Int, m: JsonKeyValue) -> Int {
+fn scm_image_objects_member_count(acc: Int, m: extdeps.languages.json.emit.JsonKeyValue) -> Int {
   if m.key == "objects" {
     match m.value {
-      JsonArray { elements: es } => count(es) as Int
+      extdeps.languages.json.emit.JsonArray { elements: es } => count(es) as Int
       _ => acc
     }
   } else {
@@ -299,11 +147,11 @@ fn scm_image_objects_member_count(acc: Int, m: JsonKeyValue) -> Int {
   }
 }
 
-fn scm_image_count_objects_member(members: List<JsonKeyValue>) -> Int {
+fn scm_image_count_objects_member(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> Int {
   fold(members, init: 0, f: fn(acc, m) { scm_image_objects_member_count(acc: acc, m: m) })
 }
 
-fn scm_image_encoded_object_count(v: JsonValue) -> Int {
+fn scm_image_encoded_object_count(v: extdeps.languages.json.emit.JsonValue) -> Int {
   scm_image_count_objects_member(members: scm_image_members(v: v))
 }
 
@@ -315,41 +163,41 @@ test fn scm_image_the_object_counter_distinguishes_a_larger_program() -> Bool {
   scm_image_encoded_object_count(v: scm_image_encoded(n: closure_doc_program())) == 3
 }
 
-fn scm_image_members(v: JsonValue) -> List<JsonKeyValue> {
+fn scm_image_members(v: extdeps.languages.json.emit.JsonValue) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   match v {
-    JsonObject { members: ms } => ms
+    extdeps.languages.json.emit.JsonObject { members: ms } => ms
     _ => []
   }
 }
 
-fn scm_image_key_differs(m: JsonKeyValue, key: String) -> Bool {
+fn scm_image_key_differs(m: extdeps.languages.json.emit.JsonKeyValue, key: String) -> Bool {
   m.key != key
 }
 
-fn scm_image_drop_key(members: List<JsonKeyValue>, key: String) -> List<JsonKeyValue> {
+fn scm_image_drop_key(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, key: String) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   filter(members, m => scm_image_key_differs(m: m, key: key))
 }
 
-fn scm_image_without(v: JsonValue, key: String) -> JsonValue {
-  json_object(members: scm_image_drop_key(members: scm_image_members(v: v), key: key))
+fn scm_image_without(v: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: scm_image_drop_key(members: scm_image_members(v: v), key: key))
 }
 
-fn scm_image_with(v: JsonValue, key: String, value: JsonValue) -> JsonValue {
-  json_object(
+fn scm_image_with(v: extdeps.languages.json.emit.JsonValue, key: String, value: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: concat(
       scm_image_drop_key(members: scm_image_members(v: v), key: key),
-      [json_kv(key: key, value: value)]
+      [extdeps.languages.json.emit.json_kv(key: key, value: value)]
     )
   )
 }
 
 test fn scm_image_an_unrecognized_format_refuses() -> Bool {
   scm_image_refused(
-    loaded: decode_closure_document(
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(
       v: scm_image_with(
         v: scm_image_encoded(n: closure_doc_program()),
         key: "format",
-        value: json_string(s: "gunbc-scm-commit-closure-v99"),
+        value: extdeps.languages.json.emit.json_string(s: "gunbc-scm-commit-closure-v99"),
       )
     )
   )
@@ -357,48 +205,48 @@ test fn scm_image_an_unrecognized_format_refuses() -> Bool {
 
 data scm_image_legacy_v2_tag: String = "gunbc-scm-commit-closure-v2"
 
-fn scm_image_legacy_v2_document() -> JsonValue {
-  json_object(
+fn scm_image_legacy_v2_document() -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(key: "format", value: json_string(s: scm_image_legacy_v2_tag)),
-      json_kv(key: "objects", value: json_array(elements: [scm_image_empty_node_entry()])),
-      json_kv(
+      extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: scm_image_legacy_v2_tag)),
+      extdeps.languages.json.emit.json_kv(key: "objects", value: extdeps.languages.json.emit.json_array(elements: [scm_image_empty_node_entry()])),
+      extdeps.languages.json.emit.json_kv(
         key: "root",
-        value: json_object(members: [json_kv(key: "at", value: json_string(s: "0"))])
+        value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "0"))])
       ),
     ]
   )
 }
 
 test fn scm_image_a_frozen_predecessor_document_refuses_as_its_format() -> Bool {
-  scm_image_cause_tag(loaded: decode_closure_document(v: scm_image_legacy_v2_document())) == "format"
+  scm_image_cause_tag(loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(v: scm_image_legacy_v2_document())) == "format"
 }
 
 test fn scm_image_a_frozen_predecessor_document_is_a_protocol_gap_not_damage() -> Bool {
-  match decode_closure_document(v: scm_image_legacy_v2_document()) {
-    ClosureDocLoaded { store: _, root: _ } => false
-    ClosureDocRefused { cause: c } =>
-      match closure_document_load_standing(cause: c) {
-        LoadUnsupportedProtocol => true
-        LoadComplete => false
-        LoadPartial => false
-        LoadDocumentMalformed => false
-        LoadIdentityCollision => false
-        LoadRequirementAtWrongKind => false
+  match gunbc.scm.commit_closure_json_v2.decode_closure_document(v: scm_image_legacy_v2_document()) {
+    gunbc.scm.commit_closure_json_v2.ClosureDocLoaded { store: _, root: _ } => false
+    gunbc.scm.commit_closure_json_v2.ClosureDocRefused { cause: c } =>
+      match gunbc.scm.commit_closure_json_v2.closure_document_load_standing(cause: c) {
+        gunbc.scm.load_standing.LoadUnsupportedProtocol => true
+        gunbc.scm.load_standing.LoadComplete => false
+        gunbc.scm.load_standing.LoadPartial => false
+        gunbc.scm.load_standing.LoadDocumentMalformed => false
+        gunbc.scm.load_standing.LoadIdentityCollision => false
+        gunbc.scm.load_standing.LoadRequirementAtWrongKind => false
       }
   }
 }
 
 test fn scm_image_the_same_document_under_the_current_tag_loads() -> Bool {
   scm_image_cause_tag(
-    loaded: decode_closure_document(
-      v: json_object(
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(
+      v: extdeps.languages.json.emit.json_object(
         members: [
-          json_kv(key: "format", value: json_string(s: closure_document_format_tag)),
-          json_kv(key: "objects", value: json_array(elements: [scm_image_empty_node_entry()])),
-          json_kv(
+          extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: closure_document_format_tag)),
+          extdeps.languages.json.emit.json_kv(key: "objects", value: extdeps.languages.json.emit.json_array(elements: [scm_image_empty_node_entry()])),
+          extdeps.languages.json.emit.json_kv(
             key: "root",
-            value: json_object(members: [json_kv(key: "at", value: json_string(s: "0"))])
+            value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "0"))])
           ),
         ]
       )
@@ -408,22 +256,22 @@ test fn scm_image_the_same_document_under_the_current_tag_loads() -> Bool {
 
 test fn scm_image_a_missing_format_refuses() -> Bool {
   scm_image_refused(
-    loaded: decode_closure_document(v: scm_image_without(v: scm_image_encoded(n: closure_doc_program()), key: "format"))
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(v: scm_image_without(v: scm_image_encoded(n: closure_doc_program()), key: "format"))
   )
 }
 
 test fn scm_image_a_missing_objects_member_refuses() -> Bool {
   scm_image_refused(
-    loaded: decode_closure_document(v: scm_image_without(v: scm_image_encoded(n: closure_doc_program()), key: "objects"))
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(v: scm_image_without(v: scm_image_encoded(n: closure_doc_program()), key: "objects"))
   )
 }
 
 test fn scm_image_a_duplicated_root_member_refuses() -> Bool {
   let encoded = scm_image_encoded(n: closure_doc_program())
   scm_image_refused(
-    loaded: decode_closure_document(
-      v: json_object(
-        members: concat(scm_image_members(v: encoded), [json_kv(key: "root", value: json_object(members: [json_kv(key: "at", value: json_string(s: "0"))]))])
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(
+      v: extdeps.languages.json.emit.json_object(
+        members: concat(scm_image_members(v: encoded), [extdeps.languages.json.emit.json_kv(key: "root", value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "0"))]))])
       )
     )
   )
@@ -431,11 +279,11 @@ test fn scm_image_a_duplicated_root_member_refuses() -> Bool {
 
 test fn scm_image_a_root_naming_no_object_refuses_as_the_roots_own_cause() -> Bool {
   scm_image_cause_tag(
-    loaded: decode_closure_document(
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(
       v: scm_image_with(
         v: scm_image_encoded(n: closure_doc_program()),
         key: "root",
-        value: json_object(members: [json_kv(key: "at", value: json_string(s: "9999"))]),
+        value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "9999"))]),
       )
     )
   ) == "root_position"
@@ -443,11 +291,11 @@ test fn scm_image_a_root_naming_no_object_refuses_as_the_roots_own_cause() -> Bo
 
 test fn scm_image_a_bare_string_root_is_a_member_read_refusal() -> Bool {
   scm_image_cause_tag(
-    loaded: decode_closure_document(
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(
       v: scm_image_with(
         v: scm_image_encoded(n: closure_doc_program()),
         key: "root",
-        value: json_string(s: "9999"),
+        value: extdeps.languages.json.emit.json_string(s: "9999"),
       )
     )
   ) == "member_read"
@@ -455,34 +303,34 @@ test fn scm_image_a_bare_string_root_is_a_member_read_refusal() -> Bool {
 
 test fn scm_image_an_edge_naming_a_later_position_refuses_as_the_edges_own_cause() -> Bool {
   scm_image_cause_tag(
-    loaded: decode_closure_document(
-      v: json_object(
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(
+      v: extdeps.languages.json.emit.json_object(
         members: [
-          json_kv(key: "format", value: json_string(s: closure_document_format_tag)),
-          json_kv(
+          extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: closure_document_format_tag)),
+          extdeps.languages.json.emit.json_kv(
             key: "objects",
-            value: json_array(
+            value: extdeps.languages.json.emit.json_array(
               elements: [
-                json_object(
+                extdeps.languages.json.emit.json_object(
                   members: [
-                    json_kv(
+                    extdeps.languages.json.emit.json_kv(
                       key: "kind",
-                      value: json_object(
+                      value: extdeps.languages.json.emit.json_object(
                         members: [
-                          json_kv(key: "kind", value: json_string(s: "type")),
-                          json_kv(key: "connective", value: json_string(s: "conj")),
+                          extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "type")),
+                          extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: "conj")),
                         ]
                       )
                     ),
-                    json_kv(
+                    extdeps.languages.json.emit.json_kv(
                       key: "children",
-                      value: json_array(
+                      value: extdeps.languages.json.emit.json_array(
                         elements: [
-                          json_object(
+                          extdeps.languages.json.emit.json_object(
                             members: [
-                              json_kv(key: "label", value: json_string(s: "named")),
-                              json_kv(key: "name", value: json_string(s: "alpha")),
-                              json_kv(key: "target", value: json_object(members: [json_kv(key: "at", value: json_string(s: "1"))])),
+                              extdeps.languages.json.emit.json_kv(key: "label", value: extdeps.languages.json.emit.json_string(s: "named")),
+                              extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: "alpha")),
+                              extdeps.languages.json.emit.json_kv(key: "target", value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "1"))])),
                             ]
                           )
                         ]
@@ -493,7 +341,7 @@ test fn scm_image_an_edge_naming_a_later_position_refuses_as_the_edges_own_cause
               ]
             )
           ),
-          json_kv(key: "root", value: json_object(members: [json_kv(key: "at", value: json_string(s: "0"))])),
+          extdeps.languages.json.emit.json_kv(key: "root", value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "0"))])),
         ]
       )
     )
@@ -502,32 +350,32 @@ test fn scm_image_an_edge_naming_a_later_position_refuses_as_the_edges_own_cause
 
 test fn scm_image_an_unknown_connective_tag_refuses() -> Bool {
   scm_image_refused(
-    loaded: decode_closure_document(
-      v: json_object(
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(
+      v: extdeps.languages.json.emit.json_object(
         members: [
-          json_kv(key: "format", value: json_string(s: closure_document_format_tag)),
-          json_kv(
+          extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: closure_document_format_tag)),
+          extdeps.languages.json.emit.json_kv(
             key: "objects",
-            value: json_array(
+            value: extdeps.languages.json.emit.json_array(
               elements: [
-                json_object(
+                extdeps.languages.json.emit.json_object(
                   members: [
-                    json_kv(
+                    extdeps.languages.json.emit.json_kv(
                       key: "kind",
-                      value: json_object(
+                      value: extdeps.languages.json.emit.json_object(
                         members: [
-                          json_kv(key: "kind", value: json_string(s: "type")),
-                          json_kv(key: "connective", value: json_string(s: "not-a-connective")),
+                          extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "type")),
+                          extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: "not-a-connective")),
                         ]
                       )
                     ),
-                    json_kv(key: "children", value: json_array(elements: [])),
+                    extdeps.languages.json.emit.json_kv(key: "children", value: extdeps.languages.json.emit.json_array(elements: [])),
                   ]
                 )
               ]
             )
           ),
-          json_kv(key: "root", value: json_object(members: [json_kv(key: "at", value: json_string(s: "0"))])),
+          extdeps.languages.json.emit.json_kv(key: "root", value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "0"))])),
         ]
       )
     )
@@ -536,33 +384,33 @@ test fn scm_image_an_unknown_connective_tag_refuses() -> Bool {
 
 test fn scm_image_the_hand_authored_shape_itself_loads() -> Bool {
   scm_image_loads_as(
-    loaded: decode_closure_document(
-      v: json_object(
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(
+      v: extdeps.languages.json.emit.json_object(
         members: [
-          json_kv(key: "format", value: json_string(s: closure_document_format_tag)),
-          json_kv(
+          extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: closure_document_format_tag)),
+          extdeps.languages.json.emit.json_kv(
             key: "objects",
-            value: json_array(
+            value: extdeps.languages.json.emit.json_array(
               elements: [
-                json_object(
+                extdeps.languages.json.emit.json_object(
                   members: [
-                    json_kv(
+                    extdeps.languages.json.emit.json_kv(
                       key: "kind",
-                      value: json_object(
+                      value: extdeps.languages.json.emit.json_object(
                         members: [
-                          json_kv(key: "kind", value: json_string(s: "type")),
-                          json_kv(key: "connective", value: json_string(s: "atom")),
-                          json_kv(key: "identity", value: json_string(s: "A")),
+                          extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "type")),
+                          extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: "atom")),
+                          extdeps.languages.json.emit.json_kv(key: "identity", value: extdeps.languages.json.emit.json_string(s: "A")),
                         ]
                       )
                     ),
-                    json_kv(key: "children", value: json_array(elements: [])),
+                    extdeps.languages.json.emit.json_kv(key: "children", value: extdeps.languages.json.emit.json_array(elements: [])),
                   ]
                 )
               ]
             )
           ),
-          json_kv(key: "root", value: json_object(members: [json_kv(key: "at", value: json_string(s: "0"))])),
+          extdeps.languages.json.emit.json_kv(key: "root", value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "0"))])),
         ]
       )
     ),
@@ -571,91 +419,91 @@ test fn scm_image_the_hand_authored_shape_itself_loads() -> Bool {
 }
 
 
-fn scm_image_encode_refused(outcome: ClosureDocEncodeOutcome) -> Bool {
+fn scm_image_encode_refused(outcome: gunbc.scm.commit_closure_json_v2.ClosureDocEncodeOutcome) -> Bool {
   match outcome {
-    ClosureDocEncodeRefused { cause: _ } => true
-    ClosureDocEncoded { value: _ } => false
+    gunbc.scm.commit_closure_json_v2.ClosureDocEncodeRefused { cause: _ } => true
+    gunbc.scm.commit_closure_json_v2.ClosureDocEncoded { value: _ } => false
   }
 }
 
 fn scm_image_orphan_parent_store() -> ScmImagePut {
-  let full = scm_image_put(store: empty_store(), n: closure_doc_program())
-  match copy_object(
+  let full = scm_image_put(store: gunbc.scm.object_store.empty_store(), n: closure_doc_program())
+  match gunbc.scm.object_store.copy_object(
     from: full.store,
-    to: empty_store(),
-    identity: node_target_locator(target: full.identity),
+    to: gunbc.scm.object_store.empty_store(),
+    identity: gunbc.scm.object_store.node_target_locator(target: full.identity),
   ) {
-    Copied { store: s, reference: _ } => ScmImagePut { store: s, identity: full.identity }
-    CopySourceAbsent { identity: _ } => ScmImagePut { store: empty_store(), identity: full.identity }
-    CopyLocatorCollision { identity: _, existing: _, incoming: _ } =>
-      ScmImagePut { store: empty_store(), identity: full.identity }
+    gunbc.scm.object_store.Copied { store: s, reference: _ } => ScmImagePut { store: s, identity: full.identity }
+    gunbc.scm.object_store.CopySourceAbsent { identity: _ } => ScmImagePut { store: gunbc.scm.object_store.empty_store(), identity: full.identity }
+    gunbc.scm.object_store.CopyLocatorCollision { identity: _, existing: _, incoming: _ } =>
+      ScmImagePut { store: gunbc.scm.object_store.empty_store(), identity: full.identity }
   }
 }
 
 test fn scm_image_a_root_absent_from_the_store_refuses_to_encode() -> Bool {
-  let full = scm_image_put(store: empty_store(), n: closure_doc_program())
+  let full = scm_image_put(store: gunbc.scm.object_store.empty_store(), n: closure_doc_program())
   scm_image_encode_refused(
-    outcome: encode_complete_closure_document(closure: CommitClosure { store: empty_store(), root: full.identity })
+    outcome: gunbc.scm.commit_closure_json_v2.encode_complete_closure_document(closure: gunbc.scm.commit_closure.CommitClosure { store: gunbc.scm.object_store.empty_store(), root: full.identity })
   )
 }
 
 test fn scm_image_a_root_whose_child_is_absent_refuses_to_encode() -> Bool {
   let orphan = scm_image_orphan_parent_store()
   scm_image_encode_refused(
-    outcome: encode_complete_closure_document(closure: CommitClosure { store: orphan.store, root: orphan.identity })
+    outcome: gunbc.scm.commit_closure_json_v2.encode_complete_closure_document(closure: gunbc.scm.commit_closure.CommitClosure { store: orphan.store, root: orphan.identity })
   )
 }
 
 test fn scm_image_a_complete_closure_encodes() -> Bool {
-  let full = scm_image_put(store: empty_store(), n: closure_doc_program())
-  match encode_complete_closure_document(closure: CommitClosure { store: full.store, root: full.identity }) {
-    ClosureDocEncoded { value: v } =>
-      serialize_json(v: v)
-        == serialize_json(v: scm_image_encode_or_empty(store: full.store, root: full.identity))
-    ClosureDocEncodeRefused { cause: _ } => false
+  let full = scm_image_put(store: gunbc.scm.object_store.empty_store(), n: closure_doc_program())
+  match gunbc.scm.commit_closure_json_v2.encode_complete_closure_document(closure: (gunbc.scm.commit_closure.CommitClosure { store: full.store, root: full.identity })) {
+    gunbc.scm.commit_closure_json_v2.ClosureDocEncoded { value: v } =>
+      extdeps.languages.json.emit.serialize_json(v: v)
+        == extdeps.languages.json.emit.serialize_json(v: scm_image_encode_or_empty(store: full.store, root: full.identity))
+    gunbc.scm.commit_closure_json_v2.ClosureDocEncodeRefused { cause: _ } => false
   }
 }
 
 
-fn scm_image_identity_of(outcome: StoreOutcome, fallback: ObjectId) -> ObjectId {
+fn scm_image_identity_of(outcome: gunbc.scm.object_store.StoreOutcome, fallback: gunbc.scm.object_store.ObjectId) -> gunbc.scm.object_store.ObjectId {
   match outcome {
-    Stored { store: _, node: n } => n.locator
-    LocatorCollision { identity: _, existing: _, incoming: _ } => fallback
+    gunbc.scm.object_store.Stored { store: _, node: n } => n.locator
+    gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } => fallback
   }
 }
 
-type ScmImageTwoAtoms { store: ObjectStore, first: ObjectId, second: ObjectId }
+type ScmImageTwoAtoms { store: gunbc.scm.object_store.ObjectStore, first: gunbc.scm.object_store.ObjectId, second: gunbc.scm.object_store.ObjectId }
 
 fn scm_image_two_atoms() -> ScmImageTwoAtoms {
-  let a = scm_image_put(store: empty_store(), n: closure_doc_atom(identity: ^A))
+  let a = scm_image_put(store: gunbc.scm.object_store.empty_store(), n: closure_doc_atom(identity: ^A))
   let b = scm_image_put(store: a.store, n: closure_doc_atom(identity: ^B))
   ScmImageTwoAtoms {
     store: b.store,
-    first: node_target_locator(target: a.identity),
-    second: node_target_locator(target: b.identity),
+    first: gunbc.scm.object_store.node_target_locator(target: a.identity),
+    second: gunbc.scm.object_store.node_target_locator(target: b.identity),
   }
 }
 
-fn scm_image_insert_children(kind: NodeKind, children: List<StoredEdge>, fallback: ObjectId) -> ObjectId {
+fn scm_image_insert_children(kind: v2.std.node.NodeKind, children: std.types.List<gunbc.scm.object_store.StoredEdge>, fallback: gunbc.scm.object_store.ObjectId) -> gunbc.scm.object_store.ObjectId {
   scm_image_identity_of(
-    outcome: insert_from_structure(store: scm_image_two_atoms().store, kind: kind, children: children),
+    outcome: gunbc.scm.object_store.insert_from_structure(store: scm_image_two_atoms().store, kind: kind, children: children),
     fallback: fallback
   )
 }
 
-fn scm_image_named_stored(name: Symbol, target: ObjectId) -> StoredEdge {
-  StoredEdge { label: Authored { name: name }, target: SemanticNodeTarget { locator: target } }
+fn scm_image_named_stored(name: v2.std.node.Symbol, target: gunbc.scm.object_store.ObjectId) -> gunbc.scm.object_store.StoredEdge {
+  gunbc.scm.object_store.StoredEdge { label: v2.std.node.Authored { name: name }, target: gunbc.scm.object_store.SemanticNodeTarget { locator: target } }
 }
 
-fn scm_image_positional_stored(target: ObjectId) -> StoredEdge {
-  StoredEdge { label: Positional, target: SemanticNodeTarget { locator: target } }
+fn scm_image_positional_stored(target: gunbc.scm.object_store.ObjectId) -> gunbc.scm.object_store.StoredEdge {
+  gunbc.scm.object_store.StoredEdge { label: v2.std.node.Positional, target: gunbc.scm.object_store.SemanticNodeTarget { locator: target } }
 }
 
 test fn scm_image_permuted_named_children_reconstruct_the_canonical_identity() -> Bool {
   let atoms = scm_image_two_atoms()
-  let canonical = content_hash(n: closure_doc_program())
+  let canonical = v2.std.node.content_hash(n: closure_doc_program())
   let forward = scm_image_insert_children(
-    kind: TypeNode { connective: Conj },
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       scm_image_named_stored(name: ^alpha, target: atoms.first),
       scm_image_named_stored(name: ^beta, target: atoms.second),
@@ -663,20 +511,20 @@ test fn scm_image_permuted_named_children_reconstruct_the_canonical_identity() -
     fallback: atoms.first
   )
   let swapped = scm_image_insert_children(
-    kind: TypeNode { connective: Conj },
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
       scm_image_named_stored(name: ^beta, target: atoms.second),
       scm_image_named_stored(name: ^alpha, target: atoms.first),
     ],
     fallback: atoms.second
   )
-  object_id_eq(left: forward, right: swapped) && object_id_eq(left: forward, right: canonical)
+  gunbc.scm.object_store.object_id_eq(left: forward, right: swapped) && gunbc.scm.object_store.object_id_eq(left: forward, right: canonical)
 }
 
 test fn scm_image_permuted_positional_children_are_a_different_identity() -> Bool {
   let atoms = scm_image_two_atoms()
   let forward = scm_image_insert_children(
-    kind: TypeNode { connective: Instantiation },
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Instantiation },
     children: [
       scm_image_positional_stored(target: atoms.first),
       scm_image_positional_stored(target: atoms.second),
@@ -684,47 +532,47 @@ test fn scm_image_permuted_positional_children_are_a_different_identity() -> Boo
     fallback: atoms.first
   )
   let swapped = scm_image_insert_children(
-    kind: TypeNode { connective: Instantiation },
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Instantiation },
     children: [
       scm_image_positional_stored(target: atoms.second),
       scm_image_positional_stored(target: atoms.first),
     ],
     fallback: atoms.second
   )
-  object_id_eq(left: forward, right: swapped) == false
+  gunbc.scm.object_store.object_id_eq(left: forward, right: swapped) == false
 }
 
 
-fn scm_image_kind_object(members: List<JsonKeyValue>) -> JsonKeyValue {
-  json_kv(key: "kind", value: json_object(members: members))
+fn scm_image_kind_object(members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> extdeps.languages.json.emit.JsonKeyValue {
+  extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_object(members: members))
 }
 
-fn scm_image_atom_kind_members() -> List<JsonKeyValue> {
+fn scm_image_atom_kind_members() -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   [
-    json_kv(key: "kind", value: json_string(s: "type")),
-    json_kv(key: "connective", value: json_string(s: "atom")),
-    json_kv(key: "identity", value: json_string(s: "A")),
+    extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "type")),
+    extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: "atom")),
+    extdeps.languages.json.emit.json_kv(key: "identity", value: extdeps.languages.json.emit.json_string(s: "A")),
   ]
 }
 
-fn scm_image_one_object_image(object_members: List<JsonKeyValue>, extra: List<JsonKeyValue>) -> JsonValue {
-  json_object(
+fn scm_image_one_object_image(object_members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, extra: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: concat(
       [
-        json_kv(key: "format", value: json_string(s: closure_document_format_tag)),
-        json_kv(key: "objects", value: json_array(elements: [json_object(members: object_members)])),
-        json_kv(key: "root", value: json_object(members: [json_kv(key: "at", value: json_string(s: "0"))])),
+        extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: closure_document_format_tag)),
+        extdeps.languages.json.emit.json_kv(key: "objects", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_object(members: object_members)])),
+        extdeps.languages.json.emit.json_kv(key: "root", value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "0"))])),
       ],
       extra
     )
   )
 }
 
-fn scm_image_atom_object_members(kind_members: List<JsonKeyValue>, extra: List<JsonKeyValue>) -> List<JsonKeyValue> {
+fn scm_image_atom_object_members(kind_members: std.types.List<extdeps.languages.json.emit.JsonKeyValue>, extra: std.types.List<extdeps.languages.json.emit.JsonKeyValue>) -> std.types.List<extdeps.languages.json.emit.JsonKeyValue> {
   concat(
     [
       scm_image_kind_object(members: kind_members),
-      json_kv(key: "children", value: json_array(elements: [])),
+      extdeps.languages.json.emit.json_kv(key: "children", value: extdeps.languages.json.emit.json_array(elements: [])),
     ],
     extra
   )
@@ -732,10 +580,10 @@ fn scm_image_atom_object_members(kind_members: List<JsonKeyValue>, extra: List<J
 
 test fn scm_image_an_unknown_envelope_member_refuses() -> Bool {
   scm_image_refused(
-    loaded: decode_closure_document(
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(
       v: scm_image_one_object_image(
         object_members: scm_image_atom_object_members(kind_members: scm_image_atom_kind_members(), extra: []),
-        extra: [json_kv(key: "future_field", value: json_string(s: "x"))]
+        extra: [extdeps.languages.json.emit.json_kv(key: "future_field", value: extdeps.languages.json.emit.json_string(s: "x"))]
       )
     )
   )
@@ -743,11 +591,11 @@ test fn scm_image_an_unknown_envelope_member_refuses() -> Bool {
 
 test fn scm_image_an_unknown_object_record_member_refuses() -> Bool {
   scm_image_refused(
-    loaded: decode_closure_document(
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(
       v: scm_image_one_object_image(
         object_members: scm_image_atom_object_members(
           kind_members: scm_image_atom_kind_members(),
-          extra: [json_kv(key: "identity", value: json_string(s: "0"))]
+          extra: [extdeps.languages.json.emit.json_kv(key: "identity", value: extdeps.languages.json.emit.json_string(s: "0"))]
         ),
         extra: []
       )
@@ -757,13 +605,13 @@ test fn scm_image_an_unknown_object_record_member_refuses() -> Bool {
 
 test fn scm_image_identity_on_a_non_atom_kind_refuses() -> Bool {
   scm_image_refused(
-    loaded: decode_closure_document(
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(
       v: scm_image_one_object_image(
         object_members: scm_image_atom_object_members(
           kind_members: [
-            json_kv(key: "kind", value: json_string(s: "type")),
-            json_kv(key: "connective", value: json_string(s: "conj")),
-            json_kv(key: "identity", value: json_string(s: "A")),
+            extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "type")),
+            extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: "conj")),
+            extdeps.languages.json.emit.json_kv(key: "identity", value: extdeps.languages.json.emit.json_string(s: "A")),
           ],
           extra: []
         ),
@@ -775,12 +623,12 @@ test fn scm_image_identity_on_a_non_atom_kind_refuses() -> Bool {
 
 test fn scm_image_behavior_on_a_type_kind_refuses() -> Bool {
   scm_image_refused(
-    loaded: decode_closure_document(
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(
       v: scm_image_one_object_image(
         object_members: scm_image_atom_object_members(
           kind_members: concat(
             scm_image_atom_kind_members(),
-            [json_kv(key: "behavior", value: json_string(s: "value"))]
+            [extdeps.languages.json.emit.json_kv(key: "behavior", value: extdeps.languages.json.emit.json_string(s: "value"))]
           ),
           extra: []
         ),
@@ -792,22 +640,22 @@ test fn scm_image_behavior_on_a_type_kind_refuses() -> Bool {
 
 test fn scm_image_the_same_members_in_a_different_order_still_load() -> Bool {
   scm_image_loads_as(
-    loaded: decode_closure_document(
-      v: json_object(
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(
+      v: extdeps.languages.json.emit.json_object(
         members: [
-          json_kv(key: "root", value: json_object(members: [json_kv(key: "at", value: json_string(s: "0"))])),
-          json_kv(
+          extdeps.languages.json.emit.json_kv(key: "root", value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "0"))])),
+          extdeps.languages.json.emit.json_kv(
             key: "objects",
-            value: json_array(
+            value: extdeps.languages.json.emit.json_array(
               elements: [
-                json_object(
+                extdeps.languages.json.emit.json_object(
                   members: [
-                    json_kv(key: "children", value: json_array(elements: [])),
+                    extdeps.languages.json.emit.json_kv(key: "children", value: extdeps.languages.json.emit.json_array(elements: [])),
                     scm_image_kind_object(
                       members: [
-                        json_kv(key: "identity", value: json_string(s: "A")),
-                        json_kv(key: "connective", value: json_string(s: "atom")),
-                        json_kv(key: "kind", value: json_string(s: "type")),
+                        extdeps.languages.json.emit.json_kv(key: "identity", value: extdeps.languages.json.emit.json_string(s: "A")),
+                        extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: "atom")),
+                        extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "type")),
                       ]
                     ),
                   ]
@@ -815,7 +663,7 @@ test fn scm_image_the_same_members_in_a_different_order_still_load() -> Bool {
               ]
             )
           ),
-          json_kv(key: "format", value: json_string(s: closure_document_format_tag)),
+          extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: closure_document_format_tag)),
         ]
       )
     ),
@@ -825,7 +673,7 @@ test fn scm_image_the_same_members_in_a_different_order_still_load() -> Bool {
 
 test fn scm_image_an_atom_carrying_its_identity_still_loads() -> Bool {
   scm_image_loads_as(
-    loaded: decode_closure_document(
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(
       v: scm_image_one_object_image(
         object_members: scm_image_atom_object_members(kind_members: scm_image_atom_kind_members(), extra: []),
         extra: []
@@ -840,32 +688,32 @@ test fn scm_image_an_atom_carrying_its_identity_still_loads() -> Bool {
 
 
 
-fn scm_image_authored_entry() -> JsonValue {
-  json_object(members: [json_kv(key: "source", value: json_string(s: "not a program\n"))])
+fn scm_image_authored_entry() -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "source", value: extdeps.languages.json.emit.json_string(s: "not a program\n"))])
 }
 
-fn scm_image_node_entry_targeting(position: String) -> JsonValue {
-  json_object(
+fn scm_image_node_entry_targeting(position: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(
+      extdeps.languages.json.emit.json_kv(
         key: "kind",
-        value: json_object(
+        value: extdeps.languages.json.emit.json_object(
           members: [
-            json_kv(key: "kind", value: json_string(s: "type")),
-            json_kv(key: "connective", value: json_string(s: "conj")),
+            extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "type")),
+            extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: "conj")),
           ]
         )
       ),
-      json_kv(
+      extdeps.languages.json.emit.json_kv(
         key: "children",
-        value: json_array(
+        value: extdeps.languages.json.emit.json_array(
           elements: [
-            json_object(
+            extdeps.languages.json.emit.json_object(
               members: [
-                json_kv(key: "label", value: json_string(s: "positional")),
-                json_kv(
+                extdeps.languages.json.emit.json_kv(key: "label", value: extdeps.languages.json.emit.json_string(s: "positional")),
+                extdeps.languages.json.emit.json_kv(
                   key: "target",
-                  value: json_object(members: [json_kv(key: "at", value: json_string(s: position))])
+                  value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: position))])
                 ),
               ]
             )
@@ -876,69 +724,69 @@ fn scm_image_node_entry_targeting(position: String) -> JsonValue {
   )
 }
 
-fn scm_image_program_over_a_file_document() -> JsonValue {
-  json_object(
+fn scm_image_program_over_a_file_document() -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(key: "format", value: json_string(s: closure_document_format_tag)),
-      json_kv(
+      extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: closure_document_format_tag)),
+      extdeps.languages.json.emit.json_kv(
         key: "objects",
-        value: json_array(
+        value: extdeps.languages.json.emit.json_array(
           elements: [scm_image_authored_entry(), scm_image_node_entry_targeting(position: "0")]
         )
       ),
-      json_kv(
+      extdeps.languages.json.emit.json_kv(
         key: "root",
-        value: json_object(members: [json_kv(key: "at", value: json_string(s: "1"))])
+        value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "1"))])
       ),
     ]
   )
 }
 
-fn scm_image_checkout_cause_tag(loaded: ClosureDocLoadOutcome) -> String {
+fn scm_image_checkout_cause_tag(loaded: gunbc.scm.commit_closure_json_v2.ClosureDocLoadOutcome) -> String {
   match loaded {
-    ClosureDocRefused { cause: _ } => "document_refused"
-    ClosureDocLoaded { store: store, root: root } =>
-      match checkout(store: store, commit: commit_of_root(root: root)) {
-        CheckedOut { program: _ } => "checked_out"
-        CheckoutRefused { cause: c } =>
+    gunbc.scm.commit_closure_json_v2.ClosureDocRefused { cause: _ } => "document_refused"
+    gunbc.scm.commit_closure_json_v2.ClosureDocLoaded { store: store, root: root } =>
+      match gunbc.scm.checkout.checkout(store: store, commit: gunbc.scm.checkout.commit_of_root(root: root)) {
+        gunbc.scm.checkout.CheckedOut { program: _ } => "checked_out"
+        gunbc.scm.checkout.CheckoutRefused { cause: c } =>
           match c {
-            MissingObject { identity: _ } => "missing"
-            ObjectIsAuthoredSource { identity: _ } => "authored_source"
-            ObjectIsCorpusManifest { identity: _ } => "corpus_manifest"
+            gunbc.scm.checkout.MissingObject { identity: _ } => "missing"
+            gunbc.scm.checkout.ObjectIsAuthoredSource { identity: _ } => "authored_source"
+            gunbc.scm.checkout.ObjectIsCorpusManifest { identity: _ } => "corpus_manifest"
           }
       }
   }
 }
 
-fn scm_image_program_over_a_node_document() -> JsonValue {
-  json_object(
+fn scm_image_program_over_a_node_document() -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(key: "format", value: json_string(s: closure_document_format_tag)),
-      json_kv(
+      extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: closure_document_format_tag)),
+      extdeps.languages.json.emit.json_kv(
         key: "objects",
-        value: json_array(
+        value: extdeps.languages.json.emit.json_array(
           elements: [
-            json_object(
+            extdeps.languages.json.emit.json_object(
               members: [
-                json_kv(
+                extdeps.languages.json.emit.json_kv(
                   key: "kind",
-                  value: json_object(
+                  value: extdeps.languages.json.emit.json_object(
                     members: [
-                      json_kv(key: "kind", value: json_string(s: "type")),
-                      json_kv(key: "connective", value: json_string(s: "conj")),
+                      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "type")),
+                      extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: "conj")),
                     ]
                   )
                 ),
-                json_kv(key: "children", value: json_array(elements: [])),
+                extdeps.languages.json.emit.json_kv(key: "children", value: extdeps.languages.json.emit.json_array(elements: [])),
               ]
             ),
             scm_image_node_entry_targeting(position: "0"),
           ]
         )
       ),
-      json_kv(
+      extdeps.languages.json.emit.json_kv(
         key: "root",
-        value: json_object(members: [json_kv(key: "at", value: json_string(s: "1"))])
+        value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "1"))])
       ),
     ]
   )
@@ -946,86 +794,86 @@ fn scm_image_program_over_a_node_document() -> JsonValue {
 
 test fn scm_image_the_same_document_shape_checks_out_over_a_node() -> Bool {
   scm_image_checkout_cause_tag(
-    loaded: decode_closure_document(v: scm_image_program_over_a_node_document())
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(v: scm_image_program_over_a_node_document())
   ) == "checked_out"
 }
 
-fn scm_image_document_with_object_entry(entry: JsonValue) -> JsonValue {
-  json_object(
+fn scm_image_document_with_object_entry(entry: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(key: "format", value: json_string(s: closure_document_format_tag)),
-      json_kv(key: "objects", value: json_array(elements: [entry])),
-      json_kv(
+      extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: closure_document_format_tag)),
+      extdeps.languages.json.emit.json_kv(key: "objects", value: extdeps.languages.json.emit.json_array(elements: [entry])),
+      extdeps.languages.json.emit.json_kv(
         key: "root",
-        value: json_object(members: [json_kv(key: "at", value: json_string(s: "0"))])
+        value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "0"))])
       ),
     ]
   )
 }
 
-fn scm_image_entry_cause_tag(entry: JsonValue) -> String {
-  scm_image_cause_tag(loaded: decode_closure_document(v: scm_image_document_with_object_entry(entry: entry)))
+fn scm_image_entry_cause_tag(entry: extdeps.languages.json.emit.JsonValue) -> String {
+  scm_image_cause_tag(loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(v: scm_image_document_with_object_entry(entry: entry)))
 }
 
-fn scm_image_empty_node_entry() -> JsonValue {
-  json_object(
+fn scm_image_empty_node_entry() -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(
+      extdeps.languages.json.emit.json_kv(
         key: "kind",
-        value: json_object(
+        value: extdeps.languages.json.emit.json_object(
           members: [
-            json_kv(key: "kind", value: json_string(s: "type")),
-            json_kv(key: "connective", value: json_string(s: "conj")),
+            extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "type")),
+            extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: "conj")),
           ]
         )
       ),
-      json_kv(key: "children", value: json_array(elements: [])),
+      extdeps.languages.json.emit.json_kv(key: "children", value: extdeps.languages.json.emit.json_array(elements: [])),
     ]
   )
 }
 
-fn scm_image_integration_refusal_tag(o: RoleRequirementIntegrationOutcome) -> String {
+fn scm_image_integration_refusal_tag(o: gunbc.scm.role_requirement_integration.RoleRequirementIntegrationOutcome) -> String {
   match o {
-    RoleRequirementsIntegrated { store: _, commit: _, roles: _ } => "integrated"
-    RoleRequirementsContested { role: _, alternatives: _ } => "contested"
-    RoleRequirementIntegrationRefused { cause: cause } =>
+    gunbc.scm.role_requirement_integration.RoleRequirementsIntegrated { store: _, commit: _, roles: _ } => "integrated"
+    gunbc.scm.role_requirement_integration.RoleRequirementsContested { role: _, alternatives: _ } => "contested"
+    gunbc.scm.role_requirement_integration.RoleRequirementIntegrationRefused { cause: cause } =>
       match cause {
-        TargetRootMissing { identity: _ } => "root_missing"
-        TargetRootIsAuthoredSource { identity: _ } => "root_source"
-        TargetRootIsCorpusManifest { identity: _ } => "root_manifest"
-        TargetChildMissing { role: _, identity: _ } => "child_missing"
-        TargetChildIsAuthoredSource { role: _, identity: _ } => "child_source"
+        gunbc.scm.role_requirement_integration.TargetRootMissing { identity: _ } => "root_missing"
+        gunbc.scm.role_requirement_integration.TargetRootIsAuthoredSource { identity: _ } => "root_source"
+        gunbc.scm.role_requirement_integration.TargetRootIsCorpusManifest { identity: _ } => "root_manifest"
+        gunbc.scm.role_requirement_integration.TargetChildMissing { role: _, identity: _ } => "child_missing"
+        gunbc.scm.role_requirement_integration.TargetChildIsAuthoredSource { role: _, identity: _ } => "child_source"
         TargetChildIsCorpusManifest { role: _, identity: _ } => "child_manifest"
-        BindingLocatorCollision { role: _, identity: _ } => "collision"
-        RequiredDependencyRemoved { dependency: _, removed_role: _ } => "dependency"
-        DependencyKindUnsupportedForRoleRequirementIntegration { dependent: _, required: _, kind: _ } => "kind"
+        gunbc.scm.role_requirement_integration.BindingLocatorCollision { role: _, identity: _ } => "collision"
+        gunbc.scm.role_requirement_integration.RequiredDependencyRemoved { dependency: _, removed_role: _ } => "dependency"
+        gunbc.scm.role_requirement_integration.DependencyKindUnsupportedForRoleRequirementIntegration { dependent: _, required: _, kind: _ } => "kind"
       }
   }
 }
 
-fn scm_image_named_node_entry_targeting(position: String, name: String) -> JsonValue {
-  json_object(
+fn scm_image_named_node_entry_targeting(position: String, name: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(
+      extdeps.languages.json.emit.json_kv(
         key: "kind",
-        value: json_object(
+        value: extdeps.languages.json.emit.json_object(
           members: [
-            json_kv(key: "kind", value: json_string(s: "type")),
-            json_kv(key: "connective", value: json_string(s: "conj")),
+            extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "type")),
+            extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: "conj")),
           ]
         )
       ),
-      json_kv(
+      extdeps.languages.json.emit.json_kv(
         key: "children",
-        value: json_array(
+        value: extdeps.languages.json.emit.json_array(
           elements: [
-            json_object(
+            extdeps.languages.json.emit.json_object(
               members: [
-                json_kv(key: "label", value: json_string(s: "named")),
-                json_kv(key: "name", value: json_string(s: name)),
-                json_kv(
+                extdeps.languages.json.emit.json_kv(key: "label", value: extdeps.languages.json.emit.json_string(s: "named")),
+                extdeps.languages.json.emit.json_kv(key: "name", value: extdeps.languages.json.emit.json_string(s: name)),
+                extdeps.languages.json.emit.json_kv(
                   key: "target",
-                  value: json_object(members: [json_kv(key: "at", value: json_string(s: position))])
+                  value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: position))])
                 ),
               ]
             )
@@ -1036,35 +884,35 @@ fn scm_image_named_node_entry_targeting(position: String, name: String) -> JsonV
   )
 }
 
-fn scm_image_role_over_a_file_document() -> JsonValue {
-  json_object(
+fn scm_image_role_over_a_file_document() -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(key: "format", value: json_string(s: closure_document_format_tag)),
-      json_kv(
+      extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: closure_document_format_tag)),
+      extdeps.languages.json.emit.json_kv(
         key: "objects",
-        value: json_array(
+        value: extdeps.languages.json.emit.json_array(
           elements: [
             scm_image_authored_entry(),
             scm_image_named_node_entry_targeting(position: "0", name: "s"),
           ]
         )
       ),
-      json_kv(
+      extdeps.languages.json.emit.json_kv(
         key: "root",
-        value: json_object(members: [json_kv(key: "at", value: json_string(s: "1"))])
+        value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "1"))])
       ),
     ]
   )
 }
 
-fn scm_image_integration_tag_for(document: JsonValue) -> String {
-  match decode_closure_document(v: document) {
-    ClosureDocRefused { cause: _ } => "document_refused"
-    ClosureDocLoaded { store: store, root: root } =>
+fn scm_image_integration_tag_for(document: extdeps.languages.json.emit.JsonValue) -> String {
+  match gunbc.scm.commit_closure_json_v2.decode_closure_document(v: document) {
+    gunbc.scm.commit_closure_json_v2.ClosureDocRefused { cause: _ } => "document_refused"
+    gunbc.scm.commit_closure_json_v2.ClosureDocLoaded { store: store, root: root } =>
       scm_image_integration_refusal_tag(
-        o: integrate_role_requirements(
+        o: gunbc.scm.role_requirement_integration.integrate_role_requirements(
           store: store,
-          target: commit_of_root(root: root),
+          target: gunbc.scm.checkout.commit_of_root(root: root),
           target_dependencies: [],
           proposals: [],
         )
@@ -1076,35 +924,35 @@ test fn scm_image_a_role_whose_value_is_a_file_refuses_the_document() -> Bool {
   scm_image_integration_tag_for(document: scm_image_role_over_a_file_document()) == "document_refused"
 }
 
-fn scm_image_role_over_a_node_document() -> JsonValue {
-  json_object(
+fn scm_image_role_over_a_node_document() -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(key: "format", value: json_string(s: closure_document_format_tag)),
-      json_kv(
+      extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: closure_document_format_tag)),
+      extdeps.languages.json.emit.json_kv(
         key: "objects",
-        value: json_array(
+        value: extdeps.languages.json.emit.json_array(
           elements: [
-            json_object(
+            extdeps.languages.json.emit.json_object(
               members: [
-                json_kv(
+                extdeps.languages.json.emit.json_kv(
                   key: "kind",
-                  value: json_object(
+                  value: extdeps.languages.json.emit.json_object(
                     members: [
-                      json_kv(key: "kind", value: json_string(s: "type")),
-                      json_kv(key: "connective", value: json_string(s: "conj")),
+                      extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "type")),
+                      extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: "conj")),
                     ]
                   )
                 ),
-                json_kv(key: "children", value: json_array(elements: [])),
+                extdeps.languages.json.emit.json_kv(key: "children", value: extdeps.languages.json.emit.json_array(elements: [])),
               ]
             ),
             scm_image_named_node_entry_targeting(position: "0", name: "s"),
           ]
         )
       ),
-      json_kv(
+      extdeps.languages.json.emit.json_kv(
         key: "root",
-        value: json_object(members: [json_kv(key: "at", value: json_string(s: "1"))])
+        value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "1"))])
       ),
     ]
   )
@@ -1115,44 +963,44 @@ test fn scm_image_a_role_whose_value_is_a_node_integrates() -> Bool {
 }
 
 type SourceRoundTrip {
-  store: ObjectStore
-  root: SemanticNodeTarget
-  empty_locator: ObjectId
-  text_locator: ObjectId
+  store: gunbc.scm.object_store.ObjectStore
+  root: gunbc.scm.object_store.SemanticNodeTarget
+  empty_locator: gunbc.scm.object_store.ObjectId
+  text_locator: gunbc.scm.object_store.ObjectId
   ok: Bool
 }
 
 fn scm_image_source_round_trip_fixture() -> SourceRoundTrip {
-  match store_authored_source(store: empty_store(), text: "") {
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } =>
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "") {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } =>
       SourceRoundTrip {
-        store: empty_store(),
-        root: SemanticNodeTarget { locator: content_hash(n: closure_doc_atom(identity: ^unused)) },
-        empty_locator: content_hash(n: closure_doc_atom(identity: ^unused)),
-        text_locator: content_hash(n: closure_doc_atom(identity: ^unused)),
+        store: gunbc.scm.object_store.empty_store(),
+        root: gunbc.scm.object_store.SemanticNodeTarget { locator: v2.std.node.content_hash(n: closure_doc_atom(identity: ^unused)) },
+        empty_locator: v2.std.node.content_hash(n: closure_doc_atom(identity: ^unused)),
+        text_locator: v2.std.node.content_hash(n: closure_doc_atom(identity: ^unused)),
         ok: false,
       }
-    SourceStored { store: with_empty, source: empty_ref } =>
-      match store_authored_source(store: with_empty, text: "a \"quoted\" file\n") {
-        SourceLocatorCollision { identity: _, existing: _, incoming: _ } =>
+    gunbc.scm.object_store.SourceStored { store: with_empty, source: empty_ref } =>
+      match gunbc.scm.object_store.store_authored_source(store: with_empty, text: "a \"quoted\" file\n") {
+        gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } =>
           SourceRoundTrip {
-            store: empty_store(),
-            root: SemanticNodeTarget { locator: empty_ref.locator },
+            store: gunbc.scm.object_store.empty_store(),
+            root: gunbc.scm.object_store.SemanticNodeTarget { locator: empty_ref.locator },
             empty_locator: empty_ref.locator,
             text_locator: empty_ref.locator,
             ok: false,
           }
-        SourceStored { store: with_both, source: text_ref } =>
-          match store_node(store: with_both, n: closure_doc_atom(identity: ^round_trip_root)) {
-            LocatorCollision { identity: _, existing: _, incoming: _ } =>
+        gunbc.scm.object_store.SourceStored { store: with_both, source: text_ref } =>
+          match gunbc.scm.object_store.store_node(store: with_both, n: closure_doc_atom(identity: ^round_trip_root)) {
+            gunbc.scm.object_store.LocatorCollision { identity: _, existing: _, incoming: _ } =>
               SourceRoundTrip {
-                store: empty_store(),
-                root: SemanticNodeTarget { locator: empty_ref.locator },
+                store: gunbc.scm.object_store.empty_store(),
+                root: gunbc.scm.object_store.SemanticNodeTarget { locator: empty_ref.locator },
                 empty_locator: empty_ref.locator,
                 text_locator: text_ref.locator,
                 ok: false,
               }
-            Stored { store: full, node: root } =>
+            gunbc.scm.object_store.Stored { store: full, node: root } =>
               SourceRoundTrip {
                 store: full,
                 root: node_target_of(reference: root),
@@ -1165,56 +1013,56 @@ fn scm_image_source_round_trip_fixture() -> SourceRoundTrip {
   }
 }
 
-fn scm_image_content_at(store: ObjectStore, locator: ObjectId) -> AuthoredSourceContent? {
-  match find_authored_source_record(store: store, identity: locator) {
-    AuthoredSourceFound(record) => Present { value: record.content }
-    AuthoredSourceAbsent { identity: _ } => none
-    AuthoredSourceIsSemanticNode { identity: _ } => none
-    AuthoredSourceIsCorpusManifest { identity: _ } => none
+fn scm_image_content_at(store: gunbc.scm.object_store.ObjectStore, locator: gunbc.scm.object_store.ObjectId) -> gunbc.scm.object_store.AuthoredSourceContent? {
+  match gunbc.scm.object_store.find_authored_source_record(store: store, identity: locator) {
+    gunbc.scm.object_store.AuthoredSourceFound(record) => Present { value: record.content }
+    gunbc.scm.object_store.AuthoredSourceAbsent { identity: _ } => none
+    gunbc.scm.object_store.AuthoredSourceIsSemanticNode { identity: _ } => none
+    gunbc.scm.object_store.AuthoredSourceIsCorpusManifest { identity: _ } => none
   }
 }
 
-fn scm_image_content_matches(store: ObjectStore, locator: ObjectId, text: String) -> Bool {
+fn scm_image_content_matches(store: gunbc.scm.object_store.ObjectStore, locator: gunbc.scm.object_store.ObjectId, text: String) -> Bool {
   match scm_image_content_at(store: store, locator: locator) {
     Absent => false
-    Present { value: content } => content == authored_source_content(text: text)
+    Present { value: content } => content == gunbc.scm.object_store.authored_source_content(text: text)
   }
 }
 
-fn scm_image_reload_through_text(store: ObjectStore, root: SemanticNodeTarget) -> ClosureDocLoadOutcome? {
-  match parse_json_document(s: serialize_json(v: scm_image_encode_or_empty(store: store, root: root))) {
-    JsonDocumentUnreadable { gap: _ } => none
-    JsonDocumentParsed { value: reparsed } => Present { value: decode_closure_document(v: reparsed) }
+fn scm_image_reload_through_text(store: gunbc.scm.object_store.ObjectStore, root: gunbc.scm.object_store.SemanticNodeTarget) -> gunbc.scm.commit_closure_json_v2.ClosureDocLoadOutcome? {
+  match extdeps.languages.json.parse.parse_json_document(s: extdeps.languages.json.emit.serialize_json(v: scm_image_encode_or_empty(store: store, root: root))) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+    extdeps.languages.json.parse.JsonDocumentParsed { value: reparsed } => Present { value: gunbc.scm.commit_closure_json_v2.decode_closure_document(v: reparsed) }
   }
 }
 
-fn scm_image_source_entry(text: String) -> JsonValue {
-  json_object(members: [json_kv(key: "source", value: json_string(s: text))])
+fn scm_image_source_entry(text: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "source", value: extdeps.languages.json.emit.json_string(s: text))])
 }
 
-fn scm_image_node_over_uncontained(digest: String) -> JsonValue {
-  json_object(
+fn scm_image_node_over_uncontained(digest: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(
+      extdeps.languages.json.emit.json_kv(
         key: "kind",
-        value: json_object(
+        value: extdeps.languages.json.emit.json_object(
           members: [
-            json_kv(key: "kind", value: json_string(s: "type")),
-            json_kv(key: "connective", value: json_string(s: "conj")),
+            extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "type")),
+            extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: "conj")),
           ]
         )
       ),
-      json_kv(
+      extdeps.languages.json.emit.json_kv(
         key: "children",
-        value: json_array(
+        value: extdeps.languages.json.emit.json_array(
           elements: [
-            json_object(
+            extdeps.languages.json.emit.json_object(
               members: [
-                json_kv(key: "label", value: json_string(s: "positional")),
-                json_kv(
+                extdeps.languages.json.emit.json_kv(key: "label", value: extdeps.languages.json.emit.json_string(s: "positional")),
+                extdeps.languages.json.emit.json_kv(
                   key: "target",
-                  value: json_object(
-                    members: [json_kv(key: "uncontained", value: json_string(s: digest))]
+                  value: extdeps.languages.json.emit.json_object(
+                    members: [extdeps.languages.json.emit.json_kv(key: "uncontained", value: extdeps.languages.json.emit.json_string(s: digest))]
                   )
                 ),
               ]
@@ -1226,28 +1074,28 @@ fn scm_image_node_over_uncontained(digest: String) -> JsonValue {
   )
 }
 
-fn scm_image_two_object_document(first: JsonValue, second: JsonValue) -> JsonValue {
-  json_object(
+fn scm_image_two_object_document(first: extdeps.languages.json.emit.JsonValue, second: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(key: "format", value: json_string(s: closure_document_format_tag)),
-      json_kv(key: "objects", value: json_array(elements: [first, second])),
-      json_kv(
+      extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: closure_document_format_tag)),
+      extdeps.languages.json.emit.json_kv(key: "objects", value: extdeps.languages.json.emit.json_array(elements: [first, second])),
+      extdeps.languages.json.emit.json_kv(
         key: "root",
-        value: json_object(members: [json_kv(key: "at", value: json_string(s: "1"))])
+        value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: "1"))])
       ),
     ]
   )
 }
 
 fn scm_image_source_digest(text: String) -> String {
-  match store_authored_source(store: empty_store(), text: text) {
-    SourceLocatorCollision { identity: i, existing: _, incoming: _ } => i.digest as String
-    SourceStored { store: _, source: s } => s.locator.digest as String
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: text) {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: i, existing: _, incoming: _ } => i.digest as String
+    gunbc.scm.object_store.SourceStored { store: _, source: s } => s.locator.digest as String
   }
 }
 
-fn scm_image_standing_of(v: JsonValue) -> LoadStanding {
-  closure_document_standing(outcome: decode_closure_document(v: v))
+fn scm_image_standing_of(v: extdeps.languages.json.emit.JsonValue) -> gunbc.scm.load_standing.LoadStanding {
+  closure_document_standing(outcome: gunbc.scm.commit_closure_json_v2.decode_closure_document(v: v))
 }
 
 test fn scm_image_a_requirement_over_nothing_is_partial_and_loaded() -> Bool {
@@ -1256,36 +1104,36 @@ test fn scm_image_a_requirement_over_nothing_is_partial_and_loaded() -> Bool {
     second: scm_image_node_over_uncontained(digest: "0000000000000000"),
   )
   match scm_image_standing_of(v: doc) {
-    LoadPartial => standing_loaded(standing: LoadPartial)
+    gunbc.scm.load_standing.LoadPartial => standing_loaded(standing: gunbc.scm.load_standing.LoadPartial)
     _ => false
   }
 }
 
-fn scm_image_leaf_entry(tag: String) -> JsonValue {
-  json_object(
+fn scm_image_leaf_entry(tag: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(
+      extdeps.languages.json.emit.json_kv(
         key: "kind",
-        value: json_object(
+        value: extdeps.languages.json.emit.json_object(
           members: [
-            json_kv(key: "kind", value: json_string(s: "type")),
-            json_kv(key: "connective", value: json_string(s: "atom")),
-            json_kv(key: "identity", value: json_string(s: tag)),
+            extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "type")),
+            extdeps.languages.json.emit.json_kv(key: "connective", value: extdeps.languages.json.emit.json_string(s: "atom")),
+            extdeps.languages.json.emit.json_kv(key: "identity", value: extdeps.languages.json.emit.json_string(s: tag)),
           ]
         )
       ),
-      json_kv(key: "children", value: json_array(elements: [])),
+      extdeps.languages.json.emit.json_kv(key: "children", value: extdeps.languages.json.emit.json_array(elements: [])),
     ]
   )
 }
 
-fn scm_image_leaf_digest(tag: Symbol) -> String {
-  match store_node(
-    store: empty_store(),
-    n: node_synthetic(kind: TypeNode { connective: Atom { identity: tag } }, children: []),
+fn scm_image_leaf_digest(tag: v2.std.node.Symbol) -> String {
+  match gunbc.scm.object_store.store_node(
+    store: gunbc.scm.object_store.empty_store(),
+    n: v2.std.node.node_synthetic(kind: (v2.std.node.TypeNode { connective: (v2.std.node.Atom { identity: tag }) }), children: []),
   ) {
-    LocatorCollision { identity: i, existing: _, incoming: _ } => i.digest as String
-    Stored { store: _, node: n } => n.locator.digest as String
+    gunbc.scm.object_store.LocatorCollision { identity: i, existing: _, incoming: _ } => i.digest as String
+    gunbc.scm.object_store.Stored { store: _, node: n } => n.locator.digest as String
   }
 }
 
@@ -1295,47 +1143,47 @@ test fn scm_image_a_requirement_over_a_carried_node_is_complete_and_loaded() -> 
     second: scm_image_node_over_uncontained(digest: scm_image_leaf_digest(tag: ^carried_leaf)),
   )
   match scm_image_standing_of(v: doc) {
-    LoadComplete => standing_loaded(standing: LoadComplete)
+    gunbc.scm.load_standing.LoadComplete => standing_loaded(standing: gunbc.scm.load_standing.LoadComplete)
     _ => false
   }
 }
 
-fn scm_image_wrong_kind_document() -> JsonValue {
+fn scm_image_wrong_kind_document() -> extdeps.languages.json.emit.JsonValue {
   scm_image_two_object_document(
     first: scm_image_source_entry(text: "a carried file\n"),
     second: scm_image_node_over_uncontained(digest: scm_image_source_digest(text: "a carried file\n")),
   )
 }
 
-fn scm_image_slot() -> HeadSlot {
-  HeadSlot { slot: "head", generation: scm_image_generation(tag: ^scm_image_current) }
+fn scm_image_slot() -> gunbc.scm.supersession.HeadSlot {
+  gunbc.scm.supersession.HeadSlot { slot: "head", generation: scm_image_generation(tag: ^scm_image_current) }
 }
 
-fn scm_image_generation(tag: Symbol) -> ObjectId {
-  match store_node(
-    store: empty_store(),
-    n: node_synthetic(kind: TypeNode { connective: Atom { identity: tag } }, children: []),
+fn scm_image_generation(tag: v2.std.node.Symbol) -> gunbc.scm.object_store.ObjectId {
+  match gunbc.scm.object_store.store_node(
+    store: gunbc.scm.object_store.empty_store(),
+    n: v2.std.node.node_synthetic(kind: (v2.std.node.TypeNode { connective: (v2.std.node.Atom { identity: tag }) }), children: []),
   ) {
-    Stored { store: _, node: n } => n.locator
-    LocatorCollision { identity: i, existing: _, incoming: _ } => i
+    gunbc.scm.object_store.Stored { store: _, node: n } => n.locator
+    gunbc.scm.object_store.LocatorCollision { identity: i, existing: _, incoming: _ } => i
   }
 }
 
-fn scm_image_document_with_entries_and_root(entries: List<JsonValue>, at: String) -> JsonValue {
-  json_object(
+fn scm_image_document_with_entries_and_root(entries: std.types.List<extdeps.languages.json.emit.JsonValue>, at: String) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(key: "format", value: json_string(s: closure_document_format_tag)),
-      json_kv(key: "objects", value: json_array(elements: entries)),
-      json_kv(key: "root", value: json_object(members: [json_kv(key: "at", value: json_string(s: at))])),
+      extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: closure_document_format_tag)),
+      extdeps.languages.json.emit.json_kv(key: "objects", value: extdeps.languages.json.emit.json_array(elements: entries)),
+      extdeps.languages.json.emit.json_kv(key: "root", value: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: at))])),
     ]
   )
 }
 
 test fn scm_image_a_source_entry_refuses_before_root_resolution() -> Bool {
   scm_image_cause_tag(
-    loaded: decode_closure_document(
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(
       v: scm_image_document_with_entries_and_root(
-        entries: [json_object(members: [json_kv(key: "source", value: json_string(s: "text"))])],
+        entries: [extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "source", value: extdeps.languages.json.emit.json_string(s: "text"))])],
         at: "0",
       )
     )
@@ -1344,19 +1192,19 @@ test fn scm_image_a_source_entry_refuses_before_root_resolution() -> Bool {
 
 test fn scm_image_a_node_position_is_a_valid_contained_root() -> Bool {
   scm_image_loads_as(
-    loaded: decode_closure_document(
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(
       v: scm_image_document_with_entries_and_root(
         entries: [scm_image_empty_node_entry()],
         at: "0",
       )
     ),
-    expected: node_synthetic(kind: TypeNode { connective: Conj }, children: []),
+    expected: v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: []),
   )
 }
 
 test fn scm_image_a_root_naming_no_position_is_unresolved() -> Bool {
   scm_image_cause_tag(
-    loaded: decode_closure_document(
+    loaded: gunbc.scm.commit_closure_json_v2.decode_closure_document(
       v: scm_image_document_with_entries_and_root(
         entries: [scm_image_empty_node_entry()],
         at: "999",

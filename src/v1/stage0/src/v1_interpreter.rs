@@ -48,9 +48,14 @@ use im::OrdSet;
 use im::Vector as RrbVector;
 
 use crate::cli_run::value_to_wire_json;
+pub use crate::std_execution_mode::{
+    execution_mode_is_hermetic, execution_mode_is_record, execution_mode_is_wet_dispatch,
+    ExecutionMode,
+};
 use crate::std_syntax::BinOp;
 use crate::std_syntax::LiteralValue;
-use crate::v1_compiler_emit::{extract_string_interp_parts, has_mock_prefix};
+use crate::v1_compiler_emit::extract_string_interp_parts;
+use crate::v1_compiler_emit_core_support::has_mock_prefix;
 use crate::v1_compiler_infer_items::{item_kind, ItemInfo, ItemKind, ResolvedGraph, TypedModule};
 // PR-2 of the emitted-REST-leak closure: the four declared-side RestBodyUndecodable cause renderers
 // below read their fixed wording from the single authority `v1.compiler.rest_cause_text`
@@ -868,17 +873,15 @@ fn resolve_coproduct_type_node(ctx: &InterpContext, parent_enum: &str) -> Option
         }
         return Some(item);
     }
-    for module in ctx.modules.iter() {
-        let env = module.type_env.clone();
-        let node =
-            crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), parent_enum.to_string())
-                .or_else(|| crate::v1_compiler_infer_env::lookup_type_by_name(env, bare.clone()))?;
-        if let Some(disj) = coproduct_disj_node(ctx, &node) {
-            return Some(disj);
-        }
-        if node.connective == Connective::Disj {
-            return Some(node);
-        }
+    // A coproduct no declaration in the prepared scope names cannot be read as "no coproduct":
+    // every caller would then answer "this arm does not match" and the match would fall through
+    // to a later arm on a question it never decided. The name is recorded and the match that owns
+    // this read refuses, located (`InterpError::CoproductTypeUnresolved`). The per-module type
+    // environments this used to fall back to are not carried by a prepared program
+    // (`cli_run::prepared_graph_without_typecheck_caches`).
+    let mut refusal = ctx.coproduct_type_refusal.borrow_mut();
+    if refusal.is_none() {
+        *refusal = Some(parent_enum.to_string());
     }
     None
 }
@@ -1875,9 +1878,105 @@ impl PartialEq for Value {
     }
 }
 
+/// One activation frame's bindings: what a call, a match arm, a closure application or a `let`
+/// binds, keyed by `Symbol`. A frame is built once, read by name, and dropped when the frame ends; it
+/// is never shared, extended in place after construction or iterated in key order, so it needs none of
+/// a persistent map's structure. It used to be an `im::HashMap` (a hash array mapped trie with an
+/// `Arc`-held hasher), whose allocation and drop were the largest single cost of a call: about 44% of
+/// an integer fold's step.
+///
+/// A frame of at most `ENV_FRAME_SCAN_MAX` members (every call frame in practice: a fn's parameters,
+/// a pattern's names) is a vector searched linearly; a larger one (the unit-arm frame, a wide
+/// parameter list) is a `std` hash map, so a lookup never scans more than that many members.
+/// `insert` keeps one member per name and the later value wins, which is what the map it replaces did.
+#[derive(Debug, Clone, Default)]
+pub struct EnvBindings {
+    frame: EnvFrame,
+}
+
+#[derive(Debug, Clone)]
+enum EnvFrame {
+    Scanned(Vec<(Symbol, Value)>),
+    Hashed(std::collections::HashMap<Symbol, Value>),
+}
+
+impl Default for EnvFrame {
+    fn default() -> Self {
+        EnvFrame::Scanned(Vec::new())
+    }
+}
+
+/// The largest frame searched linearly; one more member moves the frame to a hash map.
+const ENV_FRAME_SCAN_MAX: usize = 16;
+
+impl EnvBindings {
+    pub fn new() -> Self {
+        EnvBindings::default()
+    }
+
+    /// Bind `name`, replacing the value it already has in this frame.
+    pub fn insert(&mut self, name: Symbol, value: Value) {
+        match &mut self.frame {
+            EnvFrame::Scanned(members) => {
+                if let Some(slot) = members.iter_mut().find(|(n, _)| *n == name) {
+                    slot.1 = value;
+                } else if members.len() < ENV_FRAME_SCAN_MAX {
+                    members.push((name, value));
+                } else {
+                    let mut hashed: std::collections::HashMap<Symbol, Value> =
+                        std::mem::take(members).into_iter().collect();
+                    hashed.insert(name, value);
+                    self.frame = EnvFrame::Hashed(hashed);
+                }
+            }
+            EnvFrame::Hashed(map) => {
+                map.insert(name, value);
+            }
+        }
+    }
+
+    pub fn get(&self, name: &Symbol) -> Option<&Value> {
+        match &self.frame {
+            EnvFrame::Scanned(members) => members.iter().find(|(n, _)| n == name).map(|(_, v)| v),
+            EnvFrame::Hashed(map) => map.get(name),
+        }
+    }
+
+    pub fn contains_key(&self, name: &Symbol) -> bool {
+        self.get(name).is_some()
+    }
+
+    pub fn len(&self) -> usize {
+        match &self.frame {
+            EnvFrame::Scanned(members) => members.len(),
+            EnvFrame::Hashed(map) => map.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Bind every member of `other` in turn; a name `other` binds replaces this frame's value.
+    pub fn extend(&mut self, other: EnvBindings) {
+        match other.frame {
+            EnvFrame::Scanned(members) => {
+                for (name, value) in members {
+                    self.insert(name, value);
+                }
+            }
+            EnvFrame::Hashed(map) => {
+                for (name, value) in map {
+                    self.insert(name, value);
+                }
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Env {
-    bindings: HashMap<Symbol, Value>,
+    bindings: EnvBindings,
     parent: Option<Rc<Env>>,
 }
 
@@ -1886,7 +1985,7 @@ pub struct Env {
 /// aborted the process on a deep chain. The outermost Env drop drains iteratively: contents of any
 /// Env released while it runs are queued on `ENV_DROP_QUEUE` rather than dropped in place.
 /// Class: gunbc.recurring_failure_mode recursion_over_value_depth_uncounted_by_the_call_limit.
-type EnvContents = (HashMap<Symbol, Value>, Option<Rc<Env>>);
+type EnvContents = (EnvBindings, Option<Rc<Env>>);
 
 thread_local! {
     static ENV_DROP_DRAINING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -1932,12 +2031,12 @@ impl Drop for Env {
 impl Env {
     pub fn empty() -> Rc<Self> {
         Rc::new(Env {
-            bindings: HashMap::new(),
+            bindings: EnvBindings::new(),
             parent: None,
         })
     }
 
-    pub fn extend(parent: &Rc<Env>, bindings: HashMap<Symbol, Value>) -> Rc<Self> {
+    pub fn extend(parent: &Rc<Env>, bindings: EnvBindings) -> Rc<Self> {
         Rc::new(Env {
             bindings,
             parent: Some(parent.clone()),
@@ -1945,7 +2044,7 @@ impl Env {
     }
 
     pub fn with_binding(parent: &Rc<Env>, name: Symbol, value: Value) -> Rc<Self> {
-        let mut bindings = HashMap::new();
+        let mut bindings = EnvBindings::new();
         bindings.insert(name, value);
         Rc::new(Env {
             bindings,
@@ -2057,6 +2156,13 @@ pub enum InterpError {
     /// Rust emitter consumes.
     VariantRealizationRefused {
         detail: String,
+    },
+    /// A match arm's pattern named a coproduct that no declaration in the prepared scope carries,
+    /// so whether the scrutinee is one of its arms is undecided; the match refuses at `at` rather
+    /// than falling through to a later arm.
+    CoproductTypeUnresolved {
+        parent: String,
+        at: String,
     },
     /// A REST response value did not inhabit the coproduct its declared output type names.
     /// Raised by `decode_json_by_declared_type`; see `RestResponseDecodeRefusal`.
@@ -2365,6 +2471,11 @@ impl fmt::Display for InterpError {
             InterpError::VariantRealizationRefused { detail } => {
                 write!(f, "{}", detail)
             }
+            InterpError::CoproductTypeUnresolved { parent, at } => write!(
+                f,
+                "match at {}: the pattern names coproduct `{}`, which no declaration in this program's scope carries, so whether the value is one of its arms is undecided",
+                at, parent
+            ),
             InterpError::PoolRootContributesNothing {
                 caller,
                 declared,
@@ -7026,27 +7137,6 @@ pub struct MutationCounters {
     pub map_insert_calls: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-pub enum ExecutionMode {
-    Hermetic,
-    Wet,
-    Record,
-}
-
-impl ExecutionMode {
-    pub fn is_hermetic(self) -> bool {
-        matches!(self, ExecutionMode::Hermetic)
-    }
-
-    pub fn is_record(self) -> bool {
-        matches!(self, ExecutionMode::Record)
-    }
-
-    pub fn is_wet_dispatch(self) -> bool {
-        matches!(self, ExecutionMode::Wet | ExecutionMode::Record)
-    }
-}
-
 /// THE IMMUTABLE HALF OF AN EVALUATION CONTEXT — built once per distinct scope, shared by
 /// every claim that scope serves.
 ///
@@ -7368,6 +7458,10 @@ pub struct InterpContext {
     /// `InterpError::VariantRealizationRefused` -- so an undecidable native arm stops the match
     /// instead of falling through to the next arm.
     variant_realization_refusal: std::cell::RefCell<Option<String>>,
+    /// The coproduct name a pattern read asked for that no declaration in the prepared scope
+    /// carries, raised inside `match_pattern` by `resolve_coproduct_type_node` and taken by the
+    /// match that owns it as `InterpError::CoproductTypeUnresolved`.
+    coproduct_type_refusal: std::cell::RefCell<Option<String>>,
     // Same chokepoint, ExprCall callee name: eval_call re-sliced the callee name from its source
     // span (expr_call_func_at -> authored_name_at) on every call. Memoize the decoded name per
     // call node — keyed by node pointer, kept alive via call_func_name_cache_keepalive as above.
@@ -7848,6 +7942,7 @@ impl InterpContext {
             var_sym_cache: std::cell::RefCell::new(HashMap::new()),
             var_sym_cache_keepalive: std::cell::RefCell::new(Vec::new()),
             variant_realization_refusal: std::cell::RefCell::new(None),
+            coproduct_type_refusal: std::cell::RefCell::new(None),
             call_func_name_cache: std::cell::RefCell::new(HashMap::new()),
             call_func_name_cache_keepalive: std::cell::RefCell::new(Vec::new()),
             cast_kernel_cache: std::cell::RefCell::new(HashMap::new()),
@@ -8626,7 +8721,7 @@ fn declaring_scope_env(
     }
     let mut reads = Vec::new();
     collect_bare_read_names(ctx, default_node, &mut reads);
-    let mut bindings: HashMap<Symbol, Value> = HashMap::new();
+    let mut bindings = EnvBindings::new();
     for name in reads {
         // A dotted read already has its own answer (the qualified item and coproduct-arm paths), and
         // an arm a native realization could claim must keep the answer `eval_var` gives it.
@@ -8816,12 +8911,12 @@ fn bind_call_arguments(
     fn_node: &Rc<Node>,
     args: &[(Option<String>, Value)],
     env: &Rc<Env>,
-) -> InterpResult<(Rc<FnParamFacts>, HashMap<Symbol, Value>)> {
+) -> InterpResult<(Rc<FnParamFacts>, EnvBindings)> {
     let cached_params = cached_param_facts(ctx, fn_node);
     let param_names: &Vec<String> = &cached_params.positional;
     let all_param_names: &Vec<String> = &cached_params.all;
 
-    let mut bindings = HashMap::new();
+    let mut bindings = EnvBindings::new();
     if !args.is_empty() {
         let mut positional_idx = 0;
         for (opt_name, val) in args {
@@ -8957,7 +9052,7 @@ fn bind_call_arguments(
 /// which a consuming arm refuses rather than defaulting).
 fn formal_binding(
     facts: &FnParamFacts,
-    bindings: &HashMap<Symbol, Value>,
+    bindings: &EnvBindings,
     args: &[(Option<String>, Value)],
     formal: &str,
 ) -> Option<Value> {
@@ -9860,8 +9955,11 @@ fn eval_binop(op: &BinOp, left: Value, right: Value, ctx: &InterpContext) -> Int
                     (value_to_list_carrier(&left), value_to_list_carrier(&right))
                 {
                     let mut result = (*a_items).clone();
-                    result.append((*b_items).clone());
-                    return Ok(list_value(result));
+                    v1_rt::append_persistent(&mut result, (*b_items).clone());
+                    let joined = list_value(result);
+                    // PRODUCER 4 OF THE CONTRACT, operator spelling.
+                    eval_recompute_extend_concat_hash(ctx, &a_items, &b_items, &joined);
+                    return Ok(joined);
                 }
             }
         }
@@ -10556,6 +10654,12 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
         let matched = match_pattern(pattern, &arm_value, ctx);
         if let Some(detail) = ctx.variant_realization_refusal.borrow_mut().take() {
             return Err(InterpError::VariantRealizationRefused { detail });
+        }
+        if let Some(parent) = ctx.coproduct_type_refusal.borrow_mut().take() {
+            return Err(InterpError::CoproductTypeUnresolved {
+                parent,
+                at: format!("{}:{}", node.span.file, node.span.start),
+            });
         }
         if let Some(bindings) = matched {
             let arm_env = Env::extend(env, bindings);
@@ -11888,13 +11992,13 @@ fn match_pattern(
     pattern: &MatchPattern,
     value: &Value,
     ctx: &InterpContext,
-) -> Option<HashMap<Symbol, Value>> {
+) -> Option<EnvBindings> {
     value_depth_guarded(|| {
         match pattern {
-            MatchPattern::Wildcard => Some(HashMap::new()),
+            MatchPattern::Wildcard => Some(EnvBindings::new()),
 
             MatchPattern::Bind { declaration } => {
-                let mut bindings = HashMap::new();
+                let mut bindings = EnvBindings::new();
                 bindings.insert(ctx.sym(&declaration.name), value.clone());
                 Some(bindings)
             }
@@ -11902,7 +12006,7 @@ fn match_pattern(
             MatchPattern::LitPattern { value: lit } => {
                 let lit_val = eval_literal(lit, ctx).ok()?;
                 if *value == lit_val {
-                    Some(HashMap::new())
+                    Some(EnvBindings::new())
                 } else {
                     None
                 }
@@ -11943,7 +12047,7 @@ fn match_pattern(
                     (Some(_), _) => true,
                 };
                 if raw_payload {
-                    let mut bindings = HashMap::new();
+                    let mut bindings = EnvBindings::new();
                     for fb in field_bindings.iter() {
                         let fb_pat = field_binding_pattern(fb.clone());
                         let sub_bindings = match_pattern(&fb_pat, value, ctx)?;
@@ -11960,7 +12064,7 @@ fn match_pattern(
                     return match native_variant_reading(parent_identity, arm) {
                         NativeVariantReading::HostBool(b) => {
                             if *held == b {
-                                Some(HashMap::new())
+                                Some(EnvBindings::new())
                             } else {
                                 None
                             }
@@ -11974,7 +12078,7 @@ fn match_pattern(
                 }
                 if name_last == "Absent" && field_bindings.is_empty() {
                     return match value {
-                        Value::Null => Some(HashMap::new()),
+                        Value::Null => Some(EnvBindings::new()),
                         Value::Variant {
                             type_name,
                             variant_name,
@@ -11990,12 +12094,12 @@ fn match_pattern(
                                         parent,
                                     )
                                 {
-                                    Some(HashMap::new())
+                                    Some(EnvBindings::new())
                                 } else {
                                     None
                                 }
                             } else {
-                                Some(HashMap::new())
+                                Some(EnvBindings::new())
                             }
                         }
                         _ => None,
@@ -12015,7 +12119,7 @@ fn match_pattern(
                         if !coproduct_arm_name_matches(variant_name.0, name) {
                             return None;
                         }
-                        let mut bindings = HashMap::new();
+                        let mut bindings = EnvBindings::new();
                         for fb in field_bindings.iter() {
                             let field_name = field_binding_name_cached(ctx, fb);
                             let fb_pat = field_binding_pattern(fb.clone());
@@ -12036,7 +12140,7 @@ fn match_pattern(
                         ) {
                             return None;
                         }
-                        let mut bindings = HashMap::new();
+                        let mut bindings = EnvBindings::new();
                         for fb in field_bindings.iter() {
                             let field_name = field_binding_name_cached(ctx, fb);
                             let fb_pat = field_binding_pattern(fb.clone());
@@ -12051,7 +12155,7 @@ fn match_pattern(
                     Value::List(items) => match name_last {
                         "Empty" => {
                             if items.is_empty() {
-                                Some(HashMap::new())
+                                Some(EnvBindings::new())
                             } else {
                                 None
                             }
@@ -12061,7 +12165,7 @@ fn match_pattern(
                                 None
                             } else {
                                 let head = items[0].clone();
-                                let mut bindings = HashMap::new();
+                                let mut bindings = EnvBindings::new();
                                 for fb in field_bindings.iter() {
                                     let field_name = field_binding_name_cached(ctx, fb);
                                     let fb_pat = field_binding_pattern(fb.clone());
@@ -12109,7 +12213,7 @@ fn match_pattern(
                     {
                         "Empty" => {
                             if s.is_empty() {
-                                Some(HashMap::new())
+                                Some(EnvBindings::new())
                             } else {
                                 None
                             }
@@ -12120,7 +12224,7 @@ fn match_pattern(
                                 None => None,
                                 Some(c) => {
                                     let head = char_value(c);
-                                    let mut bindings = HashMap::new();
+                                    let mut bindings = EnvBindings::new();
                                     for fb in field_bindings.iter() {
                                         let field_name = field_binding_name_cached(ctx, fb);
                                         let fb_pat = field_binding_pattern(fb.clone());
@@ -12151,7 +12255,7 @@ fn match_pattern(
                         if name_last == "Violates"
                             && parent_enum_is(parent_enum.as_ref(), "Witness") =>
                     {
-                        let mut bindings = HashMap::new();
+                        let mut bindings = EnvBindings::new();
                         for fb in field_bindings.iter() {
                             let field_name = field_binding_name_cached(ctx, fb);
                             let fb_pat = field_binding_pattern(fb.clone());
@@ -12168,14 +12272,14 @@ fn match_pattern(
                         if name_last == "None"
                             && parent_enum_is(parent_enum.as_ref(), "Diagnostics") =>
                     {
-                        Some(HashMap::new())
+                        Some(EnvBindings::new())
                     }
                     Value::Null
                         if name_last == "Absent"
                             && (parent_enum.is_none()
                                 || parent_enum_is(parent_enum.as_ref(), "Optional")) =>
                     {
-                        Some(HashMap::new())
+                        Some(EnvBindings::new())
                     }
                     _ => None,
                 }
@@ -14522,8 +14626,10 @@ fn eval_recompute_extend_range_hash(
 /// PRODUCER 4 OF THE CONTRACT — CONCAT. `summary(a ++ b) = summary(a)·B^|b| + summary(b)` is the
 /// polynomial identity the representation was chosen for: appending and front-removal share one
 /// algebra, so `list_concat` costs O(1) in already-paid evidence and needs no walk of either
-/// side. Demand-gated on BOTH parents — if either side is a list no key ever paid for, the child
-/// is left unmemoized and the key path derives it the ordinary way.
+/// side. Demand-gated on at least ONE parent: when both are paid for the join is O(1); when only
+/// one is, the other side is folded only if it is no longer than the paid side (the arm comment
+/// says why). If neither is paid for, or the unpaid side is the longer, the child is left
+/// unmemoized and the key path derives it the ordinary way.
 fn eval_recompute_extend_concat_hash(
     ctx: &InterpContext,
     left: &Rc<RrbVector<Value>>,
@@ -14536,18 +14642,67 @@ fn eval_recompute_extend_concat_hash(
     let Ok(mut memo) = ctx.eval_recompute_hash_memo.try_borrow_mut() else {
         return;
     };
-    let Some(left_ev) = eval_list_evidence_of(&memo, left) else {
-        return;
+    let (left_ev, right_ev) = match (
+        eval_list_evidence_of(&memo, left),
+        eval_list_evidence_of(&memo, right),
+    ) {
+        (Some(l), Some(r)) => {
+            record_list_evidence_work(|w| {
+                w.constructor_derivations += 1;
+                w.evidence_reads += 2;
+            });
+            (l, r)
+        }
+        // ONE SIDE PAID FOR, THE OTHER NO LONGER THAN IT: the unpaid side is folded from `EMPTY`
+        // by the same rule push uses, member by member, so `acc ++ [x]` is exactly `push(acc, x)`
+        // and `[x] ++ acc` its mirror. Without this the accumulator a key already paid for lost
+        // its evidence at every step (the literal `[x]` is never keyed), and the next key re-walked
+        // the whole accumulator: O(n) per step, O(n^2) per fold. The fold costs at most one walk of
+        // the paid side, which is what keying the child would cost anyway, and the unpaid side is
+        // not entered: only the child, as push enters only its child.
+        (Some(l), None) if right.len() <= left.len() => {
+            let interner = ctx.symbols.borrow();
+            let Some(r) = eval_list_evidence_fold(&mut memo, &interner, right) else {
+                return;
+            };
+            record_list_evidence_work(|w| {
+                w.constructor_derivations += 1;
+                w.evidence_reads += 1;
+            });
+            (l, r)
+        }
+        (None, Some(r)) if left.len() <= right.len() => {
+            let interner = ctx.symbols.borrow();
+            let Some(l) = eval_list_evidence_fold(&mut memo, &interner, left) else {
+                return;
+            };
+            record_list_evidence_work(|w| {
+                w.constructor_derivations += 1;
+                w.evidence_reads += 1;
+            });
+            (l, r)
+        }
+        _ => return,
     };
-    let Some(right_ev) = eval_list_evidence_of(&memo, right) else {
-        return;
-    };
-    record_list_evidence_work(|w| {
-        w.constructor_derivations += 1;
-        w.evidence_reads += 2;
-    });
     let ev = left_ev.concatenated(&right_ev);
     eval_list_evidence_put(&mut memo, child_rc, ev);
+}
+
+/// The summary of `items` folded from `EMPTY` by the elementary push step, each member hashed
+/// through the memo the key uses. `None` when a member has no key identity (a Closure), so the
+/// caller leaves the child to the ordinary derivation, which refuses it.
+fn eval_list_evidence_fold(
+    memo: &mut EvalRecomputeHashMemo,
+    interner: &SymbolInterner,
+    items: &RrbVector<Value>,
+) -> Option<EvalListEvidence> {
+    let mut ev = EvalListEvidence::EMPTY;
+    for member in items.iter() {
+        let h = eval_recompute_value_hash(memo, interner, member)?;
+        record_list_evidence_work(|w| w.constructor_element_reads += 1);
+        ev = ev.pushed(h);
+    }
+    Some(ev)
 }
 
 /// The contract's demand gate: the evidence a list allocation already carries, if a key
@@ -16569,6 +16724,16 @@ fn cast_identity_result(
     target_node: Rc<Node>,
     target_name: &str,
 ) -> Option<Value> {
+    // List literals infer the kernel spelling even when the cast names its
+    // declaration. Only std.types owns that spelling. A foreign List is distinct.
+    if matches!(val, Value::List(_))
+        && matches!(
+            (source_name, target_name),
+            ("List", "std.types.List") | ("std.types.List", "List")
+        )
+    {
+        return Some(val.clone());
+    }
     if !source_name.is_empty() && source_name == target_name {
         return Some(val.clone());
     }
@@ -17012,7 +17177,7 @@ macro_rules! v1_algebra_method_arms {
                                     if $args.len() == 1 {
                                         concat_right = Some(Rc::clone(&other));
                                     }
-                                    result.append((*other).clone());
+                                    v1_rt::append_persistent(&mut result, (*other).clone());
                                 }
                                 None => {
                                     result.push_back(arg.clone());
@@ -17520,7 +17685,7 @@ fn resolve_env_var_token(ctx: &InterpContext, var_name: &str) -> Option<String> 
             Ok(Value::Str(ref s)) if !s.is_empty() => Some(s.to_string()),
             _ => None,
         }
-    } else if ctx.execution_mode.is_hermetic() {
+    } else if execution_mode_is_hermetic(ctx.execution_mode) {
         None
     } else {
         wet_env_var(var_name)
@@ -17694,7 +17859,7 @@ fn eval_service_call(
     // A credential-bearing operation is never recorded: the refusal comes BEFORE the inputs are
     // hashed or serialized and before any request is built, so neither the token sent nor a
     // credential returned can reach the fixture store.
-    if ctx.execution_mode.is_record()
+    if execution_mode_is_record(ctx.execution_mode)
         && service_op_is_credential_bearing(service_node, op_node, ctx)
     {
         return Err(InterpError::RecordRefusedCredentialOperation { operation: key });
@@ -17705,7 +17870,7 @@ fn eval_service_call(
         crate::recorded_fixture::service_inputs_fixture_json(op_node, &param_env, ctx)
             .map_err(|e| InterpError::TypeError { msg: e.to_string() })?;
 
-    if ctx.execution_mode.is_hermetic() {
+    if execution_mode_is_hermetic(ctx.execution_mode) {
         // Checkout-input carve-out: the commit IS the run's injected input, so a readonly
         // Filesystem.Read or Filesystem.List of a path proven under the checkout root stays a
         // REAL read in hermetic mode — input access, not a host effect. Everything else is
@@ -17849,7 +18014,7 @@ fn eval_service_call(
         expected,
     )?;
 
-    if ctx.execution_mode.is_record() {
+    if execution_mode_is_record(ctx.execution_mode) {
         let store = ctx
             .fixture_store
             .as_ref()
@@ -17997,7 +18162,7 @@ fn build_service_param_env(
     env: &Rc<Env>,
     ctx: &InterpContext,
 ) -> InterpResult<Rc<Env>> {
-    let mut bindings = HashMap::new();
+    let mut bindings = EnvBindings::new();
     // Build the declared parameter name list (mirrors the fn-call path's cached_params).
     // `all_param_names` includes underscored variants.
     let all_param_names: Vec<String> = op_node
@@ -24504,7 +24669,7 @@ fn eval_mock_response(op_node: &Rc<Node>, ctx: &InterpContext) -> InterpResult<V
 
 fn eval_filesystem_read_builtin(path: String, ctx: &InterpContext) -> InterpResult<Value> {
     if !ctx.indexes.service_ops.contains_key("Filesystem.Read") {
-        return Err(if ctx.execution_mode.is_hermetic() {
+        return Err(if execution_mode_is_hermetic(ctx.execution_mode) {
             InterpError::TypeError {
                 msg:
                     "hermetic mode: filesystem_read requires Filesystem.Read in the import \
@@ -25992,8 +26157,11 @@ macro_rules! v1_builtin_arms {
                         _ => match (value_to_list_carrier(a), value_to_list_carrier(b)) {
                             (Some(a_items), Some(b_items)) => {
                                 let mut result = (*a_items).clone();
-                                result.append((*b_items).clone());
-                                Ok(Some(list_value(result)))
+                                v1_rt::append_persistent(&mut result, (*b_items).clone());
+                                let joined = list_value(result);
+                                // PRODUCER 4 OF THE CONTRACT, free `concat` spelling.
+                                eval_recompute_extend_concat_hash($ctx, &a_items, &b_items, &joined);
+                                Ok(Some(joined))
                             }
                             _ => Ok(None),
                         },
@@ -26224,7 +26392,7 @@ macro_rules! v1_builtin_arms {
                 [a, b] => match (value_to_list_carrier(a), value_to_list_carrier(b)) {
                     (Some(a_items), Some(b_items)) => {
                         let mut result = (*a_items).clone();
-                        result.append((*b_items).clone());
+                        v1_rt::append_persistent(&mut result, (*b_items).clone());
                         let joined = list_value(result);
                         // PRODUCER 4 OF THE CONTRACT — concat, O(1) in the two parents'
                         // already-paid evidence by the polynomial identity.
@@ -26998,7 +27166,7 @@ fn apply_closure_inner(
             body,
             env: closure_env,
         } => {
-            let mut bindings = HashMap::new();
+            let mut bindings = EnvBindings::new();
             for (i, param) in params.iter().enumerate() {
                 let val = args.get(i).cloned().unwrap_or(Value::Null);
                 bindings.insert(param.clone(), val);
@@ -32242,7 +32410,7 @@ mod t9_host_recursion_probes {
     fn env_parent_chain(depth: usize) {
         let mut env = Env::empty();
         for _ in 0..depth {
-            env = Env::extend(&env, HashMap::new());
+            env = Env::extend(&env, super::EnvBindings::new());
         }
         drop(env);
     }
@@ -33822,6 +33990,126 @@ mod suffix_witness_tests {
         );
     }
 
+    fn append_walk_work(scale: i64) -> (i64, ListKeyEvidenceWork, u64) {
+        let xs = ints(&(0..scale).collect::<Vec<_>>());
+        let graph = witness_graph();
+        let ctx = InterpContext::new(
+            graph.as_ref(),
+            Rc::new(im::HashMap::new()),
+            ExecutionMode::Hermetic,
+        );
+        set_eval_call_memo_enabled(&ctx, true);
+        reset_list_key_evidence_work();
+        let (_, misses0, _) = eval_call_memo_counters(&ctx);
+        let out = run_witness(&ctx, "append_sum", &[(None, xs)]).expect("append_sum evaluates");
+        let (_, misses1, _) = eval_call_memo_counters(&ctx);
+        (int_value(&out), list_key_evidence_work(), misses1 - misses0)
+    }
+
+    #[test]
+    fn an_accumulator_grown_by_append_of_a_fresh_literal_keys_linearly_at_n_and_2n() {
+        // THE RED CONTROL for the concat producer's one-sided arm. `append(acc, items: [h])` is
+        // the spelling the git tree-listing decoder grows its accumulators with: the right side is
+        // a fresh literal no key ever paid for, so a concat extension gated on BOTH parents dropped
+        // the accumulator's evidence at every step and the next key cold-folded the whole
+        // accumulator -- quadratic in n. With the unpaid side folded by the push rule the walk is
+        // one carried-range derivation, one concat derivation and one member read per step.
+        let (value_n, work_n, misses_n) = append_walk_work(N);
+        let (value_2n, work_2n, misses_2n) = append_walk_work(2 * N);
+        eprintln!(
+            "append-walk key-evidence work: n={N} total={} {work_n:?}, 2n={} total={} {work_2n:?}",
+            work_n.total(),
+            2 * N,
+            work_2n.total(),
+        );
+        assert_eq!(value_n, N, "the walk keeps every member");
+        assert_eq!(value_2n, 2 * N, "the doubled walk keeps every member");
+        // POSITIVE CONTROL: the walk's calls really were keyed (each step is a distinct demand).
+        assert!(misses_n >= N as u64, "the walk's demands must be keyed");
+        assert!(
+            misses_2n >= 2 * (N as u64),
+            "the doubled walk's demands must be keyed"
+        );
+        // Every step but the first: the seed `[]` is shorter than the first `[h]`, so that one
+        // child is folded cold (one member) by the next key, and every later step carries it.
+        assert!(
+            work_n.constructor_derivations >= (N - 1) as u64,
+            "the concat producer must derive the child's evidence at every step after the first"
+        );
+        // THE SAME ABSOLUTE CEILING AND DOUBLING BAND AS THE SUFFIX WALK. The quadratic arm at
+        // these sizes cold-folds on the order of n^2 / 2 members, orders above both bounds.
+        let ceiling = |scale: i64| 24 * scale + 4096;
+        assert!(
+            work_n.total() as i64 <= ceiling(N),
+            "append-walk key-evidence work at n exceeded the linear ceiling: {} > {}",
+            work_n.total(),
+            ceiling(N)
+        );
+        assert!(
+            work_2n.total() as i64 <= ceiling(2 * N),
+            "append-walk key-evidence work at 2n exceeded the linear ceiling: {} > {}",
+            work_2n.total(),
+            ceiling(2 * N)
+        );
+        assert!(
+            work_2n.total() as i64 <= 2 * work_n.total() as i64 + 4096,
+            "append-walk work did not scale like n: total(n)={}, total(2n)={}",
+            work_n.total(),
+            work_2n.total()
+        );
+    }
+
+    #[test]
+    fn concat_with_one_unpaid_side_carries_evidence_equal_to_a_fresh_derivation() {
+        // Both one-sided arms, through every concat spelling that carries evidence, against the
+        // cold fold of the same contents; and the unpaid side is not entered.
+        let ctx = test_ctx();
+        let paid = ints(&[1, 2, 3]);
+        let _ = eval_recompute_key(&ctx, &node(), &[(None, paid.clone())]);
+        let fresh_right = ints(&[4]);
+        let joined = eval_algebra_method_inner(
+            "append",
+            paid.clone(),
+            &[fresh_right.clone()],
+            &Env::empty(),
+            &ctx,
+        )
+        .expect("append method");
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &joined, &[1, 2, 3, 4]);
+        assert!(
+            !has_entry(&ctx, &fresh_right),
+            "the unpaid side was entered by the concat producer"
+        );
+        let fresh_left = ints(&[0]);
+        let joined_free = eval_builtin(
+            "list_concat",
+            &[(None, fresh_left.clone()), (None, paid.clone())],
+            &ctx,
+        )
+        .expect("concat builtin")
+        .expect("list_concat is a known builtin");
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &joined_free, &[0, 1, 2, 3]);
+        assert!(!has_entry(&ctx, &fresh_left));
+        let joined_op = eval_binop(&BinOp::Add, paid.clone(), ints(&[5, 6]), &ctx).expect("list +");
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &joined_op, &[1, 2, 3, 5, 6]);
+        // The unpaid side LONGER than the paid one stays the ordinary derivation's job.
+        let long_fresh = ints(&[7, 8, 9, 10]);
+        let not_carried = eval_builtin("list_concat", &[(None, paid), (None, long_fresh)], &ctx)
+            .expect("concat builtin")
+            .expect("list_concat is a known builtin");
+        assert!(
+            !has_entry(&ctx, &not_carried),
+            "an unpaid side longer than the paid one was folded"
+        );
+        // Neither side paid for: nothing is entered.
+        let a = ints(&[1]);
+        let b = ints(&[2]);
+        let child = eval_builtin("list_concat", &[(None, a), (None, b)], &ctx)
+            .expect("concat builtin")
+            .expect("list_concat is a known builtin");
+        assert!(!has_entry(&ctx, &child), "an unkeyed lineage was entered");
+    }
+
     #[test]
     fn memo_off_produces_identical_values_through_the_same_carrier() {
         // GUNBC_EVAL_MEMO=0 is a values-identical diagnostic: the same program, the same
@@ -34237,5 +34525,256 @@ mod allocation_keyed_memo_test {
         let (_e, hits, _m, _st, _stores, _cap, _budget, _np, _bytes) =
             ctx.allocation_keyed_memo_counts();
         assert!(hits >= 8, "the survivors' serves are counted as hits");
+    }
+}
+
+#[cfg(test)]
+mod env_frame_scoping_tests {
+    //! THE SCOPING CONTROL for the activation-frame carrier (`EnvBindings`). A frame that bound a name
+    //! to the wrong value, lost a member when it grew past `ENV_FRAME_SCAN_MAX`, kept the first of
+    //! two bindings of one name, or let a callee's or an arm's name leak outward would compute a
+    //! plausible wrong answer, so each case below compares the value against the one the source
+    //! means.
+    use super::*;
+    use crate::v1_compiler_compile::SourceFile;
+
+    const SOURCE: &str = "module fixture.env_frame_scoping\nfn wide_list(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int, i: Int, j: Int, k: Int, l: Int, m: Int, n: Int, o: Int, p: Int, q: Int, r: Int, s: Int, t: Int) -> List<Int> { [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p, q, r, s, t] }\nfn call_wide() -> List<Int> { fixture.env_frame_scoping.wide_list(t: 20, s: 19, r: 18, q: 17, p: 16, o: 15, n: 14, m: 13, l: 12, k: 11, j: 10, i: 9, h: 8, g: 7, f: 6, e: 5, d: 4, c: 3, b: 2, a: 1) }\nfn inner(x: Int) -> Int { x * 10 }\nfn nested(x: Int) -> Int { fixture.env_frame_scoping.inner(x: x + 1) + x }\nfn shadowed(x: Int) -> Int { match x + 1 { y => match y { x => x * 100 } } }\nfn captured(k: Int) -> Int { fold([1, 2, 3], init: 0, f: (acc, x) => acc + x * k) }\n";
+
+    fn eval_fixture(function: &str, args: &[(Option<String>, Value)]) -> Value {
+        let result =
+            crate::v1_compiler_compile::compile_to_resolved(Rc::new(im::vector![Rc::new(
+                SourceFile {
+                    path: "workspace/src/env_frame_scoping.dag".to_string(),
+                    content: SOURCE.to_string(),
+                }
+            ),]));
+        let graph = result.graph.as_ref().expect("the scoping fixture resolves");
+        let ctx = InterpContext::new(
+            graph,
+            result.source_indices.clone(),
+            ExecutionMode::Hermetic,
+        );
+        run_in_context_with_args(&ctx, &format!("fixture.env_frame_scoping.{function}"), args)
+            .unwrap_or_else(|e| panic!("fixture.env_frame_scoping.{function} evaluates: {e:?}"))
+    }
+
+    fn int(v: &Value) -> i64 {
+        match v {
+            Value::Int(n) => *n,
+            other => panic!("expected an Int, got {other:?}"),
+        }
+    }
+
+    fn ints(v: &Value) -> Vec<i64> {
+        let items = value_to_list_carrier(v).expect("expected a list");
+        items.iter().map(int).collect()
+    }
+
+    #[test]
+    fn a_wide_call_binds_every_parameter_to_its_own_argument() {
+        // Twenty parameters: the frame passes ENV_FRAME_SCAN_MAX while the arguments bind, and the
+        // caller names them in reverse order, so neither position nor insertion order can stand in
+        // for the name.
+        let out = eval_fixture("call_wide", &[]);
+        assert_eq!(ints(&out), (1..=20).collect::<Vec<i64>>());
+    }
+
+    #[test]
+    fn a_callee_parameter_does_not_leak_into_the_caller() {
+        // nested(2) = inner(x: 3) + x = 30 + 2: the caller's `x` after the call is still its own.
+        let out = eval_fixture("nested", &[(Some("x".to_string()), Value::Int(2))]);
+        assert_eq!(int(&out), 32);
+    }
+
+    #[test]
+    fn an_arm_binding_shadows_the_parameter_of_the_same_name() {
+        // shadowed(4): the inner arm rebinds `x` to y = 5, so the body reads 5, not the parameter 4.
+        let out = eval_fixture("shadowed", &[(Some("x".to_string()), Value::Int(4))]);
+        assert_eq!(int(&out), 500);
+    }
+
+    #[test]
+    fn a_closure_reads_its_own_parameter_and_the_captured_one() {
+        // captured(7) = (1 + 2 + 3) * 7: `x` is the closure's parameter, `k` the enclosing call's.
+        let out = eval_fixture("captured", &[(Some("k".to_string()), Value::Int(7))]);
+        assert_eq!(int(&out), 42);
+    }
+
+    #[test]
+    fn a_frame_keeps_one_member_per_name_and_the_later_value_wins() {
+        let mut interner = SymbolInterner::default();
+        let (a, b) = (interner.intern("a"), interner.intern("b"));
+        let mut frame = EnvBindings::new();
+        frame.insert(a, Value::Int(1));
+        frame.insert(b, Value::Int(2));
+        frame.insert(a, Value::Int(3));
+        assert_eq!(frame.len(), 2);
+        assert_eq!(frame.get(&a), Some(&Value::Int(3)));
+        let mut later = EnvBindings::new();
+        later.insert(b, Value::Int(4));
+        frame.extend(later);
+        assert_eq!(
+            frame.get(&b),
+            Some(&Value::Int(4)),
+            "extend: the later frame's value wins"
+        );
+    }
+
+    #[test]
+    fn a_frame_past_the_scan_bound_keeps_every_member() {
+        let mut interner = SymbolInterner::default();
+        let names: Vec<Symbol> = (0..(3 * ENV_FRAME_SCAN_MAX))
+            .map(|i| interner.intern(&format!("n{i}")))
+            .collect();
+        let mut frame = EnvBindings::new();
+        for (i, name) in names.iter().enumerate() {
+            frame.insert(*name, Value::Int(i as i64));
+        }
+        // Every member, read before any rebinding: the member whose insert moved the frame to the
+        // hash map (n{ENV_FRAME_SCAN_MAX}) is the one a lossy move would drop.
+        assert_eq!(frame.len(), names.len());
+        for (i, name) in names.iter().enumerate() {
+            assert_eq!(frame.get(name), Some(&Value::Int(i as i64)), "member n{i}");
+        }
+        let last = names.len() - 1;
+        frame.insert(names[0], Value::Int(-1));
+        frame.insert(names[last], Value::Int(-2));
+        assert_eq!(frame.len(), names.len());
+        for (i, name) in names.iter().enumerate() {
+            let want = match i {
+                0 => -1,
+                i if i == last => -2,
+                i => i as i64,
+            };
+            assert_eq!(frame.get(name), Some(&Value::Int(want)), "member n{i}");
+        }
+        let parent = Env::extend(&Env::empty(), frame);
+        let unbound = interner.intern("unbound");
+        let child = Env::with_binding(&parent, names[1], Value::Int(100));
+        assert_eq!(
+            child.lookup(names[1]),
+            Some(&Value::Int(100)),
+            "the inner frame shadows"
+        );
+        assert_eq!(
+            child.lookup(names[2]),
+            Some(&Value::Int(2)),
+            "the outer frame still answers"
+        );
+        assert_eq!(child.lookup(unbound), None, "an unbound name is unbound");
+    }
+}
+
+#[cfg(test)]
+mod coproduct_scope_refusal_tests {
+    use super::{match_pattern, ExecutionMode, InterpContext, InterpError, Value};
+    use crate::std_target_representation::VariantParentIdentity::VariantParentBeforeInference;
+    use crate::v1_compiler_compile::{ResolvedGraph, SourceFile};
+    use crate::v1_std_core::{authored_name_at, MatchPattern};
+    use std::rc::Rc;
+
+    const FIXTURE: &str = "module fixture.coproduct_scope\ntype Tree = Leaf { n: Int } | Bare {}\nfn depth(t: Tree) -> Int {\n  match t {\n    Leaf { n } => n\n    Bare {} => 0\n  }\n}\nfn witness() -> Int { depth(t: Leaf { n: 3 }) }\n";
+
+    // The fixture's prepared scope, with the `Tree` declaration left out when `without_tree`: a
+    // program whose scope does not carry the coproduct a pattern names.
+    fn ctx(without_tree: bool) -> InterpContext {
+        let result =
+            crate::v1_compiler_compile::compile_to_resolved(Rc::new(im::vector![Rc::new(
+                SourceFile {
+                    path: "fixture/coproduct_scope.dag".to_string(),
+                    content: FIXTURE.to_string(),
+                }
+            )]));
+        let graph = result.graph.as_ref().expect("fixture resolves");
+        let si = result.source_indices.clone();
+        let modules: Vec<_> = graph
+            .modules
+            .iter()
+            .map(|m| {
+                let items: Vec<_> = m
+                    .items
+                    .iter()
+                    .filter(|item| {
+                        !without_tree || authored_name_at(si.clone(), (*item).clone()) != "Tree"
+                    })
+                    .cloned()
+                    .collect();
+                Rc::new(crate::v1_compiler_infer_items::TypedModule {
+                    items: Rc::new(items.into()),
+                    ..(**m).clone()
+                })
+            })
+            .collect();
+        let scope = ResolvedGraph {
+            modules: Rc::new(modules.into()),
+            ..(**graph).clone()
+        };
+        InterpContext::new(&scope, si, ExecutionMode::Hermetic)
+    }
+
+    fn bare_arm_read(ctx: &InterpContext) -> bool {
+        let pattern = MatchPattern::VariantPattern {
+            name: "Bare".to_string(),
+            parent_enum: Some("fixture.coproduct_scope.Tree".to_string()),
+            field_bindings: Rc::new(im::vector![]),
+            parent_identity: Rc::new(VariantParentBeforeInference),
+        };
+        let value = Value::Variant {
+            type_name: ctx.sym("Tree"),
+            variant_name: ctx.sym("Bare"),
+            fields: Rc::new(vec![]),
+        };
+        match_pattern(&pattern, &value, ctx).is_some()
+    }
+
+    // The arm read on its own: a parent spelled `fixture.coproduct_scope.Tree` against a value
+    // carrying `Tree` is decided by resolving both spellings to the one declaration.
+    #[test]
+    fn an_arm_read_resolves_a_differently_spelled_parent_through_the_scope() {
+        let declared = ctx(false);
+        assert!(bare_arm_read(&declared));
+        assert_eq!(*declared.coproduct_type_refusal.borrow(), None);
+        let missing = ctx(true);
+        assert!(!bare_arm_read(&missing));
+        assert_eq!(
+            missing.coproduct_type_refusal.borrow().as_deref(),
+            Some("Tree"),
+            "an unresolved coproduct is recorded for the owning match, not read as no coproduct"
+        );
+    }
+
+    // Positive control on the evaluation route: with `Tree` in scope the match reads its arm.
+    #[test]
+    fn a_match_on_a_coproduct_the_scope_declares_reads_its_record_arm() {
+        match super::run_in_context_with_args(&ctx(false), "witness", &[]) {
+            Ok(Value::Int(3)) => {}
+            other => panic!("expected the Leaf arm's payload 3, got {other:?}"),
+        }
+    }
+
+    // The other half of the route: the match that owns an arm read turns a recorded refusal into
+    // a refusal at its own site, rather than reading the arm as unmatched and falling through.
+    // With `an_arm_read_resolves_a_differently_spelled_parent_through_the_scope` this is the whole
+    // path: a coproduct the scope does not carry is recorded by the read, and refused, located, by
+    // the match.
+    #[test]
+    fn the_owning_match_refuses_a_recorded_unresolved_coproduct_located() {
+        let ctx = ctx(false);
+        *ctx.coproduct_type_refusal.borrow_mut() = Some("Tree".to_string());
+        match super::run_in_context_with_args(&ctx, "witness", &[]) {
+            Err(InterpError::CoproductTypeUnresolved { parent, at }) => {
+                assert_eq!(parent, "Tree");
+                assert!(
+                    at.starts_with("fixture/coproduct_scope.dag:"),
+                    "located: {at}"
+                );
+            }
+            other => panic!("expected CoproductTypeUnresolved, got {other:?}"),
+        }
+        assert_eq!(
+            *ctx.coproduct_type_refusal.borrow(),
+            None,
+            "taken by the match"
+        );
     }
 }

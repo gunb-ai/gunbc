@@ -1,51 +1,31 @@
 module gunbc.workspace_commissioning_dispatch_transport
 
-import gunbc.workspace_commissioning_dispatch_operations { workspace_dispatch_operation }
-
-import std.types { String, NonEmptyStr, CommitSha }
-import std.algebra { list_append }
-import gunbc.workspace_commissioning_fleet { WorkspaceCommissioningFleetObservation, WorkspaceCommissioningFleetRefused, workspace_commissioning_basis_from_privileged }
-import gunbc.live_deploy.release_locus { release_locus_dir, RevisionBoundAtEmission }
-import gunbc.runner.runner_microvm_slot_unit { microvm_controller_root }
-import gunbc.command_runner { run_shell_command_capture }
-import extdeps.exec.command { LocalExec }
-import extdeps.languages.bash.invocation { bash_program_command }
-import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-
-import gunbc.executor_privileged_operation { ExecutorPrivilegedOperation, RunGunbcEntryAs, executor_privileged_operation_shell_command }
-import gunbc.runner.runner_microvm_slot_unit { microvm_controller_gunbc_binary, microvm_controller_owner }
-import gunbc.workspace_commissioning_executor_unit { workspace_executor_unit_instance_name }
-import gunbc.workspace_commissioning_executor { workspace_executor_read_systemd }
-import gunbc.fleet.fleet_generation_execution { fleet_generation_lock, fleet_generation_writer }
-import extdeps.sudo.elevation { sudo_elevate_as }
-import extdeps.systemd.systemctl { systemctl_binary_path }
-import extdeps.posix.shell_command_language { posix_single_quote }
-import v2.std.orchestration { Pipeline, FailFast }
-import v2.workflow.orchestration_bash_emit_support { orch_bash_do, orch_bash_emit_pipeline }
 
 
-fn workspace_dispatch_apply_script(release_dir: NonEmptyStr, slot: NonEmptyStr) -> String {
-  workspace_dispatch_transport(stage_command: executor_privileged_operation_shell_command(op: workspace_dispatch_operation(release_dir: release_dir, function: "workspace_dispatch_stage_cli")),
-    complete_command: executor_privileged_operation_shell_command(op: workspace_dispatch_operation(release_dir: release_dir, function: "workspace_dispatch_complete_cli")),
-    unit: workspace_executor_unit_instance_name(slot: slot), slot: slot, lock: fleet_generation_lock, systemctl: systemctl_binary_path() as String)
+
+
+fn workspace_dispatch_apply_script(release_dir: std.types.NonEmptyStr, slot: std.types.NonEmptyStr) -> String {
+  workspace_dispatch_transport(stage_command: gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: gunbc.workspace_commissioning_dispatch_operations.workspace_dispatch_operation(release_dir: release_dir, function: "workspace_dispatch_stage_cli")),
+    complete_command: gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: gunbc.workspace_commissioning_dispatch_operations.workspace_dispatch_operation(release_dir: release_dir, function: "workspace_dispatch_complete_cli")),
+    unit: gunbc.workspace_commissioning_executor_unit.workspace_executor_unit_instance_name(slot: slot), slot: slot, lock: gunbc.fleet.fleet_generation_execution.fleet_generation_lock, systemctl: extdeps.systemd.systemctl.systemctl_binary_path() as String)
 }
 
-fn workspace_dispatch_transport(stage_command: String, complete_command: String, unit: NonEmptyStr,
-  slot: NonEmptyStr, lock: String, systemctl: String) -> String {
+fn workspace_dispatch_transport(stage_command: String, complete_command: String, unit: std.types.NonEmptyStr,
+  slot: std.types.NonEmptyStr, lock: String, systemctl: String) -> String {
   let script = join([
     "set -euo pipefail",
     "[[ $# == 1 && $1 =~ ^[a-f0-9]\{16}$ ]] || exit 64",
     "dispatch_bundle=$1",
-    concat("executor_unit=", posix_single_quote(spelling: unit as String)),
-    concat("executor_systemctl=", posix_single_quote(spelling: systemctl)),
-    concat("dispatch_slot=", posix_single_quote(spelling: slot as String)),
-    concat("exec 9< ", posix_single_quote(spelling: lock)),
+    concat("executor_unit=", extdeps.posix.shell_command_language.posix_single_quote(spelling: unit as String)),
+    concat("executor_systemctl=", extdeps.posix.shell_command_language.posix_single_quote(spelling: systemctl)),
+    concat("dispatch_slot=", extdeps.posix.shell_command_language.posix_single_quote(spelling: slot as String)),
+    concat("exec 9< ", extdeps.posix.shell_command_language.posix_single_quote(spelling: lock)),
     "flock -w 1200 -x 9 || exit 70",
     concat("dispatch_invocation=$(\{ printf '%s\\n' \"$dispatch_bundle\"; cat; } | ", concat(stage_command, ")")),
     "[[ $dispatch_invocation =~ ^[a-f0-9]\{32}$ ]] || exit 65",
     "flock -u 9",
     "exec 9<&-",
-    workspace_executor_read_systemd,
+    gunbc.workspace_commissioning_executor.workspace_executor_read_systemd,
     "for ((dispatch_poll=0; dispatch_poll<1200; dispatch_poll++)); do",
     "  executor_observe || exit 66",
     "  [[ $executor_seen == \"$dispatch_invocation\" ]] || exit 67",
@@ -63,28 +43,28 @@ fn workspace_dispatch_transport(stage_command: String, complete_command: String,
     "done",
     "exit 70",
   ], "\n")
-  orch_bash_emit_pipeline(p: Pipeline { steps: [orch_bash_do(command: script)], on_failure: FailFast }, refused_poison: "__COMMISSIONING_DISPATCH_REFUSED__")
+  v2.workflow.orchestration_bash_emit_support.orch_bash_emit_pipeline(p: v2.std.orchestration.Pipeline { steps: [v2.workflow.orchestration_bash_emit_support.orch_bash_do(command: script)], on_failure: v2.std.orchestration.FailFast }, refused_poison: "__COMMISSIONING_DISPATCH_REFUSED__")
 }
 
-fn workspace_dispatch_observe(host: NonEmptyStr, revision: CommitSha) -> WorkspaceCommissioningFleetObservation {
-  let installed = release_locus_dir(root: microvm_controller_root, revision: RevisionBoundAtEmission { revision: revision }) as NonEmptyStr
-  let command = join(["printf '%s' ", posix_single_quote(spelling: join([revision as String, host as String], "\n")), " | ",
-    executor_privileged_operation_shell_command(op: workspace_dispatch_operation(release_dir: installed, function: "workspace_dispatch_plan_cli"))], "")
-  match run_shell_command_capture(command: bash_program_command(script: command), transport: LocalExec) {
-    ProcessOutputPresent { text } => workspace_commissioning_basis_from_privileged(text: text, host: host, revision: revision)
-    ProcessOutputAbsent => WorkspaceCommissioningFleetRefused { reason: "installed privileged commissioning observer refused" }
-    ProcessRefused { exit_code: _, stderr: _ } => WorkspaceCommissioningFleetRefused { reason: "installed privileged commissioning observer refused" }
+fn workspace_dispatch_observe(host: std.types.NonEmptyStr, revision: std.types.CommitSha) -> gunbc.workspace_commissioning_fleet.WorkspaceCommissioningFleetObservation {
+  let installed = gunbc.live_deploy.release_locus.release_locus_dir(root: gunbc.runner.runner_microvm_slot_unit.microvm_controller_root, revision: gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision }) as std.types.NonEmptyStr
+  let command = join(["printf '%s' ", extdeps.posix.shell_command_language.posix_single_quote(spelling: join([revision as String, host as String], "\n")), " | ",
+    gunbc.executor_privileged_operation.executor_privileged_operation_shell_command(op: gunbc.workspace_commissioning_dispatch_operations.workspace_dispatch_operation(release_dir: installed, function: "workspace_dispatch_plan_cli"))], "")
+  match gunbc.command_runner.run_shell_command_capture(command: extdeps.languages.bash.invocation.bash_program_command(script: command), transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessOutputPresent { text } => gunbc.workspace_commissioning_fleet.workspace_commissioning_basis_from_privileged(text: text, host: host, revision: revision)
+    extdeps.shell.exec.ProcessOutputAbsent => gunbc.workspace_commissioning_fleet.WorkspaceCommissioningFleetRefused { reason: "installed privileged commissioning observer refused" }
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => gunbc.workspace_commissioning_fleet.WorkspaceCommissioningFleetRefused { reason: "installed privileged commissioning observer refused" }
   }
 }
 
-fn workspace_dispatch_captured_command(effective_user: NonEmptyStr, shell: String, bundle: String, payload: String) -> String {
+fn workspace_dispatch_captured_command(effective_user: std.types.NonEmptyStr, shell: String, bundle: String, payload: String) -> String {
   let words = ["bash", "-c", shell, "workspace-commissioning", bundle]
-  let command = if effective_user == fleet_generation_writer() {
+  let command = if effective_user == gunbc.fleet.fleet_generation_execution.fleet_generation_writer() {
     words
   } else {
-    let elevated = sudo_elevate_as(user: fleet_generation_writer(), command: words)
-    list_append(left: [elevated.bin_path], right: elevated.args)
+    let elevated = extdeps.sudo.elevation.sudo_elevate_as(user: gunbc.fleet.fleet_generation_execution.fleet_generation_writer(), command: words)
+    std.algebra.list_append(left: [elevated.bin_path], right: elevated.args)
   }
-  join(["set -o pipefail; printf '%s' ", posix_single_quote(spelling: payload), " | ",
-    join(map(command, word => posix_single_quote(spelling: word)), " ")], "")
+  join(["set -o pipefail; printf '%s' ", extdeps.posix.shell_command_language.posix_single_quote(spelling: payload), " | ",
+    join(map(command, word => extdeps.posix.shell_command_language.posix_single_quote(spelling: word)), " ")], "")
 }

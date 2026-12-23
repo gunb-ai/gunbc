@@ -1,90 +1,81 @@
 module product.training.observation_cut
 
-import product.training.readback {
-  TrainingRunSubject, TrainingReadbackAxis,
-  ExecutionReadbackAxis, CheckpointReadbackAxis, TerminalReadbackAxis,
-  OutputReadbackAxis, EffectiveManifestReadbackAxis,
-  training_run_subject_eq,
-}
-import product.fabric.demand { ObservationReceiptRef }
-import std.nat { Nat }
-import std.types { NonEmptyStr, Bool, List }
 
 type SweepStarted<P> sole_constructor {
-  subject: TrainingRunSubject<P>
-  swept: List<TrainingReadbackAxis>
+  subject: product.training.readback.TrainingRunSubject<P>
+  swept: std.types.List<product.training.readback.TrainingReadbackAxis>
 }
 
 type TerminalsEnumerated<P> sole_constructor {
-  subject: TrainingRunSubject<P>
-  swept: List<TrainingReadbackAxis>
-  terminals: ObservationReceiptRef
+  subject: product.training.readback.TrainingRunSubject<P>
+  swept: std.types.List<product.training.readback.TrainingReadbackAxis>
+  terminals: product.fabric.demand.ObservationReceiptRef
 }
 
 type OutputsEnumerated<P> sole_constructor {
-  subject: TrainingRunSubject<P>
-  swept: List<TrainingReadbackAxis>
-  terminals: ObservationReceiptRef
-  outputs: ObservationReceiptRef
+  subject: product.training.readback.TrainingRunSubject<P>
+  swept: std.types.List<product.training.readback.TrainingReadbackAxis>
+  terminals: product.fabric.demand.ObservationReceiptRef
+  outputs: product.fabric.demand.ObservationReceiptRef
 }
 
 type ManifestsEnumerated<P> sole_constructor {
-  subject: TrainingRunSubject<P>
-  swept: List<TrainingReadbackAxis>
-  terminals: ObservationReceiptRef
-  outputs: ObservationReceiptRef
-  manifests: ObservationReceiptRef
+  subject: product.training.readback.TrainingRunSubject<P>
+  swept: std.types.List<product.training.readback.TrainingReadbackAxis>
+  terminals: product.fabric.demand.ObservationReceiptRef
+  outputs: product.fabric.demand.ObservationReceiptRef
+  manifests: product.fabric.demand.ObservationReceiptRef
 }
 
 type CheckpointsEnumerated<P> sole_constructor {
-  subject: TrainingRunSubject<P>
-  swept: List<TrainingReadbackAxis>
-  terminals: ObservationReceiptRef
-  outputs: ObservationReceiptRef
-  manifests: ObservationReceiptRef
-  checkpoints: ObservationReceiptRef
+  subject: product.training.readback.TrainingRunSubject<P>
+  swept: std.types.List<product.training.readback.TrainingReadbackAxis>
+  terminals: product.fabric.demand.ObservationReceiptRef
+  outputs: product.fabric.demand.ObservationReceiptRef
+  manifests: product.fabric.demand.ObservationReceiptRef
+  checkpoints: product.fabric.demand.ObservationReceiptRef
 }
 
 type TrainingRunReadbackCut<P> sole_constructor {
-  subject: TrainingRunSubject<P>
-  swept: List<TrainingReadbackAxis>
-  terminals: ObservationReceiptRef
-  outputs: ObservationReceiptRef
-  manifests: ObservationReceiptRef
-  checkpoints: ObservationReceiptRef
-  processes: ObservationReceiptRef
-  composition: ObservationReceiptRef
+  subject: product.training.readback.TrainingRunSubject<P>
+  swept: std.types.List<product.training.readback.TrainingReadbackAxis>
+  terminals: product.fabric.demand.ObservationReceiptRef
+  outputs: product.fabric.demand.ObservationReceiptRef
+  manifests: product.fabric.demand.ObservationReceiptRef
+  checkpoints: product.fabric.demand.ObservationReceiptRef
+  processes: product.fabric.demand.ObservationReceiptRef
+  composition: product.fabric.demand.ObservationReceiptRef
 }
 
-fn begin_sweep<P>(subject: TrainingRunSubject<P>) -> SweepStarted<P> {
+fn begin_sweep<P>(subject: product.training.readback.TrainingRunSubject<P>) -> SweepStarted<P> {
   SweepStarted { subject: subject, swept: [] }
 }
 
 fn appended(
-  prior: List<TrainingReadbackAxis>,
-  axis: TrainingReadbackAxis,
-) -> List<TrainingReadbackAxis> {
+  prior: std.types.List<product.training.readback.TrainingReadbackAxis>,
+  axis: product.training.readback.TrainingReadbackAxis,
+) -> std.types.List<product.training.readback.TrainingReadbackAxis> {
   [prior, [axis]].flat_map(x => x)
 }
 
 fn enumerate_terminals<P>(
   started: SweepStarted<P>,
-  receipt: ObservationReceiptRef,
+  receipt: product.fabric.demand.ObservationReceiptRef,
 ) -> TerminalsEnumerated<P> {
   TerminalsEnumerated {
     subject: started.subject,
-    swept: appended(prior: started.swept, axis: TerminalReadbackAxis),
+    swept: appended(prior: started.swept, axis: product.training.readback.TerminalReadbackAxis),
     terminals: receipt,
   }
 }
 
 fn enumerate_outputs<P>(
   prior: TerminalsEnumerated<P>,
-  receipt: ObservationReceiptRef,
+  receipt: product.fabric.demand.ObservationReceiptRef,
 ) -> OutputsEnumerated<P> {
   OutputsEnumerated {
     subject: prior.subject,
-    swept: appended(prior: prior.swept, axis: OutputReadbackAxis),
+    swept: appended(prior: prior.swept, axis: product.training.readback.OutputReadbackAxis),
     terminals: prior.terminals,
     outputs: receipt,
   }
@@ -92,11 +83,11 @@ fn enumerate_outputs<P>(
 
 fn enumerate_manifests<P>(
   prior: OutputsEnumerated<P>,
-  receipt: ObservationReceiptRef,
+  receipt: product.fabric.demand.ObservationReceiptRef,
 ) -> ManifestsEnumerated<P> {
   ManifestsEnumerated {
     subject: prior.subject,
-    swept: appended(prior: prior.swept, axis: EffectiveManifestReadbackAxis),
+    swept: appended(prior: prior.swept, axis: product.training.readback.EffectiveManifestReadbackAxis),
     terminals: prior.terminals,
     outputs: prior.outputs,
     manifests: receipt,
@@ -105,11 +96,11 @@ fn enumerate_manifests<P>(
 
 fn enumerate_checkpoints<P>(
   prior: ManifestsEnumerated<P>,
-  receipt: ObservationReceiptRef,
+  receipt: product.fabric.demand.ObservationReceiptRef,
 ) -> CheckpointsEnumerated<P> {
   CheckpointsEnumerated {
     subject: prior.subject,
-    swept: appended(prior: prior.swept, axis: CheckpointReadbackAxis),
+    swept: appended(prior: prior.swept, axis: product.training.readback.CheckpointReadbackAxis),
     terminals: prior.terminals,
     outputs: prior.outputs,
     manifests: prior.manifests,
@@ -119,12 +110,12 @@ fn enumerate_checkpoints<P>(
 
 fn enumerate_processes_and_seal<P>(
   prior: CheckpointsEnumerated<P>,
-  receipt: ObservationReceiptRef,
-  composition: ObservationReceiptRef,
+  receipt: product.fabric.demand.ObservationReceiptRef,
+  composition: product.fabric.demand.ObservationReceiptRef,
 ) -> TrainingRunReadbackCut<P> {
   TrainingRunReadbackCut {
     subject: prior.subject,
-    swept: appended(prior: prior.swept, axis: ExecutionReadbackAxis),
+    swept: appended(prior: prior.swept, axis: product.training.readback.ExecutionReadbackAxis),
     terminals: prior.terminals,
     outputs: prior.outputs,
     manifests: prior.manifests,
@@ -140,20 +131,20 @@ type PrecedenceScan {
   earlier_first: Bool
 }
 
-fn axis_eq(a: TrainingReadbackAxis, b: TrainingReadbackAxis) -> Bool {
+fn axis_eq(a: product.training.readback.TrainingReadbackAxis, b: product.training.readback.TrainingReadbackAxis) -> Bool {
   match a {
-    TerminalReadbackAxis => match b { TerminalReadbackAxis => true, OutputReadbackAxis => false, EffectiveManifestReadbackAxis => false, CheckpointReadbackAxis => false, ExecutionReadbackAxis => false }
-    OutputReadbackAxis => match b { OutputReadbackAxis => true, TerminalReadbackAxis => false, EffectiveManifestReadbackAxis => false, CheckpointReadbackAxis => false, ExecutionReadbackAxis => false }
-    EffectiveManifestReadbackAxis => match b { EffectiveManifestReadbackAxis => true, TerminalReadbackAxis => false, OutputReadbackAxis => false, CheckpointReadbackAxis => false, ExecutionReadbackAxis => false }
-    CheckpointReadbackAxis => match b { CheckpointReadbackAxis => true, TerminalReadbackAxis => false, OutputReadbackAxis => false, EffectiveManifestReadbackAxis => false, ExecutionReadbackAxis => false }
-    ExecutionReadbackAxis => match b { ExecutionReadbackAxis => true, TerminalReadbackAxis => false, OutputReadbackAxis => false, EffectiveManifestReadbackAxis => false, CheckpointReadbackAxis => false }
+    product.training.readback.TerminalReadbackAxis => match b { product.training.readback.TerminalReadbackAxis => true, product.training.readback.OutputReadbackAxis => false, product.training.readback.EffectiveManifestReadbackAxis => false, product.training.readback.CheckpointReadbackAxis => false, product.training.readback.ExecutionReadbackAxis => false }
+    product.training.readback.OutputReadbackAxis => match b { product.training.readback.OutputReadbackAxis => true, product.training.readback.TerminalReadbackAxis => false, product.training.readback.EffectiveManifestReadbackAxis => false, product.training.readback.CheckpointReadbackAxis => false, product.training.readback.ExecutionReadbackAxis => false }
+    product.training.readback.EffectiveManifestReadbackAxis => match b { product.training.readback.EffectiveManifestReadbackAxis => true, product.training.readback.TerminalReadbackAxis => false, product.training.readback.OutputReadbackAxis => false, product.training.readback.CheckpointReadbackAxis => false, product.training.readback.ExecutionReadbackAxis => false }
+    product.training.readback.CheckpointReadbackAxis => match b { product.training.readback.CheckpointReadbackAxis => true, product.training.readback.TerminalReadbackAxis => false, product.training.readback.OutputReadbackAxis => false, product.training.readback.EffectiveManifestReadbackAxis => false, product.training.readback.ExecutionReadbackAxis => false }
+    product.training.readback.ExecutionReadbackAxis => match b { product.training.readback.ExecutionReadbackAxis => true, product.training.readback.TerminalReadbackAxis => false, product.training.readback.OutputReadbackAxis => false, product.training.readback.EffectiveManifestReadbackAxis => false, product.training.readback.CheckpointReadbackAxis => false }
   }
 }
 
 fn axis_precedes(
-  swept: List<TrainingReadbackAxis>,
-  earlier: TrainingReadbackAxis,
-  later: TrainingReadbackAxis,
+  swept: std.types.List<product.training.readback.TrainingReadbackAxis>,
+  earlier: product.training.readback.TrainingReadbackAxis,
+  later: product.training.readback.TrainingReadbackAxis,
 ) -> Bool {
   swept
     .fold(
@@ -177,21 +168,21 @@ fn axis_precedes(
 }
 
 type CrossAxisTemporalRelation
-  = ObservedInOrder { earlier: TrainingReadbackAxis, later: TrainingReadbackAxis }
-  | ObservedOutOfOrder { earlier: TrainingReadbackAxis, later: TrainingReadbackAxis }
-  | CrossAxisTemporalRelationUnobserved { reason: NonEmptyStr }
+  = ObservedInOrder { earlier: product.training.readback.TrainingReadbackAxis, later: product.training.readback.TrainingReadbackAxis }
+  | ObservedOutOfOrder { earlier: product.training.readback.TrainingReadbackAxis, later: product.training.readback.TrainingReadbackAxis }
+  | CrossAxisTemporalRelationUnobserved { reason: std.types.NonEmptyStr }
 
 fn cross_axis_relation<P>(
   cut: TrainingRunReadbackCut<P>?,
-  subject: TrainingRunSubject<P>,
-  earlier: TrainingReadbackAxis,
-  later: TrainingReadbackAxis,
+  subject: product.training.readback.TrainingRunSubject<P>,
+  earlier: product.training.readback.TrainingReadbackAxis,
+  later: product.training.readback.TrainingReadbackAxis,
 ) -> CrossAxisTemporalRelation {
   match cut {
     none =>
       CrossAxisTemporalRelationUnobserved { reason: "no observation cut composed these reads" }
     Present { value: c } =>
-      if !training_run_subject_eq(left: c.subject, right: subject) {
+      if !product.training.readback.training_run_subject_eq(left: c.subject, right: subject) {
         CrossAxisTemporalRelationUnobserved {
           reason: "observation cut belongs to another run",
         }
@@ -207,24 +198,24 @@ fn cross_axis_relation<P>(
 
 fn output_enumeration_follows_terminal<P>(
   cut: TrainingRunReadbackCut<P>?,
-  subject: TrainingRunSubject<P>,
+  subject: product.training.readback.TrainingRunSubject<P>,
 ) -> CrossAxisTemporalRelation {
   cross_axis_relation(
     cut: cut,
     subject: subject,
-    earlier: TerminalReadbackAxis,
-    later: OutputReadbackAxis,
+    earlier: product.training.readback.TerminalReadbackAxis,
+    later: product.training.readback.OutputReadbackAxis,
   )
 }
 
 fn execution_enumeration_follows_terminal<P>(
   cut: TrainingRunReadbackCut<P>?,
-  subject: TrainingRunSubject<P>,
+  subject: product.training.readback.TrainingRunSubject<P>,
 ) -> CrossAxisTemporalRelation {
   cross_axis_relation(
     cut: cut,
     subject: subject,
-    earlier: TerminalReadbackAxis,
-    later: ExecutionReadbackAxis,
+    earlier: product.training.readback.TerminalReadbackAxis,
+    later: product.training.readback.ExecutionReadbackAxis,
   )
 }

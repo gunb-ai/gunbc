@@ -1,18 +1,5 @@
 module v2.workflow.native_route_member_termination
 
-import std.types { List, Bool }
-import std.algebra { fold_list }
-import v2.std.integer { Int }
-import gunbc.invocation_termination {
-  InvocationTermination,
-  InvocationObservationHeld, InvocationObservationDidNotHold,
-  InvocationSubjectUnreached, InvocationRefused,
-}
-import v2.compiler.native_test_vocabulary {
-  NativeTestTyped,
-  NativeTestPassed, NativeTestReturnedFalse, NativeTestReturnedOther, NativeTestRefused,
-  NativeRouteMemberRow,
-}
 
 type NativeRouteTerminationTally {
   observed_failure: Bool
@@ -22,30 +9,30 @@ type NativeRouteTerminationTally {
 
 fn native_route_termination_step(
   acc: NativeRouteTerminationTally,
-  row: NativeRouteMemberRow
+  row: v2.compiler.native_test_vocabulary.NativeRouteMemberRow
 ) -> NativeRouteTerminationTally {
   match row.verdict {
-    NativeTestTyped => NativeRouteTerminationTally {
+    v2.compiler.native_test_vocabulary.NativeTestTyped => NativeRouteTerminationTally {
       observed_failure: acc.observed_failure,
       unobserved: true,
       members: acc.members + 1
     }
-    NativeTestPassed => NativeRouteTerminationTally {
+    v2.compiler.native_test_vocabulary.NativeTestPassed => NativeRouteTerminationTally {
       observed_failure: acc.observed_failure,
       unobserved: acc.unobserved,
       members: acc.members + 1
     }
-    NativeTestReturnedFalse => NativeRouteTerminationTally {
+    v2.compiler.native_test_vocabulary.NativeTestReturnedFalse => NativeRouteTerminationTally {
       observed_failure: true,
       unobserved: acc.unobserved,
       members: acc.members + 1
     }
-    NativeTestReturnedOther => NativeRouteTerminationTally {
+    v2.compiler.native_test_vocabulary.NativeTestReturnedOther => NativeRouteTerminationTally {
       observed_failure: true,
       unobserved: acc.unobserved,
       members: acc.members + 1
     }
-    NativeTestRefused { stage: _, diagnostics: _ } => NativeRouteTerminationTally {
+    v2.compiler.native_test_vocabulary.NativeTestRefused { stage: _, diagnostics: _ } => NativeRouteTerminationTally {
       observed_failure: acc.observed_failure,
       unobserved: true,
       members: acc.members + 1
@@ -54,42 +41,42 @@ fn native_route_termination_step(
 }
 
 fn native_route_member_termination(
-  rows: List<NativeRouteMemberRow>,
+  rows: std.types.List<v2.compiler.native_test_vocabulary.NativeRouteMemberRow>,
   universe: Int,
   file_refusals: Int
-) -> InvocationTermination {
-  let tally = fold_list(
+) -> gunbc.invocation_termination.InvocationTermination {
+  let tally = std.algebra.fold_list(
     xs: rows,
     empty: NativeRouteTerminationTally { observed_failure: false, unobserved: false, members: 0 },
     cons: fn(acc, row) { native_route_termination_step(acc: acc, row: row) }
   )
   if tally.observed_failure {
-    InvocationObservationDidNotHold {}
+    gunbc.invocation_termination.InvocationObservationDidNotHold {}
   } else if tally.unobserved {
-    InvocationSubjectUnreached {}
+    gunbc.invocation_termination.InvocationSubjectUnreached {}
   } else if tally.members != universe {
-    InvocationSubjectUnreached {}
+    gunbc.invocation_termination.InvocationSubjectUnreached {}
   } else if file_refusals != 0 {
-    InvocationSubjectUnreached {}
+    gunbc.invocation_termination.InvocationSubjectUnreached {}
   } else if tally.members == 0 {
-    InvocationSubjectUnreached {}
+    gunbc.invocation_termination.InvocationSubjectUnreached {}
   } else {
-    InvocationObservationHeld {}
+    gunbc.invocation_termination.InvocationObservationHeld {}
   }
 }
 
 fn native_route_termination_under_qualification(
-  members: InvocationTermination,
+  members: gunbc.invocation_termination.InvocationTermination,
   lane_qualified: Bool
-) -> InvocationTermination {
+) -> gunbc.invocation_termination.InvocationTermination {
   if lane_qualified {
     members
   } else {
     match members {
-      InvocationObservationHeld => InvocationSubjectUnreached {}
-      InvocationObservationDidNotHold => InvocationObservationDidNotHold {}
-      InvocationSubjectUnreached => InvocationSubjectUnreached {}
-      InvocationRefused => InvocationRefused {}
+      gunbc.invocation_termination.InvocationObservationHeld => gunbc.invocation_termination.InvocationSubjectUnreached {}
+      gunbc.invocation_termination.InvocationObservationDidNotHold => gunbc.invocation_termination.InvocationObservationDidNotHold {}
+      gunbc.invocation_termination.InvocationSubjectUnreached => gunbc.invocation_termination.InvocationSubjectUnreached {}
+      gunbc.invocation_termination.InvocationRefused => gunbc.invocation_termination.InvocationRefused {}
     }
   }
 }

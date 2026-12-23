@@ -1,38 +1,21 @@
 module test.claim.fleet.fleet_capacity_panel_witness
 
-import std.types { Bool, String, List }
-import extdeps.languages.html { EmitOk, EmitRejected, HtmlEmitResult, try_serialize_html_source }
-import gunbc.roadmap.roadmap_page { roadmap_fleet_page }
-import gunbc.fleet.fleet_capacity_panel {
-  fleet_capacity_summary_line,
-  fleet_committed_slot_total,
-  fleet_committed_slot_total_ignoring_withdrawals,
-  fleet_capacity_withdrawn_line,
-  fleet_capacity_withdrawn_line_over,
-  FleetCommittedSlotTotal,
-}
-import gunbc.runner.runner_slot_allocation {
-  gunbc_runner_committed_width, RunnerWidthResolution, RunnerWidthDerived, RunnerWidthUnresolved,
-  host_binding_width_axes, host_width_binding_label,
-  width_axis_binds_at,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_e2d4b7 }
 
-fn workspace_emission() -> HtmlEmitResult {
-  try_serialize_html_source(node: roadmap_fleet_page())
+fn workspace_emission() -> extdeps.languages.html.HtmlEmitResult {
+  extdeps.languages.html.try_serialize_html_source(node: gunbc.roadmap.roadmap_page.roadmap_fleet_page())
 }
 
 fn empty_workspace_html() -> String {
   match workspace_emission() {
-    EmitOk { html: h } => h
-    EmitRejected { reason: r } => join(["EMISSION-REFUSED: ", r as String], "")
+    extdeps.languages.html.EmitOk { html: h } => h
+    extdeps.languages.html.EmitRejected { reason: r } => join(["EMISSION-REFUSED: ", r as String], "")
   }
 }
 
 fn workspace_emission_is_ok() -> Bool {
   match workspace_emission() {
-    EmitOk { html: _ } => true
-    EmitRejected { reason: _ } => false
+    extdeps.languages.html.EmitOk { html: _ } => true
+    extdeps.languages.html.EmitRejected { reason: _ } => false
   }
 }
 
@@ -57,93 +40,93 @@ test fn the_panel_labels_its_widths_as_committed_not_observed() -> Bool {
 }
 
 fn width_contribution_to_the_total(host: HostIdentity) -> Int {
-  match gunbc_runner_committed_width(host: host) {
-    RunnerWidthUnresolved { cause: _ } => 0
-    RunnerWidthDerived { slots: n } => n
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => 0
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } => n
   }
 }
 
 fn host_width_is_unresolved(host: HostIdentity) -> Bool {
-  match gunbc_runner_committed_width(host: host) {
-    RunnerWidthUnresolved { cause: _ } => true
-    RunnerWidthDerived { slots: _ } => false
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: host) {
+    gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => true
+    gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: _ } => false
   }
 }
 
 test fn the_slot_total_sums_the_allocation_authority() -> Bool {
-  let total = fleet_committed_slot_total_ignoring_withdrawals()
+  let total = gunbc.fleet.fleet_capacity_panel.fleet_committed_slot_total_ignoring_withdrawals()
   total.slots
-    == width_contribution_to_the_total(host: operator_host_srv1)
-       + width_contribution_to_the_total(host: operator_host_srv2)
-       + width_contribution_to_the_total(host: operator_host_srv3)
-       + width_contribution_to_the_total(host: operator_host_srv4)
-    && fleet_committed_slot_total().slots > 0
+    == width_contribution_to_the_total(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+       + width_contribution_to_the_total(host: gunbc.fleet.fleet_host_identity.operator_host_srv2)
+       + width_contribution_to_the_total(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+       + width_contribution_to_the_total(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
+    && gunbc.fleet.fleet_capacity_panel.fleet_committed_slot_total().slots > 0
     && all(total.unresolved_hosts, h => host_width_is_unresolved(host: h))
     && ((total.unresolved_hosts |> count) > 0) == (
-         host_width_is_unresolved(host: operator_host_srv1)
-           || host_width_is_unresolved(host: operator_host_srv2)
-           || host_width_is_unresolved(host: operator_host_srv3)
-           || host_width_is_unresolved(host: operator_host_srv4)
+         host_width_is_unresolved(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+           || host_width_is_unresolved(host: gunbc.fleet.fleet_host_identity.operator_host_srv2)
+           || host_width_is_unresolved(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+           || host_width_is_unresolved(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
        )
 }
 
-fn withdrawn_line_text(all_hosts: FleetCommittedSlotTotal, active: FleetCommittedSlotTotal) -> String {
-  match fleet_capacity_withdrawn_line_over(all_hosts: all_hosts, active: active) {
+fn withdrawn_line_text(all_hosts: gunbc.fleet.fleet_capacity_panel.FleetCommittedSlotTotal, active: gunbc.fleet.fleet_capacity_panel.FleetCommittedSlotTotal) -> String {
+  match gunbc.fleet.fleet_capacity_panel.fleet_capacity_withdrawn_line_over(all_hosts: all_hosts, active: active) {
     Present { value: v } => v
     Absent => ""
   }
 }
 
 test fn nothing_withdrawn_means_no_withdrawn_line() -> Bool {
-  let complete_5 = FleetCommittedSlotTotal { slots: 5, unresolved_hosts: [] }
+  let complete_5 = gunbc.fleet.fleet_capacity_panel.FleetCommittedSlotTotal { slots: 5, unresolved_hosts: [] }
   withdrawn_line_text(all_hosts: complete_5, active: complete_5) == ""
     && string_contains(
          s: withdrawn_line_text(
-           all_hosts: FleetCommittedSlotTotal { slots: 5, unresolved_hosts: [] },
-           active: FleetCommittedSlotTotal { slots: 3, unresolved_hosts: [] },
+           all_hosts: gunbc.fleet.fleet_capacity_panel.FleetCommittedSlotTotal { slots: 5, unresolved_hosts: [] },
+           active: gunbc.fleet.fleet_capacity_panel.FleetCommittedSlotTotal { slots: 3, unresolved_hosts: [] },
          ),
          pattern: "2 slots withdrawn by operator control",
        )
 }
 
 test fn an_incomplete_total_reports_the_withdrawn_amount_as_unestablished() -> Bool {
-  let incomplete = FleetCommittedSlotTotal { slots: 5, unresolved_hosts: [operator_host_srv2] }
+  let incomplete = gunbc.fleet.fleet_capacity_panel.FleetCommittedSlotTotal { slots: 5, unresolved_hosts: [gunbc.fleet.fleet_host_identity.operator_host_srv2] }
   let line = withdrawn_line_text(all_hosts: incomplete, active: incomplete)
   string_contains(s: line, pattern: "withdrawn capacity is unestablished")
-    && string_contains(s: line, pattern: operator_host_srv2 as String)
+    && string_contains(s: line, pattern: gunbc.fleet.fleet_host_identity.operator_host_srv2 as String)
     && !string_contains(s: line, pattern: "slots withdrawn by operator control")
     && string_contains(
-         s: withdrawn_line_text(all_hosts: incomplete, active: FleetCommittedSlotTotal { slots: 5, unresolved_hosts: [] }),
+         s: withdrawn_line_text(all_hosts: incomplete, active: gunbc.fleet.fleet_capacity_panel.FleetCommittedSlotTotal { slots: 5, unresolved_hosts: [] }),
          pattern: "withdrawn capacity is unestablished",
        )
 }
 
 test fn the_live_withdrawn_line_is_absent_once_every_controlled_host_resolves() -> Bool {
-  (fleet_committed_slot_total_ignoring_withdrawals().unresolved_hosts |> count) == 0
-    && match fleet_capacity_withdrawn_line() {
+  (gunbc.fleet.fleet_capacity_panel.fleet_committed_slot_total_ignoring_withdrawals().unresolved_hosts |> count) == 0
+    && match gunbc.fleet.fleet_capacity_panel.fleet_capacity_withdrawn_line() {
       Absent => true
       Present { value: _ } => false
     }
 }
 
 test fn the_summary_line_names_both_axes() -> Bool {
-  let line = fleet_capacity_summary_line()
+  let line = gunbc.fleet.fleet_capacity_panel.fleet_capacity_summary_line()
   string_contains(s: line, pattern: "hosts")
     && string_contains(s: line, pattern: "runtimes")
     && string_contains(s: line, pattern: "slots committed")
 }
 
 test fn an_unmeasured_axis_is_not_reported_as_binding() -> Bool {
-  let binding = host_binding_width_axes(host: operator_host_srv1)
-  let label = host_width_binding_label(host: operator_host_srv1)
+  let binding = gunbc.runner.runner_slot_allocation.host_binding_width_axes(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+  let label = gunbc.runner.runner_slot_allocation.host_width_binding_label(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
   (binding |> count) == 1
     && string_contains(s: label, pattern: "disk unmeasured")
     && !string_contains(s: label, pattern: "disk admits")
 }
 
 test fn srv2_is_axis_bound_while_an_unsized_hosts_width_is_unresolved() -> Bool {
-  let two = host_width_binding_label(host: operator_host_srv2)
-  let ken = host_width_binding_label(host: operator_host_e2d4b7)
+  let two = gunbc.runner.runner_slot_allocation.host_width_binding_label(host: gunbc.fleet.fleet_host_identity.operator_host_srv2)
+  let ken = gunbc.runner.runner_slot_allocation.host_width_binding_label(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
   two != ken
     && string_contains(s: two, pattern: "bound by memory")
     && string_contains(s: ken, pattern: "width unresolved, no axis binds")
@@ -151,12 +134,12 @@ test fn srv2_is_axis_bound_while_an_unsized_hosts_width_is_unresolved() -> Bool 
 }
 
 test fn the_binding_axis_sits_at_the_committed_width() -> Bool {
-  all([operator_host_srv1, operator_host_srv3], h =>
-    match gunbc_runner_committed_width(host: h) {
-      RunnerWidthUnresolved { cause: _ } => false
-      RunnerWidthDerived { slots: committed } =>
-        all(host_binding_width_axes(host: h), a =>
-          width_axis_binds_at(standing: a, committed: committed))
+  all([gunbc.fleet.fleet_host_identity.operator_host_srv1, gunbc.fleet.fleet_host_identity.operator_host_srv3], h =>
+    match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: h) {
+      gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false
+      gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: committed } =>
+        all(gunbc.runner.runner_slot_allocation.host_binding_width_axes(host: h), a =>
+          gunbc.runner.runner_slot_allocation.width_axis_binds_at(standing: a, committed: committed))
     })
 }
 
@@ -164,7 +147,7 @@ test fn the_panel_renders_a_width_provenance_for_every_host() -> Bool {
   let h = empty_workspace_html()
   string_contains(s: h, pattern: "bound by ")
     && string_contains(s: h, pattern: "no axis binds")
-    && string_contains(s: h, pattern: host_width_binding_label(host: operator_host_srv2))
+    && string_contains(s: h, pattern: gunbc.runner.runner_slot_allocation.host_width_binding_label(host: gunbc.fleet.fleet_host_identity.operator_host_srv2))
     && string_contains(s: h, pattern: "unmeasured")
     && !string_contains(s: h, pattern: "bound by  ")
 }

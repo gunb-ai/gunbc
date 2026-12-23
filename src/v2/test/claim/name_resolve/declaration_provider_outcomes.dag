@@ -1,51 +1,7 @@
 module v2.test.claim.name_resolve.declaration_provider_outcomes
 
-import v2.compiler.source_root_eval {
-  native_test_context_from_ingest,
-  native_lane_file_refusal_index,
-  native_module_resolve_verdict,
-  NativeTestContext,
-  NativeModuleResolveVerdict,
-  NativeModuleResolveAccepted,
-  NativeModuleResolveRefused,
-  NativeModuleResolveImportTargetFileRefused
-}
-import v2.compiler.name_resolve { closure_declarations_demand }
-import v2.compiler.resolve {
-  DeclarationAvailable,
-  DeclarationRefused,
-  declaration_available,
-  ModuleObserved,
-  ModuleOutcome,
-  ModuleUnavailable
-}
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.compiler.native_test_vocabulary { FileRefusalAtLine, FileRefusalLink, native_test_file_refusal_fatal_link }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.cross_tree.import_model { DagTree, SourceRootRef }
-import v2.std.diagnostic {
-  Accepted,
-  DeclarerRefused,
-  Diagnostic,
-  NonEmptyDiagnostics,
-  Outcome,
-  Rejected,
-  Unavailable,
-  UserInputBoundary,
-  diagnostics_fatal_reason,
-  diagnostics_list_has_reason,
-  diagnostics_singleton,
-  invariant_port_locus
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Symbol }
-import std.types { Bool, List }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string }
-import v2.std.text { String }
-import extdeps.communication.medium { Lossless, Medium }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data dpo_mixed_source: String = "module v2.test.dpo.mixed\n\ntype Ok = Int\ntype Bad = Nowhere\ntype Dep = Bad\ntype Indep = Int\ntype MutA { next: MutB }\ntype MutB { next: MutA, bad: Nowhere }\n"
 
@@ -79,114 +35,114 @@ data dpo_broken_source: String = "module v2.test.dpo.broken\nmodule v2.test.dpo.
 
 data dpo_broken_user_source: String = "module v2.test.dpo.broken_user\n\nimport v2.test.dpo.broken { X }\nfn b(x: X) -> X { x }\n"
 
-fn dpo_read(text: String, id: Symbol, path: String, root: SourceRootRef) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: text, fidelity: Lossless },
-    artifact: Artifact { kind: SourceFile, id: id, file_path: path },
+fn dpo_read(text: String, id: v2.std.node.Symbol, path: String, root: v2.std.cross_tree.import_model.SourceRootRef) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: text, fidelity: extdeps.communication.medium.Lossless },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: id, file_path: path },
     compilation_unit: id,
     source_root: root
   }
 }
 
-fn dpo_ingest() -> List<DagSourceReadWitness> {
+fn dpo_ingest() -> std.types.List<v2.compiler.source_authority.DagSourceReadWitness> {
   [
-    dpo_read(text: dpo_mixed_source, id: ^dpo_mixed, path: "src/v2/test/fixture/dpo/mixed.dag", root: DagTree),
-    dpo_read(text: dpo_ok_user_source, id: ^dpo_ok_user, path: "src/v2/test/fixture/dpo/ok_user.dag", root: DagTree),
-    dpo_read(text: dpo_indep_user_source, id: ^dpo_indep_user, path: "src/v2/test/fixture/dpo/indep_user.dag", root: DagTree),
-    dpo_read(text: dpo_bad_user_source, id: ^dpo_bad_user, path: "src/v2/test/fixture/dpo/bad_user.dag", root: DagTree),
-    dpo_read(text: dpo_dep_user_source, id: ^dpo_dep_user, path: "src/v2/test/fixture/dpo/dep_user.dag", root: DagTree),
-    dpo_read(text: dpo_mut_user_source, id: ^dpo_mut_user, path: "src/v2/test/fixture/dpo/mut_user.dag", root: DagTree),
-    dpo_read(text: dpo_never_user_source, id: ^dpo_never_user, path: "src/v2/test/fixture/dpo/never_user.dag", root: DagTree),
-    dpo_read(text: dpo_gone_source, id: ^dpo_gone, path: "src/v2/test/fixture/dpo/gone.dag", root: DagTree),
-    dpo_read(text: dpo_gone_named_user_source, id: ^dpo_gone_named_user, path: "src/v2/test/fixture/dpo/gone_named_user.dag", root: DagTree),
-    dpo_read(text: dpo_gone_other_user_source, id: ^dpo_gone_other_user, path: "src/v2/test/fixture/dpo/gone_other_user.dag", root: DagTree),
-    dpo_read(text: dpo_uses_gone_source, id: ^dpo_uses_gone, path: "src/v2/test/fixture/dpo/uses_gone.dag", root: DagTree),
-    dpo_read(text: dpo_ghost_user_source, id: ^dpo_ghost_user, path: "src/v2/test/fixture/dpo/ghost_user.dag", root: DagTree),
-    dpo_read(text: dpo_broken_source, id: ^dpo_broken, path: "src/v2/test/fixture/dpo/broken.dag", root: DagTree),
-    dpo_read(text: dpo_broken_user_source, id: ^dpo_broken_user, path: "src/v2/test/fixture/dpo/broken_user.dag", root: DagTree),
-    dpo_read(text: dpo_resource_carrier_source, id: ^dpo_resource_carrier, path: "src/v2/test/fixture/dpo/resource_carrier.dag", root: DagTree),
-    dpo_read(text: dpo_resource_user_source, id: ^dpo_resource_user, path: "src/v2/test/fixture/dpo/resource_user.dag", root: DagTree)
+    dpo_read(text: dpo_mixed_source, id: ^dpo_mixed, path: "src/v2/test/fixture/dpo/mixed.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dpo_read(text: dpo_ok_user_source, id: ^dpo_ok_user, path: "src/v2/test/fixture/dpo/ok_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dpo_read(text: dpo_indep_user_source, id: ^dpo_indep_user, path: "src/v2/test/fixture/dpo/indep_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dpo_read(text: dpo_bad_user_source, id: ^dpo_bad_user, path: "src/v2/test/fixture/dpo/bad_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dpo_read(text: dpo_dep_user_source, id: ^dpo_dep_user, path: "src/v2/test/fixture/dpo/dep_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dpo_read(text: dpo_mut_user_source, id: ^dpo_mut_user, path: "src/v2/test/fixture/dpo/mut_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dpo_read(text: dpo_never_user_source, id: ^dpo_never_user, path: "src/v2/test/fixture/dpo/never_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dpo_read(text: dpo_gone_source, id: ^dpo_gone, path: "src/v2/test/fixture/dpo/gone.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dpo_read(text: dpo_gone_named_user_source, id: ^dpo_gone_named_user, path: "src/v2/test/fixture/dpo/gone_named_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dpo_read(text: dpo_gone_other_user_source, id: ^dpo_gone_other_user, path: "src/v2/test/fixture/dpo/gone_other_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dpo_read(text: dpo_uses_gone_source, id: ^dpo_uses_gone, path: "src/v2/test/fixture/dpo/uses_gone.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dpo_read(text: dpo_ghost_user_source, id: ^dpo_ghost_user, path: "src/v2/test/fixture/dpo/ghost_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dpo_read(text: dpo_broken_source, id: ^dpo_broken, path: "src/v2/test/fixture/dpo/broken.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dpo_read(text: dpo_broken_user_source, id: ^dpo_broken_user, path: "src/v2/test/fixture/dpo/broken_user.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dpo_read(text: dpo_resource_carrier_source, id: ^dpo_resource_carrier, path: "src/v2/test/fixture/dpo/resource_carrier.dag", root: v2.std.cross_tree.import_model.DagTree),
+    dpo_read(text: dpo_resource_user_source, id: ^dpo_resource_user, path: "src/v2/test/fixture/dpo/resource_user.dag", root: v2.std.cross_tree.import_model.DagTree)
   ]
 }
 
-fn dpo_context() -> Outcome<NativeTestContext> {
-  native_test_context_from_ingest(ingest: dpo_ingest())
+fn dpo_context() -> v2.std.diagnostic.Outcome<v2.compiler.source_root_eval.NativeTestContext> {
+  v2.compiler.source_root_eval.native_test_context_from_ingest(ingest: dpo_ingest())
 }
 
-fn dpo_path(dotted: String) -> QualifiedName {
-  qualified_name_from_dotted_string(dotted: dotted)
+fn dpo_path(dotted: String) -> v2.std.qualified_name.QualifiedName {
+  v2.std.qualified_name.qualified_name_from_dotted_string(dotted: dotted)
 }
 
-fn dpo_outcomes() -> Optional<List<ModuleOutcome>> {
+fn dpo_outcomes() -> std.optional.Optional<std.types.List<v2.compiler.resolve.ModuleOutcome>> {
   match dpo_context() {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: context, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
       match context.resolution {
-        Rejected { diagnostics: _ } => optional_absent()
-        Accepted { value: shared, diagnostics: _ } =>
-          optional_present(value: closure_declarations_demand(shared: shared).module_outcomes)
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: shared, diagnostics: _ } =>
+          std.optional.optional_present(value: v2.compiler.name_resolve.closure_declarations_demand(shared: shared).module_outcomes)
       }
   }
 }
 
-fn dpo_verdict(module: String, path: Symbol) -> Optional<NativeModuleResolveVerdict> {
+fn dpo_verdict(module: String, path: v2.std.node.Symbol) -> std.optional.Optional<v2.compiler.source_root_eval.NativeModuleResolveVerdict> {
   match dpo_context() {
-    Rejected { diagnostics: _ } => optional_absent()
-    Accepted { value: context, diagnostics: _ } =>
-      optional_present(value: native_module_resolve_verdict(
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
+      std.optional.optional_present(value: v2.compiler.source_root_eval.native_module_resolve_verdict(
         context: context,
-        refusal_index: native_lane_file_refusal_index(refusals: context.file_refusals),
+        refusal_index: v2.compiler.source_root_eval.native_lane_file_refusal_index(refusals: context.file_refusals),
         module: module,
         path: path
       ).verdict)
   }
 }
 
-fn dpo_accepted(v: NativeModuleResolveVerdict) -> Bool {
+fn dpo_accepted(v: v2.compiler.source_root_eval.NativeModuleResolveVerdict) -> Bool {
   match v {
-    NativeModuleResolveAccepted { resolved: _ } => true
+    v2.compiler.source_root_eval.NativeModuleResolveAccepted { resolved: _ } => true
     _ => false
   }
 }
 
-fn dpo_refused_first(v: NativeModuleResolveVerdict) -> Optional<NonEmptyDiagnostics> {
+fn dpo_refused_first(v: v2.compiler.source_root_eval.NativeModuleResolveVerdict) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
   match v {
-    NativeModuleResolveRefused { first: d, rest: _, observation: _ } => optional_present(value: d)
-    _ => optional_absent()
+    v2.compiler.source_root_eval.NativeModuleResolveRefused { first: d, rest: _, observation: _ } => std.optional.optional_present(value: d)
+    _ => std.optional.optional_absent()
   }
 }
 
-fn dpo_refuses_with(v: NativeModuleResolveVerdict, reason: Symbol) -> Bool {
+fn dpo_refuses_with(v: v2.compiler.source_root_eval.NativeModuleResolveVerdict, reason: v2.std.node.Symbol) -> Bool {
   match dpo_refused_first(v: v) {
-    Present { value: d } => diagnostics_fatal_reason(d: d) == reason
-    Absent => false
+    std.optional.Present { value: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == reason
+    std.optional.Absent => false
   }
 }
 
-fn dpo_chain_names(v: NativeModuleResolveVerdict, reason: Symbol) -> Bool {
+fn dpo_chain_names(v: v2.compiler.source_root_eval.NativeModuleResolveVerdict, reason: v2.std.node.Symbol) -> Bool {
   match dpo_refused_first(v: v) {
-    Present { value: d } =>
-      (d.head.reason == reason) || diagnostics_list_has_reason(xs: d.tail, reason: reason)
-    Absent => false
+    std.optional.Present { value: d } =>
+      (d.head.reason == reason) || v2.std.diagnostic.diagnostics_list_has_reason(xs: d.tail, reason: reason)
+    std.optional.Absent => false
   }
 }
 
-fn dpo_declaration_refusal(outcomes: List<ModuleOutcome>, path: QualifiedName) -> Optional<NonEmptyDiagnostics> {
-  fold(outcomes, init: optional_absent(), f: fn(acc, o) {
+fn dpo_declaration_refusal(outcomes: std.types.List<v2.compiler.resolve.ModuleOutcome>, path: v2.std.qualified_name.QualifiedName) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
+  fold(outcomes, init: std.optional.optional_absent(), f: fn(acc, o) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
         match o {
-          ModuleUnavailable { module: _, refusal: _ } => acc
-          ModuleObserved { module: _, declarations: ds } =>
+          v2.compiler.resolve.ModuleUnavailable { module: _, refusal: _ } => acc
+          v2.compiler.resolve.ModuleObserved { module: _, declarations: ds } =>
             fold(ds, init: acc, f: fn(hit, d) {
               match hit {
-                Present { value: _ } => hit
-                Absent =>
+                std.optional.Present { value: _ } => hit
+                std.optional.Absent =>
                   match d {
-                    DeclarationAvailable { path: _ } => hit
-                    DeclarationRefused { path: p, refusal: r } =>
-                      if p == path { optional_present(value: r) } else { hit }
+                    v2.compiler.resolve.DeclarationAvailable { path: _ } => hit
+                    v2.compiler.resolve.DeclarationRefused { path: p, refusal: r } =>
+                      if p == path { std.optional.optional_present(value: r) } else { hit }
                   }
               }
             })
@@ -195,14 +151,14 @@ fn dpo_declaration_refusal(outcomes: List<ModuleOutcome>, path: QualifiedName) -
   })
 }
 
-fn dpo_module_unavailable_mutant() -> List<ModuleOutcome> {
+fn dpo_module_unavailable_mutant() -> std.types.List<v2.compiler.resolve.ModuleOutcome> {
   [
-    ModuleUnavailable {
+    v2.compiler.resolve.ModuleUnavailable {
       module: dpo_path(dotted: "v2.test.dpo.mixed"),
-      refusal: diagnostics_singleton(d: Diagnostic {
+      refusal: v2.std.diagnostic.diagnostics_singleton(d: v2.std.diagnostic.Diagnostic {
         reason: ^resolve_reason_unbound_symbol,
-        at: invariant_port_locus(port: ^dpo_mutant, invariant: ^resolve_reason_unbound_symbol),
-        correction: Unavailable { reason: UserInputBoundary }
+        at: v2.std.diagnostic.invariant_port_locus(port: ^dpo_mutant, invariant: ^resolve_reason_unbound_symbol),
+        correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.UserInputBoundary }
       })
     }
   ]
@@ -210,33 +166,33 @@ fn dpo_module_unavailable_mutant() -> List<ModuleOutcome> {
 
 test fn dpo_ok_and_indep_are_available_beside_refused_bad() -> Bool {
   match dpo_outcomes() {
-    Absent => false
-    Present { value: outcomes } =>
-      declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.mixed.Ok"))
-        && declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.mixed.Indep"))
-        && !declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.mixed.Bad"))
-        && !declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.mixed.Dep"))
+    std.optional.Absent => false
+    std.optional.Present { value: outcomes } =>
+      v2.compiler.resolve.declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.mixed.Ok"))
+        && v2.compiler.resolve.declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.mixed.Indep"))
+        && !v2.compiler.resolve.declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.mixed.Bad"))
+        && !v2.compiler.resolve.declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.mixed.Dep"))
   }
 }
 
 test fn dpo_importer_of_ok_binds() -> Bool {
   match dpo_verdict(module: "v2.test.dpo.ok_user", path: ^dpo_ok_user) {
-    Absent => false
-    Present { value: v } => dpo_accepted(v: v)
+    std.optional.Absent => false
+    std.optional.Present { value: v } => dpo_accepted(v: v)
   }
 }
 
 test fn dpo_importer_of_indep_binds() -> Bool {
   match dpo_verdict(module: "v2.test.dpo.indep_user", path: ^dpo_indep_user) {
-    Absent => false
-    Present { value: v } => dpo_accepted(v: v)
+    std.optional.Absent => false
+    std.optional.Present { value: v } => dpo_accepted(v: v)
   }
 }
 
 test fn dpo_importer_of_bad_is_declarer_refused_with_bads_chain() -> Bool {
   match dpo_verdict(module: "v2.test.dpo.bad_user", path: ^dpo_bad_user) {
-    Absent => false
-    Present { value: v } =>
+    std.optional.Absent => false
+    std.optional.Present { value: v } =>
       dpo_refuses_with(v: v, reason: ^resolve_reason_declarer_refused)
         && dpo_chain_names(v: v, reason: ^resolve_reason_unbound_symbol)
         && !dpo_refuses_with(v: v, reason: ^resolve_reason_unbound_symbol)
@@ -245,21 +201,21 @@ test fn dpo_importer_of_bad_is_declarer_refused_with_bads_chain() -> Bool {
 
 test fn dpo_importer_of_dep_is_declarer_refused_through_bad() -> Bool {
   match dpo_outcomes() {
-    Absent => false
-    Present { value: outcomes } =>
+    std.optional.Absent => false
+    std.optional.Present { value: outcomes } =>
       match dpo_declaration_refusal(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.mixed.Dep")) {
-        Absent => false
-        Present { value: dep_r } =>
+        std.optional.Absent => false
+        std.optional.Present { value: dep_r } =>
           match dpo_declaration_refusal(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.mixed.Bad")) {
-            Absent => false
-            Present { value: bad_r } =>
+            std.optional.Absent => false
+            std.optional.Present { value: bad_r } =>
               match dpo_verdict(module: "v2.test.dpo.dep_user", path: ^dpo_dep_user) {
-                Absent => false
-                Present { value: v } =>
+                std.optional.Absent => false
+                std.optional.Present { value: v } =>
                   dpo_refuses_with(v: v, reason: ^resolve_reason_declarer_refused)
                     && dpo_chain_names(v: v, reason: ^resolve_reason_unbound_symbol)
-                    && diagnostics_fatal_reason(d: dep_r) == diagnostics_fatal_reason(d: bad_r)
-                    && !declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.mixed.Dep"))
+                    && v2.std.diagnostic.diagnostics_fatal_reason(d: dep_r) == v2.std.diagnostic.diagnostics_fatal_reason(d: bad_r)
+                    && !v2.compiler.resolve.declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.mixed.Dep"))
               }
           }
       }
@@ -268,22 +224,22 @@ test fn dpo_importer_of_dep_is_declarer_refused_through_bad() -> Bool {
 
 test fn dpo_gone_unadmitted_namespace_is_module_wide() -> Bool {
   match dpo_outcomes() {
-    Absent => false
-    Present { value: outcomes } =>
+    std.optional.Absent => false
+    std.optional.Present { value: outcomes } =>
       dpo_is_module_unavailable(outcomes: outcomes, module: dpo_path(dotted: "v2.test.dpo.gone"))
-        && !declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.gone.Named"))
-        && !declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.gone.Other"))
+        && !v2.compiler.resolve.declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.gone.Named"))
+        && !v2.compiler.resolve.declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.gone.Other"))
         && match dpo_verdict(module: "v2.test.dpo.gone_named_user", path: ^dpo_gone_named_user) {
-          Absent => false
-          Present { value: named } => dpo_refuses_with(v: named, reason: ^resolve_reason_declarer_refused)
+          std.optional.Absent => false
+          std.optional.Present { value: named } => dpo_refuses_with(v: named, reason: ^resolve_reason_declarer_refused)
         }
   }
 }
 
 test fn dpo_never_declared_name_stays_unbound_symbol() -> Bool {
   match dpo_verdict(module: "v2.test.dpo.never_user", path: ^dpo_never_user) {
-    Absent => false
-    Present { value: v } =>
+    std.optional.Absent => false
+    std.optional.Present { value: v } =>
       dpo_refuses_with(v: v, reason: ^resolve_reason_unbound_symbol)
         && !dpo_refuses_with(v: v, reason: ^resolve_reason_declarer_refused)
   }
@@ -291,43 +247,43 @@ test fn dpo_never_declared_name_stays_unbound_symbol() -> Bool {
 
 test fn dpo_mutual_pair_with_one_bad_member_refuses_both() -> Bool {
   match dpo_outcomes() {
-    Absent => false
-    Present { value: outcomes } =>
-      !declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.mixed.MutA"))
-        && !declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.mixed.MutB"))
+    std.optional.Absent => false
+    std.optional.Present { value: outcomes } =>
+      !v2.compiler.resolve.declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.mixed.MutA"))
+        && !v2.compiler.resolve.declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.mixed.MutB"))
         && match dpo_verdict(module: "v2.test.dpo.mut_user", path: ^dpo_mut_user) {
-          Absent => false
-          Present { value: v } => dpo_refuses_with(v: v, reason: ^resolve_reason_declarer_refused)
+          std.optional.Absent => false
+          std.optional.Present { value: v } => dpo_refuses_with(v: v, reason: ^resolve_reason_declarer_refused)
         }
   }
 }
 
 test fn dpo_one_namespace_per_module() -> Bool {
   match dpo_context() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: context, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
       match context.resolution {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: shared, diagnostics: _ } =>
-          closure_declarations_demand(shared: shared).context.namespaces_built == 13
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: shared, diagnostics: _ } =>
+          v2.compiler.name_resolve.closure_declarations_demand(shared: shared).context.namespaces_built == 13
       }
   }
 }
 
 test fn dpo_declaration_depending_on_gone_named_is_unavailable() -> Bool {
   match dpo_outcomes() {
-    Absent => false
-    Present { value: outcomes } =>
-      !declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.uses_gone.UsesGone"))
+    std.optional.Absent => false
+    std.optional.Present { value: outcomes } =>
+      !v2.compiler.resolve.declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.uses_gone.UsesGone"))
   }
 }
 
 test fn dpo_module_unavailable_mutant_is_not_available() -> Bool {
   match dpo_outcomes() {
-    Absent => false
-    Present { value: outcomes } =>
-      declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.mixed.Ok"))
-        && !declaration_available(
+    std.optional.Absent => false
+    std.optional.Present { value: outcomes } =>
+      v2.compiler.resolve.declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.mixed.Ok"))
+        && !v2.compiler.resolve.declaration_available(
           outcomes: dpo_module_unavailable_mutant(),
           path: dpo_path(dotted: "v2.test.dpo.mixed.Ok")
         )
@@ -336,79 +292,79 @@ test fn dpo_module_unavailable_mutant_is_not_available() -> Bool {
 
 test fn dpo_listed_import_of_ghost_module_refuses_the_module() -> Bool {
   match dpo_outcomes() {
-    Absent => false
-    Present { value: outcomes } =>
+    std.optional.Absent => false
+    std.optional.Present { value: outcomes } =>
       dpo_is_module_unavailable(outcomes: outcomes, module: dpo_path(dotted: "v2.test.dpo.ghost_user"))
-        && !declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.ghost_user.UsesGhost"))
-        && !declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.ghost_user.Solo"))
+        && !v2.compiler.resolve.declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.ghost_user.UsesGhost"))
+        && !v2.compiler.resolve.declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.ghost_user.Solo"))
   }
 }
 
-fn dpo_is_module_unavailable(outcomes: List<ModuleOutcome>, module: QualifiedName) -> Bool {
+fn dpo_is_module_unavailable(outcomes: std.types.List<v2.compiler.resolve.ModuleOutcome>, module: v2.std.qualified_name.QualifiedName) -> Bool {
   fold(outcomes, init: false, f: fn(found, o) {
     found || match o {
-      ModuleUnavailable { module: m, refusal: _ } => m == module
-      ModuleObserved { module: _, declarations: _ } => false
+      v2.compiler.resolve.ModuleUnavailable { module: m, refusal: _ } => m == module
+      v2.compiler.resolve.ModuleObserved { module: _, declarations: _ } => false
     }
   })
 }
 
-fn dpo_is_header_refusal_of_broken(path: Symbol, fatal: FileRefusalLink) -> Bool {
+fn dpo_is_header_refusal_of_broken(path: v2.std.node.Symbol, fatal: v2.compiler.native_test_vocabulary.FileRefusalLink) -> Bool {
   path == ^dpo_broken && fatal.reason == ^parse_g0_tokens_remain && match fatal.at {
-    FileRefusalAtLine { line: n, byte_column: _ } => n == 2
+    v2.compiler.native_test_vocabulary.FileRefusalAtLine { line: n, byte_column: _ } => n == 2
     _ => false
   }
 }
 
 fn dpo_broken_refused_at_header() -> Bool {
   match dpo_context() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: context, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: context, diagnostics: _ } =>
       fold(context.file_refusals, init: false, f: fn(found, r) {
-        found || dpo_is_header_refusal_of_broken(path: r.path, fatal: native_test_file_refusal_fatal_link(fr: r))
+        found || dpo_is_header_refusal_of_broken(path: r.path, fatal: v2.compiler.native_test_vocabulary.native_test_file_refusal_fatal_link(fr: r))
       })
   }
 }
 
-fn dpo_import_target_is_broken(v: NativeModuleResolveVerdict) -> Bool {
+fn dpo_import_target_is_broken(v: v2.compiler.source_root_eval.NativeModuleResolveVerdict) -> Bool {
   match v {
-    NativeModuleResolveImportTargetFileRefused { target: t, first: d, rest: _, observation: _ } =>
+    v2.compiler.source_root_eval.NativeModuleResolveImportTargetFileRefused { target: t, first: d, rest: _, observation: _ } =>
       t.path == ^dpo_broken
-        && ((d.head.reason == ^resolve_imported_module_refused) || diagnostics_list_has_reason(xs: d.tail, reason: ^resolve_imported_module_refused))
+        && ((d.head.reason == ^resolve_imported_module_refused) || v2.std.diagnostic.diagnostics_list_has_reason(xs: d.tail, reason: ^resolve_imported_module_refused))
     _ => false
   }
 }
 
-fn dpo_published_refusal(outcomes: List<ModuleOutcome>, module: QualifiedName) -> Optional<NonEmptyDiagnostics> {
-  fold(outcomes, init: optional_absent(), f: fn(found, o) {
+fn dpo_published_refusal(outcomes: std.types.List<v2.compiler.resolve.ModuleOutcome>, module: v2.std.qualified_name.QualifiedName) -> std.optional.Optional<v2.std.diagnostic.NonEmptyDiagnostics> {
+  fold(outcomes, init: std.optional.optional_absent(), f: fn(found, o) {
     match found {
-      Present { value: _ } => found
-      Absent => match o {
-        ModuleUnavailable { module: m, refusal: r } => if m == module { optional_present(value: r) } else { found }
-        ModuleObserved { module: _, declarations: _ } => found
+      std.optional.Present { value: _ } => found
+      std.optional.Absent => match o {
+        v2.compiler.resolve.ModuleUnavailable { module: m, refusal: r } => if m == module { std.optional.optional_present(value: r) } else { found }
+        v2.compiler.resolve.ModuleObserved { module: _, declarations: _ } => found
       }
     }
   })
 }
 
-fn dpo_broken_published_with_header_refusal(outcomes: List<ModuleOutcome>) -> Bool {
+fn dpo_broken_published_with_header_refusal(outcomes: std.types.List<v2.compiler.resolve.ModuleOutcome>) -> Bool {
   match dpo_published_refusal(outcomes: outcomes, module: dpo_path(dotted: "v2.test.dpo.broken")) {
-    Absent => false
-    Present { value: r } => diagnostics_fatal_reason(d: r) == ^parse_g0_tokens_remain
+    std.optional.Absent => false
+    std.optional.Present { value: r } => v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^parse_g0_tokens_remain
   }
 }
 
-fn dpo_link_names_declarer(d: Diagnostic, declarer: QualifiedName) -> Bool {
+fn dpo_link_names_declarer(d: v2.std.diagnostic.Diagnostic, declarer: v2.std.qualified_name.QualifiedName) -> Bool {
   d.reason == ^resolve_imported_module_refused && match d.correction {
-    Unavailable { reason: DeclarerRefused { declarer: m } } => m == declarer
+    v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.DeclarerRefused { declarer: m } } => m == declarer
     _ => false
   }
 }
 
-fn dpo_importer_joins_published_row(v: NativeModuleResolveVerdict, outcomes: List<ModuleOutcome>) -> Bool {
+fn dpo_importer_joins_published_row(v: v2.compiler.source_root_eval.NativeModuleResolveVerdict, outcomes: std.types.List<v2.compiler.resolve.ModuleOutcome>) -> Bool {
   let broken = dpo_path(dotted: "v2.test.dpo.broken")
   match v {
-    NativeModuleResolveImportTargetFileRefused { target: _, first: d, rest: _, observation: _ } =>
+    v2.compiler.source_root_eval.NativeModuleResolveImportTargetFileRefused { target: _, first: d, rest: _, observation: _ } =>
       (dpo_link_names_declarer(d: d.head, declarer: broken)
         || fold(d.tail, init: false, f: fn(found, l) { found || dpo_link_names_declarer(d: l, declarer: broken) }))
         && dpo_broken_published_with_header_refusal(outcomes: outcomes)
@@ -419,35 +375,35 @@ fn dpo_importer_joins_published_row(v: NativeModuleResolveVerdict, outcomes: Lis
 test fn dpo_ambiguous_header_makes_every_declaration_unavailable() -> Bool {
   dpo_broken_refused_at_header()
     && match dpo_outcomes() {
-      Absent => false
-      Present { value: outcomes } =>
-        !declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.broken.X"))
+      std.optional.Absent => false
+      std.optional.Present { value: outcomes } =>
+        !v2.compiler.resolve.declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.broken.X"))
           && dpo_broken_published_with_header_refusal(outcomes: outcomes)
           && match dpo_verdict(module: "v2.test.dpo.broken_user", path: ^dpo_broken_user) {
-            Absent => false
-            Present { value: v } => dpo_import_target_is_broken(v: v) && dpo_importer_joins_published_row(v: v, outcomes: outcomes)
+            std.optional.Absent => false
+            std.optional.Present { value: v } => dpo_import_target_is_broken(v: v) && dpo_importer_joins_published_row(v: v, outcomes: outcomes)
           }
     }
 }
 
 test fn dpo_resource_declaration_is_available_in_the_closure() -> Bool {
   match dpo_outcomes() {
-    Absent => false
-    Present { value: outcomes } =>
-      declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.resource_carrier.AllocationCounter"))
+    std.optional.Absent => false
+    std.optional.Present { value: outcomes } =>
+      v2.compiler.resolve.declaration_available(outcomes: outcomes, path: dpo_path(dotted: "v2.test.dpo.resource_carrier.AllocationCounter"))
   }
 }
 
 test fn dpo_resource_declaration_resolves_on_the_native_route() -> Bool {
   match dpo_verdict(module: "v2.test.dpo.resource_carrier", path: ^dpo_resource_carrier) {
-    Present { value: v } => dpo_accepted(v: v)
-    Absent => false
+    std.optional.Present { value: v } => dpo_accepted(v: v)
+    std.optional.Absent => false
   }
 }
 
 test fn dpo_resource_import_user_reaches_the_resource_identity() -> Bool {
   match dpo_verdict(module: "v2.test.dpo.resource_user", path: ^dpo_resource_user) {
-    Present { value: v } => dpo_accepted(v: v)
-    Absent => false
+    std.optional.Present { value: v } => dpo_accepted(v: v)
+    std.optional.Absent => false
   }
 }

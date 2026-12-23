@@ -1,18 +1,14 @@
 module gunbc.auth.bmc_assimilator_cells
 
-import std.types { List, String }
-import std.list { distinct_by_key }
-import gunbc.auth.gcp_secret_access { SecretAccessGrant }
-import gunbc.auth.secret_access_grant { DeclaredSecretGrant, grant_member }
 
-type BmcAssimilatorCells { cells: List<SecretAccessGrant>, members: List<String> }
+type BmcAssimilatorCells { cells: std.types.List<gunbc.auth.gcp_secret_access.SecretAccessGrant>, members: std.types.List<String> }
 
-fn bmc_cell_key(cell: SecretAccessGrant) -> String {
+fn bmc_cell_key(cell: gunbc.auth.gcp_secret_access.SecretAccessGrant) -> String {
   concat(concat(cell.target.secret as String, " "), cell.role)
 }
 
-fn bmc_assimilator_cells_over(grants: List<DeclaredSecretGrant>) -> BmcAssimilatorCells {
-  let cells: List<SecretAccessGrant> = map(grants, g => g.cell)
-  let members: List<String> = map(grants, g => grant_member(grant: g))
-  BmcAssimilatorCells { cells: distinct_by_key(xs: cells, key: c => bmc_cell_key(cell: c)), members: distinct_by_key(xs: members, key: m => m) }
+fn bmc_assimilator_cells_over(grants: std.types.List<gunbc.auth.secret_access_grant.DeclaredSecretGrant>) -> BmcAssimilatorCells {
+  let cells: std.types.List<gunbc.auth.gcp_secret_access.SecretAccessGrant> = map(grants, g => g.cell)
+  let members: std.types.List<String> = map(grants, g => gunbc.auth.secret_access_grant.grant_member(grant: g))
+  BmcAssimilatorCells { cells: std.list.distinct_by_key(xs: cells, key: c => bmc_cell_key(cell: c)), members: std.list.distinct_by_key(xs: members, key: m => m) }
 }

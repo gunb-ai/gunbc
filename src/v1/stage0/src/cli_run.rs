@@ -100,7 +100,8 @@ mod remote_client_slots;
 pub(crate) use remote_client_slots::bootstrap_declaration_entry;
 pub use remote_client_slots::{
     execute_dag_verb, run_bootstrap_dag_operation, run_bootstrap_dag_operation_from_running_binary,
-    try_remote_dag_operation, BootstrapSourceOrigin, DagVerbSpec, RemoteDispatchOutcome,
+    try_remote_dag_operation, write_remote_client_unavailable_receipt, BootstrapSourceOrigin,
+    DagVerbSpec, RemoteClientUnavailable, RemoteDispatchOutcome,
 };
 pub mod required_ci_measurement;
 pub mod stage0_command;
@@ -268,6 +269,7 @@ mod generated_cli_dispatch_allocator_integration_tests {
             "fixture_crate".to_string(),
             rows,
         )
+        .file
         .content
         .clone();
         assert_eq!(
@@ -4067,60 +4069,45 @@ fn parse_data_module(
     })
 }
 
-/// Project a `List<String>` data literal out of a `.dag` module's SOURCE TEXT via the real
-/// front-end (`tokenize` + `parse`) — no second scanner. Pure (text in, list out) so a synthetic
-/// authority with non-default values can drive it; a reader returning a hardcoded copy fails
-/// that control (gunbc.design_argument::fail_closed by-construction discrimination). Fail-closed: a parse error, missing
-/// data def, non-string-list body, or (when `allow_empty` is false) empty list is a loud panic,
-/// never a silent fallback that re-opens the drift.
+/// Read the literal from the candidate checkout. A compiled copy could still
+/// describe the previous generation of the seed.
 pub(crate) fn string_list_data_from_module_source(
     module_rel_path: &str,
     content: &str,
     data_name: &str,
     allow_empty: bool,
-) -> Vec<String> {
-    use crate::v1_std_core::{ExprData, LiteralValue};
+) -> Result<Vec<String>, String> {
+    use crate::v1_std_core::{ExprData, LiteralValue, ParsedModuleItemKind};
 
-    let parsed = parse_data_module("lens table reader", module_rel_path, content)
-        .unwrap_or_else(|message| panic!("{message}"));
-    for item in parsed.items.iter() {
-        if item.name != data_name
-            || item.module_item_kind
-                != crate::v1_std_core::ParsedModuleItemKind::ModuleItemDataValue
-        {
-            continue;
-        }
-        let body = item.body.as_ref().unwrap_or_else(|| {
-            panic!("lens table reader: `data {data_name}` in {module_rel_path} has no value body")
-        });
-        if !matches!(body.expr_data.as_ref(), ExprData::ExprListLit) {
-            panic!(
-                "lens table reader: `data {data_name}` in {module_rel_path} is not a \
-                 `List<String>` literal"
-            );
-        }
-        let mut values = Vec::new();
-        for el in body.children.iter() {
-            match el.expr_data.as_ref() {
-                ExprData::ExprLiteral { value } => match value.as_ref() {
-                    LiteralValue::LitStr { value } => values.push(value.clone()),
-                    _ => panic!(
-                        "lens table reader: an element of `{data_name}` in {module_rel_path} is not \
-                         a string literal"
-                    ),
-                },
-                _ => panic!(
-                    "lens table reader: an element of `{data_name}` in {module_rel_path} is not a \
-                     literal"
-                ),
-            }
-        }
-        if values.is_empty() && !allow_empty {
-            panic!("lens table reader: `{data_name}` in {module_rel_path} is empty (fail-closed)");
-        }
-        return values;
+    let parsed = parse_data_module(data_name, module_rel_path, content)?;
+    let mut declarations = parsed.items.iter().filter(|item| {
+        item.name == data_name && item.module_item_kind == ParsedModuleItemKind::ModuleItemDataValue
+    });
+    let error = |cause: &str| format!("data {data_name} in {module_rel_path}: {cause}");
+    let item = declarations
+        .next()
+        .ok_or_else(|| error("missing declaration"))?;
+    if declarations.next().is_some() {
+        return Err(error("duplicate declaration"));
     }
-    panic!("lens table reader: no `data {data_name}` def in {module_rel_path}")
+    let body = item.body.as_ref().ok_or_else(|| error("missing value"))?;
+    if !matches!(body.expr_data.as_ref(), ExprData::ExprListLit) {
+        return Err(error("expected a List<String> literal"));
+    }
+    let mut values = Vec::new();
+    for el in body.children.iter() {
+        let ExprData::ExprLiteral { value } = el.expr_data.as_ref() else {
+            return Err(error("expected a literal element"));
+        };
+        let LiteralValue::LitStr { value } = value.as_ref() else {
+            return Err(error("expected a string literal"));
+        };
+        values.push(value.clone());
+    }
+    if values.is_empty() && !allow_empty {
+        return Err(error("empty list"));
+    }
+    Ok(values)
 }
 
 /// Project a `List<String>` data literal out of the ci_layer_roots authority's SOURCE TEXT via the
@@ -4130,6 +4117,7 @@ pub(crate) fn string_list_data_from_ci_layer_roots_source(
     data_name: &str,
 ) -> Vec<String> {
     string_list_data_from_module_source(CI_LAYER_ROOTS_AUTHORITY_REL, content, data_name, false)
+        .unwrap_or_else(|message| panic!("{message}"))
 }
 
 /// One `witness_exclusion_frontier` row as the host reads it: the discovery-exclusion
@@ -4226,7 +4214,7 @@ mod regen_source_root_tests {
     }
 }
 
-/// Source roots whose transitive import closure feeds stage0 self-compile (`required_regen`).
+/// Source roots used by stage0 self-compile (`required_regen`).
 pub fn regen_source_roots() -> RegenSourceRoots {
     RegenSourceRoots {
         entry: RegenSourceRoot::SeedV1,
@@ -4236,8 +4224,8 @@ pub fn regen_source_roots() -> RegenSourceRoots {
 
 /// Every `(repo-relative path, source text)` in the stage0 compile closure.
 ///
-/// Start with the modules under `src/v1` and acquire their imports and reference
-/// providers from the regeneration roots.
+/// Start with the modules under `src/v1` and the providers required by Rust.
+/// Acquire their dependencies from the same regeneration roots.
 pub fn regen_input_sources(workspace: &Path) -> Result<Vec<(String, String)>, String> {
     let roots = regen_source_roots();
     let abs_roots: Vec<String> = roots
@@ -7847,6 +7835,7 @@ impl WitnessRuntimeCause {
             }
             E::StringRealizationStraddle { .. } => WitnessRuntimeCause::StringRealizationStraddle,
             E::VariantRealizationRefused { .. } => WitnessRuntimeCause::VariantRealizationRefused,
+            E::CoproductTypeUnresolved { .. } => WitnessRuntimeCause::TypeError,
             E::PoolRootContributesNothing { .. } => WitnessRuntimeCause::PoolRootContributesNothing,
             E::DeclFactsKeyedReadRefused { .. } => WitnessRuntimeCause::DeclFactsKeyedReadRefused,
             E::PatternMatchFailure { .. } => WitnessRuntimeCause::PatternMatchFailure,
@@ -9497,8 +9486,10 @@ fn finish_resolved_graph_assembly(
     });
     resolve_stage_slot_add(|s| s.assembly_registry += registry_started.elapsed().as_nanos());
     let services_started = std::time::Instant::now();
-    let effect_analysis =
-        v1_compiler_infer::expand_transitive_services(modules.clone(), item_registry);
+    let effect_analysis = crate::v1_compiler_infer_service::expand_transitive_services(
+        modules.clone(),
+        item_registry,
+    );
     // ONE AUTHORITY FOR THE CAUSE-TO-DIAGNOSTIC MAPPING, called rather than mirrored by hand. This
     // block used to hand-copy `typecheck`'s five-arm `EffectIncompleteness` match,
     // three of its message strings verbatim included -- two sources for one fact, which gunbc.design_argument::minimize_redundancy
@@ -11092,6 +11083,11 @@ pub fn run_dag_parse_sweep(workspace: &Path, roots: &[&str]) -> Result<DagParseS
                     }
                     stack.push(path);
                 } else if path.extension().map(|ext| ext == "dag").unwrap_or(false) {
+                    if path.strip_prefix(workspace).ok()
+                        == Some(Path::new(namespace_baseline::DUPLICATE_ARM_FIXTURE))
+                    {
+                        continue;
+                    }
                     here.push(path);
                 }
             }
@@ -21323,9 +21319,13 @@ pub(crate) fn prepared_subject_exclusion_row_for<'a>(
 
 /// THE PREPARED GRAPH KEEPS WHAT EVALUATION READS, NOT WHAT TYPECHECKING NEEDED ON THE WAY.
 ///
-/// `TypedModule.type_env_cache`, `TypedModule.interface`, and `TypedModule.occurrence_transport`
-/// are frontend/typecheck-time carriers: their consumers run during parse, occurrence resolution,
-/// and importer typechecking, and no reader of a `LoadedProgram` (`InterpContext`) touches them.
+/// `TypedModule.type_env_cache`, `TypedModule.interface`, `TypedModule.occurrence_transport`, and
+/// every field of `TypedModule.type_env` but its `module_path` are frontend/typecheck-time
+/// carriers: their consumers run during parse, occurrence resolution, and importer typechecking,
+/// and no reader of a `LoadedProgram` (`InterpContext`) touches them. A module's type environment
+/// points at the types of every module it imports, so it was most of a stored program's bytes and
+/// most of its decode; the one evaluator read of it, the coproduct fallback in
+/// `v1_interpreter::resolve_coproduct_type_node`, is replaced by a located refusal.
 fn prepared_graph_without_typecheck_caches(
     graph: &Rc<v1_compiler_compile::ResolvedGraph>,
 ) -> Rc<v1_compiler_compile::ResolvedGraph> {
@@ -21347,6 +21347,10 @@ fn prepared_graph_without_typecheck_caches(
                     cache: empty_cache.clone(),
                 }),
                 occurrence_transport: None,
+                type_env: Rc::new(crate::v1_compiler_infer_env::TypeEnv {
+                    module_path: m.type_env.module_path.clone(),
+                    ..(*empty_env).clone()
+                }),
                 ..(**m).clone()
             })
         })

@@ -1,24 +1,5 @@
 module gunbc.actions_run_binding
 
-import std.types { String, Bool, NonEmptyStr, Int, List }
-import std.algebra { trim }
-import std.optional { Present }
-import extdeps.shell
-import extdeps.github.actions_environment {
-  github_sha_variable_name,
-  github_run_id_variable_name,
-  github_run_attempt_variable_name,
-  github_repository_variable_name,
-  github_workflow_ref_variable_name,
-  github_step_summary_variable_name,
-}
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, JsonString, json_kv, json_string, json_object }
-import extdeps.languages.json.parse {
-  json_object_unique_member,
-  JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-}
-import gunbc.running_release_identity { release_revision_text_valid }
 
 type ActionsRunBinding {
   repository: String
@@ -37,18 +18,18 @@ type ActionsVariableRead
   | ActionsVariableAbsent { variable: String, detail: String }
 
 fn actions_variable_read(name: String) -> ActionsVariableRead {
-  match shell.Env.Get(name: name as NonEmptyStr).value {
+  match extdeps.shell.shell.Env.Get(name: name as std.types.NonEmptyStr).value {
     Absent => ActionsVariableAbsent { variable: name, detail: "not set" }
-    Present { value: v } =>
-      if trim(s: v) == "" {
+    std.optional.Present { value: v } =>
+      if std.algebra.trim(s: v) == "" {
         ActionsVariableAbsent { variable: name, detail: "set but empty" }
       } else {
-        ActionsVariablePresent { value: trim(s: v) }
+        ActionsVariablePresent { value: std.algebra.trim(s: v) }
       }
   }
 }
 
-fn actions_variable_trimmed(name: NonEmptyStr) -> String {
+fn actions_variable_trimmed(name: std.types.NonEmptyStr) -> String {
   match actions_variable_read(name: name as String) {
     ActionsVariablePresent { value: v } => v
     ActionsVariableAbsent { variable: _, detail: _ } => ""
@@ -56,17 +37,17 @@ fn actions_variable_trimmed(name: NonEmptyStr) -> String {
 }
 
 type ActionsStepSummaryWrite
-  = ActionsStepSummaryAppended { path: NonEmptyStr }
+  = ActionsStepSummaryAppended { path: std.types.NonEmptyStr }
   | ActionsStepSummaryNotWritten { reason: String }
 
 fn actions_step_summary_append_at(path: String, block: String) -> ActionsStepSummaryWrite {
   if path == "" {
     ActionsStepSummaryNotWritten { reason: "GITHUB_STEP_SUMMARY is unset" }
   } else {
-    let prior = Filesystem.Read(path: path)
+    let prior = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
     if prior.success || prior.error_kind == "not_found" {
-      let w = Filesystem.Write(path: path, content: concat(if prior.success { prior.content } else { "" }, block))
-      if w.success { ActionsStepSummaryAppended { path: path as NonEmptyStr } } else { ActionsStepSummaryNotWritten { reason: w.error } }
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: concat(if prior.success { prior.content } else { "" }, block))
+      if w.success { ActionsStepSummaryAppended { path: path as std.types.NonEmptyStr } } else { ActionsStepSummaryNotWritten { reason: w.error } }
     } else {
       ActionsStepSummaryNotWritten { reason: concat("the step summary could not be read: ", prior.error) }
     }
@@ -74,40 +55,40 @@ fn actions_step_summary_append_at(path: String, block: String) -> ActionsStepSum
 }
 
 fn actions_step_summary_path() -> String {
-  actions_variable_trimmed(name: github_step_summary_variable_name as NonEmptyStr)
+  actions_variable_trimmed(name: extdeps.github.actions_environment.github_step_summary_variable_name as std.types.NonEmptyStr)
 }
 
 fn actions_step_summary_append(block: String) -> ActionsStepSummaryWrite {
   actions_step_summary_append_at(path: actions_step_summary_path(), block: block)
 }
 
-fn actions_run_attempt_label(prefix: String, run_id: String, run_attempt: String) -> NonEmptyStr? {
-  if trim(s: run_id) == "" || trim(s: run_attempt) == "" { none } else { Present { value: join([prefix, "-", trim(s: run_id), "-", trim(s: run_attempt)], "") as NonEmptyStr } }
+fn actions_run_attempt_label(prefix: String, run_id: String, run_attempt: String) -> std.types.NonEmptyStr? {
+  if std.algebra.trim(s: run_id) == "" || std.algebra.trim(s: run_attempt) == "" { none } else { std.optional.Present { value: join([prefix, "-", std.algebra.trim(s: run_id), "-", std.algebra.trim(s: run_attempt)], "") as std.types.NonEmptyStr } }
 }
 
-fn actions_run_attempt_label_of_run(prefix: String) -> NonEmptyStr? {
+fn actions_run_attempt_label_of_run(prefix: String) -> std.types.NonEmptyStr? {
   actions_run_attempt_label(
     prefix: prefix,
-    run_id: actions_variable_trimmed(name: github_run_id_variable_name as NonEmptyStr),
-    run_attempt: actions_variable_trimmed(name: github_run_attempt_variable_name as NonEmptyStr),
+    run_id: actions_variable_trimmed(name: extdeps.github.actions_environment.github_run_id_variable_name as std.types.NonEmptyStr),
+    run_attempt: actions_variable_trimmed(name: extdeps.github.actions_environment.github_run_attempt_variable_name as std.types.NonEmptyStr),
   )
 }
 
 fn observe_actions_run_binding() -> ActionsRunBindingObservation {
-  match actions_variable_read(name: github_repository_variable_name) {
+  match actions_variable_read(name: extdeps.github.actions_environment.github_repository_variable_name) {
     ActionsVariableAbsent { variable: v, detail: d } => ActionsRunUnbound { variable: v, detail: d }
     ActionsVariablePresent { value: repository } =>
-      match actions_variable_read(name: github_workflow_ref_variable_name) {
+      match actions_variable_read(name: extdeps.github.actions_environment.github_workflow_ref_variable_name) {
         ActionsVariableAbsent { variable: v, detail: d } => ActionsRunUnbound { variable: v, detail: d }
         ActionsVariablePresent { value: workflow_ref } =>
-          match actions_variable_read(name: github_run_id_variable_name) {
+          match actions_variable_read(name: extdeps.github.actions_environment.github_run_id_variable_name) {
             ActionsVariableAbsent { variable: v, detail: d } => ActionsRunUnbound { variable: v, detail: d }
             ActionsVariablePresent { value: run_id } =>
-              match actions_variable_read(name: github_sha_variable_name) {
+              match actions_variable_read(name: extdeps.github.actions_environment.github_sha_variable_name) {
                 ActionsVariableAbsent { variable: v, detail: d } => ActionsRunUnbound { variable: v, detail: d }
                 ActionsVariablePresent { value: sha } =>
-                  if !release_revision_text_valid(text: sha) {
-                    ActionsRunUnbound { variable: github_sha_variable_name, detail: join(["not a 40-digit lower-hex revision: ", sha], "") }
+                  if !gunbc.running_release_identity.release_revision_text_valid(text: sha) {
+                    ActionsRunUnbound { variable: extdeps.github.actions_environment.github_sha_variable_name, detail: join(["not a 40-digit lower-hex revision: ", sha], "") }
                   } else {
                     ActionsRunBound {
                       binding: ActionsRunBinding {
@@ -146,7 +127,7 @@ fn read_expected_revision() -> ExpectedRevisionRead {
   match actions_variable_read(name: rlm_expected_revision_env_name) {
     ActionsVariableAbsent { variable: v, detail: d } => ExpectedRevisionAbsent { variable: v, detail: d }
     ActionsVariablePresent { value: r } =>
-      if release_revision_text_valid(text: r) {
+      if gunbc.running_release_identity.release_revision_text_valid(text: r) {
         ExpectedRevisionPresent { revision: r }
       } else {
         ExpectedRevisionMalformed { variable: rlm_expected_revision_env_name, value: r }
@@ -191,13 +172,13 @@ fn run_bindings_share_transaction(left: ActionsRunBinding, right: ActionsRunBind
     && run_binding_names_workflow_file(binding: right, workflow_path: workflow_path)
 }
 
-fn actions_run_binding_json(binding: ActionsRunBinding) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "repository", value: json_string(s: binding.repository)),
-    json_kv(key: "workflow_ref", value: json_string(s: binding.workflow_ref)),
-    json_kv(key: "run_id", value: json_string(s: binding.run_id)),
-    json_kv(key: "run_revision", value: json_string(s: binding.run_revision)),
-    json_kv(key: "execution_revision", value: json_string(s: binding.execution_revision)),
+fn actions_run_binding_json(binding: ActionsRunBinding) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "repository", value: extdeps.languages.json.emit.json_string(s: binding.repository)),
+    extdeps.languages.json.emit.json_kv(key: "workflow_ref", value: extdeps.languages.json.emit.json_string(s: binding.workflow_ref)),
+    extdeps.languages.json.emit.json_kv(key: "run_id", value: extdeps.languages.json.emit.json_string(s: binding.run_id)),
+    extdeps.languages.json.emit.json_kv(key: "run_revision", value: extdeps.languages.json.emit.json_string(s: binding.run_revision)),
+    extdeps.languages.json.emit.json_kv(key: "execution_revision", value: extdeps.languages.json.emit.json_string(s: binding.execution_revision)),
   ])
 }
 
@@ -205,13 +186,13 @@ type JsonStringMember
   = JsonStringMemberFound { value: String }
   | JsonStringMemberRefused { reason: String }
 
-fn json_required_string_member(doc: JsonValue, key: String) -> JsonStringMember {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: JsonString { value: s } } => JsonStringMemberFound { value: s }
-    JsonMemberFound { value: _ } => JsonStringMemberRefused { reason: join([key, " is not a string"], "") }
-    JsonMemberAbsent => JsonStringMemberRefused { reason: join([key, " is missing"], "") }
-    JsonMemberDuplicated { count: _ } => JsonStringMemberRefused { reason: join([key, " is duplicated"], "") }
-    JsonMemberNotAnObject => JsonStringMemberRefused { reason: "document is not an object" }
+fn json_required_string_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> JsonStringMember {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: s } } => JsonStringMemberFound { value: s }
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => JsonStringMemberRefused { reason: join([key, " is not a string"], "") }
+    extdeps.languages.json.parse.JsonMemberAbsent => JsonStringMemberRefused { reason: join([key, " is missing"], "") }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => JsonStringMemberRefused { reason: join([key, " is duplicated"], "") }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => JsonStringMemberRefused { reason: "document is not an object" }
   }
 }
 
@@ -219,7 +200,7 @@ type ActionsRunBindingDecode
   = ActionsRunBindingDecoded { binding: ActionsRunBinding }
   | ActionsRunBindingUnreadable { reason: String }
 
-fn actions_run_binding_of_json(doc: JsonValue) -> ActionsRunBindingDecode {
+fn actions_run_binding_of_json(doc: extdeps.languages.json.emit.JsonValue) -> ActionsRunBindingDecode {
   match json_required_string_member(doc: doc, key: "repository") {
     JsonStringMemberRefused { reason: r } => ActionsRunBindingUnreadable { reason: r }
     JsonStringMemberFound { value: repository } =>
@@ -235,9 +216,9 @@ fn actions_run_binding_of_json(doc: JsonValue) -> ActionsRunBindingDecode {
                   match json_required_string_member(doc: doc, key: "execution_revision") {
                     JsonStringMemberRefused { reason: r } => ActionsRunBindingUnreadable { reason: r }
                     JsonStringMemberFound { value: execution_revision } =>
-                      if !release_revision_text_valid(text: run_revision) {
+                      if !gunbc.running_release_identity.release_revision_text_valid(text: run_revision) {
                         ActionsRunBindingUnreadable { reason: "run_revision is not a 40-digit lower-hex revision" }
-                      } else if !release_revision_text_valid(text: execution_revision) {
+                      } else if !gunbc.running_release_identity.release_revision_text_valid(text: execution_revision) {
                         ActionsRunBindingUnreadable { reason: "execution_revision is not a 40-digit lower-hex revision" }
                       } else {
                         ActionsRunBindingDecoded {
@@ -257,12 +238,12 @@ fn actions_run_binding_of_json(doc: JsonValue) -> ActionsRunBindingDecode {
   }
 }
 
-fn actions_run_binding_of_member(doc: JsonValue, key: String) -> ActionsRunBindingDecode {
-  match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: inner } => actions_run_binding_of_json(doc: inner)
-    JsonMemberAbsent => ActionsRunBindingUnreadable { reason: join([key, " is missing"], "") }
-    JsonMemberDuplicated { count: _ } => ActionsRunBindingUnreadable { reason: join([key, " is duplicated"], "") }
-    JsonMemberNotAnObject => ActionsRunBindingUnreadable { reason: "document is not an object" }
+fn actions_run_binding_of_member(doc: extdeps.languages.json.emit.JsonValue, key: String) -> ActionsRunBindingDecode {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: inner } => actions_run_binding_of_json(doc: inner)
+    extdeps.languages.json.parse.JsonMemberAbsent => ActionsRunBindingUnreadable { reason: join([key, " is missing"], "") }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => ActionsRunBindingUnreadable { reason: join([key, " is duplicated"], "") }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => ActionsRunBindingUnreadable { reason: "document is not an object" }
   }
 }
 

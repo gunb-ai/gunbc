@@ -1,23 +1,19 @@
 module gunbc.design.reference_instrument
 
-import std.types { NonEmptyStr, String, Bool, Int, List }
-import std.decl_ref { DeclarationRef, decl_ref }
-import extdeps.external_authority { ExternalSubjectRef, external_subject_ref_eq }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
-data pip_boy_3000_subject: ExternalSubjectRef = ExternalSubjectRef {
-  declaration: decl_ref(
+data pip_boy_3000_subject: extdeps.external_authority.ExternalSubjectRef = extdeps.external_authority.ExternalSubjectRef {
+  declaration: std.decl_ref.decl_ref(
     module_path: "extdeps.instrument.pip_boy_3000",
     decl_name: "pip_boy_3000"),
 }
 
-data pip_boy_mk_v_subject: ExternalSubjectRef = ExternalSubjectRef {
-  declaration: decl_ref(
+data pip_boy_mk_v_subject: extdeps.external_authority.ExternalSubjectRef = extdeps.external_authority.ExternalSubjectRef {
+  declaration: std.decl_ref.decl_ref(
     module_path: "extdeps.instrument.pip_boy_3000_mk_v",
     decl_name: "pip_boy_3000_mk_v"),
 }
 
-data reference_instrument_subjects: List<ExternalSubjectRef> = [
+data reference_instrument_subjects: std.types.List<extdeps.external_authority.ExternalSubjectRef> = [
   pip_boy_3000_subject,
   pip_boy_mk_v_subject
 ]
@@ -46,22 +42,22 @@ fn behaviour_axis_eq(a: InstrumentBehaviourAxis, b: InstrumentBehaviourAxis) -> 
 }
 
 type InstrumentCitation {
-  subject: ExternalSubjectRef
-  fact: DeclarationRef
+  subject: extdeps.external_authority.ExternalSubjectRef
+  fact: std.decl_ref.DeclarationRef
 }
 
 fn pip_boy_3000_citation(decl_name: String) -> InstrumentCitation {
   InstrumentCitation {
     subject: pip_boy_3000_subject,
-    fact: decl_ref(
+    fact: std.decl_ref.decl_ref(
       module_path: "extdeps.instrument.pip_boy_3000",
       decl_name: decl_name),
   }
 }
 
 type AxisProvenance
-  = CitedOn { first: InstrumentCitation, rest: List<InstrumentCitation> }
-  | OriginatedHere { rationale: NonEmptyStr }
+  = CitedOn { first: InstrumentCitation, rest: std.types.List<InstrumentCitation> }
+  | OriginatedHere { rationale: std.types.NonEmptyStr }
 
 fn axis_provenance(a: InstrumentBehaviourAxis) -> AxisProvenance {
   match a {
@@ -91,16 +87,16 @@ fn axis_provenance(a: InstrumentBehaviourAxis) -> AxisProvenance {
   }
 }
 
-fn axis_citations(a: InstrumentBehaviourAxis) -> List<InstrumentCitation> {
+fn axis_citations(a: InstrumentBehaviourAxis) -> std.types.List<InstrumentCitation> {
   match axis_provenance(a: a) {
     CitedOn { first, rest } => concat([first], rest)
     OriginatedHere { rationale } => []
   }
 }
 
-fn axis_is_cited_on(axis: InstrumentBehaviourAxis, subject: ExternalSubjectRef) -> Bool {
+fn axis_is_cited_on(axis: InstrumentBehaviourAxis, subject: extdeps.external_authority.ExternalSubjectRef) -> Bool {
   fold(axis_citations(a: axis), init: false, f: (acc, c) =>
-    acc || external_subject_ref_eq(a: c.subject, b: subject))
+    acc || extdeps.external_authority.external_subject_ref_eq(a: c.subject, b: subject))
 }
 
 fn axis_is_originated(axis: InstrumentBehaviourAxis) -> Bool {
@@ -114,7 +110,7 @@ fn axis_has_any_evidence(axis: InstrumentBehaviourAxis) -> Bool {
   !axis_is_originated(axis: axis)
 }
 
-data all_behaviour_axes: List<InstrumentBehaviourAxis> = [
+data all_behaviour_axes: std.types.List<InstrumentBehaviourAxis> = [
   OpticalInstability,
   RestingOffsetCalibration,
   ImpulseGlitch,
@@ -137,15 +133,15 @@ fn all_evidence_is_contained() -> Bool {
     acc && axis_citations_are_contained(a: a))
 }
 
-data named_referent: ExternalSubjectRef = pip_boy_3000_subject
+data named_referent: extdeps.external_authority.ExternalSubjectRef = pip_boy_3000_subject
 
-data directive_requested_axes: List<InstrumentBehaviourAxis> = [
+data directive_requested_axes: std.types.List<InstrumentBehaviourAxis> = [
   OpticalInstability,
   ImpulseGlitch,
   ImpulseThreshold
 ]
 
-fn subject_covers_axes(subject: ExternalSubjectRef, axes: List<InstrumentBehaviourAxis>) -> Bool {
+fn subject_covers_axes(subject: extdeps.external_authority.ExternalSubjectRef, axes: std.types.List<InstrumentBehaviourAxis>) -> Bool {
   fold(axes, init: true, f: (acc, axis) =>
     acc && axis_is_cited_on(axis: axis, subject: subject))
 }
@@ -160,10 +156,10 @@ fn mk_v_covers_directive() -> Bool {
 
 type SourceReadPath
   = ReadDirectly
-  | ReadViaSearchIndex { obstacle: NonEmptyStr }
+  | ReadViaSearchIndex { obstacle: std.types.NonEmptyStr }
 
 type SourceReadReceipt {
-  instrument: ExternalSubjectRef
+  instrument: extdeps.external_authority.ExternalSubjectRef
   manual_read_path: SourceReadPath
   listing_read_path: SourceReadPath
 }
@@ -180,7 +176,7 @@ data pip_boy_mk_v_read_receipt: SourceReadReceipt = SourceReadReceipt {
   listing_read_path: ReadDirectly,
 }
 
-data source_read_receipts: List<SourceReadReceipt> = [
+data source_read_receipts: std.types.List<SourceReadReceipt> = [
   pip_boy_3000_read_receipt,
   pip_boy_mk_v_read_receipt
 ]
@@ -199,24 +195,24 @@ fn all_sources_read_directly() -> Bool {
 }
 
 type CoverageObligation {
-  question: NonEmptyStr
-  blocked_by: NonEmptyStr
-  dissolution: DissolutionCondition
+  question: std.types.NonEmptyStr
+  blocked_by: std.types.NonEmptyStr
+  dissolution: std.dissolution.DissolutionCondition
 }
 
 data mk_v_display_effect_obligation: CoverageObligation = CoverageObligation {
   question: "Does the Fallout TV series Pip-Boy 3000 Mk V realize any display-effect axis — optical instability, resting-offset calibration, or impulse glitch?",
   blocked_by: "Its manual grounds display colour, brightness, demo mode, clock, alarm and radio, and states no display-effect setting. Absence from the sections read is not a denial, and no roster in that manual is asserted complete.",
-  dissolution: unbound_dissolution(description: "A Mk V settings enumeration is read that either grounds a display-effect setting or is complete enough for its absence to decide the question."),
+  dissolution: std.dissolution.unbound_dissolution(description: "A Mk V settings enumeration is read that either grounds a display-effect setting or is complete enough for its absence to decide the question."),
 }
 
 data mk_v_accelerometer_obligation: CoverageObligation = CoverageObligation {
   question: "Does the Mk V carry an accelerometer, as its sibling does for the tilt-derived Geiger simulation?",
   blocked_by: "Its manual, as read, does not mention an accelerometer or any tilt-driven behaviour.",
-  dissolution: unbound_dissolution(description: "A Mk V source grounds or denies onboard motion sensing."),
+  dissolution: std.dissolution.unbound_dissolution(description: "A Mk V source grounds or denies onboard motion sensing."),
 }
 
-data reference_instrument_obligations: List<CoverageObligation> = [
+data reference_instrument_obligations: std.types.List<CoverageObligation> = [
   mk_v_display_effect_obligation,
   mk_v_accelerometer_obligation
 ]

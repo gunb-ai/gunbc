@@ -1,86 +1,13 @@
 module gunbc.runner.runner_microvm_slot_reserve
 
-import gunbc.durable_create_once { CreateOnceRecorded, CreateOnceAlreadyRecorded, CreateOnceRefused }
-import std.types { String, NonEmptyStr, Bool, List, Timestamp }
-import std.measure { money_amount_micro, MoneyPerSecond, MoneyOnce, second, Count, One }
-import std.durable_compare_and_set { cas_generation_count }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.decl_ref { decl_ref }
-import std.content_hash { as_content_hash_structural, content_hash_atom }
-import std.optional { Present, Absent }
-import product.fabric.provider_route {
-  ProviderRouteFacts, ProviderDataPathClosure, ProviderPathStanding, ProviderPathLocated,
-  DownstreamProvidersEnumerated,
-}
-import product.fabric.provider_admission { RouteScopeSanction, ProviderUseScope }
-import product.fabric.offer_route { OfferRouteRow }
-import product.fabric.candidate_field { FieldRequest, assemble_candidate_field }
-import product.fabric.node_qualification { OfferDoesNotClaimNodeDelivery }
-import product.fabric.route_readiness { ExerciseOfRoute }
-import product.fabric.selection {
-  DispatchInputs, AvailableIndefinitely, PayAsYouGo, StartCostMeasured, NoTransitionRequired,
-  OperatingCostMeasured, NoFeasibleAlternativeUse,
-}
-import gunbc.runner.runner_slot_allocation { srv1_microvm_shakedown_slot }
-import gunbc.runner.runner_fleet_ci_posture {
-  fleet_ci_posture, fleet_ci_posture_ref, fleet_ci_github_terms_ref, fleet_ci_customer_profile_ref,
-  fleet_ci_data_handling_profile_ref, fleet_ci_prohibited_use_disposition, fleet_ci_sanctions_disposition,
-  fleet_ci_export_disposition,
-}
-import gunbc.runner.runner_microvm_slot_controller { environment_value, systemd_invocation_id_env_name }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.currency.currency { Usd }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import product.fabric.candidate_field { CandidateField }
-import product.fabric.selection { CandidateOffer }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.fabric.fabric_executor_class { fleet_cell_sanction, capacity_admission_wire }
-import gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_store, FabricAllocationStoreReady, FabricAllocationStoreUnready }
-import gunbc.host_state_root { host_state_tree }
-import gunbc.fabric.fabric_control_plane {
-  CellReservation, CellReserved, NoCellAdmissible, CellSelectionTieUnresolved, BudgetRefused,
-  ReservationLost, PermitNamesAnotherUseForCell, StoreUnavailable, AttemptRefused,
-  FabricCellCandidate, CellCandidateBound, OfferExecutorIsNotTheCell,
-  bind_fabric_cell_candidate, fabric_cell_allocation_key,
-  permit_standing_wire, money_refusal_wire, cas_store_failure_wire, offer_candidacy_wire,
-}
-import gunbc.runner.runner_microvm_shakedown {
-  microvm_shakedown_demand, microvm_shakedown_offer, microvm_shakedown_account,
-  microvm_shakedown_maximum_buy_order, microvm_shakedown_route, microvm_shakedown_work,
-  microvm_shakedown_demand_id, microvm_shakedown_attempt, microvm_shakedown_attempt_id,
-  MicroVmCellJob, microvm_shakedown_job, microvm_job_route, microvm_job_offer, microvm_job_demand, microvm_job_demand_id, microvm_job_attempt,
-}
-import gunbc.fabric.fabric_cell_grant {
-  CellGrantDecision, CellGrantDecided, CellGrantNotSelected, broker_grant_for_demand,
-  CellGrant, CellGranted, CellAlreadyGranted, CellGrantIssueRefused, CellGrantLost,
-  CellGrantStoreUnavailable, CellGrantSlotUndecodable, CellGrantGenerationsExhausted, CellGrantAttemptRefused,
-}
-import product.fabric.execution { FabricGrantEvidence, lease_resource, lease_generation_count }
-import product.fabric.grant_issue {
-  GrantIssueRefusal, AttemptNamesAnotherWork, AttemptPrincipalIsNotTheWorkPrincipal, OfferNotFungibleForWork,
-  OfferCapacityExhausted, GrantAlreadyIssuedForAttempt, MoneyReservationRefused, ResourceReservationRefused,
-  PermitNamesAnotherOffer, PermitNamesAnotherRoute, PermitNamesAnotherWork, PermitNamesAnotherDemand,
-}
-import gunbc.clock_read { clock_now_probed_at }
-import gunbc.runner.runner_microvm_slot_unit {
-  microvm_slot_reserve_unit_name, microvm_slot_reserve_wait_bound,
-  microvm_slot_reserve_receipt_path,
-  MicrovmReceiptStoreReady, MicrovmReceiptStoreUnready, microvm_receipt_store, ReserveReceipts,
-  microvm_receipt_record,
-}
-import gunbc.runner.runner_microvm_slot_start {
-  MicrovmUnitStartSubject, MicrovmSlotStartRun, microvm_unit_start_run, microvm_slot_start_text,
-  microvm_slot_start_admitted,
-}
 
-data runner_microvm_slot_reserve_disposition: ConstructionMechanism = SingleAuthority
+data runner_microvm_slot_reserve_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type ShakedownRosterBinding
-  = ShakedownRosterBound { roster: List<FabricCellCandidate> }
-  | ShakedownOfferIsNotTheCell { slot_key: NonEmptyStr, executor: NonEmptyStr }
+  = ShakedownRosterBound { roster: std.types.List<gunbc.fabric.fabric_control_plane.FabricCellCandidate> }
+  | ShakedownOfferIsNotTheCell { slot_key: std.types.NonEmptyStr, executor: std.types.NonEmptyStr }
 
-fn bind_shakedown_roster(slot: RunnerSlotIdentity, admitted: List<CandidateOffer<NonEmptyStr>>) -> ShakedownRosterBinding {
+fn bind_shakedown_roster(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, admitted: std.types.List<product.fabric.selection.CandidateOffer<std.types.NonEmptyStr>>) -> ShakedownRosterBinding {
   fold(
     admitted,
     init: ShakedownRosterBound { roster: [] },
@@ -88,20 +15,20 @@ fn bind_shakedown_roster(slot: RunnerSlotIdentity, admitted: List<CandidateOffer
       match acc {
         ShakedownOfferIsNotTheCell { slot_key: k, executor: e } => ShakedownOfferIsNotTheCell { slot_key: k, executor: e }
         ShakedownRosterBound { roster: r } =>
-          match bind_fabric_cell_candidate(slot: slot, candidate: candidate) {
-            CellCandidateBound { bound: b } => ShakedownRosterBound { roster: r + [b] }
-            OfferExecutorIsNotTheCell { slot_key: k, executor: e } => ShakedownOfferIsNotTheCell { slot_key: k, executor: e }
+          match gunbc.fabric.fabric_control_plane.bind_fabric_cell_candidate(slot: slot, candidate: candidate) {
+            gunbc.fabric.fabric_control_plane.CellCandidateBound { bound: b } => ShakedownRosterBound { roster: r + [b] }
+            gunbc.fabric.fabric_control_plane.OfferExecutorIsNotTheCell { slot_key: k, executor: e } => ShakedownOfferIsNotTheCell { slot_key: k, executor: e }
           }
       },
   )
 }
 
 type ShakedownBrokerOutcome
-  = ShakedownBrokerDecided { decision: CellGrantDecision }
+  = ShakedownBrokerDecided { decision: gunbc.fabric.fabric_cell_grant.CellGrantDecision }
   | ShakedownBrokerRosterRefused { binding: ShakedownRosterBinding }
 
-fn microvm_shakedown_grant_evidence() -> FabricGrantEvidence {
-  FabricGrantEvidence {
+fn microvm_shakedown_grant_evidence() -> product.fabric.execution.FabricGrantEvidence {
+  product.fabric.execution.FabricGrantEvidence {
     fungibility_receipt: "gunbc.fabric.fabric_control_plane broker_select_for_requirements",
     offer_authority: "gunbc.runner.runner_microvm_slot_reserve microvm_shakedown_candidate_field",
     resource_conservation: "gunbc.fabric.fabric_cell_grant grant_selected_cell",
@@ -111,27 +38,27 @@ fn microvm_shakedown_grant_evidence() -> FabricGrantEvidence {
 }
 
 fn microvm_job_broker_decide(
-  store: FabricAllocationStore,
-  slot: RunnerSlotIdentity,
-  field: CandidateField<NonEmptyStr>,
-  issued_at: Timestamp,
-  job: MicroVmCellJob,
+  store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+  field: product.fabric.candidate_field.CandidateField<std.types.NonEmptyStr>,
+  issued_at: std.types.Timestamp,
+  job: gunbc.runner.runner_microvm_shakedown.MicroVmCellJob,
 ) -> ShakedownBrokerOutcome {
   match bind_shakedown_roster(slot: slot, admitted: field.admitted) {
     ShakedownOfferIsNotTheCell { slot_key: k, executor: e } =>
       ShakedownBrokerRosterRefused { binding: ShakedownOfferIsNotTheCell { slot_key: k, executor: e } }
     ShakedownRosterBound { roster: roster } =>
       ShakedownBrokerDecided {
-        decision: broker_grant_for_demand(
+        decision: gunbc.fabric.fabric_cell_grant.broker_grant_for_demand(
           store: store,
-          demand: microvm_job_demand(slot: slot, job: job),
+          demand: gunbc.runner.runner_microvm_shakedown.microvm_job_demand(slot: slot, job: job),
           work: job.work,
-          attempt: microvm_job_attempt(slot: slot, job: job),
+          attempt: gunbc.runner.runner_microvm_shakedown.microvm_job_attempt(slot: slot, job: job),
           roster: roster,
-          sanctions: [fleet_cell_sanction(slot: slot)],
-          account: microvm_shakedown_account(),
-          maximum_buy_order: microvm_shakedown_maximum_buy_order(),
-          delay_valuation: MoneyPerSecond { amount: money_amount_micro(count: 0), currency: Usd },
+          sanctions: [gunbc.fabric.fabric_executor_class.fleet_cell_sanction(slot: slot)],
+          account: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_account(),
+          maximum_buy_order: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_maximum_buy_order(),
+          delay_valuation: std.measure.MoneyPerSecond { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd },
           evidence: microvm_shakedown_grant_evidence(),
           issued_at: issued_at,
         ),
@@ -140,35 +67,35 @@ fn microvm_job_broker_decide(
 }
 
 fn microvm_shakedown_broker_decide(
-  store: FabricAllocationStore,
-  slot: RunnerSlotIdentity,
-  field: CandidateField<NonEmptyStr>,
-  issued_at: Timestamp,
+  store: gunbc.fabric.fabric_allocation_store.FabricAllocationStore,
+  slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity,
+  field: product.fabric.candidate_field.CandidateField<std.types.NonEmptyStr>,
+  issued_at: std.types.Timestamp,
 ) -> ShakedownBrokerOutcome {
-  microvm_job_broker_decide(store: store, slot: slot, field: field, issued_at: issued_at, job: microvm_shakedown_job())
+  microvm_job_broker_decide(store: store, slot: slot, field: field, issued_at: issued_at, job: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_job())
 }
 
-fn fleet_ci_on_host_path() -> ProviderPathStanding {
-  ProviderPathLocated {
-    operator: decl_ref(module_path: "gunbc.runner.runner_slot_allocation", decl_name: "fabric_execution_slot_identities"),
-    jurisdiction: fleet_ci_posture_ref(),
-    evidence: fleet_ci_posture_ref(),
+fn fleet_ci_on_host_path() -> product.fabric.provider_route.ProviderPathStanding {
+  product.fabric.provider_route.ProviderPathLocated {
+    operator: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_slot_allocation", decl_name: "fabric_execution_slot_identities"),
+    jurisdiction: gunbc.runner.runner_fleet_ci_posture.fleet_ci_posture_ref(),
+    evidence: gunbc.runner.runner_fleet_ci_posture.fleet_ci_posture_ref(),
   }
 }
 
-fn fleet_ci_github_path() -> ProviderPathStanding {
-  ProviderPathLocated {
-    operator: decl_ref(module_path: "extdeps.github.github", decl_name: "extdeps_external_authority_anchor"),
-    jurisdiction: fleet_ci_github_terms_ref(),
-    evidence: fleet_ci_posture_ref(),
+fn fleet_ci_github_path() -> product.fabric.provider_route.ProviderPathStanding {
+  product.fabric.provider_route.ProviderPathLocated {
+    operator: std.decl_ref.decl_ref(module_path: "extdeps.github.github", decl_name: "extdeps_external_authority_anchor"),
+    jurisdiction: gunbc.runner.runner_fleet_ci_posture.fleet_ci_github_terms_ref(),
+    evidence: gunbc.runner.runner_fleet_ci_posture.fleet_ci_posture_ref(),
   }
 }
 
-fn microvm_job_route_facts(job: MicroVmCellJob) -> ProviderRouteFacts {
-  ProviderRouteFacts {
-    route: microvm_job_route(job: job),
-    contract_terms: fleet_ci_github_terms_ref(),
-    data_paths: ProviderDataPathClosure {
+fn microvm_job_route_facts(job: gunbc.runner.runner_microvm_shakedown.MicroVmCellJob) -> product.fabric.provider_route.ProviderRouteFacts {
+  product.fabric.provider_route.ProviderRouteFacts {
+    route: gunbc.runner.runner_microvm_shakedown.microvm_job_route(job: job),
+    contract_terms: gunbc.runner.runner_fleet_ci_posture.fleet_ci_github_terms_ref(),
+    data_paths: product.fabric.provider_route.ProviderDataPathClosure {
       execution: fleet_ci_on_host_path(),
       durable_storage: fleet_ci_github_path(),
       backups: fleet_ci_on_host_path(),
@@ -179,99 +106,99 @@ fn microvm_job_route_facts(job: MicroVmCellJob) -> ProviderRouteFacts {
       administrative_access: fleet_ci_on_host_path(),
       spill: fleet_ci_on_host_path(),
     },
-    downstream: DownstreamProvidersEnumerated {
-      first: decl_ref(module_path: "extdeps.github.github", decl_name: "extdeps_external_authority_anchor"),
+    downstream: product.fabric.provider_route.DownstreamProvidersEnumerated {
+      first: std.decl_ref.decl_ref(module_path: "extdeps.github.github", decl_name: "extdeps_external_authority_anchor"),
       further: [],
-      coverage: fleet_ci_github_terms_ref(),
+      coverage: gunbc.runner.runner_fleet_ci_posture.fleet_ci_github_terms_ref(),
     },
     observed_at: "2026-09-28T00:00:00Z",
-    facts_revision: as_content_hash_structural(structural: content_hash_atom(value: "gunbc.microvm-shakedown.route-facts.2026-09-28" as NonEmptyStr)),
+    facts_revision: std.content_hash.as_content_hash_structural(structural: std.content_hash.content_hash_atom(value: "gunbc.microvm-shakedown.route-facts.2026-09-28" as std.types.NonEmptyStr)),
   }
 }
 
-fn microvm_shakedown_route_facts() -> ProviderRouteFacts {
-  microvm_job_route_facts(job: microvm_shakedown_job())
+fn microvm_shakedown_route_facts() -> product.fabric.provider_route.ProviderRouteFacts {
+  microvm_job_route_facts(job: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_job())
 }
 
-fn microvm_job_sanctions(job: MicroVmCellJob) -> List<RouteScopeSanction> {
+fn microvm_job_sanctions(job: gunbc.runner.runner_microvm_shakedown.MicroVmCellJob) -> std.types.List<product.fabric.provider_admission.RouteScopeSanction> {
   [
-    RouteScopeSanction {
-      route: microvm_job_route(job: job),
-      posture: fleet_ci_posture,
-      customer_profile: fleet_ci_customer_profile_ref(),
-      data_handling_profile: fleet_ci_data_handling_profile_ref(),
-      requires_agreement: fleet_ci_github_terms_ref(),
+    product.fabric.provider_admission.RouteScopeSanction {
+      route: gunbc.runner.runner_microvm_shakedown.microvm_job_route(job: job),
+      posture: gunbc.runner.runner_fleet_ci_posture.fleet_ci_posture,
+      customer_profile: gunbc.runner.runner_fleet_ci_posture.fleet_ci_customer_profile_ref(),
+      data_handling_profile: gunbc.runner.runner_fleet_ci_posture.fleet_ci_data_handling_profile_ref(),
+      requires_agreement: gunbc.runner.runner_fleet_ci_posture.fleet_ci_github_terms_ref(),
     },
   ]
 }
 
-fn microvm_shakedown_sanctions() -> List<RouteScopeSanction> {
-  microvm_job_sanctions(job: microvm_shakedown_job())
+fn microvm_shakedown_sanctions() -> std.types.List<product.fabric.provider_admission.RouteScopeSanction> {
+  microvm_job_sanctions(job: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_job())
 }
 
-fn microvm_job_scope(slot: RunnerSlotIdentity, job: MicroVmCellJob) -> ProviderUseScope<NonEmptyStr> {
-  ProviderUseScope {
-    demand: microvm_job_demand_id(slot: slot, job: job),
+fn microvm_job_scope(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, job: gunbc.runner.runner_microvm_shakedown.MicroVmCellJob) -> product.fabric.provider_admission.ProviderUseScope<std.types.NonEmptyStr> {
+  product.fabric.provider_admission.ProviderUseScope {
+    demand: gunbc.runner.runner_microvm_shakedown.microvm_job_demand_id(slot: slot, job: job),
     work: job.work.id,
-    customer_profile: fleet_ci_customer_profile_ref(),
-    data_handling_profile: fleet_ci_data_handling_profile_ref(),
-    agreement: fleet_ci_github_terms_ref(),
-    prohibited_use_disposition: fleet_ci_prohibited_use_disposition(),
-    sanctions_disposition: fleet_ci_sanctions_disposition(),
-    export_disposition: fleet_ci_export_disposition(),
+    customer_profile: gunbc.runner.runner_fleet_ci_posture.fleet_ci_customer_profile_ref(),
+    data_handling_profile: gunbc.runner.runner_fleet_ci_posture.fleet_ci_data_handling_profile_ref(),
+    agreement: gunbc.runner.runner_fleet_ci_posture.fleet_ci_github_terms_ref(),
+    prohibited_use_disposition: gunbc.runner.runner_fleet_ci_posture.fleet_ci_prohibited_use_disposition(),
+    sanctions_disposition: gunbc.runner.runner_fleet_ci_posture.fleet_ci_sanctions_disposition(),
+    export_disposition: gunbc.runner.runner_fleet_ci_posture.fleet_ci_export_disposition(),
   }
 }
 
-fn microvm_shakedown_scope(slot: RunnerSlotIdentity) -> ProviderUseScope<NonEmptyStr> {
-  microvm_job_scope(slot: slot, job: microvm_shakedown_job())
+fn microvm_shakedown_scope(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> product.fabric.provider_admission.ProviderUseScope<std.types.NonEmptyStr> {
+  microvm_job_scope(slot: slot, job: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_job())
 }
 
-fn microvm_job_candidate_field(slot: RunnerSlotIdentity, job: MicroVmCellJob) -> CandidateField<NonEmptyStr> {
-  let offer = microvm_job_offer(slot: slot, job: job)
+fn microvm_job_candidate_field(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, job: gunbc.runner.runner_microvm_shakedown.MicroVmCellJob) -> product.fabric.candidate_field.CandidateField<std.types.NonEmptyStr> {
+  let offer = gunbc.runner.runner_microvm_shakedown.microvm_job_offer(slot: slot, job: job)
   let work = job.work
-  let receipt = join([job.origin as String, "-slot"], "") as NonEmptyStr
-  assemble_candidate_field(
-    routes: [OfferRouteRow { offer: offer.id, facts: microvm_job_route_facts(job: job) }],
+  let receipt = join([job.origin as String, "-slot"], "") as std.types.NonEmptyStr
+  product.fabric.candidate_field.assemble_candidate_field(
+    routes: [product.fabric.offer_route.OfferRouteRow { offer: offer.id, facts: microvm_job_route_facts(job: job) }],
     sanctions: microvm_job_sanctions(job: job),
-    active: fleet_ci_posture,
+    active: gunbc.runner.runner_fleet_ci_posture.fleet_ci_posture,
     scope: microvm_job_scope(slot: slot, job: job),
-    decision_receipt: decl_ref(module_path: "gunbc.runner.runner_microvm_slot_unit", decl_name: "microvm_receipt_record"),
+    decision_receipt: std.decl_ref.decl_ref(module_path: "gunbc.runner.runner_microvm_slot_unit", decl_name: "microvm_receipt_record"),
     exercises: [],
-    readiness: ExerciseOfRoute { route: microvm_job_route(job: job), work: work.id },
+    readiness: product.fabric.route_readiness.ExerciseOfRoute { route: gunbc.runner.runner_microvm_shakedown.microvm_job_route(job: job), work: work.id },
     at: 0,
     requirements: work.requirements,
     requests: [
-      FieldRequest {
+      product.fabric.candidate_field.FieldRequest {
         offer: offer,
-        dispatch: DispatchInputs {
+        dispatch: product.fabric.selection.DispatchInputs {
           offer: offer.id,
-          availability: AvailableIndefinitely { delay: second(count: 0), receipt: receipt },
-          commitment: PayAsYouGo,
-          start: StartCostMeasured { amount: MoneyOnce { amount: money_amount_micro(count: 0), currency: Usd }, receipt: receipt },
-          transition: NoTransitionRequired,
-          operating: OperatingCostMeasured { rate: MoneyPerSecond { amount: money_amount_micro(count: 0), currency: Usd }, receipt: receipt },
-          opportunity: NoFeasibleAlternativeUse { receipt: receipt },
+          availability: product.fabric.selection.AvailableIndefinitely { delay: std.measure.second(count: 0), receipt: receipt },
+          commitment: product.fabric.selection.PayAsYouGo,
+          start: product.fabric.selection.StartCostMeasured { amount: std.measure.MoneyOnce { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }, receipt: receipt },
+          transition: product.fabric.selection.NoTransitionRequired,
+          operating: product.fabric.selection.OperatingCostMeasured { rate: std.measure.MoneyPerSecond { amount: std.measure.money_amount_micro(count: 0), currency: extdeps.currency.currency.Usd }, receipt: receipt },
+          opportunity: product.fabric.selection.NoFeasibleAlternativeUse { receipt: receipt },
         },
-        delivery: OfferDoesNotClaimNodeDelivery,
+        delivery: product.fabric.node_qualification.OfferDoesNotClaimNodeDelivery,
       },
     ],
   )
 }
 
-fn microvm_shakedown_candidate_field(slot: RunnerSlotIdentity) -> CandidateField<NonEmptyStr> {
-  microvm_job_candidate_field(slot: slot, job: microvm_shakedown_job())
+fn microvm_shakedown_candidate_field(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> product.fabric.candidate_field.CandidateField<std.types.NonEmptyStr> {
+  microvm_job_candidate_field(slot: slot, job: gunbc.runner.runner_microvm_shakedown.microvm_shakedown_job())
 }
 
-fn microvm_slot_reserve_main() -> ProcessExit {
-  match environment_value(name: systemd_invocation_id_env_name) {
-    Absent => exit_failure(reason: join(["microvm_slot_reserve: ", systemd_invocation_id_env_name, " is not set; the broker runs only as its systemd unit"], ""))
-    Present { value: invocation } => {
-      let slot = srv1_microvm_shakedown_slot()
-      match clock_now_probed_at() {
-      Absent => exit_failure(reason: "microvm_slot_reserve: the clock could not be read; a grant is not issued without its issue time")
-      Present { value: now } => match fabric_allocation_store(tree: host_state_tree()) {
-      FabricAllocationStoreUnready { detail } => exit_failure(reason: join(["microvm_slot_reserve: the allocation store is unready: ", detail as String], ""))
-      FabricAllocationStoreReady { store: allocation } => {
+fn microvm_slot_reserve_main() -> std.process.ProcessExit {
+  match gunbc.runner.runner_microvm_slot_controller.environment_value(name: gunbc.runner.runner_microvm_slot_controller.systemd_invocation_id_env_name) {
+    std.optional.Absent => std.process.exit_failure(reason: join(["microvm_slot_reserve: ", gunbc.runner.runner_microvm_slot_controller.systemd_invocation_id_env_name, " is not set; the broker runs only as its systemd unit"], ""))
+    std.optional.Present { value: invocation } => {
+      let slot = gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot()
+      match gunbc.clock_read.clock_now_probed_at() {
+      std.optional.Absent => std.process.exit_failure(reason: "microvm_slot_reserve: the clock could not be read; a grant is not issued without its issue time")
+      std.optional.Present { value: now } => match gunbc.fabric.fabric_allocation_store.fabric_allocation_store(tree: gunbc.host_state_root.host_state_tree()) {
+      gunbc.fabric.fabric_allocation_store.FabricAllocationStoreUnready { detail } => std.process.exit_failure(reason: join(["microvm_slot_reserve: the allocation store is unready: ", detail as String], ""))
+      gunbc.fabric.fabric_allocation_store.FabricAllocationStoreReady { store: allocation } => {
       let outcome = microvm_shakedown_broker_decide(
         store: allocation,
         slot: slot,
@@ -279,20 +206,20 @@ fn microvm_slot_reserve_main() -> ProcessExit {
         issued_at: now,
       )
       let text = shakedown_broker_outcome_text(slot: slot, outcome: outcome)
-      match microvm_receipt_store(tree: host_state_tree()) {
-        MicrovmReceiptStoreUnready { detail } =>
-          exit_failure(reason: join(["microvm_slot_reserve: the receipt store is unready: ", detail, " -- outcome was: ", text], ""))
-        MicrovmReceiptStoreReady { store } =>
-          match microvm_receipt_record(store: store, writer: ReserveReceipts, invocation_id: invocation as NonEmptyStr, content: concat(text, "\n")) {
-            CreateOnceRefused { path, cause } =>
-              exit_failure(reason: join(["microvm_slot_reserve: receipt write refused at ", path, ": ", cause, " -- outcome was: ", text], ""))
-            CreateOnceAlreadyRecorded { path } =>
-              exit_failure(reason: join(["microvm_slot_reserve: a receipt already exists at ", path, " and is never overwritten -- outcome was: ", text], ""))
-            CreateOnceRecorded { path: _ } =>
+      match gunbc.runner.runner_microvm_slot_unit.microvm_receipt_store(tree: gunbc.host_state_root.host_state_tree()) {
+        gunbc.runner.runner_microvm_slot_unit.MicrovmReceiptStoreUnready { detail } =>
+          std.process.exit_failure(reason: join(["microvm_slot_reserve: the receipt store is unready: ", detail, " -- outcome was: ", text], ""))
+        gunbc.runner.runner_microvm_slot_unit.MicrovmReceiptStoreReady { store } =>
+          match gunbc.runner.runner_microvm_slot_unit.microvm_receipt_record(store: store, writer: gunbc.runner.runner_microvm_slot_unit.ReserveReceipts, invocation_id: invocation as std.types.NonEmptyStr, content: concat(text, "\n")) {
+            gunbc.durable_create_once.CreateOnceRefused { path, cause } =>
+              std.process.exit_failure(reason: join(["microvm_slot_reserve: receipt write refused at ", path, ": ", cause, " -- outcome was: ", text], ""))
+            gunbc.durable_create_once.CreateOnceAlreadyRecorded { path } =>
+              std.process.exit_failure(reason: join(["microvm_slot_reserve: a receipt already exists at ", path, " and is never overwritten -- outcome was: ", text], ""))
+            gunbc.durable_create_once.CreateOnceRecorded { path: _ } =>
               if !shakedown_broker_reserved(outcome: outcome) {
-                exit_failure(reason: join(["microvm_slot_reserve: ", text], ""))
+                std.process.exit_failure(reason: join(["microvm_slot_reserve: ", text], ""))
               } else {
-                ExitSuccess
+                std.process.ExitSuccess
               }
           }
       }
@@ -303,84 +230,84 @@ fn microvm_slot_reserve_main() -> ProcessExit {
   }
 }
 
-fn shakedown_broker_subject_text(slot: RunnerSlotIdentity) -> String {
-  let demand = microvm_shakedown_demand(slot: slot)
-  let offer = microvm_shakedown_offer(slot: slot)
+fn shakedown_broker_subject_text(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity) -> String {
+  let demand = gunbc.runner.runner_microvm_shakedown.microvm_shakedown_demand(slot: slot)
+  let offer = gunbc.runner.runner_microvm_shakedown.microvm_shakedown_offer(slot: slot)
   join([
-    "broker slot=", fabric_cell_allocation_key(slot: slot) as String,
+    "broker slot=", gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: slot) as String,
     " demand=", demand.id.principal as String, "/", demand.id.key as String,
     " work=", demand.work.key as String,
     " offer=", offer.id.key as String,
-    " attempt=", microvm_shakedown_attempt_id(slot: slot).key as String,
+    " attempt=", gunbc.runner.runner_microvm_shakedown.microvm_shakedown_attempt_id(slot: slot).key as String,
   ], "")
 }
 
-fn grant_issue_refusal_text(r: GrantIssueRefusal<NonEmptyStr, Count, One>) -> String {
+fn grant_issue_refusal_text(r: product.fabric.grant_issue.GrantIssueRefusal<std.types.NonEmptyStr, std.measure.Count, std.measure.One>) -> String {
   match r {
-    AttemptNamesAnotherWork { attempt_work: a, subject_work: w } => join(["attempt-names-another-work attempt_work=", a.key as String, " subject_work=", w.key as String], "")
-    AttemptPrincipalIsNotTheWorkPrincipal { attempt: a, subject_work: w } => join(["attempt-principal-is-not-the-work-principal attempt=", a.principal as String, " work=", w.principal as String], "")
-    OfferNotFungibleForWork { fungibility: _ } => "offer-not-fungible-for-work"
-    OfferCapacityExhausted { offer: o, quantity_bound: b, grants_outstanding: n } => join(["offer-capacity-exhausted offer=", o.key as String, " bound=", to_string(b), " outstanding=", to_string(n)], "")
-    GrantAlreadyIssuedForAttempt { existing: e } => join(["grant-already-issued-for-attempt existing=", e.key as String], "")
-    MoneyReservationRefused { refusal: m } => join(["money-reservation-refused ", money_refusal_wire(refusal: m) as String], "")
-    ResourceReservationRefused { refusal: _ } => "resource-reservation-refused"
-    PermitNamesAnotherOffer { offer: o, permit_names: n } => join(["permit-names-another-offer offer=", o.key as String, " permit_names=", n.key as String], "")
-    PermitNamesAnotherRoute { offer: o } => join(["permit-names-another-route offer=", o.key as String], "")
-    PermitNamesAnotherWork { permit_work: p, subject_work: w } => join(["permit-names-another-work permit_work=", p.key as String, " subject_work=", w.key as String], "")
-    PermitNamesAnotherDemand { permit_demand: p, subject_demand: d } => join(["permit-names-another-demand permit_demand=", p.key as String, " subject_demand=", d.key as String], "")
+    product.fabric.grant_issue.AttemptNamesAnotherWork { attempt_work: a, subject_work: w } => join(["attempt-names-another-work attempt_work=", a.key as String, " subject_work=", w.key as String], "")
+    product.fabric.grant_issue.AttemptPrincipalIsNotTheWorkPrincipal { attempt: a, subject_work: w } => join(["attempt-principal-is-not-the-work-principal attempt=", a.principal as String, " work=", w.principal as String], "")
+    product.fabric.grant_issue.OfferNotFungibleForWork { fungibility: _ } => "offer-not-fungible-for-work"
+    product.fabric.grant_issue.OfferCapacityExhausted { offer: o, quantity_bound: b, grants_outstanding: n } => join(["offer-capacity-exhausted offer=", o.key as String, " bound=", to_string(b), " outstanding=", to_string(n)], "")
+    product.fabric.grant_issue.GrantAlreadyIssuedForAttempt { existing: e } => join(["grant-already-issued-for-attempt existing=", e.key as String], "")
+    product.fabric.grant_issue.MoneyReservationRefused { refusal: m } => join(["money-reservation-refused ", gunbc.fabric.fabric_control_plane.money_refusal_wire(refusal: m) as String], "")
+    product.fabric.grant_issue.ResourceReservationRefused { refusal: _ } => "resource-reservation-refused"
+    product.fabric.grant_issue.PermitNamesAnotherOffer { offer: o, permit_names: n } => join(["permit-names-another-offer offer=", o.key as String, " permit_names=", n.key as String], "")
+    product.fabric.grant_issue.PermitNamesAnotherRoute { offer: o } => join(["permit-names-another-route offer=", o.key as String], "")
+    product.fabric.grant_issue.PermitNamesAnotherWork { permit_work: p, subject_work: w } => join(["permit-names-another-work permit_work=", p.key as String, " subject_work=", w.key as String], "")
+    product.fabric.grant_issue.PermitNamesAnotherDemand { permit_demand: p, subject_demand: d } => join(["permit-names-another-demand permit_demand=", p.key as String, " subject_demand=", d.key as String], "")
   }
 }
 
-fn cell_grant_text(g: CellGrant<Count, One>) -> String {
+fn cell_grant_text(g: gunbc.fabric.fabric_cell_grant.CellGrant<std.measure.Count, std.measure.One>) -> String {
   match g {
-    CellGranted { grant: grant, account: _, ledger: _ } =>
-      join(["reservation=committed slot=", (lease_resource(lease: grant.context.lease) as String), " generation=", to_string(lease_generation_count(lease: grant.context.lease)),
+    gunbc.fabric.fabric_cell_grant.CellGranted { grant: grant, account: _, ledger: _ } =>
+      join(["reservation=committed slot=", (product.fabric.execution.lease_resource(lease: grant.context.lease) as String), " generation=", to_string(product.fabric.execution.lease_generation_count(lease: grant.context.lease)),
         " grant=", grant.id.key as String, " offer=", grant.object.offer.key as String], "")
-    CellAlreadyGranted { slot_key: k, holder: h, generation: n } =>
-      join(["reservation=already-held slot=", k as String, " holder=", h as String, " generation=", to_string(cas_generation_count(g: n)),
+    gunbc.fabric.fabric_cell_grant.CellAlreadyGranted { slot_key: k, holder: h, generation: n } =>
+      join(["reservation=already-held slot=", k as String, " holder=", h as String, " generation=", to_string(std.durable_compare_and_set.cas_generation_count(g: n)),
         " -- the cell is released by its holder, not by a second grant"], "")
-    CellGrantIssueRefused { slot_key: k, refusal: r } =>
+    gunbc.fabric.fabric_cell_grant.CellGrantIssueRefused { slot_key: k, refusal: r } =>
       join(["reservation=issue-refused slot=", k as String, " cause=", grant_issue_refusal_text(r: r)], "")
-    CellGrantLost { slot_key: k } => join(["reservation=lost slot=", k as String], "")
-    CellGrantStoreUnavailable { slot_key: k, cause: c } =>
-      join(["reservation=store-unavailable slot=", k as String, " cause=", cas_store_failure_wire(cause: c) as String], "")
-    CellGrantSlotUndecodable { slot_key: k, generation: n, detail: d } =>
-      join(["reservation=slot-undecodable slot=", k as String, " generation=", to_string(cas_generation_count(g: n)), " detail=", d as String], "")
-    CellGrantGenerationsExhausted { slot_key: k, head: _ } => join(["reservation=generations-exhausted slot=", k as String], "")
-    CellGrantAttemptRefused { slot_key: k, detail: d } =>
+    gunbc.fabric.fabric_cell_grant.CellGrantLost { slot_key: k } => join(["reservation=lost slot=", k as String], "")
+    gunbc.fabric.fabric_cell_grant.CellGrantStoreUnavailable { slot_key: k, cause: c } =>
+      join(["reservation=store-unavailable slot=", k as String, " cause=", gunbc.fabric.fabric_control_plane.cas_store_failure_wire(cause: c) as String], "")
+    gunbc.fabric.fabric_cell_grant.CellGrantSlotUndecodable { slot_key: k, generation: n, detail: d } =>
+      join(["reservation=slot-undecodable slot=", k as String, " generation=", to_string(std.durable_compare_and_set.cas_generation_count(g: n)), " detail=", d as String], "")
+    gunbc.fabric.fabric_cell_grant.CellGrantGenerationsExhausted { slot_key: k, head: _ } => join(["reservation=generations-exhausted slot=", k as String], "")
+    gunbc.fabric.fabric_cell_grant.CellGrantAttemptRefused { slot_key: k, detail: d } =>
       join(["reservation=attempt-refused slot=", k as String, " detail=", d as String], "")
   }
 }
 
-fn cell_reservation_text(r: CellReservation) -> String {
+fn cell_reservation_text(r: gunbc.fabric.fabric_control_plane.CellReservation) -> String {
   match r {
-    CellReserved { offer: o, slot_key: k, generation: g, account: _ } =>
+    gunbc.fabric.fabric_control_plane.CellReserved { offer: o, slot_key: k, generation: g, account: _ } =>
       join(["reservation=committed slot=", k as String, " generation=", to_string(g), " offer=", o.key as String], "")
-    NoCellAdmissible { considered: c, refused: f } =>
+    gunbc.fabric.fabric_control_plane.NoCellAdmissible { considered: c, refused: f } =>
       join([
-        "reservation=no-cell-admissible considered=[", join(map(c, x => offer_candidacy_wire(candidacy: x) as String), ","),
-        "] refused=[", join(map(f, x => capacity_admission_wire(admission: x) as String), ","), "]",
+        "reservation=no-cell-admissible considered=[", join(map(c, x => gunbc.fabric.fabric_control_plane.offer_candidacy_wire(candidacy: x) as String), ","),
+        "] refused=[", join(map(f, x => gunbc.fabric.fabric_executor_class.capacity_admission_wire(admission: x) as String), ","), "]",
       ], "")
-    CellSelectionTieUnresolved { digest: d, considered: c } =>
-      join(["reservation=tie-unresolved digest=", d as String, " considered=[", join(map(c, x => offer_candidacy_wire(candidacy: x) as String), ","), "]"], "")
-    BudgetRefused { slot_key: k, refusal: m } =>
-      join(["reservation=budget-refused slot=", k as String, " cause=", money_refusal_wire(refusal: m) as String], "")
-    ReservationLost { slot_key: k } =>
+    gunbc.fabric.fabric_control_plane.CellSelectionTieUnresolved { digest: d, considered: c } =>
+      join(["reservation=tie-unresolved digest=", d as String, " considered=[", join(map(c, x => gunbc.fabric.fabric_control_plane.offer_candidacy_wire(candidacy: x) as String), ","), "]"], "")
+    gunbc.fabric.fabric_control_plane.BudgetRefused { slot_key: k, refusal: m } =>
+      join(["reservation=budget-refused slot=", k as String, " cause=", gunbc.fabric.fabric_control_plane.money_refusal_wire(refusal: m) as String], "")
+    gunbc.fabric.fabric_control_plane.ReservationLost { slot_key: k } =>
       join(["reservation=lost slot=", k as String, " -- the cell is already held; it is released by its holder, not by a second reserve"], "")
-    PermitNamesAnotherUseForCell { standing: s } =>
-      join(["reservation=permit-names-another-use ", permit_standing_wire(standing: s)], "")
-    StoreUnavailable { slot_key: k, cause: c } =>
-      join(["reservation=store-unavailable slot=", k as String, " cause=", cas_store_failure_wire(cause: c) as String], "")
-    AttemptRefused { slot_key: k, detail: d } =>
+    gunbc.fabric.fabric_control_plane.PermitNamesAnotherUseForCell { standing: s } =>
+      join(["reservation=permit-names-another-use ", gunbc.fabric.fabric_control_plane.permit_standing_wire(standing: s)], "")
+    gunbc.fabric.fabric_control_plane.StoreUnavailable { slot_key: k, cause: c } =>
+      join(["reservation=store-unavailable slot=", k as String, " cause=", gunbc.fabric.fabric_control_plane.cas_store_failure_wire(cause: c) as String], "")
+    gunbc.fabric.fabric_control_plane.AttemptRefused { slot_key: k, detail: d } =>
       join(["reservation=attempt-refused slot=", k as String, " detail=", d as String], "")
   }
 }
 
-fn shakedown_broker_outcome_text(slot: RunnerSlotIdentity, outcome: ShakedownBrokerOutcome) -> String {
+fn shakedown_broker_outcome_text(slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity, outcome: ShakedownBrokerOutcome) -> String {
   let body = match outcome {
     ShakedownBrokerDecided { decision: d } => match d {
-      CellGrantNotSelected { refusal: r } => cell_reservation_text(r: r)
-      CellGrantDecided { outcome: g } => cell_grant_text(g: g)
+      gunbc.fabric.fabric_cell_grant.CellGrantNotSelected { refusal: r } => cell_reservation_text(r: r)
+      gunbc.fabric.fabric_cell_grant.CellGrantDecided { outcome: g } => cell_grant_text(g: g)
     }
     ShakedownBrokerRosterRefused { binding: b } =>
       match b {
@@ -396,39 +323,39 @@ fn shakedown_broker_reserved(outcome: ShakedownBrokerOutcome) -> Bool {
   match outcome {
     ShakedownBrokerDecided { decision: d } =>
       match d {
-        CellGrantNotSelected { refusal: _ } => false
-        CellGrantDecided { outcome: CellGranted { grant: _, account: _, ledger: _ } } => true
-        CellGrantDecided { outcome: _ } => false
+        gunbc.fabric.fabric_cell_grant.CellGrantNotSelected { refusal: _ } => false
+        gunbc.fabric.fabric_cell_grant.CellGrantDecided { outcome: gunbc.fabric.fabric_cell_grant.CellGranted { grant: _, account: _, ledger: _ } } => true
+        gunbc.fabric.fabric_cell_grant.CellGrantDecided { outcome: _ } => false
       }
     ShakedownBrokerRosterRefused { binding: _ } => false
   }
 }
 
-fn microvm_slot_reserve_subject() -> MicrovmUnitStartSubject {
-  MicrovmUnitStartSubject {
-    unit: microvm_slot_reserve_unit_name,
-    writer: ReserveReceipts,
-    bound: microvm_slot_reserve_wait_bound,
+fn microvm_slot_reserve_subject() -> gunbc.runner.runner_microvm_slot_start.MicrovmUnitStartSubject {
+  gunbc.runner.runner_microvm_slot_start.MicrovmUnitStartSubject {
+    unit: gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_unit_name,
+    writer: gunbc.runner.runner_microvm_slot_unit.ReserveReceipts,
+    bound: gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_wait_bound,
   }
 }
 
-fn microvm_slot_reserve_admitted(run: MicrovmSlotStartRun) -> Bool {
-  microvm_slot_start_admitted(r: run) && string_contains(s: microvm_slot_start_text(r: run), pattern: "\nreservation=committed ")
+fn microvm_slot_reserve_admitted(run: gunbc.runner.runner_microvm_slot_start.MicrovmSlotStartRun) -> Bool {
+  gunbc.runner.runner_microvm_slot_start.microvm_slot_start_admitted(r: run) && string_contains(s: gunbc.runner.runner_microvm_slot_start.microvm_slot_start_text(r: run), pattern: "\nreservation=committed ")
 }
 
-fn microvm_slot_reserve_ci_wet() -> ProcessExit {
-  let run = microvm_unit_start_run(subject: microvm_slot_reserve_subject())
-  let body = concat(microvm_slot_start_text(r: run), "\n")
-  let w = Filesystem.Write(path: microvm_slot_reserve_receipt_path, content: body)
+fn microvm_slot_reserve_ci_wet() -> std.process.ProcessExit {
+  let run = gunbc.runner.runner_microvm_slot_start.microvm_unit_start_run(subject: microvm_slot_reserve_subject())
+  let body = concat(gunbc.runner.runner_microvm_slot_start.microvm_slot_start_text(r: run), "\n")
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.runner.runner_microvm_slot_unit.microvm_slot_reserve_receipt_path, content: body)
   if !w.success {
-    exit_failure(reason: join(["microvm_slot_reserve: receipt write failed: ", w.error, "\n", body], ""))
+    std.process.exit_failure(reason: join(["microvm_slot_reserve: receipt write failed: ", w.error, "\n", body], ""))
   } else if !microvm_slot_reserve_admitted(run: run) {
-    exit_failure(reason: body)
+    std.process.exit_failure(reason: body)
   } else {
-    ExitSuccess
+    std.process.ExitSuccess
   }
 }
 
-data microvm_shakedown_reservation_release_frontier: DissolutionCondition = unbound_dissolution(
-  description: "NAMED CONSUMER: the slot controller's teardown (gunbc.runner.runner_microvm_slot_controller, after run_controller settles the cell) or an operator release mode, calling gunbc.fabric.fabric_control_plane release_reserved_cell_at -- or settle_reserved_cell_at once an attempt produces a SettlementReceipt -- for the shakedown reservation this module commits. WHAT REMAINS: the fleet-ci money account is not persisted, so no later process can present the account carrying this reservation's encumbrance, and release_money refuses a fresh one. TRIGGER: a persisted fleet-ci account ledger that the broker writes on commit and the releaser reads back, and a release path that calls release_reserved_cell_at with that account and the acquired generation, executed on srv1 with a receipt showing the cell freed. SUFFICIENT FOR deleting this row. NOT satisfied by a release that frees the cell without the money step, by a hand-deleted slot file, or by a witness over a supplied account." as NonEmptyStr,
+data microvm_shakedown_reservation_release_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "NAMED CONSUMER: the slot controller's teardown (gunbc.runner.runner_microvm_slot_controller, after run_controller settles the cell) or an operator release mode, calling gunbc.fabric.fabric_control_plane release_reserved_cell_at -- or settle_reserved_cell_at once an attempt produces a SettlementReceipt -- for the shakedown reservation this module commits. WHAT REMAINS: the fleet-ci money account is not persisted, so no later process can present the account carrying this reservation's encumbrance, and release_money refuses a fresh one. TRIGGER: a persisted fleet-ci account ledger that the broker writes on commit and the releaser reads back, and a release path that calls release_reserved_cell_at with that account and the acquired generation, executed on srv1 with a receipt showing the cell freed. SUFFICIENT FOR deleting this row. NOT satisfied by a release that frees the cell without the money step, by a hand-deleted slot file, or by a witness over a supplied account." as std.types.NonEmptyStr,
 )

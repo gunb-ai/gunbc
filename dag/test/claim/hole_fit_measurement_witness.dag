@@ -1,444 +1,416 @@
 module test.claim.hole_fit_measurement_witness
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { Micrometer, micrometer, micrometer_count }
-import extdeps.climbing_holds.types { FastenerThread, MetricCoarseThread }
-import product.printed_chassis.coupon { HoleDiameterLadderR1, hole_ladder_spec }
-import product.printed_chassis.hole_fit_measurement {
-  FastenerFitGrade, FitFree, FitTight, FitRefused,
-  HoleFitObservation, HoleFitThresholdStanding,
-  ThresholdBracketed, ThresholdLowerBoundUnestablished, ThresholdUpperBoundUnestablished,
-  ThresholdUnobserved, ThresholdObservationsNonMonotone, ThresholdLadderUnavailable,
-  entry_threshold_from_observations, m3_fastener, operator_ladder_reading_2026_09_04,
-  FreePassSelection, FreePassNominalSelected, FreePassUnobserved, FreePassLadderUnavailable,
-  select_free_pass_nominal, m3_free_pass_selection,
-  ThresholdObservationOutOfLadder, ThresholdObservationsHeterogeneous,
-  FitPolicyScope, FitPolicyRequest, FitScopeAdmission, FitScopeCovers, FitScopeFastenerDiffers,
-  FitScopeOrientationDiffers, FitScopeWallDepthOutsideEvidence, FitScopeOrientationUnstated,
-  BoreOrientation, VerticalThroughHole, HorizontalBore, BoreOrientationUnstated,
-  PrinterAttribution, AttributedToPrinter, PrinterUnattributed,
-  BedPositionCoverage, SinglePositionPerDiameter, MultiplePositionsSampled,
-  fit_scope_admits, m3_free_pass_scope,
-  FreePassObservationOutOfLadder, FreePassObservationsHeterogeneous,
-  FitInterference,
-  ClearanceTargetAgreement, FreePassMeetsPublishedClearance,
-  FreePassLooserThanPublishedClearance, FreePassTighterThanPublishedClearance,
-  ClearanceTargetUnpublished, ClearanceComparisonHasNoObservation,
-  clearance_target_agreement,
-}
-import extdeps.iso.iso_273 { IsoClearanceSeries, FineSeries, MediumSeries, CoarseSeries }
 
-fn obs(rung: Nat, g: FastenerFitGrade) -> HoleFitObservation {
-  HoleFitObservation {
-    specimen: HoleDiameterLadderR1 {},
+fn obs(rung: std.nat.Nat, g: product.printed_chassis.hole_fit_measurement.FastenerFitGrade) -> product.printed_chassis.hole_fit_measurement.HoleFitObservation {
+  product.printed_chassis.hole_fit_measurement.HoleFitObservation {
+    specimen: product.printed_chassis.coupon.HoleDiameterLadderR1 {},
     rung_ordinal: rung,
-    fastener: m3_fastener,
+    fastener: product.printed_chassis.hole_fit_measurement.m3_fastener,
     grade: g,
     observer: "fixture",
   }
 }
 
 test fn w_the_operators_reading_refuses_to_state_an_entry_threshold() -> Bool {
-  match entry_threshold_from_observations(construction: hole_ladder_spec,
-                                       observations: operator_ladder_reading_2026_09_04) {
-    ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => r == 1
-    ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } => false
-    ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
-    ThresholdUnobserved => false
-    ThresholdLadderUnavailable => false
-    ThresholdObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
-    ThresholdObservationsHeterogeneous { differing: dd } => false
-    ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
+  match product.printed_chassis.hole_fit_measurement.entry_threshold_from_observations(construction: product.printed_chassis.coupon.hole_ladder_spec,
+                                       observations: product.printed_chassis.hole_fit_measurement.operator_ladder_reading_2026_09_04) {
+    product.printed_chassis.hole_fit_measurement.ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => r == 1
+    product.printed_chassis.hole_fit_measurement.ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUnobserved => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsHeterogeneous { differing: dd } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
   }
 }
 
 test fn w_one_more_reading_brackets_the_entry_threshold() -> Bool {
-  match entry_threshold_from_observations(construction: hole_ladder_spec, observations: [
-    obs(rung: 1, g: FitRefused),
-    obs(rung: 2, g: FitTight),
-    obs(rung: 3, g: FitFree),
+  match product.printed_chassis.hole_fit_measurement.entry_threshold_from_observations(construction: product.printed_chassis.coupon.hole_ladder_spec, observations: [
+    obs(rung: 1, g: product.printed_chassis.hole_fit_measurement.FitRefused),
+    obs(rung: 2, g: product.printed_chassis.hole_fit_measurement.FitTight),
+    obs(rung: 3, g: product.printed_chassis.hole_fit_measurement.FitFree),
   ]) {
-    ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } =>
-      micrometer_count(m: a) == 3000 && micrometer_count(m: l) == 3100 && n == 3
-    ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
-    ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
-    ThresholdUnobserved => false
-    ThresholdLadderUnavailable => false
-    ThresholdObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
-    ThresholdObservationsHeterogeneous { differing: dd } => false
-    ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } =>
+      std.measure.micrometer_count(m: a) == 3000 && std.measure.micrometer_count(m: l) == 3100 && n == 3
+    product.printed_chassis.hole_fit_measurement.ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUnobserved => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsHeterogeneous { differing: dd } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
   }
 }
 
 test fn w_the_bracket_follows_the_observations() -> Bool {
-  match entry_threshold_from_observations(construction: hole_ladder_spec, observations: [
-    obs(rung: 1, g: FitRefused),
-    obs(rung: 2, g: FitRefused),
-    obs(rung: 3, g: FitRefused),
-    obs(rung: 4, g: FitFree),
+  match product.printed_chassis.hole_fit_measurement.entry_threshold_from_observations(construction: product.printed_chassis.coupon.hole_ladder_spec, observations: [
+    obs(rung: 1, g: product.printed_chassis.hole_fit_measurement.FitRefused),
+    obs(rung: 2, g: product.printed_chassis.hole_fit_measurement.FitRefused),
+    obs(rung: 3, g: product.printed_chassis.hole_fit_measurement.FitRefused),
+    obs(rung: 4, g: product.printed_chassis.hole_fit_measurement.FitFree),
   ]) {
-    ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } =>
-      micrometer_count(m: a) == 3200 && micrometer_count(m: l) == 3300
-    ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
-    ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
-    ThresholdUnobserved => false
-    ThresholdLadderUnavailable => false
-    ThresholdObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
-    ThresholdObservationsHeterogeneous { differing: dd } => false
-    ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } =>
+      std.measure.micrometer_count(m: a) == 3200 && std.measure.micrometer_count(m: l) == 3300
+    product.printed_chassis.hole_fit_measurement.ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUnobserved => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsHeterogeneous { differing: dd } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
   }
 }
 
 test fn w_tight_is_a_pass_and_does_not_move_the_bracket() -> Bool {
-  let free = entry_threshold_from_observations(construction: hole_ladder_spec, observations: [
-    obs(rung: 1, g: FitRefused), obs(rung: 2, g: FitRefused), obs(rung: 3, g: FitFree),
+  let free = product.printed_chassis.hole_fit_measurement.entry_threshold_from_observations(construction: product.printed_chassis.coupon.hole_ladder_spec, observations: [
+    obs(rung: 1, g: product.printed_chassis.hole_fit_measurement.FitRefused), obs(rung: 2, g: product.printed_chassis.hole_fit_measurement.FitRefused), obs(rung: 3, g: product.printed_chassis.hole_fit_measurement.FitFree),
   ])
-  let tight = entry_threshold_from_observations(construction: hole_ladder_spec, observations: [
-    obs(rung: 1, g: FitRefused), obs(rung: 2, g: FitRefused), obs(rung: 3, g: FitTight),
+  let tight = product.printed_chassis.hole_fit_measurement.entry_threshold_from_observations(construction: product.printed_chassis.coupon.hole_ladder_spec, observations: [
+    obs(rung: 1, g: product.printed_chassis.hole_fit_measurement.FitRefused), obs(rung: 2, g: product.printed_chassis.hole_fit_measurement.FitRefused), obs(rung: 3, g: product.printed_chassis.hole_fit_measurement.FitTight),
   ])
   match free {
-    ThresholdBracketed { above_nominal: a1, at_or_below_nominal: l1, from_observations: n1 } => match tight {
-      ThresholdBracketed { above_nominal: a2, at_or_below_nominal: l2, from_observations: n2 } =>
-        micrometer_count(m: a1) == micrometer_count(m: a2) &&
-        micrometer_count(m: l1) == micrometer_count(m: l2)
-      ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
-      ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
-      ThresholdUnobserved => false
-      ThresholdLadderUnavailable => false
-      ThresholdObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
-      ThresholdObservationsHeterogeneous { differing: dd } => false
-      ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdBracketed { above_nominal: a1, at_or_below_nominal: l1, from_observations: n1 } => match tight {
+      product.printed_chassis.hole_fit_measurement.ThresholdBracketed { above_nominal: a2, at_or_below_nominal: l2, from_observations: n2 } =>
+        std.measure.micrometer_count(m: a1) == std.measure.micrometer_count(m: a2) &&
+        std.measure.micrometer_count(m: l1) == std.measure.micrometer_count(m: l2)
+      product.printed_chassis.hole_fit_measurement.ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
+      product.printed_chassis.hole_fit_measurement.ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
+      product.printed_chassis.hole_fit_measurement.ThresholdUnobserved => false
+      product.printed_chassis.hole_fit_measurement.ThresholdLadderUnavailable => false
+      product.printed_chassis.hole_fit_measurement.ThresholdObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
+      product.printed_chassis.hole_fit_measurement.ThresholdObservationsHeterogeneous { differing: dd } => false
+      product.printed_chassis.hole_fit_measurement.ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
     }
-    ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
-    ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
-    ThresholdUnobserved => false
-    ThresholdLadderUnavailable => false
-    ThresholdObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
-    ThresholdObservationsHeterogeneous { differing: dd } => false
-    ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUnobserved => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsHeterogeneous { differing: dd } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
   }
 }
 
 test fn w_all_refusing_leaves_the_upper_bound_open() -> Bool {
-  match entry_threshold_from_observations(construction: hole_ladder_spec, observations: [
-    obs(rung: 1, g: FitRefused), obs(rung: 2, g: FitRefused),
+  match product.printed_chassis.hole_fit_measurement.entry_threshold_from_observations(construction: product.printed_chassis.coupon.hole_ladder_spec, observations: [
+    obs(rung: 1, g: product.printed_chassis.hole_fit_measurement.FitRefused), obs(rung: 2, g: product.printed_chassis.hole_fit_measurement.FitRefused),
   ]) {
-    ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => r == 2
-    ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } => false
-    ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
-    ThresholdUnobserved => false
-    ThresholdLadderUnavailable => false
-    ThresholdObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
-    ThresholdObservationsHeterogeneous { differing: dd } => false
-    ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => r == 2
+    product.printed_chassis.hole_fit_measurement.ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUnobserved => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsHeterogeneous { differing: dd } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
   }
 }
 
 test fn w_no_observations_is_unobserved_not_zero() -> Bool {
-  match entry_threshold_from_observations(construction: hole_ladder_spec, observations: []) {
-    ThresholdUnobserved => true
-    ThresholdLadderUnavailable => false
-    ThresholdObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
-    ThresholdObservationsHeterogeneous { differing: dd } => false
-    ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } => false
-    ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
-    ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
-    ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
+  match product.printed_chassis.hole_fit_measurement.entry_threshold_from_observations(construction: product.printed_chassis.coupon.hole_ladder_spec, observations: []) {
+    product.printed_chassis.hole_fit_measurement.ThresholdUnobserved => true
+    product.printed_chassis.hole_fit_measurement.ThresholdLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsHeterogeneous { differing: dd } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
   }
 }
 
 test fn w_a_non_monotone_population_refuses_rather_than_averaging() -> Bool {
-  match entry_threshold_from_observations(construction: hole_ladder_spec, observations: [
-    obs(rung: 2, g: FitFree),
-    obs(rung: 5, g: FitRefused),
+  match product.printed_chassis.hole_fit_measurement.entry_threshold_from_observations(construction: product.printed_chassis.coupon.hole_ladder_spec, observations: [
+    obs(rung: 2, g: product.printed_chassis.hole_fit_measurement.FitFree),
+    obs(rung: 5, g: product.printed_chassis.hole_fit_measurement.FitRefused),
   ]) {
-    ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => p == 2 && q == 5
-    ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } => false
-    ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
-    ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
-    ThresholdUnobserved => false
-    ThresholdLadderUnavailable => false
-    ThresholdObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
-    ThresholdObservationsHeterogeneous { differing: dd } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => p == 2 && q == 5
+    product.printed_chassis.hole_fit_measurement.ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUnobserved => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsHeterogeneous { differing: dd } => false
   }
 }
 
 test fn w_the_operators_reading_does_establish_the_free_pass_nominal() -> Bool {
-  match m3_free_pass_selection {
-    FreePassNominalSelected { nominal: n, basis_rung: r, scope: s } =>
-      micrometer_count(m: n) == 3200 && r == 3
-    FreePassUnobserved { missing: m } => false
-    FreePassLadderUnavailable => false
-    FreePassObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
-    FreePassObservationsHeterogeneous { differing: dd } => false
+  match product.printed_chassis.hole_fit_measurement.m3_free_pass_selection {
+    product.printed_chassis.hole_fit_measurement.FreePassNominalSelected { nominal: n, basis_rung: r, scope: s } =>
+      std.measure.micrometer_count(m: n) == 3200 && r == 3
+    product.printed_chassis.hole_fit_measurement.FreePassUnobserved { missing: m } => false
+    product.printed_chassis.hole_fit_measurement.FreePassLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.FreePassObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
+    product.printed_chassis.hole_fit_measurement.FreePassObservationsHeterogeneous { differing: dd } => false
   }
 }
 
 test fn w_a_tight_rung_alone_selects_no_free_pass_nominal() -> Bool {
-  match select_free_pass_nominal(construction: hole_ladder_spec, observations: [
-    obs(rung: 1, g: FitRefused),
-    obs(rung: 2, g: FitTight),
-  ], scope: m3_free_pass_scope) {
-    FreePassUnobserved { missing: m } => true
-    FreePassNominalSelected { nominal: n, basis_rung: r, scope: s } => false
-    FreePassLadderUnavailable => false
-    FreePassObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
-    FreePassObservationsHeterogeneous { differing: dd } => false
+  match product.printed_chassis.hole_fit_measurement.select_free_pass_nominal(construction: product.printed_chassis.coupon.hole_ladder_spec, observations: [
+    obs(rung: 1, g: product.printed_chassis.hole_fit_measurement.FitRefused),
+    obs(rung: 2, g: product.printed_chassis.hole_fit_measurement.FitTight),
+  ], scope: product.printed_chassis.hole_fit_measurement.m3_free_pass_scope) {
+    product.printed_chassis.hole_fit_measurement.FreePassUnobserved { missing: m } => true
+    product.printed_chassis.hole_fit_measurement.FreePassNominalSelected { nominal: n, basis_rung: r, scope: s } => false
+    product.printed_chassis.hole_fit_measurement.FreePassLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.FreePassObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
+    product.printed_chassis.hole_fit_measurement.FreePassObservationsHeterogeneous { differing: dd } => false
   }
 }
 
 test fn w_the_selection_takes_the_smallest_free_rung() -> Bool {
-  match select_free_pass_nominal(construction: hole_ladder_spec, observations: [
-    obs(rung: 5, g: FitFree),
-    obs(rung: 3, g: FitFree),
-    obs(rung: 7, g: FitFree),
-  ], scope: m3_free_pass_scope) {
-    FreePassNominalSelected { nominal: n, basis_rung: r, scope: s } => r == 3 && micrometer_count(m: n) == 3200
-    FreePassUnobserved { missing: m } => false
-    FreePassLadderUnavailable => false
-    FreePassObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
-    FreePassObservationsHeterogeneous { differing: dd } => false
+  match product.printed_chassis.hole_fit_measurement.select_free_pass_nominal(construction: product.printed_chassis.coupon.hole_ladder_spec, observations: [
+    obs(rung: 5, g: product.printed_chassis.hole_fit_measurement.FitFree),
+    obs(rung: 3, g: product.printed_chassis.hole_fit_measurement.FitFree),
+    obs(rung: 7, g: product.printed_chassis.hole_fit_measurement.FitFree),
+  ], scope: product.printed_chassis.hole_fit_measurement.m3_free_pass_scope) {
+    product.printed_chassis.hole_fit_measurement.FreePassNominalSelected { nominal: n, basis_rung: r, scope: s } => r == 3 && std.measure.micrometer_count(m: n) == 3200
+    product.printed_chassis.hole_fit_measurement.FreePassUnobserved { missing: m } => false
+    product.printed_chassis.hole_fit_measurement.FreePassLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.FreePassObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
+    product.printed_chassis.hole_fit_measurement.FreePassObservationsHeterogeneous { differing: dd } => false
   }
 }
 
 test fn w_an_ordinal_past_the_ladder_refuses_rather_than_computing_a_diameter() -> Bool {
-  match entry_threshold_from_observations(construction: hole_ladder_spec, observations: [
-    obs(rung: 1, g: FitRefused),
-    obs(rung: 40, g: FitFree),
+  match product.printed_chassis.hole_fit_measurement.entry_threshold_from_observations(construction: product.printed_chassis.coupon.hole_ladder_spec, observations: [
+    obs(rung: 1, g: product.printed_chassis.hole_fit_measurement.FitRefused),
+    obs(rung: 40, g: product.printed_chassis.hole_fit_measurement.FitFree),
   ]) {
-    ThresholdObservationOutOfLadder { ordinal: o, rung_count: rc } => o == 40 && rc == 11
-    ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } => false
-    ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
-    ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
-    ThresholdUnobserved => false
-    ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
-    ThresholdLadderUnavailable => false
-    ThresholdObservationsHeterogeneous { differing: dd } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationOutOfLadder { ordinal: o, rung_count: rc } => o == 40 && rc == 11
+    product.printed_chassis.hole_fit_measurement.ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUnobserved => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsHeterogeneous { differing: dd } => false
   }
 }
 
 test fn w_a_zero_ordinal_refuses_instead_of_vanishing_into_the_sentinel() -> Bool {
-  match entry_threshold_from_observations(construction: hole_ladder_spec, observations: [
-    obs(rung: 0, g: FitRefused),
-    obs(rung: 3, g: FitFree),
+  match product.printed_chassis.hole_fit_measurement.entry_threshold_from_observations(construction: product.printed_chassis.coupon.hole_ladder_spec, observations: [
+    obs(rung: 0, g: product.printed_chassis.hole_fit_measurement.FitRefused),
+    obs(rung: 3, g: product.printed_chassis.hole_fit_measurement.FitFree),
   ]) {
-    ThresholdObservationOutOfLadder { ordinal: o, rung_count: rc } => o == 0
-    ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } => false
-    ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
-    ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
-    ThresholdUnobserved => false
-    ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
-    ThresholdLadderUnavailable => false
-    ThresholdObservationsHeterogeneous { differing: dd } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationOutOfLadder { ordinal: o, rung_count: rc } => o == 0
+    product.printed_chassis.hole_fit_measurement.ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUnobserved => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsHeterogeneous { differing: dd } => false
   }
 }
 
 test fn w_the_last_rung_of_the_ladder_is_admitted() -> Bool {
-  match entry_threshold_from_observations(construction: hole_ladder_spec, observations: [
-    obs(rung: 1, g: FitRefused),
-    obs(rung: 11, g: FitFree),
+  match product.printed_chassis.hole_fit_measurement.entry_threshold_from_observations(construction: product.printed_chassis.coupon.hole_ladder_spec, observations: [
+    obs(rung: 1, g: product.printed_chassis.hole_fit_measurement.FitRefused),
+    obs(rung: 11, g: product.printed_chassis.hole_fit_measurement.FitFree),
   ]) {
-    ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } =>
-      micrometer_count(m: l) == 4000
-    ThresholdObservationOutOfLadder { ordinal: o, rung_count: rc } => false
-    ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
-    ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
-    ThresholdUnobserved => false
-    ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
-    ThresholdLadderUnavailable => false
-    ThresholdObservationsHeterogeneous { differing: dd } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } =>
+      std.measure.micrometer_count(m: l) == 4000
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationOutOfLadder { ordinal: o, rung_count: rc } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUnobserved => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsHeterogeneous { differing: dd } => false
   }
 }
 
 test fn w_a_population_mixing_fasteners_refuses_rather_than_bracketing() -> Bool {
-  let m4 = HoleFitObservation {
-    specimen: HoleDiameterLadderR1 {},
+  let m4 = product.printed_chassis.hole_fit_measurement.HoleFitObservation {
+    specimen: product.printed_chassis.coupon.HoleDiameterLadderR1 {},
     rung_ordinal: 3,
-    fastener: MetricCoarseThread { designation: "M4" },
-    grade: FitFree,
+    fastener: extdeps.climbing_holds.types.MetricCoarseThread { designation: "M4" },
+    grade: product.printed_chassis.hole_fit_measurement.FitFree,
     observer: "fixture",
   }
-  match entry_threshold_from_observations(construction: hole_ladder_spec, observations: [
-    obs(rung: 1, g: FitRefused),
+  match product.printed_chassis.hole_fit_measurement.entry_threshold_from_observations(construction: product.printed_chassis.coupon.hole_ladder_spec, observations: [
+    obs(rung: 1, g: product.printed_chassis.hole_fit_measurement.FitRefused),
     m4,
   ]) {
-    ThresholdObservationsHeterogeneous { differing: dd } => true
-    ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } => false
-    ThresholdObservationOutOfLadder { ordinal: o, rung_count: rc } => false
-    ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
-    ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
-    ThresholdUnobserved => false
-    ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
-    ThresholdLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsHeterogeneous { differing: dd } => true
+    product.printed_chassis.hole_fit_measurement.ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationOutOfLadder { ordinal: o, rung_count: rc } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUnobserved => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLadderUnavailable => false
   }
 }
 
 test fn w_a_homogeneous_population_still_brackets() -> Bool {
-  match entry_threshold_from_observations(construction: hole_ladder_spec, observations: [
-    obs(rung: 1, g: FitRefused),
-    obs(rung: 3, g: FitFree),
+  match product.printed_chassis.hole_fit_measurement.entry_threshold_from_observations(construction: product.printed_chassis.coupon.hole_ladder_spec, observations: [
+    obs(rung: 1, g: product.printed_chassis.hole_fit_measurement.FitRefused),
+    obs(rung: 3, g: product.printed_chassis.hole_fit_measurement.FitFree),
   ]) {
-    ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } => n == 2
-    ThresholdObservationsHeterogeneous { differing: dd } => false
-    ThresholdObservationOutOfLadder { ordinal: o, rung_count: rc } => false
-    ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
-    ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
-    ThresholdUnobserved => false
-    ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
-    ThresholdLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.ThresholdBracketed { above_nominal: a, at_or_below_nominal: l, from_observations: n } => n == 2
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsHeterogeneous { differing: dd } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationOutOfLadder { ordinal: o, rung_count: rc } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: pn, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUnobserved => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLadderUnavailable => false
   }
 }
 
 test fn w_the_free_pass_selection_carries_the_same_two_gates() -> Bool {
-  let out_of_range = match select_free_pass_nominal(construction: hole_ladder_spec,
-      observations: [obs(rung: 40, g: FitFree)], scope: m3_free_pass_scope) {
-    FreePassObservationOutOfLadder { ordinal: o, rung_count: rc } => o == 40
-    FreePassNominalSelected { nominal: n, basis_rung: r, scope: sc } => false
-    FreePassUnobserved { missing: m } => false
-    FreePassLadderUnavailable => false
-    FreePassObservationsHeterogeneous { differing: dd } => false
+  let out_of_range = match product.printed_chassis.hole_fit_measurement.select_free_pass_nominal(construction: product.printed_chassis.coupon.hole_ladder_spec,
+      observations: [obs(rung: 40, g: product.printed_chassis.hole_fit_measurement.FitFree)], scope: product.printed_chassis.hole_fit_measurement.m3_free_pass_scope) {
+    product.printed_chassis.hole_fit_measurement.FreePassObservationOutOfLadder { ordinal: o, rung_count: rc } => o == 40
+    product.printed_chassis.hole_fit_measurement.FreePassNominalSelected { nominal: n, basis_rung: r, scope: sc } => false
+    product.printed_chassis.hole_fit_measurement.FreePassUnobserved { missing: m } => false
+    product.printed_chassis.hole_fit_measurement.FreePassLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.FreePassObservationsHeterogeneous { differing: dd } => false
   }
-  let mixed = match select_free_pass_nominal(construction: hole_ladder_spec, observations: [
-      obs(rung: 2, g: FitFree),
-      HoleFitObservation { specimen: HoleDiameterLadderR1 {}, rung_ordinal: 3,
-                           fastener: MetricCoarseThread { designation: "M4" },
-                           grade: FitFree, observer: "fixture" },
-    ], scope: m3_free_pass_scope) {
-    FreePassObservationsHeterogeneous { differing: dd } => true
-    FreePassNominalSelected { nominal: n, basis_rung: r, scope: sc } => false
-    FreePassUnobserved { missing: m } => false
-    FreePassLadderUnavailable => false
-    FreePassObservationOutOfLadder { ordinal: o, rung_count: rc } => false
+  let mixed = match product.printed_chassis.hole_fit_measurement.select_free_pass_nominal(construction: product.printed_chassis.coupon.hole_ladder_spec, observations: [
+      obs(rung: 2, g: product.printed_chassis.hole_fit_measurement.FitFree),
+      (product.printed_chassis.hole_fit_measurement.HoleFitObservation { specimen: (product.printed_chassis.coupon.HoleDiameterLadderR1 {}), rung_ordinal: 3,
+                           fastener: (extdeps.climbing_holds.types.MetricCoarseThread { designation: "M4" }),
+                           grade: product.printed_chassis.hole_fit_measurement.FitFree, observer: "fixture" }),
+    ], scope: product.printed_chassis.hole_fit_measurement.m3_free_pass_scope) {
+    product.printed_chassis.hole_fit_measurement.FreePassObservationsHeterogeneous { differing: dd } => true
+    product.printed_chassis.hole_fit_measurement.FreePassNominalSelected { nominal: n, basis_rung: r, scope: sc } => false
+    product.printed_chassis.hole_fit_measurement.FreePassUnobserved { missing: m } => false
+    product.printed_chassis.hole_fit_measurement.FreePassLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.FreePassObservationOutOfLadder { ordinal: o, rung_count: rc } => false
   }
   out_of_range && mixed
 }
 
 test fn w_the_scope_admits_the_conditions_that_produced_it() -> Bool {
-  match fit_scope_admits(scope: m3_free_pass_scope, request: FitPolicyRequest {
-    fastener: m3_fastener, orientation: VerticalThroughHole, wall_depth: micrometer(count: 4000),
-  }) {
-    FitScopeCovers => true
-    FitScopeFastenerDiffers => false
-    FitScopeOrientationDiffers => false
-    FitScopeWallDepthOutsideEvidence { requested: rq, evidenced: ev } => false
-    FitScopeOrientationUnstated => false
+  match product.printed_chassis.hole_fit_measurement.fit_scope_admits(scope: product.printed_chassis.hole_fit_measurement.m3_free_pass_scope, request: (product.printed_chassis.hole_fit_measurement.FitPolicyRequest {
+    fastener: product.printed_chassis.hole_fit_measurement.m3_fastener, orientation: product.printed_chassis.hole_fit_measurement.VerticalThroughHole, wall_depth: std.measure.micrometer(count: 4000),
+  })) {
+    product.printed_chassis.hole_fit_measurement.FitScopeCovers => true
+    product.printed_chassis.hole_fit_measurement.FitScopeFastenerDiffers => false
+    product.printed_chassis.hole_fit_measurement.FitScopeOrientationDiffers => false
+    product.printed_chassis.hole_fit_measurement.FitScopeWallDepthOutsideEvidence { requested: rq, evidenced: ev } => false
+    product.printed_chassis.hole_fit_measurement.FitScopeOrientationUnstated => false
   }
 }
 
 test fn w_the_scope_refuses_a_different_fastener() -> Bool {
-  match fit_scope_admits(scope: m3_free_pass_scope, request: FitPolicyRequest {
-    fastener: MetricCoarseThread { designation: "M4" },
-    orientation: VerticalThroughHole, wall_depth: micrometer(count: 4000),
-  }) {
-    FitScopeFastenerDiffers => true
-    FitScopeCovers => false
-    FitScopeOrientationDiffers => false
-    FitScopeWallDepthOutsideEvidence { requested: rq, evidenced: ev } => false
-    FitScopeOrientationUnstated => false
+  match product.printed_chassis.hole_fit_measurement.fit_scope_admits(scope: product.printed_chassis.hole_fit_measurement.m3_free_pass_scope, request: (product.printed_chassis.hole_fit_measurement.FitPolicyRequest {
+    fastener: (extdeps.climbing_holds.types.MetricCoarseThread { designation: "M4" }),
+    orientation: product.printed_chassis.hole_fit_measurement.VerticalThroughHole, wall_depth: std.measure.micrometer(count: 4000),
+  })) {
+    product.printed_chassis.hole_fit_measurement.FitScopeFastenerDiffers => true
+    product.printed_chassis.hole_fit_measurement.FitScopeCovers => false
+    product.printed_chassis.hole_fit_measurement.FitScopeOrientationDiffers => false
+    product.printed_chassis.hole_fit_measurement.FitScopeWallDepthOutsideEvidence { requested: rq, evidenced: ev } => false
+    product.printed_chassis.hole_fit_measurement.FitScopeOrientationUnstated => false
   }
 }
 
 test fn w_the_scope_refuses_a_horizontal_bore() -> Bool {
-  match fit_scope_admits(scope: m3_free_pass_scope, request: FitPolicyRequest {
-    fastener: m3_fastener, orientation: HorizontalBore, wall_depth: micrometer(count: 4000),
-  }) {
-    FitScopeOrientationDiffers => true
-    FitScopeCovers => false
-    FitScopeFastenerDiffers => false
-    FitScopeWallDepthOutsideEvidence { requested: rq, evidenced: ev } => false
-    FitScopeOrientationUnstated => false
+  match product.printed_chassis.hole_fit_measurement.fit_scope_admits(scope: product.printed_chassis.hole_fit_measurement.m3_free_pass_scope, request: (product.printed_chassis.hole_fit_measurement.FitPolicyRequest {
+    fastener: product.printed_chassis.hole_fit_measurement.m3_fastener, orientation: product.printed_chassis.hole_fit_measurement.HorizontalBore, wall_depth: std.measure.micrometer(count: 4000),
+  })) {
+    product.printed_chassis.hole_fit_measurement.FitScopeOrientationDiffers => true
+    product.printed_chassis.hole_fit_measurement.FitScopeCovers => false
+    product.printed_chassis.hole_fit_measurement.FitScopeFastenerDiffers => false
+    product.printed_chassis.hole_fit_measurement.FitScopeWallDepthOutsideEvidence { requested: rq, evidenced: ev } => false
+    product.printed_chassis.hole_fit_measurement.FitScopeOrientationUnstated => false
   }
 }
 
 test fn w_the_scope_refuses_a_wall_depth_it_never_sampled() -> Bool {
-  match fit_scope_admits(scope: m3_free_pass_scope, request: FitPolicyRequest {
-    fastener: m3_fastener, orientation: VerticalThroughHole, wall_depth: micrometer(count: 10000),
-  }) {
-    FitScopeWallDepthOutsideEvidence { requested: rq, evidenced: ev } =>
-      micrometer_count(m: rq) == 10000 && micrometer_count(m: ev) == 4000
-    FitScopeCovers => false
-    FitScopeFastenerDiffers => false
-    FitScopeOrientationDiffers => false
-    FitScopeOrientationUnstated => false
+  match product.printed_chassis.hole_fit_measurement.fit_scope_admits(scope: product.printed_chassis.hole_fit_measurement.m3_free_pass_scope, request: (product.printed_chassis.hole_fit_measurement.FitPolicyRequest {
+    fastener: product.printed_chassis.hole_fit_measurement.m3_fastener, orientation: product.printed_chassis.hole_fit_measurement.VerticalThroughHole, wall_depth: std.measure.micrometer(count: 10000),
+  })) {
+    product.printed_chassis.hole_fit_measurement.FitScopeWallDepthOutsideEvidence { requested: rq, evidenced: ev } =>
+      std.measure.micrometer_count(m: rq) == 10000 && std.measure.micrometer_count(m: ev) == 4000
+    product.printed_chassis.hole_fit_measurement.FitScopeCovers => false
+    product.printed_chassis.hole_fit_measurement.FitScopeFastenerDiffers => false
+    product.printed_chassis.hole_fit_measurement.FitScopeOrientationDiffers => false
+    product.printed_chassis.hole_fit_measurement.FitScopeOrientationUnstated => false
   }
 }
 
 test fn w_the_scope_refuses_a_thinner_plate_too_not_only_a_thicker_one() -> Bool {
-  match fit_scope_admits(scope: m3_free_pass_scope, request: FitPolicyRequest {
-    fastener: m3_fastener, orientation: VerticalThroughHole, wall_depth: micrometer(count: 2000),
-  }) {
-    FitScopeWallDepthOutsideEvidence { requested: rq, evidenced: ev } => micrometer_count(m: rq) == 2000
-    FitScopeCovers => false
-    FitScopeFastenerDiffers => false
-    FitScopeOrientationDiffers => false
-    FitScopeOrientationUnstated => false
+  match product.printed_chassis.hole_fit_measurement.fit_scope_admits(scope: product.printed_chassis.hole_fit_measurement.m3_free_pass_scope, request: (product.printed_chassis.hole_fit_measurement.FitPolicyRequest {
+    fastener: product.printed_chassis.hole_fit_measurement.m3_fastener, orientation: product.printed_chassis.hole_fit_measurement.VerticalThroughHole, wall_depth: std.measure.micrometer(count: 2000),
+  })) {
+    product.printed_chassis.hole_fit_measurement.FitScopeWallDepthOutsideEvidence { requested: rq, evidenced: ev } => std.measure.micrometer_count(m: rq) == 2000
+    product.printed_chassis.hole_fit_measurement.FitScopeCovers => false
+    product.printed_chassis.hole_fit_measurement.FitScopeFastenerDiffers => false
+    product.printed_chassis.hole_fit_measurement.FitScopeOrientationDiffers => false
+    product.printed_chassis.hole_fit_measurement.FitScopeOrientationUnstated => false
   }
 }
 
 test fn w_the_selection_does_not_claim_a_machine_it_was_never_given() -> Bool {
-  match m3_free_pass_selection {
-    FreePassNominalSelected { nominal: n, basis_rung: r, scope: sc } => match sc.attribution {
-      PrinterUnattributed => true
-      AttributedToPrinter { printer: p } => false
+  match product.printed_chassis.hole_fit_measurement.m3_free_pass_selection {
+    product.printed_chassis.hole_fit_measurement.FreePassNominalSelected { nominal: n, basis_rung: r, scope: sc } => match sc.attribution {
+      product.printed_chassis.hole_fit_measurement.PrinterUnattributed => true
+      product.printed_chassis.hole_fit_measurement.AttributedToPrinter { printer: p } => false
     }
-    FreePassUnobserved { missing: m } => false
-    FreePassLadderUnavailable => false
-    FreePassObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
-    FreePassObservationsHeterogeneous { differing: dd } => false
+    product.printed_chassis.hole_fit_measurement.FreePassUnobserved { missing: m } => false
+    product.printed_chassis.hole_fit_measurement.FreePassLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.FreePassObservationOutOfLadder { ordinal: oo, rung_count: rc } => false
+    product.printed_chassis.hole_fit_measurement.FreePassObservationsHeterogeneous { differing: dd } => false
   }
 }
 
 test fn w_the_free_pass_nominal_meets_the_published_fine_clearance_for_m3() -> Bool {
-  match clearance_target_agreement(
-    selection: m3_free_pass_selection,
-    thread: m3_fastener,
-    series: FineSeries
+  match product.printed_chassis.hole_fit_measurement.clearance_target_agreement(
+    selection: product.printed_chassis.hole_fit_measurement.m3_free_pass_selection,
+    thread: product.printed_chassis.hole_fit_measurement.m3_fastener,
+    series: extdeps.iso.iso_273.FineSeries
   ) {
-    FreePassMeetsPublishedClearance { observed_nominal: o, published_nominal: p, series: s } =>
-      micrometer_count(m: o) == 3200 && micrometer_count(m: p) == 3200
-    FreePassLooserThanPublishedClearance { observed_nominal: o, published_nominal: p, series: s } => false
-    FreePassTighterThanPublishedClearance { observed_nominal: o, published_nominal: p, series: s } => false
-    ClearanceTargetUnpublished { series: s } => false
-    ClearanceComparisonHasNoObservation { cause: c } => false
+    product.printed_chassis.hole_fit_measurement.FreePassMeetsPublishedClearance { observed_nominal: o, published_nominal: p, series: s } =>
+      std.measure.micrometer_count(m: o) == 3200 && std.measure.micrometer_count(m: p) == 3200
+    product.printed_chassis.hole_fit_measurement.FreePassLooserThanPublishedClearance { observed_nominal: o, published_nominal: p, series: s } => false
+    product.printed_chassis.hole_fit_measurement.FreePassTighterThanPublishedClearance { observed_nominal: o, published_nominal: p, series: s } => false
+    product.printed_chassis.hole_fit_measurement.ClearanceTargetUnpublished { series: s } => false
+    product.printed_chassis.hole_fit_measurement.ClearanceComparisonHasNoObservation { cause: c } => false
   }
 }
 
 test fn w_the_same_reading_is_tighter_than_the_published_medium_clearance() -> Bool {
-  match clearance_target_agreement(
-    selection: m3_free_pass_selection,
-    thread: m3_fastener,
-    series: MediumSeries
+  match product.printed_chassis.hole_fit_measurement.clearance_target_agreement(
+    selection: product.printed_chassis.hole_fit_measurement.m3_free_pass_selection,
+    thread: product.printed_chassis.hole_fit_measurement.m3_fastener,
+    series: extdeps.iso.iso_273.MediumSeries
   ) {
-    FreePassTighterThanPublishedClearance { observed_nominal: o, published_nominal: p, series: s } =>
-      micrometer_count(m: p) == 3400
-    FreePassMeetsPublishedClearance { observed_nominal: o, published_nominal: p, series: s } => false
-    FreePassLooserThanPublishedClearance { observed_nominal: o, published_nominal: p, series: s } => false
-    ClearanceTargetUnpublished { series: s } => false
-    ClearanceComparisonHasNoObservation { cause: c } => false
+    product.printed_chassis.hole_fit_measurement.FreePassTighterThanPublishedClearance { observed_nominal: o, published_nominal: p, series: s } =>
+      std.measure.micrometer_count(m: p) == 3400
+    product.printed_chassis.hole_fit_measurement.FreePassMeetsPublishedClearance { observed_nominal: o, published_nominal: p, series: s } => false
+    product.printed_chassis.hole_fit_measurement.FreePassLooserThanPublishedClearance { observed_nominal: o, published_nominal: p, series: s } => false
+    product.printed_chassis.hole_fit_measurement.ClearanceTargetUnpublished { series: s } => false
+    product.printed_chassis.hole_fit_measurement.ClearanceComparisonHasNoObservation { cause: c } => false
   }
 }
 
 test fn w_an_interference_fit_counts_as_entry_not_as_a_refusal() -> Bool {
-  match entry_threshold_from_observations(construction: hole_ladder_spec,
-                                       observations: operator_ladder_reading_2026_09_04) {
-    ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: n, missing: m } => r == 1
-    ThresholdBracketed { above_nominal: a, at_or_below_nominal: b, from_observations: c } => false
-    ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
-    ThresholdUnobserved => false
-    ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
-    ThresholdLadderUnavailable => false
-    ThresholdObservationOutOfLadder { ordinal: o, rung_count: n } => false
-    ThresholdObservationsHeterogeneous { differing: d } => false
+  match product.printed_chassis.hole_fit_measurement.entry_threshold_from_observations(construction: product.printed_chassis.coupon.hole_ladder_spec,
+                                       observations: product.printed_chassis.hole_fit_measurement.operator_ladder_reading_2026_09_04) {
+    product.printed_chassis.hole_fit_measurement.ThresholdLowerBoundUnestablished { smallest_passing_rung: r, passing_nominal: n, missing: m } => r == 1
+    product.printed_chassis.hole_fit_measurement.ThresholdBracketed { above_nominal: a, at_or_below_nominal: b, from_observations: c } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUpperBoundUnestablished { largest_refusing_rung: r, missing: m } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdUnobserved => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsNonMonotone { passing_rung: p, refusing_rung: q } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationOutOfLadder { ordinal: o, rung_count: n } => false
+    product.printed_chassis.hole_fit_measurement.ThresholdObservationsHeterogeneous { differing: d } => false
   }
 }
 
 test fn w_an_interference_fit_does_not_establish_free_passage() -> Bool {
-  match m3_free_pass_selection {
-    FreePassNominalSelected { nominal: n, basis_rung: r, scope: s } => r == 3
-    FreePassUnobserved { missing: m } => false
-    FreePassLadderUnavailable => false
-    FreePassObservationOutOfLadder { ordinal: o, rung_count: c } => false
-    FreePassObservationsHeterogeneous { differing: d } => false
+  match product.printed_chassis.hole_fit_measurement.m3_free_pass_selection {
+    product.printed_chassis.hole_fit_measurement.FreePassNominalSelected { nominal: n, basis_rung: r, scope: s } => r == 3
+    product.printed_chassis.hole_fit_measurement.FreePassUnobserved { missing: m } => false
+    product.printed_chassis.hole_fit_measurement.FreePassLadderUnavailable => false
+    product.printed_chassis.hole_fit_measurement.FreePassObservationOutOfLadder { ordinal: o, rung_count: c } => false
+    product.printed_chassis.hole_fit_measurement.FreePassObservationsHeterogeneous { differing: d } => false
   }
 }

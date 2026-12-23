@@ -1,30 +1,23 @@
 module test.claim.imported_coproduct_arms_use_line_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn v_consumer_through_relay(relay: String, relay_fn: String) -> CompileFixtureRow {
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(concat("module iar_consumer\n\nimport test.fixture.imported_arms.", relay, " \{ ArmT, ", relay_fn, " \}\n\nfn iar_use(t: ArmT) -> ArmT {\n  ", relay_fn, "(t)\n}\n"))), "src/iar_consumer.rs", ["crate::test_fixture_imported_arms_provider::", "ArmT"], [concat("crate::test_fixture_imported_arms_", relay, "::ArmT")])
+fn v_consumer_through_relay(relay: String, relay_fn: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(concat("module iar_consumer\n\nimport test.fixture.imported_arms.", relay, " \{ ArmT, ", relay_fn, " \}\n\nfn iar_use(t: ArmT) -> ArmT {\n  ", relay_fn, "(t)\n}\n"))), "src/iar_consumer.rs", ["crate::test_fixture_imported_arms_provider::", "ArmT"], [concat("crate::test_fixture_imported_arms_", relay, "::ArmT")])
 }
 
-test data a_relay_importing_only_the_coproduct_routes_its_use_line_to_the_declarer: CompileFixtureRow =
+test data a_relay_importing_only_the_coproduct_routes_its_use_line_to_the_declarer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   v_consumer_through_relay("relay_without_arms", "arm_relay_without_arms")
 
-test data a_relay_importing_the_coproduct_and_its_arms_routes_its_use_line_to_the_declarer: CompileFixtureRow =
+test data a_relay_importing_the_coproduct_and_its_arms_routes_its_use_line_to_the_declarer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
   v_consumer_through_relay("relay_with_arms", "arm_relay_with_arms")
 
-test data a_consumer_of_logic_bool_never_roots_the_variant_glob_at_logic: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module iar_real\n\nimport v2.std.logic \{ Bool, bool_node \}\n\nfn iar_real_use(b: Bool) -> Bool {\n  b\n}\n")), "src/iar_real.rs", [], ["crate::v2_std_logic::Bool", "crate::std_types::Bool::"])
+test data a_consumer_of_logic_bool_never_roots_the_variant_glob_at_logic: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module iar_real\n\nimport v2.std.logic \{ Bool, bool_node \}\n\nfn iar_real_use(b: Bool) -> Bool {\n  b\n}\n")), "src/iar_real.rs", [], ["crate::v2_std_logic::Bool", "crate::std_types::Bool::"])
 
-test data a_consumer_of_a_relayed_plain_function_routes_its_use_line_to_the_declarer: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module iar_plain\n\nimport std.types \{ Int \}\nimport test.fixture.imported_arms.relay_plain_fn \{ arm_plain_data \}\n\nfn iar_plain_use(x: Int) -> Int {\n  x + arm_plain_data\n}\n")), "src/iar_plain.rs", ["crate::test_fixture_imported_arms_provider::\{arm_plain_data"], ["crate::test_fixture_imported_arms_relay_plain_fn::\{arm_plain_data"])
+test data a_consumer_of_a_relayed_plain_function_routes_its_use_line_to_the_declarer: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module iar_plain\n\nimport std.types \{ Int \}\nimport test.fixture.imported_arms.relay_plain_fn \{ arm_plain_data \}\n\nfn iar_plain_use(x: Int) -> Int {\n  x + arm_plain_data\n}\n")), "src/iar_plain.rs", ["crate::test_fixture_imported_arms_provider::\{arm_plain_data"], ["crate::test_fixture_imported_arms_relay_plain_fn::\{arm_plain_data"])
 
-test data a_consumer_importing_a_plain_function_from_its_declarer_keeps_its_use_line: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module iar_plain_direct\n\nimport std.types \{ Int \}\nimport test.fixture.imported_arms.provider \{ arm_plain_data \}\n\nfn iar_plain_direct_use(x: Int) -> Int {\n  x + arm_plain_data\n}\n")), "src/iar_plain_direct.rs", ["crate::test_fixture_imported_arms_provider::\{arm_plain_data"], [])
+test data a_consumer_importing_a_plain_function_from_its_declarer_keeps_its_use_line: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module iar_plain_direct\n\nimport std.types \{ Int \}\nimport test.fixture.imported_arms.provider \{ arm_plain_data \}\n\nfn iar_plain_direct_use(x: Int) -> Int {\n  x + arm_plain_data\n}\n")), "src/iar_plain_direct.rs", ["crate::test_fixture_imported_arms_provider::\{arm_plain_data"], [])

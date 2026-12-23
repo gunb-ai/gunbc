@@ -1,60 +1,10 @@
 module test.claim.machine_intake.jade_first_contact_model_witness
 
-import std.types { Bool, List, String }
-import std.nat { Nat }
-import std.measure { ClockBasis, ObservationInstant, ProcessMonotonic, SharedMonotonic, WallClock, nanosecond }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.bmc.endpoint { AmiMegaRac, OpenBmc }
-import gunbc.machine_intake.bmc_first_contact_standing { FamilyObserved, FamilyUnobserved }
-import gunbc.machine_intake.bmc_firmware_family_discriminator {
-  FamilyAmbiguous,
-  FamilyDiscriminated,
-  FamilyIndeterminate,
-  ManagerIdentityObservation,
-  discriminate_family,
-  family_standing_from_discrimination,
-  megarac_oem_key,
-  openbmc_oem_key,
-}
-import gunbc.machine_intake.factory_segment_lease {
-  LeaseDeadlineIncomparable,
-  LeaseOverranDeadline,
-  LeaseWithinDeadline,
-  LeasedSegmentAddress,
-  SegmentAddressAlreadyPresent,
-  SegmentAddressLeftAsFound,
-  SegmentAddressNeverPlaced,
-  SegmentAddressPlaced,
-  SegmentAddressPlacementRefused,
-  SegmentAddressReleaseRefused,
-  SegmentAddressReleased,
-  disposition_for_unplaced,
-  host_was_left_as_found,
-  lease_time_standing,
-}
-import std.dissolution { DissolutionFired, DissolutionPending, DissolutionUnbound, dissolution_status }
-import std.roster_frontier { DeclSubject, PathSubject, frontier_rows_keyed_roster_build, frontier_rows_well_formed }
-import std.keyed_roster { KeyedRosterBuildDuplicateKey, KeyedRosterBuilt }
-import gunbc.machine_intake.jade_first_contact_frontier { jade_first_contact_frontier_rows }
-import gunbc.machine_intake.mtjade1_factory_network {
-  BmcNetworkObservedDhcpLease,
-  BmcNetworkUnobserved,
-  DocumentStatesStatic,
-  FactoryNetworkDivergesFromDocument,
-  FactoryNetworkMatchesDocument,
-  FactoryNetworkUnobserved,
-  factory_bmc_network_standing,
-  mt_jade_gsg_bmc_network_expectation,
-  mtjade1_bmc_observed_network,
-  mtjade1_bmc_address,
-  mtjade1_factory_bmc_network_standing,
-  mtjade1_current_bmc_network_standing,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn manager_with(oem: List<String>) -> ManagerIdentityObservation {
-  ManagerIdentityObservation {
+fn manager_with(oem: std.types.List<String>) -> gunbc.machine_intake.bmc_firmware_family_discriminator.ManagerIdentityObservation {
+  gunbc.machine_intake.bmc_firmware_family_discriminator.ManagerIdentityObservation {
     manager_id: "bmc",
     firmware_version: "fixture",
     model: "fixture",
@@ -63,94 +13,94 @@ fn manager_with(oem: List<String>) -> ManagerIdentityObservation {
 }
 
 test fn w_manager_oem_key_discriminates_exactly_one_family() -> Bool {
-  match discriminate_family(observation: manager_with(oem: [openbmc_oem_key as String])) {
-    FamilyDiscriminated { family: OpenBmc, basis: _ } => true
-    FamilyDiscriminated { family: _, basis: _ } => false
-    FamilyIndeterminate { basis: _ } => false
-    FamilyAmbiguous { basis: _ } => false
+  match gunbc.machine_intake.bmc_firmware_family_discriminator.discriminate_family(observation: manager_with(oem: [gunbc.machine_intake.bmc_firmware_family_discriminator.openbmc_oem_key as String])) {
+    gunbc.machine_intake.bmc_firmware_family_discriminator.FamilyDiscriminated { family: extdeps.bmc.endpoint.OpenBmc, basis: _ } => true
+    gunbc.machine_intake.bmc_firmware_family_discriminator.FamilyDiscriminated { family: _, basis: _ } => false
+    gunbc.machine_intake.bmc_firmware_family_discriminator.FamilyIndeterminate { basis: _ } => false
+    gunbc.machine_intake.bmc_firmware_family_discriminator.FamilyAmbiguous { basis: _ } => false
   }
-    && match discriminate_family(observation: manager_with(oem: [megarac_oem_key as String])) {
-      FamilyDiscriminated { family: AmiMegaRac, basis: _ } => true
-      FamilyDiscriminated { family: _, basis: _ } => false
-      FamilyIndeterminate { basis: _ } => false
-      FamilyAmbiguous { basis: _ } => false
+    && match gunbc.machine_intake.bmc_firmware_family_discriminator.discriminate_family(observation: manager_with(oem: [gunbc.machine_intake.bmc_firmware_family_discriminator.megarac_oem_key as String])) {
+      gunbc.machine_intake.bmc_firmware_family_discriminator.FamilyDiscriminated { family: extdeps.bmc.endpoint.AmiMegaRac, basis: _ } => true
+      gunbc.machine_intake.bmc_firmware_family_discriminator.FamilyDiscriminated { family: _, basis: _ } => false
+      gunbc.machine_intake.bmc_firmware_family_discriminator.FamilyIndeterminate { basis: _ } => false
+      gunbc.machine_intake.bmc_firmware_family_discriminator.FamilyAmbiguous { basis: _ } => false
     }
-    && match discriminate_family(
-      observation: manager_with(oem: [openbmc_oem_key as String, megarac_oem_key as String]),
+    && match gunbc.machine_intake.bmc_firmware_family_discriminator.discriminate_family(
+      observation: manager_with(oem: [gunbc.machine_intake.bmc_firmware_family_discriminator.openbmc_oem_key as String, gunbc.machine_intake.bmc_firmware_family_discriminator.megarac_oem_key as String]),
     ) {
-      FamilyAmbiguous { basis: _ } => true
-      FamilyDiscriminated { family: _, basis: _ } => false
-      FamilyIndeterminate { basis: _ } => false
+      gunbc.machine_intake.bmc_firmware_family_discriminator.FamilyAmbiguous { basis: _ } => true
+      gunbc.machine_intake.bmc_firmware_family_discriminator.FamilyDiscriminated { family: _, basis: _ } => false
+      gunbc.machine_intake.bmc_firmware_family_discriminator.FamilyIndeterminate { basis: _ } => false
     }
-    && match discriminate_family(observation: manager_with(oem: ["Vendor_Unmodelled"])) {
-      FamilyIndeterminate { basis: _ } => true
-      FamilyDiscriminated { family: _, basis: _ } => false
-      FamilyAmbiguous { basis: _ } => false
+    && match gunbc.machine_intake.bmc_firmware_family_discriminator.discriminate_family(observation: manager_with(oem: ["Vendor_Unmodelled"])) {
+      gunbc.machine_intake.bmc_firmware_family_discriminator.FamilyIndeterminate { basis: _ } => true
+      gunbc.machine_intake.bmc_firmware_family_discriminator.FamilyDiscriminated { family: _, basis: _ } => false
+      gunbc.machine_intake.bmc_firmware_family_discriminator.FamilyAmbiguous { basis: _ } => false
     }
 }
 
 test fn w_only_discrimination_promotes_to_family_observed() -> Bool {
-  match family_standing_from_discrimination(
-    discrimination: FamilyDiscriminated { family: OpenBmc, basis: "fixture" },
+  match gunbc.machine_intake.bmc_firmware_family_discriminator.family_standing_from_discrimination(
+    discrimination: (gunbc.machine_intake.bmc_firmware_family_discriminator.FamilyDiscriminated { family: extdeps.bmc.endpoint.OpenBmc, basis: "fixture" }),
   ) {
-    FamilyObserved { family: OpenBmc } => true
-    FamilyObserved { family: _ } => false
-    FamilyUnobserved { discriminator: _ } => false
+    gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: extdeps.bmc.endpoint.OpenBmc } => true
+    gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: _ } => false
+    gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: _ } => false
   }
-    && match family_standing_from_discrimination(
-      discrimination: FamilyAmbiguous { basis: "fixture: both Oem keys" },
+    && match gunbc.machine_intake.bmc_firmware_family_discriminator.family_standing_from_discrimination(
+      discrimination: (gunbc.machine_intake.bmc_firmware_family_discriminator.FamilyAmbiguous { basis: "fixture: both Oem keys" }),
     ) {
-      FamilyUnobserved { discriminator: _ } => true
-      FamilyObserved { family: _ } => false
+      gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: _ } => true
+      gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: _ } => false
     }
-    && match family_standing_from_discrimination(
-      discrimination: FamilyIndeterminate { basis: "fixture: no modeled key" },
+    && match gunbc.machine_intake.bmc_firmware_family_discriminator.family_standing_from_discrimination(
+      discrimination: (gunbc.machine_intake.bmc_firmware_family_discriminator.FamilyIndeterminate { basis: "fixture: no modeled key" }),
     ) {
-      FamilyUnobserved { discriminator: _ } => true
-      FamilyObserved { family: _ } => false
+      gunbc.machine_intake.bmc_first_contact_standing.FamilyUnobserved { discriminator: _ } => true
+      gunbc.machine_intake.bmc_first_contact_standing.FamilyObserved { family: _ } => false
     }
 }
 
-fn fixture_instant(basis: ClockBasis, nanos: Nat) -> ObservationInstant {
-  ObservationInstant {
-    domain: ProcessMonotonic { process: "fixture-run" },
+fn fixture_instant(basis: std.measure.ClockBasis, nanos: std.nat.Nat) -> std.measure.ObservationInstant {
+  std.measure.ObservationInstant {
+    domain: std.measure.ProcessMonotonic { process: "fixture-run" },
     basis: basis,
-    since_origin: nanosecond(count: nanos),
+    since_origin: std.measure.nanosecond(count: nanos),
   }
 }
 
-fn fixture_lease(deadline_nanos: Nat) -> LeasedSegmentAddress {
-  LeasedSegmentAddress {
+fn fixture_lease(deadline_nanos: std.nat.Nat) -> gunbc.machine_intake.factory_segment_lease.LeasedSegmentAddress {
+  gunbc.machine_intake.factory_segment_lease.LeasedSegmentAddress {
     device: "enP3p3s0f1",
     cidr: "10.0.7.3/29",
-    acquired_at: fixture_instant(basis: WallClock, nanos: 0),
-    deadline: fixture_instant(basis: WallClock, nanos: deadline_nanos),
+    acquired_at: fixture_instant(basis: std.measure.WallClock, nanos: 0),
+    deadline: fixture_instant(basis: std.measure.WallClock, nanos: deadline_nanos),
   }
 }
 
 test fn w_only_a_refused_release_leaves_the_host_changed() -> Bool {
-  host_was_left_as_found(
-    disposition: SegmentAddressReleased {
+  gunbc.machine_intake.factory_segment_lease.host_was_left_as_found(
+    disposition: gunbc.machine_intake.factory_segment_lease.SegmentAddressReleased {
       lease: fixture_lease(deadline_nanos: 100),
-      released_at: fixture_instant(basis: WallClock, nanos: 50),
+      released_at: fixture_instant(basis: std.measure.WallClock, nanos: 50),
     },
   )
-    && host_was_left_as_found(
-      disposition: SegmentAddressLeftAsFound {
+    && gunbc.machine_intake.factory_segment_lease.host_was_left_as_found(
+      disposition: gunbc.machine_intake.factory_segment_lease.SegmentAddressLeftAsFound {
         device: "enP3p3s0f1",
         cidr: "10.0.7.3/29",
         basis: "fixture: address present before the run",
       },
     )
-    && host_was_left_as_found(
-      disposition: SegmentAddressNeverPlaced {
+    && gunbc.machine_intake.factory_segment_lease.host_was_left_as_found(
+      disposition: gunbc.machine_intake.factory_segment_lease.SegmentAddressNeverPlaced {
         device: "enP3p3s0f1",
         cidr: "10.0.7.3/29",
         cause: "fixture: placement refused",
       },
     )
-    && host_was_left_as_found(
-      disposition: SegmentAddressReleaseRefused {
+    && gunbc.machine_intake.factory_segment_lease.host_was_left_as_found(
+      disposition: gunbc.machine_intake.factory_segment_lease.SegmentAddressReleaseRefused {
         lease: fixture_lease(deadline_nanos: 100),
         cause: "fixture: ip addr del exited nonzero",
       },
@@ -158,30 +108,30 @@ test fn w_only_a_refused_release_leaves_the_host_changed() -> Bool {
 }
 
 test fn w_unplaced_acquisitions_pair_without_a_delete() -> Bool {
-  match disposition_for_unplaced(
-    acquisition: SegmentAddressAlreadyPresent {
+  match gunbc.machine_intake.factory_segment_lease.disposition_for_unplaced(
+    acquisition: (gunbc.machine_intake.factory_segment_lease.SegmentAddressAlreadyPresent {
       device: "enP3p3s0f1",
       cidr: "10.0.7.3/29",
       basis: "fixture: ip addr show already lists it",
-    },
+    }),
   ) {
-    Present { value: SegmentAddressLeftAsFound { device: _, cidr: _, basis: _ } } => true
+    Present { value: gunbc.machine_intake.factory_segment_lease.SegmentAddressLeftAsFound { device: _, cidr: _, basis: _ } } => true
     Present { value: _ } => false
     Absent => false
   }
-    && match disposition_for_unplaced(
-      acquisition: SegmentAddressPlacementRefused {
+    && match gunbc.machine_intake.factory_segment_lease.disposition_for_unplaced(
+      acquisition: (gunbc.machine_intake.factory_segment_lease.SegmentAddressPlacementRefused {
         device: "enP3p3s0f1",
         cidr: "10.0.7.3/29",
         cause: "fixture: ip addr add exited nonzero",
-      },
+      }),
     ) {
-      Present { value: SegmentAddressNeverPlaced { device: _, cidr: _, cause: _ } } => true
+      Present { value: gunbc.machine_intake.factory_segment_lease.SegmentAddressNeverPlaced { device: _, cidr: _, cause: _ } } => true
       Present { value: _ } => false
       Absent => false
     }
-    && match disposition_for_unplaced(
-      acquisition: SegmentAddressPlaced { lease: fixture_lease(deadline_nanos: 100) },
+    && match gunbc.machine_intake.factory_segment_lease.disposition_for_unplaced(
+      acquisition: (gunbc.machine_intake.factory_segment_lease.SegmentAddressPlaced { lease: fixture_lease(deadline_nanos: 100) }),
     ) {
       Absent => true
       Present { value: _ } => false
@@ -189,99 +139,99 @@ test fn w_unplaced_acquisitions_pair_without_a_delete() -> Bool {
 }
 
 test fn w_lease_deadline_is_three_valued_across_clock_domains() -> Bool {
-  match lease_time_standing(
+  match gunbc.machine_intake.factory_segment_lease.lease_time_standing(
     lease: fixture_lease(deadline_nanos: 100),
-    now: fixture_instant(basis: WallClock, nanos: 50),
+    now: fixture_instant(basis: std.measure.WallClock, nanos: 50),
   ) {
-    LeaseWithinDeadline => true
-    LeaseOverranDeadline => false
-    LeaseDeadlineIncomparable { basis: _ } => false
+    gunbc.machine_intake.factory_segment_lease.LeaseWithinDeadline => true
+    gunbc.machine_intake.factory_segment_lease.LeaseOverranDeadline => false
+    gunbc.machine_intake.factory_segment_lease.LeaseDeadlineIncomparable { basis: _ } => false
   }
-    && match lease_time_standing(
+    && match gunbc.machine_intake.factory_segment_lease.lease_time_standing(
       lease: fixture_lease(deadline_nanos: 100),
-      now: fixture_instant(basis: WallClock, nanos: 500),
+      now: fixture_instant(basis: std.measure.WallClock, nanos: 500),
     ) {
-      LeaseOverranDeadline => true
-      LeaseWithinDeadline => false
-      LeaseDeadlineIncomparable { basis: _ } => false
+      gunbc.machine_intake.factory_segment_lease.LeaseOverranDeadline => true
+      gunbc.machine_intake.factory_segment_lease.LeaseWithinDeadline => false
+      gunbc.machine_intake.factory_segment_lease.LeaseDeadlineIncomparable { basis: _ } => false
     }
-    && match lease_time_standing(
+    && match gunbc.machine_intake.factory_segment_lease.lease_time_standing(
       lease: fixture_lease(deadline_nanos: 100),
-      now: ObservationInstant {
-        domain: SharedMonotonic { origin: "fixture-other-domain" },
-        basis: WallClock,
-        since_origin: nanosecond(count: 50),
-      },
+      now: (std.measure.ObservationInstant {
+        domain: (std.measure.SharedMonotonic { origin: "fixture-other-domain" }),
+        basis: std.measure.WallClock,
+        since_origin: std.measure.nanosecond(count: 50),
+      }),
     ) {
-      LeaseDeadlineIncomparable { basis: _ } => true
-      LeaseWithinDeadline => false
-      LeaseOverranDeadline => false
+      gunbc.machine_intake.factory_segment_lease.LeaseDeadlineIncomparable { basis: _ } => true
+      gunbc.machine_intake.factory_segment_lease.LeaseWithinDeadline => false
+      gunbc.machine_intake.factory_segment_lease.LeaseOverranDeadline => false
     }
 }
 
 test fn w_observed_static_diverges_from_the_gsg_dhcp_expectation() -> Bool {
-  match mtjade1_factory_bmc_network_standing {
-    FactoryNetworkDivergesFromDocument { expectation: _, observed: _, divergence: _ } => true
-    FactoryNetworkMatchesDocument { expectation: _ } => false
-    FactoryNetworkUnobserved { discriminator: _ } => false
+  match gunbc.machine_intake.mtjade1_factory_network.mtjade1_factory_bmc_network_standing {
+    gunbc.machine_intake.mtjade1_factory_network.FactoryNetworkDivergesFromDocument { expectation: _, observed: _, divergence: _ } => true
+    gunbc.machine_intake.mtjade1_factory_network.FactoryNetworkMatchesDocument { expectation: _ } => false
+    gunbc.machine_intake.mtjade1_factory_network.FactoryNetworkUnobserved { discriminator: _ } => false
   }
-    && match factory_bmc_network_standing(
-      expectation: DocumentStatesStatic { citation: "fixture: a document that states a static default" },
-      observed: mtjade1_bmc_observed_network,
+    && match gunbc.machine_intake.mtjade1_factory_network.factory_bmc_network_standing(
+      expectation: (gunbc.machine_intake.mtjade1_factory_network.DocumentStatesStatic { citation: "fixture: a document that states a static default" }),
+      observed: gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_observed_network,
     ) {
-      FactoryNetworkMatchesDocument { expectation: _ } => true
-      FactoryNetworkDivergesFromDocument { expectation: _, observed: _, divergence: _ } => false
-      FactoryNetworkUnobserved { discriminator: _ } => false
+      gunbc.machine_intake.mtjade1_factory_network.FactoryNetworkMatchesDocument { expectation: _ } => true
+      gunbc.machine_intake.mtjade1_factory_network.FactoryNetworkDivergesFromDocument { expectation: _, observed: _, divergence: _ } => false
+      gunbc.machine_intake.mtjade1_factory_network.FactoryNetworkUnobserved { discriminator: _ } => false
     }
-    && match factory_bmc_network_standing(
-      expectation: mt_jade_gsg_bmc_network_expectation,
-      observed: BmcNetworkObservedDhcpLease {
-        address: mtjade1_bmc_address,
+    && match gunbc.machine_intake.mtjade1_factory_network.factory_bmc_network_standing(
+      expectation: gunbc.machine_intake.mtjade1_factory_network.mt_jade_gsg_bmc_network_expectation,
+      observed: (gunbc.machine_intake.mtjade1_factory_network.BmcNetworkObservedDhcpLease {
+        address: gunbc.machine_intake.mtjade1_factory_network.mtjade1_bmc_address,
         prefix: 24,
         basis: "fixture: a lease the router did issue",
-      },
+      }),
     ) {
-      FactoryNetworkMatchesDocument { expectation: _ } => true
-      FactoryNetworkDivergesFromDocument { expectation: _, observed: _, divergence: _ } => false
-      FactoryNetworkUnobserved { discriminator: _ } => false
+      gunbc.machine_intake.mtjade1_factory_network.FactoryNetworkMatchesDocument { expectation: _ } => true
+      gunbc.machine_intake.mtjade1_factory_network.FactoryNetworkDivergesFromDocument { expectation: _, observed: _, divergence: _ } => false
+      gunbc.machine_intake.mtjade1_factory_network.FactoryNetworkUnobserved { discriminator: _ } => false
     }
-    && match mtjade1_current_bmc_network_standing {
-      FactoryNetworkMatchesDocument { expectation: _ } => true
-      FactoryNetworkDivergesFromDocument { expectation: _, observed: _, divergence: _ } => false
-      FactoryNetworkUnobserved { discriminator: _ } => false
+    && match gunbc.machine_intake.mtjade1_factory_network.mtjade1_current_bmc_network_standing {
+      gunbc.machine_intake.mtjade1_factory_network.FactoryNetworkMatchesDocument { expectation: _ } => true
+      gunbc.machine_intake.mtjade1_factory_network.FactoryNetworkDivergesFromDocument { expectation: _, observed: _, divergence: _ } => false
+      gunbc.machine_intake.mtjade1_factory_network.FactoryNetworkUnobserved { discriminator: _ } => false
     }
-    && match factory_bmc_network_standing(
-      expectation: mt_jade_gsg_bmc_network_expectation,
-      observed: BmcNetworkUnobserved { discriminator: "fixture: nothing read yet" },
+    && match gunbc.machine_intake.mtjade1_factory_network.factory_bmc_network_standing(
+      expectation: gunbc.machine_intake.mtjade1_factory_network.mt_jade_gsg_bmc_network_expectation,
+      observed: (gunbc.machine_intake.mtjade1_factory_network.BmcNetworkUnobserved { discriminator: "fixture: nothing read yet" }),
     ) {
-      FactoryNetworkUnobserved { discriminator: _ } => true
-      FactoryNetworkMatchesDocument { expectation: _ } => false
-      FactoryNetworkDivergesFromDocument { expectation: _, observed: _, divergence: _ } => false
+      gunbc.machine_intake.mtjade1_factory_network.FactoryNetworkUnobserved { discriminator: _ } => true
+      gunbc.machine_intake.mtjade1_factory_network.FactoryNetworkMatchesDocument { expectation: _ } => false
+      gunbc.machine_intake.mtjade1_factory_network.FactoryNetworkDivergesFromDocument { expectation: _, observed: _, divergence: _ } => false
     }
 }
 
 test fn w_first_contact_frontier_is_keyed_scoped_and_unbound() -> Bool {
-  frontier_rows_well_formed(rows: jade_first_contact_frontier_rows)
-    && match frontier_rows_keyed_roster_build(rows: jade_first_contact_frontier_rows) {
-      KeyedRosterBuilt { rows: _ } => true
-      KeyedRosterBuildDuplicateKey { key: _, first: _, duplicate: _ } => false
+  std.roster_frontier.frontier_rows_well_formed(rows: gunbc.machine_intake.jade_first_contact_frontier.jade_first_contact_frontier_rows)
+    && match std.roster_frontier.frontier_rows_keyed_roster_build(rows: gunbc.machine_intake.jade_first_contact_frontier.jade_first_contact_frontier_rows) {
+      std.keyed_roster.KeyedRosterBuilt { rows: _ } => true
+      std.keyed_roster.KeyedRosterBuildDuplicateKey { key: _, first: _, duplicate: _ } => false
     }
     && all(
-      jade_first_contact_frontier_rows,
+      gunbc.machine_intake.jade_first_contact_frontier.jade_first_contact_frontier_rows,
       row => match row.subject {
-        DeclSubject { ref: r } =>
+        std.roster_frontier.DeclSubject { ref: r } =>
           (r.module_path as String) == "gunbc.machine_intake.bmc_firmware_family_discriminator"
             || (r.module_path as String) == "gunbc.machine_intake.factory_segment_lease"
             || (r.module_path as String) == "gunbc.machine_intake.mtjade1_factory_network"
-        PathSubject { path: _ } => false
+        std.roster_frontier.PathSubject { path: _ } => false
       },
     )
     && all(
-      jade_first_contact_frontier_rows,
-      row => match dissolution_status(condition: row.dissolution, present_decls: []) {
-        DissolutionUnbound => true
-        DissolutionPending => false
-        DissolutionFired => false
+      gunbc.machine_intake.jade_first_contact_frontier.jade_first_contact_frontier_rows,
+      row => match std.dissolution.dissolution_status(condition: row.dissolution, present_decls: []) {
+        std.dissolution.DissolutionUnbound => true
+        std.dissolution.DissolutionPending => false
+        std.dissolution.DissolutionFired => false
       },
     )
 }

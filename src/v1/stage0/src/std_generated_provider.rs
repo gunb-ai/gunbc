@@ -7,12 +7,7 @@ use self::GeneratedProviderUnavailableCause::*;
 use self::ProviderAcquisitionStep::*;
 use self::ProviderModuleFact::*;
 use self::ProviderObservationVerdict::*;
-pub use crate::std_algebra::{non_empty_append, non_empty_singleton, FreeSemigroup};
-pub use crate::std_decl_ref::{declaration_ref_eq, DeclarationRef};
-pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
-use crate::std_occurrence_identity::NodeOccurrenceIdentity::*;
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{Bool, List, NonEmptyStr, SourceSpan};
+pub use crate::std_decl_ref::DeclarationRef;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -34,14 +29,14 @@ pub enum GeneratedProviderCause {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GeneratedProviderSite {
     pub cause: GeneratedProviderCause,
-    pub at: Rc<SourceSpan>,
-    pub occurrence: Option<Rc<NodeOccurrenceIdentity>>,
+    pub at: Rc<crate::std_types::SourceSpan>,
+    pub occurrence: Option<Rc<crate::std_occurrence_identity::NodeOccurrenceIdentity>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GeneratedProviderDemand {
-    pub declaration: Rc<DeclarationRef>,
-    pub sites: Rc<FreeSemigroup<Rc<GeneratedProviderSite>>>,
+    pub declaration: Rc<crate::std_decl_ref::DeclarationRef>,
+    pub sites: Rc<crate::std_algebra::FreeSemigroup<Rc<GeneratedProviderSite>>>,
 }
 
 pub fn generated_provider_demand(
@@ -149,10 +144,10 @@ pub struct UnavailableProviderDemand {
 pub enum ProviderAcquisitionStep {
     AcquisitionComplete,
     AcquireModules {
-        modules: Rc<FreeSemigroup<NonEmptyStr>>,
+        modules: Rc<crate::std_algebra::FreeSemigroup<crate::std_types::NonEmptyStr>>,
     },
     ProviderAcquisitionRefused {
-        refusals: Rc<FreeSemigroup<Rc<UnavailableProviderDemand>>>,
+        refusals: Rc<crate::std_algebra::FreeSemigroup<Rc<UnavailableProviderDemand>>>,
     },
 }
 
@@ -161,7 +156,7 @@ pub enum ProviderAcquisitionStep {
 pub enum ProviderObservationVerdict {
     VerdictSatisfied,
     VerdictAcquire {
-        module: NonEmptyStr,
+        module: crate::std_types::NonEmptyStr,
     },
     VerdictUnavailable {
         cause: GeneratedProviderUnavailableCause,
@@ -308,7 +303,7 @@ pub fn provider_acquisition_step(
         });
         match refusals.clone().first().cloned() {
             Some(r) => Rc::new(ProviderAcquisitionStep::ProviderAcquisitionRefused {
-                refusals: Rc::new(FreeSemigroup {
+                refusals: Rc::new(crate::std_algebra::FreeSemigroup {
                     head: r.clone(),
                     tail: Rc::new(v1_rt::list_skip(&refusals.clone(), 1)),
                     _phantom: std::marker::PhantomData,
@@ -328,7 +323,7 @@ pub fn provider_acquisition_step(
                 }));
                 match modules.clone().first().cloned() {
                     Some(m) => Rc::new(ProviderAcquisitionStep::AcquireModules {
-                        modules: Rc::new(FreeSemigroup {
+                        modules: Rc::new(crate::std_algebra::FreeSemigroup {
                             head: m.clone(),
                             tail: Rc::new(v1_rt::list_skip(&modules.clone(), 1)),
                             _phantom: std::marker::PhantomData,
@@ -347,8 +342,8 @@ pub fn provider_acquisition_step(
 #[serde(tag = "_variant")]
 pub enum ProviderModuleFact {
     ModuleInClosure {
-        declarations: Rc<Vec<NonEmptyStr>>,
-        refused: Rc<Vec<NonEmptyStr>>,
+        declarations: Rc<Vec<crate::std_types::NonEmptyStr>>,
+        refused: Rc<Vec<crate::std_types::NonEmptyStr>>,
     },
     ModuleInPool,
     ModuleNotInPool,
@@ -356,7 +351,7 @@ pub enum ProviderModuleFact {
     ModuleAmbiguousInPool,
 }
 impl ProviderModuleFact {
-    pub fn declarations(&self) -> Rc<Vec<NonEmptyStr>> {
+    pub fn declarations(&self) -> Rc<Vec<crate::std_types::NonEmptyStr>> {
         match self {
             ProviderModuleFact::ModuleInClosure {
                 declarations: __val,
@@ -368,7 +363,7 @@ impl ProviderModuleFact {
             ProviderModuleFact::ModuleAmbiguousInPool => panic!("no declarations on unit variant"),
         }
     }
-    pub fn refused(&self) -> Rc<Vec<NonEmptyStr>> {
+    pub fn refused(&self) -> Rc<Vec<crate::std_types::NonEmptyStr>> {
         match self {
             ProviderModuleFact::ModuleInClosure { refused: __val, .. } => __val.clone(),
             ProviderModuleFact::ModuleInPool => panic!("no refused on unit variant"),

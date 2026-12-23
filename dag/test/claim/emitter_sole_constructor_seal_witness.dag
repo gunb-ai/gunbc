@@ -1,63 +1,56 @@
 module test.claim.emitter_sole_constructor_seal_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 fn seal_fixture_source() -> String {
   "module solector_seal\n\ntype Sealed sole_constructor { admitted: Int }\n\ntype Plain { open: Int }\n\nfn mint(v: Int) -> Sealed {\n  Sealed { admitted: v }\n}\n\nfn read_it(s: Sealed) -> Int {\n  s.admitted\n}\n"
 }
 
-fn w_sealed_record_field_is_private() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(seal_fixture_source()))
+fn w_sealed_record_field_is_private() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(seal_fixture_source()))
 }
 
-fn w_sealed_record_drops_deserialize() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(seal_fixture_source()))
+fn w_sealed_record_drops_deserialize() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(seal_fixture_source()))
 }
 
-fn w_sealed_record_emits_public_accessor() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(seal_fixture_source()))
+fn w_sealed_record_emits_public_accessor() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(seal_fixture_source()))
 }
 
-fn w_sealed_field_read_routes_through_accessor() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(seal_fixture_source()))
+fn w_sealed_field_read_routes_through_accessor() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(seal_fixture_source()))
 }
 
-fn w_declaring_module_mint_still_constructs_directly() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(seal_fixture_source()))
+fn w_declaring_module_mint_still_constructs_directly() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(seal_fixture_source()))
 }
 
-fn w_plain_record_keeps_public_field() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(seal_fixture_source()))
+fn w_plain_record_keeps_public_field() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(seal_fixture_source()))
 }
 
-fn w_plain_record_keeps_deserialize() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(seal_fixture_source()))
+fn w_plain_record_keeps_deserialize() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(seal_fixture_source()))
 }
 
 fn nested_seal_fixture_source() -> String {
   "module solector_nested_seal\n\ntype Sealed sole_constructor { admitted: Int }\n\ntype Inner\n  = Wrap { s: Sealed }\n  | Bare\n\ntype Outer\n  = Hold { i: Inner }\n  | Vacant\n\ntype PlainInner\n  = PlainWrap { n: Int }\n  | PlainBare\n\ntype PlainOuter\n  = PlainHold { i: PlainInner }\n  | PlainVacant\n\nfn mint(v: Int) -> Sealed {\n  Sealed { admitted: v }\n}\n"
 }
 
-fn w_nested_coproduct_over_a_seal_drops_deserialize() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(nested_seal_fixture_source()))
+fn w_nested_coproduct_over_a_seal_drops_deserialize() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nested_seal_fixture_source()))
 }
 
-fn w_nested_plain_coproduct_keeps_deserialize() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(nested_seal_fixture_source()))
+fn w_nested_plain_coproduct_keeps_deserialize() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(nested_seal_fixture_source()))
 }
 
 fn alias_seal_fixture_source() -> String {
   "module solector_alias_seal\n\ntype Sealed sole_constructor { admitted: Int }\n\ntype Hold = Sealed\n\ntype Carrier { h: Hold }\n\ntype PlainHold = Int\n\ntype PlainCarrier { h: PlainHold }\n\nfn mint(v: Int) -> Sealed {\n  Sealed { admitted: v }\n}\n"
 }
 
-fn w_alias_of_a_seal_drops_deserialize() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(alias_seal_fixture_source()))
+fn w_alias_of_a_seal_drops_deserialize() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(alias_seal_fixture_source()))
 }
 
 fn sealed_data_row_fixture_source() -> String {
@@ -68,46 +61,46 @@ fn plain_data_row_fixture_source() -> String {
   "module solector_plain_row\n\ntype PlainCarrier { n: Int }\n\ndata carriers: List<PlainCarrier> = []\n"
 }
 
-fn w_sealed_data_row_is_not_parsed_from_json() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(sealed_data_row_fixture_source()))
+fn w_sealed_data_row_is_not_parsed_from_json() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(sealed_data_row_fixture_source()))
 }
 
-fn w_plain_data_row_is_parsed_from_json() -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(plain_data_row_fixture_source()))
+fn w_plain_data_row_is_parsed_from_json() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(plain_data_row_fixture_source()))
 }
 
-test data sealed_record_field_is_private: CompileFixtureRow =
-  row_with_emitted_text(w_sealed_record_field_is_private(), "src/solector_seal.rs", ["    admitted: i64,"], ["    pub admitted: i64,"])
+test data sealed_record_field_is_private: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_sealed_record_field_is_private(), "src/solector_seal.rs", ["    admitted: i64,"], ["    pub admitted: i64,"])
 
-test data sealed_record_drops_deserialize: CompileFixtureRow =
-  row_with_emitted_text(w_sealed_record_drops_deserialize(), "src/solector_seal.rs", ["#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]\npub struct Sealed {"], [])
+test data sealed_record_drops_deserialize: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_sealed_record_drops_deserialize(), "src/solector_seal.rs", ["#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]\npub struct Sealed {"], [])
 
-test data sealed_record_emits_public_accessor: CompileFixtureRow =
-  row_with_emitted_text(w_sealed_record_emits_public_accessor(), "src/solector_seal.rs", ["impl Sealed {", "pub fn admitted(&self) -> i64 {"], [])
+test data sealed_record_emits_public_accessor: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_sealed_record_emits_public_accessor(), "src/solector_seal.rs", ["impl Sealed {", "pub fn admitted(&self) -> i64 {"], [])
 
-test data sealed_field_read_routes_through_accessor: CompileFixtureRow =
-  row_with_emitted_text(w_sealed_field_read_routes_through_accessor(), "src/solector_seal.rs", ["s.admitted()"], [])
+test data sealed_field_read_routes_through_accessor: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_sealed_field_read_routes_through_accessor(), "src/solector_seal.rs", ["s.admitted()"], [])
 
-test data declaring_module_mint_still_constructs_directly: CompileFixtureRow =
-  row_with_emitted_text(w_declaring_module_mint_still_constructs_directly(), "src/solector_seal.rs", ["Sealed {"], [])
+test data declaring_module_mint_still_constructs_directly: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_declaring_module_mint_still_constructs_directly(), "src/solector_seal.rs", ["Sealed {"], [])
 
-test data plain_record_keeps_public_field: CompileFixtureRow =
-  row_with_emitted_text(w_plain_record_keeps_public_field(), "src/solector_seal.rs", ["    pub open: i64,"], [])
+test data plain_record_keeps_public_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_plain_record_keeps_public_field(), "src/solector_seal.rs", ["    pub open: i64,"], [])
 
-test data plain_record_keeps_deserialize: CompileFixtureRow =
-  row_with_emitted_text(w_plain_record_keeps_deserialize(), "src/solector_seal.rs", ["#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]\npub struct Plain {"], [])
+test data plain_record_keeps_deserialize: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_plain_record_keeps_deserialize(), "src/solector_seal.rs", ["#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]\npub struct Plain {"], [])
 
-test data nested_coproduct_over_a_seal_drops_deserialize: CompileFixtureRow =
-  row_with_emitted_text(w_nested_coproduct_over_a_seal_drops_deserialize(), "src/solector_nested_seal.rs", ["pub enum Outer {", "pub enum Inner {"], ["serde::Deserialize)]\n#[serde(tag = \"_variant\")]\npub enum Outer {", "serde::Deserialize)]\n#[serde(tag = \"_variant\")]\npub enum Inner {"])
+test data nested_coproduct_over_a_seal_drops_deserialize: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_nested_coproduct_over_a_seal_drops_deserialize(), "src/solector_nested_seal.rs", ["pub enum Outer {", "pub enum Inner {"], ["serde::Deserialize)]\n#[serde(tag = \"_variant\")]\npub enum Outer {", "serde::Deserialize)]\n#[serde(tag = \"_variant\")]\npub enum Inner {"])
 
-test data nested_plain_coproduct_keeps_deserialize: CompileFixtureRow =
-  row_with_emitted_text(w_nested_plain_coproduct_keeps_deserialize(), "src/solector_nested_seal.rs", ["serde::Deserialize)]\n#[serde(tag = \"_variant\")]\npub enum PlainOuter {", "serde::Deserialize)]\n#[serde(tag = \"_variant\")]\npub enum PlainInner {"], [])
+test data nested_plain_coproduct_keeps_deserialize: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_nested_plain_coproduct_keeps_deserialize(), "src/solector_nested_seal.rs", ["serde::Deserialize)]\n#[serde(tag = \"_variant\")]\npub enum PlainOuter {", "serde::Deserialize)]\n#[serde(tag = \"_variant\")]\npub enum PlainInner {"], [])
 
-test data alias_of_a_seal_drops_deserialize: CompileFixtureRow =
-  row_with_emitted_text(w_alias_of_a_seal_drops_deserialize(), "src/solector_alias_seal.rs", ["pub struct Carrier {", "pub struct PlainCarrier {", "serde::Deserialize)]\npub struct PlainCarrier {"], ["serde::Deserialize)]\npub struct Carrier {"])
+test data alias_of_a_seal_drops_deserialize: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_alias_of_a_seal_drops_deserialize(), "src/solector_alias_seal.rs", ["pub struct Carrier {", "pub struct PlainCarrier {", "serde::Deserialize)]\npub struct PlainCarrier {"], ["serde::Deserialize)]\npub struct Carrier {"])
 
-test data sealed_data_row_is_not_parsed_from_json: CompileFixtureRow =
-  row_with_emitted_text(w_sealed_data_row_is_not_parsed_from_json(), "src/solector_sealed_row.rs", ["pub fn carriers()"], ["serde_json::from_str("])
+test data sealed_data_row_is_not_parsed_from_json: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_sealed_data_row_is_not_parsed_from_json(), "src/solector_sealed_row.rs", ["pub fn carriers()"], ["serde_json::from_str("])
 
-test data plain_data_row_is_parsed_from_json: CompileFixtureRow =
-  row_with_emitted_text(w_plain_data_row_is_parsed_from_json(), "src/solector_plain_row.rs", ["pub fn carriers()", "serde_json::from_str("], [])
+test data plain_data_row_is_parsed_from_json: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(w_plain_data_row_is_parsed_from_json(), "src/solector_plain_row.rs", ["pub fn carriers()", "serde_json::from_str("], [])

@@ -1,33 +1,39 @@
 # Which Rust can go first?
 
-[Filter the inventory](rust-priorities.tsv) by priority and set `test_lines` to zero for implementation work.
-The snapshot covers 153 files at `88f6d60eabf`, including the divergent stage0 entry.
-It excludes 203 generated files. The counts measure review scope. Actual savings depend on what survives verification.
+[Filter the inventory](rust-priorities.tsv) by priority or source file. At `6d9b92d1fb9` the 264 rows cover **159,199 lines in 152 files**. This includes the divergent stage0 entry and excludes 208 generated files. Of the lines in scope, 88,775 are outside test and witness spans.
 
-| Priority | Source lines | First decision |
+**Start with the memory envelope decision.** It has a live caller, a small input surface and executable DAG rules. In parallel, check whether the import migration still needs its one-shot example. That is the largest potential deletion without a replacement.
+
+## Recommended order
+
+The line counts below measure what to inspect. They include types, comments and wiring that may survive. The P numbers describe the kind of work, so a P2 migration can outrank a P0 deletion.
+
+| Rank | Rust under review | Who needs it and what to do |
 | --- | ---: | --- |
-| P0 | 609 | Check 34 groups with no outside Rust reference. Start with the 139-line mock scan, then check public consumers of the 169-line declaration projection. |
-| P1 | 6,617 | Check 101 groups referenced from tests alone. Start with cost partitioning and JSON rendering (560 lines). Keep live span measurements. |
-| P2 | 15,251 | Compare with an existing DAG model. Start with compile-clean diagnostics and witness admission. Delete duplicate policy after checking both acceptance and refusal. |
-| P3 | 38,752 | Fill missing behavior or establish who still needs it. Trace standalone witness binaries before porting them. |
-| P4 | 39,786 | Keep early loading, host observations and enforcement working. Split out decisions only when a caller can run the replacement in time. |
-| Separate test evidence | 66,550 | P1 rows with positive test counts cover harnesses, fixtures and inline tests. Preserve independent checks. |
+| 1 | [Memory envelope](../../src/v1/stage0/src/target_invocation_host.rs#L4856) · 122 | Test invocation checks whether a slot is required and whether memory use violated it. Generate the decision and verdict from [memory_envelope.dag](../../dag/gunbc/host/memory_envelope.dag). Keep kernel reads and receipt capture in Rust. Compare missing and unreadable settings, absent swap gauges, OOM kills and zero swap limits with the [witness](../../dag/test/claim/host/memory_envelope_witness.dag). |
+| 2 | [Cgroup binding](../../src/v1/stage0/src/memory_governor.rs#L796) · 189 | Stage0 decides whether to attempt binding and what to report. The range check already uses generated policy. Move the remaining decision, refusal text and note to [memory_cgroup_binding.dag](../../dag/gunbc/host/memory_cgroup_binding.dag). Preserve the early return before a filesystem probe and keep all kernel writes local. Check existing bindings, missing controllers and unknown usage. |
+| 3 | [Import qualification example](../../src/v1/stage0/examples/qualify_imports.rs) · 698 | A maintainer runs this Cargo example to rewrite a separate source tree for the import cutover. No named invocation was found in the tracked gunbc or ctrl trees. Confirm the last rehearsal with the migration owner. If complete, delete the example without a DAG port. Move this to first place as soon as that is confirmed. |
+| 4 | [Whole-corpus admission](../../src/v1/stage0/src/memory_governor.rs#L41) · 324 | [Emission preparation](../../src/v1/stage0/src/cli_run/emission.rs#L96) must decide before resolving the corpus. Start with the 199 lines covering verdicts and diagnostics. [The DAG rule](../../dag/gunbc/whole_corpus_compile_admission.dag) needs a seed projection to run that early. Check ordered roots, wrong repository, missing measurements and budget equality. Review the other 125 lines of identity and demand parsing separately. |
+| 5 | [Revision helpers](../../src/v1/stage0/src/namespace_baseline.rs) · 571 in the largest P1 group across two files | The old joint-claim binary is gone. Four integration tests still import the baseline module. Check public callers and shrink duplicate revision setup while retaining revision-only files, missing live paths, historical parser decoding and unread-string checks. Gating code alone saves no source lines. |
+| 6 | [Fixture comparisons](../../src/v1/stage0/src/cli_run/fixture_row_route.rs#L2183) · 837 in the enclosing group | The fixture runner compares compiler findings. [The DAG fixture model](../../dag/gunbc/instruments/multi_module_compile_fixture.dag) describes expectations. Start with the count comparator and histogram relations. Prove mismatches, duplicate counts and unavailable observations before removing Rust. Keep message and span assertions that the census cannot express. |
 
-## How to read a row
+For the first two changes, follow the [test admission migration](https://github.com/gunb-ai/gunbc/pull/18466). Expose pure functions through the [seed policy](../../src/v1/seed_host_policy.dag), compare generated and interpreted results, then remove the handwritten decision. Report generated growth separately. Avoid pulling a runtime interpreter into startup.
 
-Each source line counts once. First take the exact P0 and P1 function spans, then test spans,
-then the remainder of each P2–P4 range including comments, declarations and wiring.
-The ranges are navigation aids. A priority describes the next decision for that area.
-For example, the memory governor has separate entries for policy, sampling and enforcement.
-A DAG file marked as context can describe the surrounding module only. Plans, growth records,
-transport wrappers and evidence do not establish an equivalent implementation.
+## What remains by priority
 
-The scan used Rust syntax trees and treated test modules and test-gated items separately.
-It started with unique non-test shell function names of at least seven characters absent from generated Rust.
-It repeatedly removed functions referenced by production identifiers outside the candidate set,
-then grouped connected survivors. A test hit anywhere in a group puts it in P1.
-For remaining areas the table gives a sample reference or entry point where available.
+| Priority | Lines | Interpretation |
+| --- | ---: | --- |
+| P0 | 3 | One public setter has no external Rust identifier hit. [The wet wall-budget issue](../../dag/gunbc/guarantee_stall/local_repo_wet_lane_per_row_wall_budget_unarmed_stall.dag) names it as a missing call. Resolve that before deletion. |
+| P1 | 755 | Fourteen connected groups have only test or witness references in the scan. The largest accounts for 571 lines. |
+| P2 | 13,889 | Compare live Rust with a related DAG implementation or model. The 2,132-line emitted-closure host also invokes Cargo and reads diagnostics. A crate graph cannot replace those effects. |
+| P3 | 35,542 | Establish the consumer or add missing behavior. Interpreter evaluation and witness binaries need adverse-case coverage. Check release builds before deleting binaries. |
+| P4 | 38,586 | Early loading, filesystem access, process control and enforcement. Extract decisions only where the seed can call them in time. |
+| P5 | 70,424 | Tests, fixtures and explicit test-feature code. Keep independent checks of generated code and interpreter behavior. |
 
-This is a static screen. Names can collide. Public clients, generated strings, implicit trait calls,
-platform configurations and macros need manual checks. Before deleting a group, check those paths,
-exercise its consumer, and report handwritten and generated line changes separately.
+## How to read the inventory
+
+The prior snapshot at `88f6d60eabf` covered 167,565 lines. The repository-wide decrease is 8,366 lines across all contributors. Category changes also reflect corrected test attribution. This refresh labels test evidence P5 and counts external test modules and explicit `test_hooks` and `interp_test_witness` paths there. Some feature-enabled binaries use that code. P5 does not imply dispensability.
+
+Each source line counts once. P0 and P1 list exact function spans. P5 uses file names and counts test spans within them. P2–P4 ranges are navigation aids and exclude those previously counted lines. A sample reference identifies a place to start tracing a consumer. A DAG lead can be a plan, a record or a partial model.
+
+The static scan uses Rust syntax trees. It starts with unique non-test shell function names of at least seven characters absent from generated Rust. It repeatedly removes functions with production identifier references from outside the candidate set, then groups connected survivors. A test reference anywhere in a group puts it in P1. Check public users, macros, generated strings, platform gates and implicit trait calls before deleting anything.

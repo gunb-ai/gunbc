@@ -1,45 +1,34 @@
 module test.claim.fabric_m0_origin_readback_seal
 
-import std.optional { Absent }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CompileDiagnosticCensusRow,
-  CensusObserved,
-  CensusNotRunnable,
-  census_count_at_key,
-  censuses_differ_by_exactly_the_target_key
-}
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn census_of(source: String) -> CompileDiagnosticCensus {
+fn census_of(source: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
   compile_dag_diagnostic_census(source)
 }
 
 fn keyed_count(source: String, wanted_class: String, wanted_subject: String) -> Int {
   match census_of(source: source) {
-    CensusObserved { rows: rows } =>
-      census_count_at_key(rows: rows, diagnostic_class: wanted_class, subject_name: wanted_subject, blocking: true)
-    CensusNotRunnable { cause: _ } => 0 - 1
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
+      gunbc.compile_diagnostic_census.census_count_at_key(rows: rows, diagnostic_class: wanted_class, subject_name: wanted_subject, blocking: true)
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => 0 - 1
   }
 }
 
-fn census_rows_or_refuse(source: String) -> List<CompileDiagnosticCensusRow> {
+fn census_rows_or_refuse(source: String) -> List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
   match census_of(source: source) {
-    CensusObserved { rows: rows } => rows
-    CensusNotRunnable { cause: _ } => [unrunnable_sentinel_row()]
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => rows
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => [unrunnable_sentinel_row()]
   }
 }
 
-fn unrunnable_sentinel_row() -> CompileDiagnosticCensusRow {
-  CompileDiagnosticCensusRow {
+fn unrunnable_sentinel_row() -> gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow {
+  gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow {
     diagnostic_class: "CENSUS-NOT-RUNNABLE",
     subject_name: "census",
     blocking: true,
     count: 1,
-    rendered_pair: Absent {},
+    rendered_pair: std.optional.Absent {},
   }
 }
 
@@ -87,7 +76,7 @@ test fn the_sanctioned_read_route_draws_no_violation() -> Bool {
 }
 
 test fn the_forged_and_sanctioned_arms_differ_by_exactly_this_wall() -> Bool {
-  censuses_differ_by_exactly_the_target_key(
+  gunbc.compile_diagnostic_census.censuses_differ_by_exactly_the_target_key(
     red: census_rows_or_refuse(source: origin_reading_probe_source(body: forged_reading_source)),
     green: census_rows_or_refuse(source: origin_reading_probe_source(body: sanctioned_body)),
     target_class: "SoleConstructorViolation",
@@ -96,8 +85,8 @@ test fn the_forged_and_sanctioned_arms_differ_by_exactly_this_wall() -> Bool {
 }
 
 test fn both_arms_of_the_differential_actually_compiled() -> Bool {
-  (census_count_at_key(rows: census_rows_or_refuse(source: origin_reading_probe_source(body: forged_reading_source)), diagnostic_class: "CENSUS-NOT-RUNNABLE", subject_name: "census", blocking: true) == 0)
-    && (census_count_at_key(rows: census_rows_or_refuse(source: origin_reading_probe_source(body: sanctioned_body)), diagnostic_class: "CENSUS-NOT-RUNNABLE", subject_name: "census", blocking: true) == 0)
+  (gunbc.compile_diagnostic_census.census_count_at_key(rows: census_rows_or_refuse(source: origin_reading_probe_source(body: forged_reading_source)), diagnostic_class: "CENSUS-NOT-RUNNABLE", subject_name: "census", blocking: true) == 0)
+    && (gunbc.compile_diagnostic_census.census_count_at_key(rows: census_rows_or_refuse(source: origin_reading_probe_source(body: sanctioned_body)), diagnostic_class: "CENSUS-NOT-RUNNABLE", subject_name: "census", blocking: true) == 0)
 }
 
 fn diag_forged_reading_count() -> Int {

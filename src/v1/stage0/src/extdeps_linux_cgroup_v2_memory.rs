@@ -15,20 +15,12 @@ use self::CgroupMemorySnapshotReading::*;
 use self::CgroupMemoryStatReading::*;
 use self::CgroupSwapSnapshotReading::*;
 use self::CgroupTextResult::*;
-pub use crate::extdeps_external_authority::{
-    ExternalAuthority, ExternalModelScope, ExternalSubjectRef,
-};
-use crate::extdeps_uri::UriScheme::Https;
-pub use crate::extdeps_uri::{Uri, UriScheme};
-pub use crate::std_algebra::{collection_join_shape, list_at_optional, list_push, skip, trim};
-pub use crate::std_checked_arithmetic::nat_magnitude;
-use crate::std_decl_ref::DeclField::WholeDeclaration;
-pub use crate::std_decl_ref::{DeclField, DeclarationRef};
-pub use crate::std_list::first_where;
-pub use crate::std_measure::{byte_size, byte_size_count, ByteSize};
-pub use crate::std_nat::{nat_to_decimal_string, Nat};
-pub use crate::std_optional::Optional;
-pub use crate::std_types::{List, NonEmptyStr};
+pub use crate::extdeps_external_authority::{ExternalAuthority, ExternalModelScope};
+pub use crate::extdeps_uri::UriScheme;
+use crate::extdeps_uri::UriScheme::*;
+pub use crate::std_decl_ref::DeclField;
+use crate::std_decl_ref::DeclField::*;
+pub use crate::std_measure::ByteSize;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -39,8 +31,8 @@ use std::rc::Rc;
 pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "docs.kernel.org/admin-guide/cgroup-v2.html#memory-interface-files".to_string(),
     }),
@@ -53,9 +45,9 @@ pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
 pub fn extdeps_model_scope() -> Rc<ExternalModelScope> {
     thread_local! {
             static CACHED: Rc<ExternalModelScope> = {
-                Rc::new(ExternalModelScope {
-        subject: Rc::new(ExternalSubjectRef {
-        declaration: Rc::new(DeclarationRef {
+                Rc::new(crate::extdeps_external_authority::ExternalModelScope {
+        subject: Rc::new(crate::extdeps_external_authority::ExternalSubjectRef {
+        declaration: Rc::new(crate::std_decl_ref::DeclarationRef {
         module_path: "extdeps.linux.cgroup_v2_memory".to_string(),
         decl_name: "CgroupMemoryInterfaceFile".to_string(),
         field: Rc::new(DeclField::WholeDeclaration),
@@ -185,7 +177,7 @@ pub enum CgroupMemoryEventsReading {
     },
 }
 
-pub fn cgroup_memory_events_field(body: String, key: String) -> Option<Nat> {
+pub fn cgroup_memory_events_field(body: String, key: String) -> Option<i64> {
     {
         let lines = Rc::new(
             body.clone()
@@ -226,7 +218,7 @@ pub fn cgroup_memory_events_field(body: String, key: String) -> Option<Nat> {
     }
 }
 
-pub fn cgroup_memory_events_systemd_field(tokens: Rc<Vec<String>>, key: String) -> Option<Nat> {
+pub fn cgroup_memory_events_systemd_field(tokens: Rc<Vec<String>>, key: String) -> Option<i64> {
     match crate::std_list::first_where(tokens, |tk| {
         v1_rt::starts_with(tk.clone(), v1_rt::concat(key.clone(), "=".to_string()))
     }) {
@@ -249,7 +241,7 @@ pub fn cgroup_memory_events_systemd_field(tokens: Rc<Vec<String>>, key: String) 
 }
 
 pub fn cgroup_memory_events_from(
-    field: impl Fn(String) -> Option<Nat> + Clone,
+    field: impl Fn(String) -> Option<i64> + Clone,
 ) -> Rc<CgroupMemoryEventsReading> {
     match field("low".to_string()) {
         std::option::Option::None => {
@@ -336,7 +328,7 @@ pub fn cgroup_memory_events_wire(reading: Rc<CgroupMemoryEventsReading>) -> Stri
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum CgroupMemoryLimitValue {
-    CgroupMemoryLimited { bytes: ByteSize },
+    CgroupMemoryLimited { bytes: crate::std_measure::ByteSize },
     CgroupMemoryUnlimited,
     CgroupMemoryLimitUnparseable { body: String },
 }
@@ -365,7 +357,7 @@ pub fn cgroup_memory_limit_kernel_text(v: Rc<CgroupMemoryLimitValue>) -> String 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum CgroupMemoryCountValue {
-    CgroupMemoryCount { bytes: ByteSize },
+    CgroupMemoryCount { bytes: crate::std_measure::ByteSize },
     CgroupMemoryCountUnparseable { body: String },
 }
 
@@ -382,20 +374,20 @@ pub fn parse_cgroup_memory_count(body: String) -> Rc<CgroupMemoryCountValue> {
 #[serde(tag = "_variant")]
 pub enum CgroupMemoryLevel {
     CgroupMemoryLevelRead {
-        dir: NonEmptyStr,
+        dir: crate::std_types::NonEmptyStr,
         max: Rc<CgroupMemoryLimitValue>,
         high: Rc<CgroupMemoryLimitValue>,
     },
     CgroupMemoryLevelWithoutFiles {
-        dir: NonEmptyStr,
+        dir: crate::std_types::NonEmptyStr,
     },
     CgroupMemoryLevelUnread {
-        dir: NonEmptyStr,
+        dir: crate::std_types::NonEmptyStr,
         cause: String,
     },
 }
 impl CgroupMemoryLevel {
-    pub fn dir(&self) -> NonEmptyStr {
+    pub fn dir(&self) -> crate::std_types::NonEmptyStr {
         match self {
             CgroupMemoryLevel::CgroupMemoryLevelRead { dir: __val, .. } => __val.clone(),
             CgroupMemoryLevel::CgroupMemoryLevelWithoutFiles { dir: __val, .. } => __val.clone(),
@@ -407,17 +399,20 @@ impl CgroupMemoryLevel {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum CgroupHardMemoryLimit {
-    CgroupHardLimitBinds { dir: NonEmptyStr, bytes: ByteSize },
+    CgroupHardLimitBinds {
+        dir: crate::std_types::NonEmptyStr,
+        bytes: crate::std_measure::ByteSize,
+    },
     CgroupNoHardLimit,
 }
 impl CgroupHardMemoryLimit {
-    pub fn dir(&self) -> NonEmptyStr {
+    pub fn dir(&self) -> crate::std_types::NonEmptyStr {
         match self {
             CgroupHardMemoryLimit::CgroupHardLimitBinds { dir: __val, .. } => __val.clone(),
             CgroupHardMemoryLimit::CgroupNoHardLimit => panic!("no dir on unit variant"),
         }
     }
-    pub fn bytes(&self) -> ByteSize {
+    pub fn bytes(&self) -> crate::std_measure::ByteSize {
         match self {
             CgroupHardMemoryLimit::CgroupHardLimitBinds { bytes: __val, .. } => __val.clone(),
             CgroupHardMemoryLimit::CgroupNoHardLimit => panic!("no bytes on unit variant"),
@@ -471,7 +466,7 @@ pub fn cgroup_tightest_hard_memory_limit(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CgroupBoundingDirsFold {
     pub prefix: String,
-    pub dirs: Rc<Vec<NonEmptyStr>>,
+    pub dirs: Rc<Vec<crate::std_types::NonEmptyStr>>,
 }
 
 pub fn cgroup_v2_bounding_dirs(mount_point: String, relative_path: String) -> Rc<Vec<String>> {
@@ -518,11 +513,11 @@ pub fn cgroup_v2_bounding_dirs(mount_point: String, relative_path: String) -> Rc
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CgroupMemoryStat {
-    pub anon: ByteSize,
-    pub file: ByteSize,
-    pub file_mapped: ByteSize,
-    pub workingset_refault_file: i64,
-    pub pgmajfault: i64,
+    pub anon: crate::std_measure::ByteSize,
+    pub file: crate::std_measure::ByteSize,
+    pub file_mapped: crate::std_measure::ByteSize,
+    pub workingset_refault_file: crate::std_nat::Nat,
+    pub pgmajfault: crate::std_nat::Nat,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -532,7 +527,7 @@ pub enum CgroupMemoryStatReading {
     CgroupMemoryStatIncomplete { missing: Rc<Vec<String>> },
 }
 
-pub fn cgroup_memory_stat_value(body: String, key: String) -> Option<Nat> {
+pub fn cgroup_memory_stat_value(body: String, key: String) -> Option<i64> {
     v1_rt::list_get_optional(
         &Rc::new({
             let mut __result = Vec::new();
@@ -655,11 +650,11 @@ pub fn parse_cgroup_memory_stat(body: String) -> Rc<CgroupMemoryStatReading> {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CgroupMemoryEventCounters {
-    pub low: i64,
-    pub high: i64,
-    pub max: i64,
-    pub oom: i64,
-    pub oom_kill: i64,
+    pub low: crate::std_nat::Nat,
+    pub high: crate::std_nat::Nat,
+    pub max: crate::std_nat::Nat,
+    pub oom: crate::std_nat::Nat,
+    pub oom_kill: crate::std_nat::Nat,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -741,7 +736,7 @@ pub fn cgroup_file_refusal(
 #[serde(tag = "_variant")]
 pub enum CgroupCountResult {
     CgroupCountRead {
-        value: i64,
+        value: crate::std_nat::Nat,
     },
     CgroupCountRefused {
         refusal: Rc<CgroupMemoryReadRefusal>,
@@ -826,12 +821,12 @@ pub fn cgroup_read_text(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CgroupMemorySnapshot {
     pub dir: String,
-    pub peak: i64,
+    pub peak: crate::std_nat::Nat,
     pub limit_max: String,
     pub limit_high: String,
-    pub high_events: i64,
-    pub max_events: i64,
-    pub oom_kills: i64,
+    pub high_events: crate::std_nat::Nat,
+    pub max_events: crate::std_nat::Nat,
+    pub oom_kills: crate::std_nat::Nat,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -899,8 +894,8 @@ pub fn cgroup_memory_snapshot(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CgroupSwapSnapshot {
     pub swap_max: String,
-    pub swap_current: i64,
-    pub swap_peak: Option<i64>,
+    pub swap_current: crate::std_nat::Nat,
+    pub swap_peak: Option<crate::std_nat::Nat>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -963,6 +958,56 @@ pub fn cgroup_swap_snapshot(
 },
 },
 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CgroupLiveMemoryCounts {
+    pub current: Option<crate::std_nat::Nat>,
+    pub peak: Option<crate::std_nat::Nat>,
+}
+
+pub fn cgroup_live_memory_counts(
+    dir: String,
+    read: impl Fn(String) -> Rc<CgroupFileRead> + Clone,
+) -> Rc<CgroupLiveMemoryCounts> {
+    {
+        let current = match (*cgroup_read_count(
+            read.clone(),
+            dir.clone(),
+            cgroup_memory_interface_file_name(CgroupMemoryInterfaceFile::MemoryCurrent),
+        ))
+        .clone()
+        {
+            crate::extdeps_linux_cgroup_v2_memory::CgroupCountResult::CgroupCountRead {
+                value: v,
+                ..
+            } => Some(v.clone()),
+            crate::extdeps_linux_cgroup_v2_memory::CgroupCountResult::CgroupCountRefused {
+                refusal: _,
+                ..
+            } => std::option::Option::None,
+        };
+        let peak = match (*cgroup_read_count(
+            read.clone(),
+            dir.clone(),
+            cgroup_memory_interface_file_name(CgroupMemoryInterfaceFile::MemoryPeak),
+        ))
+        .clone()
+        {
+            crate::extdeps_linux_cgroup_v2_memory::CgroupCountResult::CgroupCountRead {
+                value: v,
+                ..
+            } => Some(v.clone()),
+            crate::extdeps_linux_cgroup_v2_memory::CgroupCountResult::CgroupCountRefused {
+                refusal: _,
+                ..
+            } => std::option::Option::None,
+        };
+        Rc::new(CgroupLiveMemoryCounts {
+            current: current.clone(),
+            peak: peak.clone(),
+        })
     }
 }
 
@@ -1050,6 +1095,250 @@ pub fn cgroup_memory_limits_group(
         " memory.swap.max=".to_string(),
         cgroup_limit_display(read("memory.swap.max".to_string())),
         "]".to_string(),
+    ])
+    .join(&"".to_string())
+}
+
+pub fn cgroup_memory_observation_group(
+    read: impl Fn(String) -> Rc<CgroupFileRead> + Clone,
+) -> String {
+    Rc::new(vec![
+        "memory.current=".to_string(),
+        cgroup_limit_display(read("memory.current".to_string())),
+        " memory.peak=".to_string(),
+        cgroup_limit_display(read("memory.peak".to_string())),
+        " memory.swap.current=".to_string(),
+        cgroup_limit_display(read("memory.swap.current".to_string())),
+    ])
+    .join(&"".to_string())
+}
+
+pub fn cgroup_memory_events_group(read: impl Fn(String) -> Rc<CgroupFileRead> + Clone) -> String {
+    {
+        let body = cgroup_limit_display(read("memory.events".to_string()));
+        Rc::new(vec![
+            "memory.events=".to_string(),
+            Rc::new({
+                let mut __result = Vec::new();
+                for line in Rc::new(
+                    body.clone()
+                        .split(&"\n".to_string())
+                        .map(|s| s.to_string())
+                        .collect::<Vec<_>>(),
+                )
+                .iter()
+                .cloned()
+                {
+                    if (line.clone() != "".to_string()) {
+                        __result.push(line);
+                    }
+                }
+                __result
+            })
+            .join(&" ".to_string()),
+        ])
+        .join(&"".to_string())
+    }
+}
+
+pub fn cgroup_memory_stat_group(read: impl Fn(String) -> Rc<CgroupFileRead> + Clone) -> String {
+    {
+        let body = cgroup_limit_display(read("memory.stat".to_string()));
+        Rc::new(vec![
+            "memory.stat[".to_string(),
+            Rc::new({
+                let mut __result = Vec::new();
+                for key in cgroup_memory_stat_keys().iter().cloned() {
+                    __result.push(
+                        Rc::new(vec![
+                            key.clone(),
+                            "=".to_string(),
+                            cgroup_memory_stat_field(body.clone(), key.clone()),
+                        ])
+                        .join(&"".to_string()),
+                    );
+                }
+                __result
+            })
+            .join(&" ".to_string()),
+            "]".to_string(),
+        ])
+        .join(&"".to_string())
+    }
+}
+
+pub fn cgroup_parent_dir(path: String) -> String {
+    {
+        let parts = Rc::new({
+            let mut __result = Vec::new();
+            for p in Rc::new(
+                path.clone()
+                    .split(&"/".to_string())
+                    .map(|s| s.to_string())
+                    .collect::<Vec<_>>(),
+            )
+            .iter()
+            .cloned()
+            {
+                if (p.clone() != "".to_string()) {
+                    __result.push(p);
+                }
+            }
+            __result
+        });
+        if ((parts.clone().len() as i64) <= 1) {
+            "/".to_string()
+        } else {
+            Rc::new(vec![
+                "/".to_string(),
+                Rc::new(v1_rt::list_take(
+                    &parts.clone(),
+                    v1_rt::int_sub((parts.clone().len() as i64), 1),
+                ))
+                .join(&"/".to_string()),
+            ])
+            .join(&"".to_string())
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CgroupAncestorChainFold {
+    pub chain: Rc<Vec<crate::std_types::NonEmptyStr>>,
+    pub current: crate::std_types::NonEmptyStr,
+    pub stopped: bool,
+}
+
+pub fn cgroup_ancestor_chain(dir: String, mount_root: String) -> Rc<Vec<String>> {
+    crate::std_nat::nat_range_inclusive(
+        1,
+        (Rc::new(
+            dir.clone()
+                .split(&"/".to_string())
+                .map(|s| s.to_string())
+                .collect::<Vec<_>>(),
+        )
+        .len() as i64),
+    )
+    .iter()
+    .cloned()
+    .fold(
+        Rc::new(CgroupAncestorChainFold {
+            chain: Rc::new(vec![]),
+            current: dir.clone(),
+            stopped: false,
+        }),
+        |acc: Rc<CgroupAncestorChainFold>, step: i64| {
+            if acc.stopped.clone() {
+                acc.clone()
+            } else {
+                {
+                    let pushed = v1_rt::rc_list_push(acc.chain.clone(), acc.current.clone());
+                    if (acc.current.clone() == mount_root.clone()) {
+                        Rc::new(CgroupAncestorChainFold {
+                            chain: pushed.clone(),
+                            current: acc.current.clone(),
+                            stopped: true,
+                        })
+                    } else {
+                        {
+                            let next = cgroup_parent_dir(acc.current.clone());
+                            Rc::new(CgroupAncestorChainFold {
+                                chain: pushed.clone(),
+                                current: next.clone(),
+                                stopped: ((next.clone() == "/".to_string())
+                                    || !v1_rt::starts_with(next.clone(), mount_root.clone())),
+                            })
+                        }
+                    }
+                }
+            }
+        },
+    )
+    .chain
+    .clone()
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CgroupLimitsFold {
+    pub rendered: Rc<Vec<String>>,
+    pub stopped: bool,
+}
+
+pub fn cgroup_level_binds(
+    read: impl Fn(String, String) -> Rc<CgroupFileRead> + Clone,
+    dir: String,
+) -> bool {
+    {
+        let maximum = cgroup_limit_display(read(dir.clone(), "memory.max".to_string()));
+        let high = cgroup_limit_display(read(dir.clone(), "memory.high".to_string()));
+        (((maximum.clone() != "max".to_string()) && (maximum.clone() != "absent".to_string()))
+            || ((high.clone() != "max".to_string()) && (high.clone() != "absent".to_string())))
+    }
+}
+
+pub fn cgroup_binding_limits_group(
+    levels: Rc<Vec<String>>,
+    mount_root: String,
+    read: impl Fn(String, String) -> Rc<CgroupFileRead> + Clone,
+) -> String {
+    levels
+        .iter()
+        .cloned()
+        .fold(
+            Rc::new(CgroupLimitsFold {
+                rendered: Rc::new(vec![]),
+                stopped: false,
+            }),
+            |acc: Rc<CgroupLimitsFold>, level: String| {
+                if acc.stopped.clone() {
+                    acc.clone()
+                } else {
+                    {
+                        let rendered = cgroup_memory_limits_group(level.clone(), |name| {
+                            read(level.clone(), name)
+                        });
+                        Rc::new(CgroupLimitsFold {
+                            rendered: v1_rt::rc_list_push(acc.rendered.clone(), rendered.clone()),
+                            stopped: (((acc.rendered.clone().len() as i64) > 0)
+                                && ((level.clone() == mount_root.clone())
+                                    || cgroup_level_binds(read.clone(), level.clone()))),
+                        })
+                    }
+                }
+            },
+        )
+        .rendered
+        .clone()
+        .join(&" > ".to_string())
+}
+
+pub fn cgroup_memory_diagnostic_render(
+    phase: String,
+    pid: i64,
+    dir: String,
+    mount_root: String,
+    read: impl Fn(String, String) -> Rc<CgroupFileRead> + Clone,
+) -> String {
+    Rc::new(vec![
+        "required-regen: cgroup-diag phase=".to_string(),
+        phase.clone(),
+        " pid=".to_string(),
+        crate::std_nat::nat_to_decimal_string(pid),
+        " cgroup=".to_string(),
+        dir.clone(),
+        " ".to_string(),
+        cgroup_memory_observation_group(|name| read(dir.clone(), name)),
+        " ".to_string(),
+        cgroup_memory_events_group(|name| read(dir.clone(), name)),
+        " ".to_string(),
+        cgroup_memory_stat_group(|name| read(dir.clone(), name)),
+        " limits=".to_string(),
+        cgroup_binding_limits_group(
+            cgroup_ancestor_chain(dir.clone(), mount_root.clone()),
+            mount_root.clone(),
+            read.clone(),
+        ),
     ])
     .join(&"".to_string())
 }

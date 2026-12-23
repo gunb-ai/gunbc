@@ -1,38 +1,52 @@
 module gunbc.integration_concern.imported_transparent_alias_fold_step_element_loses_use_site_member_denotation
 
-import std.algebra { FreeSemigroup }
-import std.decl_ref { decl_ref }
-import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap }
 
-data imported_transparent_alias_fold_step_element_loses_use_site_member_denotation: IntegrationConcern = IntegrationConcern {
+data imported_transparent_alias_fold_step_element_loses_use_site_member_denotation: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
   identity: "imported_transparent_alias_fold_step_element_loses_use_site_member_denotation",
-  kind: SuspectedCapabilityGap {
-    model: decl_ref(module_path: "v2.compiler.infer", decl_name: "infer_type_alias_normalized_at"),
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "v2.compiler.infer", decl_name: "infer_type_alias_normalized_at"),
     requirement: "A fold over an imported transparent alias whose body references a type imported from a third module (std.types type List<T> = std.algebra FreeMonoid<T>) types the step element as the use-site member, so projecting a member field inside the fold step (fn(found, e) { found + e.target } over xs: List<Pair>) is accepted at infer, exactly as it is when the fold receiver is the original FreeMonoid or a subject-local alias of the same shape.",
-    standing: RequirementUnestablished { decided_by: "swift-koi-222, by an executed hermetic probe pair on the claim route; the fold over the imported alias is refused on main, so the requirement is asserted as intended behavior but is UNestablished." },
+    standing: gunbc.integration_concern.RequirementEstablished { by: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "test.claim.imported_transparent_alias_witness", decl_name: "ita_fold_imported_bare_is_accepted") } },
   },
-  affected: FreeSemigroup {
-    head: decl_ref(module_path: "v2.compiler.infer", decl_name: "infer_fold_member_frame"),
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "v2.compiler.infer", decl_name: "infer_fold_member_frame"),
     tail: [
-      decl_ref(module_path: "v2.compiler.infer", decl_name: "infer_type_alias_normalized_at"),
-      decl_ref(module_path: "v2.compiler.fold_lowering", decl_name: "fold_collection_member_type"),
-      decl_ref(module_path: "test.claim.imported_transparent_alias_witness", decl_name: "ita_fold_imported_bare_is_accepted"),
+      std.decl_ref.decl_ref(module_path: "v2.compiler.infer", decl_name: "infer_type_alias_normalized_at"),
+      std.decl_ref.decl_ref(module_path: "v2.compiler.fold_lowering", decl_name: "fold_collection_member_type"),
+      std.decl_ref.decl_ref(module_path: "test.claim.imported_transparent_alias_witness", decl_name: "ita_fold_imported_bare_is_accepted"),
     ],
   },
   question: "Where is the use-site type argument's declaration denotation lost for a fold over an imported transparent alias, given that the identical projection through a single-peer imported alias (Wrap<T> = Box<T> declared entirely in one peer module, a subject-declared argument, projected twice via the member in w.target.target) is ACCEPTED on main? The failing corner is narrower than \"imported alias\": it is fold + imported-alias-with-a-cross-module-body TOGETHER (the fold over a subject-local alias of the same shape, and the fold over the FreeMonoid original, are both accepted). CONTRADICTION to resolve before any fix: the fold reaches a std.algebra.FreeMonoid head (else fold_collection_member_type would take its Absent branch, emit the advisory infer_reason_fold_member_domain_not_a_collection, and ACCEPT rather than refuse), yet a subject-scope symbol_index_declaring_path_of lookup on the imported alias does not return Unique in a chain probe -- so the route by which infer_type_alias_normalized_at obtains a member inside the fold is NOT reproduced by a subject-scope chain probe, and the exact line that strips the member's denotation is UNRESOLVED. OBSERVATION ONLY; no fix is proposed; triage must locate the seam between v2 infer and resolve and decide the owner.",
-  sightings: FreeSemigroup {
-    head: ConcernSighting {
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
       revision: "ebeed496fc4",
-      evidence: FreeSemigroup {
-        head: CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.infer", decl_name: "infer_fold_member_frame") },
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v2.compiler.infer", decl_name: "infer_fold_member_frame") },
         tail: [
-          CitesDeclaration { declaration: decl_ref(module_path: "test.claim.imported_transparent_alias_witness", decl_name: "ita_fold_imported_bare_is_accepted") },
-          CitesDeclaration { declaration: decl_ref(module_path: "test.claim.imported_transparent_alias_witness", decl_name: "ita_mom_subject_pair_is_accepted") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "test.claim.imported_transparent_alias_witness", decl_name: "ita_fold_imported_bare_is_accepted") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "test.claim.imported_transparent_alias_witness", decl_name: "ita_mom_subject_pair_is_accepted") },
         ],
       },
       account: "Found by swift-koi-222 while implementing the unrelated node://emitted-build-dependencies-are-pinned. Executed hermetic claim module test.claim.imported_transparent_alias_witness (test.claim.*, //test/claim route, HEAD-paired binary at ebeed496fc4): the fold over imported std.types List<T> = FreeMonoid<T> is refused with the fatal reason infer_reason_projection_receiver_declares_no_fields at the fold step's e.target projection (resolve_ok HELD; the refusal is at infer). Accepted controls on the same binary: fold over the FreeMonoid original, fold over a subject-local alias of the same shape, member-of-member through a single-peer imported alias Wrap<T> = Box<T>, direct projection off an imported alias, and plain generic apply over an imported alias. A fold over an imported alias whose body uses only same-peer types is accepted; only the std.types-List-into-std.algebra-FreeMonoid corner refuses. The five v2.test.claim.compiler.infer_fold_member_instance cells are downstream consumers of this defect (pre-existing FALSE, land with #18085).",
     },
     tail: [],
   },
-  disposition: Open,
+  disposition: gunbc.integration_concern.Integrated {
+    evidence: gunbc.integration_concern.IntegrationEvidence {
+      integrated_at: "de21a3d6ce3a50039be3463d1208568478a2273c" as std.types.CommitSha,
+      superseded: [],
+      replacement: std.algebra.FreeSemigroup {
+        head: std.decl_ref.decl_ref(module_path: "v2.compiler.resolve", decl_name: "resolve_kernel_type_reading"),
+        tail: [std.decl_ref.decl_ref(module_path: "v2.compiler.infer", decl_name: "infer_type_alias_unfolded_at")],
+      },
+      executions: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.RetainedExecutionResult {
+          control: std.decl_ref.decl_ref(module_path: "test.claim.imported_transparent_alias_witness", decl_name: "ita_fold_imported_bare_is_accepted"),
+          run: "gunbc test --local //test/claim/imported_transparent_alias_witness:all",
+          conclusion: "resolve_kernel_type_reading returns NotAKernelTypeReading when dag_kernel_type_binding_optional is Absent in the dag_kernel_kernel_row_declares arm, preserving DeclarationReferenceEdge(std.types.List) so infer_type_alias_unfolded_at unfolds List<Pair> to FreeMonoid<Pair> and instantiates the fold step element to Pair",
+        },
+        tail: [],
+      },
+    },
+  },
 }

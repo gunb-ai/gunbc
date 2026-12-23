@@ -1,112 +1,31 @@
 module gunbc.live_deploy.fleet_request
 
-import std.types { Bool, String, List, Int, NonEmptyStr }
-import std.decl_ref { DeclarationRef }
-import std.optional { Present, Absent }
-import std.algebra { Empty, Cons }
-import std.goal_assessment {
-  ObservationAttempt,
-  ObservationEstablished,
-  ObservationRefused,
-  GoalAssessment,
-  GoalSatisfied,
-  GoalDiverged,
-  GoalIndeterminate,
-  GoalAssessmentRefused,
-  GoalInspection,
-  GoalInspected,
-  GoalObservationRefused,
-  assess_by_deviations,
-}
-import std.upsert_decision { UpsertDecision, Noop, Apply, Refuse }
-import gunbc.host_convergence_protocol {
-  HostEffectDomainProjection,
-  inspect_via_host_effect_projection,
-}
-import gunbc.live_deploy.candidate_identity { CandidateRelease }
-import gunbc.live_deploy.desired {
-  DesiredDeployment,
-  DesiredRosterRefusal,
-  DesiredSelectedIdentityBound,
-  DesiredSelectedIdentityUnknownInstance,
-  DesiredSelectedIdentityRosterRefused,
-  DesiredSelectedIdentityMismatch,
-  bind_desired_selected_identity,
-}
-import gunbc.live_deploy.member_identity {
-  ConvergedMember,
-  Executable,
-  DirectoryRoot,
-  MemberIdentity,
-  ExecutableIdentity,
-  UnitFile,
-  UnitFileAt,
-  UnitFileIdentity,
-  RootAt,
-  OidcConfigFile,
-  OidcConfigAt,
-  GitWorkerSubtree,
-  GitWorkerSubtreeAt,
-  RepositorySharedPosture,
-  RepositorySharedPostureAt,
-  DrainPathUnit,
-  DrainPathUnitAt,
-  ServeRoute,
-  ServeRouteAt,
-  member_identity_member,
-  InstalledReleasePosition, InstalledReleaseAt, InstalledReleaseUnobserved, installed_release_position,
-  decide_release_members,
-  decision_label,
-  ObservedMember,
-  MemberObserved,
-  MemberAbsentOnHost,
-  MemberUnobservable,
-  MemberRefusedOnHost,
-  MemberDecision,
-  AlreadyConverged,
-  Create,
-  Replace,
-  MemberRefused,
-  decide_member,
-  decision_member,
-  observed_member_member,
-  converged_member_eq,
-  converged_member_label,
-  observed_member_wire,
-  release_member_roster,
-  derive_member_plan,
-  EffectDerivation,
-  EffectsDerived,
-  EffectsRefused,
-  ReleaseEffectPlan,
-  ReleaseTarget,
-}
 
 type LiveDeployMemberBasis sole_constructor {
-  candidate: CandidateRelease
-  roster: List<ConvergedMember>
-  observed: List<ObservedMember>
-  decisions: List<MemberDecision>
-  effects: ReleaseEffectPlan
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease
+  roster: std.types.List<gunbc.live_deploy.member_identity.ConvergedMember>
+  observed: std.types.List<gunbc.live_deploy.member_identity.ObservedMember>
+  decisions: std.types.List<gunbc.live_deploy.member_identity.MemberDecision>
+  effects: gunbc.live_deploy.member_identity.ReleaseEffectPlan
 }
 
 type LiveDeployAdmissionRefusal
-  = LiveDeployIncompletePopulation { missing: List<String> }
-  | LiveDeployUnreadableMember { member: ConvergedMember, cause: String }
-  | LiveDeployForeignReplacement { member: ConvergedMember }
-  | LiveDeployEffectsRefused { refusals: List<MemberDecision> }
+  = LiveDeployIncompletePopulation { missing: std.types.List<String> }
+  | LiveDeployUnreadableMember { member: gunbc.live_deploy.member_identity.ConvergedMember, cause: String }
+  | LiveDeployForeignReplacement { member: gunbc.live_deploy.member_identity.ConvergedMember }
+  | LiveDeployEffectsRefused { refusals: std.types.List<gunbc.live_deploy.member_identity.MemberDecision> }
 
 type LiveDeployMemberBasisAdmission
   = LiveDeployBasisAdmitted { basis: LiveDeployMemberBasis }
   | LiveDeployBasisRefused { cause: LiveDeployAdmissionRefusal }
 
-fn observed_of_member(observed: List<ObservedMember>, member: ConvergedMember) -> ObservedMember? {
+fn observed_of_member(observed: std.types.List<gunbc.live_deploy.member_identity.ObservedMember>, member: gunbc.live_deploy.member_identity.ConvergedMember) -> gunbc.live_deploy.member_identity.ObservedMember? {
   fold(observed, init: none, f: (acc, o) =>
     match acc {
-      Present { value: v } => Present { value: v }
-      Absent =>
-        if converged_member_eq(a: observed_member_member(o: o), b: member) {
-          Present { value: o }
+      std.optional.Present { value: v } => std.optional.Present { value: v }
+      std.optional.Absent =>
+        if gunbc.live_deploy.member_identity.converged_member_eq(a: gunbc.live_deploy.member_identity.observed_member_member(o: o), b: member) {
+          std.optional.Present { value: o }
         } else {
           none
         }
@@ -114,115 +33,115 @@ fn observed_of_member(observed: List<ObservedMember>, member: ConvergedMember) -
 }
 
 fn roster_missing_from_observed(
-  roster: List<ConvergedMember>,
-  observed: List<ObservedMember>,
-) -> List<String> {
+  roster: std.types.List<gunbc.live_deploy.member_identity.ConvergedMember>,
+  observed: std.types.List<gunbc.live_deploy.member_identity.ObservedMember>,
+) -> std.types.List<String> {
   fold(roster, init: [], f: (acc, m) =>
     match observed_of_member(observed: observed, member: m) {
-      Present { value: _ } => acc
-      Absent => concat([converged_member_label(m: m)], acc)
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent => concat([gunbc.live_deploy.member_identity.converged_member_label(m: m)], acc)
     })
 }
 
-fn unit_owned_by_target(target: ReleaseTarget, file: UnitFileIdentity) -> Bool {
+fn unit_owned_by_target(target: gunbc.live_deploy.member_identity.ReleaseTarget, file: gunbc.live_deploy.member_identity.UnitFileIdentity) -> Bool {
   (file.unit as String) == (target.unit as String)
 }
 
-fn root_path_in_roster(roster: List<ConvergedMember>, path: NonEmptyStr) -> Bool {
+fn root_path_in_roster(roster: std.types.List<gunbc.live_deploy.member_identity.ConvergedMember>, path: std.types.NonEmptyStr) -> Bool {
   fold(roster, init: false, f: (acc, x) =>
     if acc {
       true
     } else {
       match x {
-        DirectoryRoot { path: p } => (p as String) == (path as String)
+        gunbc.live_deploy.member_identity.DirectoryRoot { path: p } => (p as String) == (path as String)
         TreePublication => false
-        Executable => false
-        UnitFile => false
+        gunbc.live_deploy.member_identity.Executable => false
+        gunbc.live_deploy.member_identity.UnitFile => false
         UnitManager => false
         ServiceProcess => false
-        OidcConfigFile => false
-        GitWorkerSubtree { path: _, child: _ } => false
-        RepositorySharedPosture { path: _ } => false
-        DrainPathUnit { path: _ } => false
-        ServeRoute { route: _ } => false
+        gunbc.live_deploy.member_identity.OidcConfigFile => false
+        gunbc.live_deploy.member_identity.GitWorkerSubtree { path: _, child: _ } => false
+        gunbc.live_deploy.member_identity.RepositorySharedPosture { path: _ } => false
+        gunbc.live_deploy.member_identity.DrainPathUnit { path: _ } => false
+        gunbc.live_deploy.member_identity.ServeRoute { route: _ } => false
       }
     })
 }
 
-fn replacement_is_foreign(target: ReleaseTarget, roster: List<ConvergedMember>, d: MemberDecision) -> Bool {
+fn replacement_is_foreign(target: gunbc.live_deploy.member_identity.ReleaseTarget, roster: std.types.List<gunbc.live_deploy.member_identity.ConvergedMember>, d: gunbc.live_deploy.member_identity.MemberDecision) -> Bool {
   match d {
-    Replace { member: _, from: from, to: _ } =>
+    gunbc.live_deploy.member_identity.Replace { member: _, from: from, to: _ } =>
       match from {
-        UnitFileAt { file: f } => !unit_owned_by_target(target: target, file: f)
-        RootAt { root: r } => !root_path_in_roster(roster: roster, path: r.path)
+        gunbc.live_deploy.member_identity.UnitFileAt { file: f } => !unit_owned_by_target(target: target, file: f)
+        gunbc.live_deploy.member_identity.RootAt { root: r } => !root_path_in_roster(roster: roster, path: r.path)
         TreeIdentity { tree: _ } => false
-        ExecutableIdentity { digest: _ } => false
+        gunbc.live_deploy.member_identity.ExecutableIdentity { digest: _ } => false
         UnitManagerAt { standing: _ } => false
         ProcessAt { process: _ } => false
-        OidcConfigAt { file: _ } => false
-        GitWorkerSubtreeAt { path: _, child: _, standing: _ } => false
-        RepositorySharedPostureAt { posture: _ } => false
-        DrainPathUnitAt { unit: _ } => false
-        ServeRouteAt { route: _ } => false
+        gunbc.live_deploy.member_identity.OidcConfigAt { file: _ } => false
+        gunbc.live_deploy.member_identity.GitWorkerSubtreeAt { path: _, child: _, standing: _ } => false
+        gunbc.live_deploy.member_identity.RepositorySharedPostureAt { posture: _ } => false
+        gunbc.live_deploy.member_identity.DrainPathUnitAt { unit: _ } => false
+        gunbc.live_deploy.member_identity.ServeRouteAt { route: _ } => false
       }
-    AlreadyConverged { member: _ } => false
-    Create { member: _, to: _ } => false
-    MemberRefused { member: _, cause: _ } => false
+    gunbc.live_deploy.member_identity.AlreadyConverged { member: _ } => false
+    gunbc.live_deploy.member_identity.Create { member: _, to: _ } => false
+    gunbc.live_deploy.member_identity.MemberRefused { member: _, cause: _ } => false
   }
 }
 
 fn live_deploy_observe_supplied(
-  subject: ConvergedMember,
-  request: List<ObservedMember>,
-) -> ObservationAttempt<ObservedMember, String> {
+  subject: gunbc.live_deploy.member_identity.ConvergedMember,
+  request: std.types.List<gunbc.live_deploy.member_identity.ObservedMember>,
+) -> std.goal_assessment.ObservationAttempt<gunbc.live_deploy.member_identity.ObservedMember, String> {
   match observed_of_member(observed: request, member: subject) {
-    Absent => ObservationRefused { cause: "member missing from independently observed population" }
-    Present { value: o } =>
+    std.optional.Absent => std.goal_assessment.ObservationRefused { cause: "member missing from independently observed population" }
+    std.optional.Present { value: o } =>
       match o {
-        MemberUnobservable { member: _, cause: c } => ObservationRefused { cause: c }
-        MemberObserved { identity: _ } => ObservationEstablished { observed: o }
-        MemberAbsentOnHost { member: _ } => ObservationEstablished { observed: o }
-        MemberRefusedOnHost { member: _, cause: _ } => ObservationEstablished { observed: o }
+        gunbc.live_deploy.member_identity.MemberUnobservable { member: _, cause: c } => std.goal_assessment.ObservationRefused { cause: c }
+        gunbc.live_deploy.member_identity.MemberObserved { identity: _ } => std.goal_assessment.ObservationEstablished { observed: o }
+        gunbc.live_deploy.member_identity.MemberAbsentOnHost { member: _ } => std.goal_assessment.ObservationEstablished { observed: o }
+        gunbc.live_deploy.member_identity.MemberRefusedOnHost { member: _, cause: _ } => std.goal_assessment.ObservationEstablished { observed: o }
       }
   }
 }
 
 fn live_deploy_assess_member(
-  goal: MemberIdentity,
-  observed: ObservedMember,
-  installed: InstalledReleasePosition,
-) -> GoalAssessment<MemberDecision, MemberDecision, String, String> {
-  let member = member_identity_member(i: goal)
-  let d = decide_member(member: member, desired: goal, observed: observed, installed: installed)
+  goal: gunbc.live_deploy.member_identity.MemberIdentity,
+  observed: gunbc.live_deploy.member_identity.ObservedMember,
+  installed: gunbc.live_deploy.member_identity.InstalledReleasePosition,
+) -> std.goal_assessment.GoalAssessment<gunbc.live_deploy.member_identity.MemberDecision, gunbc.live_deploy.member_identity.MemberDecision, String, String> {
+  let member = gunbc.live_deploy.member_identity.member_identity_member(i: goal)
+  let d = gunbc.live_deploy.member_identity.decide_member(member: member, desired: goal, observed: observed, installed: installed)
   match d {
-    MemberRefused { member: _, cause: _ } =>
-      GoalAssessmentRefused { cause: decision_label(d: d) }
-    AlreadyConverged { member: _ } =>
-      assess_by_deviations(evidence: d, deviations: Empty)
-    Create { member: _, to: _ } =>
-      assess_by_deviations(evidence: d, deviations: Cons { head: d, tail: Empty })
-    Replace { member: _, from: _, to: _ } =>
-      assess_by_deviations(evidence: d, deviations: Cons { head: d, tail: Empty })
+    gunbc.live_deploy.member_identity.MemberRefused { member: _, cause: _ } =>
+      std.goal_assessment.GoalAssessmentRefused { cause: gunbc.live_deploy.member_identity.decision_label(d: d) }
+    gunbc.live_deploy.member_identity.AlreadyConverged { member: _ } =>
+      std.goal_assessment.assess_by_deviations(evidence: d, deviations: std.algebra.Empty)
+    gunbc.live_deploy.member_identity.Create { member: _, to: _ } =>
+      std.goal_assessment.assess_by_deviations(evidence: d, deviations: std.algebra.Cons { head: d, tail: std.algebra.Empty })
+    gunbc.live_deploy.member_identity.Replace { member: _, from: _, to: _ } =>
+      std.goal_assessment.assess_by_deviations(evidence: d, deviations: std.algebra.Cons { head: d, tail: std.algebra.Empty })
   }
 }
 
 fn live_deploy_decide_plan(
-  assessment: GoalAssessment<MemberDecision, MemberDecision, String, String>,
-) -> UpsertDecision<MemberDecision> {
+  assessment: std.goal_assessment.GoalAssessment<gunbc.live_deploy.member_identity.MemberDecision, gunbc.live_deploy.member_identity.MemberDecision, String, String>,
+) -> std.upsert_decision.UpsertDecision<gunbc.live_deploy.member_identity.MemberDecision> {
   match assessment {
-    GoalSatisfied { evidence: _ } => Noop
-    GoalDiverged { deviations: ds } => Apply { plan: ds.head }
-    GoalIndeterminate { known_deviations: _, unknowns: _ } =>
-      Refuse { reason: "live-deploy assessment indeterminate" as NonEmptyStr }
-    GoalAssessmentRefused { cause: why } =>
-      Refuse { reason: why as NonEmptyStr }
+    std.goal_assessment.GoalSatisfied { evidence: _ } => std.upsert_decision.Noop
+    std.goal_assessment.GoalDiverged { deviations: ds } => std.upsert_decision.Apply { plan: ds.head }
+    std.goal_assessment.GoalIndeterminate { known_deviations: _, unknowns: _ } =>
+      std.upsert_decision.Refuse { reason: "live-deploy assessment indeterminate" as std.types.NonEmptyStr }
+    std.goal_assessment.GoalAssessmentRefused { cause: why } =>
+      std.upsert_decision.Refuse { reason: why as std.types.NonEmptyStr }
   }
 }
 
 fn live_deploy_member_projection(
-  installed: InstalledReleasePosition,
-) -> HostEffectDomainProjection<ConvergedMember, MemberIdentity, List<ObservedMember>, ObservedMember, MemberDecision, MemberDecision, String, String, String, MemberDecision> {
-  HostEffectDomainProjection {
+  installed: gunbc.live_deploy.member_identity.InstalledReleasePosition,
+) -> gunbc.host_convergence_protocol.HostEffectDomainProjection<gunbc.live_deploy.member_identity.ConvergedMember, gunbc.live_deploy.member_identity.MemberIdentity, std.types.List<gunbc.live_deploy.member_identity.ObservedMember>, gunbc.live_deploy.member_identity.ObservedMember, gunbc.live_deploy.member_identity.MemberDecision, gunbc.live_deploy.member_identity.MemberDecision, String, String, String, gunbc.live_deploy.member_identity.MemberDecision> {
+  gunbc.host_convergence_protocol.HostEffectDomainProjection {
     observe: live_deploy_observe_supplied,
     assess: fn(goal, observed) { live_deploy_assess_member(goal: goal, observed: observed, installed: installed) },
     decide: live_deploy_decide_plan,
@@ -230,47 +149,47 @@ fn live_deploy_member_projection(
 }
 
 fn live_deploy_inspect_member(
-  member: ConvergedMember,
-  desired: MemberIdentity,
-  observed: List<ObservedMember>,
-) -> GoalInspection<ConvergedMember, MemberIdentity, List<ObservedMember>, ObservedMember, MemberDecision, MemberDecision, String, String, String> {
-  inspect_via_host_effect_projection(
+  member: gunbc.live_deploy.member_identity.ConvergedMember,
+  desired: gunbc.live_deploy.member_identity.MemberIdentity,
+  observed: std.types.List<gunbc.live_deploy.member_identity.ObservedMember>,
+) -> std.goal_assessment.GoalInspection<gunbc.live_deploy.member_identity.ConvergedMember, gunbc.live_deploy.member_identity.MemberIdentity, std.types.List<gunbc.live_deploy.member_identity.ObservedMember>, gunbc.live_deploy.member_identity.ObservedMember, gunbc.live_deploy.member_identity.MemberDecision, gunbc.live_deploy.member_identity.MemberDecision, String, String, String> {
+  gunbc.host_convergence_protocol.inspect_via_host_effect_projection(
     subject: member,
     goal: desired,
     request: observed,
-    projection: live_deploy_member_projection(installed: installed_release_position(observed: fn(m) { match observed_of_member(observed: observed, member: m) {
-      Present { value: v } => v
-      Absent => MemberUnobservable { member: m, cause: "the member was not in the observed population" }
+    projection: live_deploy_member_projection(installed: gunbc.live_deploy.member_identity.installed_release_position(observed: fn(m) { match observed_of_member(observed: observed, member: m) {
+      std.optional.Present { value: v } => v
+      std.optional.Absent => gunbc.live_deploy.member_identity.MemberUnobservable { member: m, cause: "the member was not in the observed population" }
     } })),
   )
 }
 
-fn first_unreadable(observed: List<ObservedMember>) -> LiveDeployAdmissionRefusal? {
+fn first_unreadable(observed: std.types.List<gunbc.live_deploy.member_identity.ObservedMember>) -> LiveDeployAdmissionRefusal? {
   fold(observed, init: none, f: (acc, o) =>
     match acc {
-      Present { value: v } => Present { value: v }
-      Absent =>
+      std.optional.Present { value: v } => std.optional.Present { value: v }
+      std.optional.Absent =>
         match o {
-          MemberUnobservable { member: m, cause: c } =>
-            Present { value: LiveDeployUnreadableMember { member: m, cause: c } }
-          MemberObserved { identity: _ } => none
-          MemberAbsentOnHost { member: _ } => none
-          MemberRefusedOnHost { member: _, cause: _ } => none
+          gunbc.live_deploy.member_identity.MemberUnobservable { member: m, cause: c } =>
+            std.optional.Present { value: LiveDeployUnreadableMember { member: m, cause: c } }
+          gunbc.live_deploy.member_identity.MemberObserved { identity: _ } => none
+          gunbc.live_deploy.member_identity.MemberAbsentOnHost { member: _ } => none
+          gunbc.live_deploy.member_identity.MemberRefusedOnHost { member: _, cause: _ } => none
         }
     })
 }
 
 fn first_foreign(
-  target: ReleaseTarget,
-  roster: List<ConvergedMember>,
-  decisions: List<MemberDecision>,
+  target: gunbc.live_deploy.member_identity.ReleaseTarget,
+  roster: std.types.List<gunbc.live_deploy.member_identity.ConvergedMember>,
+  decisions: std.types.List<gunbc.live_deploy.member_identity.MemberDecision>,
 ) -> LiveDeployAdmissionRefusal? {
   fold(decisions, init: none, f: (acc, d) =>
     match acc {
-      Present { value: v } => Present { value: v }
-      Absent =>
+      std.optional.Present { value: v } => std.optional.Present { value: v }
+      std.optional.Absent =>
         if replacement_is_foreign(target: target, roster: roster, d: d) {
-          Present { value: LiveDeployForeignReplacement { member: decision_member(d: d) } }
+          std.optional.Present { value: LiveDeployForeignReplacement { member: gunbc.live_deploy.member_identity.decision_member(d: d) } }
         } else {
           none
         }
@@ -278,38 +197,38 @@ fn first_foreign(
 }
 
 fn admit_live_deploy_member_basis(
-  candidate: CandidateRelease,
-  target: ReleaseTarget,
-  observed: List<ObservedMember>,
-  desired: fn(ConvergedMember) -> MemberIdentity?,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  target: gunbc.live_deploy.member_identity.ReleaseTarget,
+  observed: std.types.List<gunbc.live_deploy.member_identity.ObservedMember>,
+  desired: fn(gunbc.live_deploy.member_identity.ConvergedMember) -> gunbc.live_deploy.member_identity.MemberIdentity?,
 ) -> LiveDeployMemberBasisAdmission {
-  let roster = release_member_roster()
+  let roster = gunbc.live_deploy.member_identity.release_member_roster()
   match first_unreadable(observed: observed) {
-    Present { value: u } => LiveDeployBasisRefused { cause: u }
-    Absent => {
+    std.optional.Present { value: u } => LiveDeployBasisRefused { cause: u }
+    std.optional.Absent => {
       let missing = roster_missing_from_observed(roster: roster, observed: observed)
       if count(missing) > 0 {
         LiveDeployBasisRefused { cause: LiveDeployIncompletePopulation { missing: missing } }
       } else {
-        match desired(Executable) {
-          Absent => LiveDeployBasisRefused {
+        match desired(gunbc.live_deploy.member_identity.Executable) {
+          std.optional.Absent => LiveDeployBasisRefused {
             cause: LiveDeployUnreadableMember {
-              member: Executable,
+              member: gunbc.live_deploy.member_identity.Executable,
               cause: "desired identity unavailable",
             },
           }
-          Present { value: desired_executable } =>
-        match live_deploy_inspect_member(member: Executable, desired: desired_executable, observed: observed) {
-          GoalObservationRefused { subject: s, goal: _, request: _, cause: c } =>
+          std.optional.Present { value: desired_executable } =>
+        match live_deploy_inspect_member(member: gunbc.live_deploy.member_identity.Executable, desired: desired_executable, observed: observed) {
+          std.goal_assessment.GoalObservationRefused { subject: s, goal: _, request: _, cause: c } =>
             LiveDeployBasisRefused { cause: LiveDeployUnreadableMember { member: s, cause: c } }
-          GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: _ } => {
-            let derivation = derive_member_plan(
+          std.goal_assessment.GoalInspected { subject: _, goal: _, request: _, observed: _, assessment: _ } => {
+            let derivation = gunbc.live_deploy.member_identity.derive_member_plan(
               roster: roster,
               desired: desired,
               observed: m =>
                 match observed_of_member(observed: observed, member: m) {
-                  Present { value: o } => o
-                  Absent => MemberUnobservable {
+                  std.optional.Present { value: o } => o
+                  std.optional.Absent => gunbc.live_deploy.member_identity.MemberUnobservable {
                     member: m,
                     cause: "incomplete population reached derivation",
                   },
@@ -317,22 +236,22 @@ fn admit_live_deploy_member_basis(
               target: target,
             )
             match derivation {
-              EffectsRefused { refusals: r } => LiveDeployBasisRefused {
+              gunbc.live_deploy.member_identity.EffectsRefused { refusals: r } => LiveDeployBasisRefused {
                 cause: LiveDeployEffectsRefused { refusals: r },
               }
-              EffectsDerived { plan: plan } => {
-                let decisions = decide_release_members(
+              gunbc.live_deploy.member_identity.EffectsDerived { plan: plan } => {
+                let decisions = gunbc.live_deploy.member_identity.decide_release_members(
                   roster: roster,
                   desired: desired,
                   observed: m =>
                     match observed_of_member(observed: observed, member: m) {
-                      Present { value: o } => o
-                      Absent => MemberUnobservable { member: m, cause: "missing" },
+                      std.optional.Present { value: o } => o
+                      std.optional.Absent => gunbc.live_deploy.member_identity.MemberUnobservable { member: m, cause: "missing" },
                     },
                 )
                 match first_foreign(target: target, roster: roster, decisions: decisions) {
-                  Present { value: f } => LiveDeployBasisRefused { cause: f }
-                  Absent => LiveDeployBasisAdmitted {
+                  std.optional.Present { value: f } => LiveDeployBasisRefused { cause: f }
+                  std.optional.Absent => LiveDeployBasisAdmitted {
                     basis: LiveDeployMemberBasis {
                       candidate: candidate,
                       roster: roster,
@@ -357,45 +276,45 @@ fn live_deploy_admission_refusal_text(cause: LiveDeployAdmissionRefusal) -> Stri
     LiveDeployIncompletePopulation { missing: m } =>
       join(["LiveDeployIncompletePopulation missing=", join(m, ",")], "")
     LiveDeployUnreadableMember { member: m, cause: c } =>
-      join(["LiveDeployUnreadableMember ", converged_member_label(m: m), " — ", c], "")
+      join(["LiveDeployUnreadableMember ", gunbc.live_deploy.member_identity.converged_member_label(m: m), " — ", c], "")
     LiveDeployForeignReplacement { member: m } =>
-      join(["LiveDeployForeignReplacement ", converged_member_label(m: m)], "")
+      join(["LiveDeployForeignReplacement ", gunbc.live_deploy.member_identity.converged_member_label(m: m)], "")
     LiveDeployEffectsRefused { refusals: _ } =>
       "LiveDeployEffectsRefused"
   }
 }
 
-fn observed_member_baseline_row(o: ObservedMember) -> String {
-  observed_member_wire(o: o)
+fn observed_member_baseline_row(o: gunbc.live_deploy.member_identity.ObservedMember) -> String {
+  gunbc.live_deploy.member_identity.observed_member_wire(o: o)
 }
 
-fn live_deploy_member_basis_baseline_rows(basis: LiveDeployMemberBasis) -> List<String> {
+fn live_deploy_member_basis_baseline_rows(basis: LiveDeployMemberBasis) -> std.types.List<String> {
   map(basis.observed, o => observed_member_baseline_row(o: o))
 }
 
 type LiveDeployFleetRequestAdmission
-  = LiveDeployFleetRequestAdmitted { desired: DesiredDeployment, basis: LiveDeployMemberBasis }
+  = LiveDeployFleetRequestAdmitted { desired: gunbc.live_deploy.desired.DesiredDeployment, basis: LiveDeployMemberBasis }
   | LiveDeployFleetRequestUnknownInstance { instance_id: String }
-  | LiveDeployFleetRequestRosterRefused { refusal: DesiredRosterRefusal }
-  | LiveDeployFleetRequestIdentityMismatch { carried: DeclarationRef, rostered: DeclarationRef }
-  | LiveDeployFleetRequestUnitMismatch { carried: NonEmptyStr, rostered: NonEmptyStr }
+  | LiveDeployFleetRequestRosterRefused { refusal: gunbc.live_deploy.desired.DesiredRosterRefusal }
+  | LiveDeployFleetRequestIdentityMismatch { carried: std.decl_ref.DeclarationRef, rostered: std.decl_ref.DeclarationRef }
+  | LiveDeployFleetRequestUnitMismatch { carried: std.types.NonEmptyStr, rostered: std.types.NonEmptyStr }
   | LiveDeployFleetRequestUnitFileUnbound
   | LiveDeployFleetRequestExecutableUnbound
   | LiveDeployFleetRequestBasisRefused { cause: LiveDeployAdmissionRefusal }
 
 type LiveDeployReleaseTargetBind
-  = LiveDeployReleaseTargetBound { target: ReleaseTarget }
+  = LiveDeployReleaseTargetBound { target: gunbc.live_deploy.member_identity.ReleaseTarget }
   | LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestAdmission }
 
 fn bind_release_target_to_desired(
-  row: DesiredDeployment,
-  candidate: CandidateRelease,
-  desired_member: fn(ConvergedMember) -> MemberIdentity?,
+  row: gunbc.live_deploy.desired.DesiredDeployment,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  desired_member: fn(gunbc.live_deploy.member_identity.ConvergedMember) -> gunbc.live_deploy.member_identity.MemberIdentity?,
 ) -> LiveDeployReleaseTargetBind {
-  match desired_member(UnitFile) {
-    Absent => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
-    Present { value: unit_identity } => match unit_identity {
-    UnitFileAt { file } =>
+  match desired_member(gunbc.live_deploy.member_identity.UnitFile) {
+    std.optional.Absent => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
+    std.optional.Present { value: unit_identity } => match unit_identity {
+    gunbc.live_deploy.member_identity.UnitFileAt { file } =>
       if (file.unit as String) != (row.names.unit_name as String) {
         LiveDeployReleaseTargetRefused {
           cause: LiveDeployFleetRequestUnitMismatch {
@@ -404,58 +323,58 @@ fn bind_release_target_to_desired(
           },
         }
       } else {
-        match desired_member(Executable) {
-          Absent => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
-          Present { value: exec_identity } => match exec_identity {
-          ExecutableIdentity { digest } =>
+        match desired_member(gunbc.live_deploy.member_identity.Executable) {
+          std.optional.Absent => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
+          std.optional.Present { value: exec_identity } => match exec_identity {
+          gunbc.live_deploy.member_identity.ExecutableIdentity { digest } =>
             LiveDeployReleaseTargetBound {
-              target: ReleaseTarget {
+              target: gunbc.live_deploy.member_identity.ReleaseTarget {
                 revision: candidate.revision,
                 executable: digest,
                 unit: row.names.unit_name,
               },
             }
           TreeIdentity { tree: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
-          UnitFileAt { file: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
+          gunbc.live_deploy.member_identity.UnitFileAt { file: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
           UnitManagerAt { standing: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
           ProcessAt { process: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
-          RootAt { root: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
-          OidcConfigAt { file: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
-          GitWorkerSubtreeAt { path: _, child: _, standing: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
-          DrainPathUnitAt { unit: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
-          ServeRouteAt { route: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
-          RepositorySharedPostureAt { posture: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
+          gunbc.live_deploy.member_identity.RootAt { root: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
+          gunbc.live_deploy.member_identity.OidcConfigAt { file: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
+          gunbc.live_deploy.member_identity.GitWorkerSubtreeAt { path: _, child: _, standing: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
+          gunbc.live_deploy.member_identity.DrainPathUnitAt { unit: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
+          gunbc.live_deploy.member_identity.ServeRouteAt { route: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
+          gunbc.live_deploy.member_identity.RepositorySharedPostureAt { posture: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
           }
         }
       }
     TreeIdentity { tree: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
-    ExecutableIdentity { digest: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
+    gunbc.live_deploy.member_identity.ExecutableIdentity { digest: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
     UnitManagerAt { standing: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
     ProcessAt { process: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
-    RootAt { root: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
-    OidcConfigAt { file: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
-    GitWorkerSubtreeAt { path: _, child: _, standing: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
-    RepositorySharedPostureAt { posture: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
-    DrainPathUnitAt { unit: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
-    ServeRouteAt { route: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
+    gunbc.live_deploy.member_identity.RootAt { root: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
+    gunbc.live_deploy.member_identity.OidcConfigAt { file: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
+    gunbc.live_deploy.member_identity.GitWorkerSubtreeAt { path: _, child: _, standing: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
+    gunbc.live_deploy.member_identity.RepositorySharedPostureAt { posture: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
+    gunbc.live_deploy.member_identity.DrainPathUnitAt { unit: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
+    gunbc.live_deploy.member_identity.ServeRouteAt { route: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
     }
   }
 }
 
 fn admit_live_deploy_fleet_request(
-  desired: DesiredDeployment,
-  candidate: CandidateRelease,
-  observed: List<ObservedMember>,
-  desired_member: fn(ConvergedMember) -> MemberIdentity?,
+  desired: gunbc.live_deploy.desired.DesiredDeployment,
+  candidate: gunbc.live_deploy.candidate_identity.CandidateRelease,
+  observed: std.types.List<gunbc.live_deploy.member_identity.ObservedMember>,
+  desired_member: fn(gunbc.live_deploy.member_identity.ConvergedMember) -> gunbc.live_deploy.member_identity.MemberIdentity?,
 ) -> LiveDeployFleetRequestAdmission {
-  match bind_desired_selected_identity(desired: desired) {
-    DesiredSelectedIdentityUnknownInstance { instance_id } =>
+  match gunbc.live_deploy.desired.bind_desired_selected_identity(desired: desired) {
+    gunbc.live_deploy.desired.DesiredSelectedIdentityUnknownInstance { instance_id } =>
       LiveDeployFleetRequestUnknownInstance { instance_id: instance_id }
-    DesiredSelectedIdentityRosterRefused { refusal } =>
+    gunbc.live_deploy.desired.DesiredSelectedIdentityRosterRefused { refusal } =>
       LiveDeployFleetRequestRosterRefused { refusal: refusal }
-    DesiredSelectedIdentityMismatch { carried, rostered } =>
+    gunbc.live_deploy.desired.DesiredSelectedIdentityMismatch { carried, rostered } =>
       LiveDeployFleetRequestIdentityMismatch { carried: carried, rostered: rostered }
-    DesiredSelectedIdentityBound { row } =>
+    gunbc.live_deploy.desired.DesiredSelectedIdentityBound { row } =>
       match bind_release_target_to_desired(row: row, candidate: candidate, desired_member: desired_member) {
         LiveDeployReleaseTargetRefused { cause } => cause
         LiveDeployReleaseTargetBound { target } =>

@@ -1,57 +1,49 @@
 module product.printed_chassis.blower_outlet_mount
 
-import std.types { Bool, Int, List, String }
-import std.optional { Present, Absent }
-import std.measure { Micrometer, micrometer, micrometer_count }
-import std.euclidean_geometry { Axis3X, Axis3Y }
-import product.printed_chassis.assembly_geometry { Primitive, AssemblyPart, Metal, FixedFrame, LayOnXY, block, round, part }
-import product.printed_chassis.fit_observations { bfb1012m_received_reading }
-import extdeps.fans.types { RadialBlowerOutlet, RadialBlowerMountingHole }
-import extdeps.fans.delta { delta_bfb1012m_outlet, delta_bfb1012m_outlet_side_hole, delta_bfb1012m_outlet_stub_depth }
 
 type MountEdgeAxis = EdgeAlongX | EdgeAlongY
 type OutletMount { edge: MountEdgeAxis, corner: Int, run: Int, centre: Int, mouth_z: Int, body: Int }
 
-data blower_lug_screw_length: Micrometer = micrometer(count: 10000)
-data blower_lug_screw_head_height: Micrometer = micrometer(count: 1090)
-data blower_lug_arm_thickness: Micrometer = micrometer(count: 4000)
-data blower_lug_arm_margin: Micrometer = micrometer(count: 6000)
-data blower_lug_boss_diameter: Micrometer = micrometer(count: 11000)
-data blower_lug_hole_diameter: Micrometer = micrometer(count: 4500)
+data blower_lug_screw_length: std.measure.Micrometer = std.measure.micrometer(count: 10000)
+data blower_lug_screw_head_height: std.measure.Micrometer = std.measure.micrometer(count: 1090)
+data blower_lug_arm_thickness: std.measure.Micrometer = std.measure.micrometer(count: 4000)
+data blower_lug_arm_margin: std.measure.Micrometer = std.measure.micrometer(count: 6000)
+data blower_lug_boss_diameter: std.measure.Micrometer = std.measure.micrometer(count: 11000)
+data blower_lug_hole_diameter: std.measure.Micrometer = std.measure.micrometer(count: 4500)
 
-fn um(m: Micrometer) -> Int { micrometer_count(m: m) as Int }
+fn um(m: std.measure.Micrometer) -> Int { std.measure.micrometer_count(m: m) as Int }
 
 fn lo(a: Int, b: Int) -> Int { if a < b { a } else { b } }
 fn hi(a: Int, b: Int) -> Int { if a < b { b } else { a } }
 
-fn span_block(x_a: Int, x_b: Int, y_a: Int, y_b: Int, z_a: Int, z_b: Int) -> Primitive {
-  block(w: hi(a: x_a, b: x_b) - lo(a: x_a, b: x_b), h: hi(a: y_a, b: y_b) - lo(a: y_a, b: y_b), d: hi(a: z_a, b: z_b) - lo(a: z_a, b: z_b),
+fn span_block(x_a: Int, x_b: Int, y_a: Int, y_b: Int, z_a: Int, z_b: Int) -> product.printed_chassis.assembly_geometry.Primitive {
+  product.printed_chassis.assembly_geometry.block(w: hi(a: x_a, b: x_b) - lo(a: x_a, b: x_b), h: hi(a: y_a, b: y_b) - lo(a: y_a, b: y_b), d: hi(a: z_a, b: z_b) - lo(a: z_a, b: z_b),
     x: (x_a + x_b) / 2, y: (y_a + y_b) / 2, z: (z_a + z_b) / 2)
 }
 
-fn mount_block(m: OutletMount, e_a: Int, e_b: Int, t_a: Int, t_b: Int, z_a: Int, z_b: Int) -> Primitive {
+fn mount_block(m: OutletMount, e_a: Int, e_b: Int, t_a: Int, t_b: Int, z_a: Int, z_b: Int) -> product.printed_chassis.assembly_geometry.Primitive {
   match m.edge {
     EdgeAlongX => span_block(x_a: e_a, x_b: e_b, y_a: t_a, y_b: t_b, z_a: z_a, z_b: z_b)
     EdgeAlongY => span_block(x_a: t_a, x_b: t_b, y_a: e_a, y_b: e_b, z_a: z_a, z_b: z_b)
   }
 }
 
-fn mount_round(m: OutletMount, diameter: Int, length: Int, e: Int, t: Int, z: Int) -> Primitive {
+fn mount_round(m: OutletMount, diameter: Int, length: Int, e: Int, t: Int, z: Int) -> product.printed_chassis.assembly_geometry.Primitive {
   match m.edge {
-    EdgeAlongX => round(diameter: diameter, length: length, axis: Axis3Y, x: e, y: t, z: z)
-    EdgeAlongY => round(diameter: diameter, length: length, axis: Axis3X, x: t, y: e, z: z)
+    EdgeAlongX => product.printed_chassis.assembly_geometry.round(diameter: diameter, length: length, axis: std.euclidean_geometry.Axis3Y, x: e, y: t, z: z)
+    EdgeAlongY => product.printed_chassis.assembly_geometry.round(diameter: diameter, length: length, axis: std.euclidean_geometry.Axis3X, x: t, y: e, z: z)
   }
 }
 
 fn outlet_mount_unfit() -> String? {
-  let r = bfb1012m_received_reading.value
-  if r.side_hole_lug_flush_with_label_face == false { return Present { value: "the blower's lug is not read flush with its label face, so an arm on that face does not reach it" } }
-  if r.intake_only_on_unlabelled_face == false { return Present { value: "the blower's intake is not read to be on the unlabelled face only, so its label face may not face a wall" } }
-  Absent
+  let r = product.printed_chassis.fit_observations.bfb1012m_received_reading.value
+  if r.side_hole_lug_flush_with_label_face == false { return std.optional.Present { value: "the blower's lug is not read flush with its label face, so an arm on that face does not reach it" } }
+  if r.intake_only_on_unlabelled_face == false { return std.optional.Present { value: "the blower's intake is not read to be on the unlabelled face only, so its label face may not face a wall" } }
+  std.optional.Absent
 }
 
 fn label_normal(m: OutletMount) -> Int {
-  let handed = if bfb1012m_received_reading.value.outlet_at_right_with_label_toward_reader_and_outlet_down { 1 } else { 0 - 1 }
+  let handed = if product.printed_chassis.fit_observations.bfb1012m_received_reading.value.outlet_at_right_with_label_toward_reader_and_outlet_down { 1 } else { 0 - 1 }
   match m.edge { EdgeAlongX => handed * m.run * m.body EdgeAlongY => 0 - handed * m.run * m.body }
 }
 
@@ -59,42 +51,42 @@ fn run_for_label(edge: MountEdgeAxis, body: Int, toward: Int) -> Int {
   if label_normal(m: OutletMount { edge: edge, corner: 0, run: 1, centre: 0, mouth_z: 0, body: body }) == toward { 1 } else { 0 - 1 }
 }
 
-fn housing_half(thickness: Micrometer, tolerance: Micrometer) -> Int { (um(m: thickness) + um(m: tolerance)) / 2 }
+fn housing_half(thickness: std.measure.Micrometer, tolerance: std.measure.Micrometer) -> Int { (um(m: thickness) + um(m: tolerance)) / 2 }
 
-fn frame_end(m: OutletMount) -> Int { m.corner + m.run * um(m: delta_bfb1012m_outlet.frame_along_edge) }
+fn frame_end(m: OutletMount) -> Int { m.corner + m.run * um(m: extdeps.fans.delta.delta_bfb1012m_outlet.frame_along_edge) }
 
 fn opening_edge_lo(m: OutletMount) -> Int {
-  let f = um(m: delta_bfb1012m_outlet.frame_along_edge)
-  let o = um(m: delta_bfb1012m_outlet.opening_along_edge)
+  let f = um(m: extdeps.fans.delta.delta_bfb1012m_outlet.frame_along_edge)
+  let o = um(m: extdeps.fans.delta.delta_bfb1012m_outlet.opening_along_edge)
   lo(a: m.corner + m.run * (f - o) / 2, b: m.corner + m.run * (f + o) / 2)
 }
-fn opening_edge_hi(m: OutletMount) -> Int { opening_edge_lo(m: m) + um(m: delta_bfb1012m_outlet.opening_along_edge) }
-fn opening_half_thickness() -> Int { um(m: delta_bfb1012m_outlet.opening_across_thickness) / 2 }
+fn opening_edge_hi(m: OutletMount) -> Int { opening_edge_lo(m: m) + um(m: extdeps.fans.delta.delta_bfb1012m_outlet.opening_along_edge) }
+fn opening_half_thickness() -> Int { um(m: extdeps.fans.delta.delta_bfb1012m_outlet.opening_across_thickness) / 2 }
 
-fn socket_edge_lo(m: OutletMount, clearance: Micrometer, wall: Micrometer) -> Int { lo(a: m.corner, b: frame_end(m: m)) - um(m: clearance) - um(m: wall) }
-fn socket_edge_hi(m: OutletMount, clearance: Micrometer, wall: Micrometer) -> Int { hi(a: m.corner, b: frame_end(m: m)) + um(m: clearance) + um(m: wall) }
+fn socket_edge_lo(m: OutletMount, clearance: std.measure.Micrometer, wall: std.measure.Micrometer) -> Int { lo(a: m.corner, b: frame_end(m: m)) - um(m: clearance) - um(m: wall) }
+fn socket_edge_hi(m: OutletMount, clearance: std.measure.Micrometer, wall: std.measure.Micrometer) -> Int { hi(a: m.corner, b: frame_end(m: m)) + um(m: clearance) + um(m: wall) }
 
-fn outlet_socket_adds(m: OutletMount, half: Int, clearance: Micrometer, wall: Micrometer, depth: Micrometer) -> List<Primitive> {
+fn outlet_socket_adds(m: OutletMount, half: Int, clearance: std.measure.Micrometer, wall: std.measure.Micrometer, depth: std.measure.Micrometer) -> std.types.List<product.printed_chassis.assembly_geometry.Primitive> {
   let o = half + um(m: clearance) + um(m: wall)
   [mount_block(m: m, e_a: socket_edge_lo(m: m, clearance: clearance, wall: wall), e_b: socket_edge_hi(m: m, clearance: clearance, wall: wall), t_a: m.centre - o, t_b: m.centre + o, z_a: m.mouth_z, z_b: m.mouth_z + m.body * um(m: depth))]
 }
 
-fn outlet_socket_cuts(m: OutletMount, half: Int, clearance: Micrometer, depth: Micrometer) -> List<Primitive> {
+fn outlet_socket_cuts(m: OutletMount, half: Int, clearance: std.measure.Micrometer, depth: std.measure.Micrometer) -> std.types.List<product.printed_chassis.assembly_geometry.Primitive> {
   let c = um(m: clearance)
   [mount_block(m: m, e_a: lo(a: m.corner, b: frame_end(m: m)) - c, e_b: hi(a: m.corner, b: frame_end(m: m)) + c, t_a: m.centre - half - c, t_b: m.centre + half + c, z_a: m.mouth_z, z_b: m.mouth_z + m.body * (um(m: depth) + 1000))]
 }
 
-fn hole_edge(m: OutletMount) -> Int { m.corner + m.run * um(m: delta_bfb1012m_outlet_side_hole.from_outlet_corner) }
-fn hole_z(m: OutletMount) -> Int { m.mouth_z + m.body * um(m: delta_bfb1012m_outlet_side_hole.from_outlet_edge) }
+fn hole_edge(m: OutletMount) -> Int { m.corner + m.run * um(m: extdeps.fans.delta.delta_bfb1012m_outlet_side_hole.from_outlet_corner) }
+fn hole_z(m: OutletMount) -> Int { m.mouth_z + m.body * um(m: extdeps.fans.delta.delta_bfb1012m_outlet_side_hole.from_outlet_edge) }
 
-fn arm_inner(m: OutletMount, half: Int, clearance: Micrometer) -> Int { m.centre + label_normal(m: m) * (half + um(m: clearance)) }
-fn arm_outer(m: OutletMount, half: Int, clearance: Micrometer) -> Int { arm_inner(m: m, half: half, clearance: clearance) + label_normal(m: m) * um(m: blower_lug_arm_thickness) }
+fn arm_inner(m: OutletMount, half: Int, clearance: std.measure.Micrometer) -> Int { m.centre + label_normal(m: m) * (half + um(m: clearance)) }
+fn arm_outer(m: OutletMount, half: Int, clearance: std.measure.Micrometer) -> Int { arm_inner(m: m, half: half, clearance: clearance) + label_normal(m: m) * um(m: blower_lug_arm_thickness) }
 
-fn lug_arm_protrusion(wall: Micrometer) -> Int { um(m: blower_lug_arm_thickness) - um(m: wall) + um(m: blower_lug_screw_head_height) }
+fn lug_arm_protrusion(wall: std.measure.Micrometer) -> Int { um(m: blower_lug_arm_thickness) - um(m: wall) + um(m: blower_lug_screw_head_height) }
 
-fn label_side_stack(clearance: Micrometer) -> Int { um(m: clearance) + um(m: blower_lug_arm_thickness) + um(m: blower_lug_screw_head_height) }
+fn label_side_stack(clearance: std.measure.Micrometer) -> Int { um(m: clearance) + um(m: blower_lug_arm_thickness) + um(m: blower_lug_screw_head_height) }
 
-fn lug_arm_adds(m: OutletMount, half: Int, clearance: Micrometer, wall: Micrometer) -> List<Primitive> {
+fn lug_arm_adds(m: OutletMount, half: Int, clearance: std.measure.Micrometer, wall: std.measure.Micrometer) -> std.types.List<product.printed_chassis.assembly_geometry.Primitive> {
   let margin = um(m: blower_lug_arm_margin)
   let e_start = m.corner - m.run * (um(m: clearance) + um(m: wall))
   let ti = arm_inner(m: m, half: half, clearance: clearance)
@@ -106,24 +98,24 @@ fn lug_arm_adds(m: OutletMount, half: Int, clearance: Micrometer, wall: Micromet
   ]
 }
 
-fn lug_arm_cuts(m: OutletMount, half: Int, clearance: Micrometer) -> List<Primitive> {
+fn lug_arm_cuts(m: OutletMount, half: Int, clearance: std.measure.Micrometer) -> std.types.List<product.printed_chassis.assembly_geometry.Primitive> {
   let ti = arm_inner(m: m, half: half, clearance: clearance)
   let to = arm_outer(m: m, half: half, clearance: clearance)
   [mount_round(m: m, diameter: um(m: blower_lug_hole_diameter), length: um(m: blower_lug_arm_thickness) + um(m: clearance) + 2000, e: hole_edge(m: m), t: (ti + to) / 2, z: hole_z(m: m))]
 }
 
-fn lug_screw_part(m: OutletMount, half: Int, clearance: Micrometer, id: String) -> AssemblyPart {
+fn lug_screw_part(m: OutletMount, half: Int, clearance: std.measure.Micrometer, id: String) -> product.printed_chassis.assembly_geometry.AssemblyPart {
   let n = label_normal(m: m)
   let to = arm_outer(m: m, half: half, clearance: clearance)
   let l = um(m: blower_lug_screw_length)
-  part(id: id, name: "M5 x 10 fan screw, self-tapping into the blower's lug", kind: Metal, scope: FixedFrame,
+  product.printed_chassis.assembly_geometry.part(id: id, name: "M5 x 10 fan screw, self-tapping into the blower's lug", kind: product.printed_chassis.assembly_geometry.Metal, scope: product.printed_chassis.assembly_geometry.FixedFrame,
     adds: [mount_round(m: m, diameter: um(m: blower_lug_hole_diameter), length: l, e: hole_edge(m: m), t: to - n * l / 2, z: hole_z(m: m))],
-    cuts: [], x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: m.body * 30000, plane: LayOnXY,
+    cuts: [], x: 0, y: 0, z: 0, ex: 0, ey: 0, ez: m.body * 30000, plane: product.printed_chassis.assembly_geometry.LayOnXY,
     notes: "Purchased hardware: the operator's M5 x 10 fan screw (head 5.66 mm across, 1.09 mm high), shown at the core of the hole it taps.")
 }
 
-fn housing_boxes(m: OutletMount, half: Int, edge_length: Micrometer, rise: Micrometer) -> List<Primitive> {
-  let stub = um(m: delta_bfb1012m_outlet_stub_depth)
+fn housing_boxes(m: OutletMount, half: Int, edge_length: std.measure.Micrometer, rise: std.measure.Micrometer) -> std.types.List<product.printed_chassis.assembly_geometry.Primitive> {
+  let stub = um(m: extdeps.fans.delta.delta_bfb1012m_outlet_stub_depth)
   [
     mount_block(m: m, e_a: m.corner, e_b: frame_end(m: m), t_a: m.centre - half, t_b: m.centre + half, z_a: m.mouth_z, z_b: m.mouth_z + m.body * stub),
     mount_block(m: m, e_a: m.corner, e_b: m.corner + m.run * um(m: edge_length), t_a: m.centre - half, t_b: m.centre + half, z_a: m.mouth_z + m.body * stub, z_b: m.mouth_z + m.body * um(m: rise)),
@@ -132,5 +124,5 @@ fn housing_boxes(m: OutletMount, half: Int, edge_length: Micrometer, rise: Micro
 
 fn outlet_mount_note() -> String {
   join(["Push the blower's outlet into the socket, label face against the arm, then drive one M5 x 10 fan screw through the arm's hole into the blower's lug (the hole ",
-    to_string(value: um(m: delta_bfb1012m_outlet_side_hole.from_outlet_edge) / 1000), " mm up from the outlet). It cuts its own thread; stop when the head seats."], "")
+    to_string(value: um(m: extdeps.fans.delta.delta_bfb1012m_outlet_side_hole.from_outlet_edge) / 1000), " mm up from the outlet). It cuts its own thread; stop when the head seats."], "")
 }

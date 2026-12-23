@@ -2,6 +2,9 @@
 //! `git ls-files '*.dag'` to the release example with a new output directory.
 //! The input stays read-only. Report uncertain sites and return failure even
 //! though the rest of the tree is available for a compiler rehearsal.
+// A binary entrypoint: it reports each unproven or failed file on stderr while the summary goes
+// to stdout. clippy.toml's disallowed-macros reason admits entrypoints by this allow.
+#![allow(clippy::disallowed_macros)]
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io::{self, BufRead};
@@ -11,9 +14,10 @@ use std::rc::Rc;
 use v1_compiler::{
     cli_run::{declaration_index::LexicalScopes, derived_row_roster},
     std_import_statement::ParsedImportStatements,
+    std_kernel_spelling::kernel_spelling_holds_home,
     std_occurrence_identity::OccurrenceCategory as Category,
     std_types::is_kernel_type,
-    v1_compiler_parse as parse, v1_gunbc_occurrence_binding_parser_walk as walk, v1_rt,
+    v1_compiler_parse as parse, v1_rt,
     v1_std_core::{
         Connective, ExprData, InferredNode, MatchPattern, Node, ParsedModuleItemKind as Item, Token,
     },
@@ -90,6 +94,39 @@ impl Text<'_> {
         None
     }
 
+    // A field binding carries its nested pattern outside Node.children.
+    // Its own span starts at the label or the positional opening paren.
+    fn visit_pattern(&self, pattern: &MatchPattern, start: i64, out: &mut BTreeMap<Span, Role>) {
+        let MatchPattern::VariantPattern {
+            name,
+            field_bindings,
+            ..
+        } = pattern
+        else {
+            return;
+        };
+        let pos = self.at(start);
+        if !name.is_empty() && self.source[pos..].starts_with(name) {
+            out.insert((pos, pos + name.len()), Role::Pattern);
+        }
+        for field in field_bindings.iter() {
+            let Some(child @ MatchPattern::VariantPattern { .. }) = field.match_pattern.as_deref()
+            else {
+                continue;
+            };
+            let index = self
+                .tokens
+                .partition_point(|token| token.span.start < field.span.start);
+            let rest = &self.tokens[index..];
+            let value = match rest {
+                [open, value, ..] if open.text == "(" => value,
+                [_, colon, value, ..] if colon.text == ":" => value,
+                _ => continue,
+            };
+            self.visit_pattern(child, value.span.start, out);
+        }
+    }
+
     fn visit(
         &self,
         n: &Node,
@@ -123,12 +160,8 @@ impl Text<'_> {
                 }
             }
         }
-        // The variant head is a string on MatchPattern. It has no occurrence id.
-        if let Some(MatchPattern::VariantPattern { name, .. }) = n.match_pattern.as_deref() {
-            let start = self.at(n.span.start);
-            if !name.is_empty() && self.source[start..].starts_with(name) {
-                out.insert((start, start + name.len()), Role::Pattern);
-            }
+        if let Some(pattern) = n.match_pattern.as_deref() {
+            self.visit_pattern(pattern, n.span.start, out);
         }
         for (i, c) in n.children.iter().enumerate() {
             let ty = plain && (types || n.name == "requires")
@@ -164,15 +197,18 @@ impl Text<'_> {
 }
 
 fn read(file: &str, source: &str, sites: bool) -> Result<Source, String> {
-    let tokens = walk::tokenize_module(
+    let tokens = v1_compiler::v1_compiler_tokenize::tokenize_module(
         source.to_owned(),
         file.to_owned(),
-        walk::dag_parse_environment(),
+        v1_compiler::extdeps_languages_dag_syntax::dag_parse_environment(),
     );
-    let lines = walk::build_newline_index(file.to_owned(), source.to_owned());
+    let lines = v1_compiler::v1_std_core::build_newline_index(file.to_owned(), source.to_owned());
     let indices = v1_rt::rc_map_insert(v1_rt::rc_empty_map(), file.to_owned(), lines);
-    let parsed =
-        parse::parse_with_table(tokens.clone(), indices.clone(), walk::empty_intern_table());
+    let parsed = parse::parse_with_table(
+        tokens.clone(),
+        indices.clone(),
+        v1_compiler::v1_std_core::empty_intern_table(),
+    );
     let Some(module) = parsed
         .result
         .module
@@ -199,7 +235,7 @@ fn read(file: &str, source: &str, sites: bool) -> Result<Source, String> {
     let extents = parse::parse_import_statement_extents(
         tokens.tokens.clone(),
         indices.clone(),
-        walk::empty_intern_table(),
+        v1_compiler::v1_std_core::empty_intern_table(),
     );
     let ParsedImportStatements::ImportStatementsParsed { statements } = &*extents else {
         return Err("unavailable import spans".into());
@@ -471,6 +507,18 @@ fn rewrite(
                 })
             });
         }
+        // A reexport can lead to a kernel declaration (e.g. Bool via
+        // v2.std.logic). Consult the same owner table as the checker only
+        // after following that path. A foreign homonym stays qualified.
+        if matches!(name, "Int" | "Bool")
+            && *role == Role::Type
+            && homes.len() == 1
+            && homes.first().is_some_and(|owner| {
+                kernel_spelling_holds_home((*owner).to_owned(), name.to_owned())
+            })
+        {
+            continue;
+        }
         if homes.is_empty() {
             // Carry a pre-existing dangling selection with its exact provider.
             // Never turn it into a bare lookup that could select another home.
@@ -666,6 +714,13 @@ fn main() -> Result<(), String> {
                 eprintln!("baseline\t{file}\t{e}");
                 std::borrow::Cow::Borrowed(src.as_str())
             }
+            Ok(p)
+                if !p.imports.is_empty()
+                    && v1_compiler::cli_run::declaration_index::import_syntax_specimen(file) =>
+            {
+                eprintln!("syntax-specimen\t{file}\t{} imports", p.imports.len());
+                std::borrow::Cow::Borrowed(src.as_str())
+            }
             Ok(p) if p.imports.is_empty() => std::borrow::Cow::Borrowed(src.as_str()),
             Ok(p) => match rewrite(file, src, p, &index, &mut c) {
                 Ok(s) => std::borrow::Cow::Owned(s),
@@ -695,4 +750,45 @@ fn main() -> Result<(), String> {
         return Err("review diagnostics before using this output".into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kernel_types_keep_their_spelling_only_at_their_own_declarations() {
+        let providers = [
+            "module std.types\ntype Bool = True | False\n",
+            "module v2.std.logic\nimport std.types { Bool }\n",
+            "module std.integer\ntype Int = Positive | Negative\n",
+            "module v2.std.integer\ntype Int = Positive | Negative\n",
+            "module other\ntype Int = A | B\ntype Bool = C | D\n",
+        ]
+        .map(|s| read("provider.dag", s, false).unwrap().header);
+        let mut index = Index::default();
+        for header in &providers {
+            index.0.insert(("", &header.name), Some(header));
+        }
+        for (module, name, expected) in [
+            ("std.integer", "Int", "Int"),
+            ("v2.std.integer", "Int", "Int"),
+            ("v2.std.logic", "Bool", "Bool"),
+            ("other", "Int", "other.Int"),
+            ("other", "Bool", "other.Bool"),
+        ] {
+            let src = format!(
+                "module client\nimport {module} {{ {name} }}\nfn f(x: {name}) -> {name} {{ x }}\n"
+            );
+            let parsed = read("client.dag", &src, true).unwrap();
+            let mut counts = Counts::default();
+            let result = rewrite("client.dag", &src, &parsed, &index, &mut counts).unwrap();
+            assert_eq!(counts.problems, 0, "{module}");
+            assert!(!result.contains("import "), "{result}");
+            assert!(
+                result.contains(&format!("fn f(x: {expected}) -> {expected} {{ x }}")),
+                "{result}"
+            );
+        }
+    }
 }

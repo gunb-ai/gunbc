@@ -1,293 +1,274 @@
 module test.claim.vllm_runtime_defaults
 
-import std.types { String, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { BasisPoint, basis_point, basis_point_count, byte_size, byte_size_count }
-import extdeps.nvidia.management_library { DeviceMemoryObservation, TorchDeviceMemoryObserved, NvmlDeviceMemoryUnsupportedOnUnifiedMemory }
-import extdeps.vllm.server { vllm_source_revision }
-import extdeps.vllm.runtime_defaults {
-  ModelledVllmDefaultsRevision, Vllm487ecf187, Vllm1967a5627,
-  defaults_source_revision, defaults_gpu_utilization, defaults_authority,
-  VllmDefaultsResolution, VllmDefaultsKnown, VllmDefaultsUnestablished, vllm_runtime_defaults_for,
-  VllmMemoryRequest,
-  ResolvedVllmMemoryPolicy, KvBytesMode, AutoProfiledMode, MemoryResolutionRefused,
-  VllmResolutionOrigin, ExplicitArgument,
-  ExpectedFromClaimedSourceRevision, PredictedForBoundImage,
-  VllmConfigField, GpuMemoryUtilizationField, KvCacheMemoryBytesField, EnablePrefixCachingField,
-  resolve_vllm_memory_policy, vllm_requested_envelope_bytes,
-  VllmPrefixCachingRequest, PrefixCachingOmitted, PrefixCachingExplicit,
-  ResolvedVllmPrefixCaching, PrefixCachingResolved, PrefixCachingUnresolvable,
-  resolve_vllm_prefix_caching,
-}
 
-data w_spark_total_bytes_count: Nat = 130662027264
+data w_spark_total_bytes_count: std.nat.Nat = 130662027264
 
-data w_device_observation: DeviceMemoryObservation = TorchDeviceMemoryObserved { bytes: w_spark_total_bytes_count }
+data w_device_observation: extdeps.nvidia.management_library.DeviceMemoryObservation = extdeps.nvidia.management_library.TorchDeviceMemoryObserved { bytes: w_spark_total_bytes_count }
 
-data w_device_unread: DeviceMemoryObservation = NvmlDeviceMemoryUnsupportedOnUnifiedMemory {
-  device_name: "NVIDIA GB10" as NonEmptyStr,
-  error: "NVMLError_NotSupported raised by nvmlDeviceGetMemoryInfo" as NonEmptyStr,
+data w_device_unread: extdeps.nvidia.management_library.DeviceMemoryObservation = extdeps.nvidia.management_library.NvmlDeviceMemoryUnsupportedOnUnifiedMemory {
+  device_name: "NVIDIA GB10" as std.types.NonEmptyStr,
+  error: "NVMLError_NotSupported raised by nvmlDeviceGetMemoryInfo" as std.types.NonEmptyStr,
 }
 
 test fn an_omitted_memory_request_resolves_to_the_revisions_own_default() -> Bool {
-  match resolve_vllm_memory_policy(
-    request: VllmMemoryRequest { utilization: none, kv_cache_bytes: none },
+  match extdeps.vllm.runtime_defaults.resolve_vllm_memory_policy(
+    request: (extdeps.vllm.engine_args.VllmMemoryRequest { utilization: none, kv_cache_bytes: none }),
     device_total: w_device_observation,
-    defaults: VllmDefaultsKnown { revision: Vllm487ecf187 },
+    defaults: (extdeps.vllm.runtime_defaults.VllmDefaultsKnown { revision: extdeps.vllm.runtime_defaults.Vllm487ecf187 }),
   ) {
-    KvBytesMode { bytes_per_rank: _, origin: _, noncausal_utilization: _ } => false
-    MemoryResolutionRefused { cause: _ } => false
-    AutoProfiledMode { utilization: u, origin: o, requested_envelope_bytes: _ } =>
-      basis_point_count(bp: u) == 9200 && w_origin_is_runtime_default(o: o)
+    extdeps.vllm.runtime_defaults.KvBytesMode { bytes_per_rank: _, origin: _, noncausal_utilization: _ } => false
+    extdeps.vllm.runtime_defaults.MemoryResolutionRefused { cause: _ } => false
+    extdeps.vllm.runtime_defaults.AutoProfiledMode { utilization: u, origin: o, requested_envelope_bytes: _ } =>
+      std.measure.basis_point_count(bp: u) == 9200 && w_origin_is_runtime_default(o: o)
   }
 }
 
-fn w_origin_is_runtime_default(o: VllmResolutionOrigin) -> Bool {
+fn w_origin_is_runtime_default(o: extdeps.vllm.runtime_defaults.VllmResolutionOrigin) -> Bool {
   match o {
-    ExplicitArgument { field: _ } => false
-    ExpectedFromClaimedSourceRevision { source_revision: _, field: f } => f == GpuMemoryUtilizationField
-    PredictedForBoundImage { image_digest: _, source_revision: _, binding_evidence: _, field: f } => f == GpuMemoryUtilizationField
+    extdeps.vllm.runtime_defaults.ExplicitArgument { field: _ } => false
+    extdeps.vllm.runtime_defaults.ExpectedFromClaimedSourceRevision { source_revision: _, field: f } => f == extdeps.vllm.runtime_defaults.GpuMemoryUtilizationField
+    extdeps.vllm.runtime_defaults.PredictedForBoundImage { image_digest: _, source_revision: _, binding_evidence: _, field: f } => f == extdeps.vllm.runtime_defaults.GpuMemoryUtilizationField
   }
 }
 
-fn w_origin_is_explicit(o: VllmResolutionOrigin) -> Bool {
+fn w_origin_is_explicit(o: extdeps.vllm.runtime_defaults.VllmResolutionOrigin) -> Bool {
   match o {
-    ExplicitArgument { field: _ } => true
-    ExpectedFromClaimedSourceRevision { source_revision: _, field: _ } => false
-    PredictedForBoundImage { image_digest: _, source_revision: _, binding_evidence: _, field: _ } => false
+    extdeps.vllm.runtime_defaults.ExplicitArgument { field: _ } => true
+    extdeps.vllm.runtime_defaults.ExpectedFromClaimedSourceRevision { source_revision: _, field: _ } => false
+    extdeps.vllm.runtime_defaults.PredictedForBoundImage { image_digest: _, source_revision: _, binding_evidence: _, field: _ } => false
   }
 }
 
 test fn an_explicit_utilization_overrides_the_revision_default() -> Bool {
-  match resolve_vllm_memory_policy(
-    request: VllmMemoryRequest { utilization: Present { value: basis_point(count: 8200) }, kv_cache_bytes: none },
+  match extdeps.vllm.runtime_defaults.resolve_vllm_memory_policy(
+    request: (extdeps.vllm.engine_args.VllmMemoryRequest { utilization: Present { value: std.measure.basis_point(count: 8200) }, kv_cache_bytes: none }),
     device_total: w_device_observation,
-    defaults: VllmDefaultsKnown { revision: Vllm487ecf187 },
+    defaults: (extdeps.vllm.runtime_defaults.VllmDefaultsKnown { revision: extdeps.vllm.runtime_defaults.Vllm487ecf187 }),
   ) {
-    KvBytesMode { bytes_per_rank: _, origin: _, noncausal_utilization: _ } => false
-    MemoryResolutionRefused { cause: _ } => false
-    AutoProfiledMode { utilization: u, origin: o, requested_envelope_bytes: _ } =>
-      basis_point_count(bp: u) == 8200 && w_origin_is_explicit(o: o)
+    extdeps.vllm.runtime_defaults.KvBytesMode { bytes_per_rank: _, origin: _, noncausal_utilization: _ } => false
+    extdeps.vllm.runtime_defaults.MemoryResolutionRefused { cause: _ } => false
+    extdeps.vllm.runtime_defaults.AutoProfiledMode { utilization: u, origin: o, requested_envelope_bytes: _ } =>
+      std.measure.basis_point_count(bp: u) == 8200 && w_origin_is_explicit(o: o)
   }
 }
 
 test fn explicit_kv_bytes_supersede_utilization_entirely() -> Bool {
-  match resolve_vllm_memory_policy(
-    request: VllmMemoryRequest { utilization: none, kv_cache_bytes: Present { value: byte_size(count: 26572776960) } },
+  match extdeps.vllm.runtime_defaults.resolve_vllm_memory_policy(
+    request: (extdeps.vllm.engine_args.VllmMemoryRequest { utilization: none, kv_cache_bytes: Present { value: std.measure.byte_size(count: 26572776960) } }),
     device_total: w_device_observation,
-    defaults: VllmDefaultsKnown { revision: Vllm487ecf187 },
+    defaults: (extdeps.vllm.runtime_defaults.VllmDefaultsKnown { revision: extdeps.vllm.runtime_defaults.Vllm487ecf187 }),
   ) {
-    AutoProfiledMode { utilization: _, origin: _, requested_envelope_bytes: _ } => false
-    MemoryResolutionRefused { cause: _ } => false
-    KvBytesMode { bytes_per_rank: b, origin: o, noncausal_utilization: _ } =>
-      byte_size_count(b: b) == 26572776960 && w_origin_is_explicit(o: o)
+    extdeps.vllm.runtime_defaults.AutoProfiledMode { utilization: _, origin: _, requested_envelope_bytes: _ } => false
+    extdeps.vllm.runtime_defaults.MemoryResolutionRefused { cause: _ } => false
+    extdeps.vllm.runtime_defaults.KvBytesMode { bytes_per_rank: b, origin: o, noncausal_utilization: _ } =>
+      std.measure.byte_size_count(b: b) == 26572776960 && w_origin_is_explicit(o: o)
   }
 }
 
 test fn an_omission_against_an_unmodelled_revision_refuses() -> Bool {
-  match resolve_vllm_memory_policy(
-    request: VllmMemoryRequest { utilization: none, kv_cache_bytes: none },
+  match extdeps.vllm.runtime_defaults.resolve_vllm_memory_policy(
+    request: (extdeps.vllm.engine_args.VllmMemoryRequest { utilization: none, kv_cache_bytes: none }),
     device_total: w_device_observation,
-    defaults: vllm_runtime_defaults_for(revision: vllm_source_revision(
-      repository: "github.com/vllm-project/vllm" as NonEmptyStr,
-      full_revision: "0000000000000000000000000000000000000000" as NonEmptyStr,
+    defaults: extdeps.vllm.runtime_defaults.vllm_runtime_defaults_for(revision: extdeps.vllm.server.vllm_source_revision(
+      repository: "github.com/vllm-project/vllm" as std.types.NonEmptyStr,
+      full_revision: "0000000000000000000000000000000000000000" as std.types.NonEmptyStr,
     )),
   ) {
-    AutoProfiledMode { utilization: _, origin: _, requested_envelope_bytes: _ } => false
-    KvBytesMode { bytes_per_rank: _, origin: _, noncausal_utilization: _ } => false
-    MemoryResolutionRefused { cause: _ } => true
+    extdeps.vllm.runtime_defaults.AutoProfiledMode { utilization: _, origin: _, requested_envelope_bytes: _ } => false
+    extdeps.vllm.runtime_defaults.KvBytesMode { bytes_per_rank: _, origin: _, noncausal_utilization: _ } => false
+    extdeps.vllm.runtime_defaults.MemoryResolutionRefused { cause: _ } => true
   }
 }
 
 test fn both_modelled_revisions_resolve_to_their_own_row() -> Bool {
-  w_resolves_known(r: Vllm487ecf187) && w_resolves_known(r: Vllm1967a5627)
+  w_resolves_known(r: extdeps.vllm.runtime_defaults.Vllm487ecf187) && w_resolves_known(r: extdeps.vllm.runtime_defaults.Vllm1967a5627)
 }
 
-fn w_resolves_known(r: ModelledVllmDefaultsRevision) -> Bool {
-  match vllm_runtime_defaults_for(revision: defaults_source_revision(r: r)) {
-    VllmDefaultsUnestablished { revision: _ } => false
-    VllmDefaultsKnown { revision: got } =>
-      (defaults_source_revision(r: got)).full_revision as String == (defaults_source_revision(r: r)).full_revision as String
+fn w_resolves_known(r: extdeps.vllm.runtime_defaults.ModelledVllmDefaultsRevision) -> Bool {
+  match extdeps.vllm.runtime_defaults.vllm_runtime_defaults_for(revision: extdeps.vllm.runtime_defaults.defaults_source_revision(r: r)) {
+    extdeps.vllm.runtime_defaults.VllmDefaultsUnestablished { revision: _ } => false
+    extdeps.vllm.runtime_defaults.VllmDefaultsKnown { revision: got } =>
+      (extdeps.vllm.runtime_defaults.defaults_source_revision(r: got)).full_revision as String == (extdeps.vllm.runtime_defaults.defaults_source_revision(r: r)).full_revision as String
   }
 }
 
 test fn each_revision_cites_its_own_source_file() -> Bool {
-  w_authority_names_own_revision(r: Vllm487ecf187) && w_authority_names_own_revision(r: Vllm1967a5627)
+  w_authority_names_own_revision(r: extdeps.vllm.runtime_defaults.Vllm487ecf187) && w_authority_names_own_revision(r: extdeps.vllm.runtime_defaults.Vllm1967a5627)
 }
 
-fn w_authority_names_own_revision(r: ModelledVllmDefaultsRevision) -> Bool {
+fn w_authority_names_own_revision(r: extdeps.vllm.runtime_defaults.ModelledVllmDefaultsRevision) -> Bool {
   string_contains(
-    s: (defaults_authority(r: r)).uri.locator,
-    pattern: (defaults_source_revision(r: r)).full_revision as String)
+    s: (extdeps.vllm.runtime_defaults.defaults_authority(r: r)).uri.locator,
+    pattern: (extdeps.vllm.runtime_defaults.defaults_source_revision(r: r)).full_revision as String)
 }
 
 test fn the_two_revisions_agree_on_utilisation_by_comparison_not_by_sharing() -> Bool {
-  basis_point_count(bp: defaults_gpu_utilization(r: Vllm487ecf187))
-    == basis_point_count(bp: defaults_gpu_utilization(r: Vllm1967a5627))
+  std.measure.basis_point_count(bp: extdeps.vllm.runtime_defaults.defaults_gpu_utilization(r: extdeps.vllm.runtime_defaults.Vllm487ecf187))
+    == std.measure.basis_point_count(bp: extdeps.vllm.runtime_defaults.defaults_gpu_utilization(r: extdeps.vllm.runtime_defaults.Vllm1967a5627))
 }
 
 test fn the_requested_envelope_ceils_as_upstream_does() -> Bool {
-  byte_size_count(b: vllm_requested_envelope_bytes(
-    device_total: byte_size(count: w_spark_total_bytes_count),
-    utilization: basis_point(count: 9200),
+  std.measure.byte_size_count(b: extdeps.vllm.runtime_defaults.vllm_requested_envelope_bytes(
+    device_total: std.measure.byte_size(count: w_spark_total_bytes_count),
+    utilization: std.measure.basis_point(count: 9200),
   )) == 120209065083
 }
 
 test fn a_non_divisible_product_rounds_up_not_down() -> Bool {
-  byte_size_count(b: vllm_requested_envelope_bytes(
-    device_total: byte_size(count: 7),
-    utilization: basis_point(count: 9200),
+  std.measure.byte_size_count(b: extdeps.vllm.runtime_defaults.vllm_requested_envelope_bytes(
+    device_total: std.measure.byte_size(count: 7),
+    utilization: std.measure.basis_point(count: 9200),
   )) == 7
 }
 
 test fn both_explicit_arguments_resolve_to_kv_bytes_with_the_fraction_retained() -> Bool {
-  match resolve_vllm_memory_policy(
-    request: VllmMemoryRequest {
-      utilization: Present { value: basis_point(count: 8200) },
-      kv_cache_bytes: Present { value: byte_size(count: 26572776960) },
-    },
+  match extdeps.vllm.runtime_defaults.resolve_vllm_memory_policy(
+    request: (extdeps.vllm.engine_args.VllmMemoryRequest {
+      utilization: Present { value: std.measure.basis_point(count: 8200) },
+      kv_cache_bytes: Present { value: std.measure.byte_size(count: 26572776960) },
+    }),
     device_total: w_device_observation,
-    defaults: VllmDefaultsKnown { revision: Vllm487ecf187 },
+    defaults: (extdeps.vllm.runtime_defaults.VllmDefaultsKnown { revision: extdeps.vllm.runtime_defaults.Vllm487ecf187 }),
   ) {
-    AutoProfiledMode { utilization: _, origin: _, requested_envelope_bytes: _ } => false
-    MemoryResolutionRefused { cause: _ } => false
-    KvBytesMode { bytes_per_rank: b, origin: _, noncausal_utilization: nc } =>
-      byte_size_count(b: b) == 26572776960 && w_retained_fraction_is(nc: nc, expected: 8200)
+    extdeps.vllm.runtime_defaults.AutoProfiledMode { utilization: _, origin: _, requested_envelope_bytes: _ } => false
+    extdeps.vllm.runtime_defaults.MemoryResolutionRefused { cause: _ } => false
+    extdeps.vllm.runtime_defaults.KvBytesMode { bytes_per_rank: b, origin: _, noncausal_utilization: nc } =>
+      std.measure.byte_size_count(b: b) == 26572776960 && w_retained_fraction_is(nc: nc, expected: 8200)
   }
 }
 
-fn w_retained_fraction_is(nc: BasisPoint?, expected: Nat) -> Bool {
+fn w_retained_fraction_is(nc: std.measure.BasisPoint?, expected: std.nat.Nat) -> Bool {
   match nc {
     Absent => false
-    Present { value: f } => basis_point_count(bp: f) == expected
+    Present { value: f } => std.measure.basis_point_count(bp: f) == expected
   }
 }
 
 test fn a_different_fraction_yields_a_different_envelope() -> Bool {
-  byte_size_count(b: vllm_requested_envelope_bytes(
-    device_total: byte_size(count: w_spark_total_bytes_count),
-    utilization: basis_point(count: 8200),
-  )) < byte_size_count(b: vllm_requested_envelope_bytes(
-    device_total: byte_size(count: w_spark_total_bytes_count),
-    utilization: basis_point(count: 9200),
+  std.measure.byte_size_count(b: extdeps.vllm.runtime_defaults.vllm_requested_envelope_bytes(
+    device_total: std.measure.byte_size(count: w_spark_total_bytes_count),
+    utilization: std.measure.basis_point(count: 8200),
+  )) < std.measure.byte_size_count(b: extdeps.vllm.runtime_defaults.vllm_requested_envelope_bytes(
+    device_total: std.measure.byte_size(count: w_spark_total_bytes_count),
+    utilization: std.measure.basis_point(count: 9200),
   ))
 }
 
 test fn omitted_prefix_caching_resolves_enabled_from_the_revision() -> Bool {
-  match resolve_vllm_prefix_caching(
-    request: PrefixCachingOmitted,
-    defaults: VllmDefaultsKnown { revision: Vllm487ecf187 },
+  match extdeps.vllm.runtime_defaults.resolve_vllm_prefix_caching(
+    request: extdeps.vllm.engine_args.PrefixCachingOmitted,
+    defaults: (extdeps.vllm.runtime_defaults.VllmDefaultsKnown { revision: extdeps.vllm.runtime_defaults.Vllm487ecf187 }),
   ) {
-    PrefixCachingUnresolvable { cause: _ } => false
-    PrefixCachingResolved { enabled: e, origin: o } => e && w_origin_is_runtime_default_named(o: o)
+    extdeps.vllm.runtime_defaults.PrefixCachingUnresolvable { cause: _ } => false
+    extdeps.vllm.runtime_defaults.PrefixCachingResolved { enabled: e, origin: o } => e && w_origin_is_runtime_default_named(o: o)
   }
 }
 
-fn w_origin_is_runtime_default_named(o: VllmResolutionOrigin) -> Bool {
+fn w_origin_is_runtime_default_named(o: extdeps.vllm.runtime_defaults.VllmResolutionOrigin) -> Bool {
   match o {
-    ExplicitArgument { field: _ } => false
-    ExpectedFromClaimedSourceRevision { source_revision: _, field: f } => f == EnablePrefixCachingField
-    PredictedForBoundImage { image_digest: _, source_revision: _, binding_evidence: _, field: f } => f == EnablePrefixCachingField
+    extdeps.vllm.runtime_defaults.ExplicitArgument { field: _ } => false
+    extdeps.vllm.runtime_defaults.ExpectedFromClaimedSourceRevision { source_revision: _, field: f } => f == extdeps.vllm.runtime_defaults.EnablePrefixCachingField
+    extdeps.vllm.runtime_defaults.PredictedForBoundImage { image_digest: _, source_revision: _, binding_evidence: _, field: f } => f == extdeps.vllm.runtime_defaults.EnablePrefixCachingField
   }
 }
 
 test fn prefix_caching_against_an_unmodelled_revision_is_unresolvable() -> Bool {
-  match resolve_vllm_prefix_caching(
-    request: PrefixCachingOmitted,
-    defaults: vllm_runtime_defaults_for(revision: vllm_source_revision(
-      repository: "github.com/vllm-project/vllm" as NonEmptyStr,
-      full_revision: "0000000000000000000000000000000000000000" as NonEmptyStr,
+  match extdeps.vllm.runtime_defaults.resolve_vllm_prefix_caching(
+    request: extdeps.vllm.engine_args.PrefixCachingOmitted,
+    defaults: extdeps.vllm.runtime_defaults.vllm_runtime_defaults_for(revision: extdeps.vllm.server.vllm_source_revision(
+      repository: "github.com/vllm-project/vllm" as std.types.NonEmptyStr,
+      full_revision: "0000000000000000000000000000000000000000" as std.types.NonEmptyStr,
     )),
   ) {
-    PrefixCachingResolved { enabled: _, origin: _ } => false
-    PrefixCachingUnresolvable { cause: _ } => true
+    extdeps.vllm.runtime_defaults.PrefixCachingResolved { enabled: _, origin: _ } => false
+    extdeps.vllm.runtime_defaults.PrefixCachingUnresolvable { cause: _ } => true
   }
 }
 
-fn w_is_refused(p: ResolvedVllmMemoryPolicy) -> Bool {
+fn w_is_refused(p: extdeps.vllm.runtime_defaults.ResolvedVllmMemoryPolicy) -> Bool {
   match p {
-    MemoryResolutionRefused { cause: _ } => true
-    KvBytesMode { bytes_per_rank: _, origin: _, noncausal_utilization: _ } => false
-    AutoProfiledMode { utilization: _, origin: _, requested_envelope_bytes: _ } => false
+    extdeps.vllm.runtime_defaults.MemoryResolutionRefused { cause: _ } => true
+    extdeps.vllm.runtime_defaults.KvBytesMode { bytes_per_rank: _, origin: _, noncausal_utilization: _ } => false
+    extdeps.vllm.runtime_defaults.AutoProfiledMode { utilization: _, origin: _, requested_envelope_bytes: _ } => false
   }
 }
 
 test fn a_zero_utilization_is_refused() -> Bool {
-  w_is_refused(p: resolve_vllm_memory_policy(
-    request: VllmMemoryRequest { utilization: Present { value: basis_point(count: 0) }, kv_cache_bytes: none },
+  w_is_refused(p: extdeps.vllm.runtime_defaults.resolve_vllm_memory_policy(
+    request: extdeps.vllm.engine_args.VllmMemoryRequest { utilization: Present { value: std.measure.basis_point(count: 0) }, kv_cache_bytes: none },
     device_total: w_device_observation,
-    defaults: VllmDefaultsKnown { revision: Vllm487ecf187 },
+    defaults: extdeps.vllm.runtime_defaults.VllmDefaultsKnown { revision: extdeps.vllm.runtime_defaults.Vllm487ecf187 },
   ))
 }
 
 test fn a_utilization_above_the_whole_device_is_refused() -> Bool {
-  w_is_refused(p: resolve_vllm_memory_policy(
-    request: VllmMemoryRequest { utilization: Present { value: basis_point(count: 15000) }, kv_cache_bytes: none },
+  w_is_refused(p: extdeps.vllm.runtime_defaults.resolve_vllm_memory_policy(
+    request: extdeps.vllm.engine_args.VllmMemoryRequest { utilization: Present { value: std.measure.basis_point(count: 15000) }, kv_cache_bytes: none },
     device_total: w_device_observation,
-    defaults: VllmDefaultsKnown { revision: Vllm487ecf187 },
+    defaults: extdeps.vllm.runtime_defaults.VllmDefaultsKnown { revision: extdeps.vllm.runtime_defaults.Vllm487ecf187 },
   ))
 }
 
 test fn an_invalid_utilization_beside_valid_kv_bytes_is_still_refused() -> Bool {
-  w_is_refused(p: resolve_vllm_memory_policy(
-    request: VllmMemoryRequest {
-      utilization: Present { value: basis_point(count: 15000) },
-      kv_cache_bytes: Present { value: byte_size(count: 23372437156) },
+  w_is_refused(p: extdeps.vllm.runtime_defaults.resolve_vllm_memory_policy(
+    request: extdeps.vllm.engine_args.VllmMemoryRequest {
+      utilization: Present { value: std.measure.basis_point(count: 15000) },
+      kv_cache_bytes: Present { value: std.measure.byte_size(count: 23372437156) },
     },
     device_total: w_device_observation,
-    defaults: VllmDefaultsKnown { revision: Vllm487ecf187 },
+    defaults: extdeps.vllm.runtime_defaults.VllmDefaultsKnown { revision: extdeps.vllm.runtime_defaults.Vllm487ecf187 },
   ))
 }
 
 test fn zero_kv_bytes_falls_through_to_profiling_rather_than_configuring_an_empty_cache() -> Bool {
-  match resolve_vllm_memory_policy(
-    request: VllmMemoryRequest {
-      utilization: Present { value: basis_point(count: 9200) },
-      kv_cache_bytes: Present { value: byte_size(count: 0) },
-    },
+  match extdeps.vllm.runtime_defaults.resolve_vllm_memory_policy(
+    request: (extdeps.vllm.engine_args.VllmMemoryRequest {
+      utilization: Present { value: std.measure.basis_point(count: 9200) },
+      kv_cache_bytes: Present { value: std.measure.byte_size(count: 0) },
+    }),
     device_total: w_device_observation,
-    defaults: VllmDefaultsKnown { revision: Vllm487ecf187 },
+    defaults: (extdeps.vllm.runtime_defaults.VllmDefaultsKnown { revision: extdeps.vllm.runtime_defaults.Vllm487ecf187 }),
   ) {
-    KvBytesMode { bytes_per_rank: _, origin: _, noncausal_utilization: _ } => false
-    MemoryResolutionRefused { cause: _ } => false
-    AutoProfiledMode { utilization: u, origin: _, requested_envelope_bytes: _ } => basis_point_count(bp: u) == 9200
+    extdeps.vllm.runtime_defaults.KvBytesMode { bytes_per_rank: _, origin: _, noncausal_utilization: _ } => false
+    extdeps.vllm.runtime_defaults.MemoryResolutionRefused { cause: _ } => false
+    extdeps.vllm.runtime_defaults.AutoProfiledMode { utilization: u, origin: _, requested_envelope_bytes: _ } => std.measure.basis_point_count(bp: u) == 9200
   }
 }
 
 test fn positive_kv_bytes_still_take_the_explicit_arm() -> Bool {
-  match resolve_vllm_memory_policy(
-    request: VllmMemoryRequest {
+  match extdeps.vllm.runtime_defaults.resolve_vllm_memory_policy(
+    request: (extdeps.vllm.engine_args.VllmMemoryRequest {
       utilization: none,
-      kv_cache_bytes: Present { value: byte_size(count: 23372437156) },
-    },
+      kv_cache_bytes: Present { value: std.measure.byte_size(count: 23372437156) },
+    }),
     device_total: w_device_observation,
-    defaults: VllmDefaultsKnown { revision: Vllm487ecf187 },
+    defaults: (extdeps.vllm.runtime_defaults.VllmDefaultsKnown { revision: extdeps.vllm.runtime_defaults.Vllm487ecf187 }),
   ) {
-    KvBytesMode { bytes_per_rank: b, origin: _, noncausal_utilization: _ } => byte_size_count(b: b) == 23372437156
-    MemoryResolutionRefused { cause: _ } => false
-    AutoProfiledMode { utilization: _, origin: _, requested_envelope_bytes: _ } => false
+    extdeps.vllm.runtime_defaults.KvBytesMode { bytes_per_rank: b, origin: _, noncausal_utilization: _ } => std.measure.byte_size_count(b: b) == 23372437156
+    extdeps.vllm.runtime_defaults.MemoryResolutionRefused { cause: _ } => false
+    extdeps.vllm.runtime_defaults.AutoProfiledMode { utilization: _, origin: _, requested_envelope_bytes: _ } => false
   }
 }
 
 test fn an_unread_device_refuses_rather_than_sizing_against_a_guess() -> Bool {
-  w_is_refused(p: resolve_vllm_memory_policy(
-    request: VllmMemoryRequest { utilization: none, kv_cache_bytes: none },
+  w_is_refused(p: extdeps.vllm.runtime_defaults.resolve_vllm_memory_policy(
+    request: extdeps.vllm.engine_args.VllmMemoryRequest { utilization: none, kv_cache_bytes: none },
     device_total: w_device_unread,
-    defaults: VllmDefaultsKnown { revision: Vllm487ecf187 },
+    defaults: extdeps.vllm.runtime_defaults.VllmDefaultsKnown { revision: extdeps.vllm.runtime_defaults.Vllm487ecf187 },
   ))
 }
 
 test fn an_explicit_utilization_against_an_unmodelled_revision_resolves() -> Bool {
-  match resolve_vllm_memory_policy(
-    request: VllmMemoryRequest { utilization: Present { value: basis_point(count: 9200) }, kv_cache_bytes: none },
+  match extdeps.vllm.runtime_defaults.resolve_vllm_memory_policy(
+    request: (extdeps.vllm.engine_args.VllmMemoryRequest { utilization: Present { value: std.measure.basis_point(count: 9200) }, kv_cache_bytes: none }),
     device_total: w_device_observation,
-    defaults: VllmDefaultsUnestablished { revision: vllm_source_revision(
-      repository: "github.com/vllm-project/vllm" as NonEmptyStr,
-      full_revision: "0000000000000000000000000000000000000000" as NonEmptyStr,
-    ) },
+    defaults: (extdeps.vllm.runtime_defaults.VllmDefaultsUnestablished { revision: extdeps.vllm.server.vllm_source_revision(
+      repository: "github.com/vllm-project/vllm" as std.types.NonEmptyStr,
+      full_revision: "0000000000000000000000000000000000000000" as std.types.NonEmptyStr,
+    ) }),
   ) {
-    AutoProfiledMode { utilization: u, origin: _, requested_envelope_bytes: _ } => basis_point_count(bp: u) == 9200
-    KvBytesMode { bytes_per_rank: _, origin: _, noncausal_utilization: _ } => false
-    MemoryResolutionRefused { cause: _ } => false
+    extdeps.vllm.runtime_defaults.AutoProfiledMode { utilization: u, origin: _, requested_envelope_bytes: _ } => std.measure.basis_point_count(bp: u) == 9200
+    extdeps.vllm.runtime_defaults.KvBytesMode { bytes_per_rank: _, origin: _, noncausal_utilization: _ } => false
+    extdeps.vllm.runtime_defaults.MemoryResolutionRefused { cause: _ } => false
   }
 }

@@ -1,87 +1,78 @@
 module gunbc.fleet.fleet_host_power
 
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
-import std.types { NonEmptyStr, Bool, Int, List }
-import std.measure { Watt, watt, watt_count }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import product.host_identity { HostIdentity }
-import product.placement_supply { PhysicalAssetIdentity }
-import gunbc.fleet.fleet_host_assembly {
-  srv1_assembly_as_measured, srv2_assembly_as_measured, srv3_assembly_as_measured, srv4_assembly_as_measured,
-}
 
 type PowerProvenance
   = MeasuredOnHost {
       sample_count: Int
-      sensor: NonEmptyStr
-      observed_on: NonEmptyStr
+      sensor: std.types.NonEmptyStr
+      observed_on: std.types.NonEmptyStr
     }
   | InferredFromSimilarBuild {
-      basis_host: NonEmptyStr
-      basis_reason: NonEmptyStr
+      basis_host: std.types.NonEmptyStr
+      basis_reason: std.types.NonEmptyStr
     }
 
 type HostPowerProfile {
-  host: HostIdentity
-  draw: Watt
+  host: product.host_identity.HostIdentity
+  draw: std.measure.Watt
   provenance: PowerProvenance
-  applies_to: List<PhysicalAssetIdentity>
+  applies_to: std.types.List<product.placement_supply.PhysicalAssetIdentity>
 }
 
-data srv1_observed_draw_note: NonEmptyStr = "Five samples at two-second intervals on srv1, 2026-09-05, from /sys/class/hwmon/hwmon1 power1_input + power2_input (sensor apm_xgene): 100, 93, 95, 94, 89 W, mean 94 W, taken while the one-minute load average was 42.77 across 128 cores. This is a single loaded operating point, NOT an idle-to-peak envelope and NOT a duty-cycle average."
+data srv1_observed_draw_note: std.types.NonEmptyStr = "Five samples at two-second intervals on srv1, 2026-09-05, from /sys/class/hwmon/hwmon1 power1_input + power2_input (sensor apm_xgene): 100, 93, 95, 94, 89 W, mean 94 W, taken while the one-minute load average was 42.77 across 128 cores. This is a single loaded operating point, NOT an idle-to-peak envelope and NOT a duty-cycle average."
 
 data srv1_power: HostPowerProfile = HostPowerProfile {
-  host: operator_host_srv1,
-  draw: watt(count: 94),
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+  draw: std.measure.watt(count: 94),
   provenance: MeasuredOnHost {
     sample_count: 5,
     sensor: "hwmon apm_xgene power1_input + power2_input",
     observed_on: "2026-09-05",
   },
-  applies_to: srv1_assembly_as_measured,
+  applies_to: gunbc.fleet.fleet_host_assembly.srv1_assembly_as_measured,
 }
 
-data similar_build_basis: NonEmptyStr = "same asrock_altrad8ud_1l2t baseboard catalog as srv1 in gunbc.fleet.fleet_intent, same Ampere Altra class part; operator direction 2026-09-05 to carry srv1's figure across the fleet pending per-host access"
+data similar_build_basis: std.types.NonEmptyStr = "same asrock_altrad8ud_1l2t baseboard catalog as srv1 in gunbc.fleet.fleet_intent, same Ampere Altra class part; operator direction 2026-09-05 to carry srv1's figure across the fleet pending per-host access"
 
 data srv2_power: HostPowerProfile = HostPowerProfile {
-  host: operator_host_srv2,
-  draw: watt(count: 94),
-  provenance: InferredFromSimilarBuild { basis_host: srv1_power.host as NonEmptyStr, basis_reason: similar_build_basis },
-  applies_to: srv2_assembly_as_measured,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
+  draw: std.measure.watt(count: 94),
+  provenance: InferredFromSimilarBuild { basis_host: srv1_power.host as std.types.NonEmptyStr, basis_reason: similar_build_basis },
+  applies_to: gunbc.fleet.fleet_host_assembly.srv2_assembly_as_measured,
 }
 
 data srv3_power: HostPowerProfile = HostPowerProfile {
-  host: operator_host_srv3,
-  draw: watt(count: 94),
-  provenance: InferredFromSimilarBuild { basis_host: srv1_power.host as NonEmptyStr, basis_reason: similar_build_basis },
-  applies_to: srv3_assembly_as_measured,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+  draw: std.measure.watt(count: 94),
+  provenance: InferredFromSimilarBuild { basis_host: srv1_power.host as std.types.NonEmptyStr, basis_reason: similar_build_basis },
+  applies_to: gunbc.fleet.fleet_host_assembly.srv3_assembly_as_measured,
 }
 
 data srv4_power: HostPowerProfile = HostPowerProfile {
-  host: operator_host_srv4,
-  draw: watt(count: 94),
-  provenance: InferredFromSimilarBuild { basis_host: srv1_power.host as NonEmptyStr, basis_reason: similar_build_basis },
-  applies_to: srv4_assembly_as_measured,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+  draw: std.measure.watt(count: 94),
+  provenance: InferredFromSimilarBuild { basis_host: srv1_power.host as std.types.NonEmptyStr, basis_reason: similar_build_basis },
+  applies_to: gunbc.fleet.fleet_host_assembly.srv4_assembly_as_measured,
 }
 
-data fleet_host_power_roster: List<HostPowerProfile> = [srv1_power, srv2_power, srv3_power, srv4_power]
+data fleet_host_power_roster: std.types.List<HostPowerProfile> = [srv1_power, srv2_power, srv3_power, srv4_power]
 
 type ConfoundedHostPowerReading {
-  host: NonEmptyStr
-  sensor: NonEmptyStr
-  earlier_watts: Watt
-  later_low_watts: Watt
-  later_high_watts: Watt
-  observed_on: NonEmptyStr
-  confound: NonEmptyStr
+  host: std.types.NonEmptyStr
+  sensor: std.types.NonEmptyStr
+  earlier_watts: std.measure.Watt
+  later_low_watts: std.measure.Watt
+  later_high_watts: std.measure.Watt
+  observed_on: std.types.NonEmptyStr
+  confound: std.types.NonEmptyStr
 }
 
 data srv4_confounded_cpu_power_reading_2026_11_24: ConfoundedHostPowerReading = ConfoundedHostPowerReading {
   host: "srv4",
   sensor: "hwmon apm_xgene \"CPU power\" (the Altra CPU package power input), read over ssh",
-  earlier_watts: watt(count: 101),
-  later_low_watts: watt(count: 39),
-  later_high_watts: watt(count: 42),
+  earlier_watts: std.measure.watt(count: 101),
+  later_low_watts: std.measure.watt(count: 39),
+  later_high_watts: std.measure.watt(count: 42),
   observed_on: "2026-11-24, operator hand read around the GPU cap and the CPU frequency cap going in; the earlier figure was taken with the cores at their 3.0 GHz ceiling and the 39-42 W band with scaling_max_freq at 2000000 kHz -- the ceiling itself is gunbc.fleet.cpu_freq_cap_boot_state's, and what moved between these reads was the load as well as the clock",
   confound: "the load on the host changed between the two readings, so the 101 W to 39-42 W step is not attributable to the caps alone",
 }
@@ -89,18 +80,18 @@ data srv4_confounded_cpu_power_reading_2026_11_24: ConfoundedHostPowerReading = 
 data srv3_confounded_cpu_power_reading_2026_11_24: ConfoundedHostPowerReading = ConfoundedHostPowerReading {
   host: "srv3",
   sensor: "hwmon apm_xgene \"CPU power\" (the Altra CPU package power input), read over ssh",
-  earlier_watts: watt(count: 65),
-  later_low_watts: watt(count: 29),
-  later_high_watts: watt(count: 31),
+  earlier_watts: std.measure.watt(count: 65),
+  later_low_watts: std.measure.watt(count: 29),
+  later_high_watts: std.measure.watt(count: 31),
   observed_on: "2026-11-24, operator hand read around the GPU cap and the CPU frequency cap going in; the earlier figure was taken with the cores at their 3.0 GHz ceiling and the 29-31 W band with scaling_max_freq at 2000000 kHz -- the ceiling itself is gunbc.fleet.cpu_freq_cap_boot_state's, and what moved between these reads was the load as well as the clock",
   confound: "the load on the host changed between the two readings, so the 65 W to 29-31 W step is not attributable to the caps alone",
 }
 
-data confounded_host_power_readings: List<ConfoundedHostPowerReading> = [
+data confounded_host_power_readings: std.types.List<ConfoundedHostPowerReading> = [
   srv4_confounded_cpu_power_reading_2026_11_24, srv3_confounded_cpu_power_reading_2026_11_24,
 ]
 
-fn host_figure_is_still_inferred(host: NonEmptyStr) -> Bool {
+fn host_figure_is_still_inferred(host: std.types.NonEmptyStr) -> Bool {
   match host_power_profile(host: host) {
     Absent => false
     Present { value: p } => !power_is_measured(p: p)
@@ -122,15 +113,15 @@ fn inferred_host_count() -> Int {
   count(filter(fleet_host_power_roster, p => !power_is_measured(p: p)))
 }
 
-fn host_power_profile(host: NonEmptyStr) -> HostPowerProfile? {
+fn host_power_profile(host: std.types.NonEmptyStr) -> HostPowerProfile? {
   fold(fleet_host_power_roster, init: none, f: fn(acc, p) {
     match acc {
       Present { value: _ } => acc
-      Absent => if (p.host as NonEmptyStr) == host { Present { value: p } } else { none }
+      Absent => if (p.host as std.types.NonEmptyStr) == host { Present { value: p } } else { none }
     }
   })
 }
 
-data per_host_measurement_trigger: DissolutionCondition = unbound_dissolution(
+data per_host_measurement_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "dissolve-on: a shell-capable credential exists for srv2, srv3 and srv4 -- the fleet key authenticates as ghrunner there but that account is nologin, so no reading can be taken -- at which point each InferredFromSimilarBuild row is replaced by its own MeasuredOnHost reading and inferred_host_count reaches zero. Separately and not covered by that trigger: every row here is a single LOADED operating point, so the idle-to-loaded DIFFERENCE that a true marginal figure needs is still unobserved, and obtaining it requires quiescing a host that currently serves production CI."
 )

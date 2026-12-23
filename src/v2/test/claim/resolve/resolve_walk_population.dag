@@ -1,120 +1,108 @@
 module v2.test.claim.resolve.resolve_walk_population
 
-import std.algebra { empty_map, Cons, Empty, fold_list, length }
-import std.occurrence_identity { LexicalValueOccurrence, OccurrenceId, OccurrenceMinted, OccurrenceSynthetic }
-import v2.std.declaration_marker { test_code_index_empty }
-import v2.compiler.resolve { empty_module_outcome_index, NotDeclaring, Namespace, ObservationComplete, ObservationIncomplete, ResolveContext, ResolveNodeWalk, ResolveWalkAccepted, ResolveWalkRefused, empty_canonical_symbol_set, resolve_node, resolve_node_walk, scope_from_namespace }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.diagnostic { Accepted, DeclarationLocus, InvariantPortLocus, NodeLocus, NonEmptyDiagnostics, Rejected, SourcePortLocus, Textual, diagnostics_fatal }
-import v2.std.language_model { LanguageModel }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Atom, Bind, ComputationNode, Conj, Edge, Node, Positional, Symbol, TypeNode, NotADeclaration }
-import v2.std.qualified_name { qualified_name_from_dotted_string }
-import v2.std.resolution_policy { NamespaceOnlyY }
-import v2.std.symbol_index { empty_symbol_index }
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data walk_probe_lm: LanguageModel = dag_language_model()
+data walk_probe_lm: v2.std.language_model.LanguageModel = v2.extdeps.languages.dag.dag_language_model()
 
-fn walk_probe_ctx() -> ResolveContext {
-  let namespace = Namespace {
-    bindings: empty_map(),
-    canonical_symbols: empty_canonical_symbol_set(),
-    symbol_index: empty_symbol_index(),
-    module_qn: qualified_name_from_dotted_string(dotted: "m"),
-    test_code: test_code_index_empty(),
-    declared_in: qualified_name_from_dotted_string(dotted: "m"),
-    imported_origins: empty_map(),
-    module_outcomes: empty_module_outcome_index()
+fn walk_probe_ctx() -> v2.compiler.resolve.ResolveContext {
+  let namespace = v2.compiler.resolve.Namespace {
+    bindings: std.algebra.empty_map(),
+    canonical_symbols: v2.compiler.resolve.empty_canonical_symbol_set(),
+    symbol_index: v2.std.symbol_index.empty_symbol_index(),
+    module_qn: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "m"),
+    test_code: v2.std.declaration_marker.test_code_index_empty(),
+    declared_in: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "m"),
+    imported_origins: std.algebra.empty_map(),
+    module_outcomes: v2.compiler.resolve.empty_module_outcome_index()
   }
-  ResolveContext {
-    scope: scope_from_namespace(namespace: namespace),
-    type_scope: scope_from_namespace(namespace: namespace),
+  v2.compiler.resolve.ResolveContext {
+    scope: v2.compiler.resolve.scope_from_namespace(namespace: namespace),
+    type_scope: v2.compiler.resolve.scope_from_namespace(namespace: namespace),
     namespace: namespace,
-    policy: NamespaceOnlyY,
-    position: qualified_name_from_dotted_string(dotted: "m"),
+    policy: v2.std.resolution_policy.NamespaceOnlyY,
+    position: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: "m"),
     lm: walk_probe_lm,
     under_module_root: false,
-    declaring: NotDeclaring,
-    reference_category: LexicalValueOccurrence
+    declaring: v2.compiler.resolve.NotDeclaring,
+    reference_category: std.occurrence_identity.LexicalValueOccurrence
   }
 }
 
-fn walk_atom(name: Symbol) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: name } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn walk_atom(name: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn walk_reference(name: Symbol, ordinal: Int) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: name } }, children: [], occurrence_id: OccurrenceMinted { id: OccurrenceId { value: ordinal } } }
+fn walk_reference(name: v2.std.node.Symbol, ordinal: Int) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceMinted { id: std.occurrence_identity.OccurrenceId { value: ordinal } } }
 }
 
-data walk_malformed_binder: Node = Node {
-  kind: TypeNode { connective: Conj },
+data walk_malformed_binder: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data walk_int_literal: Node = walk_atom(name: ^dag_token_int_literal)
+data walk_int_literal: v2.std.node.Node = walk_atom(name: ^dag_token_int_literal)
 
-fn walk_bind(binder: Node, value: Node, body: Node) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Bind },
+fn walk_bind(binder: v2.std.node.Node, value: v2.std.node.Node, body: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Bind },
     children: [
-      Edge { label: Positional, target: binder, declaration: NotADeclaration },
-      Edge { label: Positional, target: value, declaration: NotADeclaration },
-      Edge { label: Positional, target: body, declaration: NotADeclaration }
+      v2.std.node.Edge { label: v2.std.node.Positional, target: binder, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: value, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: body, declaration: v2.std.node.NotADeclaration }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
   }
 }
 
-fn walk_chain_identity(c: NonEmptyDiagnostics) -> Symbol {
-  match diagnostics_fatal(d: c).at {
-    NodeLocus { anchor: a } =>
+fn walk_chain_identity(c: v2.std.diagnostic.NonEmptyDiagnostics) -> v2.std.node.Symbol {
+  match v2.std.diagnostic.diagnostics_fatal(d: c).at {
+    v2.std.diagnostic.NodeLocus { anchor: a } =>
       match a.at.node.kind {
-        TypeNode { connective: Atom { identity: id } } => id
+        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } } => id
         _ => ^walk_chain_not_an_atom
       }
-    DeclarationLocus { declaration: _ } => ^walk_chain_not_an_atom
-    Textual { file: _, extent: _ } => ^walk_chain_not_an_atom
-    SourcePortLocus { anchor: _, file: _, extent: _ } => ^walk_chain_not_an_atom
-    InvariantPortLocus { anchor: _, invariant: _ } => ^walk_chain_not_an_atom
+    v2.std.diagnostic.DeclarationLocus { declaration: _ } => ^walk_chain_not_an_atom
+    v2.std.diagnostic.Textual { file: _, extent: _ } => ^walk_chain_not_an_atom
+    v2.std.diagnostic.SourcePortLocus { anchor: _, file: _, extent: _ } => ^walk_chain_not_an_atom
+    v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: _ } => ^walk_chain_not_an_atom
   }
 }
 
-fn walk_identities(w: ResolveNodeWalk) -> List<Symbol> {
+fn walk_identities(w: v2.compiler.resolve.ResolveNodeWalk) -> std.types.List<v2.std.node.Symbol> {
   match w {
-    ResolveWalkAccepted { value: _, diagnostics: _, bindings: _, dependencies: _ } => []
-    ResolveWalkRefused { first: f, rest: r, observation: _, partial: _, partial_dependencies: _ } =>
-      Cons {
+    v2.compiler.resolve.ResolveWalkAccepted { value: _, diagnostics: _, bindings: _, dependencies: _ } => []
+    v2.compiler.resolve.ResolveWalkRefused { first: f, rest: r, observation: _, partial: _, partial_dependencies: _ } =>
+      std.algebra.Cons {
         head: walk_chain_identity(c: f),
-        tail: fold_list(xs: r, empty: Empty, cons: fn(acc, c) { Cons { head: walk_chain_identity(c: c), tail: acc } })
+        tail: std.algebra.fold_list(xs: r, empty: std.algebra.Empty, cons: fn(acc, c) { std.algebra.Cons { head: walk_chain_identity(c: c), tail: acc } })
       }
   }
 }
 
-fn walk_chain_count(w: ResolveNodeWalk) -> Int {
+fn walk_chain_count(w: v2.compiler.resolve.ResolveNodeWalk) -> Int {
   match w {
-    ResolveWalkAccepted { value: _, diagnostics: _, bindings: _, dependencies: _ } => 0
-    ResolveWalkRefused { first: _, rest: r, observation: _, partial: _, partial_dependencies: _ } => length(xs: r) + 1
+    v2.compiler.resolve.ResolveWalkAccepted { value: _, diagnostics: _, bindings: _, dependencies: _ } => 0
+    v2.compiler.resolve.ResolveWalkRefused { first: _, rest: r, observation: _, partial: _, partial_dependencies: _ } => std.algebra.length(xs: r) + 1
   }
 }
 
-fn walk_complete(w: ResolveNodeWalk) -> Bool {
+fn walk_complete(w: v2.compiler.resolve.ResolveNodeWalk) -> Bool {
   match w {
-    ResolveWalkAccepted { value: _, diagnostics: _, bindings: _, dependencies: _ } => true
-    ResolveWalkRefused { first: _, rest: _, observation: o, partial: _, partial_dependencies: _ } =>
+    v2.compiler.resolve.ResolveWalkAccepted { value: _, diagnostics: _, bindings: _, dependencies: _ } => true
+    v2.compiler.resolve.ResolveWalkRefused { first: _, rest: _, observation: o, partial: _, partial_dependencies: _ } =>
       match o {
-        ObservationComplete => true
-        ObservationIncomplete { reason: _ } => false
+        v2.compiler.resolve.ObservationComplete => true
+        v2.compiler.resolve.ObservationIncomplete { reason: _ } => false
       }
   }
 }
 
 test fn walk_two_independent_refs_yield_two_chains_holds() -> Bool {
-  let w = resolve_node_walk(
+  let w = v2.compiler.resolve.resolve_node_walk(
     ctx: walk_probe_ctx(),
     n: walk_bind(binder: walk_atom(name: ^x), value: walk_atom(name: ^absent_a), body: walk_atom(name: ^absent_b))
   )
@@ -124,11 +112,11 @@ test fn walk_two_independent_refs_yield_two_chains_holds() -> Bool {
 }
 
 test fn walk_each_ref_refuses_alone_holds() -> Bool {
-  let only_a = resolve_node_walk(
+  let only_a = v2.compiler.resolve.resolve_node_walk(
     ctx: walk_probe_ctx(),
     n: walk_bind(binder: walk_atom(name: ^x), value: walk_atom(name: ^absent_a), body: walk_reference(name: ^x, ordinal: 1))
   )
-  let only_b = resolve_node_walk(
+  let only_b = v2.compiler.resolve.resolve_node_walk(
     ctx: walk_probe_ctx(),
     n: walk_bind(binder: walk_atom(name: ^x), value: walk_int_literal, body: walk_atom(name: ^absent_b))
   )
@@ -137,21 +125,21 @@ test fn walk_each_ref_refuses_alone_holds() -> Bool {
 }
 
 test fn walk_legacy_outcome_is_the_first_chain_holds() -> Bool {
-  match resolve_node(
+  match v2.compiler.resolve.resolve_node(
     ctx: walk_probe_ctx(),
     n: walk_bind(binder: walk_atom(name: ^x), value: walk_atom(name: ^absent_a), body: walk_atom(name: ^absent_b))
   ) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => walk_chain_identity(c: d) == ^absent_a
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => walk_chain_identity(c: d) == ^absent_a
   }
 }
 
 test fn walk_sibling_order_changes_only_order_holds() -> Bool {
-  let forward = resolve_node_walk(
+  let forward = v2.compiler.resolve.resolve_node_walk(
     ctx: walk_probe_ctx(),
     n: walk_bind(binder: walk_atom(name: ^x), value: walk_atom(name: ^absent_a), body: walk_atom(name: ^absent_b))
   )
-  let reversed = resolve_node_walk(
+  let reversed = v2.compiler.resolve.resolve_node_walk(
     ctx: walk_probe_ctx(),
     n: walk_bind(binder: walk_atom(name: ^x), value: walk_atom(name: ^absent_b), body: walk_atom(name: ^absent_a))
   )
@@ -160,31 +148,31 @@ test fn walk_sibling_order_changes_only_order_holds() -> Bool {
 }
 
 test fn walk_refused_prerequisite_marks_incomplete_holds() -> Bool {
-  let w = resolve_node_walk(
+  let w = v2.compiler.resolve.resolve_node_walk(
     ctx: walk_probe_ctx(),
     n: walk_bind(binder: walk_malformed_binder, value: walk_atom(name: ^absent_a), body: walk_atom(name: ^absent_b))
   )
   walk_chain_count(w: w) == 2
     && !walk_complete(w: w)
-    && fold_list(xs: walk_identities(w: w), empty: true, cons: fn(acc, id) { acc && id != ^absent_b })
+    && std.algebra.fold_list(xs: walk_identities(w: w), empty: true, cons: fn(acc, id) { acc && id != ^absent_b })
 }
 
 test fn walk_clean_bind_is_accepted_holds() -> Bool {
-  match resolve_node_walk(
+  match v2.compiler.resolve.resolve_node_walk(
     ctx: walk_probe_ctx(),
     n: walk_bind(binder: walk_atom(name: ^x), value: walk_int_literal, body: walk_reference(name: ^x, ordinal: 2))
   ) {
-    ResolveWalkAccepted { value: _, diagnostics: _, bindings: l, dependencies: _ } => length(xs: l) == 1
-    ResolveWalkRefused { first: _, rest: _, observation: _, partial: _, partial_dependencies: _ } => false
+    v2.compiler.resolve.ResolveWalkAccepted { value: _, diagnostics: _, bindings: l, dependencies: _ } => std.algebra.length(xs: l) == 1
+    v2.compiler.resolve.ResolveWalkRefused { first: _, rest: _, observation: _, partial: _, partial_dependencies: _ } => false
   }
 }
 
 test fn walk_one_refusal_refuses_the_node_holds() -> Bool {
-  match resolve_node_walk(
+  match v2.compiler.resolve.resolve_node_walk(
     ctx: walk_probe_ctx(),
     n: walk_bind(binder: walk_atom(name: ^x), value: walk_int_literal, body: walk_atom(name: ^absent_b))
   ) {
-    ResolveWalkAccepted { value: _, diagnostics: _, bindings: _, dependencies: _ } => false
-    ResolveWalkRefused { first: _, rest: _, observation: _, partial: _, partial_dependencies: _ } => true
+    v2.compiler.resolve.ResolveWalkAccepted { value: _, diagnostics: _, bindings: _, dependencies: _ } => false
+    v2.compiler.resolve.ResolveWalkRefused { first: _, rest: _, observation: _, partial: _, partial_dependencies: _ } => true
   }
 }

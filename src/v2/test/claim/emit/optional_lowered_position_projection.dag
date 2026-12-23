@@ -1,122 +1,100 @@
 module v2.test.claim.emit.optional_lowered_position_projection
 
-import std.algebra { Cons, Empty, length, fold_list, is_prefix_of, list_tail }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.nat { Succ, Zero }
-import std.types { List }
-import extdeps.communication.medium { Lossless, Medium }
-import v2.compiler.name_resolve { Admission, ResolutionSubject }
-import v2.compiler.program_assembly { assemble_program_from_ingest }
-import v2.compiler.resolve { ResolvedTree }
-import v2.compiler.source_authority { DagSourceReadWitness }
-import v2.compiler.target_serialize { target_serialize_source_from_model }
-import v2.compiler.translate { translate_type_expression_project }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.extdeps.languages.rust { rust_target_model, rust_type_expression_projection }
-import v2.extdeps.languages.swift { swift_target_model, swift_type_expression_projection }
-import v2.std.artifact { Artifact, SourceFile }
-import v2.std.compilers.target_model { TargetModel, TargetTypeExpressionProjection }
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.node { Conj, Instantiation, Node, TypeNode, node_subtree_nodes }
-import v2.std.optional_layers { TypeNodeOccupancy, type_node_occupancy_read }
-import std.optional { Absent, Present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data olp_artifact: Artifact = Artifact { kind: SourceFile, id: ^olp_artifact_id, file_path: "src/v2/pilot/olp_pilot.dag" }
+data olp_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^olp_artifact_id, file_path: "src/v2/pilot/olp_pilot.dag" }
 
-data olp_std_artifact: Artifact = Artifact { kind: SourceFile, id: ^olp_std_artifact_id, file_path: "src/v2/pilot/olp_std_pilot.dag" }
+data olp_std_artifact: v2.std.artifact.Artifact = v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^olp_std_artifact_id, file_path: "src/v2/pilot/olp_std_pilot.dag" }
 
-fn olp_witness(src: String, artifact: Artifact) -> DagSourceReadWitness {
-  DagSourceReadWitness {
-    source: Medium { carried: src, fidelity: Lossless },
+fn olp_witness(src: String, artifact: v2.std.artifact.Artifact) -> v2.compiler.source_authority.DagSourceReadWitness {
+  v2.compiler.source_authority.DagSourceReadWitness {
+    source: extdeps.communication.medium.Medium { carried: src, fidelity: extdeps.communication.medium.Lossless },
     artifact: artifact,
     compilation_unit: ^olp_cu,
-    source_root: V2Tree
+    source_root: v2.std.cross_tree.import_model.V2Tree
   }
 }
 
-fn olp_resolved() -> Outcome<ResolvedTree> {
-  assemble_program_from_ingest(
+fn olp_resolved() -> v2.std.diagnostic.Outcome<v2.compiler.resolve.ResolvedTree> {
+  v2.compiler.program_assembly.assemble_program_from_ingest(
     ingest: [
       olp_witness(src: "module std.optional\n\ntype Optional<T>\n  = Absent\n  | Present { value: T }\n", artifact: olp_std_artifact),
       olp_witness(src: "module p\n\ntype R {\n  n: Int?\n}\n\ntype Box<T> {\n  v: T\n}\n\nfn f(x: Int?) -> Int { 0 }\n\nfn g(b: Box<Int?>) -> Int { 0 }\n", artifact: olp_artifact)
     ],
-    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^p, tail: Empty } }, imports: Empty },
-    lm: dag_language_model()
+    admission: v2.compiler.name_resolve.Admission { subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } }, imports: std.algebra.Empty },
+    lm: v2.extdeps.languages.dag.dag_language_model()
   )
 }
 
-fn olp_is_one_layer(n: Node) -> Bool {
-  match type_node_occupancy_read(n: n) {
-    TypeNodeOccupancy { depth: Succ { prev: Zero }, base: _ } => true
+fn olp_is_one_layer(n: v2.std.node.Node) -> Bool {
+  match v2.std.optional_layers.type_node_occupancy_read(n: n) {
+    v2.std.optional_layers.TypeNodeOccupancy { depth: std.nat.Succ { prev: std.nat.Zero }, base: _ } => true
     _ => false
   }
 }
 
-fn olp_layers() -> List<Node> {
+fn olp_layers() -> std.types.List<v2.std.node.Node> {
   match olp_resolved() {
-    Accepted { value: tree, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: tree.root), init: [], f: fn(acc, m) { if olp_is_one_layer(n: m) { Cons { head: m, tail: acc } } else { acc } })
-    Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: tree.root), init: [], f: fn(acc, m) { if olp_is_one_layer(n: m) { std.algebra.Cons { head: m, tail: acc } } else { acc } })
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
   }
 }
 
-fn olp_text(node: Node, target: TargetModel, projection: TargetTypeExpressionProjection) -> String {
-  match translate_type_expression_project(node: node, target: target, projection: projection) {
-    Rejected { diagnostics: _ } => "<refused>"
-    Accepted { value: emitted, diagnostics: _ } =>
-      match target_serialize_source_from_model(target: target, emitted: emitted) {
-        Accepted { value: source, diagnostics: _ } => source.carried
-        Rejected { diagnostics: _ } => "<unserializable>"
+fn olp_text(node: v2.std.node.Node, target: v2.std.compilers.target_model.TargetModel, projection: v2.std.compilers.target_model.TargetTypeExpressionProjection) -> String {
+  match v2.compiler.translate.translate_type_expression_project(node: node, target: target, projection: projection) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "<refused>"
+    v2.std.diagnostic.Accepted { value: emitted, diagnostics: _ } =>
+      match v2.compiler.target_serialize.target_serialize_source_from_model(target: target, emitted: emitted) {
+        v2.std.diagnostic.Accepted { value: source, diagnostics: _ } => source.carried
+        v2.std.diagnostic.Rejected { diagnostics: _ } => "<unserializable>"
       }
   }
 }
 
-fn olp_every_layer_is(expected: String, target: TargetModel, projection: TargetTypeExpressionProjection) -> Bool {
-  (length(xs: olp_layers()) >= 2)
+fn olp_every_layer_is(expected: String, target: v2.std.compilers.target_model.TargetModel, projection: v2.std.compilers.target_model.TargetTypeExpressionProjection) -> Bool {
+  (std.algebra.length(xs: olp_layers()) >= 2)
     && fold(olp_layers(), init: true, f: fn(acc, m) { acc && (olp_text(node: m, target: target, projection: projection) == expected) })
 }
 
 test fn olp_rust_field_and_parameter_optional_positions_emit_option_holds() -> Bool {
-  olp_every_layer_is(expected: "Option < i32 > ", target: rust_target_model(), projection: rust_type_expression_projection())
+  olp_every_layer_is(expected: "Option < i32 > ", target: v2.extdeps.languages.rust.rust_target_model(), projection: v2.extdeps.languages.rust.rust_type_expression_projection())
 }
 
 test fn olp_swift_field_and_parameter_optional_positions_emit_optional_holds() -> Bool {
-  olp_every_layer_is(expected: "Optional<Int32>", target: swift_target_model(), projection: swift_type_expression_projection())
+  olp_every_layer_is(expected: "Optional<Int32>", target: v2.extdeps.languages.swift.swift_target_model(), projection: v2.extdeps.languages.swift.swift_type_expression_projection())
 }
 
 test fn olp_a_wrong_wrapper_spelling_is_refuted_holds() -> Bool {
-  !olp_every_layer_is(expected: "Maybe < i32 > ", target: rust_target_model(), projection: rust_type_expression_projection())
+  !olp_every_layer_is(expected: "Maybe < i32 > ", target: v2.extdeps.languages.rust.rust_target_model(), projection: v2.extdeps.languages.rust.rust_type_expression_projection())
 }
 
-fn olp_has_optional_descendant(n: Node) -> Bool {
-  fold(node_subtree_nodes(root: n), init: false, f: fn(a, m) { a || olp_is_one_layer(n: m) })
+fn olp_has_optional_descendant(n: v2.std.node.Node) -> Bool {
+  fold(v2.std.node.node_subtree_nodes(root: n), init: false, f: fn(a, m) { a || olp_is_one_layer(n: m) })
 }
 
-fn olp_is_application(n: Node) -> Bool {
+fn olp_is_application(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    TypeNode { connective: Instantiation } => true
+    v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => true
     _ => false
   }
 }
 
-fn olp_is_record(n: Node) -> Bool {
+fn olp_is_record(n: v2.std.node.Node) -> Bool {
   match n.kind {
-    TypeNode { connective: Conj } => true
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } => true
     _ => false
   }
 }
 
-fn olp_enclosing(select: fn(Node) -> Bool) -> List<Node> {
+fn olp_enclosing(select: fn(v2.std.node.Node) -> Bool) -> std.types.List<v2.std.node.Node> {
   match olp_resolved() {
-    Accepted { value: tree, diagnostics: _ } =>
-      fold(node_subtree_nodes(root: tree.root), init: [], f: fn(acc, m) {
-        if !olp_is_one_layer(n: m) && select(m) && olp_has_optional_descendant(n: m) { Cons { head: m, tail: acc } } else { acc }
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      fold(v2.std.node.node_subtree_nodes(root: tree.root), init: [], f: fn(acc, m) {
+        if !olp_is_one_layer(n: m) && select(m) && olp_has_optional_descendant(n: m) { std.algebra.Cons { head: m, tail: acc } } else { acc }
       })
-    Rejected { diagnostics: _ } => []
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
   }
 }
 
@@ -126,40 +104,40 @@ type OlpScan {
 }
 
 fn olp_contains(text: String, needle: String) -> Bool {
-  let scan = fold_list(xs: text, empty: OlpScan { rest: text, found: false }, cons: fn(acc, _c) {
+  let scan = std.algebra.fold_list(xs: text, empty: OlpScan { rest: text, found: false }, cons: fn(acc, _c) {
     OlpScan {
-      rest: match list_tail(xs: acc.rest) { Present { value: t } => t Absent => Empty },
-      found: acc.found || is_prefix_of(prefix: needle, xs: acc.rest, eq: fn(a, b) { a == b })
+      rest: match std.algebra.list_tail(xs: acc.rest) { std.optional.Present { value: t } => t std.optional.Absent => std.algebra.Empty },
+      found: acc.found || std.algebra.is_prefix_of(prefix: needle, xs: acc.rest, eq: fn(a, b) { a == b })
     }
   })
   scan.found
 }
 
-fn olp_enclosing_spell(select: fn(Node) -> Bool, needle: String, target: TargetModel, projection: TargetTypeExpressionProjection) -> Bool {
-  (length(xs: olp_enclosing(select: select)) >= 1)
+fn olp_enclosing_spell(select: fn(v2.std.node.Node) -> Bool, needle: String, target: v2.std.compilers.target_model.TargetModel, projection: v2.std.compilers.target_model.TargetTypeExpressionProjection) -> Bool {
+  (std.algebra.length(xs: olp_enclosing(select: select)) >= 1)
     && fold(olp_enclosing(select: select), init: true, f: fn(acc, m) { acc && olp_contains(text: olp_text(node: m, target: target, projection: projection), needle: needle) })
 }
 
 test fn olp_rust_enclosing_application_spells_the_nested_optional_holds() -> Bool {
-  olp_enclosing_spell(select: olp_is_application, needle: "Option < i32 >", target: rust_target_model(), projection: rust_type_expression_projection())
+  olp_enclosing_spell(select: olp_is_application, needle: "Option < i32 >", target: v2.extdeps.languages.rust.rust_target_model(), projection: v2.extdeps.languages.rust.rust_type_expression_projection())
 }
 
 test fn olp_swift_enclosing_application_spells_the_nested_optional_holds() -> Bool {
-  olp_enclosing_spell(select: olp_is_application, needle: "Optional<Int32>", target: swift_target_model(), projection: swift_type_expression_projection())
+  olp_enclosing_spell(select: olp_is_application, needle: "Optional<Int32>", target: v2.extdeps.languages.swift.swift_target_model(), projection: v2.extdeps.languages.swift.swift_type_expression_projection())
 }
 
-fn olp_some_enclosing_spells(select: fn(Node) -> Bool, needle: String, target: TargetModel, projection: TargetTypeExpressionProjection) -> Bool {
+fn olp_some_enclosing_spells(select: fn(v2.std.node.Node) -> Bool, needle: String, target: v2.std.compilers.target_model.TargetModel, projection: v2.std.compilers.target_model.TargetTypeExpressionProjection) -> Bool {
   fold(olp_enclosing(select: select), init: false, f: fn(acc, m) { acc || olp_contains(text: olp_text(node: m, target: target, projection: projection), needle: needle) })
 }
 
 test fn olp_rust_enclosing_record_spells_the_nested_optional_holds() -> Bool {
-  olp_some_enclosing_spells(select: olp_is_record, needle: "Option < i32 >", target: rust_target_model(), projection: rust_type_expression_projection())
+  olp_some_enclosing_spells(select: olp_is_record, needle: "Option < i32 >", target: v2.extdeps.languages.rust.rust_target_model(), projection: v2.extdeps.languages.rust.rust_type_expression_projection())
 }
 
 test fn olp_swift_enclosing_record_spells_the_nested_optional_holds() -> Bool {
-  olp_some_enclosing_spells(select: olp_is_record, needle: "Optional<Int32>", target: swift_target_model(), projection: swift_type_expression_projection())
+  olp_some_enclosing_spells(select: olp_is_record, needle: "Optional<Int32>", target: v2.extdeps.languages.swift.swift_target_model(), projection: v2.extdeps.languages.swift.swift_type_expression_projection())
 }
 
 test fn olp_a_wrong_nested_spelling_is_refuted_holds() -> Bool {
-  !olp_enclosing_spell(select: olp_is_application, needle: "Maybe < i32 >", target: rust_target_model(), projection: rust_type_expression_projection())
+  !olp_enclosing_spell(select: olp_is_application, needle: "Maybe < i32 >", target: v2.extdeps.languages.rust.rust_target_model(), projection: v2.extdeps.languages.rust.rust_type_expression_projection())
 }

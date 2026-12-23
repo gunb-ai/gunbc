@@ -1,104 +1,49 @@
 module gunbc.auth.branch_run_grant
 
-import extdeps.github.auth { github_rest }
-import gunbc.fleet.fleet_converge_run_name { mode_of_run_title }
-import std.types { Bool, Int, List, NonEmptyStr, Secret, String, Timestamp, CommitSha }
-import std.optional { Present, Absent }
-import std.measure { Second, second, second_count, minute_count }
-import std.integer { nat_to_int }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import std.content_hash { Sha256Digest, sha256_hex_digest, as_content_hash_cryptographic }
-import std.scoped_authorization { AttemptIdentity, AuthorizationScope, AuthorizedAction, AuthorizationRequest }
-import std.effect_grant { Write, NamespacePosition, ServiceOpTree }
-import std.bytes { bytes_octets, utf8_encode_bytes }
-import extdeps.crypto.sha2 { sha256_hex }
-import extdeps.cloud.gcp.gcp { ServiceAccountEmail }
-import extdeps.cloud.gcp.iam {
-  GcpIamBindingCell, GcpPolicy, GcpIamOwnedCellUniverse, gcp_cell_in, gcp_policy_cells, reconcile_gcp_policy,
-  GcpPolicyRepresentationLossy, GcpPolicyAlreadyConverged, GcpPolicyDeltaRequired,
-}
-import extdeps.time.rfc3339 { Rfc3339Timestamp, rfc3339_compare, Rfc3339Precedes, Rfc3339Follows, Rfc3339Simultaneous, Rfc3339OrderUndecidable }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.github.actions_environment { github_output_variable_name }
-import extdeps.github.workflow_runs { WorkflowRun, Completed }
-import extdeps.github.workflow_runs
-import extdeps.transports.rest { RestAnswered, RestRefused }
-import gunbc.repository { gunbc_repository }
-import gunbc.generated_artifact { artifact_path, FleetConvergeYamlArtifact }
-import gunbc.actions_run_binding { actions_variable_trimmed }
-import gunbc.auth.github_gcp_federation { fleet_secrets_project_id }
-import gunbc.auth.oidc_claim_pins { workflow_dispatch_event_name }
-import gunbc.auth.dedicated_federation_provision { DedicatedFederation, rest_refusal_text }
-import gunbc.auth.branch_dispatch_federation {
-  BranchRunFacts, BranchRunReading, BranchRunAdmitted, BranchRunRefused, judge_branch_run,
-  branch_run_impersonation_cell, branch_run_key_variable, parse_branch_run_key,
-  branch_run_grant_condition_title_prefix, branch_run_expiry_expression_prefix, branch_run_expiry_expression_suffix,
-  branch_run_key, run_scoped_mode_named, run_scoped_mode_eligible, run_scoped_federation_named, run_scoped_account_id,
-}
-import gunbc.auth.gcp_iam_converge {
-  PolicyReading, PolicyObserved, PolicyResourceAbsent, PolicyUnreadable, ServiceAccountPolicy, PolicyDelta, PolicyDeltaRefused,
-  read_account_policy, policy_subject_reading, policy_subject_write, PolicyWritten, PolicyWriteRefused, cell_preimage,
-  iam_converge_service_account,
-}
-import gunbc.auth.gcp_iam_converge_run { observe_token }
-import gunbc.auth.approval_run_identity { run_attempt }
-import extdeps.github.workflow_runs { GitHubWorkflowRunId, github_workflow_run_id_wire_text, github_workflow_run_id_of_wire }
-import gunbc.auth.approval_gate {
-  approval_refusal_text, GateAdmitted, GateRefused, approval_gate_from_poll,
-  approval_instant_now, approval_expires_at, approval_poll_ticks, PollObservedAt, PollBudgetExhausted, PollClockUnreadable,
-  approval_file_stored_request, ApprovalFiled, ApprovalFilingRefused, approval_request_window, approval_submit_timeout,
-  approval_poll_tick_budget, approval_poll_step_timeout_minutes,
-  approval_poll_overrun_ticks, approval_poll_no_post_decision_work,
-}
-import gunbc.auth.gcp_operation_wait { iam_converge_token_lifetime }
-import gunbc.auth.approval_request_client { stored_request_from_authorization }
-import gunbc.auth.approved_gcp_access { approved_gcp_admission_for_request, ApprovedGcpAdmitted, ApprovedGcpDenied }
-import gunbc.auth.gcp_iam_converge_federation { gcp_iam_observe_wif_provider_resource }
-import gunbc.auth.gcp_fleet_impersonation { fleet_impersonated_credential_at_use, FleetCredentialPresented, FleetCredentialRefused }
 
-data branch_run_grant_filing_allowance: Second = second(count: 600)
+data branch_run_grant_filing_allowance: std.measure.Second = std.measure.second(count: 600)
 
-fn branch_run_grant_window() -> Second {
-  second(count: second_count(s: branch_run_grant_filing_allowance)
-    + second_count(s: branch_run_grant_file_window())
-    + second_count(s: iam_converge_token_lifetime))
+fn branch_run_grant_window() -> std.measure.Second {
+  std.measure.second(count: std.measure.second_count(s: branch_run_grant_filing_allowance)
+    + std.measure.second_count(s: branch_run_grant_file_window())
+    + std.measure.second_count(s: gunbc.auth.gcp_operation_wait.iam_converge_token_lifetime))
 }
 
-fn read_branch_run(run_id: GitHubWorkflowRunId, run_attempt: Int) -> BranchRunReading {
-  match github_rest(call: token => github.WorkflowRuns.GetRun(auth_token: token, owner: gunbc_repository.owner, repo: gunbc_repository.name, run_id: github_workflow_run_id_wire_text(id: run_id))) {
-    RestRefused { refusal } => BranchRunRefused { reason: concat("the run could not be read: ", rest_refusal_text(o: refusal)) as NonEmptyStr }
-    RestAnswered { answer: got } => judge_branch_run(run_id: run_id, run_attempt: run_attempt, run: got.run)
+fn read_branch_run(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, run_attempt: Int) -> gunbc.auth.branch_dispatch_federation.BranchRunReading {
+  match extdeps.github.auth.github_rest(call: token => extdeps.github.workflow_runs.github.WorkflowRuns.GetRun(auth_token: token, owner: gunbc.repository.gunbc_repository.owner, repo: gunbc.repository.gunbc_repository.name, run_id: extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: run_id))) {
+    extdeps.transports.rest.RestRefused { refusal } => gunbc.auth.branch_dispatch_federation.BranchRunRefused { reason: concat("the run could not be read: ", gunbc.auth.dedicated_federation_provision.rest_refusal_text(o: refusal)) as std.types.NonEmptyStr }
+    extdeps.transports.rest.RestAnswered { answer: got } => gunbc.auth.branch_dispatch_federation.judge_branch_run(run_id: run_id, run_attempt: run_attempt, run: got.run)
   }
 }
 
 type BranchRunGrant {
-  run: BranchRunFacts
-  account: ServiceAccountEmail
-  cell: GcpIamBindingCell
-  pruned: List<GcpIamBindingCell>
+  run: gunbc.auth.branch_dispatch_federation.BranchRunFacts
+  account: extdeps.cloud.gcp.gcp.ServiceAccountEmail
+  cell: extdeps.cloud.gcp.iam.GcpIamBindingCell
+  pruned: std.types.List<extdeps.cloud.gcp.iam.GcpIamBindingCell>
   observed_etag: String
 }
 
 type BranchRunGrantPlan
   = BranchRunGrantPlanned { grant: BranchRunGrant }
-  | BranchRunGrantHeld { run: BranchRunFacts }
-  | BranchRunGrantRefused { reason: NonEmptyStr }
+  | BranchRunGrantHeld { run: gunbc.auth.branch_dispatch_federation.BranchRunFacts }
+  | BranchRunGrantRefused { reason: std.types.NonEmptyStr }
 
-fn branch_run_expires_at(run: BranchRunFacts) -> Timestamp {
-  approval_expires_at(issued: run.created_at, window: branch_run_grant_window)
+fn branch_run_expires_at(run: gunbc.auth.branch_dispatch_federation.BranchRunFacts) -> std.types.Timestamp {
+  gunbc.auth.approval_gate.approval_expires_at(issued: run.created_at, window: branch_run_grant_window)
 }
 
-fn is_branch_run_cell(c: GcpIamBindingCell) -> Bool {
-  match c.condition { Present { value: k } => k.title.starts_with(branch_run_grant_condition_title_prefix)  Absent => false }
+fn is_branch_run_cell(c: extdeps.cloud.gcp.iam.GcpIamBindingCell) -> Bool {
+  match c.condition { std.optional.Present { value: k } => k.title.starts_with(gunbc.auth.branch_dispatch_federation.branch_run_grant_condition_title_prefix)  std.optional.Absent => false }
 }
 
-fn branch_run_cell_expiry(c: GcpIamBindingCell) -> Rfc3339Timestamp? {
+fn branch_run_cell_expiry(c: extdeps.cloud.gcp.iam.GcpIamBindingCell) -> extdeps.time.rfc3339.Rfc3339Timestamp? {
   match c.condition {
-    Absent => none
-    Present { value: k } =>
-      if k.expression.starts_with(branch_run_expiry_expression_prefix) && k.expression.ends_with(branch_run_expiry_expression_suffix) {
-        let inner = k.expression.substring(start: branch_run_expiry_expression_prefix.length(), end: k.expression.length() - branch_run_expiry_expression_suffix.length())
-        if inner == "" { none } else { Present { value: inner as Rfc3339Timestamp } }
+    std.optional.Absent => none
+    std.optional.Present { value: k } =>
+      if k.expression.starts_with(gunbc.auth.branch_dispatch_federation.branch_run_expiry_expression_prefix) && k.expression.ends_with(gunbc.auth.branch_dispatch_federation.branch_run_expiry_expression_suffix) {
+        let inner = k.expression.substring(start: gunbc.auth.branch_dispatch_federation.branch_run_expiry_expression_prefix.length(), end: k.expression.length() - gunbc.auth.branch_dispatch_federation.branch_run_expiry_expression_suffix.length())
+        if inner == "" { none } else { std.optional.Present { value: inner as extdeps.time.rfc3339.Rfc3339Timestamp } }
       } else { none }
   }
 }
@@ -108,98 +53,98 @@ type CellStanding
   | CellLive
   | CellUnjudgeable { reason: String }
 
-fn branch_run_cell_standing(c: GcpIamBindingCell, as_of: Timestamp) -> CellStanding {
+fn branch_run_cell_standing(c: extdeps.cloud.gcp.iam.GcpIamBindingCell, as_of: std.types.Timestamp) -> CellStanding {
   match branch_run_cell_expiry(c: c) {
-    Absent => CellUnjudgeable { reason: concat("an owned cell's condition does not carry an expiry this module wrote: ", c.member) }
-    Present { value: x } => match rfc3339_compare(left: x, right: as_of as Rfc3339Timestamp) {
-      Rfc3339Precedes => CellLapsed
-      Rfc3339Simultaneous => CellLapsed
-      Rfc3339Follows => CellLive
-      Rfc3339OrderUndecidable { cause: why } => CellUnjudgeable { reason: concat("an owned cell's expiry is not comparable: ", why as String) }
+    std.optional.Absent => CellUnjudgeable { reason: concat("an owned cell's condition does not carry an expiry this module wrote: ", c.member) }
+    std.optional.Present { value: x } => match extdeps.time.rfc3339.rfc3339_compare(left: x, right: as_of as extdeps.time.rfc3339.Rfc3339Timestamp) {
+      extdeps.time.rfc3339.Rfc3339Precedes => CellLapsed
+      extdeps.time.rfc3339.Rfc3339Simultaneous => CellLapsed
+      extdeps.time.rfc3339.Rfc3339Follows => CellLive
+      extdeps.time.rfc3339.Rfc3339OrderUndecidable { cause: why } => CellUnjudgeable { reason: concat("an owned cell's expiry is not comparable: ", why as String) }
     }
   }
 }
 
-fn plan_branch_run_grant(f: DedicatedFederation, run: BranchRunFacts, expires_at: Timestamp, reading: PolicyReading) -> BranchRunGrantPlan {
-  let cell = branch_run_impersonation_cell(run_id: run.run_id, run_attempt: run.run_attempt, expires_at: expires_at)
+fn plan_branch_run_grant(f: gunbc.auth.dedicated_federation_provision.DedicatedFederation, run: gunbc.auth.branch_dispatch_federation.BranchRunFacts, expires_at: std.types.Timestamp, reading: gunbc.auth.gcp_iam_converge.PolicyReading) -> BranchRunGrantPlan {
+  let cell = gunbc.auth.branch_dispatch_federation.branch_run_impersonation_cell(run_id: run.run_id, run_attempt: run.run_attempt, expires_at: expires_at)
   match reading {
-    PolicyUnreadable { cause: c } => BranchRunGrantRefused { reason: concat("the account's policy is unreadable: ", c) as NonEmptyStr }
-    PolicyResourceAbsent => BranchRunGrantRefused { reason: "the run-scoped account does not exist; run the gcp_iam_converge mode first" as NonEmptyStr }
-    PolicyObserved { policy: p } => plan_against_policy(f: f, run: run, cell: cell, p: p)
+    gunbc.auth.gcp_iam_converge.PolicyUnreadable { cause: c } => BranchRunGrantRefused { reason: concat("the account's policy is unreadable: ", c) as std.types.NonEmptyStr }
+    gunbc.auth.gcp_iam_converge.PolicyResourceAbsent => BranchRunGrantRefused { reason: "the run-scoped account does not exist; run the gcp_iam_converge mode first" as std.types.NonEmptyStr }
+    gunbc.auth.gcp_iam_converge.PolicyObserved { policy: p } => plan_against_policy(f: f, run: run, cell: cell, p: p)
   }
 }
 
-fn plan_against_policy(f: DedicatedFederation, run: BranchRunFacts, cell: GcpIamBindingCell, p: GcpPolicy) -> BranchRunGrantPlan {
-  let owned = filter(gcp_policy_cells(p: p), c => is_branch_run_cell(c: c))
+fn plan_against_policy(f: gunbc.auth.dedicated_federation_provision.DedicatedFederation, run: gunbc.auth.branch_dispatch_federation.BranchRunFacts, cell: extdeps.cloud.gcp.iam.GcpIamBindingCell, p: extdeps.cloud.gcp.iam.GcpPolicy) -> BranchRunGrantPlan {
+  let owned = filter(extdeps.cloud.gcp.iam.gcp_policy_cells(p: p), c => is_branch_run_cell(c: c))
   let unjudgeable = filter(map(owned, c => branch_run_cell_standing(c: c, as_of: run.created_at)), st => match st { CellUnjudgeable { reason: _ } => true  CellLapsed => false  CellLive => false })
-  if gcp_cell_in(c: cell, xs: owned) {
+  if extdeps.cloud.gcp.iam.gcp_cell_in(c: cell, xs: owned) {
     BranchRunGrantHeld { run: run }
   } else if unjudgeable.length() > 0 {
-    BranchRunGrantRefused { reason: join(map(unjudgeable, st => match st { CellUnjudgeable { reason: r } => r  CellLapsed => ""  CellLive => "" }), "; ") as NonEmptyStr }
+    BranchRunGrantRefused { reason: join(map(unjudgeable, st => match st { CellUnjudgeable { reason: r } => r  CellLapsed => ""  CellLive => "" }), "; ") as std.types.NonEmptyStr }
   } else {
     let live = filter(owned, c => match branch_run_cell_standing(c: c, as_of: run.created_at) { CellLive => true  CellLapsed => false  CellUnjudgeable { reason: _ } => false })
-    match reconcile_gcp_policy(observed: p, desired_owned: concat(live, [cell]), owned_universe: GcpIamOwnedCellUniverse { cells: concat(owned, [cell]) }) {
-      GcpPolicyRepresentationLossy { conditional_roles: _ } => BranchRunGrantRefused { reason: "the policy was read at a representation that mangles conditional bindings" as NonEmptyStr }
-      GcpPolicyAlreadyConverged { policy: _ } => BranchRunGrantHeld { run: run }
-      GcpPolicyDeltaRequired { policy: _, added: _, removed: r, preserved: _ } =>
+    match extdeps.cloud.gcp.iam.reconcile_gcp_policy(observed: p, desired_owned: concat(live, [cell]), owned_universe: (extdeps.cloud.gcp.iam.GcpIamOwnedCellUniverse { cells: concat(owned, [cell]) })) {
+      extdeps.cloud.gcp.iam.GcpPolicyRepresentationLossy { conditional_roles: _ } => BranchRunGrantRefused { reason: "the policy was read at a representation that mangles conditional bindings" as std.types.NonEmptyStr }
+      extdeps.cloud.gcp.iam.GcpPolicyAlreadyConverged { policy: _ } => BranchRunGrantHeld { run: run }
+      extdeps.cloud.gcp.iam.GcpPolicyDeltaRequired { policy: _, added: _, removed: r, preserved: _ } =>
         BranchRunGrantPlanned { grant: BranchRunGrant { run: run, account: f.service_account, cell: cell, pruned: r, observed_etag: p.etag } }
     }
   }
 }
 
-fn approved_grant_policy(g: BranchRunGrant, reading: PolicyReading) -> GcpPolicy? {
+fn approved_grant_policy(g: BranchRunGrant, reading: gunbc.auth.gcp_iam_converge.PolicyReading) -> extdeps.cloud.gcp.iam.GcpPolicy? {
   match reading {
-    PolicyObserved { policy: p } =>
+    gunbc.auth.gcp_iam_converge.PolicyObserved { policy: p } =>
       if p.etag != g.observed_etag { none } else {
-        let owned = filter(gcp_policy_cells(p: p), c => is_branch_run_cell(c: c))
-        let kept = filter(owned, c => !gcp_cell_in(c: c, xs: g.pruned))
-        match reconcile_gcp_policy(observed: p, desired_owned: concat(kept, [g.cell]), owned_universe: GcpIamOwnedCellUniverse { cells: concat(owned, [g.cell]) }) {
-          GcpPolicyDeltaRequired { policy: next, added: _, removed: _, preserved: _ } => Present { value: next }
-          GcpPolicyAlreadyConverged { policy: _ } => none
-          GcpPolicyRepresentationLossy { conditional_roles: _ } => none
+        let owned = filter(extdeps.cloud.gcp.iam.gcp_policy_cells(p: p), c => is_branch_run_cell(c: c))
+        let kept = filter(owned, c => !extdeps.cloud.gcp.iam.gcp_cell_in(c: c, xs: g.pruned))
+        match extdeps.cloud.gcp.iam.reconcile_gcp_policy(observed: p, desired_owned: concat(kept, [g.cell]), owned_universe: (extdeps.cloud.gcp.iam.GcpIamOwnedCellUniverse { cells: concat(owned, [g.cell]) })) {
+          extdeps.cloud.gcp.iam.GcpPolicyDeltaRequired { policy: next, added: _, removed: _, preserved: _ } => std.optional.Present { value: next }
+          extdeps.cloud.gcp.iam.GcpPolicyAlreadyConverged { policy: _ } => none
+          extdeps.cloud.gcp.iam.GcpPolicyRepresentationLossy { conditional_roles: _ } => none
         }
       }
-    PolicyResourceAbsent => none
-    PolicyUnreadable { cause: _ } => none
+    gunbc.auth.gcp_iam_converge.PolicyResourceAbsent => none
+    gunbc.auth.gcp_iam_converge.PolicyUnreadable { cause: _ } => none
   }
 }
 
 fn branch_run_grant_preimage(g: BranchRunGrant) -> String {
   join([
-    "run=", branch_run_key(run_id: g.run.run_id, run_attempt: g.run.run_attempt), "\nbranch=", g.run.branch, "\nsha=", g.run.head_sha as String,
+    "run=", gunbc.auth.branch_dispatch_federation.branch_run_key(run_id: g.run.run_id, run_attempt: g.run.run_attempt), "\nbranch=", g.run.branch, "\nsha=", g.run.head_sha as String,
     "\nmode=", g.run.mode, "\nby=", g.run.dispatched_by, "\naccount=", g.account as String, "\netag=", g.observed_etag,
-    "\ncell=", cell_preimage(c: g.cell),
-    "\npruned=", join(map(g.pruned, c => cell_preimage(c: c)), "\n"),
+    "\ncell=", gunbc.auth.gcp_iam_converge.cell_preimage(c: g.cell),
+    "\npruned=", join(map(g.pruned, c => gunbc.auth.gcp_iam_converge.cell_preimage(c: c)), "\n"),
   ], "")
 }
 
-data branch_run_grant_escalation_prefix: NonEmptyStr = "branch-run-grant-"
+data branch_run_grant_escalation_prefix: std.types.NonEmptyStr = "branch-run-grant-"
 
-data branch_run_grant_scope: AuthorizationScope = AuthorizationScope {
-  verb: Write,
-  resource: NamespacePosition { tree: ServiceOpTree { service: "iam.googleapis.com" }, path: ["projects", fleet_secrets_project_id as String] },
-  action: "gunbc.branch-run-grant.apply" as AuthorizedAction,
+data branch_run_grant_scope: std.scoped_authorization.AuthorizationScope = std.scoped_authorization.AuthorizationScope {
+  verb: std.effect_grant.Write,
+  resource: std.effect_grant.NamespacePosition { tree: std.effect_grant.ServiceOpTree { service: "iam.googleapis.com" }, path: ["projects", gunbc.auth.github_gcp_federation.fleet_secrets_project_id as String] },
+  action: "gunbc.branch-run-grant.apply" as std.scoped_authorization.AuthorizedAction,
 }
 
-fn branch_run_grant_purpose(g: BranchRunGrant) -> NonEmptyStr {
+fn branch_run_grant_purpose(g: BranchRunGrant) -> std.types.NonEmptyStr {
   join([
-    "Branch run ", github_workflow_run_id_wire_text(id: g.run.run_id), " attempt ", to_string(g.run.run_attempt), " of fleet-converge (mode ", g.run.mode, ") on ", g.run.branch,
+    "Branch run ", extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: g.run.run_id), " attempt ", to_string(g.run.run_attempt), " of fleet-converge (mode ", g.run.mode, ") on ", g.run.branch,
     " at ", g.run.head_sha as String, " (dispatched by ", g.run.dispatched_by, ") asks to act as ",
-    g.account as String, " for ", to_string(second_count(s: branch_run_grant_window)), "s from its start.",
+    g.account as String, " for ", to_string(std.measure.second_count(s: branch_run_grant_window)), "s from its start.",
     " Approving lets that attempt, and only that attempt, read what that account holds; it runs the branch's code.",
-  ], "") as NonEmptyStr
+  ], "") as std.types.NonEmptyStr
 }
 
-fn branch_run_grant_request(g: BranchRunGrant, attempt: AttemptIdentity) -> AuthorizationRequest<BranchRunGrant>? {
-  match sha256_hex_digest(hex: sha256_hex(message: bytes_octets(b: utf8_encode_bytes(s: branch_run_grant_preimage(g: g))))) {
-    Absent => none
-    Present { value: d } => Present { value: AuthorizationRequest {
-      escalation_id: join([branch_run_grant_escalation_prefix as String, d.hex as String, "-", attempt as String], "") as NonEmptyStr,
+fn branch_run_grant_request(g: BranchRunGrant, attempt: std.scoped_authorization.AttemptIdentity) -> std.scoped_authorization.AuthorizationRequest<BranchRunGrant>? {
+  match std.content_hash.sha256_hex_digest(hex: extdeps.crypto.sha2.sha256_hex(message: std.bytes.bytes_octets(b: std.bytes.utf8_encode_bytes(s: branch_run_grant_preimage(g: g))))) {
+    std.optional.Absent => none
+    std.optional.Present { value: d } => std.optional.Present { value: std.scoped_authorization.AuthorizationRequest {
+      escalation_id: join([branch_run_grant_escalation_prefix as String, d.hex as String, "-", attempt as String], "") as std.types.NonEmptyStr,
       scopes: [branch_run_grant_scope],
       subject: g,
       purpose: branch_run_grant_purpose(g: g),
       attempt: attempt,
-      intent_hash: as_content_hash_cryptographic(digest: d),
+      intent_hash: std.content_hash.as_content_hash_cryptographic(digest: d),
       destructive: false,
     } }
   }
@@ -207,53 +152,53 @@ fn branch_run_grant_request(g: BranchRunGrant, attempt: AttemptIdentity) -> Auth
 
 data branch_run_grant_approved_output: String = "approved"
 
-fn branch_run_grant_file_window() -> Second {
-  approval_request_window
+fn branch_run_grant_file_window() -> std.measure.Second {
+  gunbc.auth.approval_gate.approval_request_window
 }
 
-data branch_run_grant_poll_cadence: Second = second(count: 15)
+data branch_run_grant_poll_cadence: std.measure.Second = std.measure.second(count: 15)
 
-data branch_run_grant_pre_decision_allowance: Second = second(count: 300)
+data branch_run_grant_pre_decision_allowance: std.measure.Second = std.measure.second(count: 300)
 
-data branch_run_grant_step_margin: Second = second(count: 180)
+data branch_run_grant_step_margin: std.measure.Second = std.measure.second(count: 180)
 
 fn branch_run_grant_poll_tick_budget() -> Int {
-  approval_poll_tick_budget(
+  gunbc.auth.approval_gate.approval_poll_tick_budget(
     window: branch_run_grant_file_window(),
     cadence: branch_run_grant_poll_cadence,
-    overrun_ticks: approval_poll_overrun_ticks
+    overrun_ticks: gunbc.auth.approval_gate.approval_poll_overrun_ticks
   )
 }
 
 fn branch_run_grant_step_timeout_minutes() -> Int {
-  nat_to_int(n: minute_count(m: approval_poll_step_timeout_minutes(
+  std.integer.nat_to_int(n: std.measure.minute_count(m: gunbc.auth.approval_gate.approval_poll_step_timeout_minutes(
     window: branch_run_grant_file_window(),
     cadence: branch_run_grant_poll_cadence,
-    overrun_ticks: approval_poll_overrun_ticks,
+    overrun_ticks: gunbc.auth.approval_gate.approval_poll_overrun_ticks,
     pre_decision_allowance: branch_run_grant_pre_decision_allowance,
-    post_decision_allowance: approval_poll_no_post_decision_work,
+    post_decision_allowance: gunbc.auth.approval_gate.approval_poll_no_post_decision_work,
     step_margin: branch_run_grant_step_margin
   )))
 }
 
 type BranchRunGrantStanding
-  = BranchRunGrantRequestable { request: AuthorizationRequest<BranchRunGrant> }
+  = BranchRunGrantRequestable { request: std.scoped_authorization.AuthorizationRequest<BranchRunGrant> }
   | BranchRunGrantAlreadyHeld
-  | BranchRunGrantUnplannable { reason: NonEmptyStr }
+  | BranchRunGrantUnplannable { reason: std.types.NonEmptyStr }
 
-fn derive_branch_run_grant(observe: Secret, attempt: AttemptIdentity) -> BranchRunGrantStanding {
-  match parse_branch_run_key(key: actions_variable_trimmed(name: branch_run_key_variable)) {
-    Absent => BranchRunGrantUnplannable { reason: "BRANCH_RUN_KEY is not <run id>-<run attempt>" as NonEmptyStr }
-    Present { value: k } => match read_branch_run(run_id: k.run_id, run_attempt: k.run_attempt) {
-      BranchRunRefused { reason: r } => BranchRunGrantUnplannable { reason: r }
-      BranchRunAdmitted { facts: run } => match account_for_run(run: run) {
-        Absent => BranchRunGrantUnplannable { reason: join(["the run's mode needs no run-scoped account on this ref: ", run.mode, " on ", run.branch], "") as NonEmptyStr }
-        Present { value: f } => match plan_branch_run_grant(f: f, run: run, expires_at: branch_run_expires_at(run: run), reading: read_account_policy(f: f, token: observe)) {
+fn derive_branch_run_grant(observe: Secret, attempt: std.scoped_authorization.AttemptIdentity) -> BranchRunGrantStanding {
+  match gunbc.auth.branch_dispatch_federation.parse_branch_run_key(key: gunbc.actions_run_binding.actions_variable_trimmed(name: gunbc.auth.branch_dispatch_federation.branch_run_key_variable)) {
+    std.optional.Absent => BranchRunGrantUnplannable { reason: "BRANCH_RUN_KEY is not <run id>-<run attempt>" as std.types.NonEmptyStr }
+    std.optional.Present { value: k } => match read_branch_run(run_id: k.run_id, run_attempt: k.run_attempt) {
+      gunbc.auth.branch_dispatch_federation.BranchRunRefused { reason: r } => BranchRunGrantUnplannable { reason: r }
+      gunbc.auth.branch_dispatch_federation.BranchRunAdmitted { facts: run } => match account_for_run(run: run) {
+        std.optional.Absent => BranchRunGrantUnplannable { reason: join(["the run's mode needs no run-scoped account on this ref: ", run.mode, " on ", run.branch], "") as std.types.NonEmptyStr }
+        std.optional.Present { value: f } => match plan_branch_run_grant(f: f, run: run, expires_at: branch_run_expires_at(run: run), reading: gunbc.auth.gcp_iam_converge.read_account_policy(f: f, token: observe)) {
           BranchRunGrantRefused { reason: r } => BranchRunGrantUnplannable { reason: r }
           BranchRunGrantHeld { run: _ } => BranchRunGrantAlreadyHeld
           BranchRunGrantPlanned { grant: g } => match branch_run_grant_request(g: g, attempt: attempt) {
-            Absent => BranchRunGrantUnplannable { reason: "the grant's SHA-256 did not admit as a digest" as NonEmptyStr }
-            Present { value: q } => BranchRunGrantRequestable { request: q }
+            std.optional.Absent => BranchRunGrantUnplannable { reason: "the grant's SHA-256 did not admit as a digest" as std.types.NonEmptyStr }
+            std.optional.Present { value: q } => BranchRunGrantRequestable { request: q }
           }
         }
       }
@@ -261,42 +206,42 @@ fn derive_branch_run_grant(observe: Secret, attempt: AttemptIdentity) -> BranchR
   }
 }
 
-fn account_for_run(run: BranchRunFacts) -> DedicatedFederation? {
-  match run_scoped_mode_eligible(mode: run.mode, branch: run.branch) {
-    Absent => none
-    Present { value: m } => run_scoped_federation_named(account_id: run_scoped_account_id(m: m) as String)
+fn account_for_run(run: gunbc.auth.branch_dispatch_federation.BranchRunFacts) -> gunbc.auth.dedicated_federation_provision.DedicatedFederation? {
+  match gunbc.auth.branch_dispatch_federation.run_scoped_mode_eligible(mode: run.mode, branch: run.branch) {
+    std.optional.Absent => none
+    std.optional.Present { value: m } => gunbc.auth.branch_dispatch_federation.run_scoped_federation_named(account_id: gunbc.auth.branch_dispatch_federation.run_scoped_account_id(m: m) as String)
   }
 }
 
-fn mark_branch_run_grant_approved() -> ProcessExit {
-  let path = actions_variable_trimmed(name: github_output_variable_name as NonEmptyStr)
-  if path == "" { exit_failure(reason: "branch run grant: approved, but GITHUB_OUTPUT is unset; nothing granted") }
+fn mark_branch_run_grant_approved() -> std.process.ProcessExit {
+  let path = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_output_variable_name as std.types.NonEmptyStr)
+  if path == "" { std.process.exit_failure(reason: "branch run grant: approved, but GITHUB_OUTPUT is unset; nothing granted") }
   else {
-    let w = Filesystem.Write(path: path, content: join([branch_run_grant_approved_output, "=true\n"], ""))
-    if w.success { ExitSuccess } else { exit_failure(reason: concat("branch run grant: could not write the approval output; nothing granted: ", w.error)) }
+    let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: join([branch_run_grant_approved_output, "=true\n"], ""))
+    if w.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: concat("branch run grant: could not write the approval output; nothing granted: ", w.error)) }
   }
 }
 
-fn branch_run_grant_request_wet() -> ProcessExit {
-  match run_attempt() {
-    Absent => exit_failure(reason: "branch run grant: GITHUB_RUN_ID is unset; this entry runs only as the fleet-converge gcp-iam job")
-    Present { value: attempt } => match observe_token() {
-      Absent => exit_failure(reason: "branch run grant: no workload identity token for iam-observe")
-      Present { value: observe } => match derive_branch_run_grant(observe: observe, attempt: attempt) {
-        BranchRunGrantUnplannable { reason: r } => exit_failure(reason: concat("branch run grant: refused, nothing requested: ", r as String))
-        BranchRunGrantAlreadyHeld => ExitSuccess
-        BranchRunGrantRequestable { request: q } => match approval_instant_now() {
-          Absent => exit_failure(reason: "branch run grant: clock unreadable; the request cannot be filed")
-          Present { value: issued } => {
-            let expires = approval_expires_at(issued: issued, window: branch_run_grant_file_window())
-            match approval_file_stored_request(stored: stored_request_from_authorization(request: q, issued_at: issued, expires_at: expires), body_file_name: "branch-run-grant-submit.json", submit_timeout: approval_submit_timeout) {
-              ApprovalFilingRefused { reason: r } => exit_failure(reason: concat("branch run grant: filing refused: ", r))
-              ApprovalFiled => match approval_poll_ticks(remaining: branch_run_grant_poll_tick_budget(), cadence: branch_run_grant_poll_cadence, escalation_id: q.escalation_id, expires_at: expires) {
-                PollClockUnreadable => exit_failure(reason: "branch run grant: clock unreadable while waiting for the decision")
-                PollBudgetExhausted { escalation_id: _, observed_at: _ } => exit_failure(reason: "branch run grant: no decision within the window; nothing granted")
-                PollObservedAt { standing: s, observed_at: at } => match approval_gate_from_poll(poll: s, request: q, observed_at: at) {
-                  GateRefused { cause: c } => exit_failure(reason: concat("branch run grant: not admitted, nothing granted: ", approval_refusal_text(cause: c)))
-                  GateAdmitted { authorization: _ } => mark_branch_run_grant_approved()
+fn branch_run_grant_request_wet() -> std.process.ProcessExit {
+  match gunbc.auth.approval_run_identity.run_attempt() {
+    std.optional.Absent => std.process.exit_failure(reason: "branch run grant: GITHUB_RUN_ID is unset; this entry runs only as the fleet-converge gcp-iam job")
+    std.optional.Present { value: attempt } => match gunbc.auth.gcp_iam_converge_run.observe_token() {
+      std.optional.Absent => std.process.exit_failure(reason: "branch run grant: no workload identity token for iam-observe")
+      std.optional.Present { value: observe } => match derive_branch_run_grant(observe: observe, attempt: attempt) {
+        BranchRunGrantUnplannable { reason: r } => std.process.exit_failure(reason: concat("branch run grant: refused, nothing requested: ", r as String))
+        BranchRunGrantAlreadyHeld => std.process.ExitSuccess
+        BranchRunGrantRequestable { request: q } => match gunbc.auth.approval_gate.approval_instant_now() {
+          std.optional.Absent => std.process.exit_failure(reason: "branch run grant: clock unreadable; the request cannot be filed")
+          std.optional.Present { value: issued } => {
+            let expires = gunbc.auth.approval_gate.approval_expires_at(issued: issued, window: branch_run_grant_file_window())
+            match gunbc.auth.approval_gate.approval_file_stored_request(stored: gunbc.auth.approval_request_client.stored_request_from_authorization(request: q, issued_at: issued, expires_at: expires), body_file_name: "branch-run-grant-submit.json", submit_timeout: gunbc.auth.approval_gate.approval_submit_timeout) {
+              gunbc.auth.approval_gate.ApprovalFilingRefused { reason: r } => std.process.exit_failure(reason: concat("branch run grant: filing refused: ", r))
+              gunbc.auth.approval_gate.ApprovalFiled => match gunbc.auth.approval_gate.approval_poll_ticks(remaining: branch_run_grant_poll_tick_budget(), cadence: branch_run_grant_poll_cadence, escalation_id: q.escalation_id, expires_at: expires) {
+                gunbc.auth.approval_gate.PollClockUnreadable => std.process.exit_failure(reason: "branch run grant: clock unreadable while waiting for the decision")
+                gunbc.auth.approval_gate.PollBudgetExhausted { escalation_id: _, observed_at: _ } => std.process.exit_failure(reason: "branch run grant: no decision within the window; nothing granted")
+                gunbc.auth.approval_gate.PollObservedAt { standing: s, observed_at: at } => match gunbc.auth.approval_gate.approval_gate_from_poll(poll: s, request: q, observed_at: at) {
+                  gunbc.auth.approval_gate.GateRefused { cause: c } => std.process.exit_failure(reason: concat("branch run grant: not admitted, nothing granted: ", gunbc.auth.approval_gate.approval_refusal_text(cause: c)))
+                  gunbc.auth.approval_gate.GateAdmitted { authorization: _ } => mark_branch_run_grant_approved()
                 }
               }
             }
@@ -307,36 +252,36 @@ fn branch_run_grant_request_wet() -> ProcessExit {
   }
 }
 
-fn branch_run_grant_apply_wet() -> ProcessExit {
-  match run_attempt() {
-    Absent => exit_failure(reason: "branch run grant: GITHUB_RUN_ID is unset")
-    Present { value: attempt } => match observe_token() {
-      Absent => exit_failure(reason: "branch run grant: no workload identity token for iam-observe")
-      Present { value: observe } => match derive_branch_run_grant(observe: observe, attempt: attempt) {
-        BranchRunGrantUnplannable { reason: r } => exit_failure(reason: concat("branch run grant: refused at apply, nothing granted: ", r as String))
-        BranchRunGrantAlreadyHeld => exit_failure(reason: "branch run grant: the cell appeared between the tap and the apply; the iam-converge token is unused")
-        BranchRunGrantRequestable { request: q } => match approved_gcp_admission_for_request(request: q) {
-          ApprovedGcpDenied { reason } => exit_failure(reason: concat("branch run grant: ", reason))
-          ApprovedGcpAdmitted { authorization: _ } =>
-            match fleet_impersonated_credential_at_use(
-              wif_provider: gcp_iam_observe_wif_provider_resource(),
-              service_account: iam_converge_service_account,
+fn branch_run_grant_apply_wet() -> std.process.ProcessExit {
+  match gunbc.auth.approval_run_identity.run_attempt() {
+    std.optional.Absent => std.process.exit_failure(reason: "branch run grant: GITHUB_RUN_ID is unset")
+    std.optional.Present { value: attempt } => match gunbc.auth.gcp_iam_converge_run.observe_token() {
+      std.optional.Absent => std.process.exit_failure(reason: "branch run grant: no workload identity token for iam-observe")
+      std.optional.Present { value: observe } => match derive_branch_run_grant(observe: observe, attempt: attempt) {
+        BranchRunGrantUnplannable { reason: r } => std.process.exit_failure(reason: concat("branch run grant: refused at apply, nothing granted: ", r as String))
+        BranchRunGrantAlreadyHeld => std.process.exit_failure(reason: "branch run grant: the cell appeared between the tap and the apply; the iam-converge token is unused")
+        BranchRunGrantRequestable { request: q } => match gunbc.auth.approved_gcp_access.approved_gcp_admission_for_request(request: q) {
+          gunbc.auth.approved_gcp_access.ApprovedGcpDenied { reason } => std.process.exit_failure(reason: concat("branch run grant: ", reason))
+          gunbc.auth.approved_gcp_access.ApprovedGcpAdmitted { authorization: _ } =>
+            match gunbc.auth.gcp_fleet_impersonation.fleet_impersonated_credential_at_use(
+              wif_provider: gunbc.auth.gcp_iam_converge_federation.gcp_iam_observe_wif_provider_resource(),
+              service_account: gunbc.auth.gcp_iam_converge.iam_converge_service_account,
               label: "branch run grant",
             ) {
-              FleetCredentialRefused { reason } => exit_failure(reason: reason)
-              FleetCredentialPresented { credential: token } => {
+              gunbc.auth.gcp_fleet_impersonation.FleetCredentialRefused { reason } => std.process.exit_failure(reason: reason)
+              gunbc.auth.gcp_fleet_impersonation.FleetCredentialPresented { credential: token } => {
                     let g = q.subject
-                    let subject = ServiceAccountPolicy { email: g.account }
-                    match approved_grant_policy(g: g, reading: policy_subject_reading(s: subject, token: token)) {
-                      Absent => exit_failure(reason: "branch run grant: the policy moved since the approval or no longer admits the approved write; nothing granted")
-                      Present { value: next } => match policy_subject_write(s: subject, policy: next, token: token) {
-                        PolicyWriteRefused { cause: c } => exit_failure(reason: concat("branch run grant: the fenced write was refused: ", c))
-                        PolicyWritten { returned: _ } => match policy_subject_reading(s: subject, token: observe) {
-                          PolicyObserved { policy: p } =>
-                            if gcp_cell_in(c: g.cell, xs: gcp_policy_cells(p: p)) && !any(g.pruned, c => gcp_cell_in(c: c, xs: gcp_policy_cells(p: p))) { ExitSuccess }
-                            else { exit_failure(reason: "branch run grant: the write returned, but the readback does not hold the cell, or still holds a lapsed one") }
-                          PolicyResourceAbsent => exit_failure(reason: "branch run grant: the account is absent on readback")
-                          PolicyUnreadable { cause: c } => exit_failure(reason: concat("branch run grant: readback unreadable: ", c))
+                    let subject = gunbc.auth.gcp_iam_converge.ServiceAccountPolicy { email: g.account }
+                    match approved_grant_policy(g: g, reading: gunbc.auth.gcp_iam_converge.policy_subject_reading(s: subject, token: token)) {
+                      std.optional.Absent => std.process.exit_failure(reason: "branch run grant: the policy moved since the approval or no longer admits the approved write; nothing granted")
+                      std.optional.Present { value: next } => match gunbc.auth.gcp_iam_converge.policy_subject_write(s: subject, policy: next, token: token) {
+                        gunbc.auth.gcp_iam_converge.PolicyWriteRefused { cause: c } => std.process.exit_failure(reason: concat("branch run grant: the fenced write was refused: ", c))
+                        gunbc.auth.gcp_iam_converge.PolicyWritten { returned: _ } => match gunbc.auth.gcp_iam_converge.policy_subject_reading(s: subject, token: observe) {
+                          gunbc.auth.gcp_iam_converge.PolicyObserved { policy: p } =>
+                            if extdeps.cloud.gcp.iam.gcp_cell_in(c: g.cell, xs: extdeps.cloud.gcp.iam.gcp_policy_cells(p: p)) && !any(g.pruned, c => extdeps.cloud.gcp.iam.gcp_cell_in(c: c, xs: extdeps.cloud.gcp.iam.gcp_policy_cells(p: p))) { std.process.ExitSuccess }
+                            else { std.process.exit_failure(reason: "branch run grant: the write returned, but the readback does not hold the cell, or still holds a lapsed one") }
+                          gunbc.auth.gcp_iam_converge.PolicyResourceAbsent => std.process.exit_failure(reason: "branch run grant: the account is absent on readback")
+                          gunbc.auth.gcp_iam_converge.PolicyUnreadable { cause: c } => std.process.exit_failure(reason: concat("branch run grant: readback unreadable: ", c))
                         }
                       }
                     }

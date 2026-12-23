@@ -1,136 +1,78 @@
 module v2.test.claim.reference_derived_residency_reading
 
-import std.types { List }
-import gunbc.namespace_cut.namespace_reference_derived_residency_qualification {
-  BoundedRealizationQualified,
-  BoundedRealizationRefused,
-  CarrierKeyPopulation,
-  CarrierPayloadGrain,
-  carrier_holds_whole_corpus_syntax,
-  CarrierReadingUndecidable,
-  CarrierMemberUnreadable,
-  CarrierTypeRecognized,
-  CarrierTypeUnrecognized,
-  CarrierMemberNotABinder,
-  BoundedRealizationAdmitted,
-  BoundedRealizationSemanticDeliveryOutstanding,
-  BoundedRealizationResourceQualificationOutstanding,
-  admit_bounded_realization,
-  IdentityDigestPerKey,
-  KeyedBySingleSubject,
-  KeyedByWholePoolPopulation,
-  LifecycleReadingAbsent,
-  ProducerCarrierReading,
-  ProductionLifecycleReading,
-  SyntaxNodePerKey,
-  WholeCorpusSyntaxAtConstructionPeak,
-  WholeCorpusSyntaxRetainedAtReturn,
-  qualify_bounded_realization,
-}
-import std.decl_ref { decl_ref }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.symbol_index_fill { symbol_index_fill_module_root }
-import v2.lens.reference_derived_residency_reading { carrier_reading_from_type_decl }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.optional { Absent, Present }
-import v2.std.qualified_name { qualified_name_snoc }
-import v2.extdeps.languages.dag {
-  qualified_name_from_module_node,
-  dag_named_edge,
-  dag_surface_edge,
-  dag_surface_identity_is_module_member,
-  dag_surface_identity_is_top_level_item,
-}
-import v2.std.symbol_index { empty_symbol_index, symbol_index_lookup }
-import v2.test.claim.reference_derived_graph_fixture { xl4_fixture_trees, xl4_item_at, consumer_field_bare_local_path }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node {
-  Atom,
-  Conj,
-  Edge,
-  Instantiation,
-  Authored,
-  Node,
-  Positional,
-  Symbol,
-  TypeNode,
-  NotADeclaration
-}
-import v2.std.text { String }
-import v2.std.node_query { binder_edge }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn atom(identity: Symbol) -> Node {
-  Node { kind: TypeNode { connective: Atom { identity: identity } }, children: [], occurrence_id: OccurrenceSynthetic }
+fn atom(identity: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: identity } }, children: [], occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn positional_to(target: Node) -> Edge {
-  Edge { label: Positional, target: target, declaration: NotADeclaration }
+fn positional_to(target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Positional, target: target, declaration: v2.std.node.NotADeclaration }
 }
 
-fn named_to(name: Symbol, target: Node) -> Edge {
-  binder_edge(name: name, type_node: target)
+fn named_to(name: v2.std.node.Symbol, target: v2.std.node.Node) -> v2.std.node.Edge {
+  v2.std.node_query.binder_edge(name: name, type_node: target)
 }
 
-fn map_of(key: Symbol, value: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Instantiation },
+fn map_of(key: v2.std.node.Symbol, value: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Instantiation },
     children: [positional_to(target: atom(identity: ^Map)), positional_to(target: atom(identity: key)), positional_to(target: atom(identity: value))],
-    occurrence_id: OccurrenceSynthetic,
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic,
   }
 }
 
-fn record_of(fields: List<Edge>) -> Node {
-  Node { kind: TypeNode { connective: Conj }, children: fields, occurrence_id: OccurrenceSynthetic }
+fn record_of(fields: std.types.List<v2.std.node.Edge>) -> v2.std.node.Node {
+  v2.std.node.Node { kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: fields, occurrence_id: std.occurrence_identity.OccurrenceSynthetic }
 }
 
-fn trees_like_declaration() -> Node {
+fn trees_like_declaration() -> v2.std.node.Node {
   record_of(fields: [named_to(name: ^trees, target: map_of(key: ^String, value: ^Node))])
 }
 
-fn symbol_index_like_declaration() -> Node {
+fn symbol_index_like_declaration() -> v2.std.node.Node {
   record_of(fields: [named_to(name: ^entries, target: map_of(key: ^QualifiedName, value: ^Node))])
 }
 
-fn single_subject_declaration() -> Node {
+fn single_subject_declaration() -> v2.std.node.Node {
   record_of(fields: [named_to(name: ^root, target: atom(identity: ^Node))])
 }
 
-fn name_table_declaration() -> Node {
+fn name_table_declaration() -> v2.std.node.Node {
   record_of(fields: [named_to(name: ^entries, target: map_of(key: ^QualifiedName, value: ^ContentHash))])
 }
 
-fn alias_typed_declaration() -> Node {
+fn alias_typed_declaration() -> v2.std.node.Node {
   record_of(fields: [named_to(name: ^trees, target: atom(identity: ^TreePool))])
 }
 
-fn reading_of(decl_name: String, decl: Node) -> ProducerCarrierReading {
-  carrier_reading_from_type_decl(
-    carrier: decl_ref(module_path: "v2.lens.module_graph", decl_name: decl_name),
+fn reading_of(decl_name: String, decl: v2.std.node.Node) -> gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading {
+  v2.lens.reference_derived_residency_reading.carrier_reading_from_type_decl(
+    carrier: std.decl_ref.decl_ref(module_path: "v2.lens.module_graph", decl_name: decl_name),
     decl: decl,
   )
 }
 
-fn grain_of(decl_name: String, decl: Node) -> CarrierPayloadGrain {
+fn grain_of(decl_name: String, decl: v2.std.node.Node) -> gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierPayloadGrain {
   reading_of(decl_name: decl_name, decl: decl).grain
 }
 
-fn population_of(decl_name: String, decl: Node) -> CarrierKeyPopulation {
+fn population_of(decl_name: String, decl: v2.std.node.Node) -> gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierKeyPopulation {
   reading_of(decl_name: decl_name, decl: decl).population
 }
 
-fn grain_is_syntax(g: CarrierPayloadGrain) -> Bool {
+fn grain_is_syntax(g: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierPayloadGrain) -> Bool {
   match g {
-    SyntaxNodePerKey => true
-    IdentityDigestPerKey => false
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.SyntaxNodePerKey => true
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.IdentityDigestPerKey => false
   }
 }
 
-fn population_is_whole_pool(p: CarrierKeyPopulation) -> Bool {
+fn population_is_whole_pool(p: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierKeyPopulation) -> Bool {
   match p {
-    KeyedByWholePoolPopulation => true
-    KeyedBySingleSubject => false
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.KeyedByWholePoolPopulation => true
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.KeyedBySingleSubject => false
   }
 }
 
@@ -167,17 +109,17 @@ test fn a_digest_keyed_map_still_derives_a_whole_pool_population() -> Bool {
 }
 
 test fn only_syntax_held_per_population_member_is_whole_corpus_residency() -> Bool {
-  carrier_holds_whole_corpus_syntax(reading: reading_of(decl_name: "ReferenceDerivedPool", decl: trees_like_declaration()))
-    && carrier_holds_whole_corpus_syntax(reading: reading_of(decl_name: "SymbolIndex", decl: symbol_index_like_declaration()))
-    && !carrier_holds_whole_corpus_syntax(reading: reading_of(decl_name: "LocatedModuleRoot", decl: single_subject_declaration()))
-    && !carrier_holds_whole_corpus_syntax(reading: reading_of(decl_name: "SymbolIndex", decl: name_table_declaration()))
+  gunbc.namespace_cut.namespace_reference_derived_residency_qualification.carrier_holds_whole_corpus_syntax(reading: reading_of(decl_name: "ReferenceDerivedPool", decl: trees_like_declaration()))
+    && gunbc.namespace_cut.namespace_reference_derived_residency_qualification.carrier_holds_whole_corpus_syntax(reading: reading_of(decl_name: "SymbolIndex", decl: symbol_index_like_declaration()))
+    && !gunbc.namespace_cut.namespace_reference_derived_residency_qualification.carrier_holds_whole_corpus_syntax(reading: reading_of(decl_name: "LocatedModuleRoot", decl: single_subject_declaration()))
+    && !gunbc.namespace_cut.namespace_reference_derived_residency_qualification.carrier_holds_whole_corpus_syntax(reading: reading_of(decl_name: "SymbolIndex", decl: name_table_declaration()))
 }
 
-fn readability_is_recognised(r: ProducerCarrierReading) -> Bool {
+fn readability_is_recognised(r: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading) -> Bool {
   match r.readability {
-    CarrierTypeRecognized => true
-    CarrierTypeUnrecognized { spelling: _ } => false
-    CarrierMemberNotABinder { member: _ } => false
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeRecognized => true
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeUnrecognized { spelling: _ } => false
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierMemberNotABinder { member: _ } => false
   }
 }
 
@@ -192,61 +134,61 @@ test fn an_alias_typed_field_is_not_readable() -> Bool {
   !readability_is_recognised(r: reading_of(decl_name: "ReferenceDerivedPool", decl: alias_typed_declaration()))
 }
 
-fn identity_stamped(id: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
-    children: [dag_named_edge(name: ^grammar_production_identity_node_projection, target: atom(identity: id))],
-    occurrence_id: OccurrenceSynthetic,
+fn identity_stamped(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [v2.extdeps.languages.dag.dag_named_edge(name: ^grammar_production_identity_node_projection, target: atom(identity: id))],
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic,
   }
 }
 
-fn module_container_with_surface_members() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn module_container_with_surface_members() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      dag_surface_edge(edge: ^dag_surface_module_header, target: atom(identity: ^dag_surface_module_header)),
-      Edge { label: Authored { name: ^bit }, target: identity_stamped(id: ^dag_surface_fn_decl), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^nested }, target: identity_stamped(id: ^dag_surface_module), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^probe }, target: identity_stamped(id: ^dag_surface_test_fn_decl), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^Flag }, target: identity_stamped(id: ^dag_surface_data_decl), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^Wrapper }, target: identity_stamped(id: ^dag_surface_type_decl), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^Alias }, target: identity_stamped(id: ^dag_surface_alias_decl), declaration: NotADeclaration },
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header, target: atom(identity: ^dag_surface_module_header)),
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^bit }, target: identity_stamped(id: ^dag_surface_fn_decl), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^nested }, target: identity_stamped(id: ^dag_surface_module), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^probe }, target: identity_stamped(id: ^dag_surface_test_fn_decl), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^Flag }, target: identity_stamped(id: ^dag_surface_data_decl), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^Wrapper }, target: identity_stamped(id: ^dag_surface_type_decl), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^Alias }, target: identity_stamped(id: ^dag_surface_alias_decl), declaration: v2.std.node.NotADeclaration },
     ],
-    occurrence_id: OccurrenceSynthetic,
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic,
   }
 }
 
-fn mixed_declaration_and_hand_built_field() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn mixed_declaration_and_hand_built_field() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge { label: Authored { name: ^Flag }, target: identity_stamped(id: ^dag_surface_data_decl), declaration: NotADeclaration },
-      Edge { label: Authored { name: ^trees }, target: atom(identity: ^Node), declaration: NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^Flag }, target: identity_stamped(id: ^dag_surface_data_decl), declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^trees }, target: atom(identity: ^Node), declaration: v2.std.node.NotADeclaration },
     ],
-    occurrence_id: OccurrenceSynthetic,
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic,
   }
 }
 
-fn conj_with_header_edge_and_hand_built_field() -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn conj_with_header_edge_and_hand_built_field() -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      dag_surface_edge(edge: ^dag_surface_module_header, target: atom(identity: ^dag_surface_module_header)),
-      Edge { label: Authored { name: ^trees }, target: atom(identity: ^Node), declaration: NotADeclaration },
+      v2.extdeps.languages.dag.dag_surface_edge(edge: ^dag_surface_module_header, target: atom(identity: ^dag_surface_module_header)),
+      v2.std.node.Edge { label: v2.std.node.Authored { name: ^trees }, target: atom(identity: ^Node), declaration: v2.std.node.NotADeclaration },
     ],
-    occurrence_id: OccurrenceSynthetic,
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic,
   }
 }
 
-fn hand_built_record_field_declaration() -> Node {
-  record_of(fields: [Edge { label: Authored { name: ^trees }, target: atom(identity: ^Node), declaration: NotADeclaration }])
+fn hand_built_record_field_declaration() -> v2.std.node.Node {
+  record_of(fields: [v2.std.node.Edge { label: v2.std.node.Authored { name: ^trees }, target: atom(identity: ^Node), declaration: v2.std.node.NotADeclaration }])
 }
 
-fn readability_is_member_not_a_binder(r: ProducerCarrierReading, expected: Symbol) -> Bool {
+fn readability_is_member_not_a_binder(r: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading, expected: v2.std.node.Symbol) -> Bool {
   match r.readability {
-    CarrierMemberNotABinder { member: member } => member == expected
-    CarrierTypeRecognized => false
-    CarrierTypeUnrecognized { spelling: _ } => false
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierMemberNotABinder { member: member } => member == expected
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeRecognized => false
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeUnrecognized { spelling: _ } => false
   }
 }
 
@@ -269,10 +211,10 @@ test fn a_header_edge_on_a_conj_does_not_skip_a_hand_built_field() -> Bool {
 }
 
 test fn top_level_item_identities_come_from_the_grammar_rows() -> Bool {
-  dag_surface_identity_is_top_level_item(id: ^dag_surface_data_decl)
-    && dag_surface_identity_is_top_level_item(id: ^dag_surface_import_decl)
-    && !dag_surface_identity_is_top_level_item(id: ^dag_surface_module)
-    && dag_surface_identity_is_module_member(id: ^dag_surface_module)
+  v2.extdeps.languages.dag.dag_surface_identity_is_top_level_item(id: ^dag_surface_data_decl)
+    && v2.extdeps.languages.dag.dag_surface_identity_is_top_level_item(id: ^dag_surface_import_decl)
+    && !v2.extdeps.languages.dag.dag_surface_identity_is_top_level_item(id: ^dag_surface_module)
+    && v2.extdeps.languages.dag.dag_surface_identity_is_module_member(id: ^dag_surface_module)
 }
 
 test fn a_data_decl_member_does_not_skip_a_hand_built_sibling() -> Bool {
@@ -283,48 +225,48 @@ test fn a_data_decl_member_does_not_skip_a_hand_built_sibling() -> Bool {
 }
 
 test fn an_alias_typed_carrier_refuses_rather_than_qualifying() -> Bool {
-  match qualify_bounded_realization(
+  match gunbc.namespace_cut.namespace_reference_derived_residency_qualification.qualify_bounded_realization(
     reading: lifecycle_from(
       constructed: [reading_of(decl_name: "ReferenceDerivedPool", decl: alias_typed_declaration())],
     ),
   ) {
-    BoundedRealizationQualified { subject: _ } => false
-    BoundedRealizationRefused { subject: _, failure: failure } =>
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationQualified { subject: _ } => false
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationRefused { subject: _, failure: failure } =>
       match failure {
-        CarrierReadingUndecidable { carrier: _, spelling: spelling } => spelling == ^TreePool
-        CarrierMemberUnreadable { carrier: _, member: _ } => false
-        WholeCorpusSyntaxAtConstructionPeak { carrier: _ } => false
-        WholeCorpusSyntaxRetainedAtReturn { carrier: _ } => false
-        LifecycleReadingAbsent => false
+        gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierReadingUndecidable { carrier: _, spelling: spelling } => spelling == ^TreePool
+        gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierMemberUnreadable { carrier: _, member: _ } => false
+        gunbc.namespace_cut.namespace_reference_derived_residency_qualification.WholeCorpusSyntaxAtConstructionPeak { carrier: _ } => false
+        gunbc.namespace_cut.namespace_reference_derived_residency_qualification.WholeCorpusSyntaxRetainedAtReturn { carrier: _ } => false
+        gunbc.namespace_cut.namespace_reference_derived_residency_qualification.LifecycleReadingAbsent => false
       }
   }
 }
 
 test fn semantic_delivery_plus_an_unreadable_carrier_does_not_admit() -> Bool {
-  match admit_bounded_realization(
+  match gunbc.namespace_cut.namespace_reference_derived_residency_qualification.admit_bounded_realization(
     semantic_delivered: true,
-    resource: qualify_bounded_realization(
+    resource: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.qualify_bounded_realization(
       reading: lifecycle_from(
         constructed: [reading_of(decl_name: "ReferenceDerivedPool", decl: alias_typed_declaration())],
       ),
     ),
   ) {
-    BoundedRealizationAdmitted { subject: _ } => false
-    BoundedRealizationSemanticDeliveryOutstanding => false
-    BoundedRealizationResourceQualificationOutstanding { failure: _ } => true
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationAdmitted { subject: _ } => false
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationSemanticDeliveryOutstanding => false
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationResourceQualificationOutstanding { failure: _ } => true
   }
 }
 
-fn lifecycle_from(constructed: List<ProducerCarrierReading>) -> ProductionLifecycleReading {
-  ProductionLifecycleReading {
-    subject: decl_ref(module_path: "v2.lens.module_graph", decl_name: "reference_derived_pool_from_located_roots"),
+fn lifecycle_from(constructed: std.types.List<gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading>) -> gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProductionLifecycleReading {
+  gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProductionLifecycleReading {
+    subject: std.decl_ref.decl_ref(module_path: "v2.lens.module_graph", decl_name: "reference_derived_pool_from_located_roots"),
     constructed: constructed,
     retained_at_return: [],
   }
 }
 
 test fn derived_readings_of_the_two_carriers_refuse_at_construction_peak() -> Bool {
-  match qualify_bounded_realization(
+  match gunbc.namespace_cut.namespace_reference_derived_residency_qualification.qualify_bounded_realization(
     reading: lifecycle_from(
       constructed: [
         reading_of(decl_name: "ReferenceDerivedPool", decl: trees_like_declaration()),
@@ -332,20 +274,20 @@ test fn derived_readings_of_the_two_carriers_refuse_at_construction_peak() -> Bo
       ],
     ),
   ) {
-    BoundedRealizationQualified { subject: _ } => false
-    BoundedRealizationRefused { subject: _, failure: failure } =>
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationQualified { subject: _ } => false
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationRefused { subject: _, failure: failure } =>
       match failure {
-        WholeCorpusSyntaxAtConstructionPeak { carrier: _ } => true
-        WholeCorpusSyntaxRetainedAtReturn { carrier: _ } => false
-        CarrierReadingUndecidable { carrier: _, spelling: _ } => false
-        CarrierMemberUnreadable { carrier: _, member: _ } => false
-        LifecycleReadingAbsent => false
+        gunbc.namespace_cut.namespace_reference_derived_residency_qualification.WholeCorpusSyntaxAtConstructionPeak { carrier: _ } => true
+        gunbc.namespace_cut.namespace_reference_derived_residency_qualification.WholeCorpusSyntaxRetainedAtReturn { carrier: _ } => false
+        gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierReadingUndecidable { carrier: _, spelling: _ } => false
+        gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierMemberUnreadable { carrier: _, member: _ } => false
+        gunbc.namespace_cut.namespace_reference_derived_residency_qualification.LifecycleReadingAbsent => false
       }
   }
 }
 
 test fn derived_readings_of_a_bounded_producer_qualify() -> Bool {
-  match qualify_bounded_realization(
+  match gunbc.namespace_cut.namespace_reference_derived_residency_qualification.qualify_bounded_realization(
     reading: lifecycle_from(
       constructed: [
         reading_of(decl_name: "SymbolIndex", decl: name_table_declaration()),
@@ -353,8 +295,8 @@ test fn derived_readings_of_a_bounded_producer_qualify() -> Bool {
       ],
     ),
   ) {
-    BoundedRealizationQualified { subject: _ } => true
-    BoundedRealizationRefused { subject: _, failure: _ } => false
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationQualified { subject: _ } => true
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationRefused { subject: _, failure: _ } => false
   }
 }
 
@@ -367,27 +309,27 @@ test fn a_type_declaration_resolves_from_a_live_module_root() -> Bool {
   live_fixture_lookup(segment: ^LocalWrapper)
 }
 
-fn live_fixture_lookup(segment: Symbol) -> Bool {
-  match xl4_fixture_trees().located {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: items, diagnostics: _ } =>
-      match xl4_item_at(items: items, path: consumer_field_bare_local_path) {
-        Absent => false
-        Present { value: item } =>
-          match qualified_name_from_module_node(root: item.root) {
-            Rejected { diagnostics: _ } => false
-            Accepted { value: mqn, diagnostics: _ } =>
-              match symbol_index_lookup(
-                index: symbol_index_fill_module_root(
-                  index: empty_symbol_index(),
+fn live_fixture_lookup(segment: v2.std.node.Symbol) -> Bool {
+  match v2.test.claim.reference_derived_graph_fixture.xl4_fixture_trees().located {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
+      match v2.test.claim.reference_derived_graph_fixture.xl4_item_at(items: items, path: v2.test.claim.reference_derived_graph_fixture.consumer_field_bare_local_path) {
+        std.optional.Absent => false
+        std.optional.Present { value: item } =>
+          match v2.extdeps.languages.dag.qualified_name_from_module_node(root: item.root) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
+            v2.std.diagnostic.Accepted { value: mqn, diagnostics: _ } =>
+              match v2.std.symbol_index.symbol_index_lookup(
+                index: v2.compiler.symbol_index_fill.symbol_index_fill_module_root(
+                  index: v2.std.symbol_index.empty_symbol_index(),
                   root: item.root,
                   record_declarations: item.record_declarations,
                   resource_declarations: item.resource_declarations
                 ),
-                qualified_path: qualified_name_snoc(qn: mqn, segment: segment),
+                qualified_path: v2.std.qualified_name.qualified_name_snoc(qn: mqn, segment: segment),
               ) {
-                Absent => false
-                Present { value: _ } => true
+                std.optional.Absent => false
+                std.optional.Present { value: _ } => true
               }
           }
       }

@@ -1,27 +1,21 @@
 module gunbc.test_admission
 
-import std.types { String, Bool, List }
-import std.integer { Int }
-import std.execution_mode { ExecutionMode, Hermetic, Wet, Record }
-import extdeps.bazel.label { Label }
-import extdeps.bazel.target_pattern { TargetPattern, SingleTarget, target_pattern_within }
-import gunbc.test_operands { TestOperandSelection, TestOperandsSelected, TestOperandsEmpty, TestOperandsRefused }
 
 fn admit_resolvable_exact_targets(
-  selection: TestOperandSelection,
-  registry_binds: fn(Label) -> Bool,
-  module_resolves: fn(Label) -> Bool
-) -> TestOperandSelection {
+  selection: gunbc.test_operands.TestOperandSelection,
+  registry_binds: fn(extdeps.bazel.label.Label) -> Bool,
+  module_resolves: fn(extdeps.bazel.label.Label) -> Bool
+) -> gunbc.test_operands.TestOperandSelection {
   match selection {
-    TestOperandsEmpty => TestOperandsEmpty
-    TestOperandsRefused { operand: o, cause: c } => TestOperandsRefused { operand: o, cause: c }
-    TestOperandsSelected { exact: e, native: n, claim: c, seen: s } => TestOperandsSelected {
+    gunbc.test_operands.TestOperandsEmpty => gunbc.test_operands.TestOperandsEmpty
+    gunbc.test_operands.TestOperandsRefused { operand: o, cause: c } => gunbc.test_operands.TestOperandsRefused { operand: o, cause: c }
+    gunbc.test_operands.TestOperandsSelected { exact: e, native: n, claim: c, seen: s } => gunbc.test_operands.TestOperandsSelected {
       exact: filter(e, l => registry_binds(l) || !module_resolves(l)),
       native: n,
       claim: fold(
         filter(e, l => !registry_binds(l) && module_resolves(l)),
         init: c,
-        f: (acc, l) => append(acc, SingleTarget { label: l })
+        f: (acc, l) => append(acc, extdeps.bazel.target_pattern.SingleTarget { label: l })
       ),
       seen: s
     }
@@ -35,11 +29,11 @@ type TestBatchRoute
   | MixedBatch { native: Int, claim: Int, exact: Int }
   | NoOperandsSelected
 
-fn test_selection_batch_route(selection: TestOperandSelection) -> TestBatchRoute {
+fn test_selection_batch_route(selection: gunbc.test_operands.TestOperandSelection) -> TestBatchRoute {
   match selection {
-    TestOperandsEmpty => NoOperandsSelected
-    TestOperandsRefused { operand: o, cause: c } => NoOperandsSelected
-    TestOperandsSelected { exact: e, native: n, claim: c, seen: s } =>
+    gunbc.test_operands.TestOperandsEmpty => NoOperandsSelected
+    gunbc.test_operands.TestOperandsRefused { operand: o, cause: c } => NoOperandsSelected
+    gunbc.test_operands.TestOperandsSelected { exact: e, native: n, claim: c, seen: s } =>
       if length(c) > 0 && length(n) == 0 && length(e) == 0 {
         ClaimBatch
       } else if length(n) > 0 && length(c) == 0 && length(e) == 0 {
@@ -75,7 +69,7 @@ type TestExecutionModeRefusal
   | FixtureStoreWithoutMode
 
 type TestExecutionModeAdmission
-  = TestExecutionModeGranted { mode: ExecutionMode }
+  = TestExecutionModeGranted { mode: std.execution_mode.ExecutionMode }
   | TestExecutionModeGrantedUnspelled
   | TestExecutionModeDenied { cause: TestExecutionModeRefusal }
 
@@ -99,11 +93,11 @@ fn admit_test_execution_mode(
     } else if flags.store_nonblank && !flags.record && !flags.hermetic {
       TestExecutionModeDenied { cause: FixtureStoreWithoutMode }
     } else if flags.record {
-      TestExecutionModeGranted { mode: Record }
+      TestExecutionModeGranted { mode: std.execution_mode.Record }
     } else if flags.wet {
-      TestExecutionModeGranted { mode: Wet }
+      TestExecutionModeGranted { mode: std.execution_mode.Wet }
     } else if flags.hermetic {
-      TestExecutionModeGranted { mode: Hermetic }
+      TestExecutionModeGranted { mode: std.execution_mode.Hermetic }
     } else {
       TestExecutionModeGrantedUnspelled
     }
@@ -126,19 +120,30 @@ fn admit_test_execution_mode(
   }
 }
 
+fn test_execution_mode_refusal_rendered(cause: TestExecutionModeRefusal) -> String {
+  match cause {
+    OptionOnOtherRoute { option: o } => concat(o, " is an option on claim evaluation, which is the claim route, and was spelled on a batch that names no claim")
+    TwoModeFlags { first: f, second: s } => concat(concat(concat(concat("two mode flags are not one batch's mode: ", f), " and "), s), ". Record is a mode of its own (effects run and fixtures are written), so --record --wet is not a combination")
+    DryRunRequestsWetEffects => "--dry-run mocks all service calls and --wet asks for this batch's real effects: a mocked wet claim observes nothing. Drop --dry-run to run the effects, or drop --wet to verify against the declared mocks"
+    DryRunRequestsRecordedEffects => "--dry-run mocks all service calls and --record writes fixtures from effects that must really run: a mocked batch has nothing to record. Drop --dry-run to record, or drop --record to replay from the declared mocks"
+    RecordWithoutFixtureStore => "--record writes fixtures and was given nowhere to write them: pass --fixture-store <dir>. The fixture store is the mode's own argument, never a source root"
+    FixtureStoreWithoutMode => "--fixture-store names the mode it belongs to and no mode was spelled: use --record (effects run, fixtures written) or --hermetic (replay from the store, no effects)"
+  }
+}
+
 type TestSourceRootRefusal
   = SourceRootsOnNonClaimBatch
   | RootValueAbsent
   | RootNotWalkable { root: String, reason: String }
 
 type TestSourceRootsAdmission
-  = TestSourceRootsGranted { roots: List<String> }
+  = TestSourceRootsGranted { roots: std.types.List<String> }
   | TestSourceRootsDenied { cause: TestSourceRootRefusal }
 
 fn admit_test_source_roots(
   batch: TestBatchRoute,
-  given: List<String>,
-  default_roots: List<String>
+  given: std.types.List<String>,
+  default_roots: std.types.List<String>
 ) -> TestSourceRootsAdmission {
   if batch != ClaimBatch {
     TestSourceRootsDenied { cause: SourceRootsOnNonClaimBatch }

@@ -1,71 +1,54 @@
 module gunbc.auth.request_api_key_store
 
-import std.types { String, NonEmptyStr, FilePath }
-import std.error_primitives { Result, Ok, Err }
-import std.durable_compare_and_set { CasSlotObservation, CasExpectation, CasCommitted, CasObservedReadable, CasReadablePresent }
-import std.effect_grant { Read, Write, Execute }
-import gunbc.host_state_root { HostStateTree, host_state_tree_path }
-import gunbc.durable_cas_file_store {
-  SlotStore, file_slot_store, listed_slot_store, SlotStoreAdmission, SlotStoreListed, SlotStoreAbsent, SlotStoreRefused, slot_store_absent_detail,
-  slot_observe, slot_commit, CasGenerationPublication, DeclaredModeCreateOnly,
-  admit_cas_attempt_for_derived_payload, DerivedPayloadAdmitted,
-}
-import gunbc.managed_directory {
-  ManagedDirectory, DirectoryDependent, EntriesUnmanaged, srv1_dashboard_service_principal,
-  managed_directory_entry_mode, ManagedEntryModeDerived, ManagedEntryModeRefused,
-}
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_root_user }
-import gunbc.ownership { Ensured }
-import extdeps.languages.json.emit { serialize_json, json_object, json_kv, json_string }
 
-data request_api_key_store_member: NonEmptyStr = "revision-request-api-keys"
+data request_api_key_store_member: std.types.NonEmptyStr = "revision-request-api-keys"
 
-fn request_api_key_store_path(tree: HostStateTree) -> NonEmptyStr {
-  join([host_state_tree_path(tree: tree) as String, "/", request_api_key_store_member as String], "") as NonEmptyStr
+fn request_api_key_store_path(tree: gunbc.host_state_root.HostStateTree) -> std.types.NonEmptyStr {
+  join([gunbc.host_state_root.host_state_tree_path(tree: tree) as String, "/", request_api_key_store_member as String], "") as std.types.NonEmptyStr
 }
 
-fn request_api_key_store_directory(tree: HostStateTree) -> ManagedDirectory {
-  let service = srv1_dashboard_service_principal()
-  ManagedDirectory {
-    member: request_api_key_store_member, path: request_api_key_store_path(tree: tree) as String as FilePath,
-    owner: fleet_posix_root_user, group_principal: service,
-    dependents: [DirectoryDependent { who: fleet_posix_root_user, needs: [Read, Write, Execute] },
-      DirectoryDependent { who: service, needs: [Read, Execute] }],
-    ownership: Ensured, entries: EntriesUnmanaged,
+fn request_api_key_store_directory(tree: gunbc.host_state_root.HostStateTree) -> gunbc.managed_directory.ManagedDirectory {
+  let service = gunbc.managed_directory.srv1_dashboard_service_principal()
+  gunbc.managed_directory.ManagedDirectory {
+    member: request_api_key_store_member, path: request_api_key_store_path(tree: tree) as String as std.types.FilePath,
+    owner: gunbc.fleet.fleet_posix_accounts.fleet_posix_root_user, group_principal: service,
+    dependents: [gunbc.managed_directory.DirectoryDependent { who: gunbc.fleet.fleet_posix_accounts.fleet_posix_root_user, needs: [std.effect_grant.Read, std.effect_grant.Write, std.effect_grant.Execute] },
+      gunbc.managed_directory.DirectoryDependent { who: service, needs: [std.effect_grant.Read, std.effect_grant.Execute] }],
+    ownership: gunbc.ownership.Ensured, entries: gunbc.managed_directory.EntriesUnmanaged,
   }
 }
 
 type RequestApiKeyStore sole_constructor {
-  slots: SlotStore
-  publication: CasGenerationPublication
+  slots: gunbc.durable_cas_file_store.SlotStore
+  publication: gunbc.durable_cas_file_store.CasGenerationPublication
 }
 
-fn request_api_key_store_publication(tree: HostStateTree) -> Result<CasGenerationPublication, String> {
-  match managed_directory_entry_mode(d: request_api_key_store_directory(tree: tree)) {
-    ManagedEntryModeDerived { mode: mode } => Ok { value: DeclaredModeCreateOnly { mode: mode } }
-    ManagedEntryModeRefused { member: _, path: _, reason: why } => Err { value: why as String }
+fn request_api_key_store_publication(tree: gunbc.host_state_root.HostStateTree) -> std.error_primitives.Result<gunbc.durable_cas_file_store.CasGenerationPublication, String> {
+  match gunbc.managed_directory.managed_directory_entry_mode(d: request_api_key_store_directory(tree: tree)) {
+    gunbc.managed_directory.ManagedEntryModeDerived { mode: mode } => std.error_primitives.Ok { value: gunbc.durable_cas_file_store.DeclaredModeCreateOnly { mode: mode } }
+    gunbc.managed_directory.ManagedEntryModeRefused { member: _, path: _, reason: why } => std.error_primitives.Err { value: why as String }
   }
 }
 
-fn request_api_key_store(tree: HostStateTree) -> Result<RequestApiKeyStore, String> {
+fn request_api_key_store(tree: gunbc.host_state_root.HostStateTree) -> std.error_primitives.Result<RequestApiKeyStore, String> {
   let publication = match request_api_key_store_publication(tree: tree) {
-    Err { value: why } => { return Err { value: why } }
-    Ok { value: publication } => publication
+    std.error_primitives.Err { value: why } => { return std.error_primitives.Err { value: why } }
+    std.error_primitives.Ok { value: publication } => publication
   }
   request_api_key_store_admitted(publication: publication,
-    admission: listed_slot_store(member: request_api_key_store_member as String, root: request_api_key_store_path(tree: tree)))
+    admission: gunbc.durable_cas_file_store.listed_slot_store(member: request_api_key_store_member as String, root: request_api_key_store_path(tree: tree)))
 }
 
-fn request_api_key_store_admitted(publication: CasGenerationPublication, admission: SlotStoreAdmission) -> Result<RequestApiKeyStore, String> {
+fn request_api_key_store_admitted(publication: gunbc.durable_cas_file_store.CasGenerationPublication, admission: gunbc.durable_cas_file_store.SlotStoreAdmission) -> std.error_primitives.Result<RequestApiKeyStore, String> {
   match admission {
-    SlotStoreAbsent { member: m, root: r } => Err { value: slot_store_absent_detail(member: m, root: r) }
-    SlotStoreRefused { detail: why } => Err { value: why }
-    SlotStoreListed { root: root } => Ok { value: RequestApiKeyStore { slots: file_slot_store(root: root), publication: publication } }
+    gunbc.durable_cas_file_store.SlotStoreAbsent { member: m, root: r } => std.error_primitives.Err { value: gunbc.durable_cas_file_store.slot_store_absent_detail(member: m, root: r) }
+    gunbc.durable_cas_file_store.SlotStoreRefused { detail: why } => std.error_primitives.Err { value: why }
+    gunbc.durable_cas_file_store.SlotStoreListed { root: root } => std.error_primitives.Ok { value: RequestApiKeyStore { slots: gunbc.durable_cas_file_store.file_slot_store(root: root), publication: publication } }
   }
 }
 
-fn request_api_key_store_read(store: RequestApiKeyStore, digest: NonEmptyStr) -> CasSlotObservation<NonEmptyStr> {
-  slot_observe(store: store.slots, key: digest)
+fn request_api_key_store_read(store: RequestApiKeyStore, digest: std.types.NonEmptyStr) -> std.durable_compare_and_set.CasSlotObservation<std.types.NonEmptyStr> {
+  gunbc.durable_cas_file_store.slot_observe(store: store.slots, key: digest)
 }
 
 type RequestApiKeyStanding = ApiKeyActive | ApiKeyRevoked
@@ -77,28 +60,28 @@ fn request_api_key_standing_wire(standing: RequestApiKeyStanding) -> String {
   }
 }
 
-fn request_api_key_standing_parse(wire: String) -> Result<RequestApiKeyStanding, String> {
+fn request_api_key_standing_parse(wire: String) -> std.error_primitives.Result<RequestApiKeyStanding, String> {
   match wire {
-    "active" => Ok { value: ApiKeyActive }
-    "revoked" => Ok { value: ApiKeyRevoked }
-    _ => Err { value: "invalid API key standing" }
+    "active" => std.error_primitives.Ok { value: ApiKeyActive }
+    "revoked" => std.error_primitives.Ok { value: ApiKeyRevoked }
+    _ => std.error_primitives.Err { value: "invalid API key standing" }
   }
 }
 
-fn request_api_key_store_commit(store: RequestApiKeyStore, digest: NonEmptyStr,
-  expected: CasExpectation, user: NonEmptyStr, state: RequestApiKeyStanding) -> Result<NonEmptyStr, String> {
-  let value = serialize_json(v: json_object(members: [json_kv(key: "user", value: json_string(s: user as String)),
-    json_kv(key: "state", value: json_string(s: request_api_key_standing_wire(standing: state)))])) as NonEmptyStr
-  match admit_cas_attempt_for_derived_payload(key: digest, expected: expected, proposed: value) {
-    DerivedPayloadAdmitted { verified: verified } => match slot_commit(store: store.slots, publication: store.publication, verified: verified) {
-      CasCommitted { committed: committed } => match slot_observe(store: store.slots, key: digest) {
-        CasObservedReadable { readable: CasReadablePresent { version: observed } } =>
-          if (observed.generation == committed.generation && observed.value == value) { Ok { value: digest } }
-          else { Err { value: "API key commit readback differs" } }
-        _ => Err { value: "API key commit readback unavailable" }
+fn request_api_key_store_commit(store: RequestApiKeyStore, digest: std.types.NonEmptyStr,
+  expected: std.durable_compare_and_set.CasExpectation, user: std.types.NonEmptyStr, state: RequestApiKeyStanding) -> std.error_primitives.Result<std.types.NonEmptyStr, String> {
+  let value = extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "user", value: extdeps.languages.json.emit.json_string(s: user as String)),
+    extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: request_api_key_standing_wire(standing: state)))])) as std.types.NonEmptyStr
+  match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(key: digest, expected: expected, proposed: value) {
+    gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: verified } => match gunbc.durable_cas_file_store.slot_commit(store: store.slots, publication: store.publication, verified: verified) {
+      std.durable_compare_and_set.CasCommitted { committed: committed } => match gunbc.durable_cas_file_store.slot_observe(store: store.slots, key: digest) {
+        std.durable_compare_and_set.CasObservedReadable { readable: std.durable_compare_and_set.CasReadablePresent { version: observed } } =>
+          if (observed.generation == committed.generation && observed.value == value) { std.error_primitives.Ok { value: digest } }
+          else { std.error_primitives.Err { value: "API key commit readback differs" } }
+        _ => std.error_primitives.Err { value: "API key commit readback unavailable" }
       }
-      _ => Err { value: "API key generation was not committed" }
+      _ => std.error_primitives.Err { value: "API key generation was not committed" }
     }
-    _ => Err { value: "API key digest is not a slot key" }
+    _ => std.error_primitives.Err { value: "API key digest is not a slot key" }
   }
 }

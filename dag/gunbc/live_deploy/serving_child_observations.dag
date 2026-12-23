@@ -1,73 +1,62 @@
 module gunbc.live_deploy.serving_child_observations
 
-import std.types { List, Bool, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.nat { Nat, nat_compare }
-import std.algebra { Less, Equal, Greater }
-import std.measure {
-  ByteSize, byte_size, byte_size_count, Kibibyte, kibibyte, kibibyte_to_byte_size,
-  measure_add, measure_sub, measure_fit_count_floor, MeasureDifference, MeasureSubtrahendExceedsMinuend,
-}
-import std.list { first_where }
-import std.algebra { FreeSemigroup }
-import gunbc.fleet.fleet_host_identity { HostIdentity, operator_host_srv14, operator_host_srv4, operator_host_srv3, operator_host_33d28b, operator_host_srv15, operator_host_e2d4b7, operator_host_srv1, operator_host_c7692b }
 
-data user_work_serving_door_residency: ByteSize = user_work_serving_door_bound.bytes
+data user_work_serving_door_residency: std.measure.ByteSize = user_work_serving_door_bound.bytes
 
-data user_work_serving_census_headroom: ByteSize = byte_size(429496730)
+data user_work_serving_census_headroom: std.measure.ByteSize = std.measure.byte_size(429496730)
 
-fn user_work_request_footprint_of(unit_memory_max: ByteSize, child_residency: ByteSize) -> ByteSize {
-  measure_add(a: measure_add(a: unit_memory_max, b: child_residency), b: user_work_serving_door_residency)
+fn user_work_request_footprint_of(unit_memory_max: std.measure.ByteSize, child_residency: std.measure.ByteSize) -> std.measure.ByteSize {
+  std.measure.measure_add(a: std.measure.measure_add(a: unit_memory_max, b: child_residency), b: user_work_serving_door_residency)
 }
 
-fn user_work_slice_fits(slots: Nat, footprint: ByteSize, slice_max: ByteSize) -> Bool {
-  match measure_sub(a: slice_max, b: user_work_serving_census_headroom) {
-    MeasureSubtrahendExceedsMinuend => slots == 0
-    MeasureDifference { value: available } => match nat_compare(a: measure_fit_count_floor(capacity: available, each: footprint), b: slots) {
-      Greater => true
-      Equal => true
-      Less => false
+fn user_work_slice_fits(slots: std.nat.Nat, footprint: std.measure.ByteSize, slice_max: std.measure.ByteSize) -> Bool {
+  match std.measure.measure_sub(a: slice_max, b: user_work_serving_census_headroom) {
+    std.measure.MeasureSubtrahendExceedsMinuend => slots == 0
+    std.measure.MeasureDifference { value: available } => match std.nat.nat_compare(a: std.measure.measure_fit_count_floor(capacity: available, each: footprint), b: slots) {
+      std.algebra.Greater => true
+      std.algebra.Equal => true
+      std.algebra.Less => false
     }
   }
 }
 
 type ServingResidencyBoundStanding
-  = EngineInstrument { instrument: NonEmptyStr, receipts: FreeSemigroup<NonEmptyStr> }
-  | SampledReading { instrument: NonEmptyStr, receipts: FreeSemigroup<NonEmptyStr> }
-  | Bet { basis: NonEmptyStr }
+  = EngineInstrument { instrument: std.types.NonEmptyStr, receipts: std.algebra.FreeSemigroup<std.types.NonEmptyStr> }
+  | SampledReading { instrument: std.types.NonEmptyStr, receipts: std.algebra.FreeSemigroup<std.types.NonEmptyStr> }
+  | Bet { basis: std.types.NonEmptyStr }
 
 type ServingResidencyBound {
-  bytes: ByteSize
+  bytes: std.measure.ByteSize
   standing: ServingResidencyBoundStanding
 }
 
 data serving_child_engine_bound: ServingResidencyBound = ServingResidencyBound {
-  bytes: byte_size(6442450944),
+  bytes: std.measure.byte_size(6442450944),
   standing: EngineInstrument {
     instrument: "engine [pre-entry] process_cpu max_rss_kib print",
-    receipts: FreeSemigroup {
+    receipts: std.algebra.FreeSemigroup {
       head: "45773631715 (max_rss_kib 6090188)",
       tail: ["45774944663 (max_rss_kib 3663224)"],
     },
   },
 }
 
-data serving_child_worst_instrumented: Kibibyte = kibibyte(6090188)
+data serving_child_worst_instrumented: std.measure.Kibibyte = std.measure.kibibyte(6090188)
 
-data residency_bound_granule: ByteSize = byte_size(268435456)
+data residency_bound_granule: std.measure.ByteSize = std.measure.byte_size(268435456)
 
-fn residency_bound_over(worst: ByteSize) -> ByteSize {
-  let g = byte_size_count(b: residency_bound_granule)
-  byte_size((byte_size_count(b: worst) + g - 1) / g * g)
+fn residency_bound_over(worst: std.measure.ByteSize) -> std.measure.ByteSize {
+  let g = std.measure.byte_size_count(b: residency_bound_granule)
+  std.measure.byte_size((std.measure.byte_size_count(b: worst) + g - 1) / g * g)
 }
 
-data user_work_serving_door_worst_reading: ByteSize = byte_size(2363334656)
+data user_work_serving_door_worst_reading: std.measure.ByteSize = std.measure.byte_size(2363334656)
 
 data user_work_serving_door_bound: ServingResidencyBound = ServingResidencyBound {
   bytes: residency_bound_over(worst: user_work_serving_door_worst_reading),
   standing: SampledReading {
     instrument: "each front-door process's VmHWM (door:request and door:probe by SSH_ORIGINAL_COMMAND), sampled every 5 s by remote-seats/build-cap/sampler-uw.sh on srv3, srv4, srv14, host-33d28b, srv15, srv1 and host-e2d4b7, 2026-12-16 21:15-22:35 UTC",
-    receipts: FreeSemigroup {
+    receipts: std.algebra.FreeSemigroup {
       head: "fleet door:request max 2363334656 B (VmHWM 2307944 KiB, srv3) over 98 request doors; remote-seats/build-cap/door-child.txt",
       tail: [
         "fleet door:probe max 2354343936 B (VmHWM 2299164 KiB, srv3) over 220 probe doors, and the probe-only scope memory.peak max 2354356224 B; same file",
@@ -77,13 +66,13 @@ data user_work_serving_door_bound: ServingResidencyBound = ServingResidencyBound
   },
 }
 
-data serving_child_pair_worst_reading: ByteSize = byte_size(10342813696)
+data serving_child_pair_worst_reading: std.measure.ByteSize = std.measure.byte_size(10342813696)
 
 data serving_child_fleet_pair: ServingResidencyBound = ServingResidencyBound {
   bytes: residency_bound_over(worst: serving_child_pair_worst_reading),
   standing: SampledReading {
     instrument: "each request scope's cgroup memory.peak (its door and child together, the charge the user-work slice enforces), sampled every 5 s by remote-seats/build-cap/sampler-uw.sh on the same seven hosts and window",
-    receipts: FreeSemigroup {
+    receipts: std.algebra.FreeSemigroup {
       head: "fleet request-scope memory.peak max 10342813696 B (srv1) over 98 request scopes; remote-seats/build-cap/door-child.txt",
       tail: [
         "per-host request-scope maxima 10204192768 (host-e2d4b7) to 10228604928 (srv14) on the restricted hosts; same file",
@@ -93,16 +82,16 @@ data serving_child_fleet_pair: ServingResidencyBound = ServingResidencyBound {
   },
 }
 
-fn serving_child_measured_fleet() -> ByteSize {
-  match measure_sub(a: serving_child_fleet_pair.bytes, b: user_work_serving_door_residency) {
-    MeasureSubtrahendExceedsMinuend => serving_child_fleet_pair.bytes
-    MeasureDifference { value: child } => child
+fn serving_child_measured_fleet() -> std.measure.ByteSize {
+  match std.measure.measure_sub(a: serving_child_fleet_pair.bytes, b: user_work_serving_door_residency) {
+    std.measure.MeasureSubtrahendExceedsMinuend => serving_child_fleet_pair.bytes
+    std.measure.MeasureDifference { value: child } => child
   }
 }
 
-fn residency_bound_covers(bound: ServingResidencyBound, worst: ByteSize) -> Bool {
-  byte_size_count(b: bound.bytes) >= byte_size_count(b: worst)
-    && byte_size_count(b: bound.bytes) < byte_size_count(b: worst) + byte_size_count(b: residency_bound_granule)
+fn residency_bound_covers(bound: ServingResidencyBound, worst: std.measure.ByteSize) -> Bool {
+  std.measure.byte_size_count(b: bound.bytes) >= std.measure.byte_size_count(b: worst)
+    && std.measure.byte_size_count(b: bound.bytes) < std.measure.byte_size_count(b: worst) + std.measure.byte_size_count(b: residency_bound_granule)
 }
 
 fn user_work_serving_door_bound_covers_the_worst_instrumented_reading() -> Bool {
@@ -114,53 +103,53 @@ fn serving_child_fleet_pair_covers_the_worst_instrumented_reading() -> Bool {
 }
 
 fn serving_child_bound_covers_the_worst_instrumented_reading() -> Bool {
-  byte_size_count(b: serving_child_engine_bound.bytes) >= byte_size_count(b: kibibyte_to_byte_size(k: serving_child_worst_instrumented))
+  std.measure.byte_size_count(b: serving_child_engine_bound.bytes) >= std.measure.byte_size_count(b: std.measure.kibibyte_to_byte_size(k: serving_child_worst_instrumented))
 }
 
 fn serving_child_bound_stands_on_the_engine_print() -> Bool {
   match serving_child_engine_bound.standing {
-    EngineInstrument { instrument: _, receipts: _ } => byte_size_count(b: serving_child_engine_bound.bytes) > 0
+    EngineInstrument { instrument: _, receipts: _ } => std.measure.byte_size_count(b: serving_child_engine_bound.bytes) > 0
     SampledReading { instrument: _, receipts: _ } => false
     Bet { basis: _ } => false
   }
 }
 
 type ServingChildHostOverride {
-  host: HostIdentity
-  bytes: ByteSize
+  host: product.host_identity.HostIdentity
+  bytes: std.measure.ByteSize
 }
 
-data serving_child_host_overrides: List<ServingChildHostOverride> = [
-  ServingChildHostOverride { host: operator_host_srv14, bytes: serving_child_measured_fleet() },
-  ServingChildHostOverride { host: operator_host_srv4, bytes: serving_child_measured_fleet() },
-  ServingChildHostOverride { host: operator_host_srv3, bytes: serving_child_measured_fleet() },
-  ServingChildHostOverride { host: operator_host_33d28b, bytes: serving_child_measured_fleet() },
-  ServingChildHostOverride { host: operator_host_srv15, bytes: serving_child_measured_fleet() },
-  ServingChildHostOverride { host: operator_host_e2d4b7, bytes: serving_child_measured_fleet() },
-  ServingChildHostOverride { host: operator_host_srv1, bytes: serving_child_measured_fleet() },
-  ServingChildHostOverride { host: operator_host_c7692b, bytes: serving_child_measured_fleet() },
+data serving_child_host_overrides: std.types.List<ServingChildHostOverride> = [
+  ServingChildHostOverride { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, bytes: serving_child_measured_fleet() },
+  ServingChildHostOverride { host: gunbc.fleet.fleet_host_identity.operator_host_srv4, bytes: serving_child_measured_fleet() },
+  ServingChildHostOverride { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, bytes: serving_child_measured_fleet() },
+  ServingChildHostOverride { host: gunbc.fleet.fleet_host_identity.operator_host_33d28b, bytes: serving_child_measured_fleet() },
+  ServingChildHostOverride { host: gunbc.fleet.fleet_host_identity.operator_host_021171, bytes: serving_child_measured_fleet() },
+  ServingChildHostOverride { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, bytes: serving_child_measured_fleet() },
+  ServingChildHostOverride { host: gunbc.fleet.fleet_host_identity.operator_host_srv1, bytes: serving_child_measured_fleet() },
+  ServingChildHostOverride { host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, bytes: serving_child_measured_fleet() },
 ]
 
-fn serving_child_residency_for(raised: List<ServingChildHostOverride>, host: HostIdentity) -> ByteSize {
-  match first_where(raised, o => o.host == host) {
-    Present { value: o } => match byte_size_count(b: o.bytes) >= byte_size_count(b: serving_child_engine_bound.bytes) {
+fn serving_child_residency_for(raised: std.types.List<ServingChildHostOverride>, host: product.host_identity.HostIdentity) -> std.measure.ByteSize {
+  match std.list.first_where(raised, o => o.host == host) {
+    std.optional.Present { value: o } => match std.measure.byte_size_count(b: o.bytes) >= std.measure.byte_size_count(b: serving_child_engine_bound.bytes) {
       true => o.bytes
       false => serving_child_engine_bound.bytes
     }
-    Absent => serving_child_engine_bound.bytes
+    std.optional.Absent => serving_child_engine_bound.bytes
   }
 }
 
-fn serving_child_residency(host: HostIdentity) -> ByteSize {
+fn serving_child_residency(host: product.host_identity.HostIdentity) -> std.measure.ByteSize {
   serving_child_residency_for(raised: serving_child_host_overrides, host: host)
 }
 
 fn serving_child_engine_bound_is_positive() -> Bool {
-  byte_size_count(b: serving_child_engine_bound.bytes) > 0
+  std.measure.byte_size_count(b: serving_child_engine_bound.bytes) > 0
 }
 
 fn no_serving_child_host_override_undercuts_the_engine() -> Bool {
-  first_where(serving_child_host_overrides, o => byte_size_count(b: o.bytes) < byte_size_count(b: serving_child_engine_bound.bytes)) == Absent
+  std.list.first_where(serving_child_host_overrides, o => std.measure.byte_size_count(b: o.bytes) < std.measure.byte_size_count(b: serving_child_engine_bound.bytes)) == std.optional.Absent
 }
 
-data serving_child_slice_unit_name: NonEmptyStr = "gunbc-user-work.slice"
+data serving_child_slice_unit_name: std.types.NonEmptyStr = "gunbc-user-work.slice"

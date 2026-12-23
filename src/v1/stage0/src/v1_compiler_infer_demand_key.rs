@@ -4,13 +4,8 @@
 pub use crate::v1_compiler_infer_items::TypedModule;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics;
-use crate::v1_std_core::CallTargetIdentity::SourceDeclarationCall;
-use crate::v1_std_core::ExprData::ExprCall;
-pub use crate::v1_std_core::{
-    call_semantics_target, callable_identity, CallSemantics, CallTargetIdentity,
-    DeclaredCallableIdentity, ExprData, Node,
-};
+use crate::v1_std_core::CallSemantics::*;
+pub use crate::v1_std_core::{CallSemantics, Node};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -18,8 +13,8 @@ use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DemandKeyRow {
-    pub call: Rc<Node>,
-    pub target: Rc<CallTargetIdentity>,
+    pub call: Rc<crate::v1_std_core::Node>,
+    pub target: Rc<crate::v1_std_core::CallTargetIdentity>,
     pub key: String,
     pub callees: Rc<Vec<String>>,
 }
@@ -60,7 +55,7 @@ pub fn demand_key_row_of_call(
                                 "()".to_string(),
                             ),
                             callees: Rc::new(vec![crate::v1_std_core::callable_identity(Rc::new(
-                                DeclaredCallableIdentity {
+                                crate::v1_std_core::DeclaredCallableIdentity {
                                     owner_module_path: owner.clone(),
                                     decl_name: decl.clone(),
                                 },

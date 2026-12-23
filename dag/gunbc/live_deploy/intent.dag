@@ -1,30 +1,15 @@
 module gunbc.live_deploy.intent
 
-import std.dissolution { DissolutionCondition, dissolution_description, unbound_dissolution }
 
-import std.types { String, NonEmptyStr, Int }
-import std.disposition { Disposition, Scaffold, Terminal, SingleAuthority }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.measure { Second }
-import gunbc.live_deploy.service_ready {
-  ServiceNotReady,
-  live_deploy_service_ready_poll_bound,
-  live_deploy_service_ready_unit_authority,
-  live_deploy_service_ready_endpoint_authority,
-  UnitDiagnosisUnavailable,
-}
-import gunbc.live_deploy.spec { DeploymentSpec, deployment_plan_listen_port }
-import gunbc.roadmap.roadmap_site_surface_render { roadmap_site_health_path }
-import gunbc.live_deploy.release_locus { ReleaseRevisionBinding }
 
 type TransportCurlHealthzProbe {
-  health_url: NonEmptyStr
+  health_url: std.types.NonEmptyStr
 }
 
 type ServiceReadyGate {
   probe: TransportCurlHealthzProbe
-  timeout: Second
-  on_not_ready: ServiceNotReady
+  timeout: std.measure.Second
+  on_not_ready: gunbc.live_deploy.service_ready.ServiceNotReady
 }
 
 type LiveDeployReadback {
@@ -32,50 +17,50 @@ type LiveDeployReadback {
   port: Int
 }
 
-fn live_deploy_health_url_for_port(port: Int, path: NonEmptyStr = roadmap_site_health_path) -> NonEmptyStr {
-  concat(concat("http://127.0.0.1:", to_string(port)), path) as NonEmptyStr
+fn live_deploy_health_url_for_port(port: Int, path: std.types.NonEmptyStr = gunbc.roadmap.roadmap_site_surface_render.roadmap_site_health_path) -> std.types.NonEmptyStr {
+  concat(concat("http://127.0.0.1:", to_string(port)), path) as std.types.NonEmptyStr
 }
 
-fn live_deploy_health_url_over_socket() -> NonEmptyStr {
-  concat("http://localhost", roadmap_site_health_path) as NonEmptyStr
+fn live_deploy_health_url_over_socket() -> std.types.NonEmptyStr {
+  concat("http://localhost", gunbc.roadmap.roadmap_site_surface_render.roadmap_site_health_path) as std.types.NonEmptyStr
 }
 
-fn live_deploy_service_ready_gate_for_spec(spec: DeploymentSpec) -> ServiceReadyGate {
-  let port = deployment_plan_listen_port(spec: spec)
+fn live_deploy_service_ready_gate_for_spec(spec: gunbc.live_deploy.spec.DeploymentSpec) -> ServiceReadyGate {
+  let port = gunbc.live_deploy.spec.deployment_plan_listen_port(spec: spec)
   ServiceReadyGate {
     probe: TransportCurlHealthzProbe {
       health_url: live_deploy_health_url_for_port(port: port),
     },
-    timeout: live_deploy_service_ready_poll_bound,
-    on_not_ready: ServiceNotReady {
-      unit: live_deploy_service_ready_unit_authority,
-      endpoint: live_deploy_service_ready_endpoint_authority,
-      waited: live_deploy_service_ready_poll_bound,
+    timeout: gunbc.live_deploy.service_ready.live_deploy_service_ready_poll_bound,
+    on_not_ready: gunbc.live_deploy.service_ready.ServiceNotReady {
+      unit: gunbc.live_deploy.service_ready.live_deploy_service_ready_unit_authority,
+      endpoint: gunbc.live_deploy.service_ready.live_deploy_service_ready_endpoint_authority,
+      waited: gunbc.live_deploy.service_ready.live_deploy_service_ready_poll_bound,
       last_probe: "health probe never succeeded",
-      unit_diagnosis: UnitDiagnosisUnavailable,
+      unit_diagnosis: gunbc.live_deploy.service_ready.UnitDiagnosisUnavailable,
     },
   }
 }
 
-fn live_deploy_readback_for_spec(spec: DeploymentSpec) -> LiveDeployReadback {
+fn live_deploy_readback_for_spec(spec: gunbc.live_deploy.spec.DeploymentSpec) -> LiveDeployReadback {
   LiveDeployReadback {
     after: live_deploy_service_ready_gate_for_spec(spec: spec),
-    port: deployment_plan_listen_port(spec: spec),
+    port: gunbc.live_deploy.spec.deployment_plan_listen_port(spec: spec),
   }
 }
 
-data live_deploy_unit_diagnosis_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolves-on: unit-diagnosis modeled as a typed systemd.Systemctl.Status observation (exit code recorded as data in UnitStatusCapture, never masked by '| tail' or trailing 'exit 0'); delete live_deploy_unit_status_tail_command concat.")
+data live_deploy_unit_diagnosis_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolves-on: unit-diagnosis modeled as a typed systemd.Systemctl.Status observation (exit code recorded as data in UnitStatusCapture, never masked by '| tail' or trailing 'exit 0'); delete live_deploy_unit_status_tail_command concat.")
 
-data live_deploy_unit_status_tail_scaffold: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
+data live_deploy_unit_status_tail_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.SingleAuthority,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.live_deploy.intent",
     decl_name: "live_deploy_unit_diagnosis_dissolution_trigger",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-fn live_deploy_unit_status_tail_command(unit: NonEmptyStr) -> String {
+fn live_deploy_unit_status_tail_command(unit: std.types.NonEmptyStr) -> String {
   concat(
     concat("systemctl status --no-pager --full ", unit as String),
     " 2>&1 | tail -n 40"
@@ -84,5 +69,5 @@ fn live_deploy_unit_status_tail_command(unit: NonEmptyStr) -> String {
 
 type DeploymentIntent {
   instance_id: String,
-  revision: ReleaseRevisionBinding,
+  revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding,
 }

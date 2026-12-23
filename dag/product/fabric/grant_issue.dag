@@ -1,109 +1,71 @@
 module product.fabric.grant_issue
 
-import product.fabric.provider_route { provider_route_eq }
-import product.fabric.provider_admission {
-  permit_standing, PermitAuthorizesUse, PermitNamesAnotherOfferThan,
-  PermitNamesAnotherRouteThan, PermitNamesAnotherWorkThan, PermitNamesAnotherDemandThan,
-  ProviderUsePermit, ProviderUseAdmission, ProviderUseAdmitted, ProviderUseDenied,
-  ProviderUseRefusal,
-}
-import std.types { NonEmptyStr, List, Int, Timestamp }
-import std.measure { Measure }
-import std.nat { Nat }
-import std.content_hash { content_hash_of_value, serialize_content_hash }
-import product.fabric.identity {
-  fabric_identity_eq, FabricIdentity, WorkKey, GrantKey, OfferKey,
-  DemandKey, ExecutionAttemptKey,
-}
-import product.fabric.execution {
-  Attempt, ExecutionGrant, ReservationRef, LeaseIdentity,
-  FabricGrantObject, FabricGrantContext, FabricGrantEvidence,
-  lease_resource, lease_generation_count,
-}
-import product.fabric.supply {
-  SupplierOffer, OfferFungibility, Fungible, TrustDomainMismatch,
-  CapabilitiesNotOffered, IsolationNotProvided, ShapeAxesNotCovered,
-  offer_fungibility_for,
-}
-import product.fabric.work { Work }
-import product.fabric.selection { SelectedOffer }
-import product.fabric.budget {
-  MoneyAccount, MoneyReservationRequest, MoneyRefusal,
-  AccountAdvanced, MoneyRefused, reserve_money, money_epoch_current, money_fence_of,
-}
-import std.durable_compare_and_set { CasGeneration }
-import std.durable_fence { Fence }
-import extdeps.accounting.encumbrance {
-  EncumbranceLedger, EncumbranceRefusal,
-  LedgerAdvanced, EncumbranceRefused, reserve_encumbrance,
-}
-import std.algebra { Cons, Empty }
 
-type GrantIssueRefusal<P, Q, S>
+type GrantIssueRefusal<P, Q: Quantity, S: Scale>
   = AttemptNamesAnotherWork {
-      attempt_work: FabricIdentity<P, WorkKey>,
-      subject_work: FabricIdentity<P, WorkKey>,
+      attempt_work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
+      subject_work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
     }
   | AttemptPrincipalIsNotTheWorkPrincipal {
-      attempt: FabricIdentity<P, ExecutionAttemptKey>,
-      subject_work: FabricIdentity<P, WorkKey>,
+      attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+      subject_work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
     }
-  | OfferNotFungibleForWork { fungibility: OfferFungibility }
+  | OfferNotFungibleForWork { fungibility: product.fabric.supply.OfferFungibility }
   | OfferCapacityExhausted {
-      offer: FabricIdentity<P, OfferKey>,
+      offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
       quantity_bound: Int,
       grants_outstanding: Int,
     }
-  | GrantAlreadyIssuedForAttempt { existing: FabricIdentity<P, GrantKey> }
-  | MoneyReservationRefused { refusal: MoneyRefusal }
-  | ResourceReservationRefused { refusal: EncumbranceRefusal<Q, S> }
+  | GrantAlreadyIssuedForAttempt { existing: product.fabric.identity.FabricIdentity<P, product.fabric.identity.GrantKey> }
+  | MoneyReservationRefused { refusal: product.fabric.budget.MoneyRefusal }
+  | ResourceReservationRefused { refusal: extdeps.accounting.encumbrance.EncumbranceRefusal<Q, S> }
   | PermitNamesAnotherOffer {
-      offer: FabricIdentity<P, OfferKey>,
-      permit_names: FabricIdentity<P, OfferKey>,
+      offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+      permit_names: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
     }
-  | PermitNamesAnotherRoute { offer: FabricIdentity<P, OfferKey> }
+  | PermitNamesAnotherRoute { offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey> }
   | PermitNamesAnotherWork {
-      permit_work: FabricIdentity<P, WorkKey>,
-      subject_work: FabricIdentity<P, WorkKey>,
+      permit_work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
+      subject_work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
     }
   | PermitNamesAnotherDemand {
-      permit_demand: FabricIdentity<P, DemandKey>,
-      subject_demand: FabricIdentity<P, DemandKey>,
+      permit_demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
+      subject_demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
     }
 
 type CommittedReservations sole_constructor {
-  money: ReservationRef
-  resources: List<ReservationRef>
-  lease: LeaseIdentity
+  money: product.fabric.execution.ReservationRef
+  resources: std.types.List<product.fabric.execution.ReservationRef>
+  lease: product.fabric.execution.LeaseIdentity
 }
 
-type ReservationJoin<Q, S>
+type ReservationJoin<Q: Quantity, S: Scale>
   = ReservationsCommitted {
-      account: MoneyAccount,
-      ledger: EncumbranceLedger<Q, S>,
+      account: product.fabric.budget.MoneyAccount,
+      ledger: extdeps.accounting.encumbrance.EncumbranceLedger<Q, S>,
       committed: CommittedReservations,
     }
-  | MoneyLedgerRefused { refusal: MoneyRefusal }
-  | ResourceLedgerRefused { refusal: EncumbranceRefusal<Q, S> }
+  | MoneyLedgerRefused { refusal: product.fabric.budget.MoneyRefusal }
+  | ResourceLedgerRefused { refusal: extdeps.accounting.encumbrance.EncumbranceRefusal<Q, S> }
 
-fn commit_reservations<Q, S>(
-  account: MoneyAccount,
-  money_request: MoneyReservationRequest,
-  ledger: EncumbranceLedger<Q, S>,
-  resource_reference: ReservationRef,
-  resource_liability: Measure<Q, S, Nat>,
-  lease: LeaseIdentity,
+fn commit_reservations<Q: Quantity, S: Scale>(
+  account: product.fabric.budget.MoneyAccount,
+  money_request: product.fabric.budget.MoneyReservationRequest,
+  ledger: extdeps.accounting.encumbrance.EncumbranceLedger<Q, S>,
+  resource_reference: product.fabric.execution.ReservationRef,
+  resource_liability: std.measure.Measure<Q, S, std.nat.Nat>,
+  lease: product.fabric.execution.LeaseIdentity,
 ) -> ReservationJoin<Q, S> {
-  match reserve_money(a: account, request: money_request) {
-    MoneyRefused { refusal: r } => MoneyLedgerRefused { refusal: r }
-    AccountAdvanced { account: advanced } =>
-      match reserve_encumbrance(
+  match product.fabric.budget.reserve_money(a: account, request: money_request) {
+    product.fabric.budget.MoneyRefused { refusal: r } => MoneyLedgerRefused { refusal: r }
+    product.fabric.budget.AccountAdvanced { account: advanced } =>
+      match extdeps.accounting.encumbrance.reserve_encumbrance(
         ledger: ledger,
         reference: resource_reference,
         maximum_liability: resource_liability,
       ) {
-        EncumbranceRefused { refusal: r } => ResourceLedgerRefused { refusal: r }
-        LedgerAdvanced { ledger: next } =>
+        extdeps.accounting.encumbrance.EncumbranceRefused { refusal: r } => ResourceLedgerRefused { refusal: r }
+        extdeps.accounting.encumbrance.LedgerAdvanced { ledger: next } =>
           ReservationsCommitted {
             account: advanced,
             ledger: next,
@@ -118,80 +80,80 @@ fn commit_reservations<Q, S>(
 }
 
 fn grant_identity_material<P>(
-  work: FabricIdentity<P, WorkKey>,
-  attempt: FabricIdentity<P, ExecutionAttemptKey>,
-  offer: FabricIdentity<P, OfferKey>,
-  lease: LeaseIdentity,
-) -> NonEmptyStr {
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+  lease: product.fabric.execution.LeaseIdentity,
+) -> std.types.NonEmptyStr {
   fold(
     [
-      content_hash_of_value(value: work.principal),
-      content_hash_of_value(value: work.key),
-      content_hash_of_value(value: attempt.principal),
-      content_hash_of_value(value: attempt.key),
-      content_hash_of_value(value: offer.principal),
-      content_hash_of_value(value: offer.key),
-      content_hash_of_value(value: lease_resource(lease: lease)),
+      std.content_hash.content_hash_of_value(value: work.principal),
+      std.content_hash.content_hash_of_value(value: work.key),
+      std.content_hash.content_hash_of_value(value: attempt.principal),
+      std.content_hash.content_hash_of_value(value: attempt.key),
+      std.content_hash.content_hash_of_value(value: offer.principal),
+      std.content_hash.content_hash_of_value(value: offer.key),
+      std.content_hash.content_hash_of_value(value: product.fabric.execution.lease_resource(lease: lease)),
       lease.claim,
-      content_hash_of_value(value: to_string(lease_generation_count(lease: lease)) as NonEmptyStr),
+      std.content_hash.content_hash_of_value(value: to_string(product.fabric.execution.lease_generation_count(lease: lease)) as std.types.NonEmptyStr),
     ],
     init: "gunbc.fabric.grant:",
-    f: (acc, part) => concat(acc, serialize_content_hash(hash: part)),
+    f: (acc, part) => concat(acc, std.content_hash.serialize_content_hash(hash: part)),
   )
 }
 
 fn derive_grant_key<P>(
-  work: FabricIdentity<P, WorkKey>,
-  attempt: FabricIdentity<P, ExecutionAttemptKey>,
-  offer: FabricIdentity<P, OfferKey>,
-  lease: LeaseIdentity,
-) -> GrantKey {
-  serialize_content_hash(
-    hash: content_hash_of_value(
+  work: product.fabric.identity.FabricIdentity<P, product.fabric.identity.WorkKey>,
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+  lease: product.fabric.execution.LeaseIdentity,
+) -> product.fabric.identity.GrantKey {
+  std.content_hash.serialize_content_hash(
+    hash: std.content_hash.content_hash_of_value(
       value: grant_identity_material(work: work, attempt: attempt, offer: offer, lease: lease)
     )
   )
 }
 
 fn grants_against_offer<P>(
-  grants: List<ExecutionGrant<P>>,
-  offer: FabricIdentity<P, OfferKey>,
-) -> List<ExecutionGrant<P>> {
-  grants |> filter(g => fabric_identity_eq(left: g.object.offer, right: offer))
+  grants: std.types.List<product.fabric.execution.ExecutionGrant<P>>,
+  offer: product.fabric.identity.FabricIdentity<P, product.fabric.identity.OfferKey>,
+) -> std.types.List<product.fabric.execution.ExecutionGrant<P>> {
+  grants |> filter(g => product.fabric.identity.fabric_identity_eq(left: g.object.offer, right: offer))
 }
 
 fn grants_for_attempt<P>(
-  grants: List<ExecutionGrant<P>>,
-  attempt: FabricIdentity<P, ExecutionAttemptKey>,
-) -> List<ExecutionGrant<P>> {
-  grants |> filter(g => fabric_identity_eq(left: g.context.attempt, right: attempt))
+  grants: std.types.List<product.fabric.execution.ExecutionGrant<P>>,
+  attempt: product.fabric.identity.FabricIdentity<P, product.fabric.identity.ExecutionAttemptKey>,
+) -> std.types.List<product.fabric.execution.ExecutionGrant<P>> {
+  grants |> filter(g => product.fabric.identity.fabric_identity_eq(left: g.context.attempt, right: attempt))
 }
 
-type GrantIssue<P, Q, S>
+type GrantIssue<P, Q: Quantity, S: Scale>
   = GrantCommitted {
-      grant: ExecutionGrant<P>,
-      account: MoneyAccount,
-      ledger: EncumbranceLedger<Q, S>,
+      grant: product.fabric.execution.ExecutionGrant<P>,
+      account: product.fabric.budget.MoneyAccount,
+      ledger: extdeps.accounting.encumbrance.EncumbranceLedger<Q, S>,
     }
   | GrantRefused { refusal: GrantIssueRefusal<P, Q, S> }
 
-fn issue_grant<P, Q, S>(
-  work: Work<P>,
-  attempt: Attempt<P>,
-  selected: SelectedOffer<P>,
-  outstanding: List<ExecutionGrant<P>>,
-  account: MoneyAccount,
-  money_request: MoneyReservationRequest,
-  ledger: EncumbranceLedger<Q, S>,
-  resource_reference: ReservationRef,
-  resource_liability: Measure<Q, S, Nat>,
-  lease: LeaseIdentity,
-  acquired_fence: Fence,
-  demand: FabricIdentity<P, DemandKey>,
-  evidence: FabricGrantEvidence,
-  issued_at: Timestamp,
+fn issue_grant<P, Q: Quantity, S: Scale>(
+  work: product.fabric.work.Work<P>,
+  attempt: product.fabric.execution.Attempt<P>,
+  selected: product.fabric.selection.SelectedOffer<P>,
+  outstanding: std.types.List<product.fabric.execution.ExecutionGrant<P>>,
+  account: product.fabric.budget.MoneyAccount,
+  money_request: product.fabric.budget.MoneyReservationRequest,
+  ledger: extdeps.accounting.encumbrance.EncumbranceLedger<Q, S>,
+  resource_reference: product.fabric.execution.ReservationRef,
+  resource_liability: std.measure.Measure<Q, S, std.nat.Nat>,
+  lease: product.fabric.execution.LeaseIdentity,
+  acquired_fence: std.durable_fence.Fence,
+  demand: product.fabric.identity.FabricIdentity<P, product.fabric.identity.DemandKey>,
+  evidence: product.fabric.execution.FabricGrantEvidence,
+  issued_at: std.types.Timestamp,
 ) -> GrantIssue<P, Q, S> {
-  if !fabric_identity_eq(left: attempt.work, right: work.id) {
+  if !product.fabric.identity.fabric_identity_eq(left: attempt.work, right: work.id) {
     GrantRefused {
       refusal: AttemptNamesAnotherWork { attempt_work: attempt.work, subject_work: work.id },
     }
@@ -202,32 +164,32 @@ fn issue_grant<P, Q, S>(
   } else {
     let offer = selected.candidate.offer
     let permit = selected.candidate.permit
-    match permit_standing(
+    match product.fabric.provider_admission.permit_standing(
       permit: permit, offer: offer.id, route: offer.route, demand: demand, work: work.id) {
-    PermitNamesAnotherOfferThan { permit_names: n } =>
+    product.fabric.provider_admission.PermitNamesAnotherOfferThan { permit_names: n } =>
       GrantRefused { refusal: PermitNamesAnotherOffer { offer: offer.id, permit_names: n } }
-    PermitNamesAnotherRouteThan =>
+    product.fabric.provider_admission.PermitNamesAnotherRouteThan =>
       GrantRefused { refusal: PermitNamesAnotherRoute { offer: offer.id } }
-    PermitNamesAnotherWorkThan { permit_work: pw, subject_work: sw } =>
+    product.fabric.provider_admission.PermitNamesAnotherWorkThan { permit_work: pw, subject_work: sw } =>
       GrantRefused { refusal: PermitNamesAnotherWork { permit_work: pw, subject_work: sw } }
-    PermitNamesAnotherDemandThan { permit_demand: pd, subject_demand: sd } =>
+    product.fabric.provider_admission.PermitNamesAnotherDemandThan { permit_demand: pd, subject_demand: sd } =>
       GrantRefused { refusal: PermitNamesAnotherDemand { permit_demand: pd, subject_demand: sd } }
-    PermitAuthorizesUse =>
-    let fungibility = offer_fungibility_for(requirements: work.requirements, offer: offer)
+    product.fabric.provider_admission.PermitAuthorizesUse =>
+    let fungibility = product.fabric.supply.offer_fungibility_for(requirements: work.requirements, offer: offer)
     match fungibility {
-      TrustDomainMismatch { required: _, offered: _ } =>
+      product.fabric.supply.TrustDomainMismatch { required: _, offered: _ } =>
         GrantRefused { refusal: OfferNotFungibleForWork { fungibility: fungibility } }
-      CapabilitiesNotOffered { required: _, offered: _ } =>
+      product.fabric.supply.CapabilitiesNotOffered { required: _, offered: _ } =>
         GrantRefused { refusal: OfferNotFungibleForWork { fungibility: fungibility } }
-      IsolationNotProvided { missing: _ } =>
+      product.fabric.supply.IsolationNotProvided { missing: _ } =>
         GrantRefused { refusal: OfferNotFungibleForWork { fungibility: fungibility } }
-      ShapeAxesNotCovered { unmet: _ } =>
+      product.fabric.supply.ShapeAxesNotCovered { unmet: _ } =>
         GrantRefused { refusal: OfferNotFungibleForWork { fungibility: fungibility } }
-      Fungible =>
+      product.fabric.supply.Fungible =>
         match grants_for_attempt(grants: outstanding, attempt: attempt.id) {
-          Cons { head: existing, tail: _ } =>
+          std.algebra.Cons { head: existing, tail: _ } =>
             GrantRefused { refusal: GrantAlreadyIssuedForAttempt { existing: existing.id } }
-          Empty {} => {
+          std.algebra.Empty {} => {
             let claimed = grants_against_offer(grants: outstanding, offer: offer.id).length()
             if claimed >= offer.quantity_bound {
               GrantRefused {
@@ -254,8 +216,8 @@ fn issue_grant<P, Q, S>(
                   GrantCommitted {
                     account: a,
                     ledger: l,
-                    grant: ExecutionGrant {
-                      id: FabricIdentity {
+                    grant: product.fabric.execution.ExecutionGrant {
+                      id: product.fabric.identity.FabricIdentity {
                         principal: work.id.principal,
                         key: derive_grant_key(
                           work: work.id,
@@ -264,8 +226,8 @@ fn issue_grant<P, Q, S>(
                           lease: c.lease,
                         ),
                       },
-                      object: FabricGrantObject { offer: offer.id, quote: offer.quote },
-                      context: FabricGrantContext {
+                      object: product.fabric.execution.FabricGrantObject { offer: offer.id, quote: offer.quote },
+                      context: product.fabric.execution.FabricGrantContext {
                         demand: demand,
                         work: work.id,
                         attempt: attempt.id,
@@ -298,25 +260,25 @@ type GrantAuthorization
   | GrantIssuedAgainstDifferentOffer
 
 fn grant_authorizes_reservation(
-  grant: ExecutionGrant<NonEmptyStr>,
-  account: MoneyAccount,
-  money_fence: Fence,
-  work: FabricIdentity<NonEmptyStr, WorkKey>,
-  demand: FabricIdentity<NonEmptyStr, DemandKey>,
-  offer: FabricIdentity<NonEmptyStr, OfferKey>,
+  grant: product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>,
+  account: product.fabric.budget.MoneyAccount,
+  money_fence: std.durable_fence.Fence,
+  work: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey>,
+  demand: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>,
+  offer: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey>,
 ) -> GrantAuthorization {
-  if !money_epoch_current(
+  if !product.fabric.budget.money_epoch_current(
     a: account,
     account_id: account.account,
     reference: grant.money_reservation,
     presented: money_fence,
   ) {
     GrantFenceRefused
-  } else if !fabric_identity_eq(left: grant.context.work, right: work) {
+  } else if !product.fabric.identity.fabric_identity_eq(left: grant.context.work, right: work) {
     GrantAuthorizesDifferentWork
-  } else if !fabric_identity_eq(left: grant.context.demand, right: demand) {
+  } else if !product.fabric.identity.fabric_identity_eq(left: grant.context.demand, right: demand) {
     GrantAnswersDifferentDemand
-  } else if !fabric_identity_eq(left: grant.object.offer, right: offer) {
+  } else if !product.fabric.identity.fabric_identity_eq(left: grant.object.offer, right: offer) {
     GrantIssuedAgainstDifferentOffer
   } else {
     GrantAuthorizes

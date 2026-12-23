@@ -1,30 +1,18 @@
 module test.claim.long.namespace_graft_body_dissolution_witness
 
-import std.types { List }
-import v2.std.text { String }
-import std.algebra { fold_list }
-import std.optional { Absent, Present, optional_absent, optional_present }
-import v2.std.node { Node, Symbol }
-import v2.std.grammar { ParseTree, node_atom_identity_optional }
-import v2.std.diagnostic { Diagnostic, NonEmptyDiagnostics }
-import v2.std.compilers.lexing { lex_artifact_semantic_tokens }
-import v2.compiler.tokenize { lex_walk_artifact }
-import v2.compiler.parse { parse_module, ParseArtifact }
-import v2.compiler.normalize { normalize }
-import v2.extdeps.languages.dag { dag_lex_rules, dag_grammar }
 
-fn artifact_tree(artifact: ParseArtifact) -> ParseTree {
+fn artifact_tree(artifact: v2.compiler.parse.ParseArtifact) -> v2.std.grammar.ParseTree {
   artifact.tree
 }
 
-fn rejection_reasons(source: String) -> List<Symbol> {
-  match lex_walk_artifact(source: source, file: ^graft_guard_probe, rules: dag_lex_rules()) {
+fn rejection_reasons(source: String) -> std.types.List<v2.std.node.Symbol> {
+  match v2.compiler.tokenize.lex_walk_artifact(source: source, file: ^graft_guard_probe, rules: v2.extdeps.languages.dag.dag_lex_rules()) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => no_reasons()
     v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
-      match parse_module(tokens: lex_artifact_semantic_tokens(artifact: a), grammar: dag_grammar()) {
+      match v2.compiler.parse.parse_module(tokens: v2.std.compilers.lexing.lex_artifact_semantic_tokens(artifact: a), grammar: v2.extdeps.languages.dag.dag_grammar()) {
         v2.std.diagnostic.Rejected { diagnostics: _ } => no_reasons()
         v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
-          match normalize(parse_tree: artifact_tree(artifact: artifact)) {
+          match v2.compiler.normalize.normalize(parse_tree: artifact_tree(artifact: artifact)) {
             v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => no_reasons()
             v2.std.diagnostic.Rejected { diagnostics: d } => all_reasons(d: d)
           }
@@ -32,34 +20,34 @@ fn rejection_reasons(source: String) -> List<Symbol> {
   }
 }
 
-fn no_reasons() -> List<Symbol> {
+fn no_reasons() -> std.types.List<v2.std.node.Symbol> {
   []
 }
 
-fn diagnostic_reason(d: Diagnostic) -> Symbol {
+fn diagnostic_reason(d: v2.std.diagnostic.Diagnostic) -> v2.std.node.Symbol {
   d.reason
 }
 
-fn all_reasons(d: NonEmptyDiagnostics) -> List<Symbol> {
-  fold_list(xs: d.tail, empty: [diagnostic_reason(d: d.head)], cons: fn(acc, item) {
+fn all_reasons(d: v2.std.diagnostic.NonEmptyDiagnostics) -> std.types.List<v2.std.node.Symbol> {
+  std.algebra.fold_list(xs: d.tail, empty: [diagnostic_reason(d: d.head)], cons: fn(acc, item) {
     concat(acc, [diagnostic_reason(d: item)])
   })
 }
 
-fn reasons_contain(reasons: List<Symbol>, sym: Symbol) -> Bool {
-  fold_list(xs: reasons, empty: false, cons: fn(acc, r) {
+fn reasons_contain(reasons: std.types.List<v2.std.node.Symbol>, sym: v2.std.node.Symbol) -> Bool {
+  std.algebra.fold_list(xs: reasons, empty: false, cons: fn(acc, r) {
     acc || (r == sym)
   })
 }
 
 fn normalize_accepts(source: String) -> Bool {
-  match lex_walk_artifact(source: source, file: ^graft_guard_probe, rules: dag_lex_rules()) {
+  match v2.compiler.tokenize.lex_walk_artifact(source: source, file: ^graft_guard_probe, rules: v2.extdeps.languages.dag.dag_lex_rules()) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
-      match parse_module(tokens: lex_artifact_semantic_tokens(artifact: a), grammar: dag_grammar()) {
+      match v2.compiler.parse.parse_module(tokens: v2.std.compilers.lexing.lex_artifact_semantic_tokens(artifact: a), grammar: v2.extdeps.languages.dag.dag_grammar()) {
         v2.std.diagnostic.Rejected { diagnostics: _ } => false
         v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
-          match normalize(parse_tree: artifact_tree(artifact: artifact)) {
+          match v2.compiler.normalize.normalize(parse_tree: artifact_tree(artifact: artifact)) {
             v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
             v2.std.diagnostic.Rejected { diagnostics: _ } => false
           }
@@ -67,42 +55,42 @@ fn normalize_accepts(source: String) -> Bool {
   }
 }
 
-fn normalized_tree_optional(source: String) -> Node? {
-  match lex_walk_artifact(source: source, file: ^graft_guard_probe, rules: dag_lex_rules()) {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => optional_absent()
+fn normalized_tree_optional(source: String) -> v2.std.node.Node? {
+  match v2.compiler.tokenize.lex_walk_artifact(source: source, file: ^graft_guard_probe, rules: v2.extdeps.languages.dag.dag_lex_rules()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
     v2.std.diagnostic.Accepted { value: a, diagnostics: _ } =>
-      match parse_module(tokens: lex_artifact_semantic_tokens(artifact: a), grammar: dag_grammar()) {
-        v2.std.diagnostic.Rejected { diagnostics: _ } => optional_absent()
+      match v2.compiler.parse.parse_module(tokens: v2.std.compilers.lexing.lex_artifact_semantic_tokens(artifact: a), grammar: v2.extdeps.languages.dag.dag_grammar()) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
         v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
-          match normalize(parse_tree: artifact_tree(artifact: artifact)) {
-            v2.std.diagnostic.Rejected { diagnostics: _ } => optional_absent()
-            v2.std.diagnostic.Accepted { value: n, diagnostics: _ } => optional_present(value: normalized_root_node(t: n))
+          match v2.compiler.normalize.normalize(parse_tree: artifact_tree(artifact: artifact)) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+            v2.std.diagnostic.Accepted { value: n, diagnostics: _ } => std.optional.optional_present(value: normalized_root_node(t: n))
           }
       }
   }
 }
 
-fn normalized_root_node(t: v2.compiler.normalized_tree.NormalizedTree) -> Node {
+fn normalized_root_node(t: v2.compiler.normalized_tree.NormalizedTree) -> v2.std.node.Node {
   t.root
 }
 
-fn tree_contains_atom(n: Node, sym: Symbol) -> Bool {
-  match node_atom_identity_optional(node: n) {
-    Present { value: id } =>
+fn tree_contains_atom(n: v2.std.node.Node, sym: v2.std.node.Symbol) -> Bool {
+  match v2.std.grammar.node_atom_identity_optional(node: n) {
+    std.optional.Present { value: id } =>
       match id == sym {
         true => true
         false => children_contain_atom(n: n, sym: sym)
       }
-    Absent => children_contain_atom(n: n, sym: sym)
+    std.optional.Absent => children_contain_atom(n: n, sym: sym)
   }
 }
 
-fn edge_target_node(e: v2.std.node.Edge) -> Node {
+fn edge_target_node(e: v2.std.node.Edge) -> v2.std.node.Node {
   e.target
 }
 
-fn children_contain_atom(n: Node, sym: Symbol) -> Bool {
-  fold_list(xs: n.children, empty: false, cons: fn(acc, e) {
+fn children_contain_atom(n: v2.std.node.Node, sym: v2.std.node.Symbol) -> Bool {
+  std.algebra.fold_list(xs: n.children, empty: false, cons: fn(acc, e) {
     acc || tree_contains_atom(n: edge_target_node(e: e), sym: sym)
   })
 }
@@ -134,8 +122,8 @@ test fn witness_type_only_module_grafts() -> Bool {
 test fn witness_lowered_body_module_still_grafts() -> Bool {
   normalize_accepts(source: lowered_body_source)
     && (match normalized_tree_optional(source: lowered_body_source) {
-      Present { value: n } => tree_contains_atom(n: n, sym: ^list_append)
-      Absent => false
+      std.optional.Present { value: n } => tree_contains_atom(n: n, sym: ^list_append)
+      std.optional.Absent => false
     })
 }
 

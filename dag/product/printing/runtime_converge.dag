@@ -1,33 +1,24 @@
 module product.printing.runtime_converge
-import std.types {String,Bool,NonEmptyStr}
-import std.process {ProcessExit,ExitSuccess,exit_failure}
-import product.printing.runtime_dependencies {runtime_packages,ubuntu2404}
-import gunbc.host.host_effect {SshShell}
-import gunbc.host.host_effect_realize {srv3_ensure_apt,AptPackageInstalled,Srv3PredicateHolds,Srv3PredicateFails,Srv3PredicateUnobserved}
-import gunbc.fleet.printer_federation {printer_lan_host_identity}
-import gunbc.typed_argv_exec { typed_argv_exec_over_ssh,TypedArgvExecConverged,TypedArgvExecRefused, TypedArgvExecOverran, typed_argv_exec_overran_reason }
-import extdeps.tools.gnu_coreutils {cat_command}
-import extdeps.filesystem.filesystem_io {Filesystem}
 
 type RuntimeConvergence {admitted:Bool,evidence:String}
 
-fn converge(receipt:String) -> ProcessExit {
- let host=printer_lan_host_identity() as NonEmptyStr
- let read=cat_command(path:"/etc/os-release")
- match typed_argv_exec_over_ssh(host:host,argv:concat([read.program.invocation as String],read.arguments)) {
- TypedArgvExecOverran { deadline: d }=>return exit_failure(reason:typed_argv_exec_overran_reason(leg_hint: "printing runtime", deadline: d))
-  TypedArgvExecRefused {reason:r}=>return exit_failure(reason:r)
-  TypedArgvExecConverged {result:r}=>if r.exit_code!=0 || !ubuntu2404(text:r.stdout) {return exit_failure(reason:"Print runtime convergence requires an observed Ubuntu 24.04 target")}
+fn converge(receipt:String) -> std.process.ProcessExit {
+ let host=gunbc.fleet.printer_federation.printer_lan_host_identity() as std.types.NonEmptyStr
+ let read=extdeps.tools.gnu_coreutils.cat_command(path:"/etc/os-release")
+ match gunbc.typed_argv_exec.typed_argv_exec_over_ssh(host:host,argv:concat([read.program.invocation as String],read.arguments)) {
+ gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: d }=>return std.process.exit_failure(reason:gunbc.typed_argv_exec.typed_argv_exec_overran_reason(leg_hint: "printing runtime", deadline: d))
+  gunbc.typed_argv_exec.TypedArgvExecRefused {reason:r}=>return std.process.exit_failure(reason:r)
+  gunbc.typed_argv_exec.TypedArgvExecConverged {result:r}=>if r.exit_code!=0 || !product.printing.runtime_dependencies.ubuntu2404(text:r.stdout) {return std.process.exit_failure(reason:"Print runtime convergence requires an observed Ubuntu 24.04 target")}
  }
- let outcomes=map(runtime_packages(),p=>{
-  let verdict=srv3_ensure_apt(subject:AptPackageInstalled {package:p},package:p,require_version_probe:false,transport:SshShell {ssh_host:host})
+ let outcomes=map(product.printing.runtime_dependencies.runtime_packages(),p=>{
+  let verdict=gunbc.host.host_effect_realize.srv3_ensure_apt(subject:gunbc.host.host_effect_realize.AptPackageInstalled {package:p},package:p,require_version_probe:false,transport:gunbc.host.host_effect.SshShell {ssh_host:host})
   match verdict {
-   Srv3PredicateHolds=>RuntimeConvergence {admitted:true,evidence:concat(p as String,"=present")}
-   Srv3PredicateFails=>RuntimeConvergence {admitted:false,evidence:concat(p as String,"=absent-after-convergence")}
-   Srv3PredicateUnobserved {reason:r}=>RuntimeConvergence {admitted:false,evidence:join([p as String,"=unobserved: ",r],"")}
+   gunbc.host.host_effect_realize.Srv3PredicateHolds=>RuntimeConvergence {admitted:true,evidence:concat(p as String,"=present")}
+   gunbc.host.host_effect_realize.Srv3PredicateFails=>RuntimeConvergence {admitted:false,evidence:concat(p as String,"=absent-after-convergence")}
+   gunbc.host.host_effect_realize.Srv3PredicateUnobserved {reason:r}=>RuntimeConvergence {admitted:false,evidence:join([p as String,"=unobserved: ",r],"")}
   }
  })
  let body=join(concat([concat("host=",host as String)],map(outcomes,o=>o.evidence)),"\n")
- if !Filesystem.Write(path:receipt,content:body).success {return exit_failure(reason:"Cannot preserve dependency convergence receipt")}
- if all(outcomes,o=>o.admitted) {ExitSuccess} else {exit_failure(reason:body)}
+ if !extdeps.filesystem.filesystem_io.Filesystem.Write(path:receipt,content:body).success {return std.process.exit_failure(reason:"Cannot preserve dependency convergence receipt")}
+ if all(outcomes,o=>o.admitted) {std.process.ExitSuccess} else {std.process.exit_failure(reason:body)}
 }

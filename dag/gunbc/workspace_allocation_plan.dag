@@ -1,134 +1,106 @@
 module gunbc.workspace_allocation_plan
 
-import gunbc.workspace_reservation_record { WorkspaceReservationPlan, workspace_reservation_plan_seal }
-import std.decl_ref { decl_ref }
-import std.durable_exclusive_hold { DurableHoldOwnerRef }
-import gunbc.workspace_acquisition_invocation { workspace_current_acquisition_invocation, WorkspacePriorActorStanding, PriorActorRunning, PriorActorTerminal, PriorActorUnobservable }
-import gunbc.workspace_slot_mutation {
-  workspace_slot_mutation_acquire, workspace_slot_mutation_release,
-  WorkspaceSlotMutationAdmitted, WorkspaceSlotMutationRefused,
-}
 
-import std.types { NonEmptyStr, String, Int }
-import std.measure { money_amount_micro }
-import std.content_hash { content_hash_of_value, serialize_content_hash }
-import std.durable_compare_and_set { ExpectSlotAbsent, ExpectSlotGeneration, cas_generation_count, cas_generation_successor, cas_generation_first, CasSuccessorGeneration, CasSuccessorExhausted }
-import std.durable_exclusive_hold { DurableHoldObservation, DurableHoldOwnerRef, HoldSlotHeld, HoldSlotAbsent, HoldSlotFree, HoldSlotUndecodable, HoldObservationUnavailable, HoldAcquireOccupied, HoldAcquireSlotUndecodable, HoldAcquireObservationUnavailable }
-import extdeps.languages.json.emit { JsonValue, json_object, json_kv, json_string, json_array, serialize_json }
-import product.fabric.demand { Demand }
-import product.fabric.identity { FabricIdentity, ExecutionAttemptKey, fabric_identity_eq }
-import product.fabric.supply { GrantDuration, offer_quote_currency }
-import product.fabric.selection { ResourceBudgetPolicy, ResourceBudgetSelected, ResourceBudgetRefused }
-import product.fabric.budget { MoneyAccount, MoneyReservationRequest, reserve_money, AccountAdvanced, MoneyRefused }
-import gunbc.fabric.fabric_control_plane { broker_select_resource_budget, fabric_cell_allocation_key, fabric_money_reservation_ref, fabric_hold_owner }
-import gunbc.fabric.fabric_allocation_store { FabricAllocationStore, fabric_allocation_observe_hold, fabric_allocation_prepare_acquire, fabric_allocation_commit_acquire }
-import gunbc.durable_exclusive_hold_file_store {
-  FileHoldAcquirePlan, FileHoldAcquirePlanned, FileHoldAcquireNotEligible, FileHoldAcquired, FileHoldAcquireLost, FileHoldAcquireStoreUnavailable,
-  FileHoldOccupied, FileHoldSlotUndecodable, FileHoldKeyNotSlotAddressable,
-}
-import gunbc.workspace_allocation_reservation { WorkspaceDedicatedSupply }
-import gunbc.workspace_allocation { WorkspaceRequest, WorkspaceReservation, workspace_work, workspace_execution_requirements, workspace_memory_grant, workspace_reservation_json, workspace_reservation_from_json, workspace_json_string }
-import gunbc.fabric.fabric_memory_grant_policy { MemoryGrantIssued, GrantRefusedUnrepresentable, GrantRefusedUnstatedAxisWithoutPermit, GrantRefusedByLaw }
 
 type WorkspaceReservationPreparation
-  = WorkspaceReservationPrepared { plan: WorkspaceReservationPlan }
-  | WorkspaceReservationPreparationRefused { reason: NonEmptyStr }
+  = WorkspaceReservationPrepared { plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan }
+  | WorkspaceReservationPreparationRefused { reason: std.types.NonEmptyStr }
 type WorkspaceReservationApply
-  = WorkspaceReservationObserved { reservation: WorkspaceReservation }
-  | WorkspaceReservationApplyRefused { reason: NonEmptyStr }
+  = WorkspaceReservationObserved { reservation: gunbc.workspace_allocation.WorkspaceReservation }
+  | WorkspaceReservationApplyRefused { reason: std.types.NonEmptyStr }
 
-fn resource_budget_policy_json(policy: ResourceBudgetPolicy<NonEmptyStr>) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "authority", value: json_string(s: policy.authority as String)),
-    json_kv(key: "revision", value: json_string(s: policy.revision as String)),
-    json_kv(key: "demand", value: json_object(members: [
-      json_kv(key: "principal", value: json_string(s: policy.demand.principal as String)),
-      json_kv(key: "key", value: json_string(s: policy.demand.key as String)),
+fn resource_budget_policy_json(policy: product.fabric.selection.ResourceBudgetPolicy<std.types.NonEmptyStr>) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "authority", value: extdeps.languages.json.emit.json_string(s: policy.authority as String)),
+    extdeps.languages.json.emit.json_kv(key: "revision", value: extdeps.languages.json.emit.json_string(s: policy.revision as String)),
+    extdeps.languages.json.emit.json_kv(key: "demand", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "principal", value: extdeps.languages.json.emit.json_string(s: policy.demand.principal as String)),
+      extdeps.languages.json.emit.json_kv(key: "key", value: extdeps.languages.json.emit.json_string(s: policy.demand.key as String)),
     ])),
-    json_kv(key: "work", value: json_object(members: [
-      json_kv(key: "principal", value: json_string(s: policy.work.principal as String)),
-      json_kv(key: "key", value: json_string(s: policy.work.key as String)),
+    extdeps.languages.json.emit.json_kv(key: "work", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "principal", value: extdeps.languages.json.emit.json_string(s: policy.work.principal as String)),
+      extdeps.languages.json.emit.json_kv(key: "key", value: extdeps.languages.json.emit.json_string(s: policy.work.key as String)),
     ])),
-    json_kv(key: "allowed_offers", value: json_array(elements: map(policy.allowed_offers, o => json_object(members: [
-      json_kv(key: "principal", value: json_string(s: o.principal as String)),
-      json_kv(key: "key", value: json_string(s: o.key as String)),
+    extdeps.languages.json.emit.json_kv(key: "allowed_offers", value: extdeps.languages.json.emit.json_array(elements: map(policy.allowed_offers, o => extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "principal", value: extdeps.languages.json.emit.json_string(s: o.principal as String)),
+      extdeps.languages.json.emit.json_kv(key: "key", value: extdeps.languages.json.emit.json_string(s: o.key as String)),
     ])))),
   ])
 }
 
 fn workspace_reservation_prepare(
-  cells: FabricAllocationStore, request: WorkspaceRequest, demand: Demand<NonEmptyStr>,
-  attempt: FabricIdentity<NonEmptyStr, ExecutionAttemptKey>, supply: WorkspaceDedicatedSupply,
-  duration: GrantDuration, account: MoneyAccount,
-  resource_policy: ResourceBudgetPolicy<NonEmptyStr>,
+  cells: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, request: gunbc.workspace_allocation.WorkspaceRequest, demand: product.fabric.demand.Demand<std.types.NonEmptyStr>,
+  attempt: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.ExecutionAttemptKey>, supply: gunbc.workspace_allocation_reservation.WorkspaceDedicatedSupply,
+  duration: product.fabric.supply.GrantDuration, account: product.fabric.budget.MoneyAccount,
+  resource_policy: product.fabric.selection.ResourceBudgetPolicy<std.types.NonEmptyStr>,
 ) -> WorkspaceReservationPreparation {
-  if !fabric_identity_eq(left: demand.work, right: workspace_work(request: request).id) {
+  if !product.fabric.identity.fabric_identity_eq(left: demand.work, right: gunbc.workspace_allocation.workspace_work(request: request).id) {
     WorkspaceReservationPreparationRefused { reason: "demand does not name the admitted workspace Work" }
   } else {
-    match workspace_memory_grant(request: request, work: demand.work, attempt: attempt) {
-      MemoryGrantIssued { grant } => match broker_select_resource_budget(
-        demand: demand, requirements: workspace_execution_requirements(profile: request.profile),
+    match gunbc.workspace_allocation.workspace_memory_grant(request: request, work: demand.work, attempt: attempt) {
+      gunbc.fabric.fabric_memory_grant_policy.MemoryGrantIssued { grant } => match gunbc.fabric.fabric_control_plane.broker_select_resource_budget(
+        demand: demand, requirements: gunbc.workspace_allocation.workspace_execution_requirements(profile: request.profile),
         duration: duration, roster: supply.roster, sanctions: supply.sanctions, policy: resource_policy,
       ) {
-        ResourceBudgetSelected { candidate, policy: selected_policy } => {
+        product.fabric.selection.ResourceBudgetSelected { candidate, policy: selected_policy } => {
           let offer = candidate.offer
-          let matches = filter(supply.roster, member => fabric_identity_eq(left: member.candidate.offer.id, right: offer.id))
+          let matches = filter(supply.roster, member => product.fabric.identity.fabric_identity_eq(left: member.candidate.offer.id, right: offer.id))
           if matches.count() != 1 { WorkspaceReservationPreparationRefused { reason: "selected offer has no unique dedicated slot" } }
           else { match matches.first() {
             Absent => WorkspaceReservationPreparationRefused { reason: "selected slot unavailable" }
             Present { value: member } => {
-              let reference = fabric_money_reservation_ref(demand: demand.id, offer: offer.id)
-              match reserve_money(a: account, request: MoneyReservationRequest { reference: reference, generation: cas_generation_first(), maximum_liability: money_amount_micro(count: 0), currency: offer_quote_currency(q: offer.quote) }) {
-                AccountAdvanced { account: advanced } => match fabric_allocation_prepare_acquire(store: cells, key: fabric_cell_allocation_key(slot: member.slot), owner: fabric_hold_owner(reservation: reference)) {
-                  FileHoldAcquirePlanned { plan: hold } => {
+              let reference = gunbc.fabric.fabric_control_plane.fabric_money_reservation_ref(demand: demand.id, offer: offer.id)
+              match product.fabric.budget.reserve_money(a: account, request: (product.fabric.budget.MoneyReservationRequest { reference: reference, generation: std.durable_compare_and_set.cas_generation_first(), maximum_liability: std.measure.money_amount_micro(count: 0), currency: product.fabric.supply.offer_quote_currency(q: offer.quote) })) {
+                product.fabric.budget.AccountAdvanced { account: advanced } => match gunbc.fabric.fabric_allocation_store.fabric_allocation_prepare_acquire(store: cells, key: gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: member.slot), owner: gunbc.fabric.fabric_control_plane.fabric_hold_owner(reservation: reference)) {
+                  gunbc.durable_exclusive_hold_file_store.FileHoldAcquirePlanned { plan: hold } => {
                     let next = match hold.expected {
-                      ExpectSlotAbsent => Present { value: 1 }
-                      ExpectSlotGeneration { generation } => match cas_generation_successor(g: generation) {
-                        CasSuccessorGeneration { generation: successor } => Present { value: cas_generation_count(g: successor) }
-                        CasSuccessorExhausted { head: _ } => none
+                      std.durable_compare_and_set.ExpectSlotAbsent => Present { value: 1 }
+                      std.durable_compare_and_set.ExpectSlotGeneration { generation } => match std.durable_compare_and_set.cas_generation_successor(g: generation) {
+                        std.durable_compare_and_set.CasSuccessorGeneration { generation: successor } => Present { value: std.durable_compare_and_set.cas_generation_count(g: successor) }
+                        std.durable_compare_and_set.CasSuccessorExhausted { head: _ } => none
                       }
                     }
                     match next {
                       Absent => WorkspaceReservationPreparationRefused { reason: "slot generation exhausted" }
-                      Present { value: generation } => WorkspaceReservationPrepared { plan: workspace_reservation_plan_seal(root: cells.root, selection_policy: concat("resource-budget-v1:", serialize_content_hash(hash: content_hash_of_value(value: serialize_json(v: resource_budget_policy_json(policy: selected_policy))))) as NonEmptyStr, reservation: WorkspaceReservation {
+                      Present { value: generation } => WorkspaceReservationPrepared { plan: gunbc.workspace_reservation_record.workspace_reservation_plan_seal(root: cells.root, selection_policy: concat("resource-budget-v1:", std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: extdeps.languages.json.emit.serialize_json(v: resource_budget_policy_json(policy: selected_policy))))) as std.types.NonEmptyStr, reservation: gunbc.workspace_allocation.WorkspaceReservation {
                         request: request, slot: member.slot, generation: generation, grant: grant, work: demand.work,
-                        demand: demand.id, offer: offer.id, money_account: advanced, money_generation: cas_generation_first(),
+                        demand: demand.id, offer: offer.id, money_account: advanced, money_generation: std.durable_compare_and_set.cas_generation_first(),
                       }) }
                     }
                   }
-                  FileHoldAcquireNotEligible { slot_key: _, refusal } => match refusal {
-                    HoldAcquireOccupied { generation: _, holder: _ } => WorkspaceReservationPreparationRefused { reason: "selected slot is occupied; no acquisition plan issued" }
-                    HoldAcquireSlotUndecodable { generation: _, detail } => WorkspaceReservationPreparationRefused { reason: detail }
-                    HoldAcquireObservationUnavailable { cause: _ } => WorkspaceReservationPreparationRefused { reason: "allocation store observation unavailable; no acquisition plan issued" }
+                  gunbc.durable_exclusive_hold_file_store.FileHoldAcquireNotEligible { slot_key: _, refusal } => match refusal {
+                    std.durable_exclusive_hold.HoldAcquireOccupied { generation: _, holder: _ } => WorkspaceReservationPreparationRefused { reason: "selected slot is occupied; no acquisition plan issued" }
+                    std.durable_exclusive_hold.HoldAcquireSlotUndecodable { generation: _, detail } => WorkspaceReservationPreparationRefused { reason: detail }
+                    std.durable_exclusive_hold.HoldAcquireObservationUnavailable { cause: _ } => WorkspaceReservationPreparationRefused { reason: "allocation store observation unavailable; no acquisition plan issued" }
                   }
                 }
-                MoneyRefused { refusal: _ } => WorkspaceReservationPreparationRefused { reason: "monetary reservation refused" }
+                product.fabric.budget.MoneyRefused { refusal: _ } => WorkspaceReservationPreparationRefused { reason: "monetary reservation refused" }
               }
             }
           } }
         }
-        ResourceBudgetRefused { reason: _ } => WorkspaceReservationPreparationRefused { reason: "no admitted workspace offer selected" }
+        product.fabric.selection.ResourceBudgetRefused { reason: _ } => WorkspaceReservationPreparationRefused { reason: "no admitted workspace offer selected" }
       }
-      GrantRefusedUnrepresentable { sizing: _ } => WorkspaceReservationPreparationRefused { reason: "workspace memory grant refused" }
-      GrantRefusedUnstatedAxisWithoutPermit => WorkspaceReservationPreparationRefused { reason: "workspace memory grant refused" }
-      GrantRefusedByLaw { refusal: _ } => WorkspaceReservationPreparationRefused { reason: "workspace memory grant refused" }
+      gunbc.fabric.fabric_memory_grant_policy.GrantRefusedUnrepresentable { sizing: _ } => WorkspaceReservationPreparationRefused { reason: "workspace memory grant refused" }
+      gunbc.fabric.fabric_memory_grant_policy.GrantRefusedUnstatedAxisWithoutPermit => WorkspaceReservationPreparationRefused { reason: "workspace memory grant refused" }
+      gunbc.fabric.fabric_memory_grant_policy.GrantRefusedByLaw { refusal: _ } => WorkspaceReservationPreparationRefused { reason: "workspace memory grant refused" }
     }
   }
 }
 
-fn workspace_reservation_apply(cells: FabricAllocationStore, plan: WorkspaceReservationPlan) -> WorkspaceReservationApply
-  admit_callers: [decl_ref(module_path: "gunbc.workspace_allocation_acquisition", decl_name: "workspace_apply_recorded_plan")]
+fn workspace_reservation_apply(cells: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan) -> WorkspaceReservationApply
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.workspace_allocation_acquisition", decl_name: "workspace_apply_recorded_plan")]
 {
   let reservation = plan.reservation
-  match workspace_current_acquisition_invocation(plan: plan) {
+  match gunbc.workspace_acquisition_invocation.workspace_current_acquisition_invocation(plan: plan) {
     Absent => WorkspaceReservationApplyRefused { reason: "reservation mutation has no manager-attested controller invocation" }
     Present { value: run } => {
-      let owner = concat("workspace-controller:", run.invocation_id as String) as DurableHoldOwnerRef
-      match workspace_slot_mutation_acquire(slot_key: fabric_cell_allocation_key(slot: reservation.slot), owner: owner) {
-        WorkspaceSlotMutationRefused { reason } => WorkspaceReservationApplyRefused { reason: reason }
-        WorkspaceSlotMutationAdmitted { lease } => {
+      let owner = concat("workspace-controller:", run.invocation_id as String) as std.durable_exclusive_hold.DurableHoldOwnerRef
+      match gunbc.workspace_slot_mutation.workspace_slot_mutation_acquire(slot_key: gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: reservation.slot), owner: owner) {
+        gunbc.workspace_slot_mutation.WorkspaceSlotMutationRefused { reason } => WorkspaceReservationApplyRefused { reason: reason }
+        gunbc.workspace_slot_mutation.WorkspaceSlotMutationAdmitted { lease } => {
           let result = workspace_reservation_apply_under_exclusion(cells: cells, plan: plan)
-          if workspace_slot_mutation_release(lease: lease) { result }
+          if gunbc.workspace_slot_mutation.workspace_slot_mutation_release(lease: lease) { result }
           else { WorkspaceReservationApplyRefused { reason: "reservation operation returned but mutation exclusion is unsettled; retain the prepared allocation for recovery" } }
         }
       }
@@ -136,46 +108,46 @@ fn workspace_reservation_apply(cells: FabricAllocationStore, plan: WorkspaceRese
   }
 }
 
-fn workspace_reservation_apply_under_exclusion(cells: FabricAllocationStore, plan: WorkspaceReservationPlan) -> WorkspaceReservationApply
-  admit_callers: [decl_ref(module_path: "gunbc.workspace_allocation_plan", decl_name: "workspace_reservation_apply")]
+fn workspace_reservation_apply_under_exclusion(cells: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan) -> WorkspaceReservationApply
+  admit_callers: [std.decl_ref.decl_ref(module_path: "gunbc.workspace_allocation_plan", decl_name: "workspace_reservation_apply")]
   = {
   if cells.root != plan.root { WorkspaceReservationApplyRefused { reason: "prepared plan names another allocation store" } } else {
   let reservation = plan.reservation
-  let key = fabric_cell_allocation_key(slot: reservation.slot)
-  let owner = fabric_hold_owner(reservation: fabric_money_reservation_ref(demand: reservation.demand, offer: reservation.offer))
-  match fabric_allocation_observe_hold(store: cells, key: key) {
-    HoldSlotHeld { generation, owner: observed_owner } =>
-      if observed_owner == owner && cas_generation_count(g: generation) == reservation.generation {
+  let key = gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: reservation.slot)
+  let owner = gunbc.fabric.fabric_control_plane.fabric_hold_owner(reservation: gunbc.fabric.fabric_control_plane.fabric_money_reservation_ref(demand: reservation.demand, offer: reservation.offer))
+  match gunbc.fabric.fabric_allocation_store.fabric_allocation_observe_hold(store: cells, key: key) {
+    std.durable_exclusive_hold.HoldSlotHeld { generation, owner: observed_owner } =>
+      if observed_owner == owner && std.durable_compare_and_set.cas_generation_count(g: generation) == reservation.generation {
         WorkspaceReservationObserved { reservation: reservation }
       } else { WorkspaceReservationApplyRefused { reason: "slot held by a different reservation or incarnation; retain prepared plan" } }
-    HoldSlotAbsent => workspace_reservation_acquire(cells: cells, key: key, owner: owner, reservation: reservation)
-    HoldSlotFree { generation: _, released_by: _ } => workspace_reservation_acquire(cells: cells, key: key, owner: owner, reservation: reservation)
-    HoldSlotUndecodable { generation: _, detail: _ } => workspace_reservation_acquire(cells: cells, key: key, owner: owner, reservation: reservation)
-    HoldObservationUnavailable { cause: _ } => workspace_reservation_acquire(cells: cells, key: key, owner: owner, reservation: reservation)
+    std.durable_exclusive_hold.HoldSlotAbsent => workspace_reservation_acquire(cells: cells, key: key, owner: owner, reservation: reservation)
+    std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } => workspace_reservation_acquire(cells: cells, key: key, owner: owner, reservation: reservation)
+    std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: _ } => workspace_reservation_acquire(cells: cells, key: key, owner: owner, reservation: reservation)
+    std.durable_exclusive_hold.HoldObservationUnavailable { cause: _ } => workspace_reservation_acquire(cells: cells, key: key, owner: owner, reservation: reservation)
   }
 }
 }
 
-fn workspace_reservation_acquire(cells: FabricAllocationStore, key: NonEmptyStr, owner: DurableHoldOwnerRef, reservation: WorkspaceReservation) -> WorkspaceReservationApply {
-  match fabric_allocation_prepare_acquire(store: cells, key: key, owner: owner) {
-    FileHoldAcquirePlanned { plan: hold } => {
+fn workspace_reservation_acquire(cells: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, key: std.types.NonEmptyStr, owner: std.durable_exclusive_hold.DurableHoldOwnerRef, reservation: gunbc.workspace_allocation.WorkspaceReservation) -> WorkspaceReservationApply {
+  match gunbc.fabric.fabric_allocation_store.fabric_allocation_prepare_acquire(store: cells, key: key, owner: owner) {
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquirePlanned { plan: hold } => {
       let expected_matches = match hold.expected {
-        ExpectSlotAbsent => reservation.generation == 1
-        ExpectSlotGeneration { generation } => cas_generation_count(g: generation) == reservation.generation - 1
+        std.durable_compare_and_set.ExpectSlotAbsent => reservation.generation == 1
+        std.durable_compare_and_set.ExpectSlotGeneration { generation } => std.durable_compare_and_set.cas_generation_count(g: generation) == reservation.generation - 1
       }
       if !expected_matches { WorkspaceReservationApplyRefused { reason: "prepared reservation is stale; never reacquire a later slot incarnation" } }
-      else { match fabric_allocation_commit_acquire(store: cells, plan: hold) {
-        FileHoldAcquired { slot_key: _, owner: _, generation } =>
-          if cas_generation_count(g: generation) == reservation.generation { WorkspaceReservationObserved { reservation: reservation } }
+      else { match gunbc.fabric.fabric_allocation_store.fabric_allocation_commit_acquire(store: cells, plan: hold) {
+        gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation } =>
+          if std.durable_compare_and_set.cas_generation_count(g: generation) == reservation.generation { WorkspaceReservationObserved { reservation: reservation } }
           else { WorkspaceReservationApplyRefused { reason: "acquisition returned unexpected generation; retain hold for investigation" } }
-        FileHoldAcquireLost { slot_key: _ } => WorkspaceReservationApplyRefused { reason: "acquisition raced; reread this same prepared target" }
-        FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => WorkspaceReservationApplyRefused { reason: "acquisition store unavailable; retain plan and reread this same target" }
-        FileHoldOccupied { slot_key: _, holder: _, generation: _ } => WorkspaceReservationApplyRefused { reason: "acquisition refused; retain plan and reread this same target" }
-        FileHoldSlotUndecodable { slot_key: _, generation: _, detail: _ } => WorkspaceReservationApplyRefused { reason: "acquisition refused; retain plan and reread this same target" }
-        FileHoldKeyNotSlotAddressable { slot_key: _ } => WorkspaceReservationApplyRefused { reason: "acquisition refused; retain plan and reread this same target" }
+        gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } => WorkspaceReservationApplyRefused { reason: "acquisition raced; reread this same prepared target" }
+        gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => WorkspaceReservationApplyRefused { reason: "acquisition store unavailable; retain plan and reread this same target" }
+        gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: _, generation: _ } => WorkspaceReservationApplyRefused { reason: "acquisition refused; retain plan and reread this same target" }
+        gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: _, generation: _, detail: _ } => WorkspaceReservationApplyRefused { reason: "acquisition refused; retain plan and reread this same target" }
+        gunbc.durable_exclusive_hold_file_store.FileHoldKeyNotSlotAddressable { slot_key: _ } => WorkspaceReservationApplyRefused { reason: "acquisition refused; retain plan and reread this same target" }
       } }
     }
-    FileHoldAcquireNotEligible { slot_key: _, refusal: _ } => WorkspaceReservationApplyRefused { reason: "prepared slot cannot be acquired; retain plan and reread this target" }
+    gunbc.durable_exclusive_hold_file_store.FileHoldAcquireNotEligible { slot_key: _, refusal: _ } => WorkspaceReservationApplyRefused { reason: "prepared slot cannot be acquired; retain plan and reread this target" }
   }
 }
 
@@ -184,54 +156,54 @@ type WorkspaceActorIntent
   | ActorIntentRetire
 
 type WorkspaceActorTakeoverDecision
-  = TakeoverRecoverHeld { reservation: WorkspaceReservation }
+  = TakeoverRecoverHeld { reservation: gunbc.workspace_allocation.WorkspaceReservation }
   | TakeoverRearmActor
   | TakeoverCancelActor
-  | TakeoverRetain { reason: NonEmptyStr }
+  | TakeoverRetain { reason: std.types.NonEmptyStr }
 
-fn workspace_actor_takeover_decision(plan: WorkspaceReservationPlan, hold: DurableHoldObservation, prior: WorkspacePriorActorStanding, intent: WorkspaceActorIntent) -> WorkspaceActorTakeoverDecision {
+fn workspace_actor_takeover_decision(plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan, hold: std.durable_exclusive_hold.DurableHoldObservation, prior: gunbc.workspace_acquisition_invocation.WorkspacePriorActorStanding, intent: WorkspaceActorIntent) -> WorkspaceActorTakeoverDecision {
   let reservation = plan.reservation
-  let owner = fabric_hold_owner(reservation: fabric_money_reservation_ref(demand: reservation.demand, offer: reservation.offer))
+  let owner = gunbc.fabric.fabric_control_plane.fabric_hold_owner(reservation: gunbc.fabric.fabric_control_plane.fabric_money_reservation_ref(demand: reservation.demand, offer: reservation.offer))
   match hold {
-    HoldSlotHeld { generation, owner: observed_owner } =>
-      if observed_owner == owner && cas_generation_count(g: generation) == reservation.generation { TakeoverRecoverHeld { reservation: reservation } }
+    std.durable_exclusive_hold.HoldSlotHeld { generation, owner: observed_owner } =>
+      if observed_owner == owner && std.durable_compare_and_set.cas_generation_count(g: generation) == reservation.generation { TakeoverRecoverHeld { reservation: reservation } }
       else { TakeoverRetain { reason: "slot is held by another reservation or incarnation" } }
-    HoldSlotUndecodable { generation: _, detail: _ } => TakeoverRetain { reason: "slot hold is undecodable; the acquisition obligation is retained" }
-    HoldObservationUnavailable { cause: _ } => TakeoverRetain { reason: "slot hold is unreadable; the acquisition obligation is retained" }
-    HoldSlotAbsent => workspace_actor_takeover_unheld(prior: prior, intent: intent)
-    HoldSlotFree { generation: _, released_by: _ } => workspace_actor_takeover_unheld(prior: prior, intent: intent)
+    std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: _ } => TakeoverRetain { reason: "slot hold is undecodable; the acquisition obligation is retained" }
+    std.durable_exclusive_hold.HoldObservationUnavailable { cause: _ } => TakeoverRetain { reason: "slot hold is unreadable; the acquisition obligation is retained" }
+    std.durable_exclusive_hold.HoldSlotAbsent => workspace_actor_takeover_unheld(prior: prior, intent: intent)
+    std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } => workspace_actor_takeover_unheld(prior: prior, intent: intent)
   }
 }
 
-fn workspace_actor_takeover_unheld(prior: WorkspacePriorActorStanding, intent: WorkspaceActorIntent) -> WorkspaceActorTakeoverDecision {
+fn workspace_actor_takeover_unheld(prior: gunbc.workspace_acquisition_invocation.WorkspacePriorActorStanding, intent: WorkspaceActorIntent) -> WorkspaceActorTakeoverDecision {
   match prior {
-    PriorActorRunning => TakeoverRetain { reason: "the elected acquisition actor is still running" }
-    PriorActorUnobservable { reason } => TakeoverRetain { reason: reason }
-    PriorActorTerminal => match intent {
+    gunbc.workspace_acquisition_invocation.PriorActorRunning => TakeoverRetain { reason: "the elected acquisition actor is still running" }
+    gunbc.workspace_acquisition_invocation.PriorActorUnobservable { reason } => TakeoverRetain { reason: reason }
+    gunbc.workspace_acquisition_invocation.PriorActorTerminal => match intent {
       ActorIntentAcquire => TakeoverRearmActor
       ActorIntentRetire => TakeoverCancelActor
     }
   }
 }
 
-fn workspace_reservation_hold_observation(cells: FabricAllocationStore, plan: WorkspaceReservationPlan) -> DurableHoldObservation {
-  fabric_allocation_observe_hold(store: cells, key: fabric_cell_allocation_key(slot: plan.reservation.slot))
+fn workspace_reservation_hold_observation(cells: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan) -> std.durable_exclusive_hold.DurableHoldObservation {
+  gunbc.fabric.fabric_allocation_store.fabric_allocation_observe_hold(store: cells, key: gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: plan.reservation.slot))
 }
 
-fn workspace_reservation_recover(cells: FabricAllocationStore, plan: WorkspaceReservationPlan) -> WorkspaceReservationApply {
+fn workspace_reservation_recover(cells: gunbc.fabric.fabric_allocation_store.FabricAllocationStore, plan: gunbc.workspace_reservation_record.WorkspaceReservationPlan) -> WorkspaceReservationApply {
   let reservation = plan.reservation
   if cells.root != plan.root { WorkspaceReservationApplyRefused { reason: "prepared plan names another allocation store" } }
   else {
-    let owner = fabric_hold_owner(reservation: fabric_money_reservation_ref(demand: reservation.demand, offer: reservation.offer))
-    match fabric_allocation_observe_hold(store: cells, key: fabric_cell_allocation_key(slot: reservation.slot)) {
-      HoldSlotHeld { generation, owner: observed_owner } =>
-        if observed_owner == owner && cas_generation_count(g: generation) == reservation.generation {
+    let owner = gunbc.fabric.fabric_control_plane.fabric_hold_owner(reservation: gunbc.fabric.fabric_control_plane.fabric_money_reservation_ref(demand: reservation.demand, offer: reservation.offer))
+    match gunbc.fabric.fabric_allocation_store.fabric_allocation_observe_hold(store: cells, key: gunbc.fabric.fabric_control_plane.fabric_cell_allocation_key(slot: reservation.slot)) {
+      std.durable_exclusive_hold.HoldSlotHeld { generation, owner: observed_owner } =>
+        if observed_owner == owner && std.durable_compare_and_set.cas_generation_count(g: generation) == reservation.generation {
           WorkspaceReservationObserved { reservation: reservation }
         } else { WorkspaceReservationApplyRefused { reason: "no matching held incarnation observed; do not acquire retired intent" } }
-      HoldSlotAbsent => WorkspaceReservationApplyRefused { reason: "no matching held incarnation observed; do not acquire retired intent" }
-      HoldSlotFree { generation: _, released_by: _ } => WorkspaceReservationApplyRefused { reason: "no matching held incarnation observed; do not acquire retired intent" }
-      HoldSlotUndecodable { generation: _, detail: _ } => WorkspaceReservationApplyRefused { reason: "no matching held incarnation observed; do not acquire retired intent" }
-      HoldObservationUnavailable { cause: _ } => WorkspaceReservationApplyRefused { reason: "no matching held incarnation observed; do not acquire retired intent" }
+      std.durable_exclusive_hold.HoldSlotAbsent => WorkspaceReservationApplyRefused { reason: "no matching held incarnation observed; do not acquire retired intent" }
+      std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } => WorkspaceReservationApplyRefused { reason: "no matching held incarnation observed; do not acquire retired intent" }
+      std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: _ } => WorkspaceReservationApplyRefused { reason: "no matching held incarnation observed; do not acquire retired intent" }
+      std.durable_exclusive_hold.HoldObservationUnavailable { cause: _ } => WorkspaceReservationApplyRefused { reason: "no matching held incarnation observed; do not acquire retired intent" }
     }
   }
 }

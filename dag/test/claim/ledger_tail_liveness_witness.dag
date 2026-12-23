@@ -1,75 +1,55 @@
 module test.claim.ledger_tail_liveness_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { NonEmptyStr, String, Bool }
-import std.nat { Nat }
-import std.observation {
-  ProducerLiveness,
-  ProducerState,
-  probe_liveness_for,
-  ProducerLive,
-  ProducerDead,
-  ProducerLivenessUnknown,
-  LedgerTail,
-  TailComplete,
-  TailIncomplete,
-  LedgerTailVerdict,
-  TailRecordsComplete,
-  TailTorn,
-  TailPending,
-  TailIndeterminate,
-  classify_ledger_tail,
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+fn verdict_of(tail: std.observation.LedgerTail, liveness: std.observation.ProducerState) -> std.observation.LedgerTailVerdict {
+  std.observation.classify_ledger_tail(observed: std.observation.probe_liveness_for(tail: tail, observed: liveness))
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-fn verdict_of(tail: LedgerTail, liveness: ProducerState) -> LedgerTailVerdict {
-  classify_ledger_tail(observed: probe_liveness_for(tail: tail, observed: liveness))
+fn is_torn(v: std.observation.LedgerTailVerdict) -> Bool {
+  match v { std.observation.TailTorn { bytes: _ } => true, _ => false }
 }
 
-fn is_torn(v: LedgerTailVerdict) -> Bool {
-  match v { TailTorn { bytes: _ } => true, _ => false }
+fn is_pending(v: std.observation.LedgerTailVerdict) -> Bool {
+  match v { std.observation.TailPending { bytes: _ } => true, _ => false }
 }
 
-fn is_pending(v: LedgerTailVerdict) -> Bool {
-  match v { TailPending { bytes: _ } => true, _ => false }
-}
-
-fn is_indeterminate(v: LedgerTailVerdict) -> Bool {
-  match v { TailIndeterminate { bytes: _, cause: _ } => true, _ => false }
+fn is_indeterminate(v: std.observation.LedgerTailVerdict) -> Bool {
+  match v { std.observation.TailIndeterminate { bytes: _, cause: _ } => true, _ => false }
 }
 
 test fn w_identical_torn_bytes_classify_by_producer_state_not_by_content() -> Bool {
-  let dead = verdict_of(tail: TailIncomplete { bytes: 41 }, liveness: ProducerDead)
-  let live = verdict_of(tail: TailIncomplete { bytes: 41 }, liveness: ProducerLive)
+  let dead = verdict_of(tail: std.observation.TailIncomplete { bytes: 41 }, liveness: std.observation.ProducerDead)
+  let live = verdict_of(tail: std.observation.TailIncomplete { bytes: 41 }, liveness: std.observation.ProducerLive)
   is_torn(v: dead) && is_pending(v: live)
 }
 
 test fn w_RED_unknown_liveness_is_neither_torn_nor_pending() -> Bool {
   let unknown = verdict_of(
-    tail: TailIncomplete { bytes: 41 },
-    liveness: ProducerLivenessUnknown { cause: "explain: no child handle for this producer" }
+    tail: std.observation.TailIncomplete { bytes: 41 },
+    liveness: std.observation.ProducerLivenessUnknown { cause: "explain: no child handle for this producer" }
   )
   is_indeterminate(v: unknown) && !is_torn(v: unknown) && !is_pending(v: unknown)
 }
 
 test fn w_RED_a_complete_tail_is_complete_under_every_liveness() -> Bool {
-  let d = verdict_of(tail: TailComplete, liveness: ProducerDead)
-  let l = verdict_of(tail: TailComplete, liveness: ProducerLive)
-  let u = verdict_of(tail: TailComplete, liveness: ProducerLivenessUnknown { cause: "no handle" })
-  match d { TailRecordsComplete => true, _ => false }
-    && match l { TailRecordsComplete => true, _ => false }
-    && match u { TailRecordsComplete => true, _ => false }
+  let d = verdict_of(tail: std.observation.TailComplete, liveness: std.observation.ProducerDead)
+  let l = verdict_of(tail: std.observation.TailComplete, liveness: std.observation.ProducerLive)
+  let u = verdict_of(tail: std.observation.TailComplete, liveness: std.observation.ProducerLivenessUnknown { cause: "no handle" })
+  match d { std.observation.TailRecordsComplete => true, _ => false }
+    && match l { std.observation.TailRecordsComplete => true, _ => false }
+    && match u { std.observation.TailRecordsComplete => true, _ => false }
 }
 
 test fn w_RED_the_torn_byte_count_survives_classification() -> Bool {
-  match verdict_of(tail: TailIncomplete { bytes: 41 }, liveness: ProducerDead) {
-    TailTorn { bytes: n } => n == 41
+  match verdict_of(tail: (std.observation.TailIncomplete { bytes: 41 }), liveness: std.observation.ProducerDead) {
+    std.observation.TailTorn { bytes: n } => n == 41
     _ => false
   }
 }
 
 test fn w_the_only_route_to_a_liveness_value_carries_the_tail_it_was_probed_against() -> Bool {
-  let l = probe_liveness_for(tail: TailIncomplete { bytes: 41 }, observed: ProducerDead)
-  match l.tail_witnessed { TailIncomplete { bytes: n } => n == 41, _ => false }
+  let l = std.observation.probe_liveness_for(tail: std.observation.TailIncomplete { bytes: 41 }, observed: std.observation.ProducerDead)
+  match l.tail_witnessed { std.observation.TailIncomplete { bytes: n } => n == 41, _ => false }
 }

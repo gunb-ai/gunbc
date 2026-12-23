@@ -2,7 +2,6 @@
 // Source module: std.execution_mode
 
 use self::ExecutionMode::*;
-pub use crate::std_types::Bool;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -24,6 +23,22 @@ pub fn execution_mode_is_wet_dispatch(mode: ExecutionMode) -> bool {
     match mode.clone() {
         crate::std_execution_mode::ExecutionMode::Hermetic => false,
         crate::std_execution_mode::ExecutionMode::Wet => true,
+        crate::std_execution_mode::ExecutionMode::Record => true,
+    }
+}
+
+pub fn execution_mode_is_hermetic(mode: ExecutionMode) -> bool {
+    match mode.clone() {
+        crate::std_execution_mode::ExecutionMode::Hermetic => true,
+        crate::std_execution_mode::ExecutionMode::Wet => false,
+        crate::std_execution_mode::ExecutionMode::Record => false,
+    }
+}
+
+pub fn execution_mode_is_record(mode: ExecutionMode) -> bool {
+    match mode.clone() {
+        crate::std_execution_mode::ExecutionMode::Hermetic => false,
+        crate::std_execution_mode::ExecutionMode::Wet => false,
         crate::std_execution_mode::ExecutionMode::Record => true,
     }
 }

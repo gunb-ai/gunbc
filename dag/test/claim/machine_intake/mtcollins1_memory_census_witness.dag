@@ -1,104 +1,23 @@
 module test.claim.machine_intake.mtcollins1_memory_census_witness
 
-import std.types { Bool, Int, List }
-import std.algebra { length }
-import std.nat { Nat }
-import extdeps.memory { host_memory_population_nominal_bytes }
-import extdeps.memory.types { HostMemoryPopulation, MemoryPopulationRow }
-import std.measure { kibibyte_to_byte_size }
-import extdeps.linux.edac {
-  ChannelTopologyAbsent,
-  ChannelTopologyEnumerated,
-  FirmwareFirstErrorAttributionShim,
-  NoMemoryControllerDriverBound,
-  AbsentOnEveryBoot,
-  AbsentUntilDriverBound,
-  edac_channel_topology_availability,
-  edac_channel_topology_absence_standing,
-}
-import extdeps.memory.sk_hynix {
-  hma82gr7afr4n_vk_catalog,
-  hma82gr7afr8n_vk_catalog,
-  hma82gr7cjr8n_vk_catalog,
-}
-import extdeps.memory.types { DramModuleCatalogRow }
-import extdeps.ocp.mt_jade.memory_mixing {
-  MtJadeMixedDimmSupportOutcome,
-  MixedDimmSupportResolved,
-  MixedDimmSupportUnmodelled,
-  MixedDimmSupportAmbiguous,
-  MixingSupported,
-  MixingNotSupported,
-  MixingNotPreferred,
-  MixingUndetermined,
-}
-import std.measure { bit_width_count }
-import extdeps.ampere.mt_collins_product_brief.memory_population {
-  MtCollinsChannelPopulationRole,
-  MtCollinsChannelPopulationRoleStanding,
-  PopulationRolesResolved,
-  PopulationRolesRefused,
-  mt_collins_channel_population_roles,
-}
-import std.measure { byte_size_count, hardware_thread_count_value, second_count }
-import gunbc.machine_intake.mtcollins1_memory_census_observation {
-  HistoricalAdHocCapture,
-  MtCollins1AcquisitionStanding,
-  MtCollins1EdacTopologyObservation,
-  MtCollins1MemoryWorkload,
-  MtCollins1SubjectBinding,
-  ProducedByModelledOperation,
-  MtCollins1FirmwareChannelBinding,
-  MtCollins1SlotObservation,
-  SlotEmpty,
-  SlotPopulated,
-  MtCollins1ConsumptionFrontier,
-  MtCollins1MediaRedirectionSample,
-  MtCollins1ConnectorIdentificationBasis,
-  MtCollins1PartnerRequirement,
-  MtCollins1BootDeliveryObservation,
-  mtcollins1_acquisition_standing,
-  mtcollins1_host_memory_population,
-  mtcollins1_memtotal_kb,
-  mtcollins1_boot_delivery_observation,
-  mtcollins1_cross_channel_rank_mixing_standing,
-  mtcollins1_partner_requirement,
-  mtcollins1_census_observed_at,
-  mtcollins1_connector_identification_basis,
-  mtcollins1_edac_clean_at_capture,
-  mtcollins1_edac_uptime_at_capture_seconds,
-  mtcollins1_host_capture_observed_at,
-  mtcollins1_media_attach_observed_at,
-  mtcollins1_consumption_frontier,
-  artifact_identity_frontier,
-  boot_delivery_frontier,
-  mtcollins1_media_redirection_samples,
-  mtcollins1_edac_topology,
-  mtcollins1_firmware_channel_bindings,
-  mtcollins1_host_capture_byte_count,
-  mtcollins1_memory_workload,
-  mtcollins1_nproc,
-  mtcollins1_slots,
-  mtcollins1_subject_binding,
-}
 
-fn role_covers_binding(r: MtCollinsChannelPopulationRole, b: MtCollins1FirmwareChannelBinding) -> Bool {
+fn role_covers_binding(r: extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelPopulationRole, b: gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1FirmwareChannelBinding) -> Bool {
   r.processor_socket == b.processor_socket && r.memory_controller == b.memory_controller
 }
 
-fn slot_agrees_with_binding_at(b: MtCollins1FirmwareChannelBinding, s: MtCollins1SlotObservation, r: MtCollinsChannelPopulationRole) -> Bool {
+fn slot_agrees_with_binding_at(b: gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1FirmwareChannelBinding, s: gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1SlotObservation, r: extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelPopulationRole) -> Bool {
   if s.connector == r.connector_used_at_one_dpc {
     match s.occupancy {
-      SlotPopulated { part_number: p, rank_count: rc, serial_number: _, configured_mts: _ } =>
+      gunbc.machine_intake.mtcollins1_memory_census_observation.SlotPopulated { part_number: p, rank_count: rc, serial_number: _, configured_mts: _ } =>
         p == b.part_number && rc == b.rank_count && s.processor_socket == b.processor_socket
-      SlotEmpty => false
+      gunbc.machine_intake.mtcollins1_memory_census_observation.SlotEmpty => false
     }
   } else {
     false
   }
 }
 
-fn agreeing_pair_count(b: MtCollins1FirmwareChannelBinding, slots: List<MtCollins1SlotObservation>, roles: List<MtCollinsChannelPopulationRole>) -> Int {
+fn agreeing_pair_count(b: gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1FirmwareChannelBinding, slots: std.types.List<gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1SlotObservation>, roles: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelPopulationRole>) -> Int {
   fold(roles, init: 0, f: fn(outer, r) {
     if role_covers_binding(r: r, b: b) {
       outer + fold(slots, init: 0, f: fn(inner, s) {
@@ -110,106 +29,106 @@ fn agreeing_pair_count(b: MtCollins1FirmwareChannelBinding, slots: List<MtCollin
   })
 }
 
-fn every_binding_has_exactly_one_agreeing_slot(bindings: List<MtCollins1FirmwareChannelBinding>, slots: List<MtCollins1SlotObservation>, roles: List<MtCollinsChannelPopulationRole>) -> Bool {
+fn every_binding_has_exactly_one_agreeing_slot(bindings: std.types.List<gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1FirmwareChannelBinding>, slots: std.types.List<gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1SlotObservation>, roles: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelPopulationRole>) -> Bool {
   fold(bindings, init: true, f: fn(acc, b) { acc && (agreeing_pair_count(b: b, slots: slots, roles: roles) == 1) })
 }
 
 test fn firmware_channel_map_agrees_with_the_smbios_slot_table() -> Bool {
-  length(xs: mtcollins1_firmware_channel_bindings) == 16
-    && length(xs: population_roles(standing: mt_collins_channel_population_roles)) == 16
+  std.algebra.length(xs: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_firmware_channel_bindings) == 16
+    && std.algebra.length(xs: population_roles(standing: extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles)) == 16
     && every_binding_has_exactly_one_agreeing_slot(
-         bindings: mtcollins1_firmware_channel_bindings,
-         slots: mtcollins1_slots,
-         roles: population_roles(standing: mt_collins_channel_population_roles),
+         bindings: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_firmware_channel_bindings,
+         slots: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_slots,
+         roles: population_roles(standing: extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles),
        )
 }
 
-fn populated_count(slots: List<MtCollins1SlotObservation>) -> Int {
+fn populated_count(slots: std.types.List<gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1SlotObservation>) -> Int {
   fold(slots, init: 0, f: fn(acc, s) {
     match s.occupancy {
-      SlotPopulated { part_number: _, rank_count: _, serial_number: _, configured_mts: _ } => acc + 1
-      SlotEmpty => acc
+      gunbc.machine_intake.mtcollins1_memory_census_observation.SlotPopulated { part_number: _, rank_count: _, serial_number: _, configured_mts: _ } => acc + 1
+      gunbc.machine_intake.mtcollins1_memory_census_observation.SlotEmpty => acc
     }
   })
 }
 
-fn populated_on_even_connector_count(slots: List<MtCollins1SlotObservation>) -> Int {
+fn populated_on_even_connector_count(slots: std.types.List<gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1SlotObservation>) -> Int {
   fold(slots, init: 0, f: fn(acc, s) {
     match s.occupancy {
-      SlotPopulated { part_number: _, rank_count: _, serial_number: _, configured_mts: _ } =>
+      gunbc.machine_intake.mtcollins1_memory_census_observation.SlotPopulated { part_number: _, rank_count: _, serial_number: _, configured_mts: _ } =>
         if ((s.connector % 2) == 0) { acc + 1 } else { acc }
-      SlotEmpty => acc
+      gunbc.machine_intake.mtcollins1_memory_census_observation.SlotEmpty => acc
     }
   })
 }
 
 test fn all_thirty_two_connectors_are_present_and_only_odd_ones_are_populated() -> Bool {
-  length(xs: mtcollins1_slots) == 32
-    && populated_count(slots: mtcollins1_slots) == 16
-    && populated_on_even_connector_count(slots: mtcollins1_slots) == 0
+  std.algebra.length(xs: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_slots) == 32
+    && populated_count(slots: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_slots) == 16
+    && populated_on_even_connector_count(slots: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_slots) == 0
 }
 
-fn bindings_at_channel_slot_zero(bindings: List<MtCollins1FirmwareChannelBinding>) -> Int {
+fn bindings_at_channel_slot_zero(bindings: std.types.List<gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1FirmwareChannelBinding>) -> Int {
   fold(bindings, init: 0, f: fn(acc, b) { if (b.slot_in_channel == 0) { acc + 1 } else { acc } })
 }
 
 test fn the_unit_is_uniformly_one_dimm_per_channel() -> Bool {
-  bindings_at_channel_slot_zero(bindings: mtcollins1_firmware_channel_bindings) == 16
+  bindings_at_channel_slot_zero(bindings: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_firmware_channel_bindings) == 16
 }
 
 test fn edac_exposes_no_channel_topology_and_reports_no_errors() -> Bool {
-  mtcollins1_edac_topology.csrow_node_count == 0
-    && mtcollins1_edac_topology.memory_controller_count == 1
-    && mtcollins1_edac_topology.dimm_node_count == 16
-    && mtcollins1_edac_topology.corrected_error_count == 0
-    && mtcollins1_edac_topology.uncorrected_error_count == 0
-    && mtcollins1_edac_topology.apei_firmware_first
+  gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_edac_topology.csrow_node_count == 0
+    && gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_edac_topology.memory_controller_count == 1
+    && gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_edac_topology.dimm_node_count == 16
+    && gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_edac_topology.corrected_error_count == 0
+    && gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_edac_topology.uncorrected_error_count == 0
+    && gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_edac_topology.apei_firmware_first
 }
 
 test fn the_unit_presents_one_hundred_and_sixty_processors() -> Bool {
-  hardware_thread_count_value(t: mtcollins1_nproc) == 160
+  std.measure.hardware_thread_count_value(t: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_nproc) == 160
 }
 
 
 test fn the_capture_is_bound_to_unit_one_by_two_transports_agreeing() -> Bool {
-  mtcollins1_subject_binding.smbios_board_serial
-      == mtcollins1_subject_binding.corroborating_controller_read.board_serial
-    && mtcollins1_subject_binding.smbios_system_serial
-      == mtcollins1_subject_binding.corroborating_controller_read.product_serial
+  gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_subject_binding.smbios_board_serial
+      == gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_subject_binding.corroborating_controller_read.board_serial
+    && gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_subject_binding.smbios_system_serial
+      == gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_subject_binding.corroborating_controller_read.product_serial
 }
 
 test fn the_two_transports_remain_independently_declared() -> Bool {
-  !(mtcollins1_subject_binding.baseboard_product
-      == mtcollins1_subject_binding.corroborating_controller_read.board_part_number)
-    && !(mtcollins1_subject_binding.smbios_system_uuid
-      == mtcollins1_subject_binding.corroborating_controller_read.board_serial)
+  !(gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_subject_binding.baseboard_product
+      == gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_subject_binding.corroborating_controller_read.board_part_number)
+    && !(gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_subject_binding.smbios_system_uuid
+      == gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_subject_binding.corroborating_controller_read.board_serial)
 }
 
 test fn the_health_reading_is_backed_by_a_workload_that_actually_ran() -> Bool {
-  mtcollins1_memory_workload.write_exit_status == 0
-    && mtcollins1_memory_workload.digest_stable_across_passes
-    && byte_size_count(b: mtcollins1_memory_workload.bytes_exercised) > 0
-    && mtcollins1_memory_workload.edac_corrected_before == 0
-    && mtcollins1_memory_workload.edac_corrected_after == 0
-    && mtcollins1_memory_workload.edac_uncorrected_before == 0
-    && mtcollins1_memory_workload.edac_uncorrected_after == 0
+  gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_memory_workload.write_exit_status == 0
+    && gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_memory_workload.digest_stable_across_passes
+    && std.measure.byte_size_count(b: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_memory_workload.bytes_exercised) > 0
+    && gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_memory_workload.edac_corrected_before == 0
+    && gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_memory_workload.edac_corrected_after == 0
+    && gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_memory_workload.edac_uncorrected_before == 0
+    && gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_memory_workload.edac_uncorrected_after == 0
 }
 
 test fn the_topology_summary_agrees_with_the_before_and_after_counters() -> Bool {
-  mtcollins1_edac_topology.corrected_error_count == mtcollins1_memory_workload.edac_corrected_after
-    && mtcollins1_edac_topology.uncorrected_error_count == mtcollins1_memory_workload.edac_uncorrected_after
+  gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_edac_topology.corrected_error_count == gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_memory_workload.edac_corrected_after
+    && gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_edac_topology.uncorrected_error_count == gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_memory_workload.edac_uncorrected_after
 }
 
-fn acquisition_is_ad_hoc(a: MtCollins1AcquisitionStanding) -> Bool {
+fn acquisition_is_ad_hoc(a: gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1AcquisitionStanding) -> Bool {
   match a {
-    HistoricalAdHocCapture { reusable_producer_absent: absent } => absent
-    ProducedByModelledOperation { producer: _ } => false
+    gunbc.machine_intake.mtcollins1_memory_census_observation.HistoricalAdHocCapture { reusable_producer_absent: absent } => absent
+    gunbc.machine_intake.mtcollins1_memory_census_observation.ProducedByModelledOperation { producer: _ } => false
   }
 }
 
 test fn the_acquisition_is_declared_ad_hoc_while_no_producer_exists() -> Bool {
-  acquisition_is_ad_hoc(a: mtcollins1_acquisition_standing)
-    && byte_size_count(b: mtcollins1_host_capture_byte_count) > 0
+  acquisition_is_ad_hoc(a: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_acquisition_standing)
+    && std.measure.byte_size_count(b: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_host_capture_byte_count) > 0
 }
 
 
@@ -221,7 +140,7 @@ type MediaSampleScan {
   a_transition_occurred: Bool
 }
 
-fn scan_media_samples(samples: List<MtCollins1MediaRedirectionSample>) -> MediaSampleScan {
+fn scan_media_samples(samples: std.types.List<gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1MediaRedirectionSample>) -> MediaSampleScan {
   fold(samples, init: MediaSampleScan {
     previous_offset: 0,
     previous_status: 0,
@@ -230,11 +149,11 @@ fn scan_media_samples(samples: List<MtCollins1MediaRedirectionSample>) -> MediaS
     a_transition_occurred: false,
   }, f: fn(acc, x) {
     MediaSampleScan {
-      previous_offset: second_count(s: x.offset_from_attach),
+      previous_offset: std.measure.second_count(s: x.offset_from_attach),
       previous_status: x.redirection_status,
       started: true,
       offsets_increase: acc.offsets_increase
-        && (if acc.started { second_count(s: x.offset_from_attach) > acc.previous_offset } else { true }),
+        && (if acc.started { std.measure.second_count(s: x.offset_from_attach) > acc.previous_offset } else { true }),
       a_transition_occurred: acc.a_transition_occurred
         || (if acc.started { !(x.redirection_status == acc.previous_status) } else { false }),
     }
@@ -242,144 +161,144 @@ fn scan_media_samples(samples: List<MtCollins1MediaRedirectionSample>) -> MediaS
 }
 
 test fn the_redirection_samples_are_a_time_series_containing_a_transition() -> Bool {
-  length(xs: mtcollins1_media_redirection_samples) == 4
-    && scan_media_samples(samples: mtcollins1_media_redirection_samples).offsets_increase
-    && scan_media_samples(samples: mtcollins1_media_redirection_samples).a_transition_occurred
+  std.algebra.length(xs: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_media_redirection_samples) == 4
+    && scan_media_samples(samples: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_media_redirection_samples).offsets_increase
+    && scan_media_samples(samples: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_media_redirection_samples).a_transition_occurred
 }
 
-fn frontier_row_is_constructor_minted(f: MtCollins1ConsumptionFrontier) -> Bool {
-  (f.awaited_consumer == artifact_identity_frontier(decl_name: f.declaration.decl_name).awaited_consumer
-     && f.trigger_capability == artifact_identity_frontier(decl_name: f.declaration.decl_name).trigger_capability)
-  || (f.awaited_consumer == boot_delivery_frontier(decl_name: f.declaration.decl_name).awaited_consumer
-     && f.trigger_capability == boot_delivery_frontier(decl_name: f.declaration.decl_name).trigger_capability)
+fn frontier_row_is_constructor_minted(f: gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1ConsumptionFrontier) -> Bool {
+  (f.awaited_consumer == gunbc.machine_intake.mtcollins1_memory_census_observation.artifact_identity_frontier(decl_name: f.declaration.decl_name).awaited_consumer
+     && f.trigger_capability == gunbc.machine_intake.mtcollins1_memory_census_observation.artifact_identity_frontier(decl_name: f.declaration.decl_name).trigger_capability)
+  || (f.awaited_consumer == gunbc.machine_intake.mtcollins1_memory_census_observation.boot_delivery_frontier(decl_name: f.declaration.decl_name).awaited_consumer
+     && f.trigger_capability == gunbc.machine_intake.mtcollins1_memory_census_observation.boot_delivery_frontier(decl_name: f.declaration.decl_name).trigger_capability)
 }
 
 fn the_two_frontier_kinds_mint_distinct_triggers() -> Bool {
-  !(artifact_identity_frontier(decl_name: "probe").trigger_capability
-      == boot_delivery_frontier(decl_name: "probe").trigger_capability)
-    && !(artifact_identity_frontier(decl_name: "probe").awaited_consumer
-      == boot_delivery_frontier(decl_name: "probe").awaited_consumer)
+  !(gunbc.machine_intake.mtcollins1_memory_census_observation.artifact_identity_frontier(decl_name: "probe").trigger_capability
+      == gunbc.machine_intake.mtcollins1_memory_census_observation.boot_delivery_frontier(decl_name: "probe").trigger_capability)
+    && !(gunbc.machine_intake.mtcollins1_memory_census_observation.artifact_identity_frontier(decl_name: "probe").awaited_consumer
+      == gunbc.machine_intake.mtcollins1_memory_census_observation.boot_delivery_frontier(decl_name: "probe").awaited_consumer)
 }
 
-fn rows_naming(rows: List<MtCollins1ConsumptionFrontier>, name: String) -> Int {
+fn rows_naming(rows: std.types.List<gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1ConsumptionFrontier>, name: String) -> Int {
   fold(rows, init: 0, f: fn(acc, r) { if r.declaration.decl_name == name { acc + 1 } else { acc } })
 }
 
-fn every_declaration_admitted_at_most_once(rows: List<MtCollins1ConsumptionFrontier>) -> Bool {
+fn every_declaration_admitted_at_most_once(rows: std.types.List<gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1ConsumptionFrontier>) -> Bool {
   fold(rows, init: true, f: fn(acc, r) { acc && rows_naming(rows: rows, name: r.declaration.decl_name) == 1 })
 }
 
 test fn the_declared_frontier_names_a_consumer_and_a_trigger() -> Bool {
-  length(xs: mtcollins1_consumption_frontier) > 0
+  std.algebra.length(xs: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_consumption_frontier) > 0
     && the_two_frontier_kinds_mint_distinct_triggers()
-    && every_declaration_admitted_at_most_once(rows: mtcollins1_consumption_frontier)
-    && fold(mtcollins1_consumption_frontier, init: true, f: fn(acc, r) { acc && frontier_row_is_constructor_minted(f: r) })
+    && every_declaration_admitted_at_most_once(rows: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_consumption_frontier)
+    && fold(gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_consumption_frontier, init: true, f: fn(acc, r) { acc && frontier_row_is_constructor_minted(f: r) })
 }
 
 
 test fn the_clean_flag_agrees_with_the_counters_and_has_an_observation_window() -> Bool {
-  mtcollins1_edac_clean_at_capture
-    == (mtcollins1_edac_topology.corrected_error_count == 0
-        && mtcollins1_edac_topology.uncorrected_error_count == 0)
-    && second_count(s: mtcollins1_edac_uptime_at_capture_seconds) > 0
+  gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_edac_clean_at_capture
+    == (gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_edac_topology.corrected_error_count == 0
+        && gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_edac_topology.uncorrected_error_count == 0)
+    && std.measure.second_count(s: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_edac_uptime_at_capture_seconds) > 0
 }
 
 test fn the_capture_windows_actually_distinguish_the_attempts() -> Bool {
-  mtcollins1_census_observed_at < mtcollins1_host_capture_observed_at
-    && mtcollins1_media_attach_observed_at < mtcollins1_host_capture_observed_at
+  gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_census_observed_at < gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_host_capture_observed_at
+    && gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_media_attach_observed_at < gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_host_capture_observed_at
 }
 
-fn part_occurrence_count(target: MtCollins1FirmwareChannelBinding, bindings: List<MtCollins1FirmwareChannelBinding>) -> Int {
+fn part_occurrence_count(target: gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1FirmwareChannelBinding, bindings: std.types.List<gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1FirmwareChannelBinding>) -> Int {
   fold(bindings, init: 0, f: fn(acc, b) { if b.part_number == target.part_number { acc + 1 } else { acc } })
 }
 
-fn singleton_part_count(bindings: List<MtCollins1FirmwareChannelBinding>) -> Int {
+fn singleton_part_count(bindings: std.types.List<gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1FirmwareChannelBinding>) -> Int {
   fold(bindings, init: 0, f: fn(acc, b) {
     if part_occurrence_count(target: b, bindings: bindings) == 1 { acc + 1 } else { acc }
   })
 }
 
-fn population_roles(standing: MtCollinsChannelPopulationRoleStanding) -> List<MtCollinsChannelPopulationRole> {
+fn population_roles(standing: extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelPopulationRoleStanding) -> std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelPopulationRole> {
   match standing {
-    PopulationRolesResolved { roles: rs } => rs
-    PopulationRolesRefused { refusals: _ } => []
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles: rs } => rs
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => []
   }
 }
 
-fn binding_matches_some_ampere_role(b: MtCollins1FirmwareChannelBinding, roles: List<MtCollinsChannelPopulationRole>) -> Int {
+fn binding_matches_some_ampere_role(b: gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1FirmwareChannelBinding, roles: std.types.List<extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelPopulationRole>) -> Int {
   fold(roles, init: 0, f: fn(acc, r) {
     if r.processor_socket == b.processor_socket && r.memory_controller == b.memory_controller { acc + 1 } else { acc }
   })
 }
 
 test fn every_observed_channel_resolves_to_exactly_one_upstream_role() -> Bool {
-  length(xs: population_roles(standing: mt_collins_channel_population_roles)) == 16
-    && fold(mtcollins1_firmware_channel_bindings, init: true, f: fn(acc, b) {
-         acc && binding_matches_some_ampere_role(b: b, roles: population_roles(standing: mt_collins_channel_population_roles)) == 1
+  std.algebra.length(xs: population_roles(standing: extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles)) == 16
+    && fold(gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_firmware_channel_bindings, init: true, f: fn(acc, b) {
+         acc && binding_matches_some_ampere_role(b: b, roles: population_roles(standing: extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles)) == 1
        })
 }
 
 test fn the_one_of_sixteen_discriminator_the_identification_rests_on_still_exists() -> Bool {
-  singleton_part_count(bindings: mtcollins1_firmware_channel_bindings) == 1
+  singleton_part_count(bindings: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_firmware_channel_bindings) == 1
 }
 
-fn basis_citation_names_the_folded_authority(basis: MtCollins1ConnectorIdentificationBasis) -> Bool {
+fn basis_citation_names_the_folded_authority(basis: gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1ConnectorIdentificationBasis) -> Bool {
   basis.upstream_pair_authority.module_path == "extdeps.ampere.mt_collins_product_brief.memory_population"
 }
 
 test fn the_identification_basis_cites_the_authority_this_witness_folds() -> Bool {
-  basis_citation_names_the_folded_authority(basis: mtcollins1_connector_identification_basis)
+  basis_citation_names_the_folded_authority(basis: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_connector_identification_basis)
 }
 
 
-fn catalog_agrees_with_binding(c: DramModuleCatalogRow, b: MtCollins1FirmwareChannelBinding) -> Bool {
+fn catalog_agrees_with_binding(c: extdeps.memory.types.DramModuleCatalogRow, b: gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1FirmwareChannelBinding) -> Bool {
   c.part_number == b.part_number
     && c.rank_count == b.rank_count
-    && bit_width_count(b: c.chip_width) == bit_width_count(b: b.chip_width)
+    && std.measure.bit_width_count(b: c.chip_width) == std.measure.bit_width_count(b: b.chip_width)
 }
 
-fn catalog_row_for_binding_count(b: MtCollins1FirmwareChannelBinding, rows: List<DramModuleCatalogRow>) -> Int {
+fn catalog_row_for_binding_count(b: gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1FirmwareChannelBinding, rows: std.types.List<extdeps.memory.types.DramModuleCatalogRow>) -> Int {
   fold(rows, init: 0, f: fn(acc, c) { if catalog_agrees_with_binding(c: c, b: b) { acc + 1 } else { acc } })
 }
 
-data mtcollins1_installed_catalog_rows: List<DramModuleCatalogRow> = [
-  hma82gr7afr4n_vk_catalog,
-  hma82gr7afr8n_vk_catalog,
-  hma82gr7cjr8n_vk_catalog,
+data mtcollins1_installed_catalog_rows: std.types.List<extdeps.memory.types.DramModuleCatalogRow> = [
+  extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog,
+  extdeps.memory.sk_hynix.hma82gr7afr8n_vk_catalog,
+  extdeps.memory.sk_hynix.hma82gr7cjr8n_vk_catalog,
 ]
 
 test fn every_observed_module_resolves_to_one_manufacturer_catalog_row() -> Bool {
-  fold(mtcollins1_firmware_channel_bindings, init: true, f: fn(acc, b) {
+  fold(gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_firmware_channel_bindings, init: true, f: fn(acc, b) {
     acc && catalog_row_for_binding_count(b: b, rows: mtcollins1_installed_catalog_rows) == 1
   })
 }
 
 fn bindings_of_part(part: NonEmptyStr) -> Int {
-  fold(mtcollins1_firmware_channel_bindings, init: 0, f: fn(acc, b) { if b.part_number == part { acc + 1 } else { acc } })
+  fold(gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_firmware_channel_bindings, init: 0, f: fn(acc, b) { if b.part_number == part { acc + 1 } else { acc } })
 }
 
 test fn the_population_by_catalog_identity_accounts_for_all_sixteen() -> Bool {
-  bindings_of_part(part: hma82gr7afr4n_vk_catalog.part_number) == 10
-    && bindings_of_part(part: hma82gr7afr8n_vk_catalog.part_number) == 5
-    && bindings_of_part(part: hma82gr7cjr8n_vk_catalog.part_number) == 1
-    && length(xs: mtcollins1_firmware_channel_bindings) == 16
+  bindings_of_part(part: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog.part_number) == 10
+    && bindings_of_part(part: extdeps.memory.sk_hynix.hma82gr7afr8n_vk_catalog.part_number) == 5
+    && bindings_of_part(part: extdeps.memory.sk_hynix.hma82gr7cjr8n_vk_catalog.part_number) == 1
+    && std.algebra.length(xs: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_firmware_channel_bindings) == 16
 }
 
-fn mixing_is_forbidden(outcome: MtJadeMixedDimmSupportOutcome) -> Bool {
+fn mixing_is_forbidden(outcome: extdeps.ocp.mt_jade.memory_mixing.MtJadeMixedDimmSupportOutcome) -> Bool {
   match outcome {
-    MixedDimmSupportResolved { cell: c } =>
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportResolved { cell: c } =>
       match c.support {
-        MixingNotSupported => true
-        MixingSupported => false
-        MixingNotPreferred => false
-        MixingUndetermined => false
+        extdeps.ocp.mt_jade.memory_mixing.MixingNotSupported => true
+        extdeps.ocp.mt_jade.memory_mixing.MixingSupported => false
+        extdeps.ocp.mt_jade.memory_mixing.MixingNotPreferred => false
+        extdeps.ocp.mt_jade.memory_mixing.MixingUndetermined => false
       }
-    MixedDimmSupportUnmodelled { query: _ } => false
-    MixedDimmSupportAmbiguous { query: _ } => false
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportUnmodelled { query: _ } => false
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportAmbiguous { query: _ } => false
   }
 }
 
-fn requirement_is_peer_determined(r: MtCollins1PartnerRequirement) -> Bool {
+fn requirement_is_peer_determined(r: gunbc.machine_intake.mtcollins1_memory_census_observation.MtCollins1PartnerRequirement) -> Bool {
   mixing_is_forbidden(outcome: r.rank_mixing_in_channel)
     && mixing_is_forbidden(outcome: r.width_mixing_in_channel)
     && mixing_is_forbidden(outcome: r.density_mixing_in_channel)
@@ -387,10 +306,10 @@ fn requirement_is_peer_determined(r: MtCollins1PartnerRequirement) -> Bool {
 }
 
 test fn every_empty_partner_is_determined_by_its_channel_peer() -> Bool {
-  fold(mtcollins1_firmware_channel_bindings, init: true, f: fn(acc, b) {
-    acc && fold(population_roles(standing: mt_collins_channel_population_roles), init: true, f: fn(inner, r) {
+  fold(gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_firmware_channel_bindings, init: true, f: fn(acc, b) {
+    acc && fold(population_roles(standing: extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles), init: true, f: fn(inner, r) {
       if role_covers_binding(r: r, b: b) {
-        inner && requirement_is_peer_determined(r: mtcollins1_partner_requirement(b: b, peer_connector: r.connector_used_at_one_dpc))
+        inner && requirement_is_peer_determined(r: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_partner_requirement(b: b, peer_connector: r.connector_used_at_one_dpc))
       } else {
         inner
       }
@@ -399,70 +318,70 @@ test fn every_empty_partner_is_determined_by_its_channel_peer() -> Bool {
 }
 
 test fn cross_channel_rank_mixing_remains_unaffirmed_by_the_specification() -> Bool {
-  match mtcollins1_cross_channel_rank_mixing_standing {
-    MixedDimmSupportResolved { cell: c } =>
+  match gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_cross_channel_rank_mixing_standing {
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportResolved { cell: c } =>
       match c.support {
-        MixingUndetermined => true
-        MixingSupported => false
-        MixingNotSupported => false
-        MixingNotPreferred => false
+        extdeps.ocp.mt_jade.memory_mixing.MixingUndetermined => true
+        extdeps.ocp.mt_jade.memory_mixing.MixingSupported => false
+        extdeps.ocp.mt_jade.memory_mixing.MixingNotSupported => false
+        extdeps.ocp.mt_jade.memory_mixing.MixingNotPreferred => false
       }
-    MixedDimmSupportUnmodelled { query: _ } => false
-    MixedDimmSupportAmbiguous { query: _ } => false
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportUnmodelled { query: _ } => false
+    extdeps.ocp.mt_jade.memory_mixing.MixedDimmSupportAmbiguous { query: _ } => false
   }
 }
 
 
 test fn the_boot_type_is_the_only_varied_term_across_the_probes() -> Bool {
-  mtcollins1_boot_delivery_observation.boot_flag_valid_observed
-    && mtcollins1_boot_delivery_observation.persistence_held_constant_across_probes
-    && !(mtcollins1_boot_delivery_observation.efi_boot_type_on_failing_attempts
-         == mtcollins1_boot_delivery_observation.efi_boot_type_on_succeeding_attempt)
-    && mtcollins1_boot_delivery_observation.efi_boot_type_on_succeeding_attempt
+  gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_boot_delivery_observation.boot_flag_valid_observed
+    && gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_boot_delivery_observation.persistence_held_constant_across_probes
+    && !(gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_boot_delivery_observation.efi_boot_type_on_failing_attempts
+         == gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_boot_delivery_observation.efi_boot_type_on_succeeding_attempt)
+    && gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_boot_delivery_observation.efi_boot_type_on_succeeding_attempt
 }
 
 test fn the_model_reported_a_completed_handoff_even_when_nothing_booted() -> Bool {
-  mtcollins1_boot_delivery_observation.model_reported_completed_on_every_attempt
-    && !(mtcollins1_boot_delivery_observation.efi_boot_type_on_failing_attempts)
+  gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_boot_delivery_observation.model_reported_completed_on_every_attempt
+    && !(gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_boot_delivery_observation.efi_boot_type_on_failing_attempts)
 }
 
 
 test fn the_channel_topology_absence_is_derived_and_holds_on_every_boot() -> Bool {
-  match edac_channel_topology_availability(binding: mtcollins1_edac_topology.driver_binding).availability {
-    ChannelTopologyAbsent { cause: c } =>
+  match extdeps.linux.edac.edac_channel_topology_availability(binding: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_edac_topology.driver_binding).availability {
+    extdeps.linux.edac.ChannelTopologyAbsent { cause: c } =>
       match c {
-        FirmwareFirstErrorAttributionShim =>
-          match edac_channel_topology_absence_standing(cause: c) {
-            AbsentOnEveryBoot => true
-            AbsentUntilDriverBound => false
+        extdeps.linux.edac.FirmwareFirstErrorAttributionShim =>
+          match extdeps.linux.edac.edac_channel_topology_absence_standing(cause: c) {
+            extdeps.linux.edac.AbsentOnEveryBoot => true
+            extdeps.linux.edac.AbsentUntilDriverBound => false
           }
-        NoMemoryControllerDriverBound => false
+        extdeps.linux.edac.NoMemoryControllerDriverBound => false
       }
-    ChannelTopologyEnumerated { kernel_module: _ } => false
+    extdeps.linux.edac.ChannelTopologyEnumerated { kernel_module: _ } => false
   }
 }
 
 test fn the_measured_edac_tree_matches_what_the_authority_predicts() -> Bool {
-  mtcollins1_edac_topology.csrow_node_count == 0
-    && mtcollins1_edac_topology.apei_firmware_first
-    && mtcollins1_edac_topology.dimm_node_count == 16
+  gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_edac_topology.csrow_node_count == 0
+    && gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_edac_topology.apei_firmware_first
+    && gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_edac_topology.dimm_node_count == 16
 }
 
 
-fn population_stick_total(pop: HostMemoryPopulation) -> Int {
+fn population_stick_total(pop: extdeps.memory.types.HostMemoryPopulation) -> Int {
   fold(pop.rows, init: 0, f: fn(acc, r) { acc + r.stick_count })
 }
 
 test fn the_kernel_usable_memory_agrees_with_the_catalogued_population() -> Bool {
-  population_stick_total(pop: mtcollins1_host_memory_population) == 16
-    && byte_size_count(b: kibibyte_to_byte_size(k: mtcollins1_memtotal_kb))
-       < byte_size_count(b: host_memory_population_nominal_bytes(pop: mtcollins1_host_memory_population))
-    && (byte_size_count(b: kibibyte_to_byte_size(k: mtcollins1_memtotal_kb)) * 100)
-       > (byte_size_count(b: host_memory_population_nominal_bytes(pop: mtcollins1_host_memory_population)) * 95)
+  population_stick_total(pop: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_host_memory_population) == 16
+    && std.measure.byte_size_count(b: std.measure.kibibyte_to_byte_size(k: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_memtotal_kb))
+       < std.measure.byte_size_count(b: extdeps.memory.host_memory_population_nominal_bytes(pop: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_host_memory_population))
+    && (std.measure.byte_size_count(b: std.measure.kibibyte_to_byte_size(k: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_memtotal_kb)) * 100)
+       > (std.measure.byte_size_count(b: extdeps.memory.host_memory_population_nominal_bytes(pop: gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_host_memory_population)) * 95)
 }
 
 test fn the_population_rows_match_the_observed_part_counts() -> Bool {
-  fold(mtcollins1_host_memory_population.rows, init: true, f: fn(acc, r) {
+  fold(gunbc.machine_intake.mtcollins1_memory_census_observation.mtcollins1_host_memory_population.rows, init: true, f: fn(acc, r) {
     acc && bindings_of_part(part: r.module.part_number) == r.stick_count
   })
 }

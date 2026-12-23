@@ -1,43 +1,9 @@
 module test.claim.machine_intake.megarac_kvm_still_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.measure { second, millisecond, millisecond_count }
-import std.optional { Present, Absent }
-import extdeps.crypto.hash { sha256_digest }
-import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable }
-import gunbc.runner.runner_browser_toolchain { BrowserToolchainUnresolved }
-import gunbc.machine_intake.megarac_kvm_still {
-  KvmJournalEvent, KvmJournalStill, KvmJournalAcquisitionFailed, KvmJournalConnectionLost, KvmJournalUnparsed,
-  KvmNotConnected, KvmCanvasUnreadable, KvmConnectionChangedDuringAcquisition, KvmSeatBusy,
-  KvmObserverStanding, KvmObserverEstablished, KvmObserverLost, KvmObserverMismatch, KvmObserverRefused, KvmObserverPending,
-  KvmObserverSubject, KvmObserverStart, KvmObserverStarted, KvmObserverNotStarted,
-  KvmHandoffAdmitted, KvmHandoffRefused, kvm_handoff_admission_of,
-  KvmObserverStopped, KvmObserverProcessNotRunning, KvmObserverJournalUnread, kvm_live_standing,
-  KvmStillGap, KvmGapOverCadence, KvmClockStepBack, KvmFinalGapUnclosed,
-  KvmStillHashed, KvmStillUnhashed, KvmInstant,
-  KvmJournalText, KvmJournalAbsent, KvmJournalUnread, kvm_journal_events_of,
-  kvm_journal_event, kvm_journal_events, kvm_journal_line, KvmJournalRender, KvmJournalRendered, KvmJournalRenderRefused,
-  KvmJournalEstablished, KvmJournalConnectionRequested, KvmJournalConnectionRefused, KvmJournalConnectionOpen, KvmJournalConnectionError,
-  KvmJournalRefused, KvmJournalFailed, KvmJournalStopRequested, KvmJournalSessionRelease, KvmJournalBrowserClose, KvmJournalStopped, KvmJournalTriggerScanFailed, KvmJournalNavigated, KvmJournalPageConsole, KvmJournalPageError,
-  KvmLoginRefused, KvmNoKvmService, KvmNoFrame, KvmToolchainUnavailable, KvmCredentialUnreadable, KvmRefusedOther, KvmAcquisitionOther, kvm_observer_standing, kvm_boundary_events, kvm_still_gaps, kvm_retained_still,
-  megarac_kvm_observer_start, kvm_observer_trigger,
-  KvmJournalWord, kvm_journal_event_words,
-}
-import gunbc.machine_intake.mtcollins1_boot_row {
-  mtcollins1_boot_retained_artifact_prefix, mtcollins1_kvm_observer_dir
-}
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.host.megarac_managed_host { AdmittedMegaRacHost, MegaRacHostAdmitted, MegaRacHostRefused, megarac_host_admission_for }
-import gunbc.host.megarac_operation_standing { MegaRacOperation, MegaRacKvmCanvasStill, MegaRacVirtualMediaAttach }
-import gunbc.owned_process {
-  OwnedProcessStanding, OwnedRunning, OwnedGone, OwnedUnreadable, OwnedUnparseable, OwnedForeign, owned_process_standing_of,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data a_digest_hex: NonEmptyStr = "4fc53fea3fe49bc3ed3b967511654223578d59d963546117ab524df11b419bcd"
+data a_digest_hex: std.types.NonEmptyStr = "4fc53fea3fe49bc3ed3b967511654223578d59d963546117ab524df11b419bcd"
 
 data journal_ok: String = join([
   "1790577669914 2026-09-28T06:41:09.914Z connection-requested url=\"ws://127.0.0.1:45865/kvm?token=csrf-1\"",
@@ -60,50 +26,50 @@ data journal_drop: String = join([
   "",
 ], "\n")
 
-fn ok_subject() -> KvmObserverSubject { KvmObserverSubject { host: "127.0.0.1:45865", attempt: "wet" } }
+fn ok_subject() -> gunbc.machine_intake.megarac_kvm_still.KvmObserverSubject { gunbc.machine_intake.megarac_kvm_still.KvmObserverSubject { host: "127.0.0.1:45865", attempt: "wet" } }
 
-fn drop_subject() -> KvmObserverSubject { KvmObserverSubject { host: "127.0.0.1:38247", attempt: "wet" } }
+fn drop_subject() -> gunbc.machine_intake.megarac_kvm_still.KvmObserverSubject { gunbc.machine_intake.megarac_kvm_still.KvmObserverSubject { host: "127.0.0.1:38247", attempt: "wet" } }
 
-fn started(standing: KvmObserverStanding) -> KvmObserverStart {
-  KvmObserverStarted { dir: "artifacts/mtcollins1-boot-kvm-wet", subject: ok_subject(), standing: standing, checked_at: "t" }
+fn started(standing: gunbc.machine_intake.megarac_kvm_still.KvmObserverStanding) -> gunbc.machine_intake.megarac_kvm_still.KvmObserverStart {
+  gunbc.machine_intake.megarac_kvm_still.KvmObserverStarted { dir: "artifacts/mtcollins1-boot-kvm-wet", subject: ok_subject(), standing: standing, checked_at: "t" }
 }
 
-fn instant(iso: String) -> KvmInstant {
-  KvmInstant { since_epoch: millisecond(count: 1), iso: iso }
+fn instant(iso: String) -> gunbc.machine_intake.megarac_kvm_still.KvmInstant {
+  gunbc.machine_intake.megarac_kvm_still.KvmInstant { since_epoch: std.measure.millisecond(count: 1), iso: iso }
 }
 
 test fn established_is_bound_to_the_expected_host_and_attempt() -> Bool {
-  let events = kvm_journal_events(text: journal_ok)
-  let bound = match kvm_observer_standing(events: kvm_journal_events(text: "1790577669931 2026-09-28T06:41:09.931Z established host=\"127.0.0.1:45865\" session=7 attempt=wet gen=1\n"), subject: ok_subject()) {
-    KvmObserverEstablished { at: a, host: h, session: s, attempt: t } => (millisecond_count(m: a.since_epoch) as Int) == 1790577669931 && h == "127.0.0.1:45865" && s == "7" && t == "wet"
+  let events = gunbc.machine_intake.megarac_kvm_still.kvm_journal_events(text: journal_ok)
+  let bound = match gunbc.machine_intake.megarac_kvm_still.kvm_observer_standing(events: gunbc.machine_intake.megarac_kvm_still.kvm_journal_events(text: "1790577669931 2026-09-28T06:41:09.931Z established host=\"127.0.0.1:45865\" session=7 attempt=wet gen=1\n"), subject: ok_subject()) {
+    gunbc.machine_intake.megarac_kvm_still.KvmObserverEstablished { at: a, host: h, session: s, attempt: t } => (std.measure.millisecond_count(m: a.since_epoch) as Int) == 1790577669931 && h == "127.0.0.1:45865" && s == "7" && t == "wet"
     _ => false
   }
-  let stills = count(filter(events, e => match e { KvmJournalStill { at: a, seq: _, reason: r, file: f, gen: g } => (millisecond_count(m: a.since_epoch) as Int) > 0 && g == "1" && f == "still-1.jpg" && string_contains(s: r, pattern: "sol-channel-lost")  _ => false }))
+  let stills = count(filter(events, e => match e { gunbc.machine_intake.megarac_kvm_still.KvmJournalStill { at: a, seq: _, reason: r, file: f, gen: g } => (std.measure.millisecond_count(m: a.since_epoch) as Int) > 0 && g == "1" && f == "still-1.jpg" && string_contains(s: r, pattern: "sol-channel-lost")  _ => false }))
   bound && stills == 1
 }
 
 test fn a_mismatched_or_incomplete_established_line_is_not_established() -> Bool {
   let line = "1790577669931 2026-09-28T06:41:09.931Z established host=\"127.0.0.1:45865\" session=7 attempt=wet gen=1\n"
-  let other_host = match kvm_observer_standing(events: kvm_journal_events(text: line), subject: KvmObserverSubject { host: "192.168.1.228", attempt: "wet" }) { KvmObserverMismatch { at: _, detail: d } => string_contains(s: d, pattern: "expected 192.168.1.228")  _ => false }
-  let other_attempt = match kvm_observer_standing(events: kvm_journal_events(text: line), subject: KvmObserverSubject { host: "127.0.0.1:45865", attempt: "36335369059" }) { KvmObserverMismatch { at: _, detail: _ } => true  _ => false }
-  let no_session = match kvm_observer_standing(events: kvm_journal_events(text: "1790577669931 2026-09-28T06:41:09.931Z established host=\"127.0.0.1:45865\" attempt=wet gen=1\n"), subject: ok_subject()) { KvmObserverMismatch { at: _, detail: d } => string_contains(s: d, pattern: "missing")  _ => false }
+  let other_host = match gunbc.machine_intake.megarac_kvm_still.kvm_observer_standing(events: gunbc.machine_intake.megarac_kvm_still.kvm_journal_events(text: line), subject: (gunbc.machine_intake.megarac_kvm_still.KvmObserverSubject { host: "192.168.1.228", attempt: "wet" })) { gunbc.machine_intake.megarac_kvm_still.KvmObserverMismatch { at: _, detail: d } => string_contains(s: d, pattern: "expected 192.168.1.228")  _ => false }
+  let other_attempt = match gunbc.machine_intake.megarac_kvm_still.kvm_observer_standing(events: gunbc.machine_intake.megarac_kvm_still.kvm_journal_events(text: line), subject: (gunbc.machine_intake.megarac_kvm_still.KvmObserverSubject { host: "127.0.0.1:45865", attempt: "36335369059" })) { gunbc.machine_intake.megarac_kvm_still.KvmObserverMismatch { at: _, detail: _ } => true  _ => false }
+  let no_session = match gunbc.machine_intake.megarac_kvm_still.kvm_observer_standing(events: gunbc.machine_intake.megarac_kvm_still.kvm_journal_events(text: "1790577669931 2026-09-28T06:41:09.931Z established host=\"127.0.0.1:45865\" attempt=wet gen=1\n"), subject: ok_subject()) { gunbc.machine_intake.megarac_kvm_still.KvmObserverMismatch { at: _, detail: d } => string_contains(s: d, pattern: "missing")  _ => false }
   other_host && other_attempt && no_session
 }
 
 test fn a_loss_after_establishment_is_lost_and_reported() -> Bool {
-  let events = kvm_journal_events(text: journal_drop)
-  let lost = match kvm_observer_standing(events: events, subject: drop_subject()) { KvmObserverLost { at: a, established_at: e } => a.iso == "2026-09-28T06:41:36.558Z" && e.iso == "2026-09-28T06:41:31.967Z"  _ => false }
-  let not_connected = count(filter(events, e => match e { KvmJournalAcquisitionFailed { at: _, seq: _, reason: _, cause: c, gen: _ } => match c { KvmNotConnected => true  _ => false }  _ => false })) == 1
-  lost && not_connected && count(kvm_boundary_events(events: events)) == 2
+  let events = gunbc.machine_intake.megarac_kvm_still.kvm_journal_events(text: journal_drop)
+  let lost = match gunbc.machine_intake.megarac_kvm_still.kvm_observer_standing(events: events, subject: drop_subject()) { gunbc.machine_intake.megarac_kvm_still.KvmObserverLost { at: a, established_at: e } => a.iso == "2026-09-28T06:41:36.558Z" && e.iso == "2026-09-28T06:41:31.967Z"  _ => false }
+  let not_connected = count(filter(events, e => match e { gunbc.machine_intake.megarac_kvm_still.KvmJournalAcquisitionFailed { at: _, seq: _, reason: _, cause: c, gen: _ } => match c { gunbc.machine_intake.megarac_kvm_still.KvmNotConnected => true  _ => false }  _ => false })) == 1
+  lost && not_connected && count(gunbc.machine_intake.megarac_kvm_still.kvm_boundary_events(events: events)) == 2
 }
 
 test fn acquisition_failures_keep_their_cause() -> Bool {
-  let changed = match kvm_journal_event(line: "1790577698732 2026-09-28T06:41:38.732Z acquisition-failed seq=2 reason=periodic gen=1 started_ms=1790577698700 cause=connection-changed-during-acquisition") {
-    KvmJournalAcquisitionFailed { at: _, seq: _, reason: _, cause: c, gen: g } => g == "1" && match c { KvmConnectionChangedDuringAcquisition => true  _ => false }
+  let changed = match gunbc.machine_intake.megarac_kvm_still.kvm_journal_event(line: "1790577698732 2026-09-28T06:41:38.732Z acquisition-failed seq=2 reason=periodic gen=1 started_ms=1790577698700 cause=connection-changed-during-acquisition") {
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalAcquisitionFailed { at: _, seq: _, reason: _, cause: c, gen: g } => g == "1" && match c { gunbc.machine_intake.megarac_kvm_still.KvmConnectionChangedDuringAcquisition => true  _ => false }
     _ => false
   }
-  let tainted = match kvm_journal_event(line: "1790577710007 2026-09-28T06:41:50.007Z acquisition-failed seq=1 reason=periodic gen=1 started_ms=1790577710003 cause=canvas-unreadable detail=\"SecurityError: Tainted canvases may not be exported.\"") {
-    KvmJournalAcquisitionFailed { at: _, seq: _, reason: _, cause: c, gen: _ } => match c { KvmCanvasUnreadable { detail: d } => string_contains(s: d, pattern: "Tainted canvases")  _ => false }
+  let tainted = match gunbc.machine_intake.megarac_kvm_still.kvm_journal_event(line: "1790577710007 2026-09-28T06:41:50.007Z acquisition-failed seq=1 reason=periodic gen=1 started_ms=1790577710003 cause=canvas-unreadable detail=\"SecurityError: Tainted canvases may not be exported.\"") {
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalAcquisitionFailed { at: _, seq: _, reason: _, cause: c, gen: _ } => match c { gunbc.machine_intake.megarac_kvm_still.KvmCanvasUnreadable { detail: d } => string_contains(s: d, pattern: "Tainted canvases")  _ => false }
     _ => false
   }
   changed && tainted
@@ -111,25 +77,25 @@ test fn acquisition_failures_keep_their_cause() -> Bool {
 
 test fn the_handoff_is_admitted_only_over_an_established_observer() -> Bool {
   let at = instant(iso: "t1")
-  let admitted = match kvm_handoff_admission_of(start: started(standing: KvmObserverPending), standing: KvmObserverEstablished { at: at, host: "127.0.0.1:45865", session: "7", attempt: "wet" }) { KvmHandoffAdmitted { session: s } => s == "7"  _ => false }
-  let not_started = match kvm_handoff_admission_of(start: KvmObserverNotStarted { reason: "the runner browser toolchain is not ready" }, standing: KvmObserverPending) { KvmHandoffRefused { cause: c } => string_contains(s: c, pattern: "toolchain is not ready")  _ => false }
-  let pending = match kvm_handoff_admission_of(start: started(standing: KvmObserverPending), standing: KvmObserverPending) { KvmHandoffRefused { cause: c } => string_contains(s: c, pattern: "NOT ESTABLISHED")  _ => false }
-  let seat = match kvm_handoff_admission_of(start: started(standing: KvmObserverPending), standing: KvmObserverRefused { at: at, refusal: KvmSeatBusy { viewer_count: "1" } }) { KvmHandoffRefused { cause: c } => string_contains(s: c, pattern: "viewer_count=1")  _ => false }
-  let mismatch = match kvm_handoff_admission_of(start: started(standing: KvmObserverPending), standing: KvmObserverMismatch { at: at, detail: "established for attempt 1, expected 2" }) { KvmHandoffRefused { cause: _ } => true  _ => false }
-  let lost = match kvm_handoff_admission_of(start: started(standing: KvmObserverPending), standing: KvmObserverLost { at: at, established_at: at }) { KvmHandoffRefused { cause: c } => string_contains(s: c, pattern: "LOST")  _ => false }
+  let admitted = match gunbc.machine_intake.megarac_kvm_still.kvm_handoff_admission_of(start: started(standing: gunbc.machine_intake.megarac_kvm_still.KvmObserverPending), standing: (gunbc.machine_intake.megarac_kvm_still.KvmObserverEstablished { at: at, host: "127.0.0.1:45865", session: "7", attempt: "wet" })) { gunbc.machine_intake.megarac_kvm_still.KvmHandoffAdmitted { session: s } => s == "7"  _ => false }
+  let not_started = match gunbc.machine_intake.megarac_kvm_still.kvm_handoff_admission_of(start: (gunbc.machine_intake.megarac_kvm_still.KvmObserverNotStarted { reason: "the runner browser toolchain is not ready" }), standing: gunbc.machine_intake.megarac_kvm_still.KvmObserverPending) { gunbc.machine_intake.megarac_kvm_still.KvmHandoffRefused { cause: c } => string_contains(s: c, pattern: "toolchain is not ready")  _ => false }
+  let pending = match gunbc.machine_intake.megarac_kvm_still.kvm_handoff_admission_of(start: started(standing: gunbc.machine_intake.megarac_kvm_still.KvmObserverPending), standing: gunbc.machine_intake.megarac_kvm_still.KvmObserverPending) { gunbc.machine_intake.megarac_kvm_still.KvmHandoffRefused { cause: c } => string_contains(s: c, pattern: "NOT ESTABLISHED")  _ => false }
+  let seat = match gunbc.machine_intake.megarac_kvm_still.kvm_handoff_admission_of(start: started(standing: gunbc.machine_intake.megarac_kvm_still.KvmObserverPending), standing: (gunbc.machine_intake.megarac_kvm_still.KvmObserverRefused { at: at, refusal: (gunbc.machine_intake.megarac_kvm_still.KvmSeatBusy { viewer_count: "1" }) })) { gunbc.machine_intake.megarac_kvm_still.KvmHandoffRefused { cause: c } => string_contains(s: c, pattern: "viewer_count=1")  _ => false }
+  let mismatch = match gunbc.machine_intake.megarac_kvm_still.kvm_handoff_admission_of(start: started(standing: gunbc.machine_intake.megarac_kvm_still.KvmObserverPending), standing: (gunbc.machine_intake.megarac_kvm_still.KvmObserverMismatch { at: at, detail: "established for attempt 1, expected 2" })) { gunbc.machine_intake.megarac_kvm_still.KvmHandoffRefused { cause: _ } => true  _ => false }
+  let lost = match gunbc.machine_intake.megarac_kvm_still.kvm_handoff_admission_of(start: started(standing: gunbc.machine_intake.megarac_kvm_still.KvmObserverPending), standing: (gunbc.machine_intake.megarac_kvm_still.KvmObserverLost { at: at, established_at: at })) { gunbc.machine_intake.megarac_kvm_still.KvmHandoffRefused { cause: c } => string_contains(s: c, pattern: "LOST")  _ => false }
   admitted && not_started && pending && seat && mismatch && lost
 }
 
 test fn establishment_is_live_only_over_a_running_owned_process() -> Bool {
   let text = "1790577669931 2026-09-28T06:41:09.931Z established host=\"127.0.0.1:45865\" session=7 attempt=wet gen=1\n"
-  let running = OwnedRunning { pid: "4242", start_time: "100" }
-  let quiet_live = match kvm_live_standing(journal: KvmJournalText { text: text }, subject: ok_subject(), process: running) { KvmObserverEstablished { at: _, host: _, session: _, attempt: _ } => true  _ => false }
-  let died = kvm_live_standing(journal: KvmJournalText { text: text }, subject: ok_subject(), process: OwnedGone { pid: "4242" })
-  let died_ok = match died { KvmObserverProcessNotRunning { process: p } => match p { OwnedGone { pid: _ } => true  _ => false }  _ => false }
-  let unreadable = match kvm_live_standing(journal: KvmJournalText { text: text }, subject: ok_subject(), process: OwnedUnreadable { pid: "4242", detail: "EACCES" }) { KvmObserverProcessNotRunning { process: _ } => true  _ => false }
-  let stopped = match kvm_live_standing(journal: KvmJournalText { text: concat(text, "1790577679461 2026-09-28T06:41:19.461Z stopped session=released browser=closed\n") }, subject: ok_subject(), process: running) { KvmObserverStopped { at: _ } => true  _ => false }
-  let unread = match kvm_live_standing(journal: KvmJournalUnread { cause: "EISDIR" }, subject: ok_subject(), process: running) { KvmObserverJournalUnread { cause: c } => c == "EISDIR"  _ => false }
-  let refuses = match kvm_handoff_admission_of(start: started(standing: KvmObserverPending), standing: died) { KvmHandoffRefused { cause: c } => string_contains(s: c, pattern: "NOT RUNNING")  _ => false }
+  let running = gunbc.owned_process.OwnedRunning { pid: "4242", start_time: "100" }
+  let quiet_live = match gunbc.machine_intake.megarac_kvm_still.kvm_live_standing(journal: (gunbc.machine_intake.megarac_kvm_still.KvmJournalText { text: text }), subject: ok_subject(), process: running) { gunbc.machine_intake.megarac_kvm_still.KvmObserverEstablished { at: _, host: _, session: _, attempt: _ } => true  _ => false }
+  let died = gunbc.machine_intake.megarac_kvm_still.kvm_live_standing(journal: gunbc.machine_intake.megarac_kvm_still.KvmJournalText { text: text }, subject: ok_subject(), process: gunbc.owned_process.OwnedGone { pid: "4242" })
+  let died_ok = match died { gunbc.machine_intake.megarac_kvm_still.KvmObserverProcessNotRunning { process: p } => match p { gunbc.owned_process.OwnedGone { pid: _ } => true  _ => false }  _ => false }
+  let unreadable = match gunbc.machine_intake.megarac_kvm_still.kvm_live_standing(journal: (gunbc.machine_intake.megarac_kvm_still.KvmJournalText { text: text }), subject: ok_subject(), process: (gunbc.owned_process.OwnedUnreadable { pid: "4242", detail: "EACCES" })) { gunbc.machine_intake.megarac_kvm_still.KvmObserverProcessNotRunning { process: _ } => true  _ => false }
+  let stopped = match gunbc.machine_intake.megarac_kvm_still.kvm_live_standing(journal: (gunbc.machine_intake.megarac_kvm_still.KvmJournalText { text: concat(text, "1790577679461 2026-09-28T06:41:19.461Z stopped session=released browser=closed\n") }), subject: ok_subject(), process: running) { gunbc.machine_intake.megarac_kvm_still.KvmObserverStopped { at: _ } => true  _ => false }
+  let unread = match gunbc.machine_intake.megarac_kvm_still.kvm_live_standing(journal: (gunbc.machine_intake.megarac_kvm_still.KvmJournalUnread { cause: "EISDIR" }), subject: ok_subject(), process: running) { gunbc.machine_intake.megarac_kvm_still.KvmObserverJournalUnread { cause: c } => c == "EISDIR"  _ => false }
+  let refuses = match gunbc.machine_intake.megarac_kvm_still.kvm_handoff_admission_of(start: started(standing: gunbc.machine_intake.megarac_kvm_still.KvmObserverPending), standing: died) { gunbc.machine_intake.megarac_kvm_still.KvmHandoffRefused { cause: c } => string_contains(s: c, pattern: "NOT RUNNING")  _ => false }
   quiet_live && died_ok && unreadable && stopped && unread && refuses
 }
 
@@ -137,19 +103,19 @@ test fn owned_process_observations_are_kept_distinct() -> Bool {
   let rec = "4242 100\n"
   let stat_100 = "4242 (node) S 1 4242 4242 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 1 0 100 12345 67 18446744073709551615\n"
   let stat_200 = "4242 (node) S 1 4242 4242 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 1 0 200 12345 67 18446744073709551615\n"
-  let run = match owned_process_standing_of(record_read_ok: true, record: rec, stat_read_ok: true, stat_not_found: false, stat_error: "", stat: stat_100) { OwnedRunning { pid: _, start_time: _ } => true  _ => false }
-  let gone = match owned_process_standing_of(record_read_ok: true, record: rec, stat_read_ok: false, stat_not_found: true, stat_error: "not found", stat: "") { OwnedGone { pid: _ } => true  _ => false }
-  let unread = match owned_process_standing_of(record_read_ok: true, record: rec, stat_read_ok: false, stat_not_found: false, stat_error: "EACCES", stat: "") { OwnedUnreadable { pid: _, detail: d } => d == "EACCES"  _ => false }
-  let garbled = match owned_process_standing_of(record_read_ok: true, record: rec, stat_read_ok: true, stat_not_found: false, stat_error: "", stat: "garbage") { OwnedUnparseable { pid: _, detail: _ } => true  _ => false }
-  let foreign = match owned_process_standing_of(record_read_ok: true, record: rec, stat_read_ok: true, stat_not_found: false, stat_error: "", stat: stat_200) { OwnedForeign { pid: _, observed_start: o } => o == "200"  _ => false }
+  let run = match gunbc.owned_process.owned_process_standing_of(record_read_ok: true, record: rec, stat_read_ok: true, stat_not_found: false, stat_error: "", stat: stat_100) { gunbc.owned_process.OwnedRunning { pid: _, start_time: _ } => true  _ => false }
+  let gone = match gunbc.owned_process.owned_process_standing_of(record_read_ok: true, record: rec, stat_read_ok: false, stat_not_found: true, stat_error: "not found", stat: "") { gunbc.owned_process.OwnedGone { pid: _ } => true  _ => false }
+  let unread = match gunbc.owned_process.owned_process_standing_of(record_read_ok: true, record: rec, stat_read_ok: false, stat_not_found: false, stat_error: "EACCES", stat: "") { gunbc.owned_process.OwnedUnreadable { pid: _, detail: d } => d == "EACCES"  _ => false }
+  let garbled = match gunbc.owned_process.owned_process_standing_of(record_read_ok: true, record: rec, stat_read_ok: true, stat_not_found: false, stat_error: "", stat: "garbage") { gunbc.owned_process.OwnedUnparseable { pid: _, detail: _ } => true  _ => false }
+  let foreign = match gunbc.owned_process.owned_process_standing_of(record_read_ok: true, record: rec, stat_read_ok: true, stat_not_found: false, stat_error: "", stat: stat_200) { gunbc.owned_process.OwnedForeign { pid: _, observed_start: o } => o == "200"  _ => false }
   run && gone && unread && garbled && foreign
 }
 
 test fn unparseable_stat_causes_are_distinguished() -> Bool {
   let rec = "4242 100\n"
-  let comm = match owned_process_standing_of(record_read_ok: true, record: rec, stat_read_ok: true, stat_not_found: false, stat_error: "", stat: "4242 (node") { OwnedUnparseable { pid: _, detail: d } => d  _ => "" }
-  let short = match owned_process_standing_of(record_read_ok: true, record: rec, stat_read_ok: true, stat_not_found: false, stat_error: "", stat: "4242 (node) S 1") { OwnedUnparseable { pid: _, detail: d } => d  _ => "" }
-  let nonint = match owned_process_standing_of(record_read_ok: true, record: rec, stat_read_ok: true, stat_not_found: false, stat_error: "", stat: "4242 (node) S 1 4242 4242 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 1 0 x 12345 67 18446744073709551615\n") { OwnedUnparseable { pid: _, detail: d } => d  _ => "" }
+  let comm = match gunbc.owned_process.owned_process_standing_of(record_read_ok: true, record: rec, stat_read_ok: true, stat_not_found: false, stat_error: "", stat: "4242 (node") { gunbc.owned_process.OwnedUnparseable { pid: _, detail: d } => d  _ => "" }
+  let short = match gunbc.owned_process.owned_process_standing_of(record_read_ok: true, record: rec, stat_read_ok: true, stat_not_found: false, stat_error: "", stat: "4242 (node) S 1") { gunbc.owned_process.OwnedUnparseable { pid: _, detail: d } => d  _ => "" }
+  let nonint = match gunbc.owned_process.owned_process_standing_of(record_read_ok: true, record: rec, stat_read_ok: true, stat_not_found: false, stat_error: "", stat: "4242 (node) S 1 4242 4242 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 1 0 x 12345 67 18446744073709551615\n") { gunbc.owned_process.OwnedUnparseable { pid: _, detail: d } => d  _ => "" }
   comm != "" && short != "" && nonint != "" && comm != short && comm != nonint && short != nonint
 }
 
@@ -161,120 +127,120 @@ test fn gaps_step_backs_and_unclosed_ends_are_retained() -> Bool {
     "1200000 t3 still seq=3 reason=periodic gen=1 file=still-3.jpg",
     "",
   ], "\n")
-  let gaps = kvm_still_gaps(events: kvm_journal_events(text: text), cadence: second(count: 60), observed_until: "t9")
-  let over = count(filter(gaps, g => match g { KvmGapOverCadence { from: f, to: t, length: l } => f.iso == "t1" && t.iso == "t2" && (millisecond_count(m: l) as Int) == 240000  _ => false }))
-  let back = count(filter(gaps, g => match g { KvmClockStepBack { from: f, to: t } => f.iso == "t2" && t.iso == "t3"  _ => false }))
-  let unclosed = count(filter(gaps, g => match g { KvmFinalGapUnclosed { from: f, observed_until: u } => f.iso == "t3" && u == "t9"  _ => false }))
-  let closed = kvm_still_gaps(events: kvm_journal_events(text: journal_ok), cadence: second(count: 60), observed_until: "t9")
-  over == 1 && back == 1 && unclosed == 1 && count(filter(closed, g => match g { KvmFinalGapUnclosed { from: _, observed_until: _ } => true  _ => false })) == 0
+  let gaps = gunbc.machine_intake.megarac_kvm_still.kvm_still_gaps(events: gunbc.machine_intake.megarac_kvm_still.kvm_journal_events(text: text), cadence: std.measure.second(count: 60), observed_until: "t9")
+  let over = count(filter(gaps, g => match g { gunbc.machine_intake.megarac_kvm_still.KvmGapOverCadence { from: f, to: t, length: l } => f.iso == "t1" && t.iso == "t2" && (std.measure.millisecond_count(m: l) as Int) == 240000  _ => false }))
+  let back = count(filter(gaps, g => match g { gunbc.machine_intake.megarac_kvm_still.KvmClockStepBack { from: f, to: t } => f.iso == "t2" && t.iso == "t3"  _ => false }))
+  let unclosed = count(filter(gaps, g => match g { gunbc.machine_intake.megarac_kvm_still.KvmFinalGapUnclosed { from: f, observed_until: u } => f.iso == "t3" && u == "t9"  _ => false }))
+  let closed = gunbc.machine_intake.megarac_kvm_still.kvm_still_gaps(events: gunbc.machine_intake.megarac_kvm_still.kvm_journal_events(text: journal_ok), cadence: std.measure.second(count: 60), observed_until: "t9")
+  over == 1 && back == 1 && unclosed == 1 && count(filter(closed, g => match g { gunbc.machine_intake.megarac_kvm_still.KvmFinalGapUnclosed { from: _, observed_until: _ } => true  _ => false })) == 0
 }
 
 test fn only_a_read_journal_yields_events() -> Bool {
-  count(kvm_journal_events_of(read: KvmJournalText { text: journal_ok })) == 9
-    && count(kvm_journal_events_of(read: KvmJournalUnread { cause: "EISDIR" })) == 0
-    && count(kvm_journal_events_of(read: KvmJournalAbsent)) == 0
-    && match kvm_journal_event(line: "not a journal line") { KvmJournalUnparsed { line: l } => l == "not a journal line"  _ => false }
+  count(gunbc.machine_intake.megarac_kvm_still.kvm_journal_events_of(read: gunbc.machine_intake.megarac_kvm_still.KvmJournalText { text: journal_ok })) == 9
+    && count(gunbc.machine_intake.megarac_kvm_still.kvm_journal_events_of(read: gunbc.machine_intake.megarac_kvm_still.KvmJournalUnread { cause: "EISDIR" })) == 0
+    && count(gunbc.machine_intake.megarac_kvm_still.kvm_journal_events_of(read: gunbc.machine_intake.megarac_kvm_still.KvmJournalAbsent)) == 0
+    && match gunbc.machine_intake.megarac_kvm_still.kvm_journal_event(line: "not a journal line") { gunbc.machine_intake.megarac_kvm_still.KvmJournalUnparsed { line: l } => l == "not a journal line"  _ => false }
 }
 
 test fn a_still_is_retained_only_when_hash_bound() -> Bool {
   let at = instant(iso: "t")
-  let bound = kvm_retained_still(dir: "artifacts/mtcollins1-boot-kvm-1", at: at, seq: "1", reason: "periodic", file: "still-1.jpg", digest: Sha256FileDigest { digest: sha256_digest(hex: a_digest_hex) })
-  let unbound = kvm_retained_still(dir: "artifacts/mtcollins1-boot-kvm-1", at: at, seq: "1", reason: "periodic", file: "still-1.jpg", digest: Sha256FileDigestUnavailable { path: "x", reason: "sha256sum could not digest the input" })
-  let ok = match bound { KvmStillHashed { at: _, seq: _, reason: _, path: p, digest: d } => d.hex == a_digest_hex && p == "artifacts/mtcollins1-boot-kvm-1/still-1.jpg"  _ => false }
-  let refused = match unbound { KvmStillUnhashed { at: _, seq: _, reason: _, path: _, why: _ } => true  _ => false }
+  let bound = gunbc.machine_intake.megarac_kvm_still.kvm_retained_still(dir: "artifacts/mtcollins1-boot-kvm-1", at: at, seq: "1", reason: "periodic", file: "still-1.jpg", digest: extdeps.tools.sha256sum.Sha256FileDigest { digest: extdeps.crypto.hash.sha256_digest(hex: a_digest_hex) })
+  let unbound = gunbc.machine_intake.megarac_kvm_still.kvm_retained_still(dir: "artifacts/mtcollins1-boot-kvm-1", at: at, seq: "1", reason: "periodic", file: "still-1.jpg", digest: extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: "x", reason: "sha256sum could not digest the input" })
+  let ok = match bound { gunbc.machine_intake.megarac_kvm_still.KvmStillHashed { at: _, seq: _, reason: _, path: p, digest: d } => d.hex == a_digest_hex && p == "artifacts/mtcollins1-boot-kvm-1/still-1.jpg"  _ => false }
+  let refused = match unbound { gunbc.machine_intake.megarac_kvm_still.KvmStillUnhashed { at: _, seq: _, reason: _, path: _, why: _ } => true  _ => false }
   ok && refused
 }
 
-fn admitted(operation: MegaRacOperation) -> AdmittedMegaRacHost? {
-  match megarac_host_admission_for(host: operator_host_mtcollins1 as NonEmptyStr, operation: operation) {
-    MegaRacHostAdmitted { host: h } => Present { value: h }
-    MegaRacHostRefused { cause: _ } => none
+fn admitted(operation: gunbc.host.megarac_operation_standing.MegaRacOperation) -> gunbc.host.megarac_managed_host.AdmittedMegaRacHost? {
+  match gunbc.host.megarac_managed_host.megarac_host_admission_for(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as std.types.NonEmptyStr, operation: operation) {
+    gunbc.host.megarac_managed_host.MegaRacHostAdmitted { host: h } => std.optional.Present { value: h }
+    gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: _ } => none
   }
 }
 
 test fn the_kvm_canvas_still_admits_at_the_read_build_and_no_viewer_start_is_reachable() -> Bool {
-  match admitted(operation: MegaRacKvmCanvasStill) {
-    Absent => false
-    Present { value: h } =>
-      let start = megarac_kvm_observer_start(host: h, dir: "artifacts/mtcollins1-boot-kvm-1", password_file: "/nonexistent", toolchain: BrowserToolchainUnresolved { cause: "witness" }, attempt: "1")
+  match admitted(operation: gunbc.host.megarac_operation_standing.MegaRacKvmCanvasStill) {
+    std.optional.Absent => false
+    std.optional.Present { value: h } =>
+      let start = gunbc.machine_intake.megarac_kvm_still.megarac_kvm_observer_start(host: h, dir: "artifacts/mtcollins1-boot-kvm-1", password_file: "/nonexistent", toolchain: gunbc.runner.runner_browser_toolchain.BrowserToolchainUnresolved { cause: "witness" }, attempt: "1")
       match start {
-        KvmObserverStarted { dir: _, subject: _, standing: _, checked_at: _ } => false
-        KvmObserverNotStarted { reason: r } =>
+        gunbc.machine_intake.megarac_kvm_still.KvmObserverStarted { dir: _, subject: _, standing: _, checked_at: _ } => false
+        gunbc.machine_intake.megarac_kvm_still.KvmObserverNotStarted { reason: r } =>
           string_contains(s: r as String, pattern: "no public KVM client is available to drive")
-          && !kvm_observer_trigger(start: start, order: 1, reason: "witness")
+          && !gunbc.machine_intake.megarac_kvm_still.kvm_observer_trigger(start: start, order: 1, reason: "witness")
       }
   }
 }
 
 test fn a_carrier_admitted_for_virtual_media_does_not_start_the_viewer() -> Bool {
-  match admitted(operation: MegaRacVirtualMediaAttach) {
-    Absent => false
-    Present { value: h } =>
-      match megarac_kvm_observer_start(host: h, dir: "artifacts/mtcollins1-boot-kvm-1", password_file: "/nonexistent", toolchain: BrowserToolchainUnresolved { cause: "witness" }, attempt: "1") {
-        KvmObserverNotStarted { reason: r } => string_contains(s: r as String, pattern: "admitted for another operation")
+  match admitted(operation: gunbc.host.megarac_operation_standing.MegaRacVirtualMediaAttach) {
+    std.optional.Absent => false
+    std.optional.Present { value: h } =>
+      match gunbc.machine_intake.megarac_kvm_still.megarac_kvm_observer_start(host: h, dir: "artifacts/mtcollins1-boot-kvm-1", password_file: "/nonexistent", toolchain: (gunbc.runner.runner_browser_toolchain.BrowserToolchainUnresolved { cause: "witness" }), attempt: "1") {
+        gunbc.machine_intake.megarac_kvm_still.KvmObserverNotStarted { reason: r } => string_contains(s: r as String, pattern: "admitted for another operation")
         _ => false
       }
   }
 }
 
 test fn the_observer_directory_is_retained_with_the_boot_artifacts() -> Bool {
-  starts_with(s: mtcollins1_kvm_observer_dir(attempt: "36335369059"), prefix: mtcollins1_boot_retained_artifact_prefix)
+  starts_with(s: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_kvm_observer_dir(attempt: "36335369059"), prefix: gunbc.machine_intake.mtcollins1_boot_row.mtcollins1_boot_retained_artifact_prefix)
 }
 
 fn kvm_word_line(w: String) -> String { concat("1790000000000 2026-09-30T00:00:00.000Z ", concat(w, " detail=x")) }
 
 test fn the_journal_vocabulary_is_declared_once_and_read_back_by_the_parser() -> Bool {
-  let parsed = !any(kvm_journal_event_words, w => !(match kvm_journal_event(line: kvm_word_line(w: w.word)) { KvmJournalUnparsed { line: _ } => false  _ => true }))
-  let control = match kvm_journal_event(line: kvm_word_line(w: "undeclared-word")) { KvmJournalUnparsed { line: _ } => true  _ => false }
+  let parsed = !any(gunbc.machine_intake.megarac_kvm_still.kvm_journal_event_words, w => !(match gunbc.machine_intake.megarac_kvm_still.kvm_journal_event(line: kvm_word_line(w: w.word)) { gunbc.machine_intake.megarac_kvm_still.KvmJournalUnparsed { line: _ } => false  _ => true }))
+  let control = match gunbc.machine_intake.megarac_kvm_still.kvm_journal_event(line: kvm_word_line(w: "undeclared-word")) { gunbc.machine_intake.megarac_kvm_still.KvmJournalUnparsed { line: _ } => true  _ => false }
   parsed && control
 }
 
-fn kvm_at(ms: Nat) -> KvmInstant {
-  KvmInstant { since_epoch: millisecond(count: ms), iso: "2026-09-30T10:00:00.000Z" }
+fn kvm_at(ms: std.nat.Nat) -> gunbc.machine_intake.megarac_kvm_still.KvmInstant {
+  gunbc.machine_intake.megarac_kvm_still.KvmInstant { since_epoch: std.measure.millisecond(count: ms), iso: "2026-09-30T10:00:00.000Z" }
 }
 
-fn kvm_event_sample() -> List<KvmJournalEvent> {
+fn kvm_event_sample() -> std.types.List<gunbc.machine_intake.megarac_kvm_still.KvmJournalEvent> {
   [
-    KvmJournalEstablished { at: kvm_at(ms: 1790000000001), host: "\"bmc.example\"", session: "7", attempt: "4242", gen: "1" },
-    KvmJournalConnectionRequested { at: kvm_at(ms: 1790000000002) },
-    KvmJournalConnectionRefused { at: kvm_at(ms: 1790000000003) },
-    KvmJournalConnectionOpen { at: kvm_at(ms: 1790000000004), gen: "1" },
-    KvmJournalConnectionLost { at: kvm_at(ms: 1790000000005), gen: "1" },
-    KvmJournalConnectionError { at: kvm_at(ms: 1790000000006), gen: "1", detail: "\"socket hang up\"" },
-    KvmJournalStill { at: kvm_at(ms: 1790000000007), seq: "3", reason: "periodic", file: "still-3.jpg", gen: "1" },
-    KvmJournalAcquisitionFailed { at: kvm_at(ms: 1790000000008), seq: "4", reason: "periodic", cause: KvmNotConnected, gen: "1" },
-    KvmJournalAcquisitionFailed { at: kvm_at(ms: 1790000000009), seq: "5", reason: "periodic", cause: KvmConnectionChangedDuringAcquisition, gen: "2" },
-    KvmJournalAcquisitionFailed { at: kvm_at(ms: 1790000000010), seq: "6", reason: "periodic", cause: KvmCanvasUnreadable { detail: "\"SecurityError: tainted\"" }, gen: "2" },
-    KvmJournalAcquisitionFailed { at: kvm_at(ms: 1790000000011), seq: "7", reason: "periodic", cause: KvmAcquisitionOther { cause: "timeout", detail: "\"x\"" }, gen: "2" },
-    KvmJournalRefused { at: kvm_at(ms: 1790000000012), refusal: KvmSeatBusy { viewer_count: "1" } },
-    KvmJournalRefused { at: kvm_at(ms: 1790000000013), refusal: KvmLoginRefused { detail: "http 401" } },
-    KvmJournalRefused { at: kvm_at(ms: 1790000000014), refusal: KvmNoKvmService },
-    KvmJournalRefused { at: kvm_at(ms: 1790000000015), refusal: KvmNoFrame { detail: "\"no frame in 30000ms\"" } },
-    KvmJournalRefused { at: kvm_at(ms: 1790000000016), refusal: KvmToolchainUnavailable { detail: "\"no chromium\"" } },
-    KvmJournalRefused { at: kvm_at(ms: 1790000000017), refusal: KvmCredentialUnreadable { detail: "\"ENOENT\"" } },
-    KvmJournalRefused { at: kvm_at(ms: 1790000000018), refusal: KvmRefusedOther { cause: "unforeseen", detail: "\"y\"" } },
-    KvmJournalFailed { at: kvm_at(ms: 1790000000019), detail: "\"crash\"" },
-    KvmJournalStopRequested { at: kvm_at(ms: 1790000000020), by: "boot" },
-    KvmJournalSessionRelease { at: kvm_at(ms: 1790000000021), result: "released" },
-    KvmJournalBrowserClose { at: kvm_at(ms: 1790000000022), result: "closed" },
-    KvmJournalStopped { at: kvm_at(ms: 1790000000023), session: "released", browser: "closed" },
-    KvmJournalTriggerScanFailed { at: kvm_at(ms: 1790000000024), detail: "\"EACCES\"" },
-    KvmJournalNavigated { at: kvm_at(ms: 1790000000025), seq: "2", phase: "held", url: "\"https://192.168.1.30/#login\"" },
-    KvmJournalPageConsole { at: kvm_at(ms: 1790000000026), phase: "viewer", level: "error", detail: "\"WebSocket connection to wss://192.168.1.30/kvm failed\"" },
-    KvmJournalPageError { at: kvm_at(ms: 1790000000027), phase: "viewer", detail: "\"TypeError: Cannot read properties of null (reading 'garc')\"" },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalEstablished { at: kvm_at(ms: 1790000000001), host: "\"bmc.example\"", session: "7", attempt: "4242", gen: "1" },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalConnectionRequested { at: kvm_at(ms: 1790000000002) },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalConnectionRefused { at: kvm_at(ms: 1790000000003) },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalConnectionOpen { at: kvm_at(ms: 1790000000004), gen: "1" },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalConnectionLost { at: kvm_at(ms: 1790000000005), gen: "1" },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalConnectionError { at: kvm_at(ms: 1790000000006), gen: "1", detail: "\"socket hang up\"" },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalStill { at: kvm_at(ms: 1790000000007), seq: "3", reason: "periodic", file: "still-3.jpg", gen: "1" },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalAcquisitionFailed { at: kvm_at(ms: 1790000000008), seq: "4", reason: "periodic", cause: gunbc.machine_intake.megarac_kvm_still.KvmNotConnected, gen: "1" },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalAcquisitionFailed { at: kvm_at(ms: 1790000000009), seq: "5", reason: "periodic", cause: gunbc.machine_intake.megarac_kvm_still.KvmConnectionChangedDuringAcquisition, gen: "2" },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalAcquisitionFailed { at: kvm_at(ms: 1790000000010), seq: "6", reason: "periodic", cause: gunbc.machine_intake.megarac_kvm_still.KvmCanvasUnreadable { detail: "\"SecurityError: tainted\"" }, gen: "2" },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalAcquisitionFailed { at: kvm_at(ms: 1790000000011), seq: "7", reason: "periodic", cause: gunbc.machine_intake.megarac_kvm_still.KvmAcquisitionOther { cause: "timeout", detail: "\"x\"" }, gen: "2" },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalRefused { at: kvm_at(ms: 1790000000012), refusal: gunbc.machine_intake.megarac_kvm_still.KvmSeatBusy { viewer_count: "1" } },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalRefused { at: kvm_at(ms: 1790000000013), refusal: gunbc.machine_intake.megarac_kvm_still.KvmLoginRefused { detail: "http 401" } },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalRefused { at: kvm_at(ms: 1790000000014), refusal: gunbc.machine_intake.megarac_kvm_still.KvmNoKvmService },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalRefused { at: kvm_at(ms: 1790000000015), refusal: gunbc.machine_intake.megarac_kvm_still.KvmNoFrame { detail: "\"no frame in 30000ms\"" } },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalRefused { at: kvm_at(ms: 1790000000016), refusal: gunbc.machine_intake.megarac_kvm_still.KvmToolchainUnavailable { detail: "\"no chromium\"" } },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalRefused { at: kvm_at(ms: 1790000000017), refusal: gunbc.machine_intake.megarac_kvm_still.KvmCredentialUnreadable { detail: "\"ENOENT\"" } },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalRefused { at: kvm_at(ms: 1790000000018), refusal: gunbc.machine_intake.megarac_kvm_still.KvmRefusedOther { cause: "unforeseen", detail: "\"y\"" } },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalFailed { at: kvm_at(ms: 1790000000019), detail: "\"crash\"" },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalStopRequested { at: kvm_at(ms: 1790000000020), by: "boot" },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalSessionRelease { at: kvm_at(ms: 1790000000021), result: "released" },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalBrowserClose { at: kvm_at(ms: 1790000000022), result: "closed" },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalStopped { at: kvm_at(ms: 1790000000023), session: "released", browser: "closed" },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalTriggerScanFailed { at: kvm_at(ms: 1790000000024), detail: "\"EACCES\"" },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalNavigated { at: kvm_at(ms: 1790000000025), seq: "2", phase: "held", url: "\"https://192.168.1.30/#login\"" },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalPageConsole { at: kvm_at(ms: 1790000000026), phase: "viewer", level: "error", detail: "\"WebSocket connection to wss://192.168.1.30/kvm failed\"" },
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalPageError { at: kvm_at(ms: 1790000000027), phase: "viewer", detail: "\"TypeError: Cannot read properties of null (reading 'garc')\"" },
   ]
 }
 
-fn rendered(r: KvmJournalRender) -> String {
-  match r { KvmJournalRendered { line: l } => l  KvmJournalRenderRefused { event_word: _, would_write: _ } => "" }
+fn rendered(r: gunbc.machine_intake.megarac_kvm_still.KvmJournalRender) -> String {
+  match r { gunbc.machine_intake.megarac_kvm_still.KvmJournalRendered { line: l } => l  gunbc.machine_intake.megarac_kvm_still.KvmJournalRenderRefused { event_word: _, would_write: _ } => "" }
 }
 
-fn refused(r: KvmJournalRender) -> Bool {
-  match r { KvmJournalRendered { line: _ } => false  KvmJournalRenderRefused { event_word: _, would_write: _ } => true }
+fn refused(r: gunbc.machine_intake.megarac_kvm_still.KvmJournalRender) -> Bool {
+  match r { gunbc.machine_intake.megarac_kvm_still.KvmJournalRendered { line: _ } => false  gunbc.machine_intake.megarac_kvm_still.KvmJournalRenderRefused { event_word: _, would_write: _ } => true }
 }
 
 test fn every_rendered_journal_line_parses_back_to_its_event() -> Bool {
-  all(kvm_event_sample(), e => !refused(r: kvm_journal_line(event: e)) && kvm_journal_event(line: rendered(r: kvm_journal_line(event: e))) == e)
+  all(kvm_event_sample(), e => !refused(r: gunbc.machine_intake.megarac_kvm_still.kvm_journal_line(event: e)) && gunbc.machine_intake.megarac_kvm_still.kvm_journal_event(line: rendered(r: gunbc.machine_intake.megarac_kvm_still.kvm_journal_line(event: e))) == e)
 }
 
 test fn a_written_line_renders_as_the_observer_writes_it() -> Bool {
@@ -282,39 +248,39 @@ test fn a_written_line_renders_as_the_observer_writes_it() -> Bool {
   let lost = "1790577710007 2026-09-28T06:41:50.007Z connection-lost gen=1"
   let refused = "1790577710008 2026-09-28T06:41:50.008Z refused cause=seat-busy viewer_count=1"
   let still = "1790577710009 2026-09-28T06:41:50.009Z still seq=3 reason=periodic gen=1 started_ms=1790577710000 file=still-3.jpg bytes=4096"
-  rendered(r: kvm_journal_line(event: kvm_journal_event(line: established))) == established
-    && rendered(r: kvm_journal_line(event: kvm_journal_event(line: lost))) == lost
-    && rendered(r: kvm_journal_line(event: kvm_journal_event(line: refused))) == refused
-    && rendered(r: kvm_journal_line(event: kvm_journal_event(line: still))) == "1790577710009 2026-09-28T06:41:50.009Z still seq=3 reason=periodic gen=1 file=still-3.jpg"
+  rendered(r: gunbc.machine_intake.megarac_kvm_still.kvm_journal_line(event: gunbc.machine_intake.megarac_kvm_still.kvm_journal_event(line: established))) == established
+    && rendered(r: gunbc.machine_intake.megarac_kvm_still.kvm_journal_line(event: gunbc.machine_intake.megarac_kvm_still.kvm_journal_event(line: lost))) == lost
+    && rendered(r: gunbc.machine_intake.megarac_kvm_still.kvm_journal_line(event: gunbc.machine_intake.megarac_kvm_still.kvm_journal_event(line: refused))) == refused
+    && rendered(r: gunbc.machine_intake.megarac_kvm_still.kvm_journal_line(event: gunbc.machine_intake.megarac_kvm_still.kvm_journal_event(line: still))) == "1790577710009 2026-09-28T06:41:50.009Z still seq=3 reason=periodic gen=1 file=still-3.jpg"
 }
 
 test fn a_navigation_line_reads_back_its_phase_and_whole_url() -> Bool {
   let line = "1790577698650 2026-09-28T06:41:38.650Z navigated seq=2 phase=held url=\"https://192.168.1.30/viewer.html?next=%2Fkvm#login\""
-  match kvm_journal_event(line: line) {
-    KvmJournalNavigated { at: _, seq: n, phase: p, url: u } =>
+  match gunbc.machine_intake.megarac_kvm_still.kvm_journal_event(line: line) {
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalNavigated { at: _, seq: n, phase: p, url: u } =>
       n == "2" && p == "held" && u == "\"https://192.168.1.30/viewer.html?next=%2Fkvm#login\""
-        && rendered(r: kvm_journal_line(event: kvm_journal_event(line: line))) == line
+        && rendered(r: gunbc.machine_intake.megarac_kvm_still.kvm_journal_line(event: gunbc.machine_intake.megarac_kvm_still.kvm_journal_event(line: line))) == line
     _ => false
   }
 }
 
 test fn a_malformed_journal_line_is_unparsed_and_renders_verbatim() -> Bool {
   let bad = "2026-09-30T10:00:00.000Z established host=x session=1 attempt=a gen=1"
-  match kvm_journal_event(line: bad) {
-    KvmJournalUnparsed { line: l } => l == bad && rendered(r: kvm_journal_line(event: kvm_journal_event(line: bad))) == bad
+  match gunbc.machine_intake.megarac_kvm_still.kvm_journal_event(line: bad) {
+    gunbc.machine_intake.megarac_kvm_still.KvmJournalUnparsed { line: l } => l == bad && rendered(r: gunbc.machine_intake.megarac_kvm_still.kvm_journal_line(event: gunbc.machine_intake.megarac_kvm_still.kvm_journal_event(line: bad))) == bad
     _ => false
   }
 }
 
 test fn an_event_no_line_can_carry_is_refused_not_written() -> Bool {
-  refused(r: kvm_journal_line(event: KvmJournalRefused { at: kvm_at(ms: 1790000000100), refusal: KvmLoginRefused { detail: "denied" } }))
-    && refused(r: kvm_journal_line(event: KvmJournalRefused { at: kvm_at(ms: 1790000000101), refusal: KvmNoFrame { detail: "" } }))
-    && refused(r: kvm_journal_line(event: KvmJournalRefused { at: kvm_at(ms: 1790000000102), refusal: KvmRefusedOther { cause: "seat-busy", detail: "\"x\"" } }))
-    && refused(r: kvm_journal_line(event: KvmJournalEstablished { at: kvm_at(ms: 1790000000103), host: "two words", session: "7", attempt: "4242", gen: "1" }))
-    && refused(r: kvm_journal_line(event: KvmJournalStill { at: kvm_at(ms: 1790000000104), seq: "3", reason: "periodic gen=9", file: "still-3.jpg", gen: "1" }))
+  refused(r: gunbc.machine_intake.megarac_kvm_still.kvm_journal_line(event: gunbc.machine_intake.megarac_kvm_still.KvmJournalRefused { at: kvm_at(ms: 1790000000100), refusal: gunbc.machine_intake.megarac_kvm_still.KvmLoginRefused { detail: "denied" } }))
+    && refused(r: gunbc.machine_intake.megarac_kvm_still.kvm_journal_line(event: gunbc.machine_intake.megarac_kvm_still.KvmJournalRefused { at: kvm_at(ms: 1790000000101), refusal: gunbc.machine_intake.megarac_kvm_still.KvmNoFrame { detail: "" } }))
+    && refused(r: gunbc.machine_intake.megarac_kvm_still.kvm_journal_line(event: gunbc.machine_intake.megarac_kvm_still.KvmJournalRefused { at: kvm_at(ms: 1790000000102), refusal: gunbc.machine_intake.megarac_kvm_still.KvmRefusedOther { cause: "seat-busy", detail: "\"x\"" } }))
+    && refused(r: gunbc.machine_intake.megarac_kvm_still.kvm_journal_line(event: gunbc.machine_intake.megarac_kvm_still.KvmJournalEstablished { at: kvm_at(ms: 1790000000103), host: "two words", session: "7", attempt: "4242", gen: "1" }))
+    && refused(r: gunbc.machine_intake.megarac_kvm_still.kvm_journal_line(event: gunbc.machine_intake.megarac_kvm_still.KvmJournalStill { at: kvm_at(ms: 1790000000104), seq: "3", reason: "periodic gen=9", file: "still-3.jpg", gen: "1" }))
 }
 
 test fn free_text_the_grammar_can_carry_is_rendered() -> Bool {
-  let e = KvmJournalConnectionError { at: kvm_at(ms: 1790000000105), gen: "1", detail: "a gen=9 b" }
-  !refused(r: kvm_journal_line(event: e)) && kvm_journal_event(line: rendered(r: kvm_journal_line(event: e))) == e
+  let e = gunbc.machine_intake.megarac_kvm_still.KvmJournalConnectionError { at: kvm_at(ms: 1790000000105), gen: "1", detail: "a gen=9 b" }
+  !refused(r: gunbc.machine_intake.megarac_kvm_still.kvm_journal_line(event: e)) && gunbc.machine_intake.megarac_kvm_still.kvm_journal_event(line: rendered(r: gunbc.machine_intake.megarac_kvm_still.kvm_journal_line(event: e))) == e
 }

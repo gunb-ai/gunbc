@@ -1,22 +1,25 @@
 module v1.compiler.seed_host_policy
 
-import gunbc.test_admission { admit_test_execution_mode, admit_test_source_roots, assess_binary_freshness, binary_freshness_rendered, admit_resolvable_exact_targets, test_selection_batch_route }
-import std.types { String }
-import gunbc.host.memory_policy { stall_window_open, stall_is_page_thrash, memory_bind_check, compile_budget_sufficient, foreign_demand_projection }
-import extdeps.linux.cgroup_v2_memory {
-  CgroupCountResult, CgroupFileRead, CgroupMemoryReadRefusal, CgroupMemorySnapshot,
-  CgroupMemorySnapshotReading, CgroupSwapSnapshot, CgroupSwapSnapshotReading, cgroup_limit_display,
-  cgroup_memory_limits_group, cgroup_memory_read_refusal_text, cgroup_memory_snapshot,
-  cgroup_memory_stat_field, cgroup_memory_stat_keys, cgroup_read_count, cgroup_swap_snapshot,
-}
-import gunbc.test_operands {
-  TestOperandFoldRefusal, FoldPatternRefused, FoldSetFormOutsideEveryUniverse,
-  test_operand_refusal_rendered, test_operand_set_form_refusal_rendered,
+
+data seed_rust_module_inputs: std.types.List<String> = [
+  "extdeps.linux.cgroup_v2_memory",
+  "gunbc.host.memory_policy",
+  "gunbc.invocation_termination",
+  "gunbc.test_admission",
+  "std.effects",
+  "std.roster_frontier",
+  "std.serialization",
+]
+
+fn seed_test_operand_refusal(operand: String, cause: gunbc.test_operands.TestOperandFoldRefusal) -> String {
+  match cause {
+    gunbc.test_operands.FoldPatternRefused { cause: c } => gunbc.test_operands.test_operand_refusal_rendered(operand: operand, cause: c)
+    gunbc.test_operands.FoldSetFormOutsideEveryUniverse { pattern: _ } => gunbc.test_operands.test_operand_set_form_refusal_rendered(operand: operand)
+  }
 }
 
-fn seed_test_operand_refusal(operand: String, cause: TestOperandFoldRefusal) -> String {
-  match cause {
-    FoldPatternRefused { cause: c } => test_operand_refusal_rendered(operand: operand, cause: c)
-    FoldSetFormOutsideEveryUniverse { pattern: _ } => test_operand_set_form_refusal_rendered(operand: operand)
-  }
+test fn seed_host_inputs_are_nonempty_and_distinct() -> Bool {
+  count(seed_rust_module_inputs) > 0
+    && all(seed_rust_module_inputs, name => name != "")
+    && std.algebra.unique(xs: seed_rust_module_inputs, eq: (left, right) => left == right)
 }
