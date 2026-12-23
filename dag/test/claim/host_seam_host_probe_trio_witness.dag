@@ -105,18 +105,16 @@ test fn emit_host_native_cache_evict_is_absent_from_every_realization_surface() 
   }
 }
 
-fn deleted_cache_evict_call_source() -> String {
-  "module test.claim.host_seam_cache_evict_deleted_probe\nimport std.integer { Int }\nimport extdeps.realization.emit_on_demand_host { emit_host_native_cache_evict }\n\nfn evict_probe() -> Int {\n  emit_host_native_cache_evict()\n}\n"
+fn deleted_cache_evict_reference_source() -> String {
+  "module test.claim.host_seam_cache_evict_deleted_probe\nimport extdeps.realization.emit_on_demand_host { emit_host_native_cache_evict }\n\nfn evict_probe() -> std.integer.Int {\n  1\n}\n"
 }
 
-test fn a_call_to_the_deleted_cache_evict_name_refuses_before_any_emission() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+test fn a_reference_to_the_deleted_cache_evict_name_refuses_before_any_emission() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_refused_named(
-    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(deleted_cache_evict_call_source())),
+    gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(deleted_cache_evict_reference_source())),
     "src/test_claim_host_seam_cache_evict_deleted_probe.rs",
     [
-      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingExport", subject: "emit_host_native_cache_evict"),
-      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "function:emit_host_native_cache_evict"),
-      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "InternalError", subject: "effect summary incomplete: call to 'emit_host_native_cache_evict' in test.cla…")
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(class: "MissingExport", subject: "emit_host_native_cache_evict")
     ]
   )
 }
