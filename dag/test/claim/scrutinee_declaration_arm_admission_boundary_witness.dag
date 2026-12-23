@@ -1,0 +1,219 @@
+module test.claim.scrutinee_declaration_arm_admission_boundary_witness
+
+fn sdaw_zero_atom() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^zero } }, children: [])
+}
+
+fn sdaw_binder_atom(name: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: name } }, children: [])
+}
+
+fn sdaw_field(name: v2.std.node.Symbol) -> v2.std.node.Edge {
+  v2.std.node.Edge { label: v2.std.node.Positional, target: sdaw_binder_atom(name: name), declaration: v2.std.node.NotADeclaration }
+}
+
+fn sdaw_owner_qn() -> v2.std.qualified_name.QualifiedName {
+  std.algebra.Cons { head: ^sdaw_owner, tail: std.algebra.Empty }
+}
+
+fn sdaw_variant_qn(variant: v2.std.node.Symbol) -> v2.std.qualified_name.QualifiedName {
+  std.algebra.Cons { head: ^sdaw_owner, tail: std.algebra.Cons { head: variant, tail: std.algebra.Empty } }
+}
+
+fn sdaw_coproduct() -> v2.compiler.infer.InferMatchCoproduct {
+  v2.compiler.infer.InferMatchCoproduct {
+    path: sdaw_owner_qn(),
+    variants: v2.std.node.node_synthetic(
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+      children: [
+        v2.std.node.Edge { label: v2.std.node.Authored { name: ^Up }, target: sdaw_zero_atom(), declaration: v2.std.node.NotADeclaration },
+        v2.std.node.Edge { label: v2.std.node.Authored { name: ^Down }, target: sdaw_zero_atom(), declaration: v2.std.node.NotADeclaration }
+      ]
+    ),
+    instances: std.algebra.Empty
+  }
+}
+
+fn sdaw_pending(site: v2.std.node.PendingOwnerSite, authored: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.pending_owner_reference_node(site: site, authored: authored, occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
+}
+
+fn sdaw_ref(variant: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.qualified_name.declaration_reference_node(qn: sdaw_variant_qn(variant: variant), occurrence_id: std.occurrence_identity.OccurrenceSynthetic)
+}
+
+fn sdaw_ctor_pattern(tag_target: v2.std.node.Node, field_name: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [
+      v2.std.node.core_edge(marker: v2.std.node.ConstructTagEdge, target: tag_target),
+      sdaw_field(name: field_name)
+    ]
+  )
+}
+
+fn sdaw_nested_ctor_pattern(outer_tag: v2.std.node.Node, inner_tag: v2.std.node.Node, field_name: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [
+      v2.std.node.core_edge(marker: v2.std.node.ConstructTagEdge, target: outer_tag),
+      v2.std.node.Edge { label: v2.std.node.Positional, target: sdaw_ctor_pattern(tag_target: inner_tag, field_name: field_name), declaration: v2.std.node.NotADeclaration }
+    ]
+  )
+}
+
+fn sdaw_arm(pattern: v2.std.node.Node) -> v2.std.node.Node {
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [
+      v2.std.node.core_edge(marker: v2.std.node.MatchArmPatternEdge, target: pattern),
+      v2.std.node.core_edge(marker: v2.std.node.MatchArmBodyEdge, target: sdaw_zero_atom())
+    ]
+  )
+}
+
+fn sdaw_is_declaration_reference(node: v2.std.node.Node) -> Bool {
+  match v2.std.qualified_name.declaration_reference_path_optional(node: node) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
+  }
+}
+
+fn sdaw_construct_tag_target(pat: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match std.algebra.list_at_optional(xs: pat.children, index: 0) {
+    std.optional.Present { value: e } =>
+      if v2.std.node.edge_is_core(e: e, marker: v2.std.node.ConstructTagEdge) {
+        std.optional.optional_present(value: e.target)
+      } else {
+        std.optional.optional_absent()
+      }
+    std.optional.Absent => std.optional.optional_absent()
+  }
+}
+
+fn sdaw_admitted_pattern(arm: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.infer.infer_admit_pending_owner_arm(arm: arm, coproduct: sdaw_coproduct()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: admitted, diagnostics: _ } =>
+      match v2.std.node_query.find_core_child(root: admitted, marker: v2.std.node.MatchArmPatternEdge) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: pat, diagnostics: _ } => std.optional.optional_present(value: pat)
+      }
+  }
+}
+
+fn sdaw_admit_fatal_reason(arm: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Symbol> {
+  match v2.compiler.infer.infer_admit_pending_owner_arm(arm: arm, coproduct: sdaw_coproduct()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Rejected { diagnostics: d } => std.optional.optional_present(value: v2.std.diagnostic.diagnostics_fatal_reason(d: d))
+  }
+}
+
+fn sdaw_pending_match_site() -> v2.std.node.Node {
+  let pending = sdaw_pending(site: v2.std.node.ArmNameSite, authored: ^Up)
+  let arm = v2.std.node.node_synthetic(
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
+    children: [
+      v2.std.node.core_edge(marker: v2.std.node.MatchArmPatternEdge, target: pending),
+      v2.std.node.core_edge(marker: v2.std.node.MatchArmBodyEdge, target: sdaw_zero_atom())
+    ]
+  )
+  let scrutinee = sdaw_binder_atom(name: ^d)
+  v2.std.node.node_synthetic(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Match },
+    children: [
+      v2.std.node.Edge { label: v2.std.node.Positional, target: scrutinee, declaration: v2.std.node.NotADeclaration },
+      v2.std.node.Edge { label: v2.std.node.Positional, target: arm, declaration: v2.std.node.NotADeclaration }
+    ]
+  )
+}
+
+test fn sdaw_red_bare_arms_over_annotated_call_scrutinee_admit() -> Bool {
+  let arm = sdaw_arm(pattern: sdaw_ctor_pattern(tag_target: sdaw_pending(site: v2.std.node.ArmNameSite, authored: ^Up), field_name: ^code))
+  match sdaw_admitted_pattern(arm: arm) {
+    std.optional.Absent => false
+    std.optional.Present { value: pat } =>
+      match sdaw_construct_tag_target(pat: pat) {
+        std.optional.Absent => false
+        std.optional.Present { value: tag_target } =>
+          !v2.std.node.pending_owner_reference_optional(node: tag_target)
+            && sdaw_is_declaration_reference(node: tag_target)
+            && std.algebra.length(xs: pat.children) == 2
+      }
+  }
+}
+
+test fn sdaw_red_bare_arms_over_unannotated_local_of_annotated_call_admit() -> Bool {
+  let arm = sdaw_arm(pattern: sdaw_nested_ctor_pattern(outer_tag: sdaw_ref(variant: ^Direction), inner_tag: sdaw_pending(site: v2.std.node.NestedConstructorSite, authored: ^Up), field_name: ^code))
+  match sdaw_admitted_pattern(arm: arm) {
+    std.optional.Absent => false
+    std.optional.Present { value: pat } =>
+      match std.algebra.list_at_optional(xs: pat.children, index: 1) {
+        std.optional.Absent => false
+        std.optional.Present { value: field_edge } =>
+          match sdaw_construct_tag_target(pat: field_edge.target) {
+            std.optional.Absent => false
+            std.optional.Present { value: inner_tag } =>
+              !v2.std.node.pending_owner_reference_optional(node: inner_tag)
+                && sdaw_is_declaration_reference(node: inner_tag)
+          }
+      }
+  }
+}
+
+test fn sdaw_control_imported_arms_still_admit() -> Bool {
+  let pat = sdaw_ctor_pattern(tag_target: sdaw_ref(variant: ^Up), field_name: ^code)
+  match sdaw_admitted_pattern(arm: sdaw_arm(pattern: pat)) {
+    std.optional.Absent => false
+    std.optional.Present { value: rewritten } => v2.std.node.node_equal_ignoring_provenance(a: rewritten, b: pat)
+  }
+}
+
+test fn sdaw_control_qualified_arms_still_admit() -> Bool {
+  let pat = sdaw_ctor_pattern(tag_target: sdaw_ref(variant: ^Down), field_name: ^c2)
+  match sdaw_admitted_pattern(arm: sdaw_arm(pattern: pat)) {
+    std.optional.Absent => false
+    std.optional.Present { value: rewritten } => v2.std.node.node_equal_ignoring_provenance(a: rewritten, b: pat)
+  }
+}
+
+test fn sdaw_control_wildcard_arm_admits_with_bare_arms() -> Bool {
+  let wildcard_arm = sdaw_arm(pattern: sdaw_binder_atom(name: v2.std.node_query.wildcard_pattern_identity()))
+  let pending_arm = sdaw_arm(pattern: sdaw_ctor_pattern(tag_target: sdaw_pending(site: v2.std.node.ArmNameSite, authored: ^Down), field_name: ^code))
+  match v2.compiler.infer.infer_admit_pending_owner_arms(arms: std.algebra.Cons { head: wildcard_arm, tail: std.algebra.Cons { head: pending_arm, tail: std.algebra.Empty } }, coproduct: sdaw_coproduct()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: admitted, diagnostics: _ } =>
+      std.algebra.length(xs: admitted) == 2
+        && match std.algebra.list_at_optional(xs: admitted, index: 0) {
+          std.optional.Present { value: kept_arm } =>
+            match v2.std.node_query.find_core_child(root: kept_arm, marker: v2.std.node.MatchArmPatternEdge) {
+              v2.std.diagnostic.Accepted { value: kept_pat, diagnostics: _ } => v2.std.node_query.is_wildcard_pattern(pattern: kept_pat)
+              v2.std.diagnostic.Rejected { diagnostics: _ } => false
+            }
+          std.optional.Absent => false
+        }
+  }
+}
+
+test fn sdaw_control_same_module_binder_arms_still_admit() -> Bool {
+  let pat = sdaw_ctor_pattern(tag_target: sdaw_ref(variant: ^A), field_name: ^y)
+  match sdaw_admitted_pattern(arm: sdaw_arm(pattern: pat)) {
+    std.optional.Absent => false
+    std.optional.Present { value: rewritten } => v2.std.node.node_equal_ignoring_provenance(a: rewritten, b: pat)
+  }
+}
+
+test fn sdaw_control_non_variant_bare_arm_refuses_not_a_variant() -> Bool {
+  let arm = sdaw_arm(pattern: sdaw_ctor_pattern(tag_target: sdaw_pending(site: v2.std.node.ArmNameSite, authored: ^Sideways), field_name: ^code))
+  match sdaw_admit_fatal_reason(arm: arm) {
+    std.optional.Present { value: r } => r == ^infer_reason_pending_owner_reference_not_a_variant
+    std.optional.Absent => false
+  }
+}
+
+test fn sdaw_control_pending_surviving_infer_refuses_at_lowering() -> Bool {
+  match v2.std.compilers.body_lowering.match_view(site: sdaw_pending_match_site()) {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d) == ^body_view_pending_owner_reference_unadmitted
+  }
+}
