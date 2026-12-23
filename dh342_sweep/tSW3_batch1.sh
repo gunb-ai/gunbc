@@ -44,7 +44,7 @@ for f in "$NAMES" "$CSV" "$SKIP" "$FILES" "$EXPECTED"; do
 done
 test -e "$DIFFD" && { echo "REFUSE diffdir exists"; exit 28; }
 
-timeout 2400 cargo build --manifest-path "$W/Cargo.toml" \
+timeout 1500 cargo build --manifest-path "$W/Cargo.toml" \
   -p v1-compiler --bin gunbc --release > "$LOGD/${STEP_LABEL}_build_${TS}.log" 2>&1
 BUILD_RC=$?
 echo "BUILD_RC=$BUILD_RC"
@@ -77,7 +77,7 @@ run_compile() { # $1=phase(PRE|POST) $2=entry ; echoes rc
   TAG=$(basename "$E" .dag)
   local OUTD="$TD/${PH}_${TAG}"
   mkdir -p "$OUTD"
-  ( cd "$W" && timeout 540 "$BIN" compile --entry "$E" --source-root dag \
+  ( cd "$W" && timeout 840 "$BIN" compile --entry "$E" --source-root dag \
       --source-root src/v2 --target dag --output-dir "$OUTD" ) \
       > "$LOGD/${STEP_LABEL}_${PH}_${TAG}_${TS}.log" 2>&1
   RC=$?
