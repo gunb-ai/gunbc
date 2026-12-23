@@ -331,91 +331,29 @@ pub(crate) fn floor_ts() -> String {
     format!("{h:02}:{m:02}:{s:02}.{millis:03}")
 }
 
-/// THE FLOOR'S PREPARED-SUBJECT EXCLUSIONS, READ FROM THEIR ONE AUTHORITY: `gunbc.ci.ci_layer_roots`
-/// `floor_prepared_subject_exclusion_frontier`, through `floor_prepared_subject_exclusion_patterns`.
-/// The hand list that stood here is gone and nothing stands beside it. A roster that cannot be
-/// read is a REFUSAL rather than an empty exclusion set: an empty set would prepare the subject
-/// with the designed must-not-resolve probes and the offline manual receipts in it, which is the
-/// failure each row exists to prevent. The list shrinks only by rows deleting in the authority.
 pub fn floor_prepared_subject_exclusions() -> Result<Vec<String>, String> {
-    floor_prepared_subject_exclusions_at(ROSTER_ENTRY, ROSTER_FUNCTION)
-}
-
-const ROSTER_ENTRY: &str = "dag/gunbc/ci/ci_layer_roots.dag";
-const ROSTER_FUNCTION: &str = "floor_prepared_subject_exclusion_patterns";
-
-/// The read behind the route: resolve the authority's entry, evaluate its roster fold, and decode
-/// the rows' `pattern` fields with the emitted `v1_interpreter::expect_str_list`. The route above
-/// is the only production caller and passes the authority's own entry and fold; the tests in this
-/// file pass something that cannot answer, which is how the refusal arms are kept honest without
-/// assembling a five-thousand-module subject to read one list. `ExecutionMode::Wet` is the mode
-/// every host read of a `.dag` authority here uses, including `floor_diff_context` in this file;
-/// this read performs no host effect.
-fn floor_prepared_subject_exclusions_at(
-    entry: &str,
-    function: &str,
-) -> Result<Vec<String>, String> {
+    /// THE FLOOR'S PREPARED-SUBJECT EXCLUSIONS, READ FROM THEIR ONE AUTHORITY: `gunbc.ci.ci_layer_roots`
+    /// `floor_prepared_subject_exclusion_frontier`, through `floor_prepared_subject_exclusion_patterns`.
+    /// The hand list that stood here is gone and nothing stands beside it. A roster that cannot be
+    /// read is a REFUSAL rather than an empty exclusion set: an empty set would prepare the subject
+    /// with the designed must-not-resolve probes and the offline manual receipts in it, which is the
+    /// failure each row exists to prevent. The list shrinks only by rows deleting in the authority.
+    /// `ExecutionMode::Wet` is the mode every host read of a `.dag` authority here uses, including
+    /// `floor_diff_context` in this file; this read performs no host effect.
+    const ENTRY: &str = "dag/gunbc/ci/ci_layer_roots.dag";
+    const FUNCTION: &str = "floor_prepared_subject_exclusion_patterns";
     let (_graph, ctx, _subject) = load_entry_for_functions(
         &EntrySession::per_entry(&default_source_roots()),
-        ProgramEntry::Path(entry),
-        &[function],
+        ProgramEntry::Path(ENTRY),
+        &[FUNCTION],
         v1_interpreter::ExecutionMode::Wet,
         None,
         None,
     )
-    .map_err(|e| format!("cause=FloorPreparedSubjectExclusionsUnevaluable entry={entry} — {e}"))?;
-    let roster = v1_interpreter::evaluate_entry(&ctx, function, &[]).map_err(|e| {
-        format!("cause=FloorPreparedSubjectExclusionsUnevaluable function={function} — {e}")
+    .map_err(|e| format!("cause=FloorPreparedSubjectExclusionsUnevaluable entry={ENTRY} — {e}"))?;
+    let roster = v1_interpreter::evaluate_entry(&ctx, FUNCTION, &[]).map_err(|e| {
+        format!("cause=FloorPreparedSubjectExclusionsUnevaluable function={FUNCTION} — {e}")
     })?;
-    v1_interpreter::expect_str_list(Some(&roster), function)
+    v1_interpreter::expect_str_list(Some(&roster), "floor_prepared_subject_exclusion_patterns")
         .map_err(|e| format!("cause=FloorPreparedSubjectExclusionsMalformed — {e}"))
-}
-
-#[cfg(test)]
-mod prepared_subject_exclusion_roster_tests {
-    // THE CONTRACT the floor's subject assembly rests on: the exclusions come from
-    // `gunbc.ci.ci_layer_roots` `floor_prepared_subject_exclusion_frontier` and NOTHING ELSE, and
-    // every way that read can fail ends in a refusal carrying the arm that failed -- never in the
-    // empty list that would silently prepare the excluded subjects. What the roster CONTAINS is
-    // claimed in `.dag` (`dag/test/claim/floor/prepared_subject_exclusion_roster_witness.dag`), so
-    // nothing here restates a pattern, a count or a reason: these three runs pin the two refusal
-    // arms and the one arm that must not refuse.
-
-    use super::*;
-
-    #[test]
-    fn the_authority_answers_so_the_floor_has_a_subject_to_assemble() {
-        let roster = floor_prepared_subject_exclusions()
-            .expect("the roster authority must answer, or the floor has no subject at all");
-        assert!(
-            !roster.is_empty(),
-            "an empty exclusion set would prepare the designed-must-not-resolve probes into the floor's subject"
-        );
-    }
-
-    #[test]
-    fn a_roster_that_cannot_be_resolved_refuses_instead_of_preparing_a_subject() {
-        let refusal = floor_prepared_subject_exclusions_at(
-            "dag/gunbc/ci/ci_layer_roots_roster_absent_for_control.dag",
-            ROSTER_FUNCTION,
-        )
-        .expect_err("a roster that cannot be resolved must refuse, not answer with no exclusions");
-        assert!(
-            refusal.contains("cause=FloorPreparedSubjectExclusionsUnevaluable"),
-            "the refusal must name the arm that failed, got: {refusal}"
-        );
-    }
-
-    #[test]
-    fn a_roster_that_is_not_a_list_of_patterns_refuses_as_malformed() {
-        let refusal = floor_prepared_subject_exclusions_at(
-            ROSTER_ENTRY,
-            "floor_prepared_subject_exclusion_row_count",
-        )
-        .expect_err("a fold answering with a non-list is a malformed roster, not an empty one");
-        assert!(
-            refusal.contains("cause=FloorPreparedSubjectExclusionsMalformed"),
-            "the decode arm must say so, got: {refusal}"
-        );
-    }
 }

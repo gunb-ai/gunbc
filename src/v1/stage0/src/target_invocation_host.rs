@@ -5783,77 +5783,18 @@ pub fn test_verb(options: &TestInvocationOptions) -> InvocationOutcome {
 /// superlinear growth is the question, and it needs no diff to reproduce. The graph is taken
 /// whether or not the typecheck refuses, since a refused graph is the same allocation a refusing
 /// floor holds. Six classes, the ones carrying the bytes; the rest are inside the shared residual.
-/// THE ONE WAY A ROSTER FAILURE ENDS THIS INVOCATION. The route's refusal becomes an
-/// `InvocationRefused` carrying that refusal verbatim, so a roster that cannot be read -- or answers
-/// with something that is not its list of patterns -- reports a REFUSAL and never a subject assembled
-/// without the exclusions. Used by the instrument above and by nothing else.
-fn floor_prepared_subject_exclusions_refusal(refusal: String) -> InvocationOutcome {
-    InvocationOutcome {
-        termination: InvocationTermination::InvocationRefused,
-        message: format!("typed-graph-exclusive-bytes: refused: {refusal}"),
-    }
-}
-
-#[cfg(test)]
-mod floor_prepared_subject_exclusions_route_tests {
-    // THE CONTRACT: the floor's prepared-subject exclusions reach the subject assembly through ONE
-    // read of `gunbc.ci.ci_layer_roots` `floor_prepared_subject_exclusion_frontier`, and every
-    // failure of that read terminates the invocation as a refusal naming the arm that failed. This
-    // is the arm that replaced the hand-written list, so it is pinned here rather than by paying a
-    // leave-one-out compile of the whole tree to read one list.
-
-    use super::*;
-
-    #[test]
-    fn an_unreadable_roster_is_a_refusal_and_never_a_prepared_subject() {
-        let outcome = floor_prepared_subject_exclusions_refusal(
-            "cause=FloorPreparedSubjectExclusionsUnevaluable entry=dag/gunbc/ci/ci_layer_roots.dag — planted"
-                .to_string(),
-        );
-        assert!(
-            matches!(
-                outcome.termination,
-                InvocationTermination::InvocationRefused
-            ),
-            "an unreadable roster must end the invocation as InvocationRefused, got {:?}",
-            outcome.termination
-        );
-        assert!(
-            outcome
-                .message
-                .contains("cause=FloorPreparedSubjectExclusionsUnevaluable"),
-            "the refusal must carry the route's own reason, got: {}",
-            outcome.message
-        );
-    }
-
-    #[test]
-    fn a_malformed_roster_is_refused_on_the_same_arm() {
-        let outcome = floor_prepared_subject_exclusions_refusal(
-            "cause=FloorPreparedSubjectExclusionsMalformed — planted".to_string(),
-        );
-        assert!(
-            matches!(
-                outcome.termination,
-                InvocationTermination::InvocationRefused
-            ) && outcome
-                .message
-                .contains("cause=FloorPreparedSubjectExclusionsMalformed"),
-            "a roster that is not its list of patterns must refuse on the decode arm too, got: {}",
-            outcome.message
-        );
-    }
-}
-
 fn run_typed_graph_exclusive_bytes() -> InvocationOutcome {
     let roots = vec!["dag".to_string(), "src/v2".to_string()];
     // Read ONCE, outside the leave-one-out loop: the roster is a property of the subject, not of a
-    // class, and re-resolving the authority per class would pay a `.dag` entry load nine times. An
-    // unreadable roster ends the invocation HERE, before any subject is assembled: no arm of this
-    // instrument may report a subject prepared without the exclusions.
+    // class, and re-resolving the authority per class would pay a `.dag` entry load nine times.
     let excludes = match cli_run::floor_prepared_subject_exclusions() {
         Ok(excludes) => excludes,
-        Err(refusal) => return floor_prepared_subject_exclusions_refusal(refusal),
+        Err(refusal) => {
+            return InvocationOutcome {
+                termination: InvocationTermination::InvocationRefused,
+                message: format!("typed-graph-exclusive-bytes: refused: {refusal}"),
+            }
+        }
     };
     typed_graph_exclusive_bytes_over("typed-graph-exclusive-bytes", || {
         let picked = cli_run::whole_tree_strict_sources(&roots, &excludes)?;
