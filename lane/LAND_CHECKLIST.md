@@ -170,6 +170,14 @@ Restore BEFORE re-running any leg script if the lane dir is missing:
 Then re-run the two fast self-tests before trusting anything:
 `python3 $L/test_strip_dag_imports.py` (must end `FAILURES: none`) and `python3 $L/t3_classify.py`.
 
+## 12a. Counting my own processes: never pgrep on prompt words
+
+`pgrep -fa 'gunbc test'` matches **this session's own agent process**, because its command line embeds
+the task prompt, which contains those words -- it reported 3 phantom remote clients at 17:12Z. Count by
+exact executable instead: `ps -C gunbc --no-headers | wc -l`, `ps -C ssh`, `ps -C cargo`, `ps -C rustc`,
+plus the ticket count in `heavy-fifo.d/`. Same family as the ls-remote field-order trap: a plausible
+pattern over text you do not control, read as a fact.
+
 ## 12. Known shared-repo noise, do not "repair"
 
 `git fsck --connectivity-only` on the shared repo (git 2.47.3) prints only
