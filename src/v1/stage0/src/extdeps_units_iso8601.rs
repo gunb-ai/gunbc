@@ -2,9 +2,8 @@
 // Source module: extdeps.units.iso8601
 
 pub use crate::extdeps_external_authority::ExternalAuthority;
-use crate::extdeps_uri::UriScheme::Https;
-pub use crate::extdeps_uri::{Uri, UriScheme};
-pub use crate::std_nat::Nat;
+pub use crate::extdeps_uri::UriScheme;
+use crate::extdeps_uri::UriScheme::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -15,8 +14,8 @@ use std::rc::Rc;
 pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "www.iso.org/standard/70907.html".to_string(),
     }),
@@ -26,14 +25,14 @@ pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     CACHED.with(|c: &Rc<ExternalAuthority>| c.clone())
 }
 
-pub fn iso8601_seconds_per_minute() -> Nat {
+pub fn iso8601_seconds_per_minute() -> i64 {
     60
 }
 
-pub fn iso8601_minutes_per_hour() -> Nat {
+pub fn iso8601_minutes_per_hour() -> i64 {
     60
 }
 
-pub fn iso8601_hours_per_day() -> Nat {
+pub fn iso8601_hours_per_day() -> i64 {
     24
 }
