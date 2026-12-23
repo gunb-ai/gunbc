@@ -1,266 +1,226 @@
 module test.claim.compute.remote_build_placement_witness
 
-import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
-import std.optional { Present, Absent }
-import std.nat { Nat }
-import std.retry_law { RetryHintDelay, RetryHintNone }
-import std.measure { second_count }
-import std.algebra { string_contains }
-import product.host_identity { HostIdentity }
-import gunbc.cli_wire { CliWirePrintable, CliWireUnprintable }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_e2d4b7 }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_restricted_compile_user, fleet_posix_compute_ledger_group_gid }
-import gunbc.compute.remote_build_hosts { RemoteBuildServingAccount, remote_build_serving_account }
-import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
-import gunbc.compute.restricted_compile_time_rule { restricted_compile_host_work, restricted_compile_host_work_in, RestrictedCompileHostMeasuring, RestrictedCompileArchitectureWorkRow, RestrictedCompileWorkUnmeasured }
-import gunbc.fabric.fabric_executor_class { executor_host_architecture }
-import extdeps.toolchain.types { X86_64 }
-import gunbc.compute.remote_build_wire {
-  RemoteBuildServeEnding, ServeReady, ServeHostFull, remote_build_serve_answer, remote_build_serve_exit_code, remote_build_serve_header,
-  remote_build_probe_text, remote_build_raw_payload_capability, remote_build_capacity_retry_floor,
-  RemoteBuildSeatReading, remote_build_seat_reading_line,
-}
-import gunbc.compute.remote_build_serve_principal { RemoteBuildServePrincipal, remote_build_serve_principal_account_of }
-import gunbc.compute.remote_build_serve_front_door {
-  RemoteBuildFrontDoorTurn, FrontDoorAnswer, FrontDoorHandOffToChild, remote_build_serve_front_door_turn,
-  RemoteBuildDoorAdmission, DoorAdmitted, DoorNotAdmitted, DoorPoolFull, DoorAttemptNotTaken,
-}
-import gunbc.compute.remote_build {
-  RemoteBuildCandidate, RemoteBuildRequest, RemoteBuildRunSnapshot, RemoteCompileEntry, RemoteBuildAttempt,
-  RemoteBuildHostAnswer, HostCapacityFull, HostCannotServe, HostRouteDoesNotServe,
-  RemoteBuildTryHost, RemoteBuildNoHostAvailable, RemoteBuildAnswered, HostServed, HostNameUnresolved,
-  remote_build_answer_from_exit, remote_build_answer_moves_on,
-  remote_build_candidates, remote_build_execution_requirements, remote_build_host_route_placement_on, remote_build_source_ref,
-}
-import gunbc.compute.remote_build_placement {
-  RemoteBuildSurveyed, SurveyedReady, SurveyedAnswered, RemoteBuildReadyHost, RemoteBuildPlacementOrder,
-  remote_build_survey, remote_build_survey_probe, remote_build_placement_order, remote_build_placed_step, remote_build_placed_passed,
-}
-import gunbc.compute.remote_build_client { RemoteBuildDriven, RemoteBuildWalked, remote_build_rewalked, remote_build_request_result_of_driven, remote_build_request_result_json, remote_build_no_capacity_wait, ReattachNotOpened }
-import extdeps.languages.json.emit { serialize_json }
-import extdeps.ssh.session { openssh_unresolved_hostname, ssh_client_error_exit_status }
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
 
 data w_group_file: String = "briansrls:x:1000:\ngunbc-compile:x:1007:\nkvm:x:993:\ngunbc-compute:x:1006:briansrls,gunbc-compile\ndocker:x:998:\n"
 
-fn w_principal() -> RemoteBuildServePrincipal {
-  remote_build_serve_principal_account_of(
-    account: remote_build_serving_account(host: operator_host_srv3),
-    status: join(["Name:\tgunbc\nUid:\t", to_string(value: fleet_posix_restricted_compile_user.uid), "\t", to_string(value: fleet_posix_restricted_compile_user.uid), "\t", to_string(value: fleet_posix_restricted_compile_user.uid), "\t", to_string(value: fleet_posix_restricted_compile_user.uid), "\nGroups:\t", to_string(value: fleet_posix_restricted_compile_user.uid), " ", to_string(value: fleet_posix_compute_ledger_group_gid), "\n"], ""),
+fn w_principal() -> gunbc.compute.remote_build_serve_principal.RemoteBuildServePrincipal {
+  gunbc.compute.remote_build_serve_principal.remote_build_serve_principal_account_of(
+    account: gunbc.compute.remote_build_hosts.remote_build_serving_account(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
+    status: join(["Name:\tgunbc\nUid:\t", to_string(value: gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.uid), "\t", to_string(value: gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.uid), "\t", to_string(value: gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.uid), "\t", to_string(value: gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.uid), "\nGroups:\t", to_string(value: gunbc.fleet.fleet_posix_accounts.fleet_posix_restricted_compile_user.uid), " ", to_string(value: gunbc.fleet.fleet_posix_accounts.fleet_posix_compute_ledger_group_gid), "\n"], ""),
     group_file: w_group_file,
   )
 }
 
-fn w_door_probe(host: HostIdentity, admission: RemoteBuildDoorAdmission) -> RemoteBuildFrontDoorTurn {
-  remote_build_serve_front_door_turn(
+fn w_door_probe(host: product.host_identity.HostIdentity, admission: gunbc.compute.remote_build_serve_front_door.RemoteBuildDoorAdmission) -> gunbc.compute.remote_build_serve_front_door.RemoteBuildFrontDoorTurn {
+  gunbc.compute.remote_build_serve_front_door.remote_build_serve_front_door_turn(
     host: host as String,
     serve_binary: "/opt/gunbc/bin/gunbc",
     repo_root: "/opt/gunbc/gunbc",
     leg_ceiling: "900", command_seconds: "932",
     accept_instant: "1700000000",
-    raw_command: Present { value: remote_build_probe_text as String },
+    raw_command: std.optional.Present { value: gunbc.compute.remote_build_wire.remote_build_probe_text as String },
     principal: w_principal(),
     ask_admission: (_, _) => admission,
-    open_attempt: (_, _) => DoorAttemptNotTaken { refusal: DoorPoolFull { held: 0, seats: 0 } },
+    open_attempt: (_, _) => gunbc.compute.remote_build_serve_front_door.DoorAttemptNotTaken { refusal: gunbc.compute.remote_build_serve_front_door.DoorPoolFull { held: 0, seats: 0 } },
   )
 }
 
-fn w_candidate(host: HostIdentity) -> RemoteBuildCandidate {
-  match remote_build_candidates() |> filter(c => c.host == host) |> first {
-    Present { value: c } => c
-    Absent => RemoteBuildCandidate { host: host, instance: remote_build_serving_instance(host: host) }
+fn w_candidate(host: product.host_identity.HostIdentity) -> gunbc.compute.remote_build.RemoteBuildCandidate {
+  match gunbc.compute.remote_build.remote_build_candidates() |> filter(c => c.host == host) |> first {
+    std.optional.Present { value: c } => c
+    std.optional.Absent => gunbc.compute.remote_build.RemoteBuildCandidate { host: host, instance: gunbc.compute.remote_build_serving_identity.remote_build_serving_instance(host: host) }
   }
 }
 
-fn w_surveyed_through_the_door(host: HostIdentity, admission: RemoteBuildDoorAdmission) -> RemoteBuildSurveyed {
+fn w_surveyed_through_the_door(host: product.host_identity.HostIdentity, admission: gunbc.compute.remote_build_serve_front_door.RemoteBuildDoorAdmission) -> gunbc.compute.remote_build_placement.RemoteBuildSurveyed {
   match w_door_probe(host: host, admission: admission) {
-    FrontDoorAnswer { ending, detail } =>
-      match remote_build_serve_answer(ending: ending, text: detail) {
-        CliWirePrintable { bytes, exit: _ } => remote_build_survey_probe(candidate: w_candidate(host: host), exit_code: remote_build_serve_exit_code(e: ending), stdout: bytes, stderr: "")
-        CliWireUnprintable { cause } => SurveyedAnswered { attempt: RemoteBuildAttempt { host: host, answer: HostCannotServe { detail: cause as String } } }
+    gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending, detail } =>
+      match gunbc.compute.remote_build_wire.remote_build_serve_answer(ending: ending, text: detail) {
+        gunbc.cli_wire.CliWirePrintable { bytes, exit: _ } => gunbc.compute.remote_build_placement.remote_build_survey_probe(candidate: w_candidate(host: host), exit_code: gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: ending), stdout: bytes, stderr: "")
+        gunbc.cli_wire.CliWireUnprintable { cause } => gunbc.compute.remote_build_placement.SurveyedAnswered { attempt: gunbc.compute.remote_build.RemoteBuildAttempt { host: host, answer: gunbc.compute.remote_build.HostCannotServe { detail: cause as String } } }
       }
-    FrontDoorHandOffToChild { hand_off: _, attempt: _ } => SurveyedAnswered { attempt: RemoteBuildAttempt { host: host, answer: HostCannotServe { detail: "the probe was handed to a child" } } }
+    gunbc.compute.remote_build_serve_front_door.FrontDoorHandOffToChild { hand_off: _, attempt: _ } => gunbc.compute.remote_build_placement.SurveyedAnswered { attempt: gunbc.compute.remote_build.RemoteBuildAttempt { host: host, answer: gunbc.compute.remote_build.HostCannotServe { detail: "the probe was handed to a child" } } }
   }
 }
 
-fn w_ready_body(host: HostIdentity, line: String) -> RemoteBuildSurveyed {
-  remote_build_survey_probe(
+fn w_ready_body(host: product.host_identity.HostIdentity, line: String) -> gunbc.compute.remote_build_placement.RemoteBuildSurveyed {
+  gunbc.compute.remote_build_placement.remote_build_survey_probe(
     candidate: w_candidate(host: host),
-    exit_code: remote_build_serve_exit_code(e: ServeReady),
-    stdout: join([remote_build_serve_header(e: ServeReady), "remote-build: the front door is ready", remote_build_raw_payload_capability(), line], "\n"),
+    exit_code: gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: gunbc.compute.remote_build_wire.ServeReady),
+    stdout: join([gunbc.compute.remote_build_wire.remote_build_serve_header(e: gunbc.compute.remote_build_wire.ServeReady), "remote-build: the front door is ready", gunbc.compute.remote_build_wire.remote_build_raw_payload_capability(), line], "\n"),
     stderr: "",
   )
 }
 
-fn w_order_hosts(p: RemoteBuildPlacementOrder) -> List<String> {
+fn w_order_hosts(p: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder) -> std.types.List<String> {
   p.order |> map(c => c.host as String)
 }
 
-fn w_set_aside_full(p: RemoteBuildPlacementOrder, host: HostIdentity) -> Bool {
-  p.set_aside |> any(a => a.host == host && match a.answer { HostCapacityFull { detail: _, retry: _ } => true  _ => false })
+fn w_set_aside_full(p: gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder, host: product.host_identity.HostIdentity) -> Bool {
+  p.set_aside |> any(a => a.host == host && match a.answer { gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => true  _ => false })
 }
 
 test fn the_door_answers_its_probe_with_its_own_seat_reading_and_the_client_places_on_it() -> Bool {
-  match w_door_probe(host: operator_host_srv3, admission: DoorAdmitted { held: 2, seats: 6 }) {
-    FrontDoorAnswer { ending: ServeReady, detail } =>
-      string_contains(s: detail, pattern: remote_build_seat_reading_line(reading: RemoteBuildSeatReading { held: 2, seats: 6 }))
-        && match w_surveyed_through_the_door(host: operator_host_srv3, admission: DoorAdmitted { held: 2, seats: 6 }) {
-             SurveyedReady { ready } => ready.candidate.host == operator_host_srv3 && ready.reading.held == 2 && ready.reading.seats == 6
-             SurveyedAnswered { attempt: _ } => false
+  match w_door_probe(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, admission: (gunbc.compute.remote_build_serve_front_door.DoorAdmitted { held: 2, seats: 6 })) {
+    gunbc.compute.remote_build_serve_front_door.FrontDoorAnswer { ending: gunbc.compute.remote_build_wire.ServeReady, detail } =>
+      std.algebra.string_contains(s: detail, pattern: gunbc.compute.remote_build_wire.remote_build_seat_reading_line(reading: gunbc.compute.remote_build_wire.RemoteBuildSeatReading { held: 2, seats: 6 }))
+        && match w_surveyed_through_the_door(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, admission: (gunbc.compute.remote_build_serve_front_door.DoorAdmitted { held: 2, seats: 6 })) {
+             gunbc.compute.remote_build_placement.SurveyedReady { ready } => ready.candidate.host == gunbc.fleet.fleet_host_identity.operator_host_74c35a && ready.reading.held == 2 && ready.reading.seats == 6
+             gunbc.compute.remote_build_placement.SurveyedAnswered { attempt: _ } => false
            }
     _ => false
   }
 }
 
-fn w_unread(s: RemoteBuildSurveyed, pattern: String) -> Bool {
+fn w_unread(s: gunbc.compute.remote_build_placement.RemoteBuildSurveyed, pattern: String) -> Bool {
   match s {
-    SurveyedAnswered { attempt } => match attempt.answer { HostCannotServe { detail } => string_contains(s: detail, pattern: pattern)  _ => false }
-    SurveyedReady { ready: _ } => false
+    gunbc.compute.remote_build_placement.SurveyedAnswered { attempt } => match attempt.answer { gunbc.compute.remote_build.HostCannotServe { detail } => std.algebra.string_contains(s: detail, pattern: pattern)  _ => false }
+    gunbc.compute.remote_build_placement.SurveyedReady { ready: _ } => false
   }
 }
 
 test fn a_ready_probe_without_a_seat_reading_is_not_placed_and_says_why() -> Bool {
-  let stale = remote_build_survey_probe(
-    candidate: w_candidate(host: operator_host_srv3),
-    exit_code: remote_build_serve_exit_code(e: ServeReady),
-    stdout: join([remote_build_serve_header(e: ServeReady), "remote-build: the front door is ready", remote_build_raw_payload_capability()], "\n"),
+  let stale = gunbc.compute.remote_build_placement.remote_build_survey_probe(
+    candidate: w_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a),
+    exit_code: gunbc.compute.remote_build_wire.remote_build_serve_exit_code(e: gunbc.compute.remote_build_wire.ServeReady),
+    stdout: join([gunbc.compute.remote_build_wire.remote_build_serve_header(e: gunbc.compute.remote_build_wire.ServeReady), "remote-build: the front door is ready", gunbc.compute.remote_build_wire.remote_build_raw_payload_capability()], "\n"),
     stderr: "",
   )
-  let doubled = w_ready_body(host: operator_host_srv3, line: "seats 0 2\nseats 0 2")
-  let overheld = w_ready_body(host: operator_host_srv3, line: "seats 3 2")
+  let doubled = w_ready_body(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, line: "seats 0 2\nseats 0 2")
+  let overheld = w_ready_body(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, line: "seats 3 2")
   w_unread(s: stale, pattern: "seat reading is unread")
     && w_unread(s: doubled, pattern: "more than one seat reading")
     && w_unread(s: overheld, pattern: "more seats than the pool has")
-    && count(remote_build_placement_order(surveyed: [stale, doubled, overheld]).order) == 0
+    && count(gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [stale, doubled, overheld]).order) == 0
 }
 
 type WSeatRow {
-  host: HostIdentity
-  held: Nat
-  seats: Nat
+  host: product.host_identity.HostIdentity
+  held: std.nat.Nat
+  seats: std.nat.Nat
 }
 
-fn w_survey_rows(rows: List<WSeatRow>) -> List<RemoteBuildSurveyed> {
-  rows |> map(r => w_surveyed_through_the_door(host: r.host, admission: if r.held < r.seats { DoorAdmitted { held: r.held, seats: r.seats } } else { DoorNotAdmitted { refusal: DoorPoolFull { held: r.held, seats: r.seats } } }))
+fn w_survey_rows(rows: std.types.List<WSeatRow>) -> std.types.List<gunbc.compute.remote_build_placement.RemoteBuildSurveyed> {
+  rows |> map(r => w_surveyed_through_the_door(host: r.host, admission: if r.held < r.seats { gunbc.compute.remote_build_serve_front_door.DoorAdmitted { held: r.held, seats: r.seats } } else { gunbc.compute.remote_build_serve_front_door.DoorNotAdmitted { refusal: gunbc.compute.remote_build_serve_front_door.DoorPoolFull { held: r.held, seats: r.seats } } }))
 }
 
-fn w_place_once(rows: List<WSeatRow>) -> List<WSeatRow> {
-  match remote_build_placement_order(surveyed: w_survey_rows(rows: rows)).order |> first {
-    Absent => rows
-    Present { value: chosen } => rows |> map(r => if r.host == chosen.host { WSeatRow { host: r.host, held: r.held + 1, seats: r.seats } } else { r })
+fn w_place_once(rows: std.types.List<WSeatRow>) -> std.types.List<WSeatRow> {
+  match gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: w_survey_rows(rows: rows)).order |> first {
+    std.optional.Absent => rows
+    std.optional.Present { value: chosen } => rows |> map(r => if r.host == chosen.host { WSeatRow { host: r.host, held: r.held + 1, seats: r.seats } } else { r })
   }
 }
 
-fn w_first_choice(rows: List<WSeatRow>) -> String {
-  match remote_build_placement_order(surveyed: w_survey_rows(rows: rows)).order |> first {
-    Absent => ""
-    Present { value: c } => c.host as String
+fn w_first_choice(rows: std.types.List<WSeatRow>) -> String {
+  match gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: w_survey_rows(rows: rows)).order |> first {
+    std.optional.Absent => ""
+    std.optional.Present { value: c } => c.host as String
   }
 }
 
 test fn requests_reach_srv4_while_srv3_still_has_free_seats() -> Bool {
   let idle = [
-    WSeatRow { host: operator_host_srv3, held: 0, seats: 3 },
-    WSeatRow { host: operator_host_srv4, held: 0, seats: 1 },
+    WSeatRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, held: 0, seats: 3 },
+    WSeatRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, held: 0, seats: 1 },
   ]
   let one = w_place_once(rows: idle)
   let two = w_place_once(rows: one)
   let three = w_place_once(rows: two)
   [w_first_choice(rows: idle), w_first_choice(rows: one), w_first_choice(rows: two), w_first_choice(rows: three)]
-    == [operator_host_srv3 as String, operator_host_srv4 as String, operator_host_srv3 as String, operator_host_srv3 as String]
+    == [gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String, gunbc.fleet.fleet_host_identity.operator_host_74c35a as String, gunbc.fleet.fleet_host_identity.operator_host_74c35a as String]
 }
 
 test fn every_ready_host_is_ranked_once_and_the_walk_sends_in_that_order() -> Bool {
-  let placed = remote_build_placement_order(surveyed: w_survey_rows(rows: [
-    WSeatRow { host: operator_host_srv3, held: 1, seats: 2 },
-    WSeatRow { host: operator_host_srv4, held: 0, seats: 1 },
+  let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: w_survey_rows(rows: [
+    WSeatRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, held: 1, seats: 2 },
+    WSeatRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, held: 0, seats: 1 },
   ]))
-  w_order_hosts(p: placed) == [operator_host_srv4 as String, operator_host_srv3 as String]
+  w_order_hosts(p: placed) == [gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String, gunbc.fleet.fleet_host_identity.operator_host_74c35a as String]
     && count(placed.set_aside) == 0
-    && match remote_build_placed_step(placement: placed, sends: [RemoteBuildAttempt { host: operator_host_srv4, answer: HostCapacityFull { detail: "raced", retry: RetryHintNone } }]) {
-         RemoteBuildTryHost { candidate } => candidate.host == operator_host_srv3
+    && match gunbc.compute.remote_build_placement.remote_build_placed_step(placement: placed, sends: [(gunbc.compute.remote_build.RemoteBuildAttempt { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, answer: (gunbc.compute.remote_build.HostCapacityFull { detail: "raced", retry: std.retry_law.RetryHintNone }) })]) {
+         gunbc.compute.remote_build.RemoteBuildTryHost { candidate } => candidate.host == gunbc.fleet.fleet_host_identity.operator_host_74c35a
          _ => false
        }
-    && match remote_build_placed_step(placement: placed, sends: [RemoteBuildAttempt { host: operator_host_srv4, answer: HostServed { receipt: "{}" } }]) {
-         RemoteBuildAnswered { host, answer: _ } => host == operator_host_srv4
+    && match gunbc.compute.remote_build_placement.remote_build_placed_step(placement: placed, sends: [(gunbc.compute.remote_build.RemoteBuildAttempt { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, answer: (gunbc.compute.remote_build.HostServed { receipt: "{}" }) })]) {
+         gunbc.compute.remote_build.RemoteBuildAnswered { host, answer: _ } => host == gunbc.fleet.fleet_host_identity.operator_host_ab7230
          _ => false
        }
 }
 
 test fn a_full_host_is_skipped_and_kept_for_the_capacity_wait() -> Bool {
-  let placed = remote_build_placement_order(surveyed: w_survey_rows(rows: [
-    WSeatRow { host: operator_host_srv3, held: 2, seats: 2 },
-    WSeatRow { host: operator_host_srv4, held: 0, seats: 1 },
+  let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: w_survey_rows(rows: [
+    WSeatRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, held: 2, seats: 2 },
+    WSeatRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, held: 0, seats: 1 },
   ]))
-  let full_retry = placed.set_aside |> any(a => a.host == operator_host_srv3 && match a.answer {
-    HostCapacityFull { detail: _, retry: RetryHintDelay { delay } } => second_count(s: delay) == second_count(s: remote_build_capacity_retry_floor)
+  let full_retry = placed.set_aside |> any(a => a.host == gunbc.fleet.fleet_host_identity.operator_host_74c35a && match a.answer {
+    gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: std.retry_law.RetryHintDelay { delay } } => std.measure.second_count(s: delay) == std.measure.second_count(s: gunbc.compute.remote_build_wire.remote_build_capacity_retry_floor)
     _ => false
   })
-  let all_full = remote_build_placement_order(surveyed: w_survey_rows(rows: [
-    WSeatRow { host: operator_host_srv3, held: 2, seats: 2 },
-    WSeatRow { host: operator_host_srv4, held: 1, seats: 1 },
+  let all_full = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: w_survey_rows(rows: [
+    WSeatRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, held: 2, seats: 2 },
+    WSeatRow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, held: 1, seats: 1 },
   ]))
-  let contradicted = remote_build_placement_order(surveyed: [w_ready_body(host: operator_host_srv4, line: "seats 1 1")])
-  w_order_hosts(p: placed) == [operator_host_srv4 as String]
+  let contradicted = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [w_ready_body(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, line: "seats 1 1")])
+  w_order_hosts(p: placed) == [gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String]
     && full_retry
     && count(all_full.order) == 0
-    && match remote_build_placed_step(placement: all_full, sends: []) {
-         RemoteBuildNoHostAvailable { attempts } => count(attempts) == 2 && w_set_aside_full(p: all_full, host: operator_host_srv3) && w_set_aside_full(p: all_full, host: operator_host_srv4)
+    && match gunbc.compute.remote_build_placement.remote_build_placed_step(placement: all_full, sends: []) {
+         gunbc.compute.remote_build.RemoteBuildNoHostAvailable { attempts } => count(attempts) == 2 && w_set_aside_full(p: all_full, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) && w_set_aside_full(p: all_full, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
          _ => false
        }
     && count(contradicted.order) == 0
-    && w_set_aside_full(p: contradicted, host: operator_host_srv4)
+    && w_set_aside_full(p: contradicted, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
 }
 
-fn w_commit() -> GitObjectId? {
-  git_object_id_from_untagged_hex(hex: "0123456789abcdef0123456789abcdef01234567")
+fn w_commit() -> extdeps.git.object_store.GitObjectId? {
+  extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "0123456789abcdef0123456789abcdef01234567")
 }
 
-fn w_request() -> RemoteBuildRequest? {
+fn w_request() -> gunbc.compute.remote_build.RemoteBuildRequest? {
   match w_commit() {
-    Absent => none
-    Present { value: c } =>
-      match remote_build_source_ref(id: "0123456789abcdef0123456789abcdef01234567.1763200000123") {
-        Absent => none
-        Present { value: source } => Present { value: RemoteBuildRequest {
-          snapshot: RemoteBuildRunSnapshot { worktree_commit: c, tree: c, parentless: c },
-          source: source, operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath },
-          requirements: remote_build_execution_requirements(architecture: none),
+    std.optional.Absent => none
+    std.optional.Present { value: c } =>
+      match gunbc.compute.remote_build.remote_build_source_ref(id: "0123456789abcdef0123456789abcdef01234567.1763200000123") {
+        std.optional.Absent => none
+        std.optional.Present { value: source } => std.optional.Present { value: gunbc.compute.remote_build.RemoteBuildRequest {
+          snapshot: gunbc.compute.remote_build.RemoteBuildRunSnapshot { worktree_commit: c, tree: c, parentless: c },
+          source: source, operation: gunbc.compute.remote_build.RemoteCompileEntry { entry: "dag/x.dag" as std.types.FilePath },
+          requirements: gunbc.compute.remote_build.remote_build_execution_requirements(architecture: none),
         } }
       }
   }
 }
 
 test fn a_measuring_host_is_never_placed_by_a_walk_even_with_the_most_free_seats() -> Bool {
-  let supplied_measuring = restricted_compile_host_work_in(
-    table: [RestrictedCompileArchitectureWorkRow { architecture: X86_64, work: RestrictedCompileWorkUnmeasured { read_obligation: "a supplied unmeasured x86_64 row: the walk must set its host aside whatever its seats read" } }],
-    host: operator_host_e2d4b7,
-    architecture: executor_host_architecture(host: operator_host_e2d4b7),
+  let supplied_measuring = gunbc.compute.restricted_compile_time_rule.restricted_compile_host_work_in(
+    table: [gunbc.compute.restricted_compile_time_rule.RestrictedCompileArchitectureWorkRow { architecture: extdeps.toolchain.types.X86_64, work: gunbc.compute.restricted_compile_time_rule.RestrictedCompileWorkUnmeasured { read_obligation: "a supplied unmeasured x86_64 row: the walk must set its host aside whatever its seats read" } }],
+    host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7,
+    architecture: gunbc.fabric.fabric_executor_class.executor_host_architecture(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7),
   )
   let measuring = match supplied_measuring {
-    RestrictedCompileHostMeasuring { host: _, architecture: _, read_obligation: _ } => true
+    gunbc.compute.restricted_compile_time_rule.RestrictedCompileHostMeasuring { host: _, architecture: _, read_obligation: _ } => true
     _ => false
   }
-  let rostered_measuring = remote_build_candidates() |> any(c => match restricted_compile_host_work(host: c.host) {
-    RestrictedCompileHostMeasuring { host: _, architecture: _, read_obligation: _ } => true
+  let rostered_measuring = gunbc.compute.remote_build.remote_build_candidates() |> any(c => match gunbc.compute.restricted_compile_time_rule.restricted_compile_host_work(host: c.host) {
+    gunbc.compute.restricted_compile_time_rule.RestrictedCompileHostMeasuring { host: _, architecture: _, read_obligation: _ } => true
     _ => false
   })
   match w_request() {
-    Absent => false
-    Present { value: request } => {
-      let surveyed = remote_build_survey(
-        candidates: [w_candidate(host: operator_host_srv3), w_candidate(host: operator_host_e2d4b7)],
-        refuse: c => remote_build_host_route_placement_on(request: request, host: c.host, restricted: true, work: if c.host == operator_host_e2d4b7 { supplied_measuring } else { restricted_compile_host_work(host: c.host) }),
-        probe: c => if c.host == operator_host_e2d4b7 {
-          SurveyedReady { ready: RemoteBuildReadyHost { candidate: c, reading: RemoteBuildSeatReading { held: 0, seats: 8 } } }
+    std.optional.Absent => false
+    std.optional.Present { value: request } => {
+      let surveyed = gunbc.compute.remote_build_placement.remote_build_survey(
+        candidates: [w_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), w_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)],
+        refuse: c => gunbc.compute.remote_build.remote_build_host_route_placement_on(request: request, host: c.host, restricted: true, work: if c.host == gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 { supplied_measuring } else { gunbc.compute.restricted_compile_time_rule.restricted_compile_host_work(host: c.host) }),
+        probe: c => if c.host == gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 {
+          gunbc.compute.remote_build_placement.SurveyedReady { ready: gunbc.compute.remote_build_placement.RemoteBuildReadyHost { candidate: c, reading: gunbc.compute.remote_build_wire.RemoteBuildSeatReading { held: 0, seats: 8 } } }
         } else {
-          w_surveyed_through_the_door(host: c.host, admission: DoorAdmitted { held: 1, seats: 2 })
+          w_surveyed_through_the_door(host: c.host, admission: gunbc.compute.remote_build_serve_front_door.DoorAdmitted { held: 1, seats: 2 })
         },
       )
-      let placed = remote_build_placement_order(surveyed: surveyed)
+      let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: surveyed)
       measuring && !rostered_measuring
-        && w_order_hosts(p: placed) == [operator_host_srv3 as String]
-        && placed.set_aside |> any(a => a.host == operator_host_e2d4b7 && match a.answer { HostRouteDoesNotServe { detail: _ } => true  _ => false })
+        && w_order_hosts(p: placed) == [gunbc.fleet.fleet_host_identity.operator_host_74c35a as String]
+        && placed.set_aside |> any(a => a.host == gunbc.fleet.fleet_host_identity.operator_host_e2d4b7 && match a.answer { gunbc.compute.remote_build.HostRouteDoesNotServe { detail: _ } => true  _ => false })
     }
   }
 }
@@ -271,80 +231,80 @@ fn w_unresolved_stderr() -> String {
   join(["ssh: Could not resolve hostname ", w_unresolvable_name, ": Name or service not known\r\n"], "")
 }
 
-fn w_unresolved_probe(host: HostIdentity) -> RemoteBuildSurveyed {
-  remote_build_survey_probe(candidate: w_candidate(host: host), exit_code: ssh_client_error_exit_status, stdout: "", stderr: w_unresolved_stderr())
+fn w_unresolved_probe(host: product.host_identity.HostIdentity) -> gunbc.compute.remote_build_placement.RemoteBuildSurveyed {
+  gunbc.compute.remote_build_placement.remote_build_survey_probe(candidate: w_candidate(host: host), exit_code: extdeps.ssh.session.ssh_client_error_exit_status, stdout: "", stderr: w_unresolved_stderr())
 }
 
-fn w_names_unresolved(a: RemoteBuildAttempt, host: HostIdentity) -> Bool {
-  a.host == host && match a.answer { HostNameUnresolved { name, detail } => name == w_unresolvable_name && string_contains(s: detail, pattern: w_unresolvable_name)  _ => false }
+fn w_names_unresolved(a: gunbc.compute.remote_build.RemoteBuildAttempt, host: product.host_identity.HostIdentity) -> Bool {
+  a.host == host && match a.answer { gunbc.compute.remote_build.HostNameUnresolved { name, detail } => name == w_unresolvable_name && std.algebra.string_contains(s: detail, pattern: w_unresolvable_name)  _ => false }
 }
 
 test fn openssh_s_own_resolution_diagnostic_is_read_and_nothing_else_is() -> Bool {
-  (match openssh_unresolved_hostname(exit_code: ssh_client_error_exit_status, stderr: w_unresolved_stderr()) { Present { value: name } => name == w_unresolvable_name  Absent => false })
-    && openssh_unresolved_hostname(exit_code: ssh_client_error_exit_status, stderr: "ssh: connect to host srv3 port 22: Connection refused\r\n") == Absent
-    && openssh_unresolved_hostname(exit_code: 1, stderr: w_unresolved_stderr()) == Absent
-    && openssh_unresolved_hostname(exit_code: ssh_client_error_exit_status, stderr: "ssh: Could not resolve hostname ") == Absent
+  (match extdeps.ssh.session.openssh_unresolved_hostname(exit_code: extdeps.ssh.session.ssh_client_error_exit_status, stderr: w_unresolved_stderr()) { std.optional.Present { value: name } => name == w_unresolvable_name  std.optional.Absent => false })
+    && extdeps.ssh.session.openssh_unresolved_hostname(exit_code: extdeps.ssh.session.ssh_client_error_exit_status, stderr: "ssh: connect to host srv3 port 22: Connection refused\r\n") == std.optional.Absent
+    && extdeps.ssh.session.openssh_unresolved_hostname(exit_code: 1, stderr: w_unresolved_stderr()) == std.optional.Absent
+    && extdeps.ssh.session.openssh_unresolved_hostname(exit_code: extdeps.ssh.session.ssh_client_error_exit_status, stderr: "ssh: Could not resolve hostname ") == std.optional.Absent
 }
 
 test fn a_host_whose_name_cannot_be_resolved_is_passed_over_named_and_the_request_goes_on() -> Bool {
-  let placed = remote_build_placement_order(surveyed: [
-    w_unresolved_probe(host: operator_host_srv4),
-    w_surveyed_through_the_door(host: operator_host_srv3, admission: DoorAdmitted { held: 1, seats: 2 }),
+  let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [
+    w_unresolved_probe(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230),
+    w_surveyed_through_the_door(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, admission: gunbc.compute.remote_build_serve_front_door.DoorAdmitted { held: 1, seats: 2 }),
   ])
-  let sends = [RemoteBuildAttempt { host: operator_host_srv3, answer: HostServed { receipt: "{}" } }]
-  let step = remote_build_placed_step(placement: placed, sends: sends)
-  let passed = remote_build_placed_passed(placement: placed, sends: sends)
-  let receipt = serialize_json(v: remote_build_request_result_json(x: remote_build_request_result_of_driven(
-    operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath },
-    driven: RemoteBuildDriven { step: step, passed: passed, deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() },
+  let sends = [gunbc.compute.remote_build.RemoteBuildAttempt { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, answer: gunbc.compute.remote_build.HostServed { receipt: "{}" } }]
+  let step = gunbc.compute.remote_build_placement.remote_build_placed_step(placement: placed, sends: sends)
+  let passed = gunbc.compute.remote_build_placement.remote_build_placed_passed(placement: placed, sends: sends)
+  let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_request_result_json(x: gunbc.compute.remote_build_client.remote_build_request_result_of_driven(
+    operation: gunbc.compute.remote_build.RemoteCompileEntry { entry: "dag/x.dag" as std.types.FilePath },
+    driven: gunbc.compute.remote_build_client.RemoteBuildDriven { step: step, passed: passed, deliveries: [], reattach: gunbc.compute.remote_build_client.ReattachNotOpened, standing: none, capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait() },
   )))
-  w_order_hosts(p: placed) == [operator_host_srv3 as String]
-    && match step { RemoteBuildAnswered { host, answer: _ } => host == operator_host_srv3  _ => false }
+  w_order_hosts(p: placed) == [gunbc.fleet.fleet_host_identity.operator_host_74c35a as String]
+    && match step { gunbc.compute.remote_build.RemoteBuildAnswered { host, answer: _ } => host == gunbc.fleet.fleet_host_identity.operator_host_74c35a  _ => false }
     && count(passed) == 1
-    && passed |> all(a => w_names_unresolved(a: a, host: operator_host_srv4))
-    && string_contains(s: receipt, pattern: "\"passed_over\"")
-    && string_contains(s: receipt, pattern: "\"name-unresolved\"")
-    && string_contains(s: receipt, pattern: join(["\"unresolved_name\": \"", w_unresolvable_name, "\""], ""))
+    && passed |> all(a => w_names_unresolved(a: a, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230))
+    && std.algebra.string_contains(s: receipt, pattern: "\"passed_over\"")
+    && std.algebra.string_contains(s: receipt, pattern: "\"name-unresolved\"")
+    && std.algebra.string_contains(s: receipt, pattern: join(["\"unresolved_name\": \"", w_unresolvable_name, "\""], ""))
 }
 
 test fn an_unresolved_name_on_the_request_leg_is_proven_unsent_and_moves_on() -> Bool {
-  let answer = remote_build_answer_from_exit(exit_code: ssh_client_error_exit_status, stdout: "", stderr: w_unresolved_stderr())
-  w_names_unresolved(a: RemoteBuildAttempt { host: operator_host_srv4, answer: answer }, host: operator_host_srv4)
-    && remote_build_answer_moves_on(a: answer)
-    && match remote_build_placed_step(placement: RemoteBuildPlacementOrder { order: [w_candidate(host: operator_host_srv4), w_candidate(host: operator_host_srv3)], set_aside: [] }, sends: [RemoteBuildAttempt { host: operator_host_srv4, answer: answer }]) {
-         RemoteBuildTryHost { candidate } => candidate.host == operator_host_srv3
+  let answer = gunbc.compute.remote_build.remote_build_answer_from_exit(exit_code: extdeps.ssh.session.ssh_client_error_exit_status, stdout: "", stderr: w_unresolved_stderr())
+  w_names_unresolved(a: gunbc.compute.remote_build.RemoteBuildAttempt { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, answer: answer }, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+    && gunbc.compute.remote_build.remote_build_answer_moves_on(a: answer)
+    && match gunbc.compute.remote_build_placement.remote_build_placed_step(placement: (gunbc.compute.remote_build_placement.RemoteBuildPlacementOrder { order: [w_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), w_candidate(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)], set_aside: [] }), sends: [(gunbc.compute.remote_build.RemoteBuildAttempt { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, answer: answer })]) {
+         gunbc.compute.remote_build.RemoteBuildTryHost { candidate } => candidate.host == gunbc.fleet.fleet_host_identity.operator_host_74c35a
          _ => false
        }
 }
 
 test fn when_every_name_is_unresolved_the_walk_ends_with_every_host_named() -> Bool {
-  match remote_build_placed_step(placement: remote_build_placement_order(surveyed: [w_unresolved_probe(host: operator_host_srv4), w_unresolved_probe(host: operator_host_srv3)]), sends: []) {
-    RemoteBuildNoHostAvailable { attempts } =>
+  match gunbc.compute.remote_build_placement.remote_build_placed_step(placement: gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: [w_unresolved_probe(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), w_unresolved_probe(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)]), sends: []) {
+    gunbc.compute.remote_build.RemoteBuildNoHostAvailable { attempts } =>
       count(attempts) == 2
-        && attempts |> any(a => w_names_unresolved(a: a, host: operator_host_srv4))
-        && attempts |> any(a => w_names_unresolved(a: a, host: operator_host_srv3))
+        && attempts |> any(a => w_names_unresolved(a: a, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230))
+        && attempts |> any(a => w_names_unresolved(a: a, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a))
     _ => false
   }
 }
 
-fn w_walked(surveyed: List<RemoteBuildSurveyed>, sends: List<RemoteBuildAttempt>) -> RemoteBuildWalked {
-  let placed = remote_build_placement_order(surveyed: surveyed)
-  RemoteBuildWalked { step: remote_build_placed_step(placement: placed, sends: sends), passed: remote_build_placed_passed(placement: placed, sends: sends), deliveries: [] }
+fn w_walked(surveyed: std.types.List<gunbc.compute.remote_build_placement.RemoteBuildSurveyed>, sends: std.types.List<gunbc.compute.remote_build.RemoteBuildAttempt>) -> gunbc.compute.remote_build_client.RemoteBuildWalked {
+  let placed = gunbc.compute.remote_build_placement.remote_build_placement_order(surveyed: surveyed)
+  gunbc.compute.remote_build_client.RemoteBuildWalked { step: gunbc.compute.remote_build_placement.remote_build_placed_step(placement: placed, sends: sends), passed: gunbc.compute.remote_build_placement.remote_build_placed_passed(placement: placed, sends: sends), deliveries: [] }
 }
 
 test fn a_host_passed_over_before_a_capacity_wait_stays_named_when_the_rewalk_is_served() -> Bool {
-  let first = w_walked(surveyed: concat([w_unresolved_probe(host: operator_host_srv4)], w_survey_rows(rows: [WSeatRow { host: operator_host_srv3, held: 2, seats: 2 }])), sends: [])
-  let rest = w_walked(surveyed: w_survey_rows(rows: [WSeatRow { host: operator_host_srv3, held: 1, seats: 2 }]), sends: [RemoteBuildAttempt { host: operator_host_srv3, answer: HostServed { receipt: "{}" } }])
-  let joined = remote_build_rewalked(first: first, rest: rest)
-  let receipt = serialize_json(v: remote_build_request_result_json(x: remote_build_request_result_of_driven(
-    operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath },
-    driven: RemoteBuildDriven { step: joined.step, passed: joined.passed, deliveries: [], reattach: ReattachNotOpened, standing: none, capacity: remote_build_no_capacity_wait() },
+  let first = w_walked(surveyed: concat([w_unresolved_probe(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)], w_survey_rows(rows: [WSeatRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, held: 2, seats: 2 }])), sends: [])
+  let rest = w_walked(surveyed: w_survey_rows(rows: [WSeatRow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, held: 1, seats: 2 }]), sends: [gunbc.compute.remote_build.RemoteBuildAttempt { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, answer: gunbc.compute.remote_build.HostServed { receipt: "{}" } }])
+  let joined = gunbc.compute.remote_build_client.remote_build_rewalked(first: first, rest: rest)
+  let receipt = extdeps.languages.json.emit.serialize_json(v: gunbc.compute.remote_build_client.remote_build_request_result_json(x: gunbc.compute.remote_build_client.remote_build_request_result_of_driven(
+    operation: gunbc.compute.remote_build.RemoteCompileEntry { entry: "dag/x.dag" as std.types.FilePath },
+    driven: gunbc.compute.remote_build_client.RemoteBuildDriven { step: joined.step, passed: joined.passed, deliveries: [], reattach: gunbc.compute.remote_build_client.ReattachNotOpened, standing: none, capacity: gunbc.compute.remote_build_client.remote_build_no_capacity_wait() },
   )))
-  match first.step { RemoteBuildNoHostAvailable { attempts } => count(attempts) == 2  _ => false }
+  match first.step { gunbc.compute.remote_build.RemoteBuildNoHostAvailable { attempts } => count(attempts) == 2  _ => false }
     && count(first.passed) == 0
-    && match joined.step { RemoteBuildAnswered { host, answer: _ } => host == operator_host_srv3  _ => false }
-    && joined.passed |> any(a => w_names_unresolved(a: a, host: operator_host_srv4))
-    && joined.passed |> any(a => a.host == operator_host_srv3 && match a.answer { HostCapacityFull { detail: _, retry: _ } => true  _ => false })
+    && match joined.step { gunbc.compute.remote_build.RemoteBuildAnswered { host, answer: _ } => host == gunbc.fleet.fleet_host_identity.operator_host_74c35a  _ => false }
+    && joined.passed |> any(a => w_names_unresolved(a: a, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230))
+    && joined.passed |> any(a => a.host == gunbc.fleet.fleet_host_identity.operator_host_74c35a && match a.answer { gunbc.compute.remote_build.HostCapacityFull { detail: _, retry: _ } => true  _ => false })
     && count(joined.passed) == 2
-    && string_contains(s: receipt, pattern: join(["\"unresolved_name\": \"", w_unresolvable_name, "\""], ""))
+    && std.algebra.string_contains(s: receipt, pattern: join(["\"unresolved_name\": \"", w_unresolvable_name, "\""], ""))
 }

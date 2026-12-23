@@ -1,148 +1,133 @@
 module gunbc.compute.restricted_compile_capacity
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.optional { Optional, Present, Absent }
-import std.measure {
-  ByteSize, byte_size, byte_size_count, HardwareThreadCount, hardware_thread_count, hardware_thread_count_value,
-  measure_add, measure_sub, measure_fit_count_floor, measure_scale_fraction_ceil, MeasureDifference, MeasureSubtrahendExceedsMinuend,
-}
-import std.nat { Nat, nat_min, nat_ceil_div }
-import std.list { first_where }
-import std.decl_ref { DeclarationRef }
-import std.checked_arithmetic { checked_int_to_nat }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_intent { fleet_intent_supplied_hosts, compute_host_cpu_threads, CpuThreadsMeasured, CpuThreadsCensusUnread }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_021171, operator_host_e2d4b7, operator_host_c7692b }
-import gunbc.design_ruling { remote_build_per_build_grant_measuring_window_operator_approved_2026_12_17 }
-import gunbc.live_deploy.serving_child_observations { user_work_request_footprint_of, user_work_serving_census_headroom, user_work_serving_door_residency }
 
 type RestrictedCompileLimits {
   memory: RestrictedCompileMemoryLimit
-  cpu: HardwareThreadCount
+  cpu: std.measure.HardwareThreadCount
   tasks: Int
   stop_seconds: Int
-  free_disk_floor: ByteSize
+  free_disk_floor: std.measure.ByteSize
 }
 
-data restricted_compile_memory_granule_bytes: Nat = 65536
+data restricted_compile_memory_granule_bytes: std.nat.Nat = 65536
 
 type RestrictedCompileMemoryLimit {
-  granules: Nat
+  granules: std.nat.Nat
 }
 
-fn restricted_compile_memory_bytes(memory: RestrictedCompileMemoryLimit) -> ByteSize {
-  byte_size(count: memory.granules * restricted_compile_memory_granule_bytes)
+fn restricted_compile_memory_bytes(memory: RestrictedCompileMemoryLimit) -> std.measure.ByteSize {
+  std.measure.byte_size(count: memory.granules * restricted_compile_memory_granule_bytes)
 }
 
-fn restricted_compile_memory_limit_for_peak(peak: ByteSize) -> RestrictedCompileMemoryLimit {
-  let asked = byte_size_count(b: measure_scale_fraction_ceil(m: peak, num: 5, den: 4))
+fn restricted_compile_memory_limit_for_peak(peak: std.measure.ByteSize) -> RestrictedCompileMemoryLimit {
+  let asked = std.measure.byte_size_count(b: std.measure.measure_scale_fraction_ceil(m: peak, num: 5, den: 4))
   RestrictedCompileMemoryLimit {
-    granules: match nat_ceil_div(a: asked, b: restricted_compile_memory_granule_bytes) { Present { value: g } => g  Absent => 0 },
+    granules: match std.nat.nat_ceil_div(a: asked, b: restricted_compile_memory_granule_bytes) { std.optional.Present { value: g } => g  std.optional.Absent => 0 },
   }
 }
 
-data restricted_compile_measured_memory_peak: ByteSize = byte_size(count: 4244680704)
+data restricted_compile_measured_memory_peak: std.measure.ByteSize = std.measure.byte_size(count: 4244680704)
 
 data restricted_compile_reserved_threads: Int = 8
 
-data restricted_compile_approved_limits: RestrictedCompileLimits? = Present { value: RestrictedCompileLimits { memory: restricted_compile_memory_limit_for_peak(peak: restricted_compile_measured_memory_peak), cpu: hardware_thread_count(count: 8), tasks: 126, stop_seconds: 90, free_disk_floor: byte_size(count: 2600000000) } }
+data restricted_compile_approved_limits: RestrictedCompileLimits? = std.optional.Present { value: RestrictedCompileLimits { memory: restricted_compile_memory_limit_for_peak(peak: restricted_compile_measured_memory_peak), cpu: std.measure.hardware_thread_count(count: 8), tasks: 126, stop_seconds: 90, free_disk_floor: std.measure.byte_size(count: 2600000000) } }
 
 type RestrictedCompileMemoryGrantWindow {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   memory: RestrictedCompileMemoryLimit
-  ruling: DeclarationRef
+  ruling: std.decl_ref.DeclarationRef
 }
 
 data restricted_compile_measuring_window_memory: RestrictedCompileMemoryLimit = RestrictedCompileMemoryLimit { granules: 196608 }
 
-data restricted_compile_memory_grant_windows: List<RestrictedCompileMemoryGrantWindow> = [
-  RestrictedCompileMemoryGrantWindow { host: operator_host_srv3, memory: restricted_compile_measuring_window_memory, ruling: remote_build_per_build_grant_measuring_window_operator_approved_2026_12_17.reference },
-  RestrictedCompileMemoryGrantWindow { host: operator_host_srv4, memory: restricted_compile_measuring_window_memory, ruling: remote_build_per_build_grant_measuring_window_operator_approved_2026_12_17.reference },
-  RestrictedCompileMemoryGrantWindow { host: operator_host_srv14, memory: restricted_compile_measuring_window_memory, ruling: remote_build_per_build_grant_measuring_window_operator_approved_2026_12_17.reference },
-  RestrictedCompileMemoryGrantWindow { host: operator_host_021171, memory: restricted_compile_measuring_window_memory, ruling: remote_build_per_build_grant_measuring_window_operator_approved_2026_12_17.reference },
-  RestrictedCompileMemoryGrantWindow { host: operator_host_e2d4b7, memory: restricted_compile_measuring_window_memory, ruling: remote_build_per_build_grant_measuring_window_operator_approved_2026_12_17.reference },
-  RestrictedCompileMemoryGrantWindow { host: operator_host_c7692b, memory: restricted_compile_measuring_window_memory, ruling: remote_build_per_build_grant_measuring_window_operator_approved_2026_12_17.reference },
+data restricted_compile_memory_grant_windows: std.types.List<RestrictedCompileMemoryGrantWindow> = [
+  RestrictedCompileMemoryGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, memory: restricted_compile_measuring_window_memory, ruling: gunbc.design_ruling.remote_build_per_build_grant_measuring_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileMemoryGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, memory: restricted_compile_measuring_window_memory, ruling: gunbc.design_ruling.remote_build_per_build_grant_measuring_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileMemoryGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_3598aa, memory: restricted_compile_measuring_window_memory, ruling: gunbc.design_ruling.remote_build_per_build_grant_measuring_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileMemoryGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_021171, memory: restricted_compile_measuring_window_memory, ruling: gunbc.design_ruling.remote_build_per_build_grant_measuring_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileMemoryGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, memory: restricted_compile_measuring_window_memory, ruling: gunbc.design_ruling.remote_build_per_build_grant_measuring_window_operator_approved_2026_12_17.reference },
+  RestrictedCompileMemoryGrantWindow { host: gunbc.fleet.fleet_host_identity.operator_host_c7692b, memory: restricted_compile_measuring_window_memory, ruling: gunbc.design_ruling.remote_build_per_build_grant_measuring_window_operator_approved_2026_12_17.reference },
 ]
 
 fn restricted_compile_limits_with_memory(limits: RestrictedCompileLimits, memory: RestrictedCompileMemoryLimit) -> RestrictedCompileLimits {
   RestrictedCompileLimits { memory: memory, cpu: limits.cpu, tasks: limits.tasks, stop_seconds: limits.stop_seconds, free_disk_floor: limits.free_disk_floor }
 }
 
-fn restricted_compile_approved_limits_for_host(host: HostIdentity) -> RestrictedCompileLimits? {
+fn restricted_compile_approved_limits_for_host(host: product.host_identity.HostIdentity) -> RestrictedCompileLimits? {
   match restricted_compile_approved_limits {
-    Absent => none
-    Present { value: limits } =>
-      match first_where(restricted_compile_memory_grant_windows, w => (w.host as String) == (host as String)) {
-        Absent => Present { value: limits }
-        Present { value: w } => Present { value: restricted_compile_limits_with_memory(limits: limits, memory: w.memory) }
+    std.optional.Absent => none
+    std.optional.Present { value: limits } =>
+      match std.list.first_where(restricted_compile_memory_grant_windows, w => (w.host as String) == (host as String)) {
+        std.optional.Absent => std.optional.Present { value: limits }
+        std.optional.Present { value: w } => std.optional.Present { value: restricted_compile_limits_with_memory(limits: limits, memory: w.memory) }
       }
   }
 }
 
-data restricted_compile_serving_threads: HardwareThreadCount = hardware_thread_count(count: 1)
+data restricted_compile_serving_threads: std.measure.HardwareThreadCount = std.measure.hardware_thread_count(count: 1)
 
 type RestrictedCompileConcurrency {
-  slots: Nat
-  memory_fit: Nat
-  cpu_fit: Nat
-  footprint: ByteSize
-  threads: HardwareThreadCount
+  slots: std.nat.Nat
+  memory_fit: std.nat.Nat
+  cpu_fit: std.nat.Nat
+  footprint: std.measure.ByteSize
+  threads: std.measure.HardwareThreadCount
 }
 
-fn restricted_compile_request_footprint(limits: RestrictedCompileLimits, serving_residency: ByteSize) -> ByteSize {
-  user_work_request_footprint_of(unit_memory_max: restricted_compile_memory_bytes(memory: limits.memory), child_residency: serving_residency)
+fn restricted_compile_request_footprint(limits: RestrictedCompileLimits, serving_residency: std.measure.ByteSize) -> std.measure.ByteSize {
+  gunbc.live_deploy.serving_child_observations.user_work_request_footprint_of(unit_memory_max: restricted_compile_memory_bytes(memory: limits.memory), child_residency: serving_residency)
 }
 
-fn restricted_compile_request_threads(limits: RestrictedCompileLimits) -> HardwareThreadCount {
-  measure_add(a: limits.cpu, b: restricted_compile_serving_threads)
+fn restricted_compile_request_threads(limits: RestrictedCompileLimits) -> std.measure.HardwareThreadCount {
+  std.measure.measure_add(a: limits.cpu, b: restricted_compile_serving_threads)
 }
 
-fn restricted_compile_concurrency_of(limits: RestrictedCompileLimits, pool: ByteSize, serving_residency: ByteSize, cpu_budget: HardwareThreadCount) -> RestrictedCompileConcurrency {
+fn restricted_compile_concurrency_of(limits: RestrictedCompileLimits, pool: std.measure.ByteSize, serving_residency: std.measure.ByteSize, cpu_budget: std.measure.HardwareThreadCount) -> RestrictedCompileConcurrency {
   let footprint = restricted_compile_request_footprint(limits: limits, serving_residency: serving_residency)
   let threads = restricted_compile_request_threads(limits: limits)
-  let memory_fit = match measure_sub(a: pool, b: user_work_serving_census_headroom) {
-    MeasureSubtrahendExceedsMinuend => 0
-    MeasureDifference { value: room } => measure_fit_count_floor(capacity: room, each: footprint)
+  let memory_fit = match std.measure.measure_sub(a: pool, b: gunbc.live_deploy.serving_child_observations.user_work_serving_census_headroom) {
+    std.measure.MeasureSubtrahendExceedsMinuend => 0
+    std.measure.MeasureDifference { value: room } => std.measure.measure_fit_count_floor(capacity: room, each: footprint)
   }
-  let cpu_fit = measure_fit_count_floor(capacity: cpu_budget, each: threads)
-  RestrictedCompileConcurrency { slots: nat_min(a: memory_fit, b: cpu_fit), memory_fit: memory_fit, cpu_fit: cpu_fit, footprint: footprint, threads: threads }
+  let cpu_fit = std.measure.measure_fit_count_floor(capacity: cpu_budget, each: threads)
+  RestrictedCompileConcurrency { slots: std.nat.nat_min(a: memory_fit, b: cpu_fit), memory_fit: memory_fit, cpu_fit: cpu_fit, footprint: footprint, threads: threads }
 }
 
-fn restricted_compile_cpu_budget_for(host: HostIdentity) -> HardwareThreadCount? {
-  match first_where(fleet_intent_supplied_hosts, h => h.identity == host) {
-    Absent => none
-    Present { value: h } =>
-      match compute_host_cpu_threads(host: h) {
-        CpuThreadsCensusUnread { host: _ } => none
-        CpuThreadsMeasured { threads } =>
-          match checked_int_to_nat(n: (hardware_thread_count_value(t: threads) as Int) - restricted_compile_reserved_threads) {
-            Present { value: n } => if n > 0 { Present { value: hardware_thread_count(count: n) } } else { none }
-            Absent => none
+fn restricted_compile_cpu_budget_for(host: product.host_identity.HostIdentity) -> std.measure.HardwareThreadCount? {
+  match std.list.first_where(gunbc.fleet.fleet_intent.fleet_intent_supplied_hosts, h => h.identity == host) {
+    std.optional.Absent => none
+    std.optional.Present { value: h } =>
+      match gunbc.fleet.fleet_intent.compute_host_cpu_threads(host: h) {
+        gunbc.fleet.fleet_intent.CpuThreadsCensusUnread { host: _ } => none
+        gunbc.fleet.fleet_intent.CpuThreadsMeasured { threads } =>
+          match std.checked_arithmetic.checked_int_to_nat(n: (std.measure.hardware_thread_count_value(t: threads) as Int) - restricted_compile_reserved_threads) {
+            std.optional.Present { value: n } => if n > 0 { std.optional.Present { value: std.measure.hardware_thread_count(count: n) } } else { none }
+            std.optional.Absent => none
           }
       }
   }
 }
 
-fn restricted_compile_serving_side(serving_residency: ByteSize) -> ByteSize {
-  user_work_request_footprint_of(unit_memory_max: byte_size(count: 0), child_residency: serving_residency)
+fn restricted_compile_serving_side(serving_residency: std.measure.ByteSize) -> std.measure.ByteSize {
+  gunbc.live_deploy.serving_child_observations.user_work_request_footprint_of(unit_memory_max: std.measure.byte_size(count: 0), child_residency: serving_residency)
 }
 
-fn restricted_compile_user_slice_memory(serving_residency: ByteSize, slots: Nat, probe_slots: Nat) -> ByteSize {
-  let requests = byte_size_count(b: restricted_compile_serving_side(serving_residency: serving_residency)) * slots
-  let probes = byte_size_count(b: user_work_serving_door_residency) * probe_slots
-  measure_add(a: byte_size(count: requests + probes), b: user_work_serving_census_headroom)
+fn restricted_compile_user_slice_memory(serving_residency: std.measure.ByteSize, slots: std.nat.Nat, probe_slots: std.nat.Nat) -> std.measure.ByteSize {
+  let requests = std.measure.byte_size_count(b: restricted_compile_serving_side(serving_residency: serving_residency)) * slots
+  let probes = std.measure.byte_size_count(b: gunbc.live_deploy.serving_child_observations.user_work_serving_door_residency) * probe_slots
+  std.measure.measure_add(a: std.measure.byte_size(count: requests + probes), b: gunbc.live_deploy.serving_child_observations.user_work_serving_census_headroom)
 }
 
 type RestrictedCompileSliceBounds {
-  memory: ByteSize
-  cpu: HardwareThreadCount
+  memory: std.measure.ByteSize
+  cpu: std.measure.HardwareThreadCount
   tasks: Int
 }
 
-fn restricted_compile_slice_bounds(limits: RestrictedCompileLimits, slots: Nat) -> RestrictedCompileSliceBounds {
+fn restricted_compile_slice_bounds(limits: RestrictedCompileLimits, slots: std.nat.Nat) -> RestrictedCompileSliceBounds {
   RestrictedCompileSliceBounds {
-    memory: byte_size(count: byte_size_count(b: restricted_compile_memory_bytes(memory: limits.memory)) * slots),
-    cpu: hardware_thread_count(count: hardware_thread_count_value(t: limits.cpu) * slots),
+    memory: std.measure.byte_size(count: std.measure.byte_size_count(b: restricted_compile_memory_bytes(memory: limits.memory)) * slots),
+    cpu: std.measure.hardware_thread_count(count: std.measure.hardware_thread_count_value(t: limits.cpu) * slots),
     tasks: limits.tasks * (slots as Int),
   }
 }

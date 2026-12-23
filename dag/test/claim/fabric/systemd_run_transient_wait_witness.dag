@@ -1,35 +1,13 @@
 module test.claim.fabric.systemd_run_transient_wait_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import extdeps.systemd { WorkingDirectoryProperty, MemoryMax, systemd_unit_property_wire }
-import extdeps.exec.command { argv_words }
-import extdeps.systemd.systemd_run {
-  SystemdRunProperty, NamedUnitSetting, EmptyCapabilityBoundingSet,
-  systemd_run_property_assignment, SystemdRunPropertyAssignmentReady, SystemdRunPropertyAssignmentRefused,
-  systemd_run_property_assignments, SystemdRunPropertyAssignmentsReady, SystemdRunPropertyAssignmentsRefused,
-  UnitSettingValueMultiline,
-  SystemdRunCommandReading, SystemdRunCommandReady, SystemdRunCommandRefused,
-  SystemdRunOptionWordsProjected, SystemdRunOptionWordsRefused,
-  SystemdSetenvBinding,
-  RunUserManager, RunScope, Wait, Quiet, Pipe, Collect, EndOfOptions, SetEnv,
-  systemd_run_option_words, systemd_run_transient_wait_unit_command, systemd_run_user_wait_command,
-  systemd_run_transient_unit_command, systemd_run_transient_retained_unit_command, systemd_run_system_scope_command,
-}
-import gunbc.systemd_run_transient {
-  systemd_run_transient_wait_operation_argv_matches_authority,
-  systemd_run_transient_wait_outcome_from_result,
-  SystemdRunTransientWaitCompleted,
-  SystemdRunTransientWaitTransportRefused,
-  argv_exact_token_equal,
-}
 
-data wait_properties: List<SystemdRunProperty> = [
-  NamedUnitSetting { property: WorkingDirectoryProperty, value: "/tmp/path with space" },
-  NamedUnitSetting { property: MemoryMax, value: "17179869184" },
+data wait_properties: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty> = [
+  extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.WorkingDirectoryProperty, value: "/tmp/path with space" },
+  extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: "17179869184" },
 ]
 
-fn wait_control_command_reading() -> SystemdRunCommandReading {
-  systemd_run_transient_wait_unit_command(
+fn wait_control_command_reading() -> extdeps.systemd.systemd_run.SystemdRunCommandReading {
+  extdeps.systemd.systemd_run.systemd_run_transient_wait_unit_command(
     unit: "fci1-bounded-driver.service",
     properties: wait_properties,
     command_argv: ["/bin/sh", "-c", "exit 86"],
@@ -38,10 +16,10 @@ fn wait_control_command_reading() -> SystemdRunCommandReading {
 
 test fn systemd_wait_route_projects_the_old_words() -> Bool {
   match wait_control_command_reading() {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: command } =>
-      argv_exact_token_equal(
-        left: argv_words(command: command),
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } =>
+      gunbc.systemd_run_transient.argv_exact_token_equal(
+        left: extdeps.exec.command.argv_words(command: command),
         right: [
           "systemd-run", "--unit=fci1-bounded-driver.service", "--wait", "--quiet", "--collect",
           "--property=WorkingDirectory=/tmp/path with space", "--property=MemoryMax=17179869184",
@@ -53,60 +31,60 @@ test fn systemd_wait_route_projects_the_old_words() -> Bool {
 
 test fn systemd_wait_route_materializes_the_projected_words() -> Bool {
   match wait_control_command_reading() {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: command } =>
-      systemd_run_transient_wait_operation_argv_matches_authority(command: command)
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } =>
+      gunbc.systemd_run_transient.systemd_run_transient_wait_operation_argv_matches_authority(command: command)
   }
 }
 
 test fn a_property_value_the_wire_cannot_carry_is_refused() -> Bool {
-  match systemd_run_transient_wait_unit_command(
+  match extdeps.systemd.systemd_run.systemd_run_transient_wait_unit_command(
     unit: "fci1-refused.service",
-    properties: [NamedUnitSetting { property: WorkingDirectoryProperty, value: "/tmp/a\nb" as NonEmptyStr }],
+    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.WorkingDirectoryProperty, value: "/tmp/a\nb" as std.types.NonEmptyStr })],
     command_argv: ["/bin/true"],
   ) {
-    SystemdRunCommandRefused { cause: UnitSettingValueMultiline { property: p } } => systemd_unit_property_wire(property: p) == "WorkingDirectory"
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: extdeps.systemd.systemd_run.UnitSettingValueMultiline { property: p } } => extdeps.systemd.systemd_unit_property_wire(property: p) == "WorkingDirectory"
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: _ } => false
   }
 }
 
 test fn a_multiline_setting_refuses_at_the_assignment_and_in_the_placement_record() -> Bool {
-  let split_value = NamedUnitSetting { property: MemoryMax, value: "1G\nTasksMax=1" as NonEmptyStr }
-  let one_line = NamedUnitSetting { property: MemoryMax, value: "1G" as NonEmptyStr }
-  (match systemd_run_property_assignment(property: split_value) {
-    SystemdRunPropertyAssignmentRefused { cause: UnitSettingValueMultiline { property: _ } } => true
-    SystemdRunPropertyAssignmentRefused { cause: _ } => false
-    SystemdRunPropertyAssignmentReady { assignment: _ } => false
+  let split_value = extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: "1G\nTasksMax=1" as std.types.NonEmptyStr }
+  let one_line = extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: "1G" as std.types.NonEmptyStr }
+  (match extdeps.systemd.systemd_run.systemd_run_property_assignment(property: split_value) {
+    extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentRefused { cause: extdeps.systemd.systemd_run.UnitSettingValueMultiline { property: _ } } => true
+    extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentReady { assignment: _ } => false
   })
-    && (match systemd_run_property_assignments(properties: [one_line, split_value]) {
-      SystemdRunPropertyAssignmentsRefused { cause: UnitSettingValueMultiline { property: _ } } => true
-      SystemdRunPropertyAssignmentsRefused { cause: _ } => false
-      SystemdRunPropertyAssignmentsReady { assignments: _ } => false
+    && (match extdeps.systemd.systemd_run.systemd_run_property_assignments(properties: [one_line, split_value]) {
+      extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentsRefused { cause: extdeps.systemd.systemd_run.UnitSettingValueMultiline { property: _ } } => true
+      extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentsRefused { cause: _ } => false
+      extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentsReady { assignments: _ } => false
     })
-    && (match systemd_run_property_assignments(properties: [one_line]) {
-      SystemdRunPropertyAssignmentsReady { assignments: words } => words == ["MemoryMax=1G"]
-      SystemdRunPropertyAssignmentsRefused { cause: _ } => false
+    && (match extdeps.systemd.systemd_run.systemd_run_property_assignments(properties: [one_line]) {
+      extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentsReady { assignments: words } => words == ["MemoryMax=1G"]
+      extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentsRefused { cause: _ } => false
     })
 }
 
 test fn the_empty_capability_bounding_set_renders_with_no_names() -> Bool {
-  match systemd_run_property_assignment(property: EmptyCapabilityBoundingSet) {
-    SystemdRunPropertyAssignmentReady { assignment: a } => a == "CapabilityBoundingSet="
-    SystemdRunPropertyAssignmentRefused { cause: _ } => false
+  match extdeps.systemd.systemd_run.systemd_run_property_assignment(property: extdeps.systemd.systemd_run.EmptyCapabilityBoundingSet) {
+    extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentReady { assignment: a } => a == "CapabilityBoundingSet="
+    extdeps.systemd.systemd_run.SystemdRunPropertyAssignmentRefused { cause: _ } => false
   }
 }
 
 test fn the_collecting_transient_builder_emits_unit_collect_properties() -> Bool {
-  match systemd_run_transient_unit_command(
+  match extdeps.systemd.systemd_run.systemd_run_transient_unit_command(
     unit: "fci1-order.service",
-    properties: [NamedUnitSetting { property: MemoryMax, value: "17179869184" as NonEmptyStr }],
+    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: "17179869184" as std.types.NonEmptyStr })],
     command_argv: ["/bin/true"],
   ) {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: command } =>
-      argv_exact_token_equal(
-        left: argv_words(command: command),
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } =>
+      gunbc.systemd_run_transient.argv_exact_token_equal(
+        left: extdeps.exec.command.argv_words(command: command),
         right: [
           "systemd-run", "--unit=fci1-order.service", "--collect", "--property=MemoryMax=17179869184", "--", "/bin/true",
         ],
@@ -115,31 +93,31 @@ test fn the_collecting_transient_builder_emits_unit_collect_properties() -> Bool
 }
 
 test fn the_retained_transient_builder_omits_collect() -> Bool {
-  match systemd_run_transient_retained_unit_command(
+  match extdeps.systemd.systemd_run.systemd_run_transient_retained_unit_command(
     unit: "fci1-retained.service",
-    properties: [NamedUnitSetting { property: MemoryMax, value: "17179869184" as NonEmptyStr }],
+    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: "17179869184" as std.types.NonEmptyStr })],
     command_argv: ["/bin/true"],
   ) {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: command } =>
-      argv_exact_token_equal(
-        left: argv_words(command: command),
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } =>
+      gunbc.systemd_run_transient.argv_exact_token_equal(
+        left: extdeps.exec.command.argv_words(command: command),
         right: ["systemd-run", "--unit=fci1-retained.service", "--property=MemoryMax=17179869184", "--", "/bin/true"],
       )
   }
 }
 
 test fn the_user_wait_builder_renders_the_old_order() -> Bool {
-  match systemd_run_user_wait_command(
+  match extdeps.systemd.systemd_run.systemd_run_user_wait_command(
     unit: "fci1-user.service",
-    properties: [NamedUnitSetting { property: MemoryMax, value: "17179869184" as NonEmptyStr }],
-    setenv_bindings: [SystemdSetenvBinding { name: "A" as NonEmptyStr, value: "c" as NonEmptyStr }],
+    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: "17179869184" as std.types.NonEmptyStr })],
+    setenv_bindings: [(extdeps.systemd.systemd_run.SystemdSetenvBinding { name: "A" as std.types.NonEmptyStr, value: "c" as std.types.NonEmptyStr })],
     command_argv: ["/bin/true"],
   ) {
     SystemdSummaryPrintingWaitRefused { cause: _ } => false
     SystemdSummaryPrintingWaitReady { wait: launcher } =>
-      argv_exact_token_equal(
-        left: argv_words(command: launcher.command),
+      gunbc.systemd_run_transient.argv_exact_token_equal(
+        left: extdeps.exec.command.argv_words(command: launcher.command),
         right: [
           "systemd-run", "--wait", "--pipe", "--collect", "--user", "--unit=fci1-user.service",
           "-p", "MemoryMax=17179869184", "--setenv=A=c", "--", "/bin/true",
@@ -149,36 +127,36 @@ test fn the_user_wait_builder_renders_the_old_order() -> Bool {
 }
 
 test fn the_scope_builder_leads_with_scope_only() -> Bool {
-  match systemd_run_system_scope_command(
-    properties: [NamedUnitSetting { property: MemoryMax, value: "17179869184" as NonEmptyStr }],
+  match extdeps.systemd.systemd_run.systemd_run_system_scope_command(
+    properties: [(extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.MemoryMax, value: "17179869184" as std.types.NonEmptyStr })],
     command_argv: ["/bin/true"],
   ) {
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: command } =>
-      argv_exact_token_equal(
-        left: argv_words(command: command),
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } =>
+      gunbc.systemd_run_transient.argv_exact_token_equal(
+        left: extdeps.exec.command.argv_words(command: command),
         right: ["systemd-run", "--scope", "--property=MemoryMax=17179869184", "--", "/bin/true"],
       )
   }
 }
 
 test fn a_unit_name_the_wire_cannot_carry_is_refused() -> Bool {
-  match systemd_run_transient_wait_unit_command(
-    unit: "wrong/name" as NonEmptyStr,
+  match extdeps.systemd.systemd_run.systemd_run_transient_wait_unit_command(
+    unit: "wrong/name" as std.types.NonEmptyStr,
     properties: [],
     command_argv: ["/bin/true"],
   ) {
-    SystemdRunCommandRefused { cause: UnitNameContainsSlash } => true
-    SystemdRunCommandRefused { cause: _ } => false
-    SystemdRunCommandReady { command: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: UnitNameContainsSlash } => true
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: _ } => false
   }
 }
 
 test fn a_setenv_name_with_an_equals_is_refused() -> Bool {
-  match systemd_run_user_wait_command(
+  match extdeps.systemd.systemd_run.systemd_run_user_wait_command(
     unit: "fci1-setenv.service",
     properties: [],
-    setenv_bindings: [SystemdSetenvBinding { name: "A=b" as NonEmptyStr, value: "c" as NonEmptyStr }],
+    setenv_bindings: [(extdeps.systemd.systemd_run.SystemdSetenvBinding { name: "A=b" as std.types.NonEmptyStr, value: "c" as std.types.NonEmptyStr })],
     command_argv: ["/bin/true"],
   ) {
     SystemdSummaryPrintingWaitRefused { cause: SetenvNameContainsEquals } => true
@@ -188,58 +166,58 @@ test fn a_setenv_name_with_an_equals_is_refused() -> Bool {
 }
 
 test fn a_setenv_binding_with_an_equals_in_the_name_is_refused() -> Bool {
-  match systemd_run_option_words(options: [SetEnv { binding: SystemdSetenvBinding { name: "A=b" as NonEmptyStr, value: "c" as NonEmptyStr } }]) {
-    SystemdRunOptionWordsRefused { cause: SetenvNameContainsEquals } => true
-    SystemdRunOptionWordsRefused { cause: _ } => false
-    SystemdRunOptionWordsProjected { words: _ } => false
+  match extdeps.systemd.systemd_run.systemd_run_option_words(options: [(extdeps.systemd.systemd_run.SetEnv { binding: (extdeps.systemd.systemd_run.SystemdSetenvBinding { name: "A=b" as std.types.NonEmptyStr, value: "c" as std.types.NonEmptyStr }) })]) {
+    extdeps.systemd.systemd_run.SystemdRunOptionWordsRefused { cause: SetenvNameContainsEquals } => true
+    extdeps.systemd.systemd_run.SystemdRunOptionWordsRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunOptionWordsProjected { words: _ } => false
   }
 }
 
 test fn refusal_causes_discriminate_two_wire_defects() -> Bool {
-  let slash_tag = match systemd_run_option_words(options: [RunUnit { unit: "wrong/name" as NonEmptyStr }]) {
-    SystemdRunOptionWordsRefused { cause: UnitNameContainsSlash } => 1
-    SystemdRunOptionWordsRefused { cause: _ } => 0 - 1
-    SystemdRunOptionWordsProjected { words: _ } => 0 - 1
+  let slash_tag = match extdeps.systemd.systemd_run.systemd_run_option_words(options: [RunUnit { unit: "wrong/name" as std.types.NonEmptyStr }]) {
+    extdeps.systemd.systemd_run.SystemdRunOptionWordsRefused { cause: UnitNameContainsSlash } => 1
+    extdeps.systemd.systemd_run.SystemdRunOptionWordsRefused { cause: _ } => 0 - 1
+    extdeps.systemd.systemd_run.SystemdRunOptionWordsProjected { words: _ } => 0 - 1
   }
-  let equals_tag = match systemd_run_option_words(options: [SetEnv { binding: SystemdSetenvBinding { name: "A=b" as NonEmptyStr, value: "c" as NonEmptyStr } }]) {
-    SystemdRunOptionWordsRefused { cause: SetenvNameContainsEquals } => 2
-    SystemdRunOptionWordsRefused { cause: _ } => 0 - 1
-    SystemdRunOptionWordsProjected { words: _ } => 0 - 1
+  let equals_tag = match extdeps.systemd.systemd_run.systemd_run_option_words(options: [(extdeps.systemd.systemd_run.SetEnv { binding: (extdeps.systemd.systemd_run.SystemdSetenvBinding { name: "A=b" as std.types.NonEmptyStr, value: "c" as std.types.NonEmptyStr }) })]) {
+    extdeps.systemd.systemd_run.SystemdRunOptionWordsRefused { cause: SetenvNameContainsEquals } => 2
+    extdeps.systemd.systemd_run.SystemdRunOptionWordsRefused { cause: _ } => 0 - 1
+    extdeps.systemd.systemd_run.SystemdRunOptionWordsProjected { words: _ } => 0 - 1
   }
   (slash_tag == 1) && (equals_tag == 2) && (slash_tag != equals_tag)
 }
 
 test fn every_option_variant_renders_its_man_page_spelling() -> Bool {
-  match systemd_run_option_words(options: [RunUserManager, RunScope, Wait, Quiet, Pipe, Collect, EndOfOptions]) {
-    SystemdRunOptionWordsRefused { cause: _ } => false
-    SystemdRunOptionWordsProjected { words: words } =>
+  match extdeps.systemd.systemd_run.systemd_run_option_words(options: [extdeps.systemd.systemd_run.RunUserManager, extdeps.systemd.systemd_run.RunScope, extdeps.systemd.systemd_run.Wait, extdeps.systemd.systemd_run.Quiet, extdeps.systemd.systemd_run.Pipe, extdeps.systemd.systemd_run.Collect, extdeps.systemd.systemd_run.EndOfOptions]) {
+    extdeps.systemd.systemd_run.SystemdRunOptionWordsRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunOptionWordsProjected { words: words } =>
       join(words, separator: " ") == "--user --scope --wait --quiet --pipe --collect --"
   }
 }
 
 test fn systemd_wait_route_rejects_split_working_directory_token() -> Bool {
-  !argv_exact_token_equal(
+  !gunbc.systemd_run_transient.argv_exact_token_equal(
     left: ["--property=WorkingDirectory=/tmp/path with space"],
     right: ["--property=WorkingDirectory=/tmp/path", "with", "space"],
   )
 }
 
 test fn systemd_wait_normal_exit_86_remains_86() -> Bool {
-  match systemd_run_transient_wait_outcome_from_result(
+  match gunbc.systemd_run_transient.systemd_run_transient_wait_outcome_from_result(
     exit_code: 86,
     stdout: "",
     stderr: "instrument checkpoint",
   ) {
-    SystemdRunTransientWaitCompleted { exit_code: code, stdout: _, stderr: _ } => code == 86
-    SystemdRunTransientWaitTransportRefused { reason: _ } => false
+    gunbc.systemd_run_transient.SystemdRunTransientWaitCompleted { exit_code: code, stdout: _, stderr: _ } => code == 86
+    gunbc.systemd_run_transient.SystemdRunTransientWaitTransportRefused { reason: _ } => false
   }
 }
 
 
-fn materialized_cardinality(reading: SystemdRunCommandReading) -> Int {
+fn materialized_cardinality(reading: extdeps.systemd.systemd_run.SystemdRunCommandReading) -> Int {
   match reading {
-    SystemdRunCommandRefused { cause: _ } => 0 - 2
-    SystemdRunCommandReady { command: command } =>
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => 0 - 2
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command: command } =>
       match systemd_run_transient_wait_operation_argv(command: command) {
         ArgvMaterialized { argv: words } => count(words)
         ArgvMaterializationRefused { at: _, cause: _ } => 0 - 1

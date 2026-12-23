@@ -2,17 +2,12 @@
 // Source module: extdeps.container.oci.digest
 
 use self::OciContentDigest::*;
-pub use crate::extdeps_external_authority::{
-    ExternalAuthority, ExternalModelScope, ExternalSubjectRef,
-};
-use crate::extdeps_uri::UriScheme::Https;
-pub use crate::extdeps_uri::{Uri, UriScheme};
-pub use crate::std_content_hash::{
-    sha256_hex_digest, sha512_hex_digest, Sha256Digest, Sha512Digest,
-};
-use crate::std_decl_ref::DeclField::WholeDeclaration;
-pub use crate::std_decl_ref::{DeclField, DeclarationRef};
-pub use crate::std_types::NonEmptyStr;
+pub use crate::extdeps_external_authority::{ExternalAuthority, ExternalModelScope};
+pub use crate::extdeps_uri::UriScheme;
+use crate::extdeps_uri::UriScheme::*;
+pub use crate::std_content_hash::{Sha256Digest, Sha512Digest};
+pub use crate::std_decl_ref::DeclField;
+use crate::std_decl_ref::DeclField::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -23,8 +18,8 @@ use std::rc::Rc;
 pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
     thread_local! {
             static CACHED: Rc<ExternalAuthority> = {
-                Rc::new(ExternalAuthority {
-        uri: Rc::new(Uri {
+                Rc::new(crate::extdeps_external_authority::ExternalAuthority {
+        uri: Rc::new(crate::extdeps_uri::Uri {
         scheme: UriScheme::Https,
         locator: "github.com/opencontainers/image-spec/blob/main/descriptor.md".to_string(),
     }),
@@ -37,9 +32,9 @@ pub fn extdeps_external_authority_anchor() -> Rc<ExternalAuthority> {
 pub fn extdeps_model_scope() -> Rc<ExternalModelScope> {
     thread_local! {
             static CACHED: Rc<ExternalModelScope> = {
-                Rc::new(ExternalModelScope {
-        subject: Rc::new(ExternalSubjectRef {
-        declaration: Rc::new(DeclarationRef {
+                Rc::new(crate::extdeps_external_authority::ExternalModelScope {
+        subject: Rc::new(crate::extdeps_external_authority::ExternalSubjectRef {
+        declaration: Rc::new(crate::std_decl_ref::DeclarationRef {
         module_path: "extdeps.container.oci.digest".to_string(),
         decl_name: "OciContentDigest".to_string(),
         field: Rc::new(DeclField::WholeDeclaration),

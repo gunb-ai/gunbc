@@ -1,31 +1,28 @@
 module test.fixture.markup_render
 
-import std.markup { MarkupSerializeResult, Serialized, Rejected }
-import extdeps.languages.html { HtmlEmitResult, EmitOk, EmitRejected }
-import extdeps.languages.react_jsx { JsxEmitResult, JsxOk, JsxRejected }
 
 fn refused_marker(reason: String) -> String {
   join(["<<REFUSED ", reason, ">>"], "")
 }
 
-fn render_html(result: HtmlEmitResult) -> String {
+fn render_html(result: extdeps.languages.html.HtmlEmitResult) -> String {
   match result {
-    EmitOk { html: h } => h
-    EmitRejected { reason: r } => refused_marker(reason: r)
+    extdeps.languages.html.EmitOk { html: h } => h
+    extdeps.languages.html.EmitRejected { reason: r } => refused_marker(reason: r)
   }
 }
 
-fn render_markup(result: MarkupSerializeResult) -> String {
+fn render_markup(result: std.markup.MarkupSerializeResult) -> String {
   match result {
-    Serialized { html: h } => h
-    Rejected { reason: r } => refused_marker(reason: r)
+    std.markup.Serialized { html: h } => h
+    std.markup.Rejected { reason: r } => refused_marker(reason: r)
   }
 }
 
-fn render_jsx(result: JsxEmitResult) -> String {
+fn render_jsx(result: extdeps.languages.react_jsx.JsxEmitResult) -> String {
   match result {
-    JsxOk { tsx: t } => t
-    JsxRejected { reason: r } => refused_marker(reason: r)
+    extdeps.languages.react_jsx.JsxOk { tsx: t } => t
+    extdeps.languages.react_jsx.JsxRejected { reason: r } => refused_marker(reason: r)
   }
 }
 
@@ -33,8 +30,8 @@ test fn a_refusal_never_equals_the_accepted_render() -> Bool {
   let m = refused_marker(reason: "self-terminating comment")
   string_contains(s: m, pattern: "self-terminating comment")
     && m != ""
-    && m != render_html(result: EmitOk { html: "" })
-    && m != render_markup(result: Serialized { html: "" })
-    && m != render_jsx(result: JsxOk { tsx: "" })
-    && render_html(result: EmitOk { html: "" }) != render_html(result: EmitRejected { reason: "x" })
+    && m != render_html(result: extdeps.languages.html.EmitOk { html: "" })
+    && m != render_markup(result: std.markup.Serialized { html: "" })
+    && m != render_jsx(result: extdeps.languages.react_jsx.JsxOk { tsx: "" })
+    && render_html(result: extdeps.languages.html.EmitOk { html: "" }) != render_html(result: extdeps.languages.html.EmitRejected { reason: "x" })
 }

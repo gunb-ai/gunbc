@@ -1,104 +1,89 @@
 module gunbc.fleet.fleet_plan_apply_ci_step
 
-import std.types { List, String }
-import v2.std.orchestration { Do, PipelineStep }
-import v2.workflow.gunbc_invoke_step_emit {
-  gunbc_run_step_script_for_target,
-  gunbc_run_step_script_with_prelude_for_target,
-}
-import gunbc.ci.ci_run_step_target {
-  gunbc_run_step_target,
-  GunbcRunStepTarget,
-  gunbc_run_step_target_entry_path,
-}
-import std.optional { Optional, Present, Absent }
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.ci.ci_retry { ci_retry_body_run }
-import v2.std.diagnostic { Outcome, bind_outcome, outcome_accepted}
 
-data gunbc_ci_fleet_converge_plan_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_fleet_converge_plan_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_converge_plan_cli",
   function: "fleet_converge_plan_wet",
 )
 
-data fleet_converge_plan_cli_entry: Optional<String> = gunbc_run_step_target_entry_path(
+data fleet_converge_plan_cli_entry: std.optional.Optional<String> = gunbc.ci.ci_run_step_target.gunbc_run_step_target_entry_path(
   target: gunbc_ci_fleet_converge_plan_target
 )
 
-data fleet_converge_plan_cli_pool_roots: List<String> = witness_layer_roots
+data fleet_converge_plan_cli_pool_roots: std.types.List<String> = gunbc.ci.ci_layer_roots.witness_layer_roots
 
-data gunbc_ci_fleet_converge_launch_environment_plan_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_fleet_converge_launch_environment_plan_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_converge_plan_cli",
   function: "fleet_converge_launch_environment_plan_wet",
 )
 
-data gunbc_ci_fleet_converge_allocation_store_plan_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_fleet_converge_allocation_store_plan_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_converge_plan_cli",
   function: "fleet_converge_allocation_store_plan_wet",
 )
 
-data gunbc_ci_fleet_converge_workspace_commissioning_plan_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_fleet_converge_workspace_commissioning_plan_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_converge_plan_cli",
   function: "fleet_converge_workspace_commissioning_plan_wet",
 )
 
-data gunbc_ci_fleet_converge_apply_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_fleet_converge_apply_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_converge_plan_cli",
   function: "fleet_converge_apply_wet",
 )
 
-data gunbc_ci_fleet_converge_plan_revision_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_fleet_converge_plan_revision_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_converge_plan_revision",
   function: "resolve_plan_revision",
 )
 
-data gunbc_ci_fleet_converge_checkout_verify_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_fleet_converge_checkout_verify_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_converge_plan_revision",
   function: "verify_descending_main_at_plan_revision",
 )
 
-data gunbc_ci_admit_plan_run_pointer_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_admit_plan_run_pointer_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_converge_plan_revision",
   function: "admit_plan_run_pointer",
 )
 
-data gunbc_ci_admit_apply_run_pointer_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_admit_apply_run_pointer_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_converge_plan_revision",
   function: "admit_apply_run_pointer",
 )
 
-data gunbc_ci_admit_dashboard_deploy_inputs_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_admit_dashboard_deploy_inputs_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_converge_plan_revision",
   function: "admit_dashboard_deploy_dispatch_inputs",
 )
 
-fn gunbc_ci_fleet_converge_plan_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_fleet_converge_plan_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_fleet_converge_plan_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_fleet_converge_launch_environment_plan_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_fleet_converge_launch_environment_plan_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_fleet_converge_launch_environment_plan_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_fleet_converge_allocation_store_plan_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_fleet_converge_allocation_store_plan_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_fleet_converge_allocation_store_plan_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_fleet_converge_workspace_commissioning_plan_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_fleet_converge_workspace_commissioning_plan_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_fleet_converge_workspace_commissioning_plan_target,
     receipt_rel: none
   )
@@ -106,73 +91,73 @@ fn gunbc_ci_fleet_converge_workspace_commissioning_plan_invoke() -> Outcome<Stri
 
 data gunbc_ci_fleet_converge_plan_artifact_hash_env_name: String = "EXPECTED_HASH"
 
-fn gunbc_ci_fleet_converge_apply_plan_hash_prelude() -> List<PipelineStep> {
+fn gunbc_ci_fleet_converge_apply_plan_hash_prelude() -> std.types.List<v2.std.orchestration.PipelineStep> {
   [
-    Do { run: ci_retry_body_run(command: "set -euo pipefail") },
-    Do { run: ci_retry_body_run(command: "ACTUAL=\"$(cat $\{GUNBC_FLEET_CONVERGE_PLAN_ARTIFACT_DIR\}/plan_content.hex)\"") },
-    Do {
-      run: ci_retry_body_run(
+    v2.std.orchestration.Do { run: gunbc.ci.ci_retry.ci_retry_body_run(command: "set -euo pipefail") },
+    v2.std.orchestration.Do { run: gunbc.ci.ci_retry.ci_retry_body_run(command: "ACTUAL=\"$(cat $\{GUNBC_FLEET_CONVERGE_PLAN_ARTIFACT_DIR\}/plan_content.hex)\"") },
+    v2.std.orchestration.Do {
+      run: gunbc.ci.ci_retry.ci_retry_body_run(
         command: "if [ -z \"$\{EXPECTED_HASH:-\}\" ] || [ \"$EXPECTED_HASH\" != \"$ACTUAL\" ]; then echo \"::error::PlanArtifactHashMismatch expected=$EXPECTED_HASH actual=$ACTUAL\" >&2; exit 1; fi"
       )
     }
   ]
 }
 
-fn gunbc_ci_fleet_converge_plan_revision_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_fleet_converge_plan_revision_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_fleet_converge_plan_revision_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_fleet_converge_checkout_verify_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_fleet_converge_checkout_verify_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_fleet_converge_checkout_verify_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_admit_plan_run_pointer_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_admit_plan_run_pointer_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_admit_plan_run_pointer_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_admit_apply_run_pointer_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_admit_apply_run_pointer_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_admit_apply_run_pointer_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_admit_dashboard_deploy_inputs_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(
-    source_roots: witness_layer_roots,
+fn gunbc_ci_admit_dashboard_deploy_inputs_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_admit_dashboard_deploy_inputs_target,
     receipt_rel: none
   )
 }
 
-fn gunbc_ci_fleet_converge_apply_invoke() -> Outcome<String> {
-  gunbc_run_step_script_with_prelude_for_target(
+fn gunbc_ci_fleet_converge_apply_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_with_prelude_for_target(
     prelude: gunbc_ci_fleet_converge_apply_plan_hash_prelude(),
-    source_roots: witness_layer_roots,
+    source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
     target: gunbc_ci_fleet_converge_apply_target,
     receipt_rel: none
   )
 }
 
-data gunbc_ci_workspace_allocation_plan_target: GunbcRunStepTarget = gunbc_run_step_target(
+data gunbc_ci_workspace_allocation_plan_target: gunbc.ci.ci_run_step_target.GunbcRunStepTarget = gunbc.ci.ci_run_step_target.gunbc_run_step_target(
   module: "gunbc.fleet.fleet_converge_plan_cli",
   function: "fleet_converge_workspace_allocation_plan_wet",
 )
 
-fn gunbc_ci_workspace_allocation_plan_invoke() -> Outcome<String> {
-  gunbc_run_step_script_for_target(source_roots: witness_layer_roots, target: gunbc_ci_workspace_allocation_plan_target,
+fn gunbc_ci_workspace_allocation_plan_invoke() -> v2.std.diagnostic.Outcome<String> {
+  v2.workflow.gunbc_invoke_step_emit.gunbc_run_step_script_for_target(source_roots: gunbc.ci.ci_layer_roots.witness_layer_roots, target: gunbc_ci_workspace_allocation_plan_target,
   receipt_rel: none)
 }

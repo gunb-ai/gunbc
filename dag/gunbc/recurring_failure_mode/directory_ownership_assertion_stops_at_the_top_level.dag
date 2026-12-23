@@ -1,14 +1,10 @@
 module gunbc.recurring_failure_mode.directory_ownership_assertion_stops_at_the_top_level
 
-import std.types { NonEmptyStr }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { AtCeiling, FoundBelowTheLadder, RecurringFailureMode, RungRead }
-import gunbc.guarantee_rung { MechanicallyPreventable }
 
-data directory_ownership_assertion_stops_at_the_top_level: RecurringFailureMode = RecurringFailureMode {
-  identity: "directory_ownership_assertion_stops_at_the_top_level" as NonEmptyStr,
+data directory_ownership_assertion_stops_at_the_top_level: gunbc.recurring_failure_mode.RecurringFailureMode = gunbc.recurring_failure_mode.RecurringFailureMode {
+  identity: "directory_ownership_assertion_stops_at_the_top_level" as std.types.NonEmptyStr,
 
-  rung: RungRead { found_at: FoundBelowTheLadder, standing: AtCeiling { rung: MechanicallyPreventable, ceiling_reason: "the migration is bounded by declared depth, confined names and one group, and its readback the model checks; recursion over an unbounded tree has no declared cost, so it is not a reachable rung for this class." as NonEmptyStr } },
+  rung: gunbc.recurring_failure_mode.RungRead { found_at: gunbc.recurring_failure_mode.FoundBelowTheLadder, standing: gunbc.recurring_failure_mode.AtCeiling { rung: gunbc.guarantee_rung.MechanicallyPreventable, ceiling_reason: "the migration is bounded by declared depth, confined names and one group, and its readback the model checks; recursion over an unbounded tree has no declared cost, so it is not a reachable rung for this class." as std.types.NonEmptyStr } },
 
   receipts: [
     "INVALID STATE: a provider declares 'this directory is owned by U:G, group-writable, setgid' and reads as though it had said 'everything under this directory'. The assert is one chgrp and one chmod on one inode; the tree beneath keeps whatever it already had. The defect is invisible at the moment the apply succeeds -- the declared directory reads back exactly as demanded, receipted, correct -- and appears only when something arrives that has to write a PATH UNDERNEATH rather than the directory itself.",
@@ -18,6 +14,6 @@ data directory_ownership_assertion_stops_at_the_top_level: RecurringFailureMode 
   ],
 
   evidence: [
-    DeclarationRef { module_path: "test.claim.roadmap.worker_dedicated_account_witness", decl_name: "the_existing_subtree_is_covered_by_the_declared_migration", field: WholeDeclaration },
+    std.decl_ref.DeclarationRef { module_path: "test.claim.roadmap.worker_dedicated_account_witness", decl_name: "the_existing_subtree_is_covered_by_the_declared_migration", field: std.decl_ref.WholeDeclaration },
   ],
 }

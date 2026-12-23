@@ -1,35 +1,27 @@
 module extdeps.tools.conntrack
 
-import extdeps.exec.program { ProgramIdentity, cataloged_program }
 
-import std.types { String, NonEmptyStr, List, FilePath }
-import extdeps.tools { CliTool, SourceApt }
-import extdeps.package_managers.apt { apt_sbin_dir, apt_installed_bin_path, package_conntrack }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_command }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "manpages.debian.org/bookworm/conntrack/conntrack.8.en.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.conntrack",
       decl_name: "conntrack_program",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn conntrack_program() -> ProgramIdentity = cataloged_program(invocation: "conntrack")
+fn conntrack_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "conntrack")
 
 type ConntrackOriginalAddress
   = ConntrackOriginalSource
@@ -42,28 +34,28 @@ fn conntrack_original_address_flag(f: ConntrackOriginalAddress) -> String {
   }
 }
 
-fn conntrack_delete_command(filter: ConntrackOriginalAddress, address: String) -> ArgvCommand {
-  argv_command(program: conntrack_program(), arguments: ["-D", conntrack_original_address_flag(f: filter), address])
+fn conntrack_delete_command(filter: ConntrackOriginalAddress, address: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: conntrack_program(), arguments: ["-D", conntrack_original_address_flag(f: filter), address])
 }
 
-fn conntrack_list_command(filter: ConntrackOriginalAddress, address: String) -> ArgvCommand {
-  argv_command(program: conntrack_program(), arguments: ["-L", conntrack_original_address_flag(f: filter), address])
+fn conntrack_list_command(filter: ConntrackOriginalAddress, address: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: conntrack_program(), arguments: ["-L", conntrack_original_address_flag(f: filter), address])
 }
 
-data conntrack_list_expectations_arguments: List<NonEmptyStr> = ["-L", "expect"]
+data conntrack_list_expectations_arguments: std.types.List<std.types.NonEmptyStr> = ["-L", "expect"]
 
-fn conntrack_list_expectations_command() -> ArgvCommand {
-  argv_command(program: conntrack_program(), arguments: map(conntrack_list_expectations_arguments, a => a as String))
+fn conntrack_list_expectations_command() -> extdeps.exec.command.ArgvCommand {
+  extdeps.exec.command.argv_command(program: conntrack_program(), arguments: map(conntrack_list_expectations_arguments, a => a as String))
 }
 
-data conntrack_bin_dir: FilePath = apt_sbin_dir
+data conntrack_bin_dir: std.types.FilePath = extdeps.package_managers.apt.apt_sbin_dir
 
-fn conntrack_installed_path() -> FilePath {
-  apt_installed_bin_path(bin_dir: conntrack_bin_dir, binary: conntrack_program().invocation)
+fn conntrack_installed_path() -> std.types.FilePath {
+  extdeps.package_managers.apt.apt_installed_bin_path(bin_dir: conntrack_bin_dir, binary: conntrack_program().invocation)
 }
 
-data conntrack_cli_tool: CliTool = CliTool {
+data conntrack_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: conntrack_program(),
   min_version: none,
-  installable_via: [SourceApt { package: package_conntrack, bin_dir: conntrack_bin_dir }],
+  installable_via: [extdeps.tools.SourceApt { package: extdeps.package_managers.apt.package_conntrack, bin_dir: conntrack_bin_dir }],
 }

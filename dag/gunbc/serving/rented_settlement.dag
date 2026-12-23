@@ -1,63 +1,40 @@
 module gunbc.serving.rented_settlement
 
-import std.types { String, NonEmptyStr, Bool, Int, List, EpochMs }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import std.algebra { list_head, list_tail }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.measure {
-  MoneyAmountMicro, money_amount_micro, measure_add, measure_le, measure_scale_fraction_ceil,
-  DecimalMoneyConversion, DecimalMoneyConverted, DecimalMoneyNegativeRefused, DecimalMoneyScaleRefused,
-  DecimalMoneyUnrepresentable, exact_decimal_to_money_amount_micro_ceil,
-}
-import extdeps.currency.currency { CurrencyCode }
-import extdeps.external_authority { CitedFigureStanding, CitedToAuthority, TranscribedUncited }
-import extdeps.cloud.vast_ai {
-  VastAiCharge, VastAiChargeSourceKind, VastAiChargeFromInstance, VastAiChargeSourceUnrecognized,
-  VastAiChargesDayRange, VastAiChargesRefusal,
-  vast_ai_charge_source_kind, vast_ai_instance_charge_source, vast_ai_charge_amount_rounding,
-  vast_ai_quote_currency, vast_ai_show_charges_page,
-}
-import product.fabric.flex_vast_shadow {
-  FlexChargesStanding, FlexChargesComplete, FlexChargesPartial, FlexChargesUnreadable, FlexChargesUnobserved,
-}
-import gunbc.serving.rented_allocation { RentedServingAllocation, RentedAllocationAcquired, RentedAllocationImported, rented_allocation_wire }
-import gunbc.serving.rented_release { RentedGoneVerdict, RentedGone, RentedPendingStillListed, RentedGoneReadRefused, rented_bound_instance_id }
 
 type RentedChargesReading
-  = RentedChargesWalked { standing: FlexChargesStanding, window: VastAiChargesDayRange }
-  | RentedChargesRefused { refusal: VastAiChargesRefusal }
+  = RentedChargesWalked { standing: product.fabric.flex_vast_shadow.FlexChargesStanding, window: extdeps.cloud.vast_ai.VastAiChargesDayRange }
+  | RentedChargesRefused { refusal: extdeps.cloud.vast_ai.VastAiChargesRefusal }
   | RentedChargesNotRead
 
 type RentedSettlementTolerance {
-  per_row_rounding: MoneyAmountMicro
-  rounding_standing: CitedFigureStanding
-  relative_permille: Nat
-  relative_standing: CitedFigureStanding
+  per_row_rounding: std.measure.MoneyAmountMicro
+  rounding_standing: extdeps.external_authority.CitedFigureStanding
+  relative_permille: std.nat.Nat
+  relative_standing: extdeps.external_authority.CitedFigureStanding
 }
 
 data rented_settlement_tolerance: RentedSettlementTolerance = RentedSettlementTolerance {
-  per_row_rounding: vast_ai_charge_amount_rounding,
-  rounding_standing: CitedToAuthority { authority: vast_ai_show_charges_page },
+  per_row_rounding: extdeps.cloud.vast_ai.vast_ai_charge_amount_rounding,
+  rounding_standing: extdeps.external_authority.CitedToAuthority { authority: extdeps.cloud.vast_ai.vast_ai_show_charges_page },
   relative_permille: 100,
-  relative_standing: TranscribedUncited { read_obligation: "an operator figure of 10 percent for how far billed spend may sit from asked_rate x lifetime; ground it with a measured distribution of settled versus expected spend over released allocations" as NonEmptyStr },
+  relative_standing: extdeps.external_authority.TranscribedUncited { read_obligation: "an operator figure of 10 percent for how far billed spend may sit from asked_rate x lifetime; ground it with a measured distribution of settled versus expected spend over released allocations" as std.types.NonEmptyStr },
 }
 
 type RentedSettlementReadings {
-  gone: RentedGoneVerdict
-  rented_since: EpochMs
-  listed_through: EpochMs
-  gone_read_at: EpochMs
+  gone: gunbc.serving.rented_release.RentedGoneVerdict
+  rented_since: std.types.EpochMs
+  listed_through: std.types.EpochMs
+  gone_read_at: std.types.EpochMs
   charges: RentedChargesReading
 }
 
 type RentedExcludedReason
   = RentedExcludedAnotherInstance { source: String }
-  | RentedExcludedNotInstanceContract { source: String, kind: VastAiChargeSourceKind }
+  | RentedExcludedNotInstanceContract { source: String, kind: extdeps.cloud.vast_ai.VastAiChargeSourceKind }
   | RentedExcludedSourceUnrecognized { source: String }
 
 type RentedExcludedCharge {
-  row: VastAiCharge
+  row: extdeps.cloud.vast_ai.VastAiCharge
   reason: RentedExcludedReason
 }
 
@@ -67,19 +44,19 @@ type RentedSettlementPeriod {
 }
 
 type RentedCostExpectation
-  = RentedExpectedWithin { low: MoneyAmountMicro, high: MoneyAmountMicro }
-  | RentedExpectationUnavailable { obligation: NonEmptyStr }
+  = RentedExpectedWithin { low: std.measure.MoneyAmountMicro, high: std.measure.MoneyAmountMicro }
+  | RentedExpectationUnavailable { obligation: std.types.NonEmptyStr }
 
 type RentedChargesUnreadCause
   = RentedChargesNeverRead
   | RentedChargesWalkUnobserved
   | RentedChargesWalkIncomplete
   | RentedChargesWalkUnreadable
-  | RentedChargesRefusedByVast { refusal: VastAiChargesRefusal }
-  | RentedChargesWindowDoesNotCover { window: VastAiChargesDayRange, needed_gte: Int, needed_lte: Int }
+  | RentedChargesRefusedByVast { refusal: extdeps.cloud.vast_ai.VastAiChargesRefusal }
+  | RentedChargesWindowDoesNotCover { window: extdeps.cloud.vast_ai.VastAiChargesDayRange, needed_gte: Int, needed_lte: Int }
 
 type RentedSettlementPendingCause
-  = RentedPendingNotGone { verdict: RentedGoneVerdict }
+  = RentedPendingNotGone { verdict: gunbc.serving.rented_release.RentedGoneVerdict }
   | RentedPendingNoAttributableCharge
   | RentedPendingChargesNotPostedPastGone { latest_end: Int, listed_through: Int }
 
@@ -88,86 +65,86 @@ type RentedSettlementDirection
   | RentedObservedBelowExpected
 
 type RentedSettlementRefusal
-  = RentedSettlementAmountUnconvertible { row: VastAiCharge, conversion: DecimalMoneyConversion }
+  = RentedSettlementAmountUnconvertible { row: extdeps.cloud.vast_ai.VastAiCharge, conversion: std.measure.DecimalMoneyConversion }
 
 type RentedSettlement
-  = RentedSettled { allocation: NonEmptyStr, amount: MoneyAmountMicro, currency: CurrencyCode, period: RentedSettlementPeriod, rows: List<VastAiCharge>, excluded: List<RentedExcludedCharge>, expectation: RentedCostExpectation }
-  | RentedSettlementPending { allocation: NonEmptyStr, cause: RentedSettlementPendingCause }
-  | RentedSettlementChargesUnread { allocation: NonEmptyStr, cause: RentedChargesUnreadCause }
-  | RentedSettlementDiverged { allocation: NonEmptyStr, observed: MoneyAmountMicro, currency: CurrencyCode, expected_low: MoneyAmountMicro, expected_high: MoneyAmountMicro, allowance: MoneyAmountMicro, direction: RentedSettlementDirection, rows: List<VastAiCharge>, excluded: List<RentedExcludedCharge> }
-  | RentedSettlementRefused { allocation: NonEmptyStr, refusal: RentedSettlementRefusal }
+  = RentedSettled { allocation: std.types.NonEmptyStr, amount: std.measure.MoneyAmountMicro, currency: extdeps.currency.currency.CurrencyCode, period: RentedSettlementPeriod, rows: std.types.List<extdeps.cloud.vast_ai.VastAiCharge>, excluded: std.types.List<RentedExcludedCharge>, expectation: RentedCostExpectation }
+  | RentedSettlementPending { allocation: std.types.NonEmptyStr, cause: RentedSettlementPendingCause }
+  | RentedSettlementChargesUnread { allocation: std.types.NonEmptyStr, cause: RentedChargesUnreadCause }
+  | RentedSettlementDiverged { allocation: std.types.NonEmptyStr, observed: std.measure.MoneyAmountMicro, currency: extdeps.currency.currency.CurrencyCode, expected_low: std.measure.MoneyAmountMicro, expected_high: std.measure.MoneyAmountMicro, allowance: std.measure.MoneyAmountMicro, direction: RentedSettlementDirection, rows: std.types.List<extdeps.cloud.vast_ai.VastAiCharge>, excluded: std.types.List<RentedExcludedCharge> }
+  | RentedSettlementRefused { allocation: std.types.NonEmptyStr, refusal: RentedSettlementRefusal }
 
-data rented_settlement_imported_no_rate_obligation: NonEmptyStr = "an imported allocation has no rate read from the provider, so there is no asked_rate to form an expectation from" as NonEmptyStr
+data rented_settlement_imported_no_rate_obligation: std.types.NonEmptyStr = "an imported allocation has no rate read from the provider, so there is no asked_rate to form an expectation from" as std.types.NonEmptyStr
 
-data rented_settlement_rate_currency_obligation: NonEmptyStr = "the allocation's asked rate is in a currency other than the one Vast bills in, so the expectation cannot be compared with the charges" as NonEmptyStr
+data rented_settlement_rate_currency_obligation: std.types.NonEmptyStr = "the allocation's asked rate is in a currency other than the one Vast bills in, so the expectation cannot be compared with the charges" as std.types.NonEmptyStr
 
-data rented_settlement_instants_unordered_obligation: NonEmptyStr = "the ask time, the last listed instant and the gone readback are not in order, so the lifetime is not an interval"  as NonEmptyStr
+data rented_settlement_instants_unordered_obligation: std.types.NonEmptyStr = "the ask time, the last listed instant and the gone readback are not in order, so the lifetime is not an interval"  as std.types.NonEmptyStr
 
-fn rented_charge_exclusion(allocation: RentedServingAllocation, row: VastAiCharge) -> RentedExcludedReason? {
-  if row.source == vast_ai_instance_charge_source(instance_id: rented_bound_instance_id(allocation: allocation)) {
+fn rented_charge_exclusion(allocation: gunbc.serving.rented_allocation.RentedServingAllocation, row: extdeps.cloud.vast_ai.VastAiCharge) -> RentedExcludedReason? {
+  if row.source == extdeps.cloud.vast_ai.vast_ai_instance_charge_source(instance_id: gunbc.serving.rented_release.rented_bound_instance_id(allocation: allocation)) {
     none
   } else {
-    match vast_ai_charge_source_kind(source: row.source) {
-      VastAiChargeFromInstance => Present { value: RentedExcludedAnotherInstance { source: row.source } }
-      VastAiChargeSourceUnrecognized => Present { value: RentedExcludedSourceUnrecognized { source: row.source } }
-      other => Present { value: RentedExcludedNotInstanceContract { source: row.source, kind: other } }
+    match extdeps.cloud.vast_ai.vast_ai_charge_source_kind(source: row.source) {
+      extdeps.cloud.vast_ai.VastAiChargeFromInstance => std.optional.Present { value: RentedExcludedAnotherInstance { source: row.source } }
+      extdeps.cloud.vast_ai.VastAiChargeSourceUnrecognized => std.optional.Present { value: RentedExcludedSourceUnrecognized { source: row.source } }
+      other => std.optional.Present { value: RentedExcludedNotInstanceContract { source: row.source, kind: other } }
     }
   }
 }
 
 type RentedAttribution {
-  ours: List<VastAiCharge>
-  excluded: List<RentedExcludedCharge>
+  ours: std.types.List<extdeps.cloud.vast_ai.VastAiCharge>
+  excluded: std.types.List<RentedExcludedCharge>
 }
 
-fn rented_attribute(allocation: RentedServingAllocation, rows: List<VastAiCharge>) -> RentedAttribution {
+fn rented_attribute(allocation: gunbc.serving.rented_allocation.RentedServingAllocation, rows: std.types.List<extdeps.cloud.vast_ai.VastAiCharge>) -> RentedAttribution {
   fold(
     rows,
     init: RentedAttribution { ours: [], excluded: [] },
     f: (acc, row) =>
       match rented_charge_exclusion(allocation: allocation, row: row) {
-        Present { value: why } => RentedAttribution { ours: acc.ours, excluded: concat(acc.excluded, [RentedExcludedCharge { row: row, reason: why }]) }
-        Absent => RentedAttribution { ours: concat(acc.ours, [row]), excluded: acc.excluded }
+        std.optional.Present { value: why } => RentedAttribution { ours: acc.ours, excluded: concat(acc.excluded, [RentedExcludedCharge { row: row, reason: why }]) }
+        std.optional.Absent => RentedAttribution { ours: concat(acc.ours, [row]), excluded: acc.excluded }
       },
   )
 }
 
 type RentedChargeSum
-  = RentedChargeSumming { total: MoneyAmountMicro, rounding: MoneyAmountMicro }
-  | RentedChargeSumFailed { row: VastAiCharge, conversion: DecimalMoneyConversion }
+  = RentedChargeSumming { total: std.measure.MoneyAmountMicro, rounding: std.measure.MoneyAmountMicro }
+  | RentedChargeSumFailed { row: extdeps.cloud.vast_ai.VastAiCharge, conversion: std.measure.DecimalMoneyConversion }
 
-fn rented_charge_sum_step(acc: RentedChargeSum, row: VastAiCharge) -> RentedChargeSum {
+fn rented_charge_sum_step(acc: RentedChargeSum, row: extdeps.cloud.vast_ai.VastAiCharge) -> RentedChargeSum {
   match acc {
     RentedChargeSumFailed { row: r, conversion: c } => RentedChargeSumFailed { row: r, conversion: c }
     RentedChargeSumming { total: t, rounding: g } =>
-      match exact_decimal_to_money_amount_micro_ceil(d: row.amount) {
-        DecimalMoneyConverted { amount: a } =>
-          RentedChargeSumming { total: measure_add(a: t, b: a), rounding: measure_add(a: g, b: rented_settlement_tolerance.per_row_rounding) }
-        DecimalMoneyNegativeRefused { units: u } => RentedChargeSumFailed { row: row, conversion: DecimalMoneyNegativeRefused { units: u } }
-        DecimalMoneyScaleRefused { fraction_digits: f } => RentedChargeSumFailed { row: row, conversion: DecimalMoneyScaleRefused { fraction_digits: f } }
-        DecimalMoneyUnrepresentable { cause: c } => RentedChargeSumFailed { row: row, conversion: DecimalMoneyUnrepresentable { cause: c } }
+      match std.measure.exact_decimal_to_money_amount_micro_ceil(d: row.amount) {
+        std.measure.DecimalMoneyConverted { amount: a } =>
+          RentedChargeSumming { total: std.measure.measure_add(a: t, b: a), rounding: std.measure.measure_add(a: g, b: rented_settlement_tolerance.per_row_rounding) }
+        std.measure.DecimalMoneyNegativeRefused { units: u } => RentedChargeSumFailed { row: row, conversion: std.measure.DecimalMoneyNegativeRefused { units: u } }
+        std.measure.DecimalMoneyScaleRefused { fraction_digits: f } => RentedChargeSumFailed { row: row, conversion: std.measure.DecimalMoneyScaleRefused { fraction_digits: f } }
+        std.measure.DecimalMoneyUnrepresentable { cause: c } => RentedChargeSumFailed { row: row, conversion: std.measure.DecimalMoneyUnrepresentable { cause: c } }
       }
   }
 }
 
-fn rented_expected_at(rate: MoneyAmountMicro, ms: Nat) -> MoneyAmountMicro {
-  measure_scale_fraction_ceil(m: rate, num: ms, den: 3600000)
+fn rented_expected_at(rate: std.measure.MoneyAmountMicro, ms: std.nat.Nat) -> std.measure.MoneyAmountMicro {
+  std.measure.measure_scale_fraction_ceil(m: rate, num: ms, den: 3600000)
 }
 
-fn rented_cost_expectation(allocation: RentedServingAllocation, readings: RentedSettlementReadings) -> RentedCostExpectation {
+fn rented_cost_expectation(allocation: gunbc.serving.rented_allocation.RentedServingAllocation, readings: RentedSettlementReadings) -> RentedCostExpectation {
   match allocation.origin {
-    RentedAllocationImported { imported_by: _, imported_at: _, found_running: _ } =>
+    gunbc.serving.rented_allocation.RentedAllocationImported { imported_by: _, imported_at: _, found_running: _ } =>
       RentedExpectationUnavailable { obligation: rented_settlement_imported_no_rate_obligation }
-    RentedAllocationAcquired { owner: _, asked_at: asked, asked_rate: rate } =>
-      if rate.currency != vast_ai_quote_currency {
+    gunbc.serving.rented_allocation.RentedAllocationAcquired { owner: _, asked_at: asked, asked_rate: rate } =>
+      if rate.currency != extdeps.cloud.vast_ai.vast_ai_quote_currency {
         RentedExpectationUnavailable { obligation: rented_settlement_rate_currency_obligation }
       } else {
-        match checked_int_to_nat(n: readings.listed_through - asked) {
-          Absent => RentedExpectationUnavailable { obligation: rented_settlement_instants_unordered_obligation }
-          Present { value: low_ms } =>
-            match checked_int_to_nat(n: readings.gone_read_at - readings.listed_through) {
-              Absent => RentedExpectationUnavailable { obligation: rented_settlement_instants_unordered_obligation }
-              Present { value: spread_ms } =>
+        match std.checked_arithmetic.checked_int_to_nat(n: readings.listed_through - asked) {
+          std.optional.Absent => RentedExpectationUnavailable { obligation: rented_settlement_instants_unordered_obligation }
+          std.optional.Present { value: low_ms } =>
+            match std.checked_arithmetic.checked_int_to_nat(n: readings.gone_read_at - readings.listed_through) {
+              std.optional.Absent => RentedExpectationUnavailable { obligation: rented_settlement_instants_unordered_obligation }
+              std.optional.Present { value: spread_ms } =>
                 RentedExpectedWithin {
                   low: rented_expected_at(rate: rate.amount, ms: low_ms),
                   high: rented_expected_at(rate: rate.amount, ms: low_ms + spread_ms),
@@ -178,15 +155,15 @@ fn rented_cost_expectation(allocation: RentedServingAllocation, readings: Rented
   }
 }
 
-fn rented_window_start_seconds(allocation: RentedServingAllocation, readings: RentedSettlementReadings) -> Int {
+fn rented_window_start_seconds(allocation: gunbc.serving.rented_allocation.RentedServingAllocation, readings: RentedSettlementReadings) -> Int {
   match allocation.origin {
-    RentedAllocationImported { imported_by: _, imported_at: _, found_running: _ } => readings.rented_since / 1000
-    RentedAllocationAcquired { owner: _, asked_at: asked, asked_rate: _ } =>
+    gunbc.serving.rented_allocation.RentedAllocationImported { imported_by: _, imported_at: _, found_running: _ } => readings.rented_since / 1000
+    gunbc.serving.rented_allocation.RentedAllocationAcquired { owner: _, asked_at: asked, asked_rate: _ } =>
       if asked < readings.rented_since { asked / 1000 } else { readings.rented_since / 1000 }
   }
 }
 
-fn rented_period_of(first: VastAiCharge, rest: List<VastAiCharge>) -> RentedSettlementPeriod {
+fn rented_period_of(first: extdeps.cloud.vast_ai.VastAiCharge, rest: std.types.List<extdeps.cloud.vast_ai.VastAiCharge>) -> RentedSettlementPeriod {
   fold(
     rest,
     init: RentedSettlementPeriod { first_start: first.start, last_end: first.end },
@@ -199,33 +176,33 @@ fn rented_period_of(first: VastAiCharge, rest: List<VastAiCharge>) -> RentedSett
 }
 
 fn rented_settle_attributed(
-  allocation: RentedServingAllocation,
+  allocation: gunbc.serving.rented_allocation.RentedServingAllocation,
   readings: RentedSettlementReadings,
-  first: VastAiCharge,
-  rest: List<VastAiCharge>,
-  excluded: List<RentedExcludedCharge>,
+  first: extdeps.cloud.vast_ai.VastAiCharge,
+  rest: std.types.List<extdeps.cloud.vast_ai.VastAiCharge>,
+  excluded: std.types.List<RentedExcludedCharge>,
 ) -> RentedSettlement {
-  let id = rented_allocation_wire(id: allocation.identity)
+  let id = gunbc.serving.rented_allocation.rented_allocation_wire(id: allocation.identity)
   let rows = concat([first], rest)
   let period = rented_period_of(first: first, rest: rest)
   if period.last_end < (readings.listed_through / 1000) {
     RentedSettlementPending { allocation: id, cause: RentedPendingChargesNotPostedPastGone { latest_end: period.last_end, listed_through: readings.listed_through / 1000 } }
   } else {
-    match fold(rows, init: RentedChargeSumming { total: money_amount_micro(count: 0), rounding: money_amount_micro(count: 0) }, f: (acc, row) => rented_charge_sum_step(acc: acc, row: row)) {
+    match fold(rows, init: RentedChargeSumming { total: std.measure.money_amount_micro(count: 0), rounding: std.measure.money_amount_micro(count: 0) }, f: (acc, row) => rented_charge_sum_step(acc: acc, row: row)) {
       RentedChargeSumFailed { row: r, conversion: c } =>
         RentedSettlementRefused { allocation: id, refusal: RentedSettlementAmountUnconvertible { row: r, conversion: c } }
       RentedChargeSumming { total: observed, rounding: rounding } =>
         match rented_cost_expectation(allocation: allocation, readings: readings) {
           RentedExpectationUnavailable { obligation: o } =>
-            RentedSettled { allocation: id, amount: observed, currency: vast_ai_quote_currency, period: period, rows: rows, excluded: excluded, expectation: RentedExpectationUnavailable { obligation: o } }
+            RentedSettled { allocation: id, amount: observed, currency: extdeps.cloud.vast_ai.vast_ai_quote_currency, period: period, rows: rows, excluded: excluded, expectation: RentedExpectationUnavailable { obligation: o } }
           RentedExpectedWithin { low: low, high: high } => {
-            let allowance = measure_add(a: rounding, b: measure_scale_fraction_ceil(m: high, num: rented_settlement_tolerance.relative_permille, den: 1000))
-            if !measure_le(a: observed, b: measure_add(a: high, b: allowance)) {
-              RentedSettlementDiverged { allocation: id, observed: observed, currency: vast_ai_quote_currency, expected_low: low, expected_high: high, allowance: allowance, direction: RentedObservedAboveExpected, rows: rows, excluded: excluded }
-            } else if !measure_le(a: low, b: measure_add(a: observed, b: allowance)) {
-              RentedSettlementDiverged { allocation: id, observed: observed, currency: vast_ai_quote_currency, expected_low: low, expected_high: high, allowance: allowance, direction: RentedObservedBelowExpected, rows: rows, excluded: excluded }
+            let allowance = std.measure.measure_add(a: rounding, b: std.measure.measure_scale_fraction_ceil(m: high, num: rented_settlement_tolerance.relative_permille, den: 1000))
+            if !std.measure.measure_le(a: observed, b: std.measure.measure_add(a: high, b: allowance)) {
+              RentedSettlementDiverged { allocation: id, observed: observed, currency: extdeps.cloud.vast_ai.vast_ai_quote_currency, expected_low: low, expected_high: high, allowance: allowance, direction: RentedObservedAboveExpected, rows: rows, excluded: excluded }
+            } else if !std.measure.measure_le(a: low, b: std.measure.measure_add(a: observed, b: allowance)) {
+              RentedSettlementDiverged { allocation: id, observed: observed, currency: extdeps.cloud.vast_ai.vast_ai_quote_currency, expected_low: low, expected_high: high, allowance: allowance, direction: RentedObservedBelowExpected, rows: rows, excluded: excluded }
             } else {
-              RentedSettled { allocation: id, amount: observed, currency: vast_ai_quote_currency, period: period, rows: rows, excluded: excluded, expectation: RentedExpectedWithin { low: low, high: high } }
+              RentedSettled { allocation: id, amount: observed, currency: extdeps.cloud.vast_ai.vast_ai_quote_currency, period: period, rows: rows, excluded: excluded, expectation: RentedExpectedWithin { low: low, high: high } }
             }
           }
         }
@@ -234,44 +211,44 @@ fn rented_settle_attributed(
 }
 
 fn rented_settle_roster(
-  allocation: RentedServingAllocation,
+  allocation: gunbc.serving.rented_allocation.RentedServingAllocation,
   readings: RentedSettlementReadings,
-  window: VastAiChargesDayRange,
-  roster: List<VastAiCharge>,
+  window: extdeps.cloud.vast_ai.VastAiChargesDayRange,
+  roster: std.types.List<extdeps.cloud.vast_ai.VastAiCharge>,
 ) -> RentedSettlement {
-  let id = rented_allocation_wire(id: allocation.identity)
+  let id = gunbc.serving.rented_allocation.rented_allocation_wire(id: allocation.identity)
   let needed_gte = rented_window_start_seconds(allocation: allocation, readings: readings)
   let needed_lte = readings.gone_read_at / 1000
   if window.gte > needed_gte || window.lte < needed_lte {
     RentedSettlementChargesUnread { allocation: id, cause: RentedChargesWindowDoesNotCover { window: window, needed_gte: needed_gte, needed_lte: needed_lte } }
   } else {
     let split = rented_attribute(allocation: allocation, rows: roster)
-    match list_head(xs: split.ours) {
-      Absent => RentedSettlementPending { allocation: id, cause: RentedPendingNoAttributableCharge }
-      Present { value: first } =>
-        match list_tail(xs: split.ours) {
-          Absent => RentedSettlementPending { allocation: id, cause: RentedPendingNoAttributableCharge }
-          Present { value: rest } => rented_settle_attributed(allocation: allocation, readings: readings, first: first, rest: rest, excluded: split.excluded)
+    match std.algebra.list_head(xs: split.ours) {
+      std.optional.Absent => RentedSettlementPending { allocation: id, cause: RentedPendingNoAttributableCharge }
+      std.optional.Present { value: first } =>
+        match std.algebra.list_tail(xs: split.ours) {
+          std.optional.Absent => RentedSettlementPending { allocation: id, cause: RentedPendingNoAttributableCharge }
+          std.optional.Present { value: rest } => rented_settle_attributed(allocation: allocation, readings: readings, first: first, rest: rest, excluded: split.excluded)
         }
     }
   }
 }
 
-fn rented_settle(allocation: RentedServingAllocation, readings: RentedSettlementReadings) -> RentedSettlement {
-  let id = rented_allocation_wire(id: allocation.identity)
+fn rented_settle(allocation: gunbc.serving.rented_allocation.RentedServingAllocation, readings: RentedSettlementReadings) -> RentedSettlement {
+  let id = gunbc.serving.rented_allocation.rented_allocation_wire(id: allocation.identity)
   match readings.gone {
-    RentedPendingStillListed { status: s } => RentedSettlementPending { allocation: id, cause: RentedPendingNotGone { verdict: RentedPendingStillListed { status: s } } }
-    RentedGoneReadRefused { reason: r } => RentedSettlementPending { allocation: id, cause: RentedPendingNotGone { verdict: RentedGoneReadRefused { reason: r } } }
-    RentedGone =>
+    gunbc.serving.rented_release.RentedPendingStillListed { status: s } => RentedSettlementPending { allocation: id, cause: RentedPendingNotGone { verdict: gunbc.serving.rented_release.RentedPendingStillListed { status: s } } }
+    gunbc.serving.rented_release.RentedGoneReadRefused { reason: r } => RentedSettlementPending { allocation: id, cause: RentedPendingNotGone { verdict: gunbc.serving.rented_release.RentedGoneReadRefused { reason: r } } }
+    gunbc.serving.rented_release.RentedGone =>
       match readings.charges {
         RentedChargesNotRead => RentedSettlementChargesUnread { allocation: id, cause: RentedChargesNeverRead }
         RentedChargesRefused { refusal: f } => RentedSettlementChargesUnread { allocation: id, cause: RentedChargesRefusedByVast { refusal: f } }
         RentedChargesWalked { standing: st, window: w } =>
           match st {
-            FlexChargesUnobserved => RentedSettlementChargesUnread { allocation: id, cause: RentedChargesWalkUnobserved }
-            FlexChargesUnreadable => RentedSettlementChargesUnread { allocation: id, cause: RentedChargesWalkUnreadable }
-            FlexChargesPartial { next_token: _, observed: _, total: _ } => RentedSettlementChargesUnread { allocation: id, cause: RentedChargesWalkIncomplete }
-            FlexChargesComplete { roster: r } => rented_settle_roster(allocation: allocation, readings: readings, window: w, roster: r.results)
+            product.fabric.flex_vast_shadow.FlexChargesUnobserved => RentedSettlementChargesUnread { allocation: id, cause: RentedChargesWalkUnobserved }
+            product.fabric.flex_vast_shadow.FlexChargesUnreadable => RentedSettlementChargesUnread { allocation: id, cause: RentedChargesWalkUnreadable }
+            product.fabric.flex_vast_shadow.FlexChargesPartial { next_token: _, observed: _, total: _ } => RentedSettlementChargesUnread { allocation: id, cause: RentedChargesWalkIncomplete }
+            product.fabric.flex_vast_shadow.FlexChargesComplete { roster: r } => rented_settle_roster(allocation: allocation, readings: readings, window: w, roster: r.results)
           }
       }
   }

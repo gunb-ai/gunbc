@@ -1,77 +1,40 @@
 module gunbc.scm.write_spine
 
-import gunbc.scm.intake { CaptureWork }
-import std.types { String, NonEmptyStr, Int, List }
-import gunbc.scm.object_store {
-  ObjectId,
-  AuthoredSourceObjectRef, authored_source_target_of,
-  CorpusManifestObjectRef, CorpusManifestRecord, CorpusManifestTarget,
-  SourceStoreOutcome, SourceStored, SourceLocatorCollision, store_authored_source,
-  PathUniqueManifestEntries, manifest_entries_with_path_replaced, manifest_entries_of_single,
-  UniqueManifestStoreOutcome, UniqueManifestStored, UniqueManifestLocatorCollision,
-  store_path_unique_manifest,
-  CorpusEntrySourceRefusal,
-  CorpusSourceCompleteness, CorpusSourcesComplete, CorpusSourceIncomplete,
-  observe_corpus_source_completeness,
-}
-import gunbc.scm.ancestry { CommitAncestry }
-import gunbc.scm.repository_envelope {
-  RepositoryEnvelope, RepositoryCommitRef,
-  RepositoryManifestRoot, AdmittedCommitBasis,
-  RepositoryManifestRootResolved, RepositoryManifestRootMissing,
-  RepositoryManifestRootIsAuthoredSource, RepositoryManifestRootIsSemanticNode,
-  repository_root_by_resolving,
-}
-import gunbc.scm.ordinary_commit {
-  AncestralCommitMint, AncestralCommitMinted, AncestralCommitAllocatorInvalid,
-  mint_ancestral_commit,
-  mint_ancestral_capture,
-}
-import gunbc.scm.staging {
-  StagingRefusal, EffectiveCandidate,
-  CandidateFromStage, CandidateInheritedFromBase, CandidateEmptyCorpus, CandidateRefused,
-  effective_candidate,
-  StageStanding, StageMatchesBase, StageDiffersFromBase, StageWithNoBase,
-  NoCandidateAndNoBase, StageStandingRefused,
-  StageManifestMissingFromStore, StageManifestIsAuthoredSource, StageManifestIsSemanticNode,
-  FreezableChange,
-  stage_standing,
-}
 
 type StageIngress
   = Staged {
-      repository: RepositoryEnvelope,
-      manifest: CorpusManifestObjectRef,
-      source: AuthoredSourceObjectRef
+      repository: gunbc.scm.repository_envelope.RepositoryEnvelope,
+      manifest: gunbc.scm.object_store.CorpusManifestObjectRef,
+      source: gunbc.scm.object_store.AuthoredSourceObjectRef
     }
-  | StageCandidateRefused { cause: StagingRefusal }
-  | StageSourceLocatorCollision { identity: ObjectId }
-  | StageManifestLocatorCollision { identity: ObjectId }
+  | StageCandidateRefused { cause: gunbc.scm.staging.StagingRefusal }
+  | StageSourceLocatorCollision { identity: gunbc.scm.object_store.ObjectId }
+  | StageManifestLocatorCollision { identity: gunbc.scm.object_store.ObjectId }
 
 type StagingBase sole_constructor {
-  repository: RepositoryEnvelope
-  base: CorpusManifestRecord?
+  repository: gunbc.scm.repository_envelope.RepositoryEnvelope
+  base: gunbc.scm.object_store.CorpusManifestRecord?
 }
 
 type CandidateRecord
   = CandidateRecordIs(StagingBase)
-  | CandidateRecordRefused { cause: StagingRefusal }
+  | CandidateRecordRefused { cause: gunbc.scm.staging.StagingRefusal }
 
-fn candidate_record(repository: RepositoryEnvelope) -> CandidateRecord {
-  match effective_candidate(repository: repository) {
-    CandidateRefused { cause: c } => CandidateRecordRefused { cause: c }
-    CandidateEmptyCorpus =>
+fn candidate_record(repository: gunbc.scm.repository_envelope.RepositoryEnvelope) -> CandidateRecord {
+  match gunbc.scm.staging.effective_candidate(repository: repository) {
+    gunbc.scm.staging.CandidateRefused { cause: c } => CandidateRecordRefused { cause: c }
+    gunbc.scm.staging.CandidateEmptyCorpus =>
       CandidateRecordIs(StagingBase { repository: repository, base: none })
-    CandidateFromStage { candidate: c } =>
+    gunbc.scm.staging.CandidateFromStage { candidate: c } =>
       CandidateRecordIs(StagingBase { repository: repository, base: Present { value: c.record } })
-    CandidateInheritedFromBase { candidate: c } =>
+    gunbc.scm.staging.CandidateInheritedFromBase { candidate: c } =>
       CandidateRecordIs(StagingBase { repository: repository, base: Present { value: c.record } })
   }
 }
 
 fn stage_source_at_path(
-  repository: RepositoryEnvelope,
-  path: NonEmptyStr,
+  repository: gunbc.scm.repository_envelope.RepositoryEnvelope,
+  path: std.types.NonEmptyStr,
   text: String,
 ) -> StageIngress {
   match candidate_record(repository: repository) {
@@ -82,27 +45,27 @@ fn stage_source_at_path(
 
 fn stage_into(
   subject: StagingBase,
-  path: NonEmptyStr,
+  path: std.types.NonEmptyStr,
   text: String,
 ) -> StageIngress {
   let repository = subject.repository
   let base = subject.base
-  match store_authored_source(store: repository.store, text: text) {
-    SourceLocatorCollision { identity: id, existing: _, incoming: _ } =>
+  match gunbc.scm.object_store.store_authored_source(store: repository.store, text: text) {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: id, existing: _, incoming: _ } =>
       StageSourceLocatorCollision { identity: id }
-    SourceStored { store: with_source, source: source } => {
-      let target = authored_source_target_of(reference: source)
+    gunbc.scm.object_store.SourceStored { store: with_source, source: source } => {
+      let target = gunbc.scm.object_store.authored_source_target_of(reference: source)
       let unique = match base {
-        Absent => manifest_entries_of_single(path: path, source: target)
+        Absent => gunbc.scm.object_store.manifest_entries_of_single(path: path, source: target)
         Present { value: record } =>
-          manifest_entries_with_path_replaced(base: record, path: path, source: target)
+          gunbc.scm.object_store.manifest_entries_with_path_replaced(base: record, path: path, source: target)
       }
-      match store_path_unique_manifest(store: with_source, unique: unique) {
-        UniqueManifestLocatorCollision { identity: id, existing: _, incoming: _ } =>
+      match gunbc.scm.object_store.store_path_unique_manifest(store: with_source, unique: unique) {
+        gunbc.scm.object_store.UniqueManifestLocatorCollision { identity: id, existing: _, incoming: _ } =>
           StageManifestLocatorCollision { identity: id }
-        UniqueManifestStored { store: with_manifest, manifest: manifest } =>
+        gunbc.scm.object_store.UniqueManifestStored { store: with_manifest, manifest: manifest } =>
           Staged {
-            repository: RepositoryEnvelope {
+            repository: gunbc.scm.repository_envelope.RepositoryEnvelope {
               store: with_manifest,
               commits: repository.commits,
               commit_allocator: repository.commit_allocator,
@@ -118,17 +81,17 @@ fn stage_into(
 }
 
 type StagedCommit
-  = StagedCommitMinted { repository: RepositoryEnvelope, reference: RepositoryCommitRef }
-  | StagedCommitCandidateRefused { cause: StagingRefusal }
+  = StagedCommitMinted { repository: gunbc.scm.repository_envelope.RepositoryEnvelope, reference: gunbc.scm.ancestry.RepositoryCommitRef }
+  | StagedCommitCandidateRefused { cause: gunbc.scm.staging.StagingRefusal }
   | StagedCommitNothingToFreeze
   | StagedCommitAllocatorInvalid { next_ordinal: Int }
-  | StagedCommitSourceUnrecoverable { cause: CorpusEntrySourceRefusal }
+  | StagedCommitSourceUnrecoverable { cause: gunbc.scm.object_store.CorpusEntrySourceRefusal }
 
 type CommittableStage sole_constructor {
-  basis: AdmittedCommitBasis
+  basis: gunbc.scm.repository_envelope.AdmittedCommitBasis
 }
 
-fn commit_staged(repository: RepositoryEnvelope, message: String) -> StagedCommit {
+fn commit_staged(repository: gunbc.scm.repository_envelope.RepositoryEnvelope, message: String) -> StagedCommit {
   commit_staged_recording(repository: repository, message: message, work: none)
 }
 
@@ -136,32 +99,32 @@ type StagedCapture
   = StagedCaptureCommitted(StagedCommit)
   | StagedCaptureWithoutBase
 
-fn commit_staged_capture(repository: RepositoryEnvelope, message: String, work: CaptureWork) -> StagedCapture {
+fn commit_staged_capture(repository: gunbc.scm.repository_envelope.RepositoryEnvelope, message: String, work: gunbc.scm.intake.CaptureWork) -> StagedCapture {
   match repository.checked_out {
     Absent => StagedCaptureWithoutBase
     Present { value: _ } => StagedCaptureCommitted(commit_staged_recording(repository: repository, message: message, work: Present { value: work }))
   }
 }
 
-fn commit_staged_recording(repository: RepositoryEnvelope, message: String, work: CaptureWork?) -> StagedCommit {
-  match stage_standing(repository: repository) {
-    StageStandingRefused { cause: c } => StagedCommitCandidateRefused { cause: c }
-    NoCandidateAndNoBase => StagedCommitNothingToFreeze
-    StageMatchesBase { candidate: _ } => StagedCommitNothingToFreeze
-    StageWithNoBase { candidate: _, change: change } =>
+fn commit_staged_recording(repository: gunbc.scm.repository_envelope.RepositoryEnvelope, message: String, work: gunbc.scm.intake.CaptureWork?) -> StagedCommit {
+  match gunbc.scm.staging.stage_standing(repository: repository) {
+    gunbc.scm.staging.StageStandingRefused { cause: c } => StagedCommitCandidateRefused { cause: c }
+    gunbc.scm.staging.NoCandidateAndNoBase => StagedCommitNothingToFreeze
+    gunbc.scm.staging.StageMatchesBase { candidate: _ } => StagedCommitNothingToFreeze
+    gunbc.scm.staging.StageWithNoBase { candidate: _, change: change } =>
       commit_admitted_stage(change: change, message: message, work: work)
-    StageDiffersFromBase { candidate: _, committed: _, change: change } =>
+    gunbc.scm.staging.StageDiffersFromBase { candidate: _, committed: _, change: change } =>
       commit_admitted_stage(change: change, message: message, work: work)
   }
 }
 
-fn commit_admitted_stage(change: FreezableChange, message: String, work: CaptureWork?) -> StagedCommit {
-  match observe_corpus_source_completeness(
+fn commit_admitted_stage(change: gunbc.scm.staging.FreezableChange, message: String, work: gunbc.scm.intake.CaptureWork?) -> StagedCommit {
+  match gunbc.scm.object_store.observe_corpus_source_completeness(
     store: change.basis.subject.repository.store,
     entries: change.entries,
   ) {
-    CorpusSourceIncomplete { cause: c } => StagedCommitSourceUnrecoverable { cause: c }
-    CorpusSourcesComplete =>
+    gunbc.scm.object_store.CorpusSourceIncomplete { cause: c } => StagedCommitSourceUnrecoverable { cause: c }
+    gunbc.scm.object_store.CorpusSourcesComplete =>
       freeze_committable(
         committable: CommittableStage { basis: change.basis },
         message: message,
@@ -170,17 +133,17 @@ fn commit_admitted_stage(change: FreezableChange, message: String, work: Capture
   }
 }
 
-fn freeze_committable(committable: CommittableStage, message: String, work: CaptureWork?) -> StagedCommit {
+fn freeze_committable(committable: CommittableStage, message: String, work: gunbc.scm.intake.CaptureWork?) -> StagedCommit {
   let minted = match work {
-    Absent => mint_ancestral_commit(basis: committable.basis, message: message)
-    Present { value: w } => mint_ancestral_capture(basis: committable.basis, message: message, work: w)
+    Absent => gunbc.scm.ordinary_commit.mint_ancestral_commit(basis: committable.basis, message: message)
+    Present { value: w } => gunbc.scm.ordinary_commit.mint_ancestral_capture(basis: committable.basis, message: message, work: w)
   }
   match minted {
-    AncestralCommitAllocatorInvalid { next_ordinal: n } =>
+    gunbc.scm.ordinary_commit.AncestralCommitAllocatorInvalid { next_ordinal: n } =>
       StagedCommitAllocatorInvalid { next_ordinal: n }
-    AncestralCommitMinted(minted) =>
+    gunbc.scm.ordinary_commit.AncestralCommitMinted(minted) =>
       StagedCommitMinted {
-        repository: RepositoryEnvelope {
+        repository: gunbc.scm.repository_envelope.RepositoryEnvelope {
           store: minted.repository.store,
           commits: minted.repository.commits,
           commit_allocator: minted.repository.commit_allocator,

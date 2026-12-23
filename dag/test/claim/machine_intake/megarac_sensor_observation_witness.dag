@@ -1,102 +1,83 @@
 module test.claim.machine_intake.megarac_sensor_observation_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.optional { Present }
-import extdeps.bmc.ipmi_sdr { SdrLineResult, SdrLineDecoded, SdrTypeLine, sdr_decode_lines }
-import gunbc.machine_intake.mtcollins1_32dimm_bringup_observation { mtcollins1_sdr_capture }
-import gunbc.machine_intake.megarac_sensor_observation {
-  MegaRacSdrSocketNamingRule, SdrSocketNamingBound, SdrSocketNamingRefused, megarac_sdr_socket_naming,
-  megarac_sensor_socket, megarac_socket_sensor_lines, megarac_socket_unstructured_lines,
-  megarac_sensor_anomalies, megarac_sensor_table_text,
-  megarac_sdr_socket_naming_reads, decoded_sensor_lines,
-}
-import extdeps.bmc.megarac { megarac_firmware_0_45_3, bmc_firmware_release_identity_eq }
-import gunbc.machine_intake.mtcollins1_power_on_account { BmcAnomaly }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.host.megarac_managed_host { MegaRacHostAdmitted, MegaRacHostRefused, megarac_host_admission_for }
-import gunbc.host.megarac_operation_standing { MegaRacSdrSocketNaming, MegaRacVirtualMediaAttach }
-import gunbc.machine_intake.mtcollins1_power_on_account { SensorNotNominal, SensorLineWithoutReadingNotNominal, SocketSensorsAbsent }
-import std.measure { byte_size_count }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 fn table_text() -> String {
-  Filesystem.Read(path: mtcollins1_sdr_capture.artifact_path as String).content
+  extdeps.filesystem.filesystem_io.Filesystem.Read(path: gunbc.machine_intake.mtcollins1_32dimm_bringup_observation.mtcollins1_sdr_capture.artifact_path as String).content
 }
 
-fn rule() -> MegaRacSdrSocketNamingRule? {
-  match megarac_host_admission_for(host: operator_host_mtcollins1 as NonEmptyStr, operation: MegaRacSdrSocketNaming) {
-    MegaRacHostRefused { cause: _ } => none
-    MegaRacHostAdmitted { host: h } =>
-      match megarac_sdr_socket_naming(host: h) {
-        SdrSocketNamingBound { naming: n } => Present { value: n }
-        SdrSocketNamingRefused { reason: _ } => none
+fn rule() -> gunbc.machine_intake.megarac_sensor_observation.MegaRacSdrSocketNamingRule? {
+  match gunbc.host.megarac_managed_host.megarac_host_admission_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr, operation: gunbc.host.megarac_operation_standing.MegaRacSdrSocketNaming) {
+    gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: _ } => none
+    gunbc.host.megarac_managed_host.MegaRacHostAdmitted { host: h } =>
+      match gunbc.machine_intake.megarac_sensor_observation.megarac_sdr_socket_naming(host: h) {
+        gunbc.machine_intake.megarac_sensor_observation.SdrSocketNamingBound { naming: n } => std.optional.Present { value: n }
+        gunbc.machine_intake.megarac_sensor_observation.SdrSocketNamingRefused { reason: _ } => none
       }
   }
 }
 
 fn naming_bound() -> Bool {
-  match rule() { Present { value: _ } => true  Absent => false }
+  match rule() { std.optional.Present { value: _ } => true  Absent => false }
 }
 
 fn socket_of(name: String) -> Int? {
-  match rule() { Present { value: n } => megarac_sensor_socket(naming: n, name: name)  Absent => none }
+  match rule() { std.optional.Present { value: n } => gunbc.machine_intake.megarac_sensor_observation.megarac_sensor_socket(naming: n, name: name)  Absent => none }
 }
 
-fn socket_lines(lines: List<SdrLineResult>, socket: Int) -> List<SdrTypeLine> {
-  match rule() { Present { value: n } => megarac_socket_sensor_lines(naming: n, lines: lines, socket: socket)  Absent => [] }
+fn socket_lines(lines: std.types.List<extdeps.bmc.ipmi_sdr.SdrLineResult>, socket: Int) -> std.types.List<extdeps.bmc.ipmi_sdr.SdrTypeLine> {
+  match rule() { std.optional.Present { value: n } => gunbc.machine_intake.megarac_sensor_observation.megarac_socket_sensor_lines(naming: n, lines: lines, socket: socket)  Absent => [] }
 }
 
-fn socket_unstructured(lines: List<SdrLineResult>, socket: Int) -> List<String> {
-  match rule() { Present { value: n } => megarac_socket_unstructured_lines(naming: n, lines: lines, socket: socket)  Absent => [] }
+fn socket_unstructured(lines: std.types.List<extdeps.bmc.ipmi_sdr.SdrLineResult>, socket: Int) -> std.types.List<String> {
+  match rule() { std.optional.Present { value: n } => gunbc.machine_intake.megarac_sensor_observation.megarac_socket_unstructured_lines(naming: n, lines: lines, socket: socket)  Absent => [] }
 }
 
-fn anomalies(lines: List<SdrLineResult>, sockets: List<Int>, expected: List<Int>?) -> List<BmcAnomaly> {
-  match rule() { Present { value: n } => megarac_sensor_anomalies(naming: n, lines: lines, sockets: sockets, expected: expected)  Absent => [] }
+fn anomalies(lines: std.types.List<extdeps.bmc.ipmi_sdr.SdrLineResult>, sockets: std.types.List<Int>, expected: std.types.List<Int>?) -> std.types.List<gunbc.machine_intake.mtcollins1_power_on_account.BmcAnomaly> {
+  match rule() { std.optional.Present { value: n } => gunbc.machine_intake.megarac_sensor_observation.megarac_sensor_anomalies(naming: n, lines: lines, sockets: sockets, expected: expected)  Absent => [] }
 }
 
-fn table_text_of(lines: List<SdrLineResult>, sockets: List<Int>) -> String {
-  match rule() { Present { value: n } => megarac_sensor_table_text(naming: n, lines: lines, sockets: sockets)  Absent => "" }
+fn table_text_of(lines: std.types.List<extdeps.bmc.ipmi_sdr.SdrLineResult>, sockets: std.types.List<Int>) -> String {
+  match rule() { std.optional.Present { value: n } => gunbc.machine_intake.megarac_sensor_observation.megarac_sensor_table_text(naming: n, lines: lines, sockets: sockets)  Absent => "" }
 }
 
 test fn a_host_admitted_for_virtual_media_mints_no_socket_naming() -> Bool {
-  naming_bound() && match megarac_host_admission_for(host: operator_host_mtcollins1 as NonEmptyStr, operation: MegaRacVirtualMediaAttach) {
-    MegaRacHostRefused { cause: _ } => false
-    MegaRacHostAdmitted { host: h } => match megarac_sdr_socket_naming(host: h) { SdrSocketNamingRefused { reason: _ } => true  _ => false }
+  naming_bound() && match gunbc.host.megarac_managed_host.megarac_host_admission_for(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df as std.types.NonEmptyStr, operation: gunbc.host.megarac_operation_standing.MegaRacVirtualMediaAttach) {
+    gunbc.host.megarac_managed_host.MegaRacHostRefused { cause: _ } => false
+    gunbc.host.megarac_managed_host.MegaRacHostAdmitted { host: h } => match gunbc.machine_intake.megarac_sensor_observation.megarac_sdr_socket_naming(host: h) { gunbc.machine_intake.megarac_sensor_observation.SdrSocketNamingRefused { reason: _ } => true  _ => false }
   }
 }
 
 test fn the_prefix_a_naming_read_names_is_the_prefix_its_own_capture_uses() -> Bool {
-  all(megarac_sdr_socket_naming_reads, r => {
-    let rows = decoded_sensor_lines(lines: sdr_decode_lines(stdout: Filesystem.Read(path: r.capture as String).content))
+  all(gunbc.machine_intake.megarac_sensor_observation.megarac_sdr_socket_naming_reads, r => {
+    let rows = gunbc.machine_intake.megarac_sensor_observation.decoded_sensor_lines(lines: extdeps.bmc.ipmi_sdr.sdr_decode_lines(stdout: extdeps.filesystem.filesystem_io.Filesystem.Read(path: r.capture as String).content))
     count(rows.filter(x => starts_with(s: x.name as String, prefix: r.prefix))) >= 38
   })
 }
 
 test fn the_page_label_release_has_no_socket_naming_read() -> Bool {
-  count(megarac_sdr_socket_naming_reads.filter(r => bmc_firmware_release_identity_eq(a: r.firmware, b: megarac_firmware_0_45_3))) == 0
+  count(gunbc.machine_intake.megarac_sensor_observation.megarac_sdr_socket_naming_reads.filter(r => extdeps.bmc.capability.bmc_firmware_release_identity_eq(a: r.firmware, b: extdeps.bmc.megarac.megarac_firmware_0_45_3))) == 0
 }
 
 fn table_read_whole() -> Bool {
-  naming_bound() && table_text().length() == (byte_size_count(b: mtcollins1_sdr_capture.byte_count) as Int)
+  naming_bound() && table_text().length() == (std.measure.byte_size_count(b: gunbc.machine_intake.mtcollins1_32dimm_bringup_observation.mtcollins1_sdr_capture.byte_count) as Int)
 }
 
-fn table() -> List<SdrLineResult> {
-  sdr_decode_lines(stdout: table_text())
+fn table() -> std.types.List<extdeps.bmc.ipmi_sdr.SdrLineResult> {
+  extdeps.bmc.ipmi_sdr.sdr_decode_lines(stdout: table_text())
 }
 
-fn socket_total(lines: List<SdrLineResult>, socket: Int) -> Int {
+fn socket_total(lines: std.types.List<extdeps.bmc.ipmi_sdr.SdrLineResult>, socket: Int) -> Int {
   count(socket_lines(lines: lines, socket: socket)) + count(socket_unstructured(lines: lines, socket: socket))
 }
 
 fn socket_is(name: String, expected: Int) -> Bool {
-  match socket_of(name: name) { Present { value: k } => k == expected Absent => false }
+  match socket_of(name: name) { std.optional.Present { value: k } => k == expected Absent => false }
 }
 
 fn no_socket(name: String) -> Bool {
-  match socket_of(name: name) { Present { value: _ } => false Absent => true }
+  match socket_of(name: name) { std.optional.Present { value: _ } => false Absent => true }
 }
 
 test fn the_prefix_names_the_socket_and_nothing_else_does() -> Bool {
@@ -105,8 +86,8 @@ test fn the_prefix_names_the_socket_and_nothing_else_does() -> Bool {
 }
 
 test fn the_entity_field_does_not_separate_the_sockets_on_this_controller() -> Bool {
-  let pcp = map(filter(table(), r => match r { SdrLineDecoded { line: l } => (l.name as String) == "CPU0_0V75_PCP" || (l.name as String) == "CPU1_0V75_PCP" _ => false }),
-    r => match r { SdrLineDecoded { line: l } => l.entity_id as String _ => "" })
+  let pcp = map(filter(table(), r => match r { extdeps.bmc.ipmi_sdr.SdrLineDecoded { line: l } => (l.name as String) == "CPU0_0V75_PCP" || (l.name as String) == "CPU1_0V75_PCP" _ => false }),
+    r => match r { extdeps.bmc.ipmi_sdr.SdrLineDecoded { line: l } => l.entity_id as String _ => "" })
   table_read_whole() && count(pcp) == 2 && join(pcp, ",") == "19.0,19.0"
 }
 
@@ -120,26 +101,26 @@ test fn the_discrete_status_sensors_are_kept_per_socket() -> Bool {
 }
 
 test fn a_two_socket_table_with_every_status_ok_has_no_anomaly() -> Bool {
-  table_read_whole() && count(anomalies(lines: table(), sockets: [0, 1], expected: Present { value: [0, 1] })) == 0
+  table_read_whole() && count(anomalies(lines: table(), sockets: [0, 1], expected: std.optional.Present { value: [0, 1] })) == 0
 }
 
-fn table_with(from: String, to: String) -> List<SdrLineResult> {
-  sdr_decode_lines(stdout: join(split(s: table_text(), delimiter: from), to))
+fn table_with(from: String, to: String) -> std.types.List<extdeps.bmc.ipmi_sdr.SdrLineResult> {
+  extdeps.bmc.ipmi_sdr.sdr_decode_lines(stdout: join(split(s: table_text(), delimiter: from), to))
 }
 
 test fn a_socket_rail_with_no_reading_is_named() -> Bool {
-  let f = anomalies(lines: table_with(from: "CPU1_CPU_VCORE   | 58h | ok  | 19.51 | 1.03 Volts", to: "CPU1_CPU_VCORE   | 58h | ns  | 19.51 | No Reading"), sockets: [0, 1], expected: Present { value: [0, 1] })
-  table_read_whole() && count(f) == 1 && any(f, x => match x { SensorNotNominal { line: l } => (l.name as String) == "CPU1_CPU_VCORE" && (l.status as String) == "ns" _ => false })
+  let f = anomalies(lines: table_with(from: "CPU1_CPU_VCORE   | 58h | ok  | 19.51 | 1.03 Volts", to: "CPU1_CPU_VCORE   | 58h | ns  | 19.51 | No Reading"), sockets: [0, 1], expected: std.optional.Present { value: [0, 1] })
+  table_read_whole() && count(f) == 1 && any(f, x => match x { gunbc.machine_intake.mtcollins1_power_on_account.SensorNotNominal { line: l } => (l.name as String) == "CPU1_CPU_VCORE" && (l.status as String) == "ns" _ => false })
 }
 
 test fn a_discrete_socket_sensor_not_ok_is_named() -> Bool {
-  let f = anomalies(lines: table_with(from: "CPU1_CPU_Status  | DAh | ok ", to: "CPU1_CPU_Status  | DAh | ns "), sockets: [0, 1], expected: Present { value: [0, 1] })
-  table_read_whole() && count(f) == 1 && any(f, x => match x { SensorLineWithoutReadingNotNominal { text: t } => string_contains(s: t as String, pattern: "CPU1_CPU_Status") _ => false })
+  let f = anomalies(lines: table_with(from: "CPU1_CPU_Status  | DAh | ok ", to: "CPU1_CPU_Status  | DAh | ns "), sockets: [0, 1], expected: std.optional.Present { value: [0, 1] })
+  table_read_whole() && count(f) == 1 && any(f, x => match x { gunbc.machine_intake.mtcollins1_power_on_account.SensorLineWithoutReadingNotNominal { text: t } => string_contains(s: t as String, pattern: "CPU1_CPU_Status") _ => false })
 }
 
 test fn a_socket_with_no_sensor_at_all_is_an_anomaly() -> Bool {
-  let f = anomalies(lines: table_with(from: "CPU1_", to: "GONE_"), sockets: [0, 1], expected: Present { value: [0, 1] })
-  table_read_whole() && count(f) == 1 && any(f, x => match x { SocketSensorsAbsent { socket: k } => k == 1 _ => false })
+  let f = anomalies(lines: table_with(from: "CPU1_", to: "GONE_"), sockets: [0, 1], expected: std.optional.Present { value: [0, 1] })
+  table_read_whole() && count(f) == 1 && any(f, x => match x { gunbc.machine_intake.mtcollins1_power_on_account.SocketSensorsAbsent { socket: k } => k == 1 _ => false })
 }
 
 test fn the_rendering_groups_by_socket() -> Bool {
@@ -148,6 +129,6 @@ test fn the_rendering_groups_by_socket() -> Bool {
 }
 
 test fn a_socket_with_no_sensor_is_no_anomaly_when_only_socket_0_is_expected() -> Bool {
-  table_read_whole() && count(anomalies(lines: table_with(from: "CPU1_", to: "GONE_"), sockets: [0, 1], expected: Present { value: [0] })) == 0
+  table_read_whole() && count(anomalies(lines: table_with(from: "CPU1_", to: "GONE_"), sockets: [0, 1], expected: std.optional.Present { value: [0] })) == 0
     && count(anomalies(lines: table_with(from: "CPU1_", to: "GONE_"), sockets: [0, 1], expected: Absent)) == 0
 }

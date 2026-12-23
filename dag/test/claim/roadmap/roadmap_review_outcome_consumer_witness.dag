@@ -1,43 +1,28 @@
 module test.claim.roadmap.roadmap_review_outcome_consumer_witness
 
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import std.types { String, Bool, NonEmptyStr, FilePath }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.roadmap.roadmap_review_role {
-  ReviewJoinedOutcome, ReviewOutcomeNothingToJoin,
-  review_joined_outcome_key, review_joined_outcome_text, review_verdict_invocation_member,
-}
-import gunbc.roadmap.roadmap_belt_actuate { belt_review_outcome_read }
-import gunbc.roadmap.roadmap_belt_tick_cli { belt_review_outcome_cli }
-import gunbc.harness.harness_cli { harness_verdict_brief }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, isolated_dashboard_instance, DashboardActuating,
-}
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.deployment_risk { deployment_id }
 
 data consumer_node: String = "review-and-hand-in-outcomes-are-typed"
 data consumer_attempt: String = "a1b2c3d4"
 data consumer_criterion: String = "conformance-leasing"
 data consumer_head: String = "2f3a9c1d"
 
-fn consumer_instance() -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "review-outcome-consumer-witness" as NonEmptyStr),
-    instance_id: "review-outcome-consumer-witness" as NonEmptyStr,
-    stage: Dev,
-    layout: srv1_host_layout(),
-    root: "/tmp/gunbc-review-outcome-consumer-witness-absent" as FilePath,
-    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+fn consumer_instance() -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "review-outcome-consumer-witness" as std.types.NonEmptyStr),
+    instance_id: "review-outcome-consumer-witness" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: "/tmp/gunbc-review-outcome-consumer-witness-absent" as std.types.FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as std.types.NonEmptyStr,
     listen_port: 18097,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
 test fn the_belt_read_of_a_launch_with_neither_record_answers_nothing_to_join() -> Bool {
-  let outcome = belt_review_outcome_read(
+  let outcome = gunbc.roadmap.roadmap_belt_actuate.belt_review_outcome_read(
     instance: consumer_instance(),
     node_id: consumer_node,
     attempt_key: consumer_attempt,
@@ -45,19 +30,19 @@ test fn the_belt_read_of_a_launch_with_neither_record_answers_nothing_to_join() 
     head_sha: consumer_head,
   )
   match outcome {
-    ReviewOutcomeNothingToJoin { coordinate, reason } =>
-      review_joined_outcome_key(outcome: outcome) == "nothing_to_join"
+    gunbc.roadmap.roadmap_review_role.ReviewOutcomeNothingToJoin { coordinate, reason } =>
+      gunbc.roadmap.roadmap_review_role.review_joined_outcome_key(outcome: outcome) == "nothing_to_join"
         && coordinate.node_id == consumer_node
         && coordinate.attempt_key == consumer_attempt
         && coordinate.criterion_key == consumer_criterion
         && coordinate.head_sha == consumer_head
-        && string_contains(s: review_joined_outcome_text(outcome: outcome), pattern: "nothing to join")
+        && string_contains(s: gunbc.roadmap.roadmap_review_role.review_joined_outcome_text(outcome: outcome), pattern: "nothing to join")
     _ => false
   }
 }
 
 test fn the_tick_verb_names_the_instance_that_is_not_there_inst_of_minting_an_outcome() -> Bool {
-  let exit = belt_review_outcome_cli(
+  let exit = gunbc.roadmap.roadmap_belt_tick_cli.belt_review_outcome_cli(
     repo_root: "/tmp/gunbc-review-outcome-consumer-witness-absent/repo",
     node_id: consumer_node,
     attempt_key: consumer_attempt,
@@ -66,17 +51,17 @@ test fn the_tick_verb_names_the_instance_that_is_not_there_inst_of_minting_an_ou
     receipt_path: "/tmp/gunbc-review-outcome-consumer-witness-absent/receipt.json",
   )
   match exit {
-    ExitFailure { code: _, reason } =>
+    std.process.ExitFailure { code: _, reason } =>
       string_contains(s: reason, pattern: "belt_review_outcome_cli")
         && string_contains(s: reason, pattern: "no dashboard instance is rooted at")
-    ExitSuccess => false
+    std.process.ExitSuccess => false
   }
 }
 
 test fn the_verdict_brief_carries_the_belt_facts_and_the_identity_only_this_process_holds() -> Bool {
-  let briefed = harness_verdict_brief(brief: "read the goal and the diff")
+  let briefed = gunbc.harness.harness_cli.harness_verdict_brief(brief: "read the goal and the diff")
   string_contains(s: briefed, pattern: "read the goal and the diff")
-    && string_contains(s: briefed, pattern: review_verdict_invocation_member)
+    && string_contains(s: briefed, pattern: gunbc.roadmap.roadmap_review_role.review_verdict_invocation_member)
     && (
          string_contains(s: briefed, pattern: "the invocation identity the service manager gave")
       || string_contains(s: briefed, pattern: "names no $INVOCATION_ID")

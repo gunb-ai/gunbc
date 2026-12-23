@@ -1,7 +1,5 @@
 module gunbc.accelerator_demo.accelerator_demo_gpu
 
-import std.optional { Present, Absent }
-import extdeps.gpu.types { GpuDeviceCatalogRow, gpu_catalog_bandwidth_count }
 
 fn wgsl_device_precision_fidelity(contract: NumericalContract) -> DecodeFidelity {
   match contract {
@@ -13,7 +11,7 @@ fn wgsl_device_precision_fidelity(contract: NumericalContract) -> DecodeFidelity
 type GpuExecutionStatus = | DormantAwaitingOperator
 
 type GpuFidelityReceipt {
-  device: GpuDeviceCatalogRow
+  device: extdeps.gpu.types.GpuDeviceCatalogRow
   target_medium: NonEmptyStr
   contract: NumericalContract
   device_precision_fidelity: DecodeFidelity
@@ -21,7 +19,7 @@ type GpuFidelityReceipt {
 }
 
 fn gpu_fidelity_receipt(
-  device: GpuDeviceCatalogRow,
+  device: extdeps.gpu.types.GpuDeviceCatalogRow,
   contract: NumericalContract
 ) -> GpuFidelityReceipt {
   GpuFidelityReceipt {
@@ -81,10 +79,10 @@ type GpuDemoTriptychView {
   right_receipt: String
 }
 
-fn render_device_sketch(device: GpuDeviceCatalogRow) -> String {
+fn render_device_sketch(device: extdeps.gpu.types.GpuDeviceCatalogRow) -> String {
   let lanes = match device.execution_lane_count {
-    Absent => "unstated"
-    Present { value: t } => to_string(std.measure.hardware_thread_count_value(t: t))
+    std.optional.Absent => "unstated"
+    std.optional.Present { value: t } => to_string(std.measure.hardware_thread_count_value(t: t))
   }
   concat(
     device.vendor.legal_name,
@@ -105,7 +103,7 @@ fn render_device_sketch(device: GpuDeviceCatalogRow) -> String {
 }
 
 fn project_gpu_triptych_view(
-  device: GpuDeviceCatalogRow,
+  device: extdeps.gpu.types.GpuDeviceCatalogRow,
   contract: NumericalContract
 ) -> GpuDemoTriptychView {
   GpuDemoTriptychView {
@@ -135,43 +133,43 @@ fn render_gpu_triptych_text(view: GpuDemoTriptychView) -> String {
 
 fn witness_m5_gpu_execution_lane_count_grounded() -> Bool {
   match extdeps.gpu.apple.apple_m5_gpu_catalog.execution_lane_count {
-    Present { value: t } => std.measure.hardware_thread_count_value(t: t) == 10
-    Absent => false
+    std.optional.Present { value: t } => std.measure.hardware_thread_count_value(t: t) == 10
+    std.optional.Absent => false
   }
 }
 
 fn witness_rtx5090_execution_lane_count_grounded() -> Bool {
   match extdeps.gpu.nvidia.nvidia_rtx_5090_catalog.execution_lane_count {
-    Present { value: t } => std.measure.hardware_thread_count_value(t: t) == 21760
-    Absent => false
+    std.optional.Present { value: t } => std.measure.hardware_thread_count_value(t: t) == 21760
+    std.optional.Absent => false
   }
 }
 
 fn witness_rtx5090_memory_bandwidth_grounded() -> Bool {
-  match gpu_catalog_bandwidth_count(row: extdeps.gpu.nvidia.nvidia_rtx_5090_catalog) {
-    Present { value: n } => n == 1792000000000
-    Absent => false
+  match extdeps.gpu.types.gpu_catalog_bandwidth_count(row: extdeps.gpu.nvidia.nvidia_rtx_5090_catalog) {
+    std.optional.Present { value: n } => n == 1792000000000
+    std.optional.Absent => false
   }
 }
 
 fn witness_m5_memory_bandwidth_grounded() -> Bool {
-  match gpu_catalog_bandwidth_count(row: extdeps.gpu.apple.apple_m5_gpu_catalog) {
-    Present { value: n } => n == 153000000000
-    Absent => false
+  match extdeps.gpu.types.gpu_catalog_bandwidth_count(row: extdeps.gpu.apple.apple_m5_gpu_catalog) {
+    std.optional.Present { value: n } => n == 153000000000
+    std.optional.Absent => false
   }
 }
 
 fn witness_rtx5090_compute_capability_grounded() -> Bool {
   match extdeps.gpu.nvidia.nvidia_rtx_5090_catalog.compute_capability {
-    Present { value: cap } => cap.major == 12 && cap.minor == 0
-    Absent => false
+    std.optional.Present { value: cap } => cap.major == 12 && cap.minor == 0
+    std.optional.Absent => false
   }
 }
 
 fn witness_m5_has_no_compute_capability() -> Bool {
   match extdeps.gpu.apple.apple_m5_gpu_catalog.compute_capability {
-    Present { value: _ } => false
-    Absent => true
+    std.optional.Present { value: _ } => false
+    std.optional.Absent => true
   }
 }
 

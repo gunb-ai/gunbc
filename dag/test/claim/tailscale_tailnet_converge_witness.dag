@@ -1,179 +1,120 @@
 module test.claim.tailscale_tailnet_converge_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, Secret, String }
-import std.delivery { Answered, Uncertain, ProvenNotSent, Delivery }
-import std.optional { Absent, Present }
-import std.algebra { length, string_contains }
-import std.unicode.scalar { ascii_uppercase }
-import extdeps.tailscale.acl { tag_ci, tag_serving, tag_dashboard }
-import extdeps.tailscale.acl_api {
-  tailscale_policy_file_post_headers, tailscale_policy_file_answer,
-  TailscalePolicyFileAnswer, TailscalePolicyFileOk, TailscalePolicyFilePreconditionFailed,
-}
-import extdeps.http.header_dump { HeaderDumpRead, http_header_dump_status, http_header_dump_field }
-import extdeps.tailscale.device_api { TailscaleApiDevice }
-import extdeps.tailscale.oauth {
-  TailscaleOAuthScope, PolicyFile, PolicyFileRead, DevicesCore, DevicesCoreRead, DevicesPostureAttributes,
-  tailscale_oauth_scopes_to_create, tailscale_oauth_scope_wire, tailscale_oauth_client_credentials_form,
-  tailscale_oauth_token_of, TailscaleOAuthTokenIssued, TailscaleOAuthTokenUnreadable,
-}
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
-import gunbc.roadmap.roadmap_dashboard_instance { public_builtin_dashboard_instances }
-import gunbc.fleet.fleet_tailnet { tailnet_host_from }
-import gunbc.fleet.fleet_enrollment {
-  HostEnrollmentIntent, fleet_enrollments, FleetParticipation,
-  CiRunnerParticipation, InferenceServingParticipation, InteractiveSessionParticipation,
-}
-import gunbc.tailscale_join_converge { tailscale_join_population }
-import gunbc.auth.approval_run_identity { attempt_identity_of }
-import std.scoped_authorization { AttemptIdentity }
-import gunbc.tailscale_tailnet_admin_credential {
-  tailnet_admin_client_standing, TailnetAdminClientIdentified, TailnetAdminClientIdAbsent,
-  tailscale_tailnet_admin_oauth_client_id, tailscale_tailnet_admin_oauth_client_secret_id,
-  tailscale_tailnet_admin_oauth_client_secret_ref, tailscale_tailnet_admin_oauth_client_scope_wires,
-  tailscale_tailnet_admin_oauth_client_tags,
-}
-import gunbc.tailscale_tailnet_converge {
-  TailnetPolicyPlan, TailnetPolicyInSync, TailnetPolicyDiffers, TailnetPolicyEmittedUnreadable, TailnetPolicyLiveUnreadable,
-  TailnetPolicyMemberDiff, TailnetPolicyMemberAdded, TailnetPolicyMemberRemoved, TailnetPolicyMemberChanged,
-  tailnet_policy_plan, tailnet_policy_plan_lines,
-  TailnetPolicyWriteApproval, tailnet_policy_write_admission, TailnetPolicyWriteAdmitted, TailnetPolicyWriteRefused,
-  tailnet_policy_write_verdict, TailnetPolicyWriteAnswer, TailnetPolicyWriteAccepted, TailnetPolicyWriteSubjectChanged,
-  TailnetPolicyWriteRejected,
-  tailnet_policy_readback, TailnetPolicyReadBackMatches, TailnetPolicyReadBackMismatch, TailnetPolicyReadBackUnreadable,
-  tailnet_device_lookup, TailnetDeviceFound, TailnetDeviceAbsent, TailnetDeviceAmbiguous,
-  TailnetTagSubject, tailnet_tag_subjects, tailnet_host_tags_plan, tailnet_device_tags_plan,
-  TailnetHostTagsPlan, TailnetHostTagsInSync, TailnetHostTagsChange, TailnetHostNoTailnetName, TailnetHostNoDevice, TailnetHostAmbiguousDevice,
-  tailnet_host_tags_plan_refused, tailnet_tag_changes, tailnet_tag_write_admitted, TailnetTagChange,
-  tailnet_device_tags_readback, TailnetTagsReadBackMatches, TailnetTagsReadBackMismatch,
-  TailnetDeviceTagsWriteApproval, tailnet_device_tags_write_untags_a_user,
-  tailnet_policy_write_request, tailnet_device_tags_write_request,
-}
-import gunbc.auth.authorization_pattern_selection {
-  select_authorization_pattern, PatternSelected, OperatorApprovedCapability, FederatedScopedGrant,
-  PrivilegedEffect, ReversibleByReapply, MintsNoCredential,
-}
-import gunbc.auth.privileged_effect_registry {
-  privileged_effect_registry, PrivilegedEffectSite, site_verdict,
-  Conforms, DivergesWithReason, Diverges, SiteNotDecidable,
-  tailnet_admin_approval_enforced_in_reviewed_code,
-}
 
 data emitted_policy: String = "{\"grants\":[{\"src\":[\"tag:ci\"],\"dst\":[\"tag:ci\"],\"ip\":[\"*\"]}],\"tagOwners\":{\"tag:ci\":[\"autogroup:admin\"]}}\n"
 data live_policy_same_content: String = "{\n  \"tagOwners\": {\"tag:ci\": [\"autogroup:admin\"]},\n  \"grants\": [ {\"ip\": [\"*\"], \"dst\": [\"tag:ci\"], \"src\": [\"tag:ci\"]} ]\n}"
 data live_policy_drifted: String = "{\"grants\":[{\"src\":[\"tag:ci\"],\"dst\":[\"tag:ci\"],\"ip\":[\"*\"]},{\"src\":[\"autogroup:member\"],\"dst\":[\"tag:ci\"],\"ip\":[\"*\"]}],\"ssh\":[]}"
 
-fn first_or_empty(xs: List<String>) -> String {
+fn first_or_empty(xs: std.types.List<String>) -> String {
   match xs.first() {
-    Present { value: x } => x
-    Absent => ""
+    std.optional.Present { value: x } => x
+    std.optional.Absent => ""
   }
 }
 
-fn is_live_unreadable(p: TailnetPolicyPlan) -> Bool {
+fn is_live_unreadable(p: gunbc.tailscale_tailnet_converge.TailnetPolicyPlan) -> Bool {
   match p {
-    TailnetPolicyLiveUnreadable { cause: _ } => true
-    TailnetPolicyInSync { digest: _ } => false
-    TailnetPolicyDiffers { emitted_digest: _, live_digest: _, changes: _ } => false
-    TailnetPolicyEmittedUnreadable { cause: _ } => false
+    gunbc.tailscale_tailnet_converge.TailnetPolicyLiveUnreadable { cause: _ } => true
+    gunbc.tailscale_tailnet_converge.TailnetPolicyInSync { digest: _ } => false
+    gunbc.tailscale_tailnet_converge.TailnetPolicyDiffers { emitted_digest: _, live_digest: _, changes: _ } => false
+    gunbc.tailscale_tailnet_converge.TailnetPolicyEmittedUnreadable { cause: _ } => false
   }
 }
 
 fn token_unreadable(body: String) -> Bool {
-  match tailscale_oauth_token_of(body: body) {
-    TailscaleOAuthTokenUnreadable { cause: _ } => true
-    TailscaleOAuthTokenIssued { access_token: _, expires_in: _ } => false
+  match extdeps.tailscale.oauth.tailscale_oauth_token_of(body: body) {
+    extdeps.tailscale.oauth.TailscaleOAuthTokenUnreadable { cause: _ } => true
+    extdeps.tailscale.oauth.TailscaleOAuthTokenIssued { access_token: _, expires_in: _ } => false
   }
 }
 
-fn is_in_sync(plan: TailnetPolicyPlan) -> Bool {
+fn is_in_sync(plan: gunbc.tailscale_tailnet_converge.TailnetPolicyPlan) -> Bool {
   match plan {
-    TailnetPolicyInSync { digest: _ } => true
-    TailnetPolicyDiffers { emitted_digest: _, live_digest: _, changes: _ } => false
-    TailnetPolicyEmittedUnreadable { cause: _ } => false
-    TailnetPolicyLiveUnreadable { cause: _ } => false
+    gunbc.tailscale_tailnet_converge.TailnetPolicyInSync { digest: _ } => true
+    gunbc.tailscale_tailnet_converge.TailnetPolicyDiffers { emitted_digest: _, live_digest: _, changes: _ } => false
+    gunbc.tailscale_tailnet_converge.TailnetPolicyEmittedUnreadable { cause: _ } => false
+    gunbc.tailscale_tailnet_converge.TailnetPolicyLiveUnreadable { cause: _ } => false
   }
 }
 
-fn changes_of(plan: TailnetPolicyPlan) -> List<TailnetPolicyMemberDiff> {
+fn changes_of(plan: gunbc.tailscale_tailnet_converge.TailnetPolicyPlan) -> std.types.List<gunbc.tailscale_tailnet_converge.TailnetPolicyMemberDiff> {
   match plan {
-    TailnetPolicyDiffers { emitted_digest: _, live_digest: _, changes: cs } => cs
-    TailnetPolicyInSync { digest: _ } => []
-    TailnetPolicyEmittedUnreadable { cause: _ } => []
-    TailnetPolicyLiveUnreadable { cause: _ } => []
+    gunbc.tailscale_tailnet_converge.TailnetPolicyDiffers { emitted_digest: _, live_digest: _, changes: cs } => cs
+    gunbc.tailscale_tailnet_converge.TailnetPolicyInSync { digest: _ } => []
+    gunbc.tailscale_tailnet_converge.TailnetPolicyEmittedUnreadable { cause: _ } => []
+    gunbc.tailscale_tailnet_converge.TailnetPolicyLiveUnreadable { cause: _ } => []
   }
 }
 
-fn diff_key(d: TailnetPolicyMemberDiff) -> String {
+fn diff_key(d: gunbc.tailscale_tailnet_converge.TailnetPolicyMemberDiff) -> String {
   match d {
-    TailnetPolicyMemberAdded { key: k, emitted: _ } => concat("added:", k)
-    TailnetPolicyMemberRemoved { key: k, live: _ } => concat("removed:", k)
-    TailnetPolicyMemberChanged { key: k, adds: _, removes: _ } => concat("changed:", k)
+    gunbc.tailscale_tailnet_converge.TailnetPolicyMemberAdded { key: k, emitted: _ } => concat("added:", k)
+    gunbc.tailscale_tailnet_converge.TailnetPolicyMemberRemoved { key: k, live: _ } => concat("removed:", k)
+    gunbc.tailscale_tailnet_converge.TailnetPolicyMemberChanged { key: k, adds: _, removes: _ } => concat("changed:", k)
   }
 }
 
 test fn the_same_policy_in_another_rendering_plans_in_sync() -> Bool {
-  is_in_sync(plan: tailnet_policy_plan(emitted: emitted_policy, live: live_policy_same_content))
+  is_in_sync(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: emitted_policy, live: live_policy_same_content))
     && (emitted_policy != live_policy_same_content)
 }
 
 test fn a_drifted_policy_differs_member_by_member() -> Bool {
-  let keys = map(changes_of(plan: tailnet_policy_plan(emitted: emitted_policy, live: live_policy_drifted)), d => diff_key(d: d))
+  let keys = map(changes_of(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: emitted_policy, live: live_policy_drifted)), d => diff_key(d: d))
   (keys == ["changed:grants", "added:tagOwners", "removed:ssh"])
-    && (length(changes_of(plan: tailnet_policy_plan(emitted: emitted_policy, live: live_policy_same_content))) == 0)
+    && (std.algebra.length(changes_of(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: emitted_policy, live: live_policy_same_content))) == 0)
 }
 
 test fn the_printed_plan_shows_the_grant_the_apply_would_remove() -> Bool {
-  let lines = tailnet_policy_plan_lines(plan: tailnet_policy_plan(emitted: emitted_policy, live: live_policy_drifted))
-  let sync_lines = tailnet_policy_plan_lines(plan: tailnet_policy_plan(emitted: emitted_policy, live: live_policy_same_content))
-  string_contains(s: first_or_empty(xs: lines), pattern: "tailnet-policy=differs")
+  let lines = gunbc.tailscale_tailnet_converge.tailnet_policy_plan_lines(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: emitted_policy, live: live_policy_drifted))
+  let sync_lines = gunbc.tailscale_tailnet_converge.tailnet_policy_plan_lines(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: emitted_policy, live: live_policy_same_content))
+  std.algebra.string_contains(s: first_or_empty(xs: lines), pattern: "tailnet-policy=differs")
     && any(lines, l => l == "~ grants")
-    && any(lines, l => string_contains(s: l, pattern: "    - ") && string_contains(s: l, pattern: "autogroup:member"))
-    && any(lines, l => string_contains(s: l, pattern: "+ tagOwners"))
-    && any(lines, l => string_contains(s: l, pattern: "- ssh"))
-    && (length(sync_lines) == 1)
-    && string_contains(s: first_or_empty(xs: sync_lines), pattern: "tailnet-policy=in-sync")
+    && any(lines, l => std.algebra.string_contains(s: l, pattern: "    - ") && std.algebra.string_contains(s: l, pattern: "autogroup:member"))
+    && any(lines, l => std.algebra.string_contains(s: l, pattern: "+ tagOwners"))
+    && any(lines, l => std.algebra.string_contains(s: l, pattern: "- ssh"))
+    && (std.algebra.length(sync_lines) == 1)
+    && std.algebra.string_contains(s: first_or_empty(xs: sync_lines), pattern: "tailnet-policy=in-sync")
 }
 
 test fn an_unreadable_live_policy_refuses_and_an_empty_object_does_not() -> Bool {
-  is_live_unreadable(p: tailnet_policy_plan(emitted: emitted_policy, live: "<html>"))
-    && is_live_unreadable(p: tailnet_policy_plan(emitted: emitted_policy, live: "[]"))
-    && !is_live_unreadable(p: tailnet_policy_plan(emitted: emitted_policy, live: "{}"))
-    && (length(changes_of(plan: tailnet_policy_plan(emitted: emitted_policy, live: "{}"))) == 2)
+  is_live_unreadable(p: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: emitted_policy, live: "<html>"))
+    && is_live_unreadable(p: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: emitted_policy, live: "[]"))
+    && !is_live_unreadable(p: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: emitted_policy, live: "{}"))
+    && (std.algebra.length(changes_of(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: emitted_policy, live: "{}"))) == 2)
 }
 
-fn digests_of(plan: TailnetPolicyPlan) -> TailnetPolicyWriteApproval? {
+fn digests_of(plan: gunbc.tailscale_tailnet_converge.TailnetPolicyPlan) -> gunbc.tailscale_tailnet_converge.TailnetPolicyWriteApproval? {
   match plan {
-    TailnetPolicyDiffers { emitted_digest: e, live_digest: l, changes: _ } =>
-      Present { value: TailnetPolicyWriteApproval { emitted_digest: e, live_digest: l, execution_revision: "witness-revision" as NonEmptyStr } }
-    TailnetPolicyInSync { digest: _ } => none
-    TailnetPolicyEmittedUnreadable { cause: _ } => none
-    TailnetPolicyLiveUnreadable { cause: _ } => none
+    gunbc.tailscale_tailnet_converge.TailnetPolicyDiffers { emitted_digest: e, live_digest: l, changes: _ } =>
+      std.optional.Present { value: gunbc.tailscale_tailnet_converge.TailnetPolicyWriteApproval { emitted_digest: e, live_digest: l, execution_revision: "witness-revision" as std.types.NonEmptyStr } }
+    gunbc.tailscale_tailnet_converge.TailnetPolicyInSync { digest: _ } => none
+    gunbc.tailscale_tailnet_converge.TailnetPolicyEmittedUnreadable { cause: _ } => none
+    gunbc.tailscale_tailnet_converge.TailnetPolicyLiveUnreadable { cause: _ } => none
   }
 }
 
-fn admitted(a: TailnetPolicyWriteApproval, emitted: String, live_now: String, etag: String?) -> Bool {
-  match tailnet_policy_write_admission(approved: a, emitted: emitted, live_now: live_now, etag: etag) {
-    TailnetPolicyWriteAdmitted { if_match: _ } => true
-    TailnetPolicyWriteRefused { cause: _ } => false
+fn admitted(a: gunbc.tailscale_tailnet_converge.TailnetPolicyWriteApproval, emitted: String, live_now: String, etag: String?) -> Bool {
+  match gunbc.tailscale_tailnet_converge.tailnet_policy_write_admission(approved: a, emitted: emitted, live_now: live_now, etag: etag) {
+    gunbc.tailscale_tailnet_converge.TailnetPolicyWriteAdmitted { if_match: _ } => true
+    gunbc.tailscale_tailnet_converge.TailnetPolicyWriteRefused { cause: _ } => false
   }
 }
 
-fn admitted_if_match(a: TailnetPolicyWriteApproval, emitted: String, live_now: String, etag: String?) -> String {
-  match tailnet_policy_write_admission(approved: a, emitted: emitted, live_now: live_now, etag: etag) {
-    TailnetPolicyWriteAdmitted { if_match: t } => t as String
-    TailnetPolicyWriteRefused { cause: _ } => ""
+fn admitted_if_match(a: gunbc.tailscale_tailnet_converge.TailnetPolicyWriteApproval, emitted: String, live_now: String, etag: String?) -> String {
+  match gunbc.tailscale_tailnet_converge.tailnet_policy_write_admission(approved: a, emitted: emitted, live_now: live_now, etag: etag) {
+    gunbc.tailscale_tailnet_converge.TailnetPolicyWriteAdmitted { if_match: t } => t as String
+    gunbc.tailscale_tailnet_converge.TailnetPolicyWriteRefused { cause: _ } => ""
   }
 }
 
 test fn the_write_is_admitted_only_over_the_approved_live_policy() -> Bool {
-  let e1: String? = Present { value: "\"e1\"" }
-  let no_etag: String? = Absent
-  let empty_etag: String? = Present { value: "" }
-  match digests_of(plan: tailnet_policy_plan(emitted: emitted_policy, live: live_policy_drifted)) {
-    Absent => false
-    Present { value: a } =>
+  let e1: String? = std.optional.Present { value: "\"e1\"" }
+  let no_etag: String? = std.optional.Absent
+  let empty_etag: String? = std.optional.Present { value: "" }
+  match digests_of(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: emitted_policy, live: live_policy_drifted)) {
+    std.optional.Absent => false
+    std.optional.Present { value: a } =>
       admitted(a: a, emitted: emitted_policy, live_now: live_policy_drifted, etag: e1)
         && (admitted_if_match(a: a, emitted: emitted_policy, live_now: live_policy_drifted, etag: e1) == "\"e1\"")
         && !admitted(a: a, emitted: emitted_policy, live_now: live_policy_drifted, etag: no_etag)
@@ -201,17 +142,17 @@ fn witness_conditional_post(tailnet: WitnessTailnet, if_match: String, body: Str
   }
 }
 
-fn witness_verdict_of(dump: String) -> Delivery<TailnetPolicyWriteAnswer, NonEmptyStr> {
-  tailnet_policy_write_verdict(answer: tailscale_policy_file_answer(status: http_header_dump_status(dump: HeaderDumpRead { text: dump })), body: "")
+fn witness_verdict_of(dump: String) -> std.delivery.Delivery<gunbc.tailscale_tailnet_converge.TailnetPolicyWriteAnswer, std.types.NonEmptyStr> {
+  gunbc.tailscale_tailnet_converge.tailnet_policy_write_verdict(answer: extdeps.tailscale.acl_api.tailscale_policy_file_answer(status: extdeps.http.header_dump.http_header_dump_status(dump: extdeps.http.header_dump.HeaderDumpRead { text: dump })), body: "")
 }
 
-fn verdict_kind(v: Delivery<TailnetPolicyWriteAnswer, NonEmptyStr>) -> String {
+fn verdict_kind(v: std.delivery.Delivery<gunbc.tailscale_tailnet_converge.TailnetPolicyWriteAnswer, std.types.NonEmptyStr>) -> String {
   match v {
-    Answered { answer: TailnetPolicyWriteAccepted, running: _ } => "accepted"
-    Answered { answer: TailnetPolicyWriteSubjectChanged, running: _ } => "subject-changed(answered)"
-    Answered { answer: TailnetPolicyWriteRejected { cause: _ }, running: _ } => "rejected(answered)"
-    Uncertain { cause: _ } => "outcome-unknown"
-    ProvenNotSent { cause: _ } => "never-sent"
+    std.delivery.Answered { answer: gunbc.tailscale_tailnet_converge.TailnetPolicyWriteAccepted, running: _ } => "accepted"
+    std.delivery.Answered { answer: gunbc.tailscale_tailnet_converge.TailnetPolicyWriteSubjectChanged, running: _ } => "subject-changed(answered)"
+    std.delivery.Answered { answer: gunbc.tailscale_tailnet_converge.TailnetPolicyWriteRejected { cause: _ }, running: _ } => "rejected(answered)"
+    std.delivery.Uncertain { cause: _ } => "outcome-unknown"
+    std.delivery.ProvenNotSent { cause: _ } => "never-sent"
   }
 }
 
@@ -219,18 +160,18 @@ data concurrent_editor_policy: String = "{\"grants\":[],\"ssh\":[],\"tagOwners\"
 
 test fn a_concurrent_edit_refuses_the_write_and_keeps_the_other_writers_policy() -> Bool {
   let read_dump = "HTTP/2 200\r\ncontent-type: application/json\r\nETag: \"e1\"\r\n"
-  let etag = http_header_dump_field(dump: HeaderDumpRead { text: read_dump }, name: "etag")
-  match digests_of(plan: tailnet_policy_plan(emitted: emitted_policy, live: live_policy_drifted)) {
-    Absent => false
-    Present { value: a } => {
+  let etag = extdeps.http.header_dump.http_header_dump_field(dump: extdeps.http.header_dump.HeaderDumpRead { text: read_dump }, name: "etag")
+  match digests_of(plan: gunbc.tailscale_tailnet_converge.tailnet_policy_plan(emitted: emitted_policy, live: live_policy_drifted)) {
+    std.optional.Absent => false
+    std.optional.Present { value: a } => {
       let if_match = admitted_if_match(a: a, emitted: emitted_policy, live_now: live_policy_drifted, etag: etag)
-      let headers = tailscale_policy_file_post_headers(token: "tskey-witness" as Secret, etag: if_match as NonEmptyStr)
+      let headers = extdeps.tailscale.acl_api.tailscale_policy_file_post_headers(token: "tskey-witness" as Secret, etag: if_match as std.types.NonEmptyStr)
       let before = WitnessTailnet { policy: live_policy_drifted, etag: "\"e1\"" }
       let edited = WitnessTailnet { policy: concurrent_editor_policy, etag: "\"e2\"" }
       let raced = witness_conditional_post(tailnet: edited, if_match: if_match, body: emitted_policy, next_etag: "\"e3\"")
       let clear = witness_conditional_post(tailnet: before, if_match: if_match, body: emitted_policy, next_etag: "\"e3\"")
       (if_match == "\"e1\"")
-        && string_contains(s: headers, pattern: "If-Match: \"e1\"\n")
+        && std.algebra.string_contains(s: headers, pattern: "If-Match: \"e1\"\n")
         && (verdict_kind(v: witness_verdict_of(dump: raced.dump)) == "subject-changed(answered)")
         && (raced.after.policy == concurrent_editor_policy)
         && (verdict_kind(v: witness_verdict_of(dump: clear.dump)) == "accepted")
@@ -247,214 +188,214 @@ test fn the_write_verdict_separates_rejection_from_an_unknown_outcome() -> Bool 
 }
 
 test fn the_readback_refuses_a_mismatch_and_admits_the_emitted_policy() -> Bool {
-  let mismatch = match tailnet_policy_readback(emitted: emitted_policy, read_back: live_policy_drifted) {
-    TailnetPolicyReadBackMismatch { changes: cs } => length(cs) == 3
-    TailnetPolicyReadBackMatches { digest: _ } => false
-    TailnetPolicyReadBackUnreadable { cause: _ } => false
+  let mismatch = match gunbc.tailscale_tailnet_converge.tailnet_policy_readback(emitted: emitted_policy, read_back: live_policy_drifted) {
+    gunbc.tailscale_tailnet_converge.TailnetPolicyReadBackMismatch { changes: cs } => std.algebra.length(cs) == 3
+    gunbc.tailscale_tailnet_converge.TailnetPolicyReadBackMatches { digest: _ } => false
+    gunbc.tailscale_tailnet_converge.TailnetPolicyReadBackUnreadable { cause: _ } => false
   }
-  let matches = match tailnet_policy_readback(emitted: emitted_policy, read_back: live_policy_same_content) {
-    TailnetPolicyReadBackMatches { digest: _ } => true
-    TailnetPolicyReadBackMismatch { changes: _ } => false
-    TailnetPolicyReadBackUnreadable { cause: _ } => false
+  let matches = match gunbc.tailscale_tailnet_converge.tailnet_policy_readback(emitted: emitted_policy, read_back: live_policy_same_content) {
+    gunbc.tailscale_tailnet_converge.TailnetPolicyReadBackMatches { digest: _ } => true
+    gunbc.tailscale_tailnet_converge.TailnetPolicyReadBackMismatch { changes: _ } => false
+    gunbc.tailscale_tailnet_converge.TailnetPolicyReadBackUnreadable { cause: _ } => false
   }
-  let unreadable = match tailnet_policy_readback(emitted: emitted_policy, read_back: "") {
-    TailnetPolicyReadBackUnreadable { cause: _ } => true
-    TailnetPolicyReadBackMatches { digest: _ } => false
-    TailnetPolicyReadBackMismatch { changes: _ } => false
+  let unreadable = match gunbc.tailscale_tailnet_converge.tailnet_policy_readback(emitted: emitted_policy, read_back: "") {
+    gunbc.tailscale_tailnet_converge.TailnetPolicyReadBackUnreadable { cause: _ } => true
+    gunbc.tailscale_tailnet_converge.TailnetPolicyReadBackMatches { digest: _ } => false
+    gunbc.tailscale_tailnet_converge.TailnetPolicyReadBackMismatch { changes: _ } => false
   }
   mismatch && matches && unreadable
 }
 
-fn device(node_id: String, name: String, tags: List<String>?) -> TailscaleApiDevice {
-  TailscaleApiDevice { id: concat("legacy-", node_id), node_id: node_id, hostname: "witness", name: name, tags: tags }
+fn device(node_id: String, name: String, tags: std.types.List<String>?) -> extdeps.tailscale.device_api.TailscaleApiDevice {
+  extdeps.tailscale.device_api.TailscaleApiDevice { id: concat("legacy-", node_id), node_id: node_id, hostname: "witness", name: name, tags: tags }
 }
 
-fn tailnet_name(host: HostIdentity) -> String {
-  match tailnet_host_from(machine: host) {
-    Present { value: n } => n as String
-    Absent => ""
+fn tailnet_name(host: product.host_identity.HostIdentity) -> String {
+  match gunbc.fleet.fleet_tailnet.tailnet_host_from(machine: host) {
+    std.optional.Present { value: n } => n as String
+    std.optional.Absent => ""
   }
 }
 
 test fn the_device_lookup_finds_one_refuses_none_and_refuses_two() -> Bool {
-  let name = tailnet_name(host: operator_host_srv4)
-  let srv4 = device(node_id: "nSRV4", name: concat(ascii_uppercase(s: name), "."), tags: Present { value: ["tag:ci"] })
-  let other = device(node_id: "nOTHER", name: "elsewhere.tailecbe08.ts.net", tags: Absent)
-  let twin = device(node_id: "nTWIN", name: name, tags: Absent)
-  let found = match tailnet_device_lookup(devices: [other, srv4], name: name as NonEmptyStr) {
-    TailnetDeviceFound { device: d } => d.node_id == "nSRV4"
-    TailnetDeviceAbsent { name: _ } => false
-    TailnetDeviceAmbiguous { name: _, node_ids: _ } => false
+  let name = tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+  let srv4 = device(node_id: "nSRV4", name: concat(std.unicode.scalar.ascii_uppercase(s: name), "."), tags: std.optional.Present { value: ["tag:ci"] })
+  let other = device(node_id: "nOTHER", name: "elsewhere.tailecbe08.ts.net", tags: std.optional.Absent)
+  let twin = device(node_id: "nTWIN", name: name, tags: std.optional.Absent)
+  let found = match gunbc.tailscale_tailnet_converge.tailnet_device_lookup(devices: [other, srv4], name: name as std.types.NonEmptyStr) {
+    gunbc.tailscale_tailnet_converge.TailnetDeviceFound { device: d } => d.node_id == "nSRV4"
+    gunbc.tailscale_tailnet_converge.TailnetDeviceAbsent { name: _ } => false
+    gunbc.tailscale_tailnet_converge.TailnetDeviceAmbiguous { name: _, node_ids: _ } => false
   }
-  let absent = match tailnet_device_lookup(devices: [other], name: name as NonEmptyStr) {
-    TailnetDeviceAbsent { name: n } => (n as String) == name
-    TailnetDeviceFound { device: _ } => false
-    TailnetDeviceAmbiguous { name: _, node_ids: _ } => false
+  let absent = match gunbc.tailscale_tailnet_converge.tailnet_device_lookup(devices: [other], name: name as std.types.NonEmptyStr) {
+    gunbc.tailscale_tailnet_converge.TailnetDeviceAbsent { name: n } => (n as String) == name
+    gunbc.tailscale_tailnet_converge.TailnetDeviceFound { device: _ } => false
+    gunbc.tailscale_tailnet_converge.TailnetDeviceAmbiguous { name: _, node_ids: _ } => false
   }
-  let ambiguous = match tailnet_device_lookup(devices: [srv4, other, twin], name: name as NonEmptyStr) {
-    TailnetDeviceAmbiguous { name: _, node_ids: ids } => ids == ["nSRV4", "nTWIN"]
-    TailnetDeviceFound { device: _ } => false
-    TailnetDeviceAbsent { name: _ } => false
+  let ambiguous = match gunbc.tailscale_tailnet_converge.tailnet_device_lookup(devices: [srv4, other, twin], name: name as std.types.NonEmptyStr) {
+    gunbc.tailscale_tailnet_converge.TailnetDeviceAmbiguous { name: _, node_ids: ids } => ids == ["nSRV4", "nTWIN"]
+    gunbc.tailscale_tailnet_converge.TailnetDeviceFound { device: _ } => false
+    gunbc.tailscale_tailnet_converge.TailnetDeviceAbsent { name: _ } => false
   }
   (name != "") && found && absent && ambiguous
 }
 
 
-fn plan_kind(p: TailnetHostTagsPlan) -> String {
+fn plan_kind(p: gunbc.tailscale_tailnet_converge.TailnetHostTagsPlan) -> String {
   match p {
-    TailnetHostTagsInSync { host: _, name: _, node_id: _, tags: _ } => "in-sync"
-    TailnetHostTagsChange { host: _, name: _, node_id: _, current: _, desired: _ } => "change"
-    TailnetHostNoTailnetName { host: _ } => "no-name"
-    TailnetHostNoDevice { host: _, name: _ } => "no-device"
-    TailnetHostAmbiguousDevice { host: _, name: _, node_ids: _ } => "ambiguous"
+    gunbc.tailscale_tailnet_converge.TailnetHostTagsInSync { host: _, name: _, node_id: _, tags: _ } => "in-sync"
+    gunbc.tailscale_tailnet_converge.TailnetHostTagsChange { host: _, name: _, node_id: _, current: _, desired: _ } => "change"
+    gunbc.tailscale_tailnet_converge.TailnetHostNoTailnetName { host: _ } => "no-name"
+    gunbc.tailscale_tailnet_converge.TailnetHostNoDevice { host: _, name: _ } => "no-device"
+    gunbc.tailscale_tailnet_converge.TailnetHostAmbiguousDevice { host: _, name: _, node_ids: _ } => "ambiguous"
   }
 }
 
 test fn the_tag_decision_is_the_role_derived_set_against_the_current_set() -> Bool {
-  let name = tailnet_name(host: operator_host_srv4)
-  let serving = TailnetTagSubject { host: operator_host_srv4, participation: [CiRunnerParticipation, InferenceServingParticipation], dashboard_instances: [] }
-  let ci_only = TailnetTagSubject { host: operator_host_srv4, participation: [CiRunnerParticipation], dashboard_instances: [] }
-  let both_tags = [device(node_id: "n1", name: name, tags: Present { value: ["tag:serving", "tag:ci"] })]
-  let ci_tag = [device(node_id: "n1", name: name, tags: Present { value: ["tag:ci"] })]
-  let added = match tailnet_host_tags_plan(subject: serving, devices: ci_tag) {
-    TailnetHostTagsChange { host: _, name: _, node_id: id, current: c, desired: d } =>
-      (id == "n1") && (c == ["tag:ci"]) && (d == [tag_ci as String, tag_serving as String])
+  let name = tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+  let serving = gunbc.tailscale_tailnet_converge.TailnetTagSubject { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation, gunbc.fleet.fleet_enrollment.InferenceServingParticipation], dashboard_instances: [] }
+  let ci_only = gunbc.tailscale_tailnet_converge.TailnetTagSubject { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation], dashboard_instances: [] }
+  let both_tags = [device(node_id: "n1", name: name, tags: std.optional.Present { value: ["tag:serving", "tag:ci"] })]
+  let ci_tag = [device(node_id: "n1", name: name, tags: std.optional.Present { value: ["tag:ci"] })]
+  let added = match gunbc.tailscale_tailnet_converge.tailnet_host_tags_plan(subject: serving, devices: ci_tag) {
+    gunbc.tailscale_tailnet_converge.TailnetHostTagsChange { host: _, name: _, node_id: id, current: c, desired: d } =>
+      (id == "n1") && (c == ["tag:ci"]) && (d == [extdeps.tailscale.acl.tag_ci as String, extdeps.tailscale.acl.tag_serving as String])
     _ => false
   }
-  let removed = match tailnet_host_tags_plan(subject: ci_only, devices: both_tags) {
-    TailnetHostTagsChange { host: _, name: _, node_id: _, current: _, desired: d } => d == [tag_ci as String]
+  let removed = match gunbc.tailscale_tailnet_converge.tailnet_host_tags_plan(subject: ci_only, devices: both_tags) {
+    gunbc.tailscale_tailnet_converge.TailnetHostTagsChange { host: _, name: _, node_id: _, current: _, desired: d } => d == [extdeps.tailscale.acl.tag_ci as String]
     _ => false
   }
-  (plan_kind(p: tailnet_host_tags_plan(subject: serving, devices: both_tags)) == "in-sync") && added && removed
+  (plan_kind(p: gunbc.tailscale_tailnet_converge.tailnet_host_tags_plan(subject: serving, devices: both_tags)) == "in-sync") && added && removed
 }
 
-fn real_dashboard_subjects(dashboards_known: Bool) -> List<TailnetTagSubject> {
-  tailnet_tag_subjects(
-    hosts: [operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4],
-    intents: fleet_enrollments,
-    dashboards: if dashboards_known { public_builtin_dashboard_instances() } else { [] },
+fn real_dashboard_subjects(dashboards_known: Bool) -> std.types.List<gunbc.tailscale_tailnet_converge.TailnetTagSubject> {
+  gunbc.tailscale_tailnet_converge.tailnet_tag_subjects(
+    hosts: [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_74c35a, gunbc.fleet.fleet_host_identity.operator_host_ab7230],
+    intents: gunbc.fleet.fleet_enrollment.fleet_enrollments,
+    dashboards: if dashboards_known { gunbc.roadmap.roadmap_dashboard_instance.public_builtin_dashboard_instances() } else { [] },
   )
 }
 
-fn observed_fleet_devices() -> List<TailscaleApiDevice> {
+fn observed_fleet_devices() -> std.types.List<extdeps.tailscale.device_api.TailscaleApiDevice> {
   [
-    device(node_id: "n1", name: tailnet_name(host: operator_host_srv1), tags: Present { value: ["tag:ci", "tag:dashboard"] }),
-    device(node_id: "n2", name: tailnet_name(host: operator_host_srv2), tags: Present { value: ["tag:dashboard", "tag:ci"] }),
-    device(node_id: "n3", name: tailnet_name(host: operator_host_srv3), tags: Present { value: ["tag:ci"] }),
-    device(node_id: "n4", name: tailnet_name(host: operator_host_srv4), tags: Present { value: ["tag:ci"] }),
+    device(node_id: "n1", name: tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), tags: std.optional.Present { value: ["tag:ci", "tag:dashboard"] }),
+    device(node_id: "n2", name: tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9), tags: std.optional.Present { value: ["tag:dashboard", "tag:ci"] }),
+    device(node_id: "n3", name: tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), tags: std.optional.Present { value: ["tag:ci"] }),
+    device(node_id: "n4", name: tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), tags: std.optional.Present { value: ["tag:ci"] }),
   ]
 }
 
-fn gains_serving(p: TailnetHostTagsPlan) -> Bool {
+fn gains_serving(p: gunbc.tailscale_tailnet_converge.TailnetHostTagsPlan) -> Bool {
   match p {
-    TailnetHostTagsChange { host: _, name: _, node_id: _, current: c, desired: d } =>
-      (c == ["tag:ci"]) && (length(d) == 2) && any(d, t => t == (tag_ci as String)) && any(d, t => t == (tag_serving as String))
+    gunbc.tailscale_tailnet_converge.TailnetHostTagsChange { host: _, name: _, node_id: _, current: c, desired: d } =>
+      (c == ["tag:ci"]) && (std.algebra.length(d) == 2) && any(d, t => t == (extdeps.tailscale.acl.tag_ci as String)) && any(d, t => t == (extdeps.tailscale.acl.tag_serving as String))
     _ => false
   }
 }
 
-fn strips_dashboard(p: TailnetHostTagsPlan) -> Bool {
+fn strips_dashboard(p: gunbc.tailscale_tailnet_converge.TailnetHostTagsPlan) -> Bool {
   match p {
-    TailnetHostTagsChange { host: _, name: _, node_id: _, current: c, desired: d } =>
-      any(c, t => t == (tag_dashboard as String)) && !any(d, t => t == (tag_dashboard as String))
+    gunbc.tailscale_tailnet_converge.TailnetHostTagsChange { host: _, name: _, node_id: _, current: c, desired: d } =>
+      any(c, t => t == (extdeps.tailscale.acl.tag_dashboard as String)) && !any(d, t => t == (extdeps.tailscale.acl.tag_dashboard as String))
     _ => false
   }
 }
 
-fn first_plan_strips_dashboard(plans: List<TailnetHostTagsPlan>) -> Bool {
+fn first_plan_strips_dashboard(plans: std.types.List<gunbc.tailscale_tailnet_converge.TailnetHostTagsPlan>) -> Bool {
   match plans.first() {
-    Present { value: p } => strips_dashboard(p: p)
-    Absent => false
+    std.optional.Present { value: p } => strips_dashboard(p: p)
+    std.optional.Absent => false
   }
 }
 
 test fn the_dashboard_hosts_keep_their_tag_and_the_serving_hosts_gain_theirs() -> Bool {
-  let plans = tailnet_device_tags_plan(subjects: real_dashboard_subjects(dashboards_known: true), devices: observed_fleet_devices())
-  let dropped = tailnet_device_tags_plan(subjects: real_dashboard_subjects(dashboards_known: false), devices: observed_fleet_devices())
-  (length(plans) == 4)
+  let plans = gunbc.tailscale_tailnet_converge.tailnet_device_tags_plan(subjects: real_dashboard_subjects(dashboards_known: true), devices: observed_fleet_devices())
+  let dropped = gunbc.tailscale_tailnet_converge.tailnet_device_tags_plan(subjects: real_dashboard_subjects(dashboards_known: false), devices: observed_fleet_devices())
+  (std.algebra.length(plans) == 4)
     && (map(plans, p => plan_kind(p: p)) == ["in-sync", "in-sync", "change", "change"])
     && all(filter(plans, p => plan_kind(p: p) == "change"), p => gains_serving(p: p))
-    && (length(tailnet_tag_changes(plans: plans)) == 2)
-    && (length(dropped) == 4)
+    && (std.algebra.length(gunbc.tailscale_tailnet_converge.tailnet_tag_changes(plans: plans)) == 2)
+    && (std.algebra.length(dropped) == 4)
     && first_plan_strips_dashboard(plans: dropped)
 }
 
 test fn a_host_without_exactly_one_device_is_a_counted_refusal() -> Bool {
-  let name4 = tailnet_name(host: operator_host_srv4)
+  let name4 = tailnet_name(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
   let subjects = [
-    TailnetTagSubject { host: operator_host_srv4, participation: [CiRunnerParticipation], dashboard_instances: [] },
-    TailnetTagSubject { host: operator_host_srv1, participation: [CiRunnerParticipation], dashboard_instances: [] },
-    TailnetTagSubject { host: "no-such-witness-host" as HostIdentity, participation: [CiRunnerParticipation], dashboard_instances: [] },
+    gunbc.tailscale_tailnet_converge.TailnetTagSubject { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation], dashboard_instances: [] },
+    gunbc.tailscale_tailnet_converge.TailnetTagSubject { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation], dashboard_instances: [] },
+    gunbc.tailscale_tailnet_converge.TailnetTagSubject { host: "no-such-witness-host" as product.host_identity.HostIdentity, participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation], dashboard_instances: [] },
   ]
-  let plans = tailnet_device_tags_plan(subjects: subjects, devices: [device(node_id: "n4", name: name4, tags: Absent)])
-  let twice = tailnet_device_tags_plan(subjects: [TailnetTagSubject { host: operator_host_srv4, participation: [CiRunnerParticipation], dashboard_instances: [] }],
-    devices: [device(node_id: "a", name: name4, tags: Absent), device(node_id: "b", name: name4, tags: Absent)])
+  let plans = gunbc.tailscale_tailnet_converge.tailnet_device_tags_plan(subjects: subjects, devices: [device(node_id: "n4", name: name4, tags: std.optional.Absent)])
+  let twice = gunbc.tailscale_tailnet_converge.tailnet_device_tags_plan(subjects: [gunbc.tailscale_tailnet_converge.TailnetTagSubject { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation], dashboard_instances: [] }],
+    devices: [device(node_id: "a", name: name4, tags: std.optional.Absent), device(node_id: "b", name: name4, tags: std.optional.Absent)])
   (map(plans, p => plan_kind(p: p)) == ["change", "no-device", "no-name"])
-    && (map(plans, p => tailnet_host_tags_plan_refused(p: p)) == [false, true, true])
-    && (length(tailnet_tag_changes(plans: plans)) == 1)
+    && (map(plans, p => gunbc.tailscale_tailnet_converge.tailnet_host_tags_plan_refused(p: p)) == [false, true, true])
+    && (std.algebra.length(gunbc.tailscale_tailnet_converge.tailnet_tag_changes(plans: plans)) == 1)
     && (map(twice, p => plan_kind(p: p)) == ["ambiguous"])
-    && (length(tailnet_tag_changes(plans: twice)) == 0)
+    && (std.algebra.length(gunbc.tailscale_tailnet_converge.tailnet_tag_changes(plans: twice)) == 0)
 }
 
 test fn the_tag_write_is_admitted_over_the_approved_tags_and_read_back_as_a_set() -> Bool {
-  let change = TailnetTagChange { name: "srv4.tailecbe08.ts.net" as NonEmptyStr, node_id: "n4" as NonEmptyStr, current: ["tag:ci"], desired: ["tag:ci", "tag:serving"] }
-  let untagged = TailnetTagChange { name: "srv4.tailecbe08.ts.net" as NonEmptyStr, node_id: "n4" as NonEmptyStr, current: [], desired: ["tag:ci"] }
-  let readback_ok = match tailnet_device_tags_readback(desired: change.desired, read_back: ["tag:serving", "tag:ci"]) {
-    TailnetTagsReadBackMatches => true
-    TailnetTagsReadBackMismatch { desired: _, read_back: _ } => false
+  let change = gunbc.tailscale_tailnet_converge.TailnetTagChange { name: "srv4.tailecbe08.ts.net" as std.types.NonEmptyStr, node_id: "n4" as std.types.NonEmptyStr, current: ["tag:ci"], desired: ["tag:ci", "tag:serving"] }
+  let untagged = gunbc.tailscale_tailnet_converge.TailnetTagChange { name: "srv4.tailecbe08.ts.net" as std.types.NonEmptyStr, node_id: "n4" as std.types.NonEmptyStr, current: [], desired: ["tag:ci"] }
+  let readback_ok = match gunbc.tailscale_tailnet_converge.tailnet_device_tags_readback(desired: change.desired, read_back: ["tag:serving", "tag:ci"]) {
+    gunbc.tailscale_tailnet_converge.TailnetTagsReadBackMatches => true
+    gunbc.tailscale_tailnet_converge.TailnetTagsReadBackMismatch { desired: _, read_back: _ } => false
   }
-  let readback_refused = match tailnet_device_tags_readback(desired: change.desired, read_back: ["tag:ci"]) {
-    TailnetTagsReadBackMismatch { desired: _, read_back: rb } => rb == ["tag:ci"]
-    TailnetTagsReadBackMatches => false
+  let readback_refused = match gunbc.tailscale_tailnet_converge.tailnet_device_tags_readback(desired: change.desired, read_back: ["tag:ci"]) {
+    gunbc.tailscale_tailnet_converge.TailnetTagsReadBackMismatch { desired: _, read_back: rb } => rb == ["tag:ci"]
+    gunbc.tailscale_tailnet_converge.TailnetTagsReadBackMatches => false
   }
-  tailnet_tag_write_admitted(change: change, current_now: ["tag:ci"])
-    && !tailnet_tag_write_admitted(change: change, current_now: ["tag:ci", "tag:other"])
+  gunbc.tailscale_tailnet_converge.tailnet_tag_write_admitted(change: change, current_now: ["tag:ci"])
+    && !gunbc.tailscale_tailnet_converge.tailnet_tag_write_admitted(change: change, current_now: ["tag:ci", "tag:other"])
     && readback_ok && readback_refused
-    && tailnet_device_tags_write_untags_a_user(a: TailnetDeviceTagsWriteApproval { changes: [change, untagged], execution_revision: "r" as NonEmptyStr })
-    && !tailnet_device_tags_write_untags_a_user(a: TailnetDeviceTagsWriteApproval { changes: [change], execution_revision: "r" as NonEmptyStr })
+    && gunbc.tailscale_tailnet_converge.tailnet_device_tags_write_untags_a_user(a: gunbc.tailscale_tailnet_converge.TailnetDeviceTagsWriteApproval { changes: [change, untagged], execution_revision: "r" as std.types.NonEmptyStr })
+    && !gunbc.tailscale_tailnet_converge.tailnet_device_tags_write_untags_a_user(a: gunbc.tailscale_tailnet_converge.TailnetDeviceTagsWriteApproval { changes: [change], execution_revision: "r" as std.types.NonEmptyStr })
 }
 
 test fn the_subjects_union_a_hosts_participations() -> Bool {
-  let intents = filter(fleet_enrollments, e => e.host == operator_host_srv4)
+  let intents = filter(gunbc.fleet.fleet_enrollment.fleet_enrollments, e => e.host == gunbc.fleet.fleet_host_identity.operator_host_ab7230)
   match intents.first() {
-    Absent => false
-    Present { value: e } => {
+    std.optional.Absent => false
+    std.optional.Present { value: e } => {
       let doubled = [
-        HostEnrollmentIntent { host: e.host, participation: [CiRunnerParticipation], backing: e.backing, apply_mode: e.apply_mode, reach_policy: e.reach_policy, run_scoped_federation: e.run_scoped_federation },
-        HostEnrollmentIntent { host: e.host, participation: [InferenceServingParticipation], backing: e.backing, apply_mode: e.apply_mode, reach_policy: e.reach_policy, run_scoped_federation: e.run_scoped_federation },
+        gunbc.fleet.fleet_enrollment.HostEnrollmentIntent { host: e.host, participation: [gunbc.fleet.fleet_enrollment.CiRunnerParticipation], backing: e.backing, apply_mode: e.apply_mode, reach_policy: e.reach_policy, run_scoped_federation: e.run_scoped_federation },
+        gunbc.fleet.fleet_enrollment.HostEnrollmentIntent { host: e.host, participation: [gunbc.fleet.fleet_enrollment.InferenceServingParticipation], backing: e.backing, apply_mode: e.apply_mode, reach_policy: e.reach_policy, run_scoped_federation: e.run_scoped_federation },
       ]
-      match tailnet_tag_subjects(hosts: [operator_host_srv4], intents: doubled, dashboards: []).first() {
-        Absent => false
-        Present { value: s } => length(s.participation) == 2
+      match gunbc.tailscale_tailnet_converge.tailnet_tag_subjects(hosts: [gunbc.fleet.fleet_host_identity.operator_host_ab7230], intents: doubled, dashboards: []).first() {
+        std.optional.Absent => false
+        std.optional.Present { value: s } => std.algebra.length(s.participation) == 2
       }
     }
   }
 }
 
 test fn the_real_population_plans_every_enrolled_host() -> Bool {
-  let hosts = tailscale_join_population()
-  let subjects = tailnet_tag_subjects(hosts: hosts, intents: fleet_enrollments, dashboards: public_builtin_dashboard_instances())
-  let plans = tailnet_device_tags_plan(subjects: subjects, devices: [])
-  (length(hosts) > 0)
-    && (length(subjects) == length(hosts))
-    && all(subjects, s => length(s.participation) > 0)
-    && (length(filter(subjects, s => length(s.dashboard_instances) > 0)) > 0)
-    && (length(plans) == length(hosts))
-    && all(plans, p => tailnet_host_tags_plan_refused(p: p))
+  let hosts = gunbc.tailscale_join_converge.tailscale_join_population()
+  let subjects = gunbc.tailscale_tailnet_converge.tailnet_tag_subjects(hosts: hosts, intents: gunbc.fleet.fleet_enrollment.fleet_enrollments, dashboards: gunbc.roadmap.roadmap_dashboard_instance.public_builtin_dashboard_instances())
+  let plans = gunbc.tailscale_tailnet_converge.tailnet_device_tags_plan(subjects: subjects, devices: [])
+  (std.algebra.length(hosts) > 0)
+    && (std.algebra.length(subjects) == std.algebra.length(hosts))
+    && all(subjects, s => std.algebra.length(s.participation) > 0)
+    && (std.algebra.length(filter(subjects, s => std.algebra.length(s.dashboard_instances) > 0)) > 0)
+    && (std.algebra.length(plans) == std.algebra.length(hosts))
+    && all(plans, p => gunbc.tailscale_tailnet_converge.tailnet_host_tags_plan_refused(p: p))
 }
 
-fn witness_attempt(run_id: String, run_attempt: String) -> AttemptIdentity? {
-  attempt_identity_of(run_id: run_id, run_attempt: run_attempt)
+fn witness_attempt(run_id: String, run_attempt: String) -> std.scoped_authorization.AttemptIdentity? {
+  gunbc.auth.approval_run_identity.attempt_identity_of(run_id: run_id, run_attempt: run_attempt)
 }
 
-fn witness_policy_approval() -> TailnetPolicyWriteApproval {
-  TailnetPolicyWriteApproval { emitted_digest: "e-digest" as NonEmptyStr, live_digest: "l-digest" as NonEmptyStr, execution_revision: "rev-1" as NonEmptyStr }
+fn witness_policy_approval() -> gunbc.tailscale_tailnet_converge.TailnetPolicyWriteApproval {
+  gunbc.tailscale_tailnet_converge.TailnetPolicyWriteApproval { emitted_digest: "e-digest" as std.types.NonEmptyStr, live_digest: "l-digest" as std.types.NonEmptyStr, execution_revision: "rev-1" as std.types.NonEmptyStr }
 }
 
-fn witness_tags_approval() -> TailnetDeviceTagsWriteApproval {
-  TailnetDeviceTagsWriteApproval {
-    changes: [TailnetTagChange { name: "srv4.tailecbe08.ts.net" as NonEmptyStr, node_id: "n4" as NonEmptyStr, current: ["tag:ci"], desired: ["tag:ci", "tag:serving"] }],
-    execution_revision: "rev-1" as NonEmptyStr,
+fn witness_tags_approval() -> gunbc.tailscale_tailnet_converge.TailnetDeviceTagsWriteApproval {
+  gunbc.tailscale_tailnet_converge.TailnetDeviceTagsWriteApproval {
+    changes: [gunbc.tailscale_tailnet_converge.TailnetTagChange { name: "srv4.tailecbe08.ts.net" as std.types.NonEmptyStr, node_id: "n4" as std.types.NonEmptyStr, current: ["tag:ci"], desired: ["tag:ci", "tag:serving"] }],
+    execution_revision: "rev-1" as std.types.NonEmptyStr,
   }
 }
 
@@ -464,33 +405,33 @@ test fn a_rerun_attempt_files_a_new_slot_for_the_same_subject() -> Bool {
     && a_rerun_attempt_slots(run_id: "4242")
 }
 
-fn mints_no_attempt(o: AttemptIdentity?) -> Bool {
+fn mints_no_attempt(o: std.scoped_authorization.AttemptIdentity?) -> Bool {
   match o {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
-fn witness_change_keys(a: TailnetDeviceTagsWriteApproval) -> List<String> {
+fn witness_change_keys(a: gunbc.tailscale_tailnet_converge.TailnetDeviceTagsWriteApproval) -> std.types.List<String> {
   map(a.changes, c => join([c.node_id as String, join(c.current, ","), join(c.desired, ",")], "|"))
 }
 
 fn a_rerun_attempt_slots(run_id: String) -> Bool {
   match witness_attempt(run_id: run_id, run_attempt: "1") {
-    Absent => false
-    Present { value: a1 } =>
+    std.optional.Absent => false
+    std.optional.Present { value: a1 } =>
       match witness_attempt(run_id: run_id, run_attempt: "2") {
-        Absent => false
-        Present { value: a2 } =>
+        std.optional.Absent => false
+        std.optional.Present { value: a2 } =>
           match witness_attempt(run_id: "4243", run_attempt: "1") {
-            Absent => false
-            Present { value: other_run } => {
-              let p1 = tailnet_policy_write_request(approval: witness_policy_approval(), attempt: a1)
-              let p2 = tailnet_policy_write_request(approval: witness_policy_approval(), attempt: a2)
-              let p1_again = tailnet_policy_write_request(approval: witness_policy_approval(), attempt: a1)
-              let p_other = tailnet_policy_write_request(approval: witness_policy_approval(), attempt: other_run)
-              let t1 = tailnet_device_tags_write_request(approval: witness_tags_approval(), attempt: a1)
-              let t2 = tailnet_device_tags_write_request(approval: witness_tags_approval(), attempt: a2)
+            std.optional.Absent => false
+            std.optional.Present { value: other_run } => {
+              let p1 = gunbc.tailscale_tailnet_converge.tailnet_policy_write_request(approval: witness_policy_approval(), attempt: a1)
+              let p2 = gunbc.tailscale_tailnet_converge.tailnet_policy_write_request(approval: witness_policy_approval(), attempt: a2)
+              let p1_again = gunbc.tailscale_tailnet_converge.tailnet_policy_write_request(approval: witness_policy_approval(), attempt: a1)
+              let p_other = gunbc.tailscale_tailnet_converge.tailnet_policy_write_request(approval: witness_policy_approval(), attempt: other_run)
+              let t1 = gunbc.tailscale_tailnet_converge.tailnet_device_tags_write_request(approval: witness_tags_approval(), attempt: a1)
+              let t2 = gunbc.tailscale_tailnet_converge.tailnet_device_tags_write_request(approval: witness_tags_approval(), attempt: a2)
               ((p1.escalation_id as String) == "tailnet-policy-run-4242-attempt-1")
                 && ((p2.escalation_id as String) == "tailnet-policy-run-4242-attempt-2")
                 && ((p1.attempt as String) != (p2.attempt as String))
@@ -502,7 +443,7 @@ fn a_rerun_attempt_slots(run_id: String) -> Bool {
                 && ((t1.escalation_id as String) != (t2.escalation_id as String))
                 && ((t1.attempt as String) != (t2.attempt as String))
                 && (witness_change_keys(a: t1.subject) == witness_change_keys(a: t2.subject))
-                && (length(witness_change_keys(a: t1.subject)) == 1)
+                && (std.algebra.length(witness_change_keys(a: t1.subject)) == 1)
                 && ((t1.subject.execution_revision as String) == (t2.subject.execution_revision as String))
                 && (t1.intent_hash == t2.intent_hash)
                 && ((t1.escalation_id as String) != (p1.escalation_id as String))
@@ -515,40 +456,40 @@ fn a_rerun_attempt_slots(run_id: String) -> Bool {
 }
 
 test fn an_absent_client_id_refuses_and_names_its_remedy() -> Bool {
-  let refused = match tailnet_admin_client_standing(client_id: Absent) {
-    TailnetAdminClientIdAbsent { obligation: o } =>
-      string_contains(s: o as String, pattern: tailscale_tailnet_admin_oauth_client_secret_id as String)
-        && string_contains(s: o as String, pattern: "policy_file")
-        && string_contains(s: o as String, pattern: "devices:core")
-        && string_contains(s: o as String, pattern: "tag:serving")
-        && string_contains(s: o as String, pattern: "tag:dashboard")
-    TailnetAdminClientIdentified { client_id: _ } => false
+  let refused = match gunbc.tailscale_tailnet_admin_credential.tailnet_admin_client_standing(client_id: std.optional.Absent) {
+    gunbc.tailscale_tailnet_admin_credential.TailnetAdminClientIdAbsent { obligation: o } =>
+      std.algebra.string_contains(s: o as String, pattern: gunbc.tailscale_tailnet_admin_credential.tailscale_tailnet_admin_oauth_client_secret_id as String)
+        && std.algebra.string_contains(s: o as String, pattern: "policy_file")
+        && std.algebra.string_contains(s: o as String, pattern: "devices:core")
+        && std.algebra.string_contains(s: o as String, pattern: "tag:serving")
+        && std.algebra.string_contains(s: o as String, pattern: "tag:dashboard")
+    gunbc.tailscale_tailnet_admin_credential.TailnetAdminClientIdentified { client_id: _ } => false
   }
-  let identified = match tailnet_admin_client_standing(client_id: Present { value: "kWitnessClient" as NonEmptyStr }) {
-    TailnetAdminClientIdentified { client_id: c } => (c as String) == "kWitnessClient"
-    TailnetAdminClientIdAbsent { obligation: _ } => false
+  let identified = match gunbc.tailscale_tailnet_admin_credential.tailnet_admin_client_standing(client_id: (std.optional.Present { value: "kWitnessClient" as std.types.NonEmptyStr })) {
+    gunbc.tailscale_tailnet_admin_credential.TailnetAdminClientIdentified { client_id: c } => (c as String) == "kWitnessClient"
+    gunbc.tailscale_tailnet_admin_credential.TailnetAdminClientIdAbsent { obligation: _ } => false
   }
   refused && identified
 }
 
 test fn the_client_is_created_with_the_derived_scopes_and_tags() -> Bool {
-  (tailscale_tailnet_admin_oauth_client_scope_wires() == ["policy_file", "devices:core", "devices:core:read", "devices:posture_attributes"])
-    && (map(tailscale_oauth_scopes_to_create(wanted: [PolicyFileRead]), sc => tailscale_oauth_scope_wire(scope: sc) as String)
+  (gunbc.tailscale_tailnet_admin_credential.tailscale_tailnet_admin_oauth_client_scope_wires() == ["policy_file", "devices:core", "devices:core:read", "devices:posture_attributes"])
+    && (map(extdeps.tailscale.oauth.tailscale_oauth_scopes_to_create(wanted: [extdeps.tailscale.oauth.PolicyFileRead]), sc => extdeps.tailscale.oauth.tailscale_oauth_scope_wire(scope: sc) as String)
           == ["policy_file:read", "devices:core:read", "devices:posture_attributes:read"])
-    && (map(tailscale_tailnet_admin_oauth_client_tags(), t => t as String) == [tag_ci as String, tag_serving as String, tag_dashboard as String])
-    && ((tailscale_tailnet_admin_oauth_client_secret_ref.version as String) == "1")
-    && ((tailscale_tailnet_admin_oauth_client_secret_ref.project as String) == "gunbai-secrets")
-    && ((tailscale_tailnet_admin_oauth_client_secret_id as String) != "tailscale-oauth-client-secret")
+    && (map(gunbc.tailscale_tailnet_admin_credential.tailscale_tailnet_admin_oauth_client_tags(), t => t as String) == [extdeps.tailscale.acl.tag_ci as String, extdeps.tailscale.acl.tag_serving as String, extdeps.tailscale.acl.tag_dashboard as String])
+    && ((gunbc.tailscale_tailnet_admin_credential.tailscale_tailnet_admin_oauth_client_secret_ref.version as String) == "1")
+    && ((gunbc.tailscale_tailnet_admin_credential.tailscale_tailnet_admin_oauth_client_secret_ref.project as String) == "gunbai-secrets")
+    && ((gunbc.tailscale_tailnet_admin_credential.tailscale_tailnet_admin_oauth_client_secret_id as String) != "tailscale-oauth-client-secret")
 }
 
 test fn the_token_form_encodes_and_the_token_answer_is_read_or_refused() -> Bool {
-  let form_ok = match tailscale_oauth_client_credentials_form(client_id: "kId" as NonEmptyStr, client_secret: "a&b=c" as Secret) {
-    Present { value: f } => f == "grant_type=client_credentials&client_id=kId&client_secret=a%26b%3Dc"
-    Absent => false
+  let form_ok = match extdeps.tailscale.oauth.tailscale_oauth_client_credentials_form(client_id: "kId" as std.types.NonEmptyStr, client_secret: "a&b=c" as Secret) {
+    std.optional.Present { value: f } => f == "grant_type=client_credentials&client_id=kId&client_secret=a%26b%3Dc"
+    std.optional.Absent => false
   }
-  let issued = match tailscale_oauth_token_of(body: "{\"access_token\":\"tskey-api-x\",\"token_type\":\"Bearer\",\"expires_in\":3600}") {
-    TailscaleOAuthTokenIssued { access_token: t, expires_in: n } => ((t as String) == "tskey-api-x") && (n == 3600)
-    TailscaleOAuthTokenUnreadable { cause: _ } => false
+  let issued = match extdeps.tailscale.oauth.tailscale_oauth_token_of(body: "{\"access_token\":\"tskey-api-x\",\"token_type\":\"Bearer\",\"expires_in\":3600}") {
+    extdeps.tailscale.oauth.TailscaleOAuthTokenIssued { access_token: t, expires_in: n } => ((t as String) == "tskey-api-x") && (n == 3600)
+    extdeps.tailscale.oauth.TailscaleOAuthTokenUnreadable { cause: _ } => false
   }
   form_ok && issued
     && token_unreadable(body: "{\"message\":\"invalid client\"}")
@@ -556,23 +497,23 @@ test fn the_token_form_encodes_and_the_token_answer_is_read_or_refused() -> Bool
     && token_unreadable(body: "not json")
 }
 
-fn tailnet_site(decl: String) -> PrivilegedEffectSite? {
-  filter(privileged_effect_registry, r => ((r.site.module_path as String) == "gunbc.tailscale_tailnet_converge_run") && ((r.site.decl_name as String) == decl)).first()
+fn tailnet_site(decl: String) -> gunbc.auth.privileged_effect_registry.PrivilegedEffectSite? {
+  filter(gunbc.auth.privileged_effect_registry.privileged_effect_registry, r => ((r.site.module_path as String) == "gunbc.tailscale_tailnet_converge_run") && ((r.site.decl_name as String) == decl)).first()
 }
 
 fn selects_approval_and_diverges_with_the_stated_reason(decl: String) -> Bool {
   match tailnet_site(decl: decl) {
-    Absent => false
-    Present { value: row } => {
-      let v = site_verdict(row: row)
+    std.optional.Absent => false
+    std.optional.Present { value: row } => {
+      let v = gunbc.auth.privileged_effect_registry.site_verdict(row: row)
       (match v.selection {
-        PatternSelected { pattern: OperatorApprovedCapability, receipt: _ } => true
+        gunbc.auth.authorization_pattern_selection.PatternSelected { pattern: gunbc.auth.authorization_pattern_selection.OperatorApprovedCapability, receipt: _ } => true
         _ => false
       }) && (match v.conformance {
-        DivergesWithReason { reason: r } => r.statement == tailnet_admin_approval_enforced_in_reviewed_code.statement
-        Conforms => false
-        Diverges => false
-        SiteNotDecidable { standing: _ } => false
+        gunbc.auth.privileged_effect_registry.DivergesWithReason { reason: r } => r.statement == gunbc.auth.privileged_effect_registry.tailnet_admin_approval_enforced_in_reviewed_code.statement
+        gunbc.auth.privileged_effect_registry.Conforms => false
+        gunbc.auth.privileged_effect_registry.Diverges => false
+        gunbc.auth.privileged_effect_registry.SiteNotDecidable { standing: _ } => false
       })
     }
   }
@@ -580,19 +521,19 @@ fn selects_approval_and_diverges_with_the_stated_reason(decl: String) -> Bool {
 
 test fn the_tailnet_sites_select_operator_approval_and_state_their_divergence() -> Bool {
   let narrowed = match tailnet_site(decl: "tailnet_policy_write_under") {
-    Absent => false
-    Present { value: row } =>
-      match select_authorization_pattern(e: PrivilegedEffect {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
+      match gunbc.auth.authorization_pattern_selection.select_authorization_pattern(e: (gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
         subject: row.effect.subject,
         frequency: row.effect.frequency,
-        reversibility: ReversibleByReapply,
+        reversibility: gunbc.auth.authorization_pattern_selection.ReversibleByReapply,
         surface: row.effect.surface,
         workload_identity: row.effect.workload_identity,
-        minted_reach: MintsNoCredential,
+        minted_reach: gunbc.auth.authorization_pattern_selection.MintsNoCredential,
         billing: row.effect.billing,
         witness_discharge: row.effect.witness_discharge,
-      }) {
-        PatternSelected { pattern: FederatedScopedGrant, receipt: _ } => true
+      })) {
+        gunbc.auth.authorization_pattern_selection.PatternSelected { pattern: gunbc.auth.authorization_pattern_selection.FederatedScopedGrant, receipt: _ } => true
         _ => false
       }
   }

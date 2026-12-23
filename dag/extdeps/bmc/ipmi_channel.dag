@@ -1,26 +1,19 @@
 module extdeps.bmc.ipmi_channel
 
-import std.measure { Second, second }
-import std.types { Bool, Int, List, NonEmptyStr, range }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.network.ipv4 { Ipv4Address, ipv4_address, ipv4_address_eq }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.intel.com/content/dam/www/public/us/en/documents/product-briefs/ipmi-second-gen-interface-spec-v2-rev1-1.pdf"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.bmc.ipmi_channel",
       decl_name: "IpmiChannelCensusMember",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -69,11 +62,11 @@ fn ipmi_user_channel_access(
 }
 
 type IpmiLanIpv4Configuration
-  = IpmiLanIpv4Assigned { address: Ipv4Address }
+  = IpmiLanIpv4Assigned { address: extdeps.network.ipv4.Ipv4Address }
   | IpmiLanIpv4Unassigned
 
-fn ipmi_lan_ipv4_configuration(address: Ipv4Address) -> IpmiLanIpv4Configuration {
-  if ipv4_address_eq(a: address, b: ipv4_address(octet1: 0, octet2: 0, octet3: 0, octet4: 0)) {
+fn ipmi_lan_ipv4_configuration(address: extdeps.network.ipv4.Ipv4Address) -> IpmiLanIpv4Configuration {
+  if extdeps.network.ipv4.ipv4_address_eq(a: address, b: extdeps.network.ipv4.ipv4_address(octet1: 0, octet2: 0, octet3: 0, octet4: 0)) {
     IpmiLanIpv4Unassigned
   } else {
     IpmiLanIpv4Assigned { address: address }
@@ -94,7 +87,7 @@ type IpmiChannelCensusMember
 fn ipmi_lan_channel_member(
   channel: IpmiChannelNumber,
   medium: IpmiLanMedium,
-  address: Ipv4Address,
+  address: extdeps.network.ipv4.Ipv4Address,
 ) -> IpmiChannelCensusMember {
   IpmiLanChannelMember {
     channel: channel,
@@ -114,20 +107,20 @@ fn ipmi_non_lan_channel_member(
 }
 
 type IpmiControllerChannelCensus {
-  members: List<IpmiChannelCensusMember>
-  user_access: List<IpmiUserChannelAccess>
+  members: std.types.List<IpmiChannelCensusMember>
+  user_access: std.types.List<IpmiUserChannelAccess>
 }
 
 fn ipmi_controller_channel_census(
-  members: List<IpmiChannelCensusMember>,
-  user_access: List<IpmiUserChannelAccess>,
+  members: std.types.List<IpmiChannelCensusMember>,
+  user_access: std.types.List<IpmiUserChannelAccess>,
 ) -> IpmiControllerChannelCensus {
   IpmiControllerChannelCensus { members: members, user_access: user_access }
 }
 
-data ipmi_lan_bad_password_threshold_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data ipmi_lan_bad_password_threshold_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "github.com/ipmitool/ipmitool/blob/be11d948f89b10be094e28d8a0a5e8fb532c7b60/lib/ipmi_lanp.c"
   }
 }
@@ -145,10 +138,10 @@ type IpmiLanBadPasswordThreshold sole_constructor {
 type IpmiLanBadPasswordThresholdVerdict
   = IpmiLanBadPasswordThresholdRead { channel: IpmiChannelNumber, served: IpmiLanBadPasswordThreshold }
   | IpmiLanBadPasswordThresholdNotAvailable { channel: IpmiChannelNumber }
-  | IpmiLanBadPasswordThresholdReadFailed { channel: IpmiChannelNumber, detail: NonEmptyStr }
+  | IpmiLanBadPasswordThresholdReadFailed { channel: IpmiChannelNumber, detail: std.types.NonEmptyStr }
 
 type IpmiLanLockoutThresholdReading
-  = IpmiLanUsersAreNotLockedOut { reason: NonEmptyStr }
+  = IpmiLanUsersAreNotLockedOut { reason: std.types.NonEmptyStr }
   | IpmiLanLocksAfter { failed_attempts: IpmiLanBadPasswordCount }
 
 fn ipmi_lan_bad_password_threshold_served(
@@ -165,8 +158,8 @@ fn ipmi_lan_bad_password_threshold_served(
   }
 }
 
-fn ipmi_lan_attempt_count_reset_window(served: IpmiLanBadPasswordThreshold) -> Second {
-  second(count: served.attempt_count_reset_secs)
+fn ipmi_lan_attempt_count_reset_window(served: IpmiLanBadPasswordThreshold) -> std.measure.Second {
+  std.measure.second(count: served.attempt_count_reset_secs)
 }
 
 fn ipmi_lan_failed_attempts_drive_lockout(served: IpmiLanBadPasswordThreshold) -> Bool {
@@ -178,14 +171,14 @@ fn ipmi_lan_bad_password_threshold_locks_after(
   served: IpmiLanBadPasswordThreshold,
 ) -> IpmiLanLockoutThresholdReading {
   if !served.invalid_password_disable {
-    IpmiLanUsersAreNotLockedOut { reason: "the controller serves Invalid password disable: no on this channel" as NonEmptyStr }
+    IpmiLanUsersAreNotLockedOut { reason: "the controller serves Invalid password disable: no on this channel" as std.types.NonEmptyStr }
   } else if served.bad_password_threshold == 0 {
-    IpmiLanUsersAreNotLockedOut { reason: "the controller serves Bad Password Threshold 0 on this channel" as NonEmptyStr }
+    IpmiLanUsersAreNotLockedOut { reason: "the controller serves Bad Password Threshold 0 on this channel" as std.types.NonEmptyStr }
   } else {
     IpmiLanLocksAfter { failed_attempts: served.bad_password_threshold }
   }
 }
 
-data ipmi_lan_bad_password_threshold_live_read_frontier: DissolutionCondition = unbound_dissolution(
-  description: "dissolves when a live Get LAN Configuration Parameters read of the Bad Password Threshold parameter mints IpmiLanBadPasswordThresholdVerdict for a channel this fleet operates, with the command and its response committed as content-addressed evidence under artifacts/bmc/*/; NOT satisfied by the dry world supplying the record, by 'ipmitool lan print' output transcribed from another controller or channel, or by a read whose six bytes were not kept" as NonEmptyStr,
+data ipmi_lan_bad_password_threshold_live_read_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "dissolves when a live Get LAN Configuration Parameters read of the Bad Password Threshold parameter mints IpmiLanBadPasswordThresholdVerdict for a channel this fleet operates, with the command and its response committed as content-addressed evidence under artifacts/bmc/*/; NOT satisfied by the dry world supplying the record, by 'ipmitool lan print' output transcribed from another controller or channel, or by a read whose six bytes were not kept" as std.types.NonEmptyStr,
 )

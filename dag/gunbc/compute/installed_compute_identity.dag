@@ -1,0 +1,25 @@
+module gunbc.compute.installed_compute_identity
+
+
+type InstalledComputeIdentity {
+  machine: product.host_identity.HostIdentity
+  key: std.types.NonEmptyStr
+}
+
+data installed_compute_identities: std.types.List<InstalledComputeIdentity> = concat([
+  InstalledComputeIdentity { machine: gunbc.fleet.fleet_host_identity.operator_host_3598aa, key: "srv14" },
+], map(gunbc.fleet.installed_machine_key.installed_machine_keys, row => InstalledComputeIdentity { machine: row.machine, key: row.key }))
+
+fn installed_compute_key(host: std.types.NonEmptyStr) -> std.types.NonEmptyStr {
+  match filter(installed_compute_identities, row => row.machine as String == host as String).first() {
+    std.optional.Present { value: row } => row.key
+    std.optional.Absent => host
+  }
+}
+
+fn machine_for_installed_door(argument: String) -> String {
+  match filter(installed_compute_identities, row => (row.key as String) == argument).first() {
+    std.optional.Present { value: row } => row.machine as String
+    std.optional.Absent => argument
+  }
+}

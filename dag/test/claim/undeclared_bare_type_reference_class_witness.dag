@@ -1,30 +1,7 @@
 module test.claim.undeclared_bare_type_reference_class_witness
 
-import std.types { String, Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  CensusSelector,
-  CensusCmp,
-  RunnerFixtureManifest,
-  RunnerFixtureModule,
-  inline_fixture_module_at,
-  manifest_fixture,
-  row_count,
-  rows_all,
-  row_completed_emission,
-  selector_classes,
-  selector_all_blocking,
-  selector_all_rows,
-  selector_filtered,
-  class_is,
-  subject_is,
-  severity_blocking,
-  severity_either,
-  cmp_eq,
-  cmp_at_least, measure_occurrences, measure_rows }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data ubtr_definer_source: String = "module ubtr.definer\n\ntype UbtrProvenance {\n  attempt: Int\n}\n"
 
@@ -32,41 +9,41 @@ data ubtr_user_without_import_source: String = "module ubtr.user\n\ntype UbtrRow
 
 data ubtr_user_with_import_source: String = "module ubtr.user\n\nimport ubtr.definer { UbtrProvenance }\n\ntype UbtrRow {\n  provenance: UbtrProvenance\n  seq: Int\n}\n"
 
-fn ubtr_run(user_source: String) -> RunnerFixtureManifest {
-  manifest_fixture(
+fn ubtr_run(user_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     [
-      inline_fixture_module_at("ubtr/definer.dag", ubtr_definer_source),
-      inline_fixture_module_at("ubtr/user.dag", user_source)
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("ubtr/definer.dag", ubtr_definer_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("ubtr/user.dag", user_source)
     ],
     "ubtr/user.dag"
   )
 }
 
-test fn bare_type_reference_without_import_is_diagnosed() -> CompileFixtureRow {
-  row_count(
+test fn bare_type_reference_without_import_is_diagnosed() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: ubtr_run(ubtr_user_without_import_source),
-    selector: selector_classes(["UnlistedImportUse"], severity_either()),
-    cmp: cmp_at_least(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["UnlistedImportUse"], gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn the_same_source_with_the_import_line_compiles_clean() -> CompileFixtureRow {
+test fn the_same_source_with_the_import_line_compiles_clean() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let fx = ubtr_run(ubtr_user_with_import_source)
-  rows_all([
-    row_completed_emission(fx),
-    row_count(
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fx),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: fx,
-      selector: selector_classes(["UnlistedImportUse"], severity_either()),
-      cmp: cmp_eq(),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["UnlistedImportUse"], gunbc.instruments.multi_module_compile_fixture.severity_either()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
-    measure: measure_occurrences())
-    row_count(
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+    gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: fx,
-      selector: selector_all_rows(),
-      cmp: cmp_eq(),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_rows(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
-    measure: measure_occurrences())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }
 
@@ -74,11 +51,11 @@ data ubtr_kernel_collision_definer_source: String = "module ubtr.kdef\n\ntype N 
 
 data ubtr_kernel_collision_user_source: String = "module ubtr.kuser\n\ntype UbtrRowN {\n  payload: N\n  seq: Int\n}\n"
 
-fn ubtr_kernel_collision_run() -> RunnerFixtureManifest {
-  manifest_fixture(
+fn ubtr_kernel_collision_run() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     [
-      inline_fixture_module_at("ubtr/kdef.dag", ubtr_kernel_collision_definer_source),
-      inline_fixture_module_at("ubtr/kuser.dag", ubtr_kernel_collision_user_source)
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("ubtr/kdef.dag", ubtr_kernel_collision_definer_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("ubtr/kuser.dag", ubtr_kernel_collision_user_source)
     ],
     "ubtr/kuser.dag"
   )
@@ -88,26 +65,26 @@ data ubtr_generic_definer_source: String = "module ubtr.gdef\n\ntype UbtrMonoid<
 
 data ubtr_generic_user_source: String = "module ubtr.guser\n\nimport ubtr.gdef { UbtrPath, UbtrWrap, UbtrInner, UbtrResult, UbtrBound, UbtrUnbound, UbtrMonoid, UbtrEmpty, UbtrCons, ubtr_combine }\n\nfn ubtr_mk(x: Int) -> UbtrWrap<Int> {\n  UbtrWrap { containment: UbtrPath { ancestors: UbtrEmpty, terminal: x } }\n}\n\nfn ubtr_probe() -> Int {\n  match ubtr_combine(occurrence: ubtr_mk(1), candidates: UbtrEmpty) {\n    UbtrBound { binding: UbtrInner { occurrence: o, candidate: c } } => o.containment.terminal\n    _ => 0\n  }\n}\n"
 
-fn ubtr_generic_run() -> RunnerFixtureManifest {
-  manifest_fixture(
+fn ubtr_generic_run() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     [
-      inline_fixture_module_at("ubtr/gdef.dag", ubtr_generic_definer_source),
-      inline_fixture_module_at("ubtr/guser.dag", ubtr_generic_user_source)
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("ubtr/gdef.dag", ubtr_generic_definer_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("ubtr/guser.dag", ubtr_generic_user_source)
     ],
     "ubtr/guser.dag"
   )
 }
 
-test fn imported_generic_call_charges_no_unlisted_import_use_on_the_formal() -> CompileFixtureRow {
+test fn imported_generic_call_charges_no_unlisted_import_use_on_the_formal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let fx = ubtr_generic_run()
-  rows_all([
-    row_completed_emission(fx),
-    row_count(
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fx),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: fx,
-      selector: selector_classes(["UnlistedImportUse"], severity_either()),
-      cmp: cmp_eq(),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["UnlistedImportUse"], gunbc.instruments.multi_module_compile_fixture.severity_either()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
-    measure: measure_occurrences())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }
 
@@ -115,26 +92,26 @@ data ubtr_alias_definer_source: String = "module ubtr.adef\n\ntype UbtrKey {\n  
 
 data ubtr_alias_user_source: String = "module ubtr.auser\n\nimport ubtr.adef { UbtrAliasedNode }\n\nfn ubtr_rebuild(n: UbtrAliasedNode) -> UbtrAliasedNode {\n  UbtrAliasedNode { key: n.key, sel: n.sel }\n}\n"
 
-fn ubtr_alias_run() -> RunnerFixtureManifest {
-  manifest_fixture(
+fn ubtr_alias_run() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     [
-      inline_fixture_module_at("ubtr/adef.dag", ubtr_alias_definer_source),
-      inline_fixture_module_at("ubtr/auser.dag", ubtr_alias_user_source)
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("ubtr/adef.dag", ubtr_alias_definer_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("ubtr/auser.dag", ubtr_alias_user_source)
     ],
     "ubtr/auser.dag"
   )
 }
 
-test fn constructing_through_an_imported_alias_charges_no_unlisted_import_use_on_the_expansion() -> CompileFixtureRow {
+test fn constructing_through_an_imported_alias_charges_no_unlisted_import_use_on_the_expansion() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let fx = ubtr_alias_run()
-  rows_all([
-    row_completed_emission(fx),
-    row_count(
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fx),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: fx,
-      selector: selector_classes(["UnlistedImportUse"], severity_either()),
-      cmp: cmp_eq(),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["UnlistedImportUse"], gunbc.instruments.multi_module_compile_fixture.severity_either()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
-    measure: measure_occurrences())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }
 
@@ -144,53 +121,53 @@ data ubtr_qualified_user_listed_source: String = "module ubtr.quser\n\nimport ub
 
 data ubtr_qualified_user_unlisted_source: String = "module ubtr.quser\n\nfn ubtr_read(q: ubtr.qdef.UbtrQualified) -> Int {\n  q.tag\n}\n"
 
-fn ubtr_qualified_run(user_source: String) -> RunnerFixtureManifest {
-  manifest_fixture(
+fn ubtr_qualified_run(user_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     [
-      inline_fixture_module_at("ubtr/qdef.dag", ubtr_qualified_definer_source),
-      inline_fixture_module_at("ubtr/quser.dag", user_source)
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("ubtr/qdef.dag", ubtr_qualified_definer_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("ubtr/quser.dag", user_source)
     ],
     "ubtr/quser.dag"
   )
 }
 
-test fn qualified_use_of_a_listed_import_charges_no_unlisted_import_use() -> CompileFixtureRow {
+test fn qualified_use_of_a_listed_import_charges_no_unlisted_import_use() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let fx = ubtr_qualified_run(ubtr_qualified_user_listed_source)
-  rows_all([
-    row_completed_emission(fx),
-    row_count(
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fx),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: fx,
-      selector: selector_classes(["UnlistedImportUse"], severity_either()),
-      cmp: cmp_eq(),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["UnlistedImportUse"], gunbc.instruments.multi_module_compile_fixture.severity_either()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 0,
-    measure: measure_occurrences())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }
 
-test fn qualified_use_without_any_import_still_charges_unlisted_import_use() -> CompileFixtureRow {
-  row_count(
+test fn qualified_use_without_any_import_still_charges_unlisted_import_use() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: ubtr_qualified_run(ubtr_qualified_user_unlisted_source),
-    selector: selector_classes(["UnlistedImportUse"], severity_either()),
-    cmp: cmp_at_least(),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["UnlistedImportUse"], gunbc.instruments.multi_module_compile_fixture.severity_either()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
     k: 1,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 
-test fn authored_reference_kernel_formal_fixture_refuses_with_a_blocking_and_a_trio_row() -> CompileFixtureRow {
-  rows_all([
-    row_count(
+test fn authored_reference_kernel_formal_fixture_refuses_with_a_blocking_and_a_trio_row() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: ubtr_kernel_collision_run(),
-      selector: selector_all_blocking(),
-      cmp: cmp_at_least(),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
       k: 1,
-    measure: measure_occurrences())
-    row_count(
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+    gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: ubtr_kernel_collision_run(),
-      selector: selector_classes(["UnresolvedType", "AmbiguousReference", "UnlistedImportUse"], severity_either()),
-      cmp: cmp_at_least(),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["UnresolvedType", "AmbiguousReference", "UnlistedImportUse"], gunbc.instruments.multi_module_compile_fixture.severity_either()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
       k: 1,
-    measure: measure_occurrences())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
   ])
 }
 
@@ -198,36 +175,36 @@ data ubtr_palias_definer_source: String = "module ubtr.pdef\n\ntype UbtrKey {\n 
 
 data ubtr_palias_user_source: String = "module ubtr.puser\n\nimport ubtr.pdef { UbtrAliasOf, UbtrSel }\n\ntype UbtrHolder {\n  packed: UbtrAliasOf<UbtrKey>\n  own: UbtrSel\n}\n"
 
-fn ubtr_palias_run() -> RunnerFixtureManifest {
-  manifest_fixture(
+fn ubtr_palias_run() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     [
-      inline_fixture_module_at("ubtr/pdef.dag", ubtr_palias_definer_source),
-      inline_fixture_module_at("ubtr/puser.dag", ubtr_palias_user_source)
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("ubtr/pdef.dag", ubtr_palias_definer_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("ubtr/puser.dag", ubtr_palias_user_source)
     ],
     "ubtr/puser.dag"
   )
 }
 
-test fn use_site_type_argument_through_an_imported_alias_still_charges_unlisted_import_use() -> CompileFixtureRow {
+test fn use_site_type_argument_through_an_imported_alias_still_charges_unlisted_import_use() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   let fx = ubtr_palias_run()
-  rows_all([
-    row_completed_emission(fx),
-    row_count(
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
+    gunbc.instruments.multi_module_compile_fixture.row_completed_emission(fx),
+    gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: fx,
-      selector: selector_filtered(
-        class_filter: class_is(diagnostic_class: "UnlistedImportUse"),
-        subject_filter: subject_is(subject_name: "UbtrKey"),
-        severity: severity_either()
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+        class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "UnlistedImportUse"),
+        subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_is(subject_name: "UbtrKey"),
+        severity: gunbc.instruments.multi_module_compile_fixture.severity_either()
       ),
-      cmp: cmp_eq(),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 1,
-    measure: measure_occurrences())
-    row_count(
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
+    gunbc.instruments.multi_module_compile_fixture.row_count(
       fixture: fx,
-      selector: selector_classes(["UnlistedImportUse"], severity_either()),
-      cmp: cmp_eq(),
+      selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(["UnlistedImportUse"], gunbc.instruments.multi_module_compile_fixture.severity_either()),
+      cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
       k: 1,
-    measure: measure_rows())
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_rows())
   ])
 }
 
@@ -235,25 +212,25 @@ data ubtr_broken_alias_definer_source: String = "module ubtr.bdef\n\ntype UbtrSe
 
 data ubtr_broken_alias_user_source: String = "module ubtr.buser\n\nimport ubtr.bdef { UbtrBrokenAlias }\n\nfn ubtr_probe(n: UbtrBrokenAlias) -> Int {\n  n.sel.picked\n}\n"
 
-fn ubtr_broken_alias_run() -> RunnerFixtureManifest {
-  manifest_fixture(
+fn ubtr_broken_alias_run() -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
     [
-      inline_fixture_module_at("ubtr/bdef.dag", ubtr_broken_alias_definer_source),
-      inline_fixture_module_at("ubtr/buser.dag", ubtr_broken_alias_user_source)
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("ubtr/bdef.dag", ubtr_broken_alias_definer_source),
+      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("ubtr/buser.dag", ubtr_broken_alias_user_source)
     ],
     "ubtr/buser.dag"
   )
 }
 
-test fn diagnostics_from_the_alias_expansion_still_propagate() -> CompileFixtureRow {
-  row_count(
+test fn diagnostics_from_the_alias_expansion_still_propagate() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
     fixture: ubtr_broken_alias_run(),
-    selector: selector_filtered(
-      class_filter: class_is(diagnostic_class: "UnresolvedType"),
-      subject_filter: subject_is(subject_name: "UbtrGhost"),
-      severity: severity_either()
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      class_filter: gunbc.instruments.multi_module_compile_fixture.class_is(diagnostic_class: "UnresolvedType"),
+      subject_filter: gunbc.instruments.multi_module_compile_fixture.subject_is(subject_name: "UbtrGhost"),
+      severity: gunbc.instruments.multi_module_compile_fixture.severity_either()
     ),
-    cmp: cmp_eq(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: 2,
-  measure: measure_occurrences())
+  measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }

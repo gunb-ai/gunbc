@@ -1,16 +1,7 @@
 module test.claim.duplicate_declaration_wall_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { String, Bool }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_refused,
-  row_with_emitted_text,
-  single_module_fixture
-}
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn duplicate_fn_source() -> String {
   "module test.claim.duplicate_declaration_wall_duplicate_fn\nimport std.types { Int }\n\nfn which_one() -> Int { 1 }\n\nfn which_one() -> Int { 2 }\n"
@@ -28,14 +19,14 @@ fn distinct_data_and_fn_source() -> String {
   "module test.claim.duplicate_declaration_wall_distinct_kind\nimport std.types { Int }\n\ndata thing: Int = 1\n\nfn other() -> Int { 2 }\n"
 }
 
-test data two_function_declarations_of_one_name_are_refused: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(duplicate_fn_source())), "src/test_claim_duplicate_declaration_wall_duplicate_fn.rs")
+test data two_function_declarations_of_one_name_are_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(duplicate_fn_source())), "src/test_claim_duplicate_declaration_wall_duplicate_fn.rs")
 
-test data a_data_and_a_function_sharing_one_name_are_refused: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(duplicate_data_and_fn_source())), "src/test_claim_duplicate_declaration_wall_duplicate_kind.rs")
+test data a_data_and_a_function_sharing_one_name_are_refused: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(duplicate_data_and_fn_source())), "src/test_claim_duplicate_declaration_wall_duplicate_kind.rs")
 
-test data one_function_declaration_compiles_clean: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(single_fn_source())), "src/test_claim_duplicate_declaration_wall_single_fn.rs", ["which_one"], [])
+test data one_function_declaration_compiles_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(single_fn_source())), "src/test_claim_duplicate_declaration_wall_single_fn.rs", ["which_one"], [])
 
-test data a_data_and_a_function_with_distinct_names_compile_clean: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(distinct_data_and_fn_source())), "src/test_claim_duplicate_declaration_wall_distinct_kind.rs", ["other"], [])
+test data a_data_and_a_function_with_distinct_names_compile_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(distinct_data_and_fn_source())), "src/test_claim_duplicate_declaration_wall_distinct_kind.rs", ["other"], [])

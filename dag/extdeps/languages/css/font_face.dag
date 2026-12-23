@@ -1,12 +1,9 @@
 module extdeps.languages.css.font_face
 
-import std.types { Int, String, List }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https, uri_wire }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.w3.org/TR/css-fonts-4/#font-face-rule"
   }
 }
@@ -49,7 +46,7 @@ fn font_format_token(f: FontFormat) -> String {
 }
 
 type FontFaceSource {
-  url: Uri
+  url: extdeps.uri.Uri
   format: FontFormat
 }
 
@@ -62,7 +59,7 @@ type FontFaceRule {
 }
 
 fn font_face_source_wire(s: FontFaceSource) -> String {
-  join(["url(", uri_wire(uri: s.url) as String, ") format(\"", font_format_token(f: s.format), "\")"], "")
+  join(["url(", extdeps.uri.uri_wire(uri: s.url) as String, ") format(\"", font_format_token(f: s.format), "\")"], "")
 }
 
 fn font_face_rule_wire(r: FontFaceRule) -> String {
@@ -76,6 +73,6 @@ fn font_face_rule_wire(r: FontFaceRule) -> String {
   ], "")
 }
 
-fn font_face_rules_wire(rules: List<FontFaceRule>) -> String {
+fn font_face_rules_wire(rules: std.types.List<FontFaceRule>) -> String {
   join(map(rules, r => font_face_rule_wire(r: r)), "\n")
 }

@@ -1,8 +1,5 @@
 module v2.workflow.floor_subject_seed
 
-import std.types { List }
-import std.algebra { length }
-import extdeps.github.actions { github_event_name_merge_group }
 
 type PreparedSubjectSeedGround
   = SeedRequiredGatePrefix { prefix: String }
@@ -20,19 +17,19 @@ type PreparedSubjectSeedGround
     }
 
 type InterfaceChangeGround
-  = ArmSetGrown { arms_added: List<String> }
-  | ArmSetChanged { arms_added: List<String>, arms_removed: List<String> }
+  = ArmSetGrown { arms_added: std.types.List<String> }
+  | ArmSetChanged { arms_added: std.types.List<String>, arms_removed: std.types.List<String> }
   | SignatureChanged
   | DeclarationRemoved
-  | AdmittedCallersNarrowed { removed_callers: List<String> }
-  | AdmissionIntroduced { admitted_callers: List<String> }
+  | AdmittedCallersNarrowed { removed_callers: std.types.List<String> }
+  | AdmissionIntroduced { admitted_callers: std.types.List<String> }
   | PropagatedThrough { module_path: String, declaration: String }
 
 type InterfaceReaderPopulation
   = EveryReader
   | MatchReadersOnly
-  | DroppedCallersOnly { removed_callers: List<String> }
-  | EveryReaderExceptAdmitted { admitted_callers: List<String> }
+  | DroppedCallersOnly { removed_callers: std.types.List<String> }
+  | EveryReaderExceptAdmitted { admitted_callers: std.types.List<String> }
 
 fn interface_reader_population(ground: InterfaceChangeGround) -> InterfaceReaderPopulation {
   match ground {
@@ -93,14 +90,14 @@ type InterfaceReadDisposition
   | ReadUnresolvedNameOccurrence
 
 fn interface_read_disposition(
-  declaring_candidates: List<String>,
+  declaring_candidates: std.types.List<String>,
   changed_module_path: String,
   channel: InterfaceReadChannel,
 ) -> InterfaceReadDisposition {
   if any(xs: declaring_candidates, predicate: fn(candidate) { candidate == changed_module_path }) {
     ReadPlanned { binding: BoundToDeclaringModule }
   } else {
-    if length(xs: declaring_candidates) == 0 {
+    if std.algebra.length(xs: declaring_candidates) == 0 {
       match channel {
         ParserTypeOccurrence => ReadPlanned { binding: BoundThroughFlatBareChannel }
         MatchArmHead => ReadPlanned { binding: BoundThroughFlatBareChannel }
@@ -119,7 +116,7 @@ type ModuleInterfaceBinding
   | ModuleNotPlanned
 
 fn interface_consumer_binding(
-  reads: List<InterfaceReadDisposition>,
+  reads: std.types.List<InterfaceReadDisposition>,
 ) -> ModuleInterfaceBinding {
   if any(xs: reads, predicate: fn(read) { read_is_bound_to_declarer(read: read) }) {
     ModulePlanned { binding: BoundToDeclaringModule }
@@ -212,15 +209,15 @@ fn seed_ground_is_textual_prefix(ground: PreparedSubjectSeedGround) -> Bool {
 }
 
 type CheckerDependencyObservation
-  = CheckerDependenciesObserved { dependency_paths: List<String> }
+  = CheckerDependenciesObserved { dependency_paths: std.types.List<String> }
   | CheckerDependenciesUnavailable { reason: String }
 
 type CheckerSubjectRule
   = CheckerInputsUnchanged
-  | EveryAdmittedModule { changed_checker_paths: List<String> }
+  | EveryAdmittedModule { changed_checker_paths: std.types.List<String> }
   | CheckerSubjectRefused { reason: String }
 
-fn checker_changed_paths(dependency_paths: List<String>, changed_paths: List<String>) -> List<String> {
+fn checker_changed_paths(dependency_paths: std.types.List<String>, changed_paths: std.types.List<String>) -> std.types.List<String> {
   filter(xs: changed_paths, predicate: fn(changed) {
     any(xs: dependency_paths, predicate: fn(dependency) { dependency == changed })
   })
@@ -228,18 +225,18 @@ fn checker_changed_paths(dependency_paths: List<String>, changed_paths: List<Str
 
 fn checker_subject_rule(
   observation: CheckerDependencyObservation,
-  changed_paths: List<String>,
+  changed_paths: std.types.List<String>,
 ) -> CheckerSubjectRule {
   match observation {
     CheckerDependenciesUnavailable { reason: r } => CheckerSubjectRefused { reason: r }
     CheckerDependenciesObserved { dependency_paths: deps } =>
-      if length(xs: deps) == 0 {
+      if std.algebra.length(xs: deps) == 0 {
         CheckerSubjectRefused {
           reason: "the checker dependency record lists no file, so whether this change reaches the checker is unknown"
         }
       } else {
         let changed = checker_changed_paths(dependency_paths: deps, changed_paths: changed_paths)
-        if length(xs: changed) == 0 {
+        if std.algebra.length(xs: changed) == 0 {
           CheckerInputsUnchanged
         } else {
           EveryAdmittedModule { changed_checker_paths: changed }
@@ -250,9 +247,9 @@ fn checker_subject_rule(
 
 fn checker_subject_rule_from_host(
   observed: Bool,
-  dependency_paths: List<String>,
+  dependency_paths: std.types.List<String>,
   refusal_reason: String,
-  changed_paths: List<String>,
+  changed_paths: std.types.List<String>,
 ) -> CheckerSubjectRule {
   if observed {
     checker_subject_rule(
@@ -277,8 +274,8 @@ data checker_widening_standing: CheckerWideningStanding = WideningWithheldUnderD
 
 type CheckerSubjectApplication
   = NarrowSubject
-  | PrepareEveryAdmittedModule { changed_checker_paths: List<String> }
-  | EveryAdmittedModuleWithheld { changed_checker_paths: List<String>, drop_identity: String }
+  | PrepareEveryAdmittedModule { changed_checker_paths: std.types.List<String> }
+  | EveryAdmittedModuleWithheld { changed_checker_paths: std.types.List<String>, drop_identity: String }
   | CheckerSubjectApplicationRefused { reason: String }
 
 fn checker_subject_application(
@@ -300,9 +297,9 @@ fn checker_subject_application(
 fn checker_subject_application_under(
   standing: CheckerWideningStanding,
   observed: Bool,
-  dependency_paths: List<String>,
+  dependency_paths: std.types.List<String>,
   refusal_reason: String,
-  changed_paths: List<String>,
+  changed_paths: std.types.List<String>,
 ) -> CheckerSubjectApplication {
   checker_subject_application(
     rule: checker_subject_rule_from_host(
@@ -317,9 +314,9 @@ fn checker_subject_application_under(
 
 fn checker_subject_application_from_host(
   observed: Bool,
-  dependency_paths: List<String>,
+  dependency_paths: std.types.List<String>,
   refusal_reason: String,
-  changed_paths: List<String>,
+  changed_paths: std.types.List<String>,
 ) -> CheckerSubjectApplication {
   checker_subject_application_under(
     standing: checker_widening_standing,
@@ -332,9 +329,9 @@ fn checker_subject_application_from_host(
 
 fn checker_subject_application_when_applied(
   observed: Bool,
-  dependency_paths: List<String>,
+  dependency_paths: std.types.List<String>,
   refusal_reason: String,
-  changed_paths: List<String>,
+  changed_paths: std.types.List<String>,
 ) -> CheckerSubjectApplication {
   checker_subject_application_under(
     standing: WideningApplied,
@@ -354,6 +351,6 @@ data reach_event_scope: ReachEventScope = ReachOnMergeGroupOnly
 fn reach_planned_for_event(event_name: String) -> Bool {
   match reach_event_scope {
     ReachOnEveryRequiredRun => true
-    ReachOnMergeGroupOnly => event_name == github_event_name_merge_group
+    ReachOnMergeGroupOnly => event_name == extdeps.github.actions.github_event_name_merge_group
   }
 }

@@ -1,176 +1,92 @@
 module test.claim.machine_intake.machine_intake_bmc_recovery_route_witness
 
-import std.types {
-  Bool, Int, List, String,
-}
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.bmc.ipmi {
-  IpmiCompletionCode, ipmi_completion_code_invalid_data_field,
-}
-import gunbc.machine_intake.bmc_inband_recovery_receipts {
-  PublishedFactoryPasswordWritePolicy, FirmwareRefusesPublishedPassword, NotMeasured,
-  asrock_altrad8ud_inband_recovery_capture, asrock_altrad8ud_1l2t_inband_device_identity,
-  asrock_altrad8ud_openbmc_3_22_00_published_factory_password_write_policy,
-  asrock_altrad8ud_published_factory_password_write_policy_for,
-  asrock_altrad8ud_published_factory_password_write_policy_sighted_on_catalog,
-  recovery_inband_channel_instant,
-}
-import extdeps.clock { captured_instant_band }
-import std.interval { interval_high, interval_low }
-import extdeps.boards.asrock_rack {
-  asrock_altrad8ud_openbmc_3_06_00_capabilities, asrock_altrad8ud_openbmc_3_22_00_capabilities,
-}
-import gunbc.auth.privileged_effect_registry {
-  SiteVerdict, Conforms, Diverges, DivergesWithReason, SiteNotDecidable,
-  registry_verdicts, recovery_in_band_set_user_password_effect, recovery_manager_reset_to_defaults_effect,
-}
-import gunbc.auth.authorization_pattern_selection {
-  PatternSelected, OperatorApprovedCapability, ReversibleByReapply, IrreversibleEffect, MintsNoCredential, MintsResourceScopedCredential,
-}
-import std.decl_ref { declaration_ref_display_key }
-import gunbc.auth.privileged_effect_registry {
-  PrivilegedEffectInterlock, privileged_effect_interlocks,
-}
-import gunbc.machine_intake.bmc_recovery_route_frontier {
-  bmc_recovery_route_pairing_frontier_rows,
-  bmc_recovery_route_consumer_frontier_rows,
-  bmc_recovery_route_onboarding_consumer_frontier_rows,
-}
-import std.dissolution { BoundDissolution, UnboundDissolution, dissolution_trigger_ref }
-import std.roster_frontier { DeclSubject, FrontierRow, PathSubject }
-import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_read }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.compiler.lexical_scope { ModuleRootBinding, module_root_declaration_bindings }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { symbol_lexeme }
-import std.algebra { string_contains }
-import std.decl_ref { DeclarationRef, decl_ref }
-import extdeps.ssh.known_hosts { openssh_standard_port }
-import gunbc.source_layout { layout_module_storage_path }
-import std.filesystem { path_parent_directory }
-import gunbc.machine_intake.bmc_recovery_route {
-  ExecutedWithoutByteCapture,
-  recovery_write_was_attempted,
-  recovery_rescue_host_address,
-  recovery_reset_actuation,
-  InBandTemporaryAdministratorPassword,
-  RecoveryRouteUnavailable,
-  RecoveryControllerNeverMeasured,
-  RecoveryCatalogIndexesDisagree,
-  NoReachableRescueHost,
-  NoRescueHostAddressResponded,
-  RecoveryReadbackInconclusive,
-  recovery_test_route,
-  recovery_measured_identity,
-  recovery_unmeasured_identity,
-  converge_in_band_recovery,
-  recovery_route_next_action,
-  recovery_in_band_write_record,
-  recovery_reset_write_record,
-  recovery_factory_credential_readback,
-  recovery_admitted_in_band_write,
-  recovery_admitted_reset_write,
-  recovery_test_controller_observation,
-  recovery_convergence_steps,
-  recovery_proof_requires,
-}
-import gunbc.machine_intake.arrival_converge {
-  ArrivalStepRefusal, AccessDiscoverCredentialUnknownRecoveryRouteAvailable, access_discover, access_discover_step_ref,
-}
-import gunbc.machine_intake.mtjade1_access_observation {
-  read_mtjade1_current_manager_read,
-}
-import gunbc.fleet.convergence_fold { step_instance_key, step_outcome_refusal, ConvergenceRunId, StepSubjectKey }
-import std.algebra { Cons, Empty, length, list_append }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 test fn a_release_the_catalog_never_measured_refuses_to_ground_a_reset() -> Bool {
-  let measured = asrock_altrad8ud_published_factory_password_write_policy_for(
-    firmware: asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware,
+  let measured = gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_published_factory_password_write_policy_for(
+    firmware: extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware,
   )
-  let unmeasured = asrock_altrad8ud_published_factory_password_write_policy_for(
-    firmware: asrock_altrad8ud_openbmc_3_06_00_capabilities.firmware,
+  let unmeasured = gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_published_factory_password_write_policy_for(
+    firmware: extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_3_06_00_capabilities.firmware,
   )
   (match measured {
-    FirmwareRefusesPublishedPassword { firmware: _, completion_code: _, capture: _, measured_under: _ } => true
-    NotMeasured { firmware: _ } => false
+    gunbc.machine_intake.bmc_inband_recovery_receipts.FirmwareRefusesPublishedPassword { firmware: _, completion_code: _, capture: _, measured_under: _ } => true
+    gunbc.machine_intake.bmc_inband_recovery_receipts.NotMeasured { firmware: _ } => false
   })
     && (match unmeasured {
-      FirmwareRefusesPublishedPassword { firmware: _, completion_code: _, capture: _, measured_under: _ } => false
-      NotMeasured { firmware: _ } => true
+      gunbc.machine_intake.bmc_inband_recovery_receipts.FirmwareRefusesPublishedPassword { firmware: _, completion_code: _, capture: _, measured_under: _ } => false
+      gunbc.machine_intake.bmc_inband_recovery_receipts.NotMeasured { firmware: _ } => true
     })
     && match unmeasured {
-      NotMeasured { firmware: f } => f.version.major == 3 && f.version.minor == 6
-      FirmwareRefusesPublishedPassword { firmware: _, completion_code: _, capture: _, measured_under: _ } => false
+      gunbc.machine_intake.bmc_inband_recovery_receipts.NotMeasured { firmware: f } => f.version.major == 3 && f.version.minor == 6
+      gunbc.machine_intake.bmc_inband_recovery_receipts.FirmwareRefusesPublishedPassword { firmware: _, completion_code: _, capture: _, measured_under: _ } => false
     }
 }
 
-fn policy_refusal_completion_code(policy: PublishedFactoryPasswordWritePolicy) -> IpmiCompletionCode? {
+fn policy_refusal_completion_code(policy: gunbc.machine_intake.bmc_inband_recovery_receipts.PublishedFactoryPasswordWritePolicy) -> extdeps.bmc.ipmi.IpmiCompletionCode? {
   match policy {
-    FirmwareRefusesPublishedPassword { firmware: _, completion_code: c, capture: _, measured_under: _ } => Present { value: c }
-    NotMeasured { firmware: _ } => Absent
+    gunbc.machine_intake.bmc_inband_recovery_receipts.FirmwareRefusesPublishedPassword { firmware: _, completion_code: c, capture: _, measured_under: _ } => Present { value: c }
+    gunbc.machine_intake.bmc_inband_recovery_receipts.NotMeasured { firmware: _ } => Absent
   }
 }
 
 test fn a_completion_code_beside_the_measured_one_is_not_the_refusal() -> Bool {
-  let firmware = asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware
-  refuses_that_code(policy: FirmwareRefusesPublishedPassword {
+  let firmware = extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware
+  refuses_that_code(policy: gunbc.machine_intake.bmc_inband_recovery_receipts.FirmwareRefusesPublishedPassword {
     firmware: firmware,
-    completion_code: IpmiCompletionCode { code: 199 },
-    capture: asrock_altrad8ud_inband_recovery_capture,
-    measured_under: asrock_altrad8ud_1l2t_inband_device_identity,
+    completion_code: extdeps.bmc.ipmi.IpmiCompletionCode { code: 199 },
+    capture: gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_inband_recovery_capture,
+    measured_under: gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_1l2t_inband_device_identity,
   }) == false
-    && (ipmi_completion_code_invalid_data_field == IpmiCompletionCode { code: 204 })
-    && (ipmi_completion_code_invalid_data_field == IpmiCompletionCode { code: 199 }) == false
-    && (ipmi_completion_code_invalid_data_field == IpmiCompletionCode { code: 203 }) == false
+    && (extdeps.bmc.ipmi.ipmi_completion_code_invalid_data_field == extdeps.bmc.ipmi.IpmiCompletionCode { code: 204 })
+    && (extdeps.bmc.ipmi.ipmi_completion_code_invalid_data_field == extdeps.bmc.ipmi.IpmiCompletionCode { code: 199 }) == false
+    && (extdeps.bmc.ipmi.ipmi_completion_code_invalid_data_field == extdeps.bmc.ipmi.IpmiCompletionCode { code: 203 }) == false
 }
 
 test fn the_measured_completion_code_is_the_number_the_specification_publishes() -> Bool {
-  (ipmi_completion_code_invalid_data_field.code as Int) == 12 * 16 + 12
-    && (ipmi_completion_code_invalid_data_field.code as Int) != (12 * 16 + 7)
+  (extdeps.bmc.ipmi.ipmi_completion_code_invalid_data_field.code as Int) == 12 * 16 + 12
+    && (extdeps.bmc.ipmi.ipmi_completion_code_invalid_data_field.code as Int) != (12 * 16 + 7)
 }
 
-fn refuses_that_code(policy: PublishedFactoryPasswordWritePolicy) -> Bool {
+fn refuses_that_code(policy: gunbc.machine_intake.bmc_inband_recovery_receipts.PublishedFactoryPasswordWritePolicy) -> Bool {
   match policy_refusal_completion_code(policy: policy) {
-    Present { value: c } => c == ipmi_completion_code_invalid_data_field
+    Present { value: c } => c == extdeps.bmc.ipmi.ipmi_completion_code_invalid_data_field
     Absent => false
   }
 }
 
 test fn the_measured_row_is_keyed_by_the_catalog_version_and_not_by_a_rerollable_string() -> Bool {
-  match asrock_altrad8ud_openbmc_3_22_00_published_factory_password_write_policy {
-    FirmwareRefusesPublishedPassword { firmware: f, completion_code: c, capture: cap, measured_under: m } =>
-      f.family == asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware.family
-        && f.version.major == asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware.version.major
-        && f.version.minor == asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware.version.minor
-        && f.version.patch == asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware.version.patch
-        && (c == ipmi_completion_code_invalid_data_field)
-        && cap == asrock_altrad8ud_inband_recovery_capture
-    NotMeasured { firmware: _ } => false
+  match gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_openbmc_3_22_00_published_factory_password_write_policy {
+    gunbc.machine_intake.bmc_inband_recovery_receipts.FirmwareRefusesPublishedPassword { firmware: f, completion_code: c, capture: cap, measured_under: m } =>
+      f.family == extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware.family
+        && f.version.major == extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware.version.major
+        && f.version.minor == extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware.version.minor
+        && f.version.patch == extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware.version.patch
+        && (c == extdeps.bmc.ipmi.ipmi_completion_code_invalid_data_field)
+        && cap == gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_inband_recovery_capture
+    gunbc.machine_intake.bmc_inband_recovery_receipts.NotMeasured { firmware: _ } => false
   }
 }
 
 test fn a_duplicated_catalog_reports_ambiguity_and_never_blames_the_measurement() -> Bool {
-  let one = asrock_altrad8ud_openbmc_3_22_00_published_factory_password_write_policy
-  let reading = asrock_altrad8ud_1l2t_inband_device_identity
-  (match asrock_altrad8ud_published_factory_password_write_policy_sighted_on_catalog(
+  let one = gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_openbmc_3_22_00_published_factory_password_write_policy
+  let reading = gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_1l2t_inband_device_identity
+  (match gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_published_factory_password_write_policy_sighted_on_catalog(
     catalog: [one, one],
     observed: reading,
   ) {
     CatalogAmbiguousForController { observed: o, matched: matched } =>
       o == reading
-        && length(xs: matched) == 2
-        && length(xs: filter(matched, p => refuses_that_code(policy: p))) == length(xs: matched)
+        && std.algebra.length(xs: matched) == 2
+        && std.algebra.length(xs: filter(matched, p => refuses_that_code(policy: p))) == std.algebra.length(xs: matched)
     ControllerNeverMeasured { observed: _ } => false
     RefusalMeasuredOnThisController { refusal: _, observed: _ } => false
     CatalogIndexesDisagree { firmware: _, observed: _ } => false
     RowDisagreesWithItsOwnReading { row: _, observed: _ } => false
     RowDisagreesWithItsOwnReading { row: _, observed: _ } => false
   })
-  && (match asrock_altrad8ud_published_factory_password_write_policy_sighted_on_catalog(
+  && (match gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_published_factory_password_write_policy_sighted_on_catalog(
     catalog: [],
     observed: reading,
   ) {
@@ -180,7 +96,7 @@ test fn a_duplicated_catalog_reports_ambiguity_and_never_blames_the_measurement(
     CatalogIndexesDisagree { firmware: _, observed: _ } => false
     RowDisagreesWithItsOwnReading { row: _, observed: _ } => false
   })
-  && (match asrock_altrad8ud_published_factory_password_write_policy_sighted_on_catalog(
+  && (match gunbc.machine_intake.bmc_inband_recovery_receipts.asrock_altrad8ud_published_factory_password_write_policy_sighted_on_catalog(
     catalog: [one],
     observed: reading,
   ) {
@@ -196,37 +112,37 @@ data recovery_in_band_site_name: String = "gunbc.machine_intake.bmc_recovery_rou
 
 data recovery_reset_site_name: String = "gunbc.machine_intake.bmc_recovery_route::admit_recovery_manager_reset_to_defaults"
 
-fn recovery_site_verdicts() -> List<SiteVerdict> {
+fn recovery_site_verdicts() -> std.types.List<gunbc.auth.privileged_effect_registry.SiteVerdict> {
   filter(
-    registry_verdicts(),
-    v => declaration_ref_display_key(v.site) == recovery_in_band_site_name
-      || declaration_ref_display_key(v.site) == recovery_reset_site_name,
+    gunbc.auth.privileged_effect_registry.registry_verdicts(),
+    v => std.decl_ref.declaration_ref_display_key(v.site) == recovery_in_band_site_name
+      || std.decl_ref.declaration_ref_display_key(v.site) == recovery_reset_site_name,
   )
 }
 
-fn verdict_for(wanted: String) -> SiteVerdict? {
-  filter(registry_verdicts(), v => declaration_ref_display_key(v.site) == wanted) |> first()
+fn verdict_for(wanted: String) -> gunbc.auth.privileged_effect_registry.SiteVerdict? {
+  filter(gunbc.auth.privileged_effect_registry.registry_verdicts(), v => std.decl_ref.declaration_ref_display_key(v.site) == wanted) |> first()
 }
 
 test fn both_in_band_recovery_writes_are_rostered_sites_of_the_census() -> Bool {
-  length(xs: recovery_site_verdicts()) == 2
+  std.algebra.length(xs: recovery_site_verdicts()) == 2
     && (match verdict_for(wanted: recovery_in_band_site_name) {
       Present { value: verdict } =>
         match verdict.conformance {
-          Conforms => true
-          Diverges => false
-          DivergesWithReason { reason: _ } => false
-          SiteNotDecidable { standing: _ } => false
+          gunbc.auth.privileged_effect_registry.Conforms => true
+          gunbc.auth.privileged_effect_registry.Diverges => false
+          gunbc.auth.privileged_effect_registry.DivergesWithReason { reason: _ } => false
+          gunbc.auth.privileged_effect_registry.SiteNotDecidable { standing: _ } => false
         }
       Absent => false
     })
     && (match verdict_for(wanted: recovery_reset_site_name) {
       Present { value: verdict } =>
         match verdict.conformance {
-          Conforms => true
-          Diverges => false
-          DivergesWithReason { reason: _ } => false
-          SiteNotDecidable { standing: _ } => false
+          gunbc.auth.privileged_effect_registry.Conforms => true
+          gunbc.auth.privileged_effect_registry.Diverges => false
+          gunbc.auth.privileged_effect_registry.DivergesWithReason { reason: _ } => false
+          gunbc.auth.privileged_effect_registry.SiteNotDecidable { standing: _ } => false
         }
       Absent => false
     })
@@ -236,8 +152,8 @@ test fn both_recovery_writes_are_admitted_only_under_an_operator_approved_capabi
   (match verdict_for(wanted: recovery_reset_site_name) {
     Present { value: verdict } =>
       match verdict.selection {
-        PatternSelected { pattern: OperatorApprovedCapability, receipt: _ } => true
-        PatternSelected { pattern: _, receipt: _ } => false
+        gunbc.auth.authorization_pattern_selection.PatternSelected { pattern: gunbc.auth.authorization_pattern_selection.OperatorApprovedCapability, receipt: _ } => true
+        gunbc.auth.authorization_pattern_selection.PatternSelected { pattern: _, receipt: _ } => false
         ManualStepRequired { step: _, receipt: _ } => false
         NoAdmissiblePattern { causes: _, scope: _ } => false
         PatternSelectionNeedsEvidence { needs: _ } => false
@@ -249,8 +165,8 @@ test fn both_recovery_writes_are_admitted_only_under_an_operator_approved_capabi
     && (match verdict_for(wanted: recovery_in_band_site_name) {
       Present { value: verdict } =>
         match verdict.selection {
-          PatternSelected { pattern: OperatorApprovedCapability, receipt: _ } => true
-          PatternSelected { pattern: _, receipt: _ } => false
+          gunbc.auth.authorization_pattern_selection.PatternSelected { pattern: gunbc.auth.authorization_pattern_selection.OperatorApprovedCapability, receipt: _ } => true
+          gunbc.auth.authorization_pattern_selection.PatternSelected { pattern: _, receipt: _ } => false
           ManualStepRequired { step: _, receipt: _ } => false
           NoAdmissiblePattern { causes: _, scope: _ } => false
           PatternSelectionNeedsEvidence { needs: _ } => false
@@ -262,97 +178,97 @@ test fn both_recovery_writes_are_admitted_only_under_an_operator_approved_capabi
 }
 
 test fn each_row_is_forced_to_its_pattern_by_its_own_effect_characteristics() -> Bool {
-  (match recovery_manager_reset_to_defaults_effect().reversibility {
-    IrreversibleEffect { what_is_lost: _ } => true
-    ReversibleByReapply => false
+  (match gunbc.auth.privileged_effect_registry.recovery_manager_reset_to_defaults_effect().reversibility {
+    gunbc.auth.authorization_pattern_selection.IrreversibleEffect { what_is_lost: _ } => true
+    gunbc.auth.authorization_pattern_selection.ReversibleByReapply => false
   })
-    && (match recovery_in_band_set_user_password_effect().reversibility {
-      IrreversibleEffect { what_is_lost: _ } => true
-      ReversibleByReapply => false
+    && (match gunbc.auth.privileged_effect_registry.recovery_in_band_set_user_password_effect().reversibility {
+      gunbc.auth.authorization_pattern_selection.IrreversibleEffect { what_is_lost: _ } => true
+      gunbc.auth.authorization_pattern_selection.ReversibleByReapply => false
     })
-    && recovery_manager_reset_to_defaults_effect().reversibility
-      != recovery_in_band_set_user_password_effect().reversibility
-    && match recovery_in_band_set_user_password_effect().minted_reach {
-      MintsResourceScopedCredential => true
+    && gunbc.auth.privileged_effect_registry.recovery_manager_reset_to_defaults_effect().reversibility
+      != gunbc.auth.privileged_effect_registry.recovery_in_band_set_user_password_effect().reversibility
+    && match gunbc.auth.privileged_effect_registry.recovery_in_band_set_user_password_effect().minted_reach {
+      gunbc.auth.authorization_pattern_selection.MintsResourceScopedCredential => true
       _ => false
     }
-    && match recovery_manager_reset_to_defaults_effect().minted_reach {
-      MintsNoCredential => true
+    && match gunbc.auth.privileged_effect_registry.recovery_manager_reset_to_defaults_effect().minted_reach {
+      gunbc.auth.authorization_pattern_selection.MintsNoCredential => true
       _ => false
     }
-    && recovery_in_band_set_user_password_effect().minted_reach
-      != recovery_manager_reset_to_defaults_effect().minted_reach
+    && gunbc.auth.privileged_effect_registry.recovery_in_band_set_user_password_effect().minted_reach
+      != gunbc.auth.privileged_effect_registry.recovery_manager_reset_to_defaults_effect().minted_reach
 }
 
 test fn an_executed_write_without_byte_capture_can_prove_an_attempt_but_never_a_success() -> Bool {
-  let uncaptured_reset = ExecutedWithoutByteCapture {
-    kind: recovery_reset_actuation(),
+  let uncaptured_reset = gunbc.machine_intake.bmc_recovery_route.ExecutedWithoutByteCapture {
+    kind: gunbc.machine_intake.bmc_recovery_route.recovery_reset_actuation(),
     observed_exit: 0,
     detail: "observed in session; request and response bodies were not captured",
   }
-  let wrong_kind = ExecutedWithoutByteCapture {
-    kind: InBandTemporaryAdministratorPassword,
+  let wrong_kind = gunbc.machine_intake.bmc_recovery_route.ExecutedWithoutByteCapture {
+    kind: gunbc.machine_intake.bmc_recovery_route.InBandTemporaryAdministratorPassword,
     observed_exit: 0,
     detail: "the other arm of the same run, presented as the reset",
   }
-  recovery_write_was_attempted(record: uncaptured_reset, kind: recovery_reset_actuation())
+  gunbc.machine_intake.bmc_recovery_route.recovery_write_was_attempted(record: uncaptured_reset, kind: gunbc.machine_intake.bmc_recovery_route.recovery_reset_actuation())
     && (match uncaptured_reset {
       ExecutedWithCapturedExchange { kind: _, request: _, response: _, observed_at: _ } => false
-      ExecutedWithoutByteCapture { kind: _, observed_exit: _, detail: _ } => true
+      gunbc.machine_intake.bmc_recovery_route.ExecutedWithoutByteCapture { kind: _, observed_exit: _, detail: _ } => true
       NotExecuted { kind: _ } => false
     })
-    && (match recovery_in_band_write_record() {
+    && (match gunbc.machine_intake.bmc_recovery_route.recovery_in_band_write_record() {
       ExecutedWithCapturedExchange { kind: _, request: _, response: _, observed_at: _ } => false
-      ExecutedWithoutByteCapture { kind: _, observed_exit: _, detail: _ } => true
+      gunbc.machine_intake.bmc_recovery_route.ExecutedWithoutByteCapture { kind: _, observed_exit: _, detail: _ } => true
       NotExecuted { kind: _ } => false
     })
-    && recovery_write_was_attempted(record: wrong_kind, kind: recovery_reset_actuation()) == false
+    && gunbc.machine_intake.bmc_recovery_route.recovery_write_was_attempted(record: wrong_kind, kind: gunbc.machine_intake.bmc_recovery_route.recovery_reset_actuation()) == false
 }
 
-data recovery_witness_run: ConvergenceRunId = "inband-recovery-witness-run" as ConvergenceRunId
+data recovery_witness_run: gunbc.fleet.convergence_fold.ConvergenceRunId = "inband-recovery-witness-run" as gunbc.fleet.convergence_fold.ConvergenceRunId
 
-data recovery_witness_unit_key: StepSubjectKey = "bmc-recovery-fixture-unit" as StepSubjectKey
+data recovery_witness_unit_key: gunbc.fleet.convergence_fold.StepSubjectKey = "bmc-recovery-fixture-unit" as gunbc.fleet.convergence_fold.StepSubjectKey
 
-data recovery_other_unit_key: StepSubjectKey = "some-other-unit-inband-witness" as StepSubjectKey
+data recovery_other_unit_key: gunbc.fleet.convergence_fold.StepSubjectKey = "some-other-unit-inband-witness" as gunbc.fleet.convergence_fold.StepSubjectKey
 
 fn recovery_locked_standing_on_a_release_nobody_measured() -> InBandRecoveryStanding {
-  converge_in_band_recovery(
-    route: recovery_test_route(reading: recovery_unmeasured_identity()),
-    in_band_write: recovery_in_band_write_record(),
-    reset_write: recovery_reset_write_record(),
-    readback: recovery_factory_credential_readback(),
-    in_band_admission: recovery_admitted_in_band_write(),
-    reset_admission: recovery_admitted_reset_write(),
+  gunbc.machine_intake.bmc_recovery_route.converge_in_band_recovery(
+    route: gunbc.machine_intake.bmc_recovery_route.recovery_test_route(reading: gunbc.machine_intake.bmc_recovery_route.recovery_unmeasured_identity()),
+    in_band_write: gunbc.machine_intake.bmc_recovery_route.recovery_in_band_write_record(),
+    reset_write: gunbc.machine_intake.bmc_recovery_route.recovery_reset_write_record(),
+    readback: gunbc.machine_intake.bmc_recovery_route.recovery_factory_credential_readback(),
+    in_band_admission: gunbc.machine_intake.bmc_recovery_route.recovery_admitted_in_band_write(),
+    reset_admission: gunbc.machine_intake.bmc_recovery_route.recovery_admitted_reset_write(),
   )
 }
 
 fn recovery_completed_standing() -> InBandRecoveryStanding {
-  converge_in_band_recovery(
-    route: recovery_test_route(reading: recovery_measured_identity()),
-    in_band_write: recovery_in_band_write_record(),
-    reset_write: recovery_reset_write_record(),
-    readback: recovery_factory_credential_readback(),
-    in_band_admission: recovery_admitted_in_band_write(),
-    reset_admission: recovery_admitted_reset_write(),
+  gunbc.machine_intake.bmc_recovery_route.converge_in_band_recovery(
+    route: gunbc.machine_intake.bmc_recovery_route.recovery_test_route(reading: gunbc.machine_intake.bmc_recovery_route.recovery_measured_identity()),
+    in_band_write: gunbc.machine_intake.bmc_recovery_route.recovery_in_band_write_record(),
+    reset_write: gunbc.machine_intake.bmc_recovery_route.recovery_reset_write_record(),
+    readback: gunbc.machine_intake.bmc_recovery_route.recovery_factory_credential_readback(),
+    in_band_admission: gunbc.machine_intake.bmc_recovery_route.recovery_admitted_in_band_write(),
+    reset_admission: gunbc.machine_intake.bmc_recovery_route.recovery_admitted_reset_write(),
   )
 }
 
-fn access_refusal_is_the_recovery_arm(o: StepOutcome<ArrivalStepReceipt, ArrivalStepRefusal, ArrivalStepIncomplete>) -> Bool {
-  match step_outcome_refusal(outcome: o) {
-    Present { value: AccessDiscoverCredentialUnknownRecoveryRouteAvailable { cause: _ } } => true
+fn access_refusal_is_the_recovery_arm(o: StepOutcome<ArrivalStepReceipt, gunbc.machine_intake.arrival_converge.ArrivalStepRefusal, ArrivalStepIncomplete>) -> Bool {
+  match gunbc.fleet.convergence_fold.step_outcome_refusal(outcome: o) {
+    Present { value: gunbc.machine_intake.arrival_converge.AccessDiscoverCredentialUnknownRecoveryRouteAvailable { cause: _ } } => true
     _ => false
   }
 }
 
-fn access_refusal_is_wrong_unit_arm(o: StepOutcome<ArrivalStepReceipt, ArrivalStepRefusal, ArrivalStepIncomplete>) -> Bool {
-  match step_outcome_refusal(outcome: o) {
+fn access_refusal_is_wrong_unit_arm(o: StepOutcome<ArrivalStepReceipt, gunbc.machine_intake.arrival_converge.ArrivalStepRefusal, ArrivalStepIncomplete>) -> Bool {
+  match gunbc.fleet.convergence_fold.step_outcome_refusal(outcome: o) {
     Present { value: AccessDiscoverRecoveryStandingForAnotherUnit { standing_unit: _, step_unit: _ } } => true
     _ => false
   }
 }
 
-fn access_wrong_unit_pair(o: StepOutcome<ArrivalStepReceipt, ArrivalStepRefusal, ArrivalStepIncomplete>) -> Bool {
-  match step_outcome_refusal(outcome: o) {
+fn access_wrong_unit_pair(o: StepOutcome<ArrivalStepReceipt, gunbc.machine_intake.arrival_converge.ArrivalStepRefusal, ArrivalStepIncomplete>) -> Bool {
+  match gunbc.fleet.convergence_fold.step_outcome_refusal(outcome: o) {
     Present { value: AccessDiscoverRecoveryStandingForAnotherUnit { standing_unit: s, step_unit: u } } =>
       (s as String) == (recovery_witness_unit_key as String)
         && (u as String) == (recovery_other_unit_key as String)
@@ -360,37 +276,37 @@ fn access_wrong_unit_pair(o: StepOutcome<ArrivalStepReceipt, ArrivalStepRefusal,
   }
 }
 
-fn access_refusal_cause(o: StepOutcome<ArrivalStepReceipt, ArrivalStepRefusal, ArrivalStepIncomplete>) -> RecoveryRouteUnavailable? {
-  match step_outcome_refusal(outcome: o) {
-    Present { value: AccessDiscoverCredentialUnknownRecoveryRouteAvailable { cause: cause } } => Present { value: cause }
+fn access_refusal_cause(o: StepOutcome<ArrivalStepReceipt, gunbc.machine_intake.arrival_converge.ArrivalStepRefusal, ArrivalStepIncomplete>) -> gunbc.machine_intake.bmc_recovery_route.RecoveryRouteUnavailable? {
+  match gunbc.fleet.convergence_fold.step_outcome_refusal(outcome: o) {
+    Present { value: gunbc.machine_intake.arrival_converge.AccessDiscoverCredentialUnknownRecoveryRouteAvailable { cause: cause } } => Present { value: cause }
     _ => Absent
   }
 }
 
 test fn access_discover_produces_the_locked_credential_arm_when_an_in_band_route_is_standing_on_the_unit() -> Bool {
-  let key = step_instance_key(run: recovery_witness_run, step: access_discover_step_ref, subject: recovery_witness_unit_key)
-  let armed = access_discover(
+  let key = gunbc.fleet.convergence_fold.step_instance_key(run: recovery_witness_run, step: gunbc.machine_intake.arrival_converge.access_discover_step_ref, subject: recovery_witness_unit_key)
+  let armed = gunbc.machine_intake.arrival_converge.access_discover(
     key: key,
-    read: read_mtjade1_current_manager_read(),
+    read: gunbc.machine_intake.mtjade1_access_observation.read_mtjade1_current_manager_read(),
     locked: Present { value: recovery_locked_standing_on_a_release_nobody_measured() },
   )
   access_refusal_is_the_recovery_arm(o: armed)
     && access_refusal_cause(o: armed)
-      == Present { value: RecoveryControllerNeverMeasured { observed: recovery_unmeasured_identity() } }
+      == Present { value: gunbc.machine_intake.bmc_recovery_route.RecoveryControllerNeverMeasured { observed: gunbc.machine_intake.bmc_recovery_route.recovery_unmeasured_identity() } }
     && access_refusal_is_the_recovery_arm(
-      o: access_discover(key: key, read: read_mtjade1_current_manager_read(), locked: none),
+      o: gunbc.machine_intake.arrival_converge.access_discover(key: key, read: gunbc.machine_intake.mtjade1_access_observation.read_mtjade1_current_manager_read(), locked: none),
     ) == false
     && access_refusal_is_the_recovery_arm(
-      o: access_discover(
+      o: gunbc.machine_intake.arrival_converge.access_discover(
         key: key,
-        read: read_mtjade1_current_manager_read(),
+        read: gunbc.machine_intake.mtjade1_access_observation.read_mtjade1_current_manager_read(),
         locked: Present { value: recovery_completed_standing() },
       ),
     ) == false
     && access_refusal_is_the_recovery_arm(
-      o: access_discover(
-        key: step_instance_key(run: recovery_witness_run, step: access_discover_step_ref, subject: recovery_other_unit_key),
-        read: read_mtjade1_current_manager_read(),
+      o: gunbc.machine_intake.arrival_converge.access_discover(
+        key: gunbc.fleet.convergence_fold.step_instance_key(run: recovery_witness_run, step: gunbc.machine_intake.arrival_converge.access_discover_step_ref, subject: recovery_other_unit_key),
+        read: gunbc.machine_intake.mtjade1_access_observation.read_mtjade1_current_manager_read(),
         locked: Present { value: recovery_locked_standing_on_a_release_nobody_measured() },
       ),
     ) == false
@@ -398,33 +314,33 @@ test fn access_discover_produces_the_locked_credential_arm_when_an_in_band_route
 
 test fn a_recovery_standing_wired_to_the_wrong_unit_refuses_naming_both_units() -> Bool {
   let standing = recovery_locked_standing_on_a_release_nobody_measured()
-  let crossed = access_discover(
-    key: step_instance_key(run: recovery_witness_run, step: access_discover_step_ref, subject: recovery_other_unit_key),
-    read: read_mtjade1_current_manager_read(),
+  let crossed = gunbc.machine_intake.arrival_converge.access_discover(
+    key: gunbc.fleet.convergence_fold.step_instance_key(run: recovery_witness_run, step: gunbc.machine_intake.arrival_converge.access_discover_step_ref, subject: recovery_other_unit_key),
+    read: gunbc.machine_intake.mtjade1_access_observation.read_mtjade1_current_manager_read(),
     locked: Present { value: standing },
   )
   access_refusal_is_wrong_unit_arm(o: crossed)
     && access_wrong_unit_pair(o: crossed)
     && access_refusal_is_the_recovery_arm(o: crossed) == false
     && access_refusal_is_the_recovery_arm(
-      o: access_discover(
-        key: step_instance_key(run: recovery_witness_run, step: access_discover_step_ref, subject: recovery_witness_unit_key),
-        read: read_mtjade1_current_manager_read(),
+      o: gunbc.machine_intake.arrival_converge.access_discover(
+        key: gunbc.fleet.convergence_fold.step_instance_key(run: recovery_witness_run, step: gunbc.machine_intake.arrival_converge.access_discover_step_ref, subject: recovery_witness_unit_key),
+        read: gunbc.machine_intake.mtjade1_access_observation.read_mtjade1_current_manager_read(),
         locked: Present { value: standing },
       ),
     )
 }
 
 test fn each_recovery_refusal_carries_its_own_next_action() -> Bool {
-  let host = recovery_route_next_action(unavailable: NoReachableRescueHost {
-    cause: NoRescueHostAddressResponded { address: recovery_rescue_host_address(), ssh_port: openssh_standard_port },
+  let host = gunbc.machine_intake.bmc_recovery_route.recovery_route_next_action(unavailable: gunbc.machine_intake.bmc_recovery_route.NoReachableRescueHost {
+    cause: gunbc.machine_intake.bmc_recovery_route.NoRescueHostAddressResponded { address: gunbc.machine_intake.bmc_recovery_route.recovery_rescue_host_address(), ssh_port: extdeps.ssh.known_hosts.openssh_standard_port },
   })
-  let measure = recovery_route_next_action(unavailable: RecoveryControllerNeverMeasured { observed: recovery_measured_identity() })
-  let filing = recovery_route_next_action(unavailable: RecoveryCatalogIndexesDisagree {
-    firmware: asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware,
-    observed: recovery_measured_identity(),
+  let measure = gunbc.machine_intake.bmc_recovery_route.recovery_route_next_action(unavailable: gunbc.machine_intake.bmc_recovery_route.RecoveryControllerNeverMeasured { observed: gunbc.machine_intake.bmc_recovery_route.recovery_measured_identity() })
+  let filing = gunbc.machine_intake.bmc_recovery_route.recovery_route_next_action(unavailable: gunbc.machine_intake.bmc_recovery_route.RecoveryCatalogIndexesDisagree {
+    firmware: extdeps.boards.asrock_rack.asrock_altrad8ud_openbmc_3_22_00_capabilities.firmware,
+    observed: gunbc.machine_intake.bmc_recovery_route.recovery_measured_identity(),
   })
-  let readback = recovery_route_next_action(unavailable: RecoveryReadbackInconclusive { gap: ReadbackBodyCouldNotBeRead { why: "no body was saved" as NonEmptyStr } })
+  let readback = gunbc.machine_intake.bmc_recovery_route.recovery_route_next_action(unavailable: gunbc.machine_intake.bmc_recovery_route.RecoveryReadbackInconclusive { gap: ReadbackBodyCouldNotBeRead { why: "no body was saved" as NonEmptyStr } })
   (
     string_length(s: host) > 0
       && string_length(s: measure) > 0
@@ -439,10 +355,10 @@ test fn each_recovery_refusal_carries_its_own_next_action() -> Bool {
   )
 }
 
-fn recovery_reset_interlock() -> PrivilegedEffectInterlock? {
+fn recovery_reset_interlock() -> gunbc.auth.privileged_effect_registry.PrivilegedEffectInterlock? {
   filter(
-    privileged_effect_interlocks,
-    i => declaration_ref_display_key(ref: i.site)
+    gunbc.auth.privileged_effect_registry.privileged_effect_interlocks,
+    i => std.decl_ref.declaration_ref_display_key(ref: i.site)
       == "gunbc.machine_intake.bmc_recovery_route::admit_recovery_manager_reset_to_defaults",
   )
     |> first()
@@ -452,24 +368,24 @@ test fn the_reset_interlock_rosters_no_root_the_fold_cannot_show() -> Bool {
   match recovery_reset_interlock() {
     Absent => false
     Present { value: i } =>
-      length(xs: i.hold_owning_roots) == 0
+      std.algebra.length(xs: i.hold_owning_roots) == 0
         && (match i.hold {
              Absent => false
              Present { value: h } => (h.decl_name as String) == "UnitHoldProof"
            })
-        && length(xs: bmc_recovery_route_pairing_frontier_rows()) == 1
+        && std.algebra.length(xs: gunbc.machine_intake.bmc_recovery_route_frontier.bmc_recovery_route_pairing_frontier_rows()) == 1
   }
 }
 
 test fn the_recovery_controller_observation_carries_the_window_and_no_instant() -> Bool {
-  let observation_band = captured_instant_band(instant: recovery_test_controller_observation().observed_at)
-  let licensed_band = captured_instant_band(instant: recovery_inband_channel_instant())
+  let observation_band = extdeps.clock.captured_instant_band(instant: gunbc.machine_intake.bmc_recovery_route.recovery_test_controller_observation().observed_at)
+  let licensed_band = extdeps.clock.captured_instant_band(instant: gunbc.machine_intake.bmc_inband_recovery_receipts.recovery_inband_channel_instant())
   match observation_band {
     Present { value: held } => match licensed_band {
       Present { value: wanted } =>
-        interval_low(interval: held) == interval_low(interval: wanted)
-        && interval_high(interval: held) == interval_high(interval: wanted)
-        && interval_low(interval: held) != interval_high(interval: held)
+        std.interval.interval_low(interval: held) == std.interval.interval_low(interval: wanted)
+        && std.interval.interval_high(interval: held) == std.interval.interval_high(interval: wanted)
+        && std.interval.interval_low(interval: held) != std.interval.interval_high(interval: held)
       Absent => false
     }
     Absent => false
@@ -481,7 +397,7 @@ type RecoveryHomeObservation {
   home: String
   read: Bool
   cause: String
-  declarations: List<String>
+  declarations: std.types.List<String>
 }
 
 type RecoveryTriggerStanding
@@ -489,72 +405,72 @@ type RecoveryTriggerStanding
   | TriggerAbsent { home: String, decl: String }
   | TriggerObservationWithheld { home: String, decl: String, cause: String }
 
-fn recovery_declaration_names(declarations: List<ModuleRootBinding>) -> List<String> {
+fn recovery_declaration_names(declarations: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>) -> std.types.List<String> {
   fold(declarations, init: [], f: fn(acc, binding) {
-    Cons { head: symbol_lexeme(sym: binding.name), tail: acc }
+    std.algebra.Cons { head: v2.std.node.symbol_lexeme(sym: binding.name), tail: acc }
   })
 }
 
-fn recovery_observe_read(home: String, read: HomeModuleRead) -> RecoveryHomeObservation {
+fn recovery_observe_read(home: String, read: v2.compiler.module_file_read.HomeModuleRead) -> RecoveryHomeObservation {
   match read {
-    HomeModuleUnread { home: h, file: _, cause: cause } =>
+    v2.compiler.module_file_read.HomeModuleUnread { home: h, file: _, cause: cause } =>
       RecoveryHomeObservation { home: h, read: false, cause: cause as String, declarations: [] }
-    HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } =>
+    v2.compiler.module_file_read.HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } =>
       RecoveryHomeObservation {
         home: h,
         read: true,
         cause: "",
-        declarations: recovery_declaration_names(declarations: module_root_declaration_bindings(root: root)),
+        declarations: recovery_declaration_names(declarations: v2.compiler.lexical_scope.module_root_declaration_bindings(root: root)),
       }
   }
 }
 
-fn recovery_observe_home(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> RecoveryHomeObservation {
-  recovery_observe_read(home: home, read: home_module_read(home: home, prepared: prepared, lex: lex))
+fn recovery_observe_home(home: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> RecoveryHomeObservation {
+  recovery_observe_read(home: home, read: v2.compiler.module_file_read.home_module_read(home: home, prepared: prepared, lex: lex))
 }
 
-fn recovery_cited_refs() -> List<DeclarationRef> {
-  let from_rows = filter(registry_verdicts(), v =>
-    declaration_ref_display_key(v.site) == recovery_in_band_site_name
-      || declaration_ref_display_key(v.site) == recovery_reset_site_name,
+fn recovery_cited_refs() -> std.types.List<std.decl_ref.DeclarationRef> {
+  let from_rows = filter(gunbc.auth.privileged_effect_registry.registry_verdicts(), v =>
+    std.decl_ref.declaration_ref_display_key(v.site) == recovery_in_band_site_name
+      || std.decl_ref.declaration_ref_display_key(v.site) == recovery_reset_site_name,
   ).map(v => v.site)
-  let from_steps = recovery_convergence_steps()
-  let from_requires = recovery_proof_requires()
+  let from_steps = gunbc.machine_intake.bmc_recovery_route.recovery_convergence_steps()
+  let from_requires = gunbc.machine_intake.bmc_recovery_route.recovery_proof_requires()
   let from_frontiers = fold(
-    list_append(
-      left: list_append(
-        left: bmc_recovery_route_consumer_frontier_rows(),
-        right: bmc_recovery_route_pairing_frontier_rows(),
+    std.algebra.list_append(
+      left: std.algebra.list_append(
+        left: gunbc.machine_intake.bmc_recovery_route_frontier.bmc_recovery_route_consumer_frontier_rows(),
+        right: gunbc.machine_intake.bmc_recovery_route_frontier.bmc_recovery_route_pairing_frontier_rows(),
       ),
-      right: bmc_recovery_route_onboarding_consumer_frontier_rows(),
+      right: gunbc.machine_intake.bmc_recovery_route_frontier.bmc_recovery_route_onboarding_consumer_frontier_rows(),
     ),
     init: [],
     f: fn(acc, row) {
       let with_subject = match row.subject {
-        DeclSubject { ref: r } => Cons { head: r, tail: acc }
-        PathSubject { path: _ } => acc
+        std.roster_frontier.DeclSubject { ref: r } => std.algebra.Cons { head: r, tail: acc }
+        std.roster_frontier.PathSubject { path: _ } => acc
       }
       match row.dissolution {
-        BoundDissolution { trigger: t } => Cons { head: dissolution_trigger_ref(trigger: t), tail: with_subject }
-        UnboundDissolution { description: _ } => with_subject
+        std.dissolution.BoundDissolution { trigger: t } => std.algebra.Cons { head: std.dissolution.dissolution_trigger_ref(trigger: t), tail: with_subject }
+        std.dissolution.UnboundDissolution { description: _ } => with_subject
       }
     },
   )
-  list_append(
-    left: list_append(
-      left: list_append(left: from_rows, right: from_steps),
+  std.algebra.list_append(
+    left: std.algebra.list_append(
+      left: std.algebra.list_append(left: from_rows, right: from_steps),
       right: from_requires,
     ),
     right: from_frontiers,
   )
 }
 
-fn recovery_cited_homes() -> List<String> {
+fn recovery_cited_homes() -> std.types.List<String> {
   fold(recovery_cited_refs(), init: [], f: fn(acc, reference) {
     if any(acc, h => (h as String) == (reference.module_path as String)) {
       acc
     } else {
-      Cons { head: reference.module_path as String, tail: acc }
+      std.algebra.Cons { head: reference.module_path as String, tail: acc }
     }
   })
 }
@@ -564,7 +480,7 @@ type RecoveryWithheldHome {
   cause: String
 }
 
-fn recovery_withheld_homes() -> List<RecoveryWithheldHome> {
+fn recovery_withheld_homes() -> std.types.List<RecoveryWithheldHome> {
   [
     RecoveryWithheldHome {
       home: "gunbc.machine_intake.arrival_converge",
@@ -578,7 +494,7 @@ fn recovery_home_is_withheld(home: String) -> Bool {
 }
 
 fn recovery_pool_home_is_refused_with_cause(
-  pool: List<RecoveryHomeObservation>,
+  pool: std.types.List<RecoveryHomeObservation>,
   home: String,
   cause: String,
 ) -> Bool {
@@ -589,14 +505,14 @@ fn recovery_pool_home_is_refused_with_cause(
   )
 }
 
-fn recovery_every_home_open_or_named(pool: List<RecoveryHomeObservation>) -> Bool {
+fn recovery_every_home_open_or_named(pool: std.types.List<RecoveryHomeObservation>) -> Bool {
   all(pool, observation =>
-    (observation.read && length(xs: observation.declarations) > 0)
+    (observation.read && std.algebra.length(xs: observation.declarations) > 0)
       || recovery_home_is_withheld(home: observation.home as String),
   )
 }
 
-fn recovery_step_names() -> List<String> {
+fn recovery_step_names() -> std.types.List<String> {
   [
     "recovery_host_refusal",
     "in_band_channel_admission",
@@ -608,16 +524,16 @@ fn recovery_step_names() -> List<String> {
 }
 
 fn recovery_pool_observations(
-  homes: List<String>,
-  prepared: PreparedGrammar,
-  lex: PreparedLexRules
-) -> List<RecoveryHomeObservation> {
+  homes: std.types.List<String>,
+  prepared: v2.compiler.parse.PreparedGrammar,
+  lex: v2.compiler.tokenize.PreparedLexRules
+) -> std.types.List<RecoveryHomeObservation> {
   fold(homes, init: [], f: fn(acc, home) {
-    Cons { head: recovery_observe_home(home: home, prepared: prepared, lex: lex), tail: acc }
+    std.algebra.Cons { head: recovery_observe_home(home: home, prepared: prepared, lex: lex), tail: acc }
   })
 }
 
-fn recovery_name_is_declared(pool: List<RecoveryHomeObservation>, reference: DeclarationRef) -> Bool {
+fn recovery_name_is_declared(pool: std.types.List<RecoveryHomeObservation>, reference: std.decl_ref.DeclarationRef) -> Bool {
   any(pool, observation =>
     (observation.home as String) == (reference.module_path as String)
       && observation.read
@@ -625,11 +541,11 @@ fn recovery_name_is_declared(pool: List<RecoveryHomeObservation>, reference: Dec
   )
 }
 
-fn recovery_home_is_open(pool: List<RecoveryHomeObservation>, home: String) -> Bool {
+fn recovery_home_is_open(pool: std.types.List<RecoveryHomeObservation>, home: String) -> Bool {
   any(pool, observation => (observation.home as String) == (home as String) && observation.read)
 }
 
-fn recovery_trigger_standing(pool: List<RecoveryHomeObservation>, reference: DeclarationRef) -> RecoveryTriggerStanding {
+fn recovery_trigger_standing(pool: std.types.List<RecoveryHomeObservation>, reference: std.decl_ref.DeclarationRef) -> RecoveryTriggerStanding {
   let home = reference.module_path as String
   let decl = reference.decl_name as String
   let declared = recovery_name_is_declared(pool: pool, reference: reference)
@@ -637,12 +553,12 @@ fn recovery_trigger_standing(pool: List<RecoveryHomeObservation>, reference: Dec
   let withheld = any(pool, observation =>
     (observation.home as String) == (home as String)
       && (observation.read == false)
-      && (string_contains(s: observation.cause, pattern: "no-derived-file for ") == false),
+      && (std.algebra.string_contains(s: observation.cause, pattern: "no-derived-file for ") == false),
   )
   let derives_no_file = any(pool, observation =>
     (observation.home as String) == (home as String)
       && (observation.read == false)
-      && string_contains(s: observation.cause, pattern: "no-derived-file for "),
+      && std.algebra.string_contains(s: observation.cause, pattern: "no-derived-file for "),
   )
   if declared {
     TriggerDeclared { home: home, decl: decl }
@@ -657,53 +573,53 @@ fn recovery_trigger_standing(pool: List<RecoveryHomeObservation>, reference: Dec
   }
 }
 
-fn recovery_trigger_is_pending(pool: List<RecoveryHomeObservation>, row: FrontierRow) -> Bool {
+fn recovery_trigger_is_pending(pool: std.types.List<RecoveryHomeObservation>, row: std.roster_frontier.FrontierRow) -> Bool {
   match row.dissolution {
-    BoundDissolution { trigger: t } =>
-      match recovery_trigger_standing(pool: pool, reference: dissolution_trigger_ref(trigger: t)) {
+    std.dissolution.BoundDissolution { trigger: t } =>
+      match recovery_trigger_standing(pool: pool, reference: std.dissolution.dissolution_trigger_ref(trigger: t)) {
         TriggerAbsent { home: _, decl: _ } => true
         TriggerDeclared { home: _, decl: _ } => false
         TriggerObservationWithheld { home: _, decl: _, cause: _ } => false
       }
-    UnboundDissolution { description: _ } => false
+    std.dissolution.UnboundDissolution { description: _ } => false
   }
 }
 
-fn recovery_frontier_subject_is_declared(pool: List<RecoveryHomeObservation>, row: FrontierRow) -> Bool {
+fn recovery_frontier_subject_is_declared(pool: std.types.List<RecoveryHomeObservation>, row: std.roster_frontier.FrontierRow) -> Bool {
   match row.subject {
-    DeclSubject { ref: r } => recovery_name_is_declared(pool: pool, reference: r)
-    PathSubject { path: _ } => false
+    std.roster_frontier.DeclSubject { ref: r } => recovery_name_is_declared(pool: pool, reference: r)
+    std.roster_frontier.PathSubject { path: _ } => false
   }
 }
 
-fn recovery_frontier_trigger_module(row: FrontierRow) -> String {
+fn recovery_frontier_trigger_module(row: std.roster_frontier.FrontierRow) -> String {
   match row.dissolution {
-    BoundDissolution { trigger: t } => dissolution_trigger_ref(trigger: t).module_path as String
-    UnboundDissolution { description: _ } => ""
+    std.dissolution.BoundDissolution { trigger: t } => std.dissolution.dissolution_trigger_ref(trigger: t).module_path as String
+    std.dissolution.UnboundDissolution { description: _ } => ""
   }
 }
 
 test fn each_recovery_census_row_points_at_a_declaration_the_live_tree_has() -> Bool {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: prepared, diagnostics: _ } => {
-      let lex = dag_prepared_lex()
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } => {
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
       let homes = recovery_cited_homes()
       let pool = recovery_pool_observations(homes: homes, prepared: prepared, lex: lex)
-      length(xs: pool) == length(xs: homes)
-        && length(xs: homes) == 3
+      std.algebra.length(xs: pool) == std.algebra.length(xs: homes)
+        && std.algebra.length(xs: homes) == 3
         && recovery_every_home_open_or_named(pool: pool)
         && match verdict_for(wanted: recovery_in_band_site_name) {
           Absent => false
           Present { value: verdict } =>
-            declaration_ref_display_key(verdict.site) == recovery_in_band_site_name
+            std.decl_ref.declaration_ref_display_key(verdict.site) == recovery_in_band_site_name
               && (verdict.site.decl_name as String) == "admit_recovery_in_band_password_write"
               && recovery_name_is_declared(pool: pool, reference: verdict.site)
         }
         && match verdict_for(wanted: recovery_reset_site_name) {
           Absent => false
           Present { value: verdict } =>
-            declaration_ref_display_key(verdict.site) == recovery_reset_site_name
+            std.decl_ref.declaration_ref_display_key(verdict.site) == recovery_reset_site_name
               && (verdict.site.decl_name as String) == "admit_recovery_manager_reset_to_defaults"
               && recovery_name_is_declared(pool: pool, reference: verdict.site)
         }
@@ -711,9 +627,9 @@ test fn each_recovery_census_row_points_at_a_declaration_the_live_tree_has() -> 
           Absent => true
           Present { value: verdict } => recovery_name_is_declared(pool: pool, reference: verdict.site) == false
         })
-        && all(recovery_convergence_steps(), step => recovery_name_is_declared(pool: pool, reference: step))
-        && all(recovery_proof_requires(), step => recovery_name_is_declared(pool: pool, reference: step))
-        && length(xs: recovery_convergence_steps()) != length(xs: recovery_proof_requires())
+        && all(gunbc.machine_intake.bmc_recovery_route.recovery_convergence_steps(), step => recovery_name_is_declared(pool: pool, reference: step))
+        && all(gunbc.machine_intake.bmc_recovery_route.recovery_proof_requires(), step => recovery_name_is_declared(pool: pool, reference: step))
+        && std.algebra.length(xs: gunbc.machine_intake.bmc_recovery_route.recovery_convergence_steps()) != std.algebra.length(xs: gunbc.machine_intake.bmc_recovery_route.recovery_proof_requires())
         && recovery_open_frontier_groups_are_rostered(pool: pool)
         && recovery_withheld_standing_is_named(pool: pool)
     }
@@ -721,20 +637,20 @@ test fn each_recovery_census_row_points_at_a_declaration_the_live_tree_has() -> 
 }
 
 fn recovery_consumer_row_shape_is_rostered(
-  pool: List<RecoveryHomeObservation>,
-  row: FrontierRow,
+  pool: std.types.List<RecoveryHomeObservation>,
+  row: std.roster_frontier.FrontierRow,
 ) -> Bool {
   recovery_frontier_subject_is_declared(pool: pool, row: row)
     && recovery_frontier_trigger_module(row: row) == "gunbc.machine_intake.arrival_converge"
 }
 
-fn recovery_open_frontier_groups_are_rostered(pool: List<RecoveryHomeObservation>) -> Bool {
-  let consumer = bmc_recovery_route_consumer_frontier_rows()
-  let pairing = bmc_recovery_route_pairing_frontier_rows()
-  let onboarding = bmc_recovery_route_onboarding_consumer_frontier_rows()
-  length(xs: consumer) == 1
-    && length(xs: pairing) == 1
-    && length(xs: onboarding) == 1
+fn recovery_open_frontier_groups_are_rostered(pool: std.types.List<RecoveryHomeObservation>) -> Bool {
+  let consumer = gunbc.machine_intake.bmc_recovery_route_frontier.bmc_recovery_route_consumer_frontier_rows()
+  let pairing = gunbc.machine_intake.bmc_recovery_route_frontier.bmc_recovery_route_pairing_frontier_rows()
+  let onboarding = gunbc.machine_intake.bmc_recovery_route_frontier.bmc_recovery_route_onboarding_consumer_frontier_rows()
+  std.algebra.length(xs: consumer) == 1
+    && std.algebra.length(xs: pairing) == 1
+    && std.algebra.length(xs: onboarding) == 1
     && any(xs: consumer, predicate: fn(row) {
       recovery_consumer_row_shape_is_rostered(pool: pool, row: row)
     })
@@ -749,9 +665,9 @@ fn recovery_open_frontier_groups_are_rostered(pool: List<RecoveryHomeObservation
     })
 }
 
-fn recovery_withheld_standing_is_named(pool: List<RecoveryHomeObservation>) -> Bool {
-  let consumer = bmc_recovery_route_consumer_frontier_rows()
-  length(xs: recovery_withheld_homes()) == 1
+fn recovery_withheld_standing_is_named(pool: std.types.List<RecoveryHomeObservation>) -> Bool {
+  let consumer = gunbc.machine_intake.bmc_recovery_route_frontier.bmc_recovery_route_consumer_frontier_rows()
+  std.algebra.length(xs: recovery_withheld_homes()) == 1
     && all(recovery_withheld_homes(), row =>
       any(recovery_cited_homes(), cited => (cited as String) == (row.home as String))
         && recovery_pool_home_is_refused_with_cause(
@@ -760,31 +676,31 @@ fn recovery_withheld_standing_is_named(pool: List<RecoveryHomeObservation>) -> B
           cause: row.cause as String,
         ),
     )
-    && length(xs: consumer) == 1
+    && std.algebra.length(xs: consumer) == 1
     && any(xs: consumer, predicate: fn(row) {
       match row.dissolution {
-        BoundDissolution { trigger: t } =>
+        std.dissolution.BoundDissolution { trigger: t } =>
           match recovery_trigger_standing(
             pool: pool,
-            reference: dissolution_trigger_ref(trigger: t),
+            reference: std.dissolution.dissolution_trigger_ref(trigger: t),
           ) {
             TriggerObservationWithheld { home: h, decl: _, cause: _ } =>
               recovery_home_is_withheld(home: h as String)
             TriggerAbsent { home: _, decl: _ } => false
             TriggerDeclared { home: _, decl: _ } => false
           }
-        UnboundDissolution { description: _ } => false
+        std.dissolution.UnboundDissolution { description: _ } => false
       }
     })
 }
 
-fn recovery_frontier_groups_are_rostered(pool: List<RecoveryHomeObservation>) -> Bool {
-  let consumer = bmc_recovery_route_consumer_frontier_rows()
-  let pairing = bmc_recovery_route_pairing_frontier_rows()
-  let onboarding = bmc_recovery_route_onboarding_consumer_frontier_rows()
-  length(xs: consumer) == 1
-    && length(xs: pairing) == 1
-    && length(xs: onboarding) == 1
+fn recovery_frontier_groups_are_rostered(pool: std.types.List<RecoveryHomeObservation>) -> Bool {
+  let consumer = gunbc.machine_intake.bmc_recovery_route_frontier.bmc_recovery_route_consumer_frontier_rows()
+  let pairing = gunbc.machine_intake.bmc_recovery_route_frontier.bmc_recovery_route_pairing_frontier_rows()
+  let onboarding = gunbc.machine_intake.bmc_recovery_route_frontier.bmc_recovery_route_onboarding_consumer_frontier_rows()
+  std.algebra.length(xs: consumer) == 1
+    && std.algebra.length(xs: pairing) == 1
+    && std.algebra.length(xs: onboarding) == 1
     && any(xs: consumer, predicate: fn(row) {
       recovery_trigger_is_pending(pool: pool, row: row)
         && recovery_frontier_subject_is_declared(pool: pool, row: row)
@@ -801,13 +717,13 @@ fn recovery_frontier_groups_are_rostered(pool: List<RecoveryHomeObservation>) ->
     })
 }
 
-fn recovery_supplied_home(home: String, read: Bool, cause: String, declarations: List<String>) -> RecoveryHomeObservation {
+fn recovery_supplied_home(home: String, read: Bool, cause: String, declarations: std.types.List<String>) -> RecoveryHomeObservation {
   RecoveryHomeObservation { home: home, read: read, cause: cause, declarations: declarations }
 }
 
 test fn every_convergence_step_names_a_declaration_the_tree_actually_contains() -> Bool {
-  let steps = recovery_convergence_steps()
-  let requires = recovery_proof_requires()
+  let steps = gunbc.machine_intake.bmc_recovery_route.recovery_convergence_steps()
+  let requires = gunbc.machine_intake.bmc_recovery_route.recovery_proof_requires()
   let home = "gunbc.machine_intake.bmc_recovery_route"
   let all_names = recovery_step_names()
   let full_pool = [recovery_supplied_home(home: home, read: true, cause: "", declarations: all_names)]
@@ -826,15 +742,15 @@ test fn every_convergence_step_names_a_declaration_the_tree_actually_contains() 
     && (all(steps, step => recovery_name_is_declared(pool: one_step_missing, reference: step)) == false)
     && (all(steps, step => recovery_name_is_declared(pool: unread_pool, reference: step)) == false)
     && (all(steps, step => recovery_name_is_declared(pool: no_roster_pool, reference: step)) == false)
-    && length(xs: steps) != length(xs: requires)
-    && length(xs: steps) == 6
-    && length(xs: requires) == 4
+    && std.algebra.length(xs: steps) != std.algebra.length(xs: requires)
+    && std.algebra.length(xs: steps) == 6
+    && std.algebra.length(xs: requires) == 4
 }
 
 test fn the_recovery_obligations_are_rostered_as_pending_frontiers() -> Bool {
-  let consumer = bmc_recovery_route_consumer_frontier_rows()
-  let pairing = bmc_recovery_route_pairing_frontier_rows()
-  let onboarding = bmc_recovery_route_onboarding_consumer_frontier_rows()
+  let consumer = gunbc.machine_intake.bmc_recovery_route_frontier.bmc_recovery_route_consumer_frontier_rows()
+  let pairing = gunbc.machine_intake.bmc_recovery_route_frontier.bmc_recovery_route_pairing_frontier_rows()
+  let onboarding = gunbc.machine_intake.bmc_recovery_route_frontier.bmc_recovery_route_onboarding_consumer_frontier_rows()
   let arrival_home = "gunbc.machine_intake.arrival_converge"
   let route_home = "gunbc.machine_intake.bmc_recovery_route"
   let secure_home = "gunbc.machine_intake.bmc_secure"
@@ -897,28 +813,28 @@ test fn the_recovery_obligations_are_rostered_as_pending_frontiers() -> Bool {
     && any(xs: consumer, predicate: fn(row) { recovery_trigger_is_pending(pool: no_file_pool, row: row) })
     && (match recovery_trigger_standing(
       pool: trigger_landed_pool,
-      reference: decl_ref(module_path: arrival_home, decl_name: "altrad8ud_1l2t_6_arrival_entry"),
+      reference: std.decl_ref.decl_ref(module_path: arrival_home, decl_name: "altrad8ud_1l2t_6_arrival_entry"),
     ) {
       TriggerDeclared { home: _, decl: _ } => true
       _ => false
     })
     && (match recovery_trigger_standing(
       pool: pending_pool,
-      reference: decl_ref(module_path: secure_home, decl_name: "factory_login_from_recovery_route_proof"),
+      reference: std.decl_ref.decl_ref(module_path: secure_home, decl_name: "factory_login_from_recovery_route_proof"),
     ) {
       TriggerAbsent { home: _, decl: _ } => true
       _ => false
     })
     && (match recovery_trigger_standing(
       pool: refused_pool,
-      reference: decl_ref(module_path: arrival_home, decl_name: "altrad8ud_1l2t_6_arrival_entry"),
+      reference: std.decl_ref.decl_ref(module_path: arrival_home, decl_name: "altrad8ud_1l2t_6_arrival_entry"),
     ) {
       TriggerObservationWithheld { home: _, decl: _, cause: _ } => true
       _ => false
     })
-    && length(xs: consumer) == 1
-    && length(xs: pairing) == 1
-    && length(xs: onboarding) == 1
+    && std.algebra.length(xs: consumer) == 1
+    && std.algebra.length(xs: pairing) == 1
+    && std.algebra.length(xs: onboarding) == 1
     && any(xs: consumer, predicate: fn(row) {
       recovery_frontier_trigger_module(row: row) == "gunbc.machine_intake.arrival_converge"
     })

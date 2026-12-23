@@ -1,31 +1,26 @@
 module extdeps.tools.rustfmt
 
-import extdeps.exec.program { ProgramIdentity, cataloged_program }
 
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.tools { CliTool, SourceRustup }
-import std.types { Bool, FilePath, Unit }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "doc.rust-lang.org/stable/edition-guide/rust-2018/rustfmt.html"
   }
 }
 
-fn rustfmt_program() -> ProgramIdentity = cataloged_program(invocation: "rustfmt")
+fn rustfmt_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "rustfmt")
 
-data rustfmt_cli_tool: CliTool = CliTool {
+data rustfmt_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: rustfmt_program(),
   min_version: Absent,
-  installable_via: [SourceRustup],
+  installable_via: [extdeps.tools.SourceRustup],
 }
 
 service rustfmt.Parse {
   operation Files {
     requires opaque
-    input { workdir: FilePath, edition: String, files: List<String> }
+    input { workdir: std.types.FilePath, edition: String, files: List<String> }
     output {
       success: Bool from "exit_success"
       stdout: String from "stdout"

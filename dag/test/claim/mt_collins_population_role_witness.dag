@@ -1,29 +1,10 @@
 module test.claim.mt_collins_population_role_witness
 
-import std.algebra { length }
-import std.nat { Nat }
-import extdeps.ampere.mt_collins_product_brief.memory_population {
-  MtCollinsChannelConnectorPair,
-  MtCollinsChannelPopulationRoleStanding,
-  MtCollinsPopulationRoleOutcome,
-  MtCollinsPopulationRoleRefusalCause,
-  BothMembersAtOneDpc,
-  NeitherMemberAtOneDpc,
-  PopulationRoleRefused,
-  PopulationRoleResolved,
-  PopulationRolesRefused,
-  PopulationRolesResolved,
-  mt_collins_channel_connector_pairs,
-  mt_collins_channel_population_roles,
-  mt_collins_population_role_of_pair,
-  mt_collins_population_role_standing,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn probe_pair(left: Nat, right: Nat) -> MtCollinsChannelConnectorPair {
-  MtCollinsChannelConnectorPair {
+fn probe_pair(left: std.nat.Nat, right: std.nat.Nat) -> extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelConnectorPair {
+  extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelConnectorPair {
     processor_socket: 0,
     memory_controller: 0,
     table_left_connector: left,
@@ -31,36 +12,36 @@ fn probe_pair(left: Nat, right: Nat) -> MtCollinsChannelConnectorPair {
   }
 }
 
-fn outcome_refuses_with(outcome: MtCollinsPopulationRoleOutcome, cause: MtCollinsPopulationRoleRefusalCause) -> Bool {
+fn outcome_refuses_with(outcome: extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsPopulationRoleOutcome, cause: extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsPopulationRoleRefusalCause) -> Bool {
   match outcome {
-    PopulationRoleRefused { refusal: f } => match f.cause {
-      NeitherMemberAtOneDpc => match cause { NeitherMemberAtOneDpc => true  BothMembersAtOneDpc => false }
-      BothMembersAtOneDpc => match cause { NeitherMemberAtOneDpc => false  BothMembersAtOneDpc => true }
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRoleRefused { refusal: f } => match f.cause {
+      extdeps.ampere.mt_collins_product_brief.memory_population.NeitherMemberAtOneDpc => match cause { extdeps.ampere.mt_collins_product_brief.memory_population.NeitherMemberAtOneDpc => true  extdeps.ampere.mt_collins_product_brief.memory_population.BothMembersAtOneDpc => false }
+      extdeps.ampere.mt_collins_product_brief.memory_population.BothMembersAtOneDpc => match cause { extdeps.ampere.mt_collins_product_brief.memory_population.NeitherMemberAtOneDpc => false  extdeps.ampere.mt_collins_product_brief.memory_population.BothMembersAtOneDpc => true }
     }
-    PopulationRoleResolved { role: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRoleResolved { role: _ } => false
   }
 }
 
 test fn w_a_pair_with_no_one_dpc_member_refuses() -> Bool {
-  outcome_refuses_with(outcome: mt_collins_population_role_of_pair(pair: probe_pair(left: 2, right: 4)), cause: NeitherMemberAtOneDpc)
+  outcome_refuses_with(outcome: extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_population_role_of_pair(pair: probe_pair(left: 2, right: 4)), cause: extdeps.ampere.mt_collins_product_brief.memory_population.NeitherMemberAtOneDpc)
 }
 
 test fn w_a_pair_with_two_one_dpc_members_refuses() -> Bool {
-  outcome_refuses_with(outcome: mt_collins_population_role_of_pair(pair: probe_pair(left: 1, right: 3)), cause: BothMembersAtOneDpc)
+  outcome_refuses_with(outcome: extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_population_role_of_pair(pair: probe_pair(left: 1, right: 3)), cause: extdeps.ampere.mt_collins_product_brief.memory_population.BothMembersAtOneDpc)
 }
 
 test fn w_one_bad_pair_withholds_every_role() -> Bool {
-  let drifted = concat(mt_collins_channel_connector_pairs, [probe_pair(left: 2, right: 4)])
-  match mt_collins_population_role_standing(pairs: drifted) {
-    PopulationRolesRefused { refusals: fs } => length(xs: fs) == 1
-    PopulationRolesResolved { roles: _ } => false
+  let drifted = concat(extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_connector_pairs, [probe_pair(left: 2, right: 4)])
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_population_role_standing(pairs: drifted) {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: fs } => std.algebra.length(xs: fs) == 1
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles: _ } => false
   }
 }
 
 test fn w_the_source_pairs_all_resolve() -> Bool {
-  match mt_collins_channel_population_roles {
-    PopulationRolesResolved { roles: rs } =>
-      length(xs: rs) == 16
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_channel_population_roles {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesResolved { roles: rs } =>
+      std.algebra.length(xs: rs) == 16
         && match rs.first() {
           Present { value: r } => r.connector_used_at_one_dpc == 1 && r.additional_connector_at_two_dpc == 2
           Absent => false
@@ -72,19 +53,19 @@ test fn w_the_source_pairs_all_resolve() -> Bool {
         && fold(rs, init: true, f: fn(acc, r) {
           acc && (r.connector_used_at_one_dpc < r.additional_connector_at_two_dpc)
         })
-    PopulationRolesRefused { refusals: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRolesRefused { refusals: _ } => false
   }
 }
 
 test fn w_a_descending_pair_inverts_against_printed_order() -> Bool {
-  match mt_collins_population_role_of_pair(pair: MtCollinsChannelConnectorPair {
+  match extdeps.ampere.mt_collins_product_brief.memory_population.mt_collins_population_role_of_pair(pair: (extdeps.ampere.mt_collins_product_brief.memory_population.MtCollinsChannelConnectorPair {
     processor_socket: 0,
     memory_controller: 7,
     table_left_connector: 16,
     table_right_connector: 15,
-  }) {
-    PopulationRoleResolved { role: r } =>
+  })) {
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRoleResolved { role: r } =>
       r.connector_used_at_one_dpc == 15 && r.additional_connector_at_two_dpc == 16
-    PopulationRoleRefused { refusal: _ } => false
+    extdeps.ampere.mt_collins_product_brief.memory_population.PopulationRoleRefused { refusal: _ } => false
   }
 }

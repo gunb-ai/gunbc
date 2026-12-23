@@ -1,22 +1,20 @@
 module test.claim.transport_emission_not_modeled_witness
 
-import gunbc.instruments.multi_module_compile_fixture { measure_occurrences, CompileFixtureRow, single_module_fixture, inline_fixture_module, row_count, rows_all, selector_classes, selector_located, selector_all_blocking, severity_blocking, cmp_eq }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-fn not_modeled_rows(source: String, k: Int) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_classes(classes: ["TransportEmissionNotModeled"], severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_occurrences())
+fn not_modeled_rows(source: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(classes: ["TransportEmissionNotModeled"], severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: k, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
-fn clean_all_blocking_rows(source: String) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_all_blocking(), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+fn clean_all_blocking_rows(source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
-fn own_operation_rows(source: String, subject: String, k: Int) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: "TransportEmissionNotModeled", subject_name: subject, severity: severity_blocking()), cmp: cmp_eq(), k: k, measure: measure_occurrences())
+fn own_operation_rows(source: String, subject: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "TransportEmissionNotModeled", subject_name: subject, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: k, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
-fn qualified_verb_rows(source: String, diagnostic_class: String) -> CompileFixtureRow {
-  row_count(fixture: single_module_fixture(source: inline_fixture_module(content: source)), selector: selector_located(diagnostic_class: diagnostic_class, subject_name: "std.effect_grant.Verb", severity: severity_blocking()), cmp: cmp_eq(), k: 0, measure: measure_occurrences())
+fn qualified_verb_rows(source: String, diagnostic_class: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)), selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: diagnostic_class, subject_name: "std.effect_grant.Verb", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()), cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data file_transport_source: String = "module tfx_file\nservice Fs \{\n  operation Write \{\n    input \{ path: String, content: String \}\n    output \{ success: Bool from \"write_success\" \}\n    transport file \{ path: \"\{path\}\" \}\n  \}\n  operation Read \{\n    input \{ path: String \}\n    output \{ content: String from \"content\", success: Bool from \"read_success\" \}\n    readonly\n    transport file \{ path: \"\{path\}\" \}\n  \}\n  operation Delete \{\n    input \{ path: String \}\n    output \{ success: Bool from \"delete_success\" \}\n    transport file \{ path: \"\{path\}\", verb: \"delete\" \}\n  \}\n  operation List \{\n    input \{ path: String \}\n    output \{ entries: String from \"entries\", success: Bool from \"list_success\" \}\n    readonly\n    transport file \{ path: \"\{path\}\", verb: \"list\" \}\n  \}\n\}\n"
 
@@ -38,62 +36,62 @@ data shell_stderr_capture_beside_unmodeled_key_source: String = "module tfx_cap_
 
 data shell_stderr_capture_without_policy_input_source: String = "module tfx_cap_nop\nservice Bin \{\n  operation Run \{\n    input \{ bin_path: String \}\n    output \{\n      success: Bool from \"exit_success\"\n      stderr_truncated: Bool from \"stderr_truncated\"\n    \}\n    transport shell \{ argv: [\"\{bin_path\}\"] \}\n  \}\n\}\n"
 
-test fn w_fully_declared_file_transport_operations_emit() -> CompileFixtureRow {
+test fn w_fully_declared_file_transport_operations_emit() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   not_modeled_rows(source: file_transport_source, k: 0)
 }
 
-test fn w_fully_declared_file_transport_module_is_clean_of_all_blocking_diagnostics() -> CompileFixtureRow {
+test fn w_fully_declared_file_transport_module_is_clean_of_all_blocking_diagnostics() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   clean_all_blocking_rows(source: file_transport_source)
 }
 
-test fn w_rest_and_shell_transports_emit_without_refusal() -> CompileFixtureRow {
+test fn w_rest_and_shell_transports_emit_without_refusal() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   not_modeled_rows(source: rest_and_shell_source, k: 0)
 }
 
-test fn w_rest_and_shell_transports_are_not_refused_at_their_own_operations() -> CompileFixtureRow {
-  rows_all([own_operation_rows(source: rest_and_shell_source, subject: "Sh.ListDirs", k: 0), own_operation_rows(source: rest_and_shell_source, subject: "Net.Fetch", k: 0)])
+test fn w_rest_and_shell_transports_are_not_refused_at_their_own_operations() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([own_operation_rows(source: rest_and_shell_source, subject: "Sh.ListDirs", k: 0), own_operation_rows(source: rest_and_shell_source, subject: "Net.Fetch", k: 0)])
 }
 
-test fn w_rest_qualified_return_type_binds_under_the_census() -> CompileFixtureRow {
-  rows_all([qualified_verb_rows(source: rest_and_shell_source, diagnostic_class: "UnresolvedType"), qualified_verb_rows(source: rest_and_shell_source, diagnostic_class: "TypeRefMeasureBindingDisagreement")])
+test fn w_rest_qualified_return_type_binds_under_the_census() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([qualified_verb_rows(source: rest_and_shell_source, diagnostic_class: "UnresolvedType"), qualified_verb_rows(source: rest_and_shell_source, diagnostic_class: "TypeRefMeasureBindingDisagreement")])
 }
 
-test fn w_importing_fixture_reports_a_planted_refusal_at_its_own_operation() -> CompileFixtureRow {
-  rows_all([own_operation_rows(source: rest_and_shell_with_planted_refusal_source, subject: "Sh.Chmod", k: 1), own_operation_rows(source: rest_and_shell_with_planted_refusal_source, subject: "Sh.ListDirs", k: 0), own_operation_rows(source: rest_and_shell_with_planted_refusal_source, subject: "Net.Fetch", k: 0)])
+test fn w_importing_fixture_reports_a_planted_refusal_at_its_own_operation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([own_operation_rows(source: rest_and_shell_with_planted_refusal_source, subject: "Sh.Chmod", k: 1), own_operation_rows(source: rest_and_shell_with_planted_refusal_source, subject: "Sh.ListDirs", k: 0), own_operation_rows(source: rest_and_shell_with_planted_refusal_source, subject: "Net.Fetch", k: 0)])
 }
 
-test fn w_keyed_count_sees_a_planted_refusal_at_its_own_operation_only() -> CompileFixtureRow {
-  rows_all([own_operation_rows(source: unmodeled_verb_source, subject: "Fv.Chmod", k: 1), own_operation_rows(source: unmodeled_verb_source, subject: "Fv.Read", k: 0)])
+test fn w_keyed_count_sees_a_planted_refusal_at_its_own_operation_only() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.rows_all([own_operation_rows(source: unmodeled_verb_source, subject: "Fv.Chmod", k: 1), own_operation_rows(source: unmodeled_verb_source, subject: "Fv.Read", k: 0)])
 }
 
-test fn w_file_operation_emits_beside_its_rest_and_shell_siblings() -> CompileFixtureRow {
+test fn w_file_operation_emits_beside_its_rest_and_shell_siblings() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   not_modeled_rows(source: mixed_transport_source, k: 0)
 }
 
-test fn w_unmodeled_verb_refuses_only_its_own_operation() -> CompileFixtureRow {
+test fn w_unmodeled_verb_refuses_only_its_own_operation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   not_modeled_rows(source: unmodeled_verb_source, k: 1)
 }
 
-test fn w_unmodeled_output_channel_refuses_only_its_own_operation() -> CompileFixtureRow {
+test fn w_unmodeled_output_channel_refuses_only_its_own_operation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   not_modeled_rows(source: unmodeled_output_key_source, k: 1)
 }
 
-test fn w_payload_verb_without_content_input_refuses_only_its_own_operation() -> CompileFixtureRow {
+test fn w_payload_verb_without_content_input_refuses_only_its_own_operation() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   not_modeled_rows(source: payload_verb_without_content_source, k: 1)
 }
 
-test fn w_declared_shell_stderr_capture_channels_emit() -> CompileFixtureRow {
+test fn w_declared_shell_stderr_capture_channels_emit() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   not_modeled_rows(source: shell_stderr_capture_source, k: 0)
 }
 
-test fn w_declared_shell_stderr_capture_module_is_clean_of_all_blocking_diagnostics() -> CompileFixtureRow {
+test fn w_declared_shell_stderr_capture_module_is_clean_of_all_blocking_diagnostics() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   clean_all_blocking_rows(source: shell_stderr_capture_source)
 }
 
-test fn w_unmodeled_shell_channel_refuses_beside_realized_capture_channels() -> CompileFixtureRow {
+test fn w_unmodeled_shell_channel_refuses_beside_realized_capture_channels() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   not_modeled_rows(source: shell_stderr_capture_beside_unmodeled_key_source, k: 1)
 }
 
-test fn w_capture_channel_without_stderr_capture_input_refuses() -> CompileFixtureRow {
+test fn w_capture_channel_without_stderr_capture_input_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   not_modeled_rows(source: shell_stderr_capture_without_policy_input_source, k: 1)
 }

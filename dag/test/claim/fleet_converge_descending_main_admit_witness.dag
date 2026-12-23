@@ -1,100 +1,30 @@
 module test.claim.fleet_converge_descending_main_admit_witness
 
-import std.types { Bool, List, String }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.optional { Optional, Present, Absent }
-import std.algebra { contains, string_contains }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.text { string_eq }
-import v2.lens.module_graph { module_import_names }
-import extdeps.languages.json.emit {
-  serialize_json,
-  json_object,
-  json_kv,
-  json_array,
-  json_int,
-  json_string,
-}
-import gunbc.actions_run_binding { ActionsRunBinding }
-import gunbc.fleet.fleet_converge_terminal { FullyApplied }
-import gunbc.fleet.fleet_converge_receipt {
-  FleetConvergePlanReceipt,
-  FleetConvergePlanSourceClosure,
-  FleetConvergePlanReceiptDecoded,
-  FleetConvergePlanReceiptUnreadable,
-  fleet_converge_plan_receipt_json,
-  fleet_converge_plan_receipt_decode,
-  read_fleet_converge_plan_receipt_at,
-  fleet_converge_plan_receipt_identity_hex,
-  fleet_converge_plan_receipt_schema,
-  fleet_converge_plan_receipt_schema_v2,
-  decode_plan_receipt_closure,
-  PlanReceiptClosureRefused,
-  receipt_string_array_member,
-  receipt_string_member,
-  ReceiptStringArrayMember,
-  StringArrayMemberAbsent,
-  StringArrayMemberPresent,
-  StringArrayMemberRefused,
-  ReceiptStringMember,
-  StringMemberAbsent,
-  StringMemberPresent,
-  StringMemberRefused,
-}
-import gunbc.fleet.fleet_converge_descending_main_admit {
-  admit_descending_main,
-  first_touched_closure_path,
-  DescendingMainAdmission,
-  DescendingMainAdmitted,
-  DescendingMainNotDescendant,
-  DescendingMainTouchesClosure,
-  DescendingMainClosureAbsent,
-  DescendingMainClosureEmpty,
-  DescendingMainEntryMismatch,
-  DescendingMainPoolRootsMismatch,
-}
-import gunbc.fleet.fleet_converge_plan_revision {
-  descending_main_verdict_text,
-  decide_descending_main_reuse,
-  DescendingMainVerdict,
-  DescendingMainUnobservable,
-  MergeBaseUnreadable,
-  EntryUnderived,
-  DispatchTipAbsent,
-  DescendingMainAdmissionRefused,
-  DescendingMainReusable,
-}
-import gunbc.fleet.fleet_plan_apply_ci_step {
-  fleet_converge_plan_cli_entry,
-  fleet_converge_plan_cli_pool_roots,
-}
-import gunbc.fleet.fleet_converge_plan_cli { apply_revision_refusal_text }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data plan_p: String = "1111111111111111111111111111111111111111"
 data main_m: String = "2222222222222222222222222222222222222222"
 data unrelated_merge_base: String = "3333333333333333333333333333333333333333"
 
-data plan_closure_fixture: List<String> = [
+data plan_closure_fixture: std.types.List<String> = [
   "dag/gunbc/fleet/fleet_converge_plan_cli.dag",
   "dag/gunbc/fleet/fleet_converge_receipt.dag",
   "dag/gunbc/fleet/fleet_plan_apply_ci_step.dag",
 ]
 
-data safe_changed_paths: List<String> = ["docs/readme.md", "src/v1/stage0/src/main.rs", ".github/workflows/witnesses.yml"]
+data safe_changed_paths: std.types.List<String> = ["docs/readme.md", "src/v1/stage0/src/main.rs", ".github/workflows/witnesses.yml"]
 
-data derived_entry: String = match fleet_converge_plan_cli_entry {
-  Present { value: v } => v
-  Absent => ""
+data derived_entry: String = match gunbc.fleet.fleet_plan_apply_ci_step.fleet_converge_plan_cli_entry {
+  std.optional.Present { value: v } => v
+  std.optional.Absent => ""
 }
 
-data derived_roots: List<String> = fleet_converge_plan_cli_pool_roots
+data derived_roots: std.types.List<String> = gunbc.fleet.fleet_plan_apply_ci_step.fleet_converge_plan_cli_pool_roots
 
-fn admitted(a: DescendingMainAdmission) -> Bool {
+fn admitted(a: gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainAdmission) -> Bool {
   match a {
-    DescendingMainAdmitted { checkout: c, plan_revision: p } => c == main_m && p == plan_p
+    gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainAdmitted { checkout: c, plan_revision: p } => c == main_m && p == plan_p
     other => false
   }
 }
@@ -103,10 +33,10 @@ fn admit_with(
   checkout: String,
   plan_revision: String,
   merge_base: String,
-  changed_paths: List<String>,
-  recorded_closure: Optional<FleetConvergePlanSourceClosure>,
-) -> DescendingMainAdmission {
-  admit_descending_main(
+  changed_paths: std.types.List<String>,
+  recorded_closure: std.optional.Optional<gunbc.fleet.fleet_converge_receipt.FleetConvergePlanSourceClosure>,
+) -> gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainAdmission {
+  gunbc.fleet.fleet_converge_descending_main_admit.admit_descending_main(
     checkout: checkout,
     plan_revision: plan_revision,
     merge_base: merge_base,
@@ -117,11 +47,11 @@ fn admit_with(
   )
 }
 
-fn recorded(paths: List<String>, entry: String, roots: List<String>) -> Optional<FleetConvergePlanSourceClosure> {
-  Present { value: FleetConvergePlanSourceClosure { paths: paths, entry_path: entry, pool_roots: roots } }
+fn recorded(paths: std.types.List<String>, entry: String, roots: std.types.List<String>) -> std.optional.Optional<gunbc.fleet.fleet_converge_receipt.FleetConvergePlanSourceClosure> {
+  std.optional.Present { value: gunbc.fleet.fleet_converge_receipt.FleetConvergePlanSourceClosure { paths: paths, entry_path: entry, pool_roots: roots } }
 }
 
-data rec_ok: Optional<FleetConvergePlanSourceClosure> = recorded(
+data rec_ok: std.optional.Optional<gunbc.fleet.fleet_converge_receipt.FleetConvergePlanSourceClosure> = recorded(
   paths: plan_closure_fixture,
   entry: derived_entry,
   roots: derived_roots,
@@ -145,7 +75,7 @@ test fn same_revision_admits_immediately() -> Bool {
     changed_paths: [derived_entry],
     recorded_closure: rec_ok,
   ) {
-    DescendingMainAdmitted { checkout: x, plan_revision: y } => x == plan_p && y == plan_p
+    gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainAdmitted { checkout: x, plan_revision: y } => x == plan_p && y == plan_p
     other => false
   }
 }
@@ -158,7 +88,7 @@ test fn not_descendant_refuses() -> Bool {
     changed_paths: safe_changed_paths,
     recorded_closure: rec_ok,
   ) {
-    DescendingMainNotDescendant { checkout: cc, plan_revision: pp, merge_base: m } =>
+    gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainNotDescendant { checkout: cc, plan_revision: pp, merge_base: m } =>
       cc == main_m && pp == plan_p && m == unrelated_merge_base
     other => false
   }
@@ -172,7 +102,7 @@ test fn touches_closure_refuses() -> Bool {
     changed_paths: ["docs/readme.md", "dag/gunbc/fleet/fleet_converge_receipt.dag", "src/x.rs"],
     recorded_closure: rec_ok,
   ) {
-    DescendingMainTouchesClosure { offending_path: op } => op == "dag/gunbc/fleet/fleet_converge_receipt.dag"
+    gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainTouchesClosure { offending_path: op } => op == "dag/gunbc/fleet/fleet_converge_receipt.dag"
     other => false
   }
 }
@@ -183,9 +113,9 @@ test fn closure_never_recorded_refuses() -> Bool {
     plan_revision: plan_p,
     merge_base: plan_p,
     changed_paths: safe_changed_paths,
-    recorded_closure: Absent,
+    recorded_closure: std.optional.Absent,
   ) {
-    DescendingMainClosureAbsent { plan_revision: p } => p == plan_p
+    gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainClosureAbsent { plan_revision: p } => p == plan_p
     other => false
   }
 }
@@ -198,18 +128,18 @@ test fn recorded_empty_closure_refuses_on_its_own_arm() -> Bool {
     changed_paths: safe_changed_paths,
     recorded_closure: recorded(paths: [], entry: derived_entry, roots: derived_roots),
   ) {
-    DescendingMainClosureEmpty { plan_revision: p } => p == plan_p
+    gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainClosureEmpty { plan_revision: p } => p == plan_p
     other => false
   }
 }
 
 test fn a_half_recorded_closure_wire_is_refused_by_the_decoder() -> Bool {
-  let doc = json_object(members: [
-    json_kv(key: "source_closure", value: json_array(elements: [json_string(s: "dag/a.dag")])),
-    json_kv(key: "source_closure_pool_roots", value: json_array(elements: [json_string(s: "dag")])),
+  let doc = extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "source_closure", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: "dag/a.dag")])),
+    extdeps.languages.json.emit.json_kv(key: "source_closure_pool_roots", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: "dag")])),
   ])
-  match decode_plan_receipt_closure(doc: doc, schema: fleet_converge_plan_receipt_schema_v2) {
-    PlanReceiptClosureRefused { reason: r } => string_contains(s: r, pattern: "source_closure_entry_path")
+  match gunbc.fleet.fleet_converge_receipt.decode_plan_receipt_closure(doc: doc, schema: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_schema_v2) {
+    gunbc.fleet.fleet_converge_receipt.PlanReceiptClosureRefused { reason: r } => std.algebra.string_contains(s: r, pattern: "source_closure_entry_path")
     other => false
   }
 }
@@ -220,9 +150,9 @@ test fn empty_closure_refuses() -> Bool {
     plan_revision: plan_p,
     merge_base: plan_p,
     changed_paths: safe_changed_paths,
-    recorded_closure: Absent,
+    recorded_closure: std.optional.Absent,
   ) {
-    DescendingMainClosureAbsent { plan_revision: p } => p == plan_p
+    gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainClosureAbsent { plan_revision: p } => p == plan_p
     other => false
   }
 }
@@ -235,7 +165,7 @@ test fn foreign_entry_attribution_refuses() -> Bool {
     changed_paths: safe_changed_paths,
     recorded_closure: recorded(paths: plan_closure_fixture, entry: "dag/gunbc/some_other_cli.dag", roots: derived_roots),
   ) {
-    DescendingMainEntryMismatch { expected: e, recorded: r } =>
+    gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainEntryMismatch { expected: e, recorded: r } =>
       e == derived_entry && r == "dag/gunbc/some_other_cli.dag"
     other => false
   }
@@ -249,59 +179,59 @@ test fn pool_roots_mismatch_refuses_with_own_variant() -> Bool {
     changed_paths: safe_changed_paths,
     recorded_closure: recorded(paths: plan_closure_fixture, entry: derived_entry, roots: ["dag", "wrong-pool"]),
   ) {
-    DescendingMainPoolRootsMismatch { expected: e, recorded: r } =>
-      r == "dag,wrong-pool" && contains(xs: derived_roots, item: "dag", eq: string_eq) && e != r
+    gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainPoolRootsMismatch { expected: e, recorded: r } =>
+      r == "dag,wrong-pool" && std.algebra.contains(xs: derived_roots, item: "dag", eq: v2.std.text.string_eq) && e != r
     other => false
   }
 }
 
 test fn first_touched_present_for_intersection_absent_otherwise() -> Bool {
-  match first_touched_closure_path(
+  match gunbc.fleet.fleet_converge_descending_main_admit.first_touched_closure_path(
     paths: ["docs/readme.md", "dag/gunbc/fleet/fleet_converge_receipt.dag"],
     closure: plan_closure_fixture,
   ) {
-    Present { value: v } =>
+    std.optional.Present { value: v } =>
       v == "dag/gunbc/fleet/fleet_converge_receipt.dag"
-        && is_absent(first_touched_closure_path(
+        && is_absent(gunbc.fleet.fleet_converge_descending_main_admit.first_touched_closure_path(
           paths: safe_changed_paths,
           closure: plan_closure_fixture,
         ))
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn is_absent(o: Optional<String>) -> Bool {
+fn is_absent(o: std.optional.Optional<String>) -> Bool {
   match o {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn a_non_string_closure_member_is_a_typed_refusal() -> Bool {
-  let doc = json_object(members: [
-    json_kv(key: "source_closure", value: json_array(elements: [json_string(s: "dag/a.dag"), json_int(n: 7)])),
+  let doc = extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "source_closure", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: "dag/a.dag"), extdeps.languages.json.emit.json_int(n: 7)])),
   ])
-  match receipt_string_array_member(doc: doc, key: "source_closure") {
-    StringArrayMemberRefused { reason: r } => string_contains(s: r, pattern: "number")
+  match gunbc.fleet.fleet_converge_receipt.receipt_string_array_member(doc: doc, key: "source_closure") {
+    gunbc.fleet.fleet_converge_receipt.StringArrayMemberRefused { reason: r } => std.algebra.string_contains(s: r, pattern: "number")
     other => false
   }
 }
 
 test fn a_non_array_closure_member_is_a_typed_refusal() -> Bool {
-  let doc = json_object(members: [
-    json_kv(key: "source_closure", value: json_string(s: "hand-typed")),
+  let doc = extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "source_closure", value: extdeps.languages.json.emit.json_string(s: "hand-typed")),
   ])
-  match receipt_string_array_member(doc: doc, key: "source_closure") {
-    StringArrayMemberRefused { reason: r } => string_contains(s: r, pattern: "not a JSON array")
+  match gunbc.fleet.fleet_converge_receipt.receipt_string_array_member(doc: doc, key: "source_closure") {
+    gunbc.fleet.fleet_converge_receipt.StringArrayMemberRefused { reason: r } => std.algebra.string_contains(s: r, pattern: "not a JSON array")
     other => false
   }
 }
 
 test fn an_absent_member_reads_as_absent_not_empty() -> Bool {
-  let doc = json_object(members: [json_kv(key: "unrelated", value: json_string(s: "x"))])
-  match receipt_string_array_member(doc: doc, key: "source_closure") {
-    StringArrayMemberAbsent => match receipt_string_member(doc: doc, key: "source_closure_entry_path") {
-      StringMemberAbsent => true
+  let doc = extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "unrelated", value: extdeps.languages.json.emit.json_string(s: "x"))])
+  match gunbc.fleet.fleet_converge_receipt.receipt_string_array_member(doc: doc, key: "source_closure") {
+    gunbc.fleet.fleet_converge_receipt.StringArrayMemberAbsent => match gunbc.fleet.fleet_converge_receipt.receipt_string_member(doc: doc, key: "source_closure_entry_path") {
+      gunbc.fleet.fleet_converge_receipt.StringMemberAbsent => true
       other => false
     }
     other => false
@@ -309,28 +239,28 @@ test fn an_absent_member_reads_as_absent_not_empty() -> Bool {
 }
 
 test fn a_well_formed_member_reads_whole() -> Bool {
-  let doc = json_object(members: [
-    json_kv(key: "source_closure", value: json_array(elements: [json_string(s: "dag/a.dag"), json_string(s: "dag/b.dag")])),
+  let doc = extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "source_closure", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: "dag/a.dag"), extdeps.languages.json.emit.json_string(s: "dag/b.dag")])),
   ])
-  match receipt_string_array_member(doc: doc, key: "source_closure") {
-    StringArrayMemberPresent { values: v } => v == ["dag/a.dag", "dag/b.dag"]
+  match gunbc.fleet.fleet_converge_receipt.receipt_string_array_member(doc: doc, key: "source_closure") {
+    gunbc.fleet.fleet_converge_receipt.StringArrayMemberPresent { values: v } => v == ["dag/a.dag", "dag/b.dag"]
     other => false
   }
 }
 
 test fn a_path_named_like_the_old_sentinel_is_a_real_path() -> Bool {
-  let doc = json_object(members: [
-    json_kv(key: "source_closure", value: json_array(elements: [json_string(s: "MALFORMED"), json_string(s: "dag/a.dag")])),
+  let doc = extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "source_closure", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: "MALFORMED"), extdeps.languages.json.emit.json_string(s: "dag/a.dag")])),
   ])
-  match receipt_string_array_member(doc: doc, key: "source_closure") {
-    StringArrayMemberPresent { values: v } => v == ["MALFORMED", "dag/a.dag"]
+  match gunbc.fleet.fleet_converge_receipt.receipt_string_array_member(doc: doc, key: "source_closure") {
+    gunbc.fleet.fleet_converge_receipt.StringArrayMemberPresent { values: v } => v == ["MALFORMED", "dag/a.dag"]
     other => false
   }
 }
 
-fn wire_fixture_receipt(closure: Optional<FleetConvergePlanSourceClosure>) -> FleetConvergePlanReceipt {
-  FleetConvergePlanReceipt {
-    run: ActionsRunBinding {
+fn wire_fixture_receipt(closure: std.optional.Optional<gunbc.fleet.fleet_converge_receipt.FleetConvergePlanSourceClosure>) -> gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceipt {
+  gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceipt {
+    run: gunbc.actions_run_binding.ActionsRunBinding {
       repository: "gunb-ai/gunbc",
       workflow_ref: "gunb-ai/gunbc/.github/workflows/fleet-converge.yml@refs/heads/main",
       run_id: "1001",
@@ -348,19 +278,19 @@ fn wire_fixture_receipt(closure: Optional<FleetConvergePlanSourceClosure>) -> Fl
     lease_resource_fingerprint: "lrf",
     lease_owner_fingerprint: "lof",
     lease_generation: 3,
-    apply_terminal: FullyApplied,
+    apply_terminal: gunbc.fleet.fleet_converge_terminal.FullyApplied,
     source_closure: closure,
   }
 }
 
 test fn the_recorded_closure_survives_the_receipt_wire_and_admits() -> Bool {
-  let raw = serialize_json(
-    v: fleet_converge_plan_receipt_json(
+  let raw = extdeps.languages.json.emit.serialize_json(
+    v: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_json(
       r: wire_fixture_receipt(closure: rec_ok)
     )
   )
-  match fleet_converge_plan_receipt_decode(raw: raw) {
-    FleetConvergePlanReceiptDecoded { receipt: r } =>
+  match gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_decode(raw: raw) {
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptDecoded { receipt: r } =>
       r.source_closure == rec_ok
         && admitted(admit_with(
           checkout: main_m,
@@ -369,16 +299,16 @@ test fn the_recorded_closure_survives_the_receipt_wire_and_admits() -> Bool {
           changed_paths: safe_changed_paths,
           recorded_closure: r.source_closure,
         ))
-    FleetConvergePlanReceiptUnreadable { reason: _ } => false
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptUnreadable { reason: _ } => false
   }
 }
 
 test fn an_old_v1_receipt_still_decodes_and_refuses_descending_apply() -> Bool {
-  let raw = serialize_json(v: fleet_converge_plan_receipt_json(r: wire_fixture_receipt(closure: Absent)))
-  match fleet_converge_plan_receipt_decode(raw: raw) {
-    FleetConvergePlanReceiptDecoded { receipt: r } =>
-      string_contains(s: raw, pattern: fleet_converge_plan_receipt_schema)
-        && r.source_closure == Absent
+  let raw = extdeps.languages.json.emit.serialize_json(v: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_json(r: wire_fixture_receipt(closure: std.optional.Absent)))
+  match gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_decode(raw: raw) {
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptDecoded { receipt: r } =>
+      std.algebra.string_contains(s: raw, pattern: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_schema)
+        && r.source_closure == std.optional.Absent
         && match admit_with(
           checkout: main_m,
           plan_revision: plan_p,
@@ -386,93 +316,93 @@ test fn an_old_v1_receipt_still_decodes_and_refuses_descending_apply() -> Bool {
           changed_paths: safe_changed_paths,
           recorded_closure: r.source_closure,
         ) {
-          DescendingMainClosureAbsent { plan_revision: p } => p == plan_p
+          gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainClosureAbsent { plan_revision: p } => p == plan_p
           other => false
         }
-    FleetConvergePlanReceiptUnreadable { reason: _ } => false
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptUnreadable { reason: _ } => false
   }
 }
 
 test fn a_tampered_source_closure_breaks_the_identity_and_refuses() -> Bool {
   let true_receipt = wire_fixture_receipt(closure: rec_ok)
-  let claimed_identity = fleet_converge_plan_receipt_identity_hex(r: true_receipt)
-  let tampered = json_object(members: [
-    json_kv(key: "schema", value: json_string(s: fleet_converge_plan_receipt_schema_v2)),
-    json_kv(key: "run", value: json_object(members: [
-      json_kv(key: "repository", value: json_string(s: "gunb-ai/gunbc")),
-      json_kv(key: "workflow_ref", value: json_string(s: "gunb-ai/gunbc/.github/workflows/fleet-converge.yml@refs/heads/main")),
-      json_kv(key: "run_id", value: json_string(s: "1001")),
-      json_kv(key: "run_revision", value: json_string(s: plan_p)),
-      json_kv(key: "execution_revision", value: json_string(s: plan_p)),
+  let claimed_identity = gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_identity_hex(r: true_receipt)
+  let tampered = extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_schema_v2)),
+    extdeps.languages.json.emit.json_kv(key: "run", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "repository", value: extdeps.languages.json.emit.json_string(s: "gunb-ai/gunbc")),
+      extdeps.languages.json.emit.json_kv(key: "workflow_ref", value: extdeps.languages.json.emit.json_string(s: "gunb-ai/gunbc/.github/workflows/fleet-converge.yml@refs/heads/main")),
+      extdeps.languages.json.emit.json_kv(key: "run_id", value: extdeps.languages.json.emit.json_string(s: "1001")),
+      extdeps.languages.json.emit.json_kv(key: "run_revision", value: extdeps.languages.json.emit.json_string(s: plan_p)),
+      extdeps.languages.json.emit.json_kv(key: "execution_revision", value: extdeps.languages.json.emit.json_string(s: plan_p)),
     ])),
-    json_kv(key: "observed_host", value: json_string(s: "srv1")),
-    json_kv(key: "scope_wire", value: json_string(s: "srv1")),
-    json_kv(key: "member_set_fingerprint_hex", value: json_string(s: "mfp")),
-    json_kv(key: "plan_artifact_hash", value: json_string(s: "pah")),
-    json_kv(key: "observed_baseline_hex", value: json_string(s: "obh")),
-    json_kv(key: "prior_generation", value: json_string(s: "1")),
-    json_kv(key: "planned_generation", value: json_string(s: "2")),
-    json_kv(key: "lease_key", value: json_string(s: "lk")),
-    json_kv(key: "lease_resource_fingerprint", value: json_string(s: "lrf")),
-    json_kv(key: "lease_owner_fingerprint", value: json_string(s: "lof")),
-    json_kv(key: "lease_generation", value: json_string(s: "3")),
-    json_kv(key: "apply_terminal", value: json_string(s: "fully_applied")),
-    json_kv(key: "source_closure", value: json_array(elements: [json_string(s: "docs/unrelated.md")])),
-    json_kv(key: "source_closure_entry_path", value: json_string(s: derived_entry)),
-    json_kv(key: "source_closure_pool_roots", value: json_array(elements: [json_string(s: "dag"), json_string(s: "src/v2")])),
-    json_kv(key: "receipt_identity", value: json_string(s: claimed_identity)),
+    extdeps.languages.json.emit.json_kv(key: "observed_host", value: extdeps.languages.json.emit.json_string(s: "srv1")),
+    extdeps.languages.json.emit.json_kv(key: "scope_wire", value: extdeps.languages.json.emit.json_string(s: "srv1")),
+    extdeps.languages.json.emit.json_kv(key: "member_set_fingerprint_hex", value: extdeps.languages.json.emit.json_string(s: "mfp")),
+    extdeps.languages.json.emit.json_kv(key: "plan_artifact_hash", value: extdeps.languages.json.emit.json_string(s: "pah")),
+    extdeps.languages.json.emit.json_kv(key: "observed_baseline_hex", value: extdeps.languages.json.emit.json_string(s: "obh")),
+    extdeps.languages.json.emit.json_kv(key: "prior_generation", value: extdeps.languages.json.emit.json_string(s: "1")),
+    extdeps.languages.json.emit.json_kv(key: "planned_generation", value: extdeps.languages.json.emit.json_string(s: "2")),
+    extdeps.languages.json.emit.json_kv(key: "lease_key", value: extdeps.languages.json.emit.json_string(s: "lk")),
+    extdeps.languages.json.emit.json_kv(key: "lease_resource_fingerprint", value: extdeps.languages.json.emit.json_string(s: "lrf")),
+    extdeps.languages.json.emit.json_kv(key: "lease_owner_fingerprint", value: extdeps.languages.json.emit.json_string(s: "lof")),
+    extdeps.languages.json.emit.json_kv(key: "lease_generation", value: extdeps.languages.json.emit.json_string(s: "3")),
+    extdeps.languages.json.emit.json_kv(key: "apply_terminal", value: extdeps.languages.json.emit.json_string(s: "fully_applied")),
+    extdeps.languages.json.emit.json_kv(key: "source_closure", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: "docs/unrelated.md")])),
+    extdeps.languages.json.emit.json_kv(key: "source_closure_entry_path", value: extdeps.languages.json.emit.json_string(s: derived_entry)),
+    extdeps.languages.json.emit.json_kv(key: "source_closure_pool_roots", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: "dag"), extdeps.languages.json.emit.json_string(s: "src/v2")])),
+    extdeps.languages.json.emit.json_kv(key: "receipt_identity", value: extdeps.languages.json.emit.json_string(s: claimed_identity)),
   ])
-  match fleet_converge_plan_receipt_decode(raw: serialize_json(v: tampered)) {
-    FleetConvergePlanReceiptUnreadable { reason: r } => string_contains(s: r, pattern: "identity does not match")
-    FleetConvergePlanReceiptDecoded { receipt: _ } => false
+  match gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_decode(raw: extdeps.languages.json.emit.serialize_json(v: tampered)) {
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptUnreadable { reason: r } => std.algebra.string_contains(s: r, pattern: "identity does not match")
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptDecoded { receipt: _ } => false
   }
 }
 
 test fn a_v1_receipt_carrying_closure_members_is_refused() -> Bool {
-  let doc = json_object(members: [
-    json_kv(key: "schema", value: json_string(s: fleet_converge_plan_receipt_schema)),
-    json_kv(key: "run", value: json_object(members: [
-      json_kv(key: "repository", value: json_string(s: "gunb-ai/gunbc")),
-      json_kv(key: "workflow_ref", value: json_string(s: "gunb-ai/gunbc/.github/workflows/fleet-converge.yml@refs/heads/main")),
-      json_kv(key: "run_id", value: json_string(s: "1001")),
-      json_kv(key: "run_revision", value: json_string(s: plan_p)),
-      json_kv(key: "execution_revision", value: json_string(s: plan_p)),
+  let doc = extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "schema", value: extdeps.languages.json.emit.json_string(s: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_schema)),
+    extdeps.languages.json.emit.json_kv(key: "run", value: extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "repository", value: extdeps.languages.json.emit.json_string(s: "gunb-ai/gunbc")),
+      extdeps.languages.json.emit.json_kv(key: "workflow_ref", value: extdeps.languages.json.emit.json_string(s: "gunb-ai/gunbc/.github/workflows/fleet-converge.yml@refs/heads/main")),
+      extdeps.languages.json.emit.json_kv(key: "run_id", value: extdeps.languages.json.emit.json_string(s: "1001")),
+      extdeps.languages.json.emit.json_kv(key: "run_revision", value: extdeps.languages.json.emit.json_string(s: plan_p)),
+      extdeps.languages.json.emit.json_kv(key: "execution_revision", value: extdeps.languages.json.emit.json_string(s: plan_p)),
     ])),
-    json_kv(key: "observed_host", value: json_string(s: "srv1")),
-    json_kv(key: "scope_wire", value: json_string(s: "srv1")),
-    json_kv(key: "member_set_fingerprint_hex", value: json_string(s: "mfp")),
-    json_kv(key: "plan_artifact_hash", value: json_string(s: "pah")),
-    json_kv(key: "observed_baseline_hex", value: json_string(s: "obh")),
-    json_kv(key: "prior_generation", value: json_string(s: "1")),
-    json_kv(key: "planned_generation", value: json_string(s: "2")),
-    json_kv(key: "lease_key", value: json_string(s: "lk")),
-    json_kv(key: "lease_resource_fingerprint", value: json_string(s: "lrf")),
-    json_kv(key: "lease_owner_fingerprint", value: json_string(s: "lof")),
-    json_kv(key: "lease_generation", value: json_string(s: "3")),
-    json_kv(key: "apply_terminal", value: json_string(s: "fully_applied")),
-    json_kv(key: "source_closure", value: json_array(elements: [json_string(s: "dag/a.dag")])),
-    json_kv(key: "source_closure_entry_path", value: json_string(s: "dag/gunbc/fleet/fleet_converge_plan_cli.dag")),
-    json_kv(key: "source_closure_pool_roots", value: json_array(elements: [json_string(s: "dag"), json_string(s: "src/v2")])),
-    json_kv(key: "receipt_identity", value: json_string(s: "whatever-it-claims")),
+    extdeps.languages.json.emit.json_kv(key: "observed_host", value: extdeps.languages.json.emit.json_string(s: "srv1")),
+    extdeps.languages.json.emit.json_kv(key: "scope_wire", value: extdeps.languages.json.emit.json_string(s: "srv1")),
+    extdeps.languages.json.emit.json_kv(key: "member_set_fingerprint_hex", value: extdeps.languages.json.emit.json_string(s: "mfp")),
+    extdeps.languages.json.emit.json_kv(key: "plan_artifact_hash", value: extdeps.languages.json.emit.json_string(s: "pah")),
+    extdeps.languages.json.emit.json_kv(key: "observed_baseline_hex", value: extdeps.languages.json.emit.json_string(s: "obh")),
+    extdeps.languages.json.emit.json_kv(key: "prior_generation", value: extdeps.languages.json.emit.json_string(s: "1")),
+    extdeps.languages.json.emit.json_kv(key: "planned_generation", value: extdeps.languages.json.emit.json_string(s: "2")),
+    extdeps.languages.json.emit.json_kv(key: "lease_key", value: extdeps.languages.json.emit.json_string(s: "lk")),
+    extdeps.languages.json.emit.json_kv(key: "lease_resource_fingerprint", value: extdeps.languages.json.emit.json_string(s: "lrf")),
+    extdeps.languages.json.emit.json_kv(key: "lease_owner_fingerprint", value: extdeps.languages.json.emit.json_string(s: "lof")),
+    extdeps.languages.json.emit.json_kv(key: "lease_generation", value: extdeps.languages.json.emit.json_string(s: "3")),
+    extdeps.languages.json.emit.json_kv(key: "apply_terminal", value: extdeps.languages.json.emit.json_string(s: "fully_applied")),
+    extdeps.languages.json.emit.json_kv(key: "source_closure", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: "dag/a.dag")])),
+    extdeps.languages.json.emit.json_kv(key: "source_closure_entry_path", value: extdeps.languages.json.emit.json_string(s: "dag/gunbc/fleet/fleet_converge_plan_cli.dag")),
+    extdeps.languages.json.emit.json_kv(key: "source_closure_pool_roots", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: "dag"), extdeps.languages.json.emit.json_string(s: "src/v2")])),
+    extdeps.languages.json.emit.json_kv(key: "receipt_identity", value: extdeps.languages.json.emit.json_string(s: "whatever-it-claims")),
   ])
-  match fleet_converge_plan_receipt_decode(raw: serialize_json(v: doc)) {
-    FleetConvergePlanReceiptUnreadable { reason: r } => string_contains(s: r, pattern: "but carries source_closure members")
-    FleetConvergePlanReceiptDecoded { receipt: _ } => false
+  match gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_decode(raw: extdeps.languages.json.emit.serialize_json(v: doc)) {
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptUnreadable { reason: r } => std.algebra.string_contains(s: r, pattern: "but carries source_closure members")
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptDecoded { receipt: _ } => false
   }
 }
 
 test fn the_producer_entry_keyed_read_covers_the_plan_cli_direct_chain() -> Bool {
-  let direct = module_import_names(module_name: "gunbc.fleet.fleet_converge_plan_cli")
-  contains(xs: direct, item: "gunbc.fleet.fleet_converge_plan_revision", eq: string_eq)
-    && contains(xs: direct, item: "gunbc.fleet.fleet_converge_receipt", eq: string_eq)
-    && contains(xs: direct, item: "gunbc.fleet.fleet_plan_apply_ci_step", eq: string_eq)
+  let direct = v2.lens.module_graph.module_import_names(module_name: "gunbc.fleet.fleet_converge_plan_cli")
+  std.algebra.contains(xs: direct, item: "gunbc.fleet.fleet_converge_plan_revision", eq: v2.std.text.string_eq)
+    && std.algebra.contains(xs: direct, item: "gunbc.fleet.fleet_converge_receipt", eq: v2.std.text.string_eq)
+    && std.algebra.contains(xs: direct, item: "gunbc.fleet.fleet_plan_apply_ci_step", eq: v2.std.text.string_eq)
 }
 
 test fn entry_path_derivation_resolves_to_the_plan_cli_source_file() -> Bool {
-  match fleet_converge_plan_cli_entry {
-    Present { value: v } => v == "dag/gunbc/fleet/fleet_converge_plan_cli.dag"
+  match gunbc.fleet.fleet_plan_apply_ci_step.fleet_converge_plan_cli_entry {
+    std.optional.Present { value: v } => v == "dag/gunbc/fleet/fleet_converge_plan_cli.dag"
       && derived_roots == ["dag", "src/v2"]
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
@@ -496,30 +426,30 @@ test fn determinism_repeat_admitted() -> Bool {
 
 data refusal_cause_fixture: String = "diff touches the plan source closure at dag/gunbc/fleet/fleet_converge_receipt.dag"
 
-data refusal_text_with_cause: String = apply_revision_refusal_text(
+data refusal_text_with_cause: String = gunbc.fleet.fleet_converge_plan_cli.apply_revision_refusal_text(
   expected: main_m,
   observed: plan_p,
-  descending_cause: Present { value: refusal_cause_fixture },
+  descending_cause: std.optional.Present { value: refusal_cause_fixture },
 )
 
-data refusal_text_without_cause: String = apply_revision_refusal_text(
+data refusal_text_without_cause: String = gunbc.fleet.fleet_converge_plan_cli.apply_revision_refusal_text(
   expected: main_m,
   observed: plan_p,
-  descending_cause: Absent,
+  descending_cause: std.optional.Absent,
 )
 
 test fn refusal_text_keeps_the_historic_sentence_verbatim() -> Bool {
-  string_contains(s: refusal_text_with_cause, pattern: "fleet_converge_apply: RunRevisionRefused — expected ")
-    && string_contains(s: refusal_text_with_cause, pattern: main_m)
-    && string_contains(s: refusal_text_with_cause, pattern: plan_p)
-    && string_contains(s: refusal_text_with_cause, pattern: "; refusing before the locked actuator")
+  std.algebra.string_contains(s: refusal_text_with_cause, pattern: "fleet_converge_apply: RunRevisionRefused — expected ")
+    && std.algebra.string_contains(s: refusal_text_with_cause, pattern: main_m)
+    && std.algebra.string_contains(s: refusal_text_with_cause, pattern: plan_p)
+    && std.algebra.string_contains(s: refusal_text_with_cause, pattern: "; refusing before the locked actuator")
 }
 
 test fn refusal_text_carries_the_typed_cause_of_this_refusal() -> Bool {
   let head = "fleet_converge_apply: RunRevisionRefused — expected "
-  string_contains(s: refusal_text_with_cause, pattern: head)
-    && string_contains(s: refusal_text_with_cause, pattern: "descending plan reuse not proven — ")
-    && string_contains(s: refusal_text_with_cause, pattern: refusal_cause_fixture)
+  std.algebra.string_contains(s: refusal_text_with_cause, pattern: head)
+    && std.algebra.string_contains(s: refusal_text_with_cause, pattern: "descending plan reuse not proven — ")
+    && std.algebra.string_contains(s: refusal_text_with_cause, pattern: refusal_cause_fixture)
 }
 
 test fn refusal_text_without_a_cause_is_the_historic_sentence_alone() -> Bool {
@@ -527,9 +457,9 @@ test fn refusal_text_without_a_cause_is_the_historic_sentence_alone() -> Bool {
 }
 
 test fn verdict_text_names_the_offending_path_of_a_closure_touch() -> Bool {
-  string_contains(
-    s: descending_main_verdict_text(v: DescendingMainAdmissionRefused {
-      admission: DescendingMainTouchesClosure {
+  std.algebra.string_contains(
+    s: gunbc.fleet.fleet_converge_plan_revision.descending_main_verdict_text(v: gunbc.fleet.fleet_converge_plan_revision.DescendingMainAdmissionRefused {
+      admission: gunbc.fleet.fleet_converge_descending_main_admit.DescendingMainTouchesClosure {
         checkout: main_m,
         plan_revision: plan_p,
         offending_path: "dag/gunbc/fleet/fleet_converge_receipt.dag",
@@ -540,28 +470,28 @@ test fn verdict_text_names_the_offending_path_of_a_closure_touch() -> Bool {
 }
 
 test fn verdict_text_names_the_exit_code_of_a_failed_merge_base_read() -> Bool {
-  let t = descending_main_verdict_text(v: DescendingMainUnobservable { failure: MergeBaseUnreadable { exit_code: 128, stderr: "not a git repository" } })
-  string_contains(s: t, pattern: "rc=128") && string_contains(s: t, pattern: "not a git repository")
+  let t = gunbc.fleet.fleet_converge_plan_revision.descending_main_verdict_text(v: gunbc.fleet.fleet_converge_plan_revision.DescendingMainUnobservable { failure: gunbc.fleet.fleet_converge_plan_revision.MergeBaseUnreadable { exit_code: 128, stderr: "not a git repository" } })
+  std.algebra.string_contains(s: t, pattern: "rc=128") && std.algebra.string_contains(s: t, pattern: "not a git repository")
 }
 
 test fn verdict_text_refuses_a_missing_attribution_source_without_fabricating_one() -> Bool {
-  string_contains(
-    s: descending_main_verdict_text(v: DescendingMainUnobservable { failure: EntryUnderived }),
+  std.algebra.string_contains(
+    s: gunbc.fleet.fleet_converge_plan_revision.descending_main_verdict_text(v: gunbc.fleet.fleet_converge_plan_revision.DescendingMainUnobservable { failure: gunbc.fleet.fleet_converge_plan_revision.EntryUnderived }),
     pattern: "never fabricate an attribution",
   )
 }
 
 test fn verdict_text_reports_the_reusable_case_by_both_revisions() -> Bool {
-  let t = descending_main_verdict_text(v: DescendingMainReusable { checkout: main_m, plan_revision: plan_p })
-  string_contains(s: t, pattern: main_m) && string_contains(s: t, pattern: plan_p)
+  let t = gunbc.fleet.fleet_converge_plan_revision.descending_main_verdict_text(v: gunbc.fleet.fleet_converge_plan_revision.DescendingMainReusable { checkout: main_m, plan_revision: plan_p })
+  std.algebra.string_contains(s: t, pattern: main_m) && std.algebra.string_contains(s: t, pattern: plan_p)
 }
 
 fn route_fixture_receipt(
   plan_revision: String,
-  closure: Optional<FleetConvergePlanSourceClosure>,
-) -> FleetConvergePlanReceipt {
-  FleetConvergePlanReceipt {
-    run: ActionsRunBinding {
+  closure: std.optional.Optional<gunbc.fleet.fleet_converge_receipt.FleetConvergePlanSourceClosure>,
+) -> gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceipt {
+  gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceipt {
+    run: gunbc.actions_run_binding.ActionsRunBinding {
       repository: "gunb-ai/gunbc",
       workflow_ref: "gunb-ai/gunbc/.github/workflows/fleet-converge.yml@refs/heads/main",
       run_id: "1001",
@@ -579,19 +509,19 @@ fn route_fixture_receipt(
     lease_resource_fingerprint: "lrf",
     lease_owner_fingerprint: "lof",
     lease_generation: 3,
-    apply_terminal: FullyApplied,
+    apply_terminal: gunbc.fleet.fleet_converge_terminal.FullyApplied,
     source_closure: closure,
   }
 }
 
-fn mint_route_receipt_wet(out_path: String, plan_revision: String) -> ProcessExit {
-  match fleet_converge_plan_cli_entry {
-    Absent => exit_failure(
+fn mint_route_receipt_wet(out_path: String, plan_revision: String) -> std.process.ProcessExit {
+  match gunbc.fleet.fleet_plan_apply_ci_step.fleet_converge_plan_cli_entry {
+    std.optional.Absent => std.process.exit_failure(
       reason: "mint_route_receipt_wet: EntryUnderived — refusing to mint a receipt without a source closure (fail_closed, never fabricate)",
     )
-    Present { value: entry_path } => {
-      let closure = Present {
-        value: FleetConvergePlanSourceClosure {
+    std.optional.Present { value: entry_path } => {
+      let closure = std.optional.Present {
+        value: gunbc.fleet.fleet_converge_receipt.FleetConvergePlanSourceClosure {
           paths: [
             entry_path,
             "dag/gunbc/fleet/fleet_converge_receipt.dag",
@@ -599,19 +529,19 @@ fn mint_route_receipt_wet(out_path: String, plan_revision: String) -> ProcessExi
             "dag/gunbc/fleet/fleet_plan_apply_ci_step.dag",
           ],
           entry_path: entry_path,
-          pool_roots: fleet_converge_plan_cli_pool_roots,
+          pool_roots: gunbc.fleet.fleet_plan_apply_ci_step.fleet_converge_plan_cli_pool_roots,
         },
       }
-      let w = Filesystem.Write(
+      let w = extdeps.filesystem.filesystem_io.Filesystem.Write(
         path: out_path,
-        content: serialize_json(
-          v: fleet_converge_plan_receipt_json(r: route_fixture_receipt(plan_revision: plan_revision, closure: closure))
+        content: extdeps.languages.json.emit.serialize_json(
+          v: gunbc.fleet.fleet_converge_receipt.fleet_converge_plan_receipt_json(r: route_fixture_receipt(plan_revision: plan_revision, closure: closure))
         ),
       )
       if w.success {
-        ExitSuccess
+        std.process.ExitSuccess
       } else {
-        exit_failure(reason: join(["mint_route_receipt_wet: write refused at ", out_path, ": ", w.error], ""))
+        std.process.exit_failure(reason: join(["mint_route_receipt_wet: write refused at ", out_path, ": ", w.error], ""))
       }
     }
   }
@@ -621,28 +551,28 @@ fn route_decide_wet(
   receipt_path: String,
   plan_revision: String,
   dispatch_tip: String,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   if dispatch_tip == "" {
-    exit_failure(
+    std.process.exit_failure(
       reason: join(
-        ["route_decide_wet: ", descending_main_verdict_text(v: DescendingMainUnobservable { failure: DispatchTipAbsent })],
+        ["route_decide_wet: ", gunbc.fleet.fleet_converge_plan_revision.descending_main_verdict_text(v: gunbc.fleet.fleet_converge_plan_revision.DescendingMainUnobservable { failure: gunbc.fleet.fleet_converge_plan_revision.DispatchTipAbsent })],
         "",
       ),
     )
   } else {
-    match read_fleet_converge_plan_receipt_at(path: receipt_path) {
-      FleetConvergePlanReceiptUnreadable { reason: r } =>
-        exit_failure(reason: join(["route_decide_wet: ", r], ""))
-      FleetConvergePlanReceiptDecoded { receipt: receipt } => {
-        let verdict = decide_descending_main_reuse(
+    match gunbc.fleet.fleet_converge_receipt.read_fleet_converge_plan_receipt_at(path: receipt_path) {
+      gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptUnreadable { reason: r } =>
+        std.process.exit_failure(reason: join(["route_decide_wet: ", r], ""))
+      gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptDecoded { receipt: receipt } => {
+        let verdict = gunbc.fleet.fleet_converge_plan_revision.decide_descending_main_reuse(
           dispatch_tip: dispatch_tip,
           plan_revision: plan_revision,
           plan_receipt: receipt,
         )
-        let text = join(["route_decide_wet: ", descending_main_verdict_text(v: verdict)], "")
+        let text = join(["route_decide_wet: ", gunbc.fleet.fleet_converge_plan_revision.descending_main_verdict_text(v: verdict)], "")
         match verdict {
-          DescendingMainReusable { checkout: _, plan_revision: _ } => ExitSuccess
-          other => exit_failure(reason: text)
+          gunbc.fleet.fleet_converge_plan_revision.DescendingMainReusable { checkout: _, plan_revision: _ } => std.process.ExitSuccess
+          other => std.process.exit_failure(reason: text)
         }
       }
     }
@@ -653,36 +583,36 @@ fn route_apply_leg_wet(
   receipt_path: String,
   expected_revision: String,
   dispatch_tip: String,
-) -> ProcessExit {
-  match read_fleet_converge_plan_receipt_at(path: receipt_path) {
-    FleetConvergePlanReceiptUnreadable { reason: r } =>
-      exit_failure(reason: join(["route_apply_leg_wet: ", r], ""))
-    FleetConvergePlanReceiptDecoded { receipt: receipt } => {
+) -> std.process.ProcessExit {
+  match gunbc.fleet.fleet_converge_receipt.read_fleet_converge_plan_receipt_at(path: receipt_path) {
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptUnreadable { reason: r } =>
+      std.process.exit_failure(reason: join(["route_apply_leg_wet: ", r], ""))
+    gunbc.fleet.fleet_converge_receipt.FleetConvergePlanReceiptDecoded { receipt: receipt } => {
       let plan_rev = receipt.run.run_revision
       if plan_rev != expected_revision {
-        exit_failure(reason: "route_apply_leg_wet: the expected-revision input does not name the plan revision; refused by name")
+        std.process.exit_failure(reason: "route_apply_leg_wet: the expected-revision input does not name the plan revision; refused by name")
       } else if dispatch_tip == "" {
-        exit_failure(
+        std.process.exit_failure(
           reason: join(
-            ["route_apply_leg_wet: ", apply_revision_refusal_text(expected: expected_revision, observed: "", descending_cause: Present { value: descending_main_verdict_text(v: DescendingMainUnobservable { failure: DispatchTipAbsent }) })],
+            ["route_apply_leg_wet: ", gunbc.fleet.fleet_converge_plan_cli.apply_revision_refusal_text(expected: expected_revision, observed: "", descending_cause: std.optional.Present { value: gunbc.fleet.fleet_converge_plan_revision.descending_main_verdict_text(v: gunbc.fleet.fleet_converge_plan_revision.DescendingMainUnobservable { failure: gunbc.fleet.fleet_converge_plan_revision.DispatchTipAbsent }) })],
             "",
           ),
         )
       } else {
-        match decide_descending_main_reuse(
+        match gunbc.fleet.fleet_converge_plan_revision.decide_descending_main_reuse(
           dispatch_tip: dispatch_tip,
           plan_revision: plan_rev,
           plan_receipt: receipt,
         ) {
-          DescendingMainReusable { checkout: _, plan_revision: _ } => ExitSuccess
-          other => exit_failure(
+          gunbc.fleet.fleet_converge_plan_revision.DescendingMainReusable { checkout: _, plan_revision: _ } => std.process.ExitSuccess
+          other => std.process.exit_failure(
             reason: join(
               [
                 "route_apply_leg_wet: ",
-                apply_revision_refusal_text(
+                gunbc.fleet.fleet_converge_plan_cli.apply_revision_refusal_text(
                   expected: expected_revision,
                   observed: dispatch_tip,
-                  descending_cause: Present { value: descending_main_verdict_text(v: other) },
+                  descending_cause: std.optional.Present { value: gunbc.fleet.fleet_converge_plan_revision.descending_main_verdict_text(v: other) },
                 ),
               ],
               "",

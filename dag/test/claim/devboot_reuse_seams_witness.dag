@@ -1,64 +1,19 @@
 module test.claim.devboot_reuse_seams_witness
 
-import std.types { String, Bool, Int, NonEmptyStr }
 
-import gunbc.devboot.subject {
-  BuildSubject,
-  admit_build_subject,
-  render_build_subject,
-  SubjectAdmitted,
-  SubjectRefused,
-}
-import gunbc.devboot.outcome {
-  SubjectMatch,
-  SubjectMatches,
-  SubjectDiffers,
-  ArtifactAvailability,
-  ArtifactAvailable,
-  ArtifactMissing,
-  ArtifactCorrupt,
-  ArtifactUnreadable,
-}
-import gunbc.devboot.produce {
-  stored_subject_match,
-  attach_wait_settled,
-  AttachWait,
-  AttachArtifactAppeared,
-  AttachStillProducing,
-  AttachWaitRefused,
-  lease_recovery_from_outcome,
-  corrupt_artifact_observation,
-  LeaseRecovery,
-  LeaseBroken,
-  LeaseRecoveryRefused,
-}
-import extdeps.git.object_store { GitObjectId, GitRefName, git_object_id_from_untagged_hex }
-import extdeps.git.plumbing {
-  GitRefObservation,
-  GitRefObserved,
-  GitRefAbsent,
-  GitRefObservationRefused,
-  GitRefMutationOutcome,
-  GitDeleteRefIfExpected,
-  git_ref_mutation_outcome,
-}
-import extdeps.toolchain.types { ToolchainRequirement, TargetTriple }
-import extdeps.rust.target_triple { parse_rust_target_triple }
-import extdeps.gnu.libc { PlatformCLibrary, GnuLibc, LibcUnobserved }
-import extdeps.rust.cargo { Bin }
 
-fn probe_subject(profile: String) -> BuildSubject? {
-  match git_object_id_from_untagged_hex(hex: "8a472fff9e9000600e33cc3559ecfad4ba55e3a3") {
+fn probe_subject(profile: String) -> gunbc.devboot.subject.BuildSubject? {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: "8a472fff9e9000600e33cc3559ecfad4ba55e3a3") {
     Absent => none
     Present { value: tree } =>
-      match parse_rust_target_triple(spelling: "aarch64-unknown-linux-gnu") {
+      match extdeps.rust.target_triple.parse_rust_target_triple(spelling: "aarch64-unknown-linux-gnu") {
         Absent => none
         Present { value: host } =>
-          match admit_build_subject(
+          match gunbc.devboot.subject.admit_build_subject(
             tree_oid: tree,
             package: "v1-compiler",
-            cargo_target: Bin { name: "gunbc" },
-            toolchain: ToolchainRequirement { name: "rustc", version: "1.93.0" },
+            cargo_target: (extdeps.rust.cargo.Bin { name: "gunbc" }),
+            toolchain: (extdeps.toolchain.types.ToolchainRequirement { name: "rustc", version: "1.93.0" }),
             target: host,
             profile: profile,
             features: [],
@@ -66,10 +21,10 @@ fn probe_subject(profile: String) -> BuildSubject? {
             linker: none,
             sysroot: none,
             cargo_config: [],
-            platform_c_library: GnuLibc { version: "2.36" as NonEmptyStr },
+            platform_c_library: (extdeps.gnu.libc.GnuLibc { version: "2.36" as std.types.NonEmptyStr }),
           ) {
-            SubjectRefused { cause } => none
-            SubjectAdmitted { subject } => Present { value: subject }
+            gunbc.devboot.subject.SubjectRefused { cause } => none
+            gunbc.devboot.subject.SubjectAdmitted { subject } => Present { value: subject }
           }
       }
   }
@@ -79,9 +34,9 @@ test fn a_record_holding_exactly_this_subject_matches() -> Bool {
   match probe_subject(profile: "release") {
     Absent => false
     Present { value: subject } =>
-      match stored_subject_match(record_text: render_build_subject(subject: subject), subject: subject) {
-        SubjectMatches => true
-        SubjectDiffers => false
+      match gunbc.devboot.produce.stored_subject_match(record_text: gunbc.devboot.subject.render_build_subject(subject: subject), subject: subject) {
+        gunbc.devboot.outcome.SubjectMatches => true
+        gunbc.devboot.outcome.SubjectDiffers => false
       }
   }
 }
@@ -90,12 +45,12 @@ test fn a_record_whose_subject_extends_this_one_refuses() -> Bool {
   match probe_subject(profile: "release") {
     Absent => false
     Present { value: subject } =>
-      match stored_subject_match(
-        record_text: concat(render_build_subject(subject: subject), "cargo_config.0=target.linker=lld\n"),
+      match gunbc.devboot.produce.stored_subject_match(
+        record_text: concat(gunbc.devboot.subject.render_build_subject(subject: subject), "cargo_config.0=target.linker=lld\n"),
         subject: subject,
       ) {
-        SubjectMatches => false
-        SubjectDiffers => true
+        gunbc.devboot.outcome.SubjectMatches => false
+        gunbc.devboot.outcome.SubjectDiffers => true
       }
   }
 }
@@ -107,9 +62,9 @@ test fn a_record_for_a_different_profile_refuses() -> Bool {
       match probe_subject(profile: "dev") {
         Absent => false
         Present { value: dev } =>
-          match stored_subject_match(record_text: render_build_subject(subject: dev), subject: released) {
-            SubjectMatches => false
-            SubjectDiffers => true
+          match gunbc.devboot.produce.stored_subject_match(record_text: gunbc.devboot.subject.render_build_subject(subject: dev), subject: released) {
+            gunbc.devboot.outcome.SubjectMatches => false
+            gunbc.devboot.outcome.SubjectDiffers => true
           }
       }
   }
@@ -119,33 +74,33 @@ test fn an_empty_record_refuses() -> Bool {
   match probe_subject(profile: "release") {
     Absent => false
     Present { value: subject } =>
-      match stored_subject_match(record_text: "", subject: subject) {
-        SubjectMatches => false
-        SubjectDiffers => true
+      match gunbc.devboot.produce.stored_subject_match(record_text: "", subject: subject) {
+        gunbc.devboot.outcome.SubjectMatches => false
+        gunbc.devboot.outcome.SubjectDiffers => true
       }
   }
 }
 
 test fn a_wait_that_found_its_artifact_is_settled() -> Bool {
-  attach_wait_settled(acc: AttachArtifactAppeared { oid: "e503761a" })
+  gunbc.devboot.produce.attach_wait_settled(acc: gunbc.devboot.produce.AttachArtifactAppeared { oid: "e503761a" })
 }
 
 test fn a_wait_that_refused_is_settled() -> Bool {
-  attach_wait_settled(acc: AttachWaitRefused { detail: "store unreadable" })
+  gunbc.devboot.produce.attach_wait_settled(acc: gunbc.devboot.produce.AttachWaitRefused { detail: "store unreadable" })
 }
 
 test fn a_wait_still_producing_is_not_settled() -> Bool {
-  !attach_wait_settled(acc: AttachStillProducing)
+  !gunbc.devboot.produce.attach_wait_settled(acc: gunbc.devboot.produce.AttachStillProducing)
 }
 
-fn lease_break_other_observed() -> GitRefObservation {
-  match git_object_id_from_untagged_hex(hex: lease_break_other_hex) {
+fn lease_break_other_observed() -> extdeps.git.plumbing.GitRefObservation {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: lease_break_other_hex) {
     Absent =>
-      GitRefObservationRefused {
+      extdeps.git.plumbing.GitRefObservationRefused {
         exit_code: 0,
         stderr: "the fixture object id did not decode",
       }
-    Present { value: oid } => GitRefObserved { oid: oid }
+    Present { value: oid } => extdeps.git.plumbing.GitRefObserved { oid: oid }
   }
 }
 
@@ -153,14 +108,14 @@ data lease_break_holder_hex: String = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 data lease_break_other_hex: String = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
-fn lease_break_outcome(exit_code: Int, stderr: String, observed_after: GitRefObservation) -> GitRefMutationOutcome? {
-  match git_object_id_from_untagged_hex(hex: lease_break_holder_hex) {
+fn lease_break_outcome(exit_code: Int, stderr: String, observed_after: extdeps.git.plumbing.GitRefObservation) -> extdeps.git.plumbing.GitRefMutationOutcome? {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: lease_break_holder_hex) {
     Absent => none
     Present { value: holder } =>
       Present {
-        value: git_ref_mutation_outcome(
-          mutation: GitDeleteRefIfExpected {
-            name: "refs/devboot/lease/fnv1a64-deadbeef" as GitRefName,
+        value: extdeps.git.plumbing.git_ref_mutation_outcome(
+          mutation: extdeps.git.plumbing.GitDeleteRefIfExpected {
+            name: "refs/devboot/lease/fnv1a64-deadbeef" as extdeps.git.object_store.GitRefName,
             expected_old: holder,
           },
           exit_code: exit_code,
@@ -171,12 +126,12 @@ fn lease_break_outcome(exit_code: Int, stderr: String, observed_after: GitRefObs
   }
 }
 
-fn lease_recovery_of(exit_code: Int, stderr: String, observed_after: GitRefObservation) -> LeaseRecovery? {
+fn lease_recovery_of(exit_code: Int, stderr: String, observed_after: extdeps.git.plumbing.GitRefObservation) -> gunbc.devboot.produce.LeaseRecovery? {
   match lease_break_outcome(exit_code: exit_code, stderr: stderr, observed_after: observed_after) {
     Absent => none
     Present { value: outcome } =>
       Present {
-        value: lease_recovery_from_outcome(
+        value: gunbc.devboot.produce.lease_recovery_from_outcome(
           outcome: outcome,
           token: "fnv1a64-deadbeef",
           expected_holder: lease_break_holder_hex,
@@ -185,25 +140,25 @@ fn lease_recovery_of(exit_code: Int, stderr: String, observed_after: GitRefObser
   }
 }
 
-fn lease_recovery_refusal_text(recovery: LeaseRecovery?) -> String? {
+fn lease_recovery_refusal_text(recovery: gunbc.devboot.produce.LeaseRecovery?) -> String? {
   match recovery {
     Absent => none
     Present { value: settled } =>
       match settled {
-        LeaseBroken { token, former_holder } => none
-        LeaseRecoveryRefused { detail } => Present { value: detail }
+        gunbc.devboot.produce.LeaseBroken { token, former_holder } => none
+        gunbc.devboot.produce.LeaseRecoveryRefused { detail } => Present { value: detail }
       }
   }
 }
 
 test fn a_successful_swap_reports_the_lease_broken() -> Bool {
-  match lease_recovery_of(exit_code: 0, stderr: "", observed_after: GitRefAbsent) {
+  match lease_recovery_of(exit_code: 0, stderr: "", observed_after: extdeps.git.plumbing.GitRefAbsent) {
     Absent => false
     Present { value: settled } =>
       match settled {
-        LeaseBroken { token, former_holder } =>
+        gunbc.devboot.produce.LeaseBroken { token, former_holder } =>
           token == "fnv1a64-deadbeef" && former_holder == lease_break_holder_hex
-        LeaseRecoveryRefused { detail } => false
+        gunbc.devboot.produce.LeaseRecoveryRefused { detail } => false
       }
   }
 }
@@ -228,7 +183,7 @@ test fn an_unreachable_store_is_not_reported_as_someone_elses_lease() -> Bool {
     recovery: lease_recovery_of(
       exit_code: 128,
       stderr: "error: cannot lock ref: is at bbbb but expected aaaa",
-      observed_after: GitRefObservationRefused { exit_code: 128, stderr: "not a git repository" },
+      observed_after: (extdeps.git.plumbing.GitRefObservationRefused { exit_code: 128, stderr: "not a git repository" }),
     ),
   ) {
     Absent => false
@@ -252,22 +207,22 @@ test fn a_delete_that_reported_success_and_left_the_ref_present_refuses() -> Boo
 }
 
 test fn a_digest_mismatch_is_corruption_carrying_both_digests() -> Bool {
-  match corrupt_artifact_observation(
+  match gunbc.devboot.produce.corrupt_artifact_observation(
     expected_hex: "5af0bd8e23a794a5edea9d8cd8d4d0b533b0feab00196ce54c32e83f3339e48e",
     observed_hex: "0000000000000000000000000000000000000000000000000000000000000000",
   ) {
-    ArtifactCorrupt { expected, observed } => !(expected == observed)
-    ArtifactAvailable { artifact } => false
-    ArtifactMissing => false
-    ArtifactUnreadable { detail } => false
+    gunbc.devboot.outcome.ArtifactCorrupt { expected, observed } => !(expected == observed)
+    gunbc.devboot.outcome.ArtifactAvailable { artifact } => false
+    gunbc.devboot.outcome.ArtifactMissing => false
+    gunbc.devboot.outcome.ArtifactUnreadable { detail } => false
   }
 }
 
 test fn a_corruption_report_without_a_usable_digest_is_unreadable() -> Bool {
-  match corrupt_artifact_observation(expected_hex: "not-a-digest", observed_hex: "also-not") {
-    ArtifactUnreadable { detail } => true
-    ArtifactCorrupt { expected, observed } => false
-    ArtifactAvailable { artifact } => false
-    ArtifactMissing => false
+  match gunbc.devboot.produce.corrupt_artifact_observation(expected_hex: "not-a-digest", observed_hex: "also-not") {
+    gunbc.devboot.outcome.ArtifactUnreadable { detail } => true
+    gunbc.devboot.outcome.ArtifactCorrupt { expected, observed } => false
+    gunbc.devboot.outcome.ArtifactAvailable { artifact } => false
+    gunbc.devboot.outcome.ArtifactMissing => false
   }
 }

@@ -1,21 +1,13 @@
 module test.claim.unary_prefix_emitted_text_witness
 
-import std.types { String, List }
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  rows_all,
-  single_module_fixture
+
+fn emit_probe(source: String, emit_path: String, includes: std.types.List<String>, excludes: std.types.List<String>) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(source)), emit_path, includes, excludes)
 }
 
-fn emit_probe(source: String, emit_path: String, includes: List<String>, excludes: List<String>) -> CompileFixtureRow {
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(source)), emit_path, includes, excludes)
-}
-
-test data unary_prefix_emitted_text_follows_the_tree: CompileFixtureRow =
-  rows_all([
+test data unary_prefix_emitted_text_follows_the_tree: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all([
     emit_probe(
       source: "module probe.unary_prefix.minus\n\nfn probe_case() -> Int {\n  -1 - 2 - 3\n}\n", emit_path: "src/probe_unary_prefix_minus.rs", includes: ["int_sub(v1_rt::int_sub(v1_rt::int_neg(1), 2), 3)"], excludes: ["int_neg(v1_rt::int_sub(v1_rt::int_sub(1, 2), 3))"]
     ),

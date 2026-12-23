@@ -1,68 +1,45 @@
 module test.claim.roadmap.workspace_allocation_write_seam_wet_witness
 
-import std.types { Bool, String }
-import extdeps.shell
-import test.claim.request_authentication_witness { witness_mint_session }
-import test.claim.roadmap.workspace_allocation_http_witness {
-  seam_security, seam_create, seam_create_body, seam_matching_readback, seam_decided_at, seam_observed_at, seam_tailnet_login,
-}
-import gunbc.auth.session { SessionMinted, SessionRefused }
-import gunbc.auth.tailnet_serve_readback { TailnetServeReadbackUntaken }
-import gunbc.auth.request_authentication { TailnetReadbackNotDemanded }
-import extdeps.ietf.http_semantics { POST }
-import extdeps.http.server { ServeHttpRequest }
-import gunbc.fabric.fabric_storage_client { FabricStorageLocalFiles }
-import gunbc.fabric.fabric_storage_file_store { fabric_storage_slots }
-import test.claim.fabric.fabric_storage_fixture {
-  fabric_wet_scenario, FabricWetScenarioReady, FabricWetScenarioUnready, fabric_wet_store,
-  FabricWetStoreReady, FabricWetStoreUnready,
-}
-import test.claim.runner.workspace_owner_access_witness { witness_single_owner_policy }
-import gunbc.roadmap.workspace_allocation_http { workspace_http_reason }
-import gunbc.roadmap.workspace_allocation_routes { workspace_route_release_over }
-import gunbc.workspace_allocation_store { workspace_read_owner, WorkspaceStoreReadOk, WorkspaceStoreUnreadable, WorkspaceRetired, WorkspaceWanted, workspace_allocation_store }
-import gunbc.workspace_artifact_policy { workspace_demo_image_identity }
-import gunbc.principal_projection { principal_ref_eq }
 
 test fn seam_admitted_create_and_release_land_in_the_store() -> Bool {
-  let scenario = fabric_wet_scenario(template: "/tmp/gunbc_write_seam.XXXXXX" as NonEmptyStr)
+  let scenario = test.claim.fabric.fabric_storage_fixture.fabric_wet_scenario(template: "/tmp/gunbc_write_seam.XXXXXX" as NonEmptyStr)
   let passed = match scenario {
-    FabricWetScenarioUnready { detail: _ } => false
-    FabricWetScenarioReady { instance: scenario_instance, root: _ } => match fabric_wet_store(members: fabric_storage_slots, instance: scenario_instance) {
-      FabricWetStoreUnready { area: _, detail: _ } => false
-      FabricWetStoreReady { store: ledger_ops } => {
-        let store = FabricStorageLocalFiles { operations: ledger_ops }
-        match witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
-      SessionRefused { cause: _ } => false
-      SessionMinted { session } => {
-        let good_path = seam_security(session: session, header: seam_tailnet_login, readback: seam_matching_readback(observed_at: seam_observed_at), decided_at: seam_decided_at)
-        let no_path = seam_security(session: session, header: seam_tailnet_login, readback: TailnetServeReadbackUntaken { gap: TailnetReadbackNotDemanded }, decided_at: seam_decided_at)
-        let refused = seam_create(security: no_path, owner: session, store: store, body: seam_create_body(csrf: "csrf-1"))
-        let empty_after_refusal = match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: session.principal) {
-          WorkspaceStoreReadOk { snapshot } => count(snapshot.allocations) == 0
-          WorkspaceStoreUnreadable { reason: _ } => false
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioUnready { detail: _ } => false
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioReady { instance: scenario_instance, root: _ } => match test.claim.fabric.fabric_storage_fixture.fabric_wet_store(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: scenario_instance) {
+      test.claim.fabric.fabric_storage_fixture.FabricWetStoreUnready { area: _, detail: _ } => false
+      test.claim.fabric.fabric_storage_fixture.FabricWetStoreReady { store: ledger_ops } => {
+        let store = gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ledger_ops }
+        match test.claim.request_authentication_witness.witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
+      gunbc.auth.session.SessionRefused { cause: _ } => false
+      gunbc.auth.session.SessionMinted { session } => {
+        let good_path = test.claim.roadmap.workspace_allocation_http_witness.seam_security(session: session, header: test.claim.roadmap.workspace_allocation_http_witness.seam_tailnet_login, readback: test.claim.roadmap.workspace_allocation_http_witness.seam_matching_readback(observed_at: test.claim.roadmap.workspace_allocation_http_witness.seam_observed_at), decided_at: test.claim.roadmap.workspace_allocation_http_witness.seam_decided_at)
+        let no_path = test.claim.roadmap.workspace_allocation_http_witness.seam_security(session: session, header: test.claim.roadmap.workspace_allocation_http_witness.seam_tailnet_login, readback: gunbc.auth.tailnet_serve_readback.TailnetServeReadbackUntaken { gap: gunbc.auth.request_authentication.TailnetReadbackNotDemanded }, decided_at: test.claim.roadmap.workspace_allocation_http_witness.seam_decided_at)
+        let refused = test.claim.roadmap.workspace_allocation_http_witness.seam_create(security: no_path, owner: session, store: store, body: test.claim.roadmap.workspace_allocation_http_witness.seam_create_body(csrf: "csrf-1"))
+        let empty_after_refusal = match gunbc.workspace_allocation_store.workspace_read_owner(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), owner: session.principal) {
+          gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot } => count(snapshot.allocations) == 0
+          gunbc.workspace_allocation_store.WorkspaceStoreUnreadable { reason: _ } => false
         }
-        let created = seam_create(security: good_path, owner: session, store: store, body: seam_create_body(csrf: "csrf-1"))
-        let landed = match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: session.principal) {
-          WorkspaceStoreUnreadable { reason: _ } => false
-          WorkspaceStoreReadOk { snapshot } => count(snapshot.allocations) == 1 && all(snapshot.allocations, a =>
-            principal_ref_eq(a: a.request.owner, b: session.principal)
+        let created = test.claim.roadmap.workspace_allocation_http_witness.seam_create(security: good_path, owner: session, store: store, body: test.claim.roadmap.workspace_allocation_http_witness.seam_create_body(csrf: "csrf-1"))
+        let landed = match gunbc.workspace_allocation_store.workspace_read_owner(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), owner: session.principal) {
+          gunbc.workspace_allocation_store.WorkspaceStoreUnreadable { reason: _ } => false
+          gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot } => count(snapshot.allocations) == 1 && all(snapshot.allocations, a =>
+            gunbc.principal_projection.principal_ref_eq(a: a.request.owner, b: session.principal)
               && (a.request.idempotency_key as String) == "seam-request-1"
-              && (a.request.image as String) == (workspace_demo_image_identity() as String)
+              && (a.request.image as String) == (gunbc.workspace_artifact_policy.workspace_demo_image_identity() as String)
               && (a.request.public_key_ref as String) == "witness-key"
               && a.request.expires_at == "2026-09-25T01:00:00Z"
-              && a.desired == WorkspaceWanted)
+              && a.desired == gunbc.workspace_allocation_store.WorkspaceWanted)
         }
-        let released = match witness_single_owner_policy(owner: session.principal) {
-          Absent => workspace_http_reason(status: 500, reason: "witness policy refused at admission")
-          Present { value: policy } => workspace_route_release_over(
-            request: ServeHttpRequest { method: POST, path: "/allocations/seam-request-1/release", body: "\{\"csrf_token\":\"csrf-1\",\"generation\":\"0\"\}", security: good_path },
+        let released = match test.claim.runner.workspace_owner_access_witness.witness_single_owner_policy(owner: session.principal) {
+          Absent => gunbc.roadmap.workspace_allocation_http.workspace_http_reason(status: 500, reason: "witness policy refused at admission")
+          Present { value: policy } => gunbc.roadmap.workspace_allocation_routes.workspace_route_release_over(
+            request: extdeps.http.server.ServeHttpRequest { method: extdeps.ietf.http_semantics.POST, path: "/allocations/seam-request-1/release", body: "\{\"csrf_token\":\"csrf-1\",\"generation\":\"0\"\}", security: good_path },
             store: store, policy: policy,
-            observed_at: seam_decided_at, allocation_id: "seam-request-1")
+            observed_at: test.claim.roadmap.workspace_allocation_http_witness.seam_decided_at, allocation_id: "seam-request-1")
         }
-        let retired = match workspace_read_owner(store: workspace_allocation_store(binding: store), owner: session.principal) {
-          WorkspaceStoreUnreadable { reason: _ } => false
-          WorkspaceStoreReadOk { snapshot } => count(snapshot.allocations) == 1 && all(snapshot.allocations, a => a.desired == WorkspaceRetired)
+        let retired = match gunbc.workspace_allocation_store.workspace_read_owner(store: gunbc.workspace_allocation_store.workspace_allocation_store(binding: store), owner: session.principal) {
+          gunbc.workspace_allocation_store.WorkspaceStoreUnreadable { reason: _ } => false
+          gunbc.workspace_allocation_store.WorkspaceStoreReadOk { snapshot } => count(snapshot.allocations) == 1 && all(snapshot.allocations, a => a.desired == gunbc.workspace_allocation_store.WorkspaceRetired)
         }
         refused.status == 503 && empty_after_refusal && created.status == 200 && landed && released.status == 200 && retired
       }
@@ -71,8 +48,8 @@ test fn seam_admitted_create_and_release_land_in_the_store() -> Bool {
     }
   }
   let cleaned = match scenario {
-    FabricWetScenarioUnready { detail: _ } => true
-    FabricWetScenarioReady { instance: _, root: r } => shell.Remove.RecursiveForce(path: r as FilePath).success
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioUnready { detail: _ } => true
+    test.claim.fabric.fabric_storage_fixture.FabricWetScenarioReady { instance: _, root: r } => extdeps.shell.shell.Remove.RecursiveForce(path: r as FilePath).success
   }
   passed && cleaned
 }

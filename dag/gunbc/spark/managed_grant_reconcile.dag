@@ -1,46 +1,19 @@
 module gunbc.spark.managed_grant_reconcile
 
-import std.types { String, NonEmptyStr, List, Bool, Int }
-import std.algebra { trim, length }
-import product.host_identity { HostIdentity }
-import gunbc.spark.managed_access_bootstrap {
-  SparkManagedGrant,
-  EnableLingerForOwnAccount,
-  RebootThisHost,
-  InspectServingContainer,
-  SparkGrantInstallBasis,
-  InstallBasisAbsent,
-  OperatorAcceptedUnresolvedDisclosureRisk,
-  GrantReturnsNoHostData,
-  GrantDisclosureUnestablished,
-  spark_managed_grant_disclosure_standing,
-  spark_managed_grant_install_basis,
-  spark_install_basis_accepts_risk_for,
-  spark_install_basis_accepting_risk_for,
-  spark_managed_grant_population,
-  spark_managed_grant_wire,
-  spark_managed_grant_sudoers_command,
-  spark_managed_executor_login,
-  SparkGrantOutcome,
-  GrantEnumerated,
-  GrantAbsent,
-  GrantProbeRefused,
-  ReadFabricModuleEeprom,
-}
 
 type SparkManagedGrantStanding
-  = GrantHeld { grant: SparkManagedGrant }
-  | GrantNotHeld { grant: SparkManagedGrant }
-  | GrantStandingUnobserved { grant: SparkManagedGrant, cause: NonEmptyStr }
+  = GrantHeld { grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant }
+  | GrantNotHeld { grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant }
+  | GrantStandingUnobserved { grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant, cause: std.types.NonEmptyStr }
 
 fn spark_grant_listing_reports_no_passwordless_grant(detail: String) -> Bool {
   string_contains(detail, "a password is required")
 }
 
-fn spark_grant_listing_entry_commands(line: String) -> List<String> {
+fn spark_grant_listing_entry_commands(line: String) -> std.types.List<String> {
   match line.split(delimiter: "NOPASSWD: ").skip(n: 1).last() {
     Absent => []
-    Present { value: rest } => map(rest.split(delimiter: ","), c => trim(c))
+    Present { value: rest } => map(rest.split(delimiter: ","), c => std.algebra.trim(c))
   }
 }
 
@@ -50,62 +23,62 @@ fn spark_grant_listing_names_command(listing: String, command: String) -> Bool {
 }
 
 fn spark_managed_grant_standing_from_outcome(
-  grant: SparkManagedGrant,
-  outcome: SparkGrantOutcome,
+  grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant,
+  outcome: gunbc.spark.managed_access_bootstrap.SparkGrantOutcome,
 ) -> SparkManagedGrantStanding {
   match outcome {
-    GrantEnumerated { listing: l } =>
+    gunbc.spark.managed_access_bootstrap.GrantEnumerated { listing: l } =>
       if spark_grant_listing_names_command(
            listing: l,
-           command: spark_managed_grant_sudoers_command(grant: grant) as String,
+           command: gunbc.spark.managed_access_bootstrap.spark_managed_grant_sudoers_command(grant: grant) as String,
          ) {
         GrantHeld { grant: grant }
       } else {
         GrantNotHeld { grant: grant }
       }
-    GrantAbsent { detail: d } =>
+    gunbc.spark.managed_access_bootstrap.GrantAbsent { detail: d } =>
       if spark_grant_listing_reports_no_passwordless_grant(detail: d) {
         GrantNotHeld { grant: grant }
       } else {
         GrantStandingUnobserved {
           grant: grant,
-          cause: join(["sudo -n -l failed for a reason other than the password demand: ", d], "") as NonEmptyStr,
+          cause: join(["sudo -n -l failed for a reason other than the password demand: ", d], "") as std.types.NonEmptyStr,
         }
       }
-    GrantProbeRefused { cause: c } =>
+    gunbc.spark.managed_access_bootstrap.GrantProbeRefused { cause: c } =>
       GrantStandingUnobserved {
         grant: grant,
-        cause: join(["the grant probe leg never ran: ", c], "") as NonEmptyStr,
+        cause: join(["the grant probe leg never ran: ", c], "") as std.types.NonEmptyStr,
       }
   }
 }
 
-fn spark_managed_grant_standings(outcome: SparkGrantOutcome) -> List<SparkManagedGrantStanding> {
-  map(spark_managed_grant_population, g =>
+fn spark_managed_grant_standings(outcome: gunbc.spark.managed_access_bootstrap.SparkGrantOutcome) -> std.types.List<SparkManagedGrantStanding> {
+  map(gunbc.spark.managed_access_bootstrap.spark_managed_grant_population, g =>
     spark_managed_grant_standing_from_outcome(grant: g, outcome: outcome))
 }
 
 type SparkGrantInstallAdmission
-  = GrantInstallAdmitted { grant: SparkManagedGrant }
-  | GrantInstallAdmittedOnAcceptedRisk { grant: SparkManagedGrant, obligation: NonEmptyStr, basis: SparkGrantInstallBasis }
-  | GrantInstallWithheld { grant: SparkManagedGrant, obligation: NonEmptyStr }
-  | GrantInstallStandingUnobserved { grant: SparkManagedGrant, cause: NonEmptyStr }
+  = GrantInstallAdmitted { grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant }
+  | GrantInstallAdmittedOnAcceptedRisk { grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant, obligation: std.types.NonEmptyStr, basis: gunbc.spark.managed_access_bootstrap.SparkGrantInstallBasis }
+  | GrantInstallWithheld { grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant, obligation: std.types.NonEmptyStr }
+  | GrantInstallStandingUnobserved { grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant, cause: std.types.NonEmptyStr }
   | GrantInstallNotNeeded
 
 fn spark_grant_install_admission(
   standing: SparkManagedGrantStanding,
-  basis: List<SparkGrantInstallBasis>,
+  basis: std.types.List<gunbc.spark.managed_access_bootstrap.SparkGrantInstallBasis>,
 ) -> SparkGrantInstallAdmission {
   match standing {
     GrantHeld { grant: _ } => GrantInstallNotNeeded
     GrantStandingUnobserved { grant: g, cause: c } => GrantInstallStandingUnobserved { grant: g, cause: c }
     GrantNotHeld { grant: g } =>
-      match spark_managed_grant_disclosure_standing(grant: g) {
-        GrantReturnsNoHostData => GrantInstallAdmitted { grant: g }
+      match gunbc.spark.managed_access_bootstrap.spark_managed_grant_disclosure_standing(grant: g) {
+        gunbc.spark.managed_access_bootstrap.GrantReturnsNoHostData => GrantInstallAdmitted { grant: g }
         GrantDisclosureSpecificationBounded { specification: _, residual: _ } =>
           GrantInstallAdmitted { grant: g }
-        GrantDisclosureUnestablished { obligation: o } =>
-          match spark_install_basis_accepting_risk_for(bases: basis, grant: g) {
+        gunbc.spark.managed_access_bootstrap.GrantDisclosureUnestablished { obligation: o } =>
+          match gunbc.spark.managed_access_bootstrap.spark_install_basis_accepting_risk_for(bases: basis, grant: g) {
             Absent => GrantInstallWithheld { grant: g, obligation: o }
             Present { value: b } => GrantInstallAdmittedOnAcceptedRisk { grant: g, obligation: o, basis: b }
           }
@@ -114,17 +87,17 @@ fn spark_grant_install_admission(
 }
 
 fn spark_grant_install_admissions_under(
-  outcome: SparkGrantOutcome,
-  basis: List<SparkGrantInstallBasis>,
-) -> List<SparkGrantInstallAdmission> {
+  outcome: gunbc.spark.managed_access_bootstrap.SparkGrantOutcome,
+  basis: std.types.List<gunbc.spark.managed_access_bootstrap.SparkGrantInstallBasis>,
+) -> std.types.List<SparkGrantInstallAdmission> {
   map(spark_managed_grant_standings(outcome: outcome), s =>
     spark_grant_install_admission(standing: s, basis: basis))
 }
 
 fn spark_managed_grants_to_install_under(
-  outcome: SparkGrantOutcome,
-  basis: List<SparkGrantInstallBasis>,
-) -> List<SparkManagedGrant> {
+  outcome: gunbc.spark.managed_access_bootstrap.SparkGrantOutcome,
+  basis: std.types.List<gunbc.spark.managed_access_bootstrap.SparkGrantInstallBasis>,
+) -> std.types.List<gunbc.spark.managed_access_bootstrap.SparkManagedGrant> {
   flat_map(spark_grant_install_admissions_under(outcome: outcome, basis: basis), a =>
     match a {
       GrantInstallAdmitted { grant: g } => [g]
@@ -135,14 +108,14 @@ fn spark_managed_grants_to_install_under(
     })
 }
 
-fn spark_managed_grants_to_install(outcome: SparkGrantOutcome) -> List<SparkManagedGrant> {
-  spark_managed_grants_to_install_under(outcome: outcome, basis: spark_managed_grant_install_basis)
+fn spark_managed_grants_to_install(outcome: gunbc.spark.managed_access_bootstrap.SparkGrantOutcome) -> std.types.List<gunbc.spark.managed_access_bootstrap.SparkManagedGrant> {
+  spark_managed_grants_to_install_under(outcome: outcome, basis: gunbc.spark.managed_access_bootstrap.spark_managed_grant_install_basis)
 }
 
 fn spark_managed_grants_withheld_under(
-  outcome: SparkGrantOutcome,
-  basis: List<SparkGrantInstallBasis>,
-) -> List<SparkGrantInstallAdmission> {
+  outcome: gunbc.spark.managed_access_bootstrap.SparkGrantOutcome,
+  basis: std.types.List<gunbc.spark.managed_access_bootstrap.SparkGrantInstallBasis>,
+) -> std.types.List<SparkGrantInstallAdmission> {
   flat_map(spark_grant_install_admissions_under(outcome: outcome, basis: basis), a =>
     match a {
       GrantInstallWithheld { grant: g, obligation: o } => [GrantInstallWithheld { grant: g, obligation: o }]
@@ -153,12 +126,12 @@ fn spark_managed_grants_withheld_under(
     })
 }
 
-fn spark_managed_grants_withheld(outcome: SparkGrantOutcome) -> List<SparkGrantInstallAdmission> {
-  spark_managed_grants_withheld_under(outcome: outcome, basis: spark_managed_grant_install_basis)
+fn spark_managed_grants_withheld(outcome: gunbc.spark.managed_access_bootstrap.SparkGrantOutcome) -> std.types.List<SparkGrantInstallAdmission> {
+  spark_managed_grants_withheld_under(outcome: outcome, basis: gunbc.spark.managed_access_bootstrap.spark_managed_grant_install_basis)
 }
 
-fn spark_managed_grants_admitted_on_accepted_risk(outcome: SparkGrantOutcome) -> List<SparkGrantInstallAdmission> {
-  flat_map(spark_grant_install_admissions_under(outcome: outcome, basis: spark_managed_grant_install_basis), a =>
+fn spark_managed_grants_admitted_on_accepted_risk(outcome: gunbc.spark.managed_access_bootstrap.SparkGrantOutcome) -> std.types.List<SparkGrantInstallAdmission> {
+  flat_map(spark_grant_install_admissions_under(outcome: outcome, basis: gunbc.spark.managed_access_bootstrap.spark_managed_grant_install_basis), a =>
     match a {
       GrantInstallAdmittedOnAcceptedRisk { grant: g, obligation: o, basis: b } => [GrantInstallAdmittedOnAcceptedRisk { grant: g, obligation: o, basis: b }]
       GrantInstallWithheld { grant: _, obligation: _ } => []
@@ -168,8 +141,8 @@ fn spark_managed_grants_admitted_on_accepted_risk(outcome: SparkGrantOutcome) ->
     })
 }
 
-fn spark_managed_grants_install_unobserved(outcome: SparkGrantOutcome) -> List<SparkGrantInstallAdmission> {
-  flat_map(spark_grant_install_admissions_under(outcome: outcome, basis: spark_managed_grant_install_basis), a =>
+fn spark_managed_grants_install_unobserved(outcome: gunbc.spark.managed_access_bootstrap.SparkGrantOutcome) -> std.types.List<SparkGrantInstallAdmission> {
+  flat_map(spark_grant_install_admissions_under(outcome: outcome, basis: gunbc.spark.managed_access_bootstrap.spark_managed_grant_install_basis), a =>
     match a {
       GrantInstallStandingUnobserved { grant: g, cause: c } => [GrantInstallStandingUnobserved { grant: g, cause: c }]
       GrantInstallWithheld { grant: _, obligation: _ } => []
@@ -179,19 +152,19 @@ fn spark_managed_grants_install_unobserved(outcome: SparkGrantOutcome) -> List<S
     })
 }
 
-fn spark_grant_install_admission_wire(a: SparkGrantInstallAdmission) -> List<String> {
+fn spark_grant_install_admission_wire(a: SparkGrantInstallAdmission) -> std.types.List<String> {
   match a {
     GrantInstallWithheld { grant: g, obligation: o } => [join([
-      "  grant=", spark_managed_grant_wire(grant: g) as String,
+      "  grant=", gunbc.spark.managed_access_bootstrap.spark_managed_grant_wire(grant: g) as String,
       " install=withheld disclosure=unestablished cause=", o as String, "\n",
     ], "")]
     GrantInstallAdmittedOnAcceptedRisk { grant: g, obligation: o, basis: b } => [join([
-      "  grant=", spark_managed_grant_wire(grant: g) as String,
+      "  grant=", gunbc.spark.managed_access_bootstrap.spark_managed_grant_wire(grant: g) as String,
       " install=admitted-on-accepted-risk",
       match b {
-        OperatorAcceptedUnresolvedDisclosureRisk { actor: who, decided_on: when, accepted_for: _ } =>
+        gunbc.spark.managed_access_bootstrap.OperatorAcceptedUnresolvedDisclosureRisk { actor: who, decided_on: when, accepted_for: _ } =>
           join([" actor=", who as String, " decided_on=", when as String], "")
-        InstallBasisAbsent => ""
+        gunbc.spark.managed_access_bootstrap.InstallBasisAbsent => ""
       },
       " disclosure=unestablished outstanding=", o as String, "\n",
     ], "")]
@@ -201,7 +174,7 @@ fn spark_grant_install_admission_wire(a: SparkGrantInstallAdmission) -> List<Str
   }
 }
 
-fn spark_managed_grants_unobserved(outcome: SparkGrantOutcome) -> List<SparkManagedGrant> {
+fn spark_managed_grants_unobserved(outcome: gunbc.spark.managed_access_bootstrap.SparkGrantOutcome) -> std.types.List<gunbc.spark.managed_access_bootstrap.SparkManagedGrant> {
   flat_map(spark_managed_grant_standings(outcome: outcome), s =>
     match s {
       GrantStandingUnobserved { grant: g, cause: _ } => [g]
@@ -210,7 +183,7 @@ fn spark_managed_grants_unobserved(outcome: SparkGrantOutcome) -> List<SparkMana
     })
 }
 
-fn spark_managed_grants_converged(outcome: SparkGrantOutcome) -> Bool {
+fn spark_managed_grants_converged(outcome: gunbc.spark.managed_access_bootstrap.SparkGrantOutcome) -> Bool {
   fold(spark_managed_grant_standings(outcome: outcome), init: true, f: fn(acc, s) {
     acc && match s {
       GrantHeld { grant: _ } => true
@@ -220,44 +193,44 @@ fn spark_managed_grants_converged(outcome: SparkGrantOutcome) -> Bool {
   })
 }
 
-fn spark_managed_grant_dropin_name(grant: SparkManagedGrant) -> NonEmptyStr {
+fn spark_managed_grant_dropin_name(grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant) -> std.types.NonEmptyStr {
   match grant {
-    EnableLingerForOwnAccount { subject: _ } => "gunbc-enable-linger" as NonEmptyStr
-    RebootThisHost => "gunbc-reboot" as NonEmptyStr
-    InspectServingContainer { container: c } => join(["gunbc-docker-inspect-", c as String], "") as NonEmptyStr
-    ReadFabricModuleEeprom { device: _ } => "gunbc-ethtool-module-info" as NonEmptyStr
+    gunbc.spark.managed_access_bootstrap.EnableLingerForOwnAccount { subject: _ } => "gunbc-enable-linger" as std.types.NonEmptyStr
+    gunbc.spark.managed_access_bootstrap.RebootThisHost => "gunbc-reboot" as std.types.NonEmptyStr
+    gunbc.spark.managed_access_bootstrap.InspectServingContainer { container: c } => join(["gunbc-docker-inspect-", c as String], "") as std.types.NonEmptyStr
+    gunbc.spark.managed_access_bootstrap.ReadFabricModuleEeprom { device: _ } => "gunbc-ethtool-module-info" as std.types.NonEmptyStr
   }
 }
 
-fn spark_managed_grant_dropin_path(grant: SparkManagedGrant) -> NonEmptyStr {
-  join(["/etc/sudoers.d/", spark_managed_grant_dropin_name(grant: grant) as String], "") as NonEmptyStr
+fn spark_managed_grant_dropin_path(grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant) -> std.types.NonEmptyStr {
+  join(["/etc/sudoers.d/", spark_managed_grant_dropin_name(grant: grant) as String], "") as std.types.NonEmptyStr
 }
 
-fn spark_managed_grant_sudoers_content(grant: SparkManagedGrant) -> String {
+fn spark_managed_grant_sudoers_content(grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant) -> String {
   join([
-    spark_managed_executor_login, " ALL=(root) NOPASSWD: ",
-    spark_managed_grant_sudoers_command(grant: grant) as String, "\n",
+    gunbc.spark.managed_access_bootstrap.spark_managed_executor_login, " ALL=(root) NOPASSWD: ",
+    gunbc.spark.managed_access_bootstrap.spark_managed_grant_sudoers_command(grant: grant) as String, "\n",
   ], "")
 }
 
 fn spark_managed_grant_standing_wire(standing: SparkManagedGrantStanding) -> String {
   match standing {
     GrantHeld { grant: g } =>
-      join(["  grant=", spark_managed_grant_wire(grant: g) as String, " standing=held\n"], "")
+      join(["  grant=", gunbc.spark.managed_access_bootstrap.spark_managed_grant_wire(grant: g) as String, " standing=held\n"], "")
     GrantNotHeld { grant: g } =>
       join([
-        "  grant=", spark_managed_grant_wire(grant: g) as String,
+        "  grant=", gunbc.spark.managed_access_bootstrap.spark_managed_grant_wire(grant: g) as String,
         " standing=not-held install=", spark_managed_grant_dropin_path(grant: g) as String, "\n",
       ], "")
     GrantStandingUnobserved { grant: g, cause: c } =>
       join([
-        "  grant=", spark_managed_grant_wire(grant: g) as String,
+        "  grant=", gunbc.spark.managed_access_bootstrap.spark_managed_grant_wire(grant: g) as String,
         " standing=unobserved cause=", c as String, "\n",
       ], "")
   }
 }
 
-fn spark_managed_grant_report(host: HostIdentity, outcome: SparkGrantOutcome) -> String {
+fn spark_managed_grant_report(host: product.host_identity.HostIdentity, outcome: gunbc.spark.managed_access_bootstrap.SparkGrantOutcome) -> String {
   join(concat(
     [join([
       "grant-standing host=", host as String,
@@ -266,34 +239,34 @@ fn spark_managed_grant_report(host: HostIdentity, outcome: SparkGrantOutcome) ->
     concat(
       map(spark_managed_grant_standings(outcome: outcome), s =>
         spark_managed_grant_standing_wire(standing: s)),
-      flat_map(spark_grant_install_admissions_under(outcome: outcome, basis: spark_managed_grant_install_basis), a =>
+      flat_map(spark_grant_install_admissions_under(outcome: outcome, basis: gunbc.spark.managed_access_bootstrap.spark_managed_grant_install_basis), a =>
         spark_grant_install_admission_wire(a: a)),
     ),
   ), "")
 }
 
-data spark_retired_shared_inspect_dropin_name: NonEmptyStr = "gunbc-docker-inspect" as NonEmptyStr
-data spark_sudoers_dropin_directory: NonEmptyStr = "/etc/sudoers.d" as NonEmptyStr
+data spark_retired_shared_inspect_dropin_name: std.types.NonEmptyStr = "gunbc-docker-inspect" as std.types.NonEmptyStr
+data spark_sudoers_dropin_directory: std.types.NonEmptyStr = "/etc/sudoers.d" as std.types.NonEmptyStr
 
-fn spark_retired_shared_inspect_dropin_path() -> NonEmptyStr {
-  join([spark_sudoers_dropin_directory as String, "/", spark_retired_shared_inspect_dropin_name as String], "") as NonEmptyStr
+fn spark_retired_shared_inspect_dropin_path() -> std.types.NonEmptyStr {
+  join([spark_sudoers_dropin_directory as String, "/", spark_retired_shared_inspect_dropin_name as String], "") as std.types.NonEmptyStr
 }
 
-fn spark_sudoers_dropin_listing_argv() -> List<String> {
+fn spark_sudoers_dropin_listing_argv() -> std.types.List<String> {
   ["ls", "-1", spark_sudoers_dropin_directory as String]
 }
 
 type SparkInspectDropinShape
-  = SharedInspectDropinShape { per_container: List<String> }
-  | PerContainerInspectDropinShape { per_container: List<String> }
-  | InspectDropinShapeUnobserved { cause: NonEmptyStr }
+  = SharedInspectDropinShape { per_container: std.types.List<String> }
+  | PerContainerInspectDropinShape { per_container: std.types.List<String> }
+  | InspectDropinShapeUnobserved { cause: std.types.NonEmptyStr }
 
-fn spark_per_container_inspect_dropins(names: List<String>) -> List<String> {
+fn spark_per_container_inspect_dropins(names: std.types.List<String>) -> std.types.List<String> {
   let prefix = join([spark_retired_shared_inspect_dropin_name as String, "-"], "")
   filter(names, n => starts_with(s: n, prefix: prefix))
 }
 
-fn spark_inspect_dropin_shape_of_names(names: List<String>) -> SparkInspectDropinShape {
+fn spark_inspect_dropin_shape_of_names(names: std.types.List<String>) -> SparkInspectDropinShape {
   let per_container = spark_per_container_inspect_dropins(names: names)
   if any(names, n => n == spark_retired_shared_inspect_dropin_name as String) {
     SharedInspectDropinShape { per_container: per_container }
@@ -304,9 +277,9 @@ fn spark_inspect_dropin_shape_of_names(names: List<String>) -> SparkInspectDropi
 
 fn spark_inspect_dropin_shape_of_listing(exit_code: Int, stdout: String, stderr: String) -> SparkInspectDropinShape {
   if exit_code != 0 {
-    InspectDropinShapeUnobserved { cause: join(["ls ", spark_sudoers_dropin_directory as String, " exit=", to_string(exit_code), " stderr=", trim(s: stderr)], "") as NonEmptyStr }
+    InspectDropinShapeUnobserved { cause: join(["ls ", spark_sudoers_dropin_directory as String, " exit=", to_string(exit_code), " stderr=", std.algebra.trim(s: stderr)], "") as std.types.NonEmptyStr }
   } else {
-    spark_inspect_dropin_shape_of_names(names: filter(map(stdout.split(delimiter: "\n"), l => trim(s: l)), l => l != ""))
+    spark_inspect_dropin_shape_of_names(names: filter(map(stdout.split(delimiter: "\n"), l => std.algebra.trim(s: l)), l => l != ""))
   }
 }
 
@@ -316,7 +289,7 @@ fn spark_inspect_dropin_shape_wire(host: String, shape: SparkInspectDropinShape)
       join([
         "inspect-dropins host=", host, " SHARED-SHAPE ", spark_sudoers_dropin_directory as String, "/", spark_retired_shared_inspect_dropin_name as String,
         " present per_container=[", join(pc, ","), "]",
-        if length(pc) == 0 { " (the shared file is the only inspect grant: one container granted, which one is unread)" } else { " (retired file beside per-container files: residue)" },
+        if std.algebra.length(pc) == 0 { " (the shared file is the only inspect grant: one container granted, which one is unread)" } else { " (retired file beside per-container files: residue)" },
         "; converging it is an operator-approved grant install and removal\n",
       ], "")
     PerContainerInspectDropinShape { per_container: pc } =>
@@ -326,24 +299,24 @@ fn spark_inspect_dropin_shape_wire(host: String, shape: SparkInspectDropinShape)
   }
 }
 
-fn spark_grant_is_inspect(grant: SparkManagedGrant) -> Bool {
+fn spark_grant_is_inspect(grant: gunbc.spark.managed_access_bootstrap.SparkManagedGrant) -> Bool {
   match grant {
-    InspectServingContainer { container: _ } => true
-    EnableLingerForOwnAccount { subject: _ } => false
-    RebootThisHost => false
-    ReadFabricModuleEeprom { device: _ } => false
+    gunbc.spark.managed_access_bootstrap.InspectServingContainer { container: _ } => true
+    gunbc.spark.managed_access_bootstrap.EnableLingerForOwnAccount { subject: _ } => false
+    gunbc.spark.managed_access_bootstrap.RebootThisHost => false
+    gunbc.spark.managed_access_bootstrap.ReadFabricModuleEeprom { device: _ } => false
   }
 }
 
-fn spark_modeled_inspect_grants() -> List<SparkManagedGrant> {
-  filter(spark_managed_grant_population, g => spark_grant_is_inspect(grant: g))
+fn spark_modeled_inspect_grants() -> std.types.List<gunbc.spark.managed_access_bootstrap.SparkManagedGrant> {
+  filter(gunbc.spark.managed_access_bootstrap.spark_managed_grant_population, g => spark_grant_is_inspect(grant: g))
 }
 
-fn spark_grant_named_in(grants: List<SparkManagedGrant>, g: SparkManagedGrant) -> Bool {
+fn spark_grant_named_in(grants: std.types.List<gunbc.spark.managed_access_bootstrap.SparkManagedGrant>, g: gunbc.spark.managed_access_bootstrap.SparkManagedGrant) -> Bool {
   any(grants, x => (spark_managed_grant_dropin_name(grant: x) as String) == (spark_managed_grant_dropin_name(grant: g) as String))
 }
 
-fn spark_inspect_grants_to_relocate(outcome: SparkGrantOutcome, shape: SparkInspectDropinShape) -> List<SparkManagedGrant> {
+fn spark_inspect_grants_to_relocate(outcome: gunbc.spark.managed_access_bootstrap.SparkGrantOutcome, shape: SparkInspectDropinShape) -> std.types.List<gunbc.spark.managed_access_bootstrap.SparkManagedGrant> {
   match shape {
     SharedInspectDropinShape { per_container: _ } =>
       flat_map(spark_managed_grant_standings(outcome: outcome), s => match s {
@@ -356,7 +329,7 @@ fn spark_inspect_grants_to_relocate(outcome: SparkGrantOutcome, shape: SparkInsp
   }
 }
 
-fn spark_retired_dropin_removal_confirmed(outcome: SparkGrantOutcome, shape: SparkInspectDropinShape) -> Bool {
+fn spark_retired_dropin_removal_confirmed(outcome: gunbc.spark.managed_access_bootstrap.SparkGrantOutcome, shape: SparkInspectDropinShape) -> Bool {
   match shape {
     PerContainerInspectDropinShape { per_container: pc } =>
       !any(spark_modeled_inspect_grants(), g =>

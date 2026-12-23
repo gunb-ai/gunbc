@@ -1,149 +1,37 @@
 module test.claim.deployment_gate_answer_witness
 
-import extdeps.github.workflow_runs { GitHubWorkflowRunId }
-import std.types { Int, Bool, List, NonEmptyStr, HttpStatus, Timestamp, String }
-import std.measure { minute }
-import std.optional { Present, Absent }
-import std.scoped_authorization { AttemptIdentity }
-import extdeps.ietf.http_semantics { GET, POST }
-import extdeps.github.github { Repository }
-import extdeps.github.actions_runs { WorkflowRunRecord }
-import extdeps.github.app { GitHubAppId, GitHubAppInstallationId }
-import extdeps.github.deployment_environments {
-  DeploymentBranchPolicyRule,
-  PolicyRefBranch,
-  SelectedBranchesAndTags,
-  RequiredReviewers,
-  NoRequiredReviewers,
-}
-import extdeps.github.deployment_protection_rule {
-  GitHubDeploymentProtectionRuleId,
-  PendingDeploymentWait,
-  PendingDeploymentEnvironment,
-  PendingDeploymentReviewer,
-  EnabledDeploymentProtectionRule,
-  RuleOwningApp,
-  installation_readback_endpoint_path,
-  enabled_rule_readback_endpoint_path,
-  environment_protection_readback_endpoint_path,
-  installation_readback_path_built_for,
-  enabled_rule_readback_path_built_for,
-  environment_protection_readback_path_built_for,
-  BuiltRoutePathOk,
-  BuiltRoutePathRefused,
-  RepoSegment,
-  HostileSegment,
-  InstallationWireFields,
-  Approved,
-  Rejected,
-  ReviewState,
-  DeploymentProtectionRuleReview,
-}
-import gunbc.repository { gunbc_repository }
-import gunbc.auth.github_deployment_environment {
-  GitHubEnvironmentProtectionSettings,
-  srv1_production_environment_name,
-}
-import gunbc.auth.approval_capability {
-  ApprovalCapability,
-  ApprovalCapabilityClaims,
-  ProposedDecision,
-  ProposeApprove,
-  ProposeDeny,
-}
-import extdeps.crypto.mac { MacKeyId }
-import gunbc.auth.deployment_gate_authorization {
-  DeploymentGateBoundary,
-  srv1_deployment_gate_boundary,
-  GateRequestClaim,
-  GateInstallationClaim,
-  BrokerAnswerRefusal,
-  RecordRunIdIsNotTheFiledRun,
-  TrialArmIsOnAnotherEnvironment,
-  RemovalRefused,
-  RemovalAdmitted,
-  ApprovingArm,
-  admit_reviewer_removal,
-  ProtectionResponseNamedAnotherEnvironment,
-  WaitNamesAnotherEnvironment,
-  ProtectionStillRequiresReviewers,
-  OwnershipIsAboutAnotherBoundary,
-  BrokerAdmission,
-}
-import gunbc.fleet.deployment_gate_answer {
-  SentRequest,
-  InstallationReadResponse,
-  ProtectionReadResponse,
-  RuleReadResponse,
-  ReviewResponse,
-  ClaimNamesAnotherEnvironment,
-  EnvironmentReadDidNotAnswer,
-  ProtectionNotEstablished,
-  EnvironmentRoute,
-  GateAnswerOutcome,
-  Answered,
-  Waiting,
-  BrokerDeclined,
-  GateWaitReason,
-  ReviewNotCleared,
-  ReviewBodyWasNotTheRequest,
-  SentReview,
-  BeginStopped,
-  Begun,
-  InstallationStopped,
-  InstallationEstablished,
-  OwnershipStopped,
-  OwnershipEstablished,
-  BrokerStopped,
-  BrokerAdmittedTo,
-  ProtectionStopped,
-  ProtectionCleared,
-  begin_phase,
-  installation_phase,
-  ownership_phase,
-  broker_phase,
-  protection_phase,
-  review_phase,
-  ReadWasNotTheRoute,
-  InstallationRoute,
-  EnabledRuleRoute,
-  ReviewRoute,
-  InstallationNotObserved,
-  RuleOwnershipNotObserved,
-  ReviewNotAccepted,
-}
 
-data gated_env: NonEmptyStr = srv1_production_environment_name
-data sibling_env: NonEmptyStr = "gcp-iam-bootstrap"
-data sibling_boundary: DeploymentGateBoundary = DeploymentGateBoundary {
-  repository: gunbc_repository,
+data gated_env: std.types.NonEmptyStr = gunbc.auth.github_deployment_environment.srv1_production_environment_name
+data sibling_env: std.types.NonEmptyStr = "gcp-iam-bootstrap"
+data sibling_boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary = gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary {
+  repository: gunbc.repository.gunbc_repository,
   environment_name: sibling_env,
 }
-data run_a: GitHubWorkflowRunId = GitHubWorkflowRunId { value: 35447067113 }
-data run_b: GitHubWorkflowRunId = GitHubWorkflowRunId { value: 35447067114 }
+data run_a: extdeps.github.workflow_runs.GitHubWorkflowRunId = extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067113 }
+data run_b: extdeps.github.workflow_runs.GitHubWorkflowRunId = extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 35447067114 }
 
-data app_id: GitHubAppId = GitHubAppId { value: 1900000001 }
-data installation_id: GitHubAppInstallationId = GitHubAppInstallationId { value: 888800001 }
-data rule_id: GitHubDeploymentProtectionRuleId = GitHubDeploymentProtectionRuleId { value: 900000001 }
+data app_id: extdeps.github.app.GitHubAppId = extdeps.github.app.GitHubAppId { value: 1900000001 }
+data installation_id: extdeps.github.app.GitHubAppInstallationId = extdeps.github.app.GitHubAppInstallationId { value: 888800001 }
+data rule_id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId = extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId { value: 900000001 }
 
-data installation_claim: GateInstallationClaim = GateInstallationClaim {
+data installation_claim: gunbc.auth.deployment_gate_authorization.GateInstallationClaim = gunbc.auth.deployment_gate_authorization.GateInstallationClaim {
   installation_id: installation_id,
   app_id: app_id,
 }
 
-fn claim_for(run_id: GitHubWorkflowRunId, environment: NonEmptyStr) -> GateRequestClaim {
-  GateRequestClaim {
+fn claim_for(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, environment: std.types.NonEmptyStr) -> gunbc.auth.deployment_gate_authorization.GateRequestClaim {
+  gunbc.auth.deployment_gate_authorization.GateRequestClaim {
     run_id: run_id,
     environment: environment,
     escalation_id: "srv1-gate-35447067113",
     request_revision: "rev-1",
-    attempt: "fleet-converge-35447067113" as AttemptIdentity,
+    attempt: "fleet-converge-35447067113" as std.scoped_authorization.AttemptIdentity,
   }
 }
 
-fn capability_for(decision: ProposedDecision) -> ApprovalCapability {
-  ApprovalCapability {
-    claims: ApprovalCapabilityClaims {
+fn capability_for(decision: gunbc.auth.approval_capability.ProposedDecision) -> gunbc.auth.approval_capability.ApprovalCapability {
+  gunbc.auth.approval_capability.ApprovalCapability {
+    claims: gunbc.auth.approval_capability.ApprovalCapabilityClaims {
       protocol: "gunbc.approval-capability.v1",
       issuer: "gunbc.auth.approval_broker",
       audience: "gunbc.auth.approval_broker",
@@ -151,27 +39,27 @@ fn capability_for(decision: ProposedDecision) -> ApprovalCapability {
       escalation_id: "srv1-gate-35447067113",
       request_revision: "rev-1",
       decision: decision,
-      attempt: "fleet-converge-35447067113" as AttemptIdentity,
-      issued_at: "2026-10-18T09:01:00Z" as Timestamp,
-      expires_at: "2026-10-18T09:11:00Z" as Timestamp,
-      key_id: "broker-key-1" as MacKeyId,
+      attempt: "fleet-converge-35447067113" as std.scoped_authorization.AttemptIdentity,
+      issued_at: "2026-10-18T09:01:00Z" as std.types.Timestamp,
+      expires_at: "2026-10-18T09:11:00Z" as std.types.Timestamp,
+      key_id: "broker-key-1" as extdeps.crypto.mac.MacKeyId,
     },
     tag_b64url: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
   }
 }
 
-fn wait_for_environment(environment_name: NonEmptyStr) -> PendingDeploymentWait {
-  PendingDeploymentWait {
-    environment: PendingDeploymentEnvironment { id: 160000001, name: environment_name },
-    wait_timer: minute(count: 30),
-    wait_timer_started_at: Present { value: "2026-10-18T09:00:00Z" },
+fn wait_for_environment(environment_name: std.types.NonEmptyStr) -> extdeps.github.deployment_protection_rule.PendingDeploymentWait {
+  extdeps.github.deployment_protection_rule.PendingDeploymentWait {
+    environment: extdeps.github.deployment_protection_rule.PendingDeploymentEnvironment { id: 160000001, name: environment_name },
+    wait_timer: std.measure.minute(count: 30),
+    wait_timer_started_at: std.optional.Present { value: "2026-10-18T09:00:00Z" },
     current_user_can_approve: true,
-    reviewers: [] as List<PendingDeploymentReviewer>,
+    reviewers: [] as std.types.List<extdeps.github.deployment_protection_rule.PendingDeploymentReviewer>,
   }
 }
 
-fn in_flight_run(run_id: GitHubWorkflowRunId) -> WorkflowRunRecord {
-  WorkflowRunRecord {
+fn in_flight_run(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId) -> extdeps.github.actions_runs.WorkflowRunRecord {
+  extdeps.github.actions_runs.WorkflowRunRecord {
     run_id: run_id,
     event: "workflow_dispatch",
     head_branch: "main",
@@ -186,40 +74,40 @@ fn in_flight_run(run_id: GitHubWorkflowRunId) -> WorkflowRunRecord {
 fn protection_read_of(
   named: String,
   reviewers: Bool,
-  path: NonEmptyStr,
-  status: HttpStatus
-) -> ProtectionReadResponse {
-  ProtectionReadResponse {
-    sent: SentRequest { method: GET, path: path },
+  path: std.types.NonEmptyStr,
+  status: std.types.HttpStatus
+) -> gunbc.fleet.deployment_gate_answer.ProtectionReadResponse {
+  gunbc.fleet.deployment_gate_answer.ProtectionReadResponse {
+    sent: gunbc.fleet.deployment_gate_answer.SentRequest { method: extdeps.ietf.http_semantics.GET, path: path },
     status: status,
-    settings: GitHubEnvironmentProtectionSettings {
+    settings: extdeps.github.deployment_environments.GitHubEnvironmentProtectionSettings {
       name: named,
-      deployment_branch_policy: SelectedBranchesAndTags { rules: [DeploymentBranchPolicyRule { name: "main", ref_type: PolicyRefBranch }] },
-      reviewer_requirement: if reviewers { RequiredReviewers } else { NoRequiredReviewers },
+      deployment_branch_policy: extdeps.github.deployment_environments.SelectedBranchesAndTags { rules: [extdeps.github.deployment_environments.DeploymentBranchPolicyRule { name: "main", ref_type: extdeps.github.deployment_environments.PolicyRefBranch }] },
+      reviewer_requirement: if reviewers { extdeps.github.deployment_environments.RequiredReviewers } else { extdeps.github.deployment_environments.NoRequiredReviewers },
     },
   }
 }
 
-fn protection_with(reviewers: Bool) -> ProtectionReadResponse {
+fn protection_with(reviewers: Bool) -> gunbc.fleet.deployment_gate_answer.ProtectionReadResponse {
   protection_read_of(
-    named: srv1_production_environment_name as String,
+    named: gunbc.auth.github_deployment_environment.srv1_production_environment_name as String,
     reviewers: reviewers,
     path: "/repos/gunb-ai/gunbc/environments/srv1-production",
     status: 200
   )
 }
 
-data honest_installation_read: InstallationReadResponse = InstallationReadResponse {
-  sent: SentRequest { method: GET, path: "/repos/gunb-ai/gunbc/installation" },
+data honest_installation_read: gunbc.fleet.deployment_gate_answer.InstallationReadResponse = gunbc.fleet.deployment_gate_answer.InstallationReadResponse {
+  sent: gunbc.fleet.deployment_gate_answer.SentRequest { method: extdeps.ietf.http_semantics.GET, path: "/repos/gunb-ai/gunbc/installation" },
   status: 200,
-  wire: InstallationWireFields {
-    id: Present { value: 888800001 },
-    app_id: Present { value: 1900000001 },
-    app_slug: Present { value: "gunbc-deployment-gate" },
+  wire: extdeps.github.deployment_protection_rule.InstallationWireFields {
+    id: std.optional.Present { value: 888800001 },
+    app_id: std.optional.Present { value: 1900000001 },
+    app_slug: std.optional.Present { value: "gunbc-deployment-gate" },
   },
 }
 
-fn rule_read_with(rule_row_id: Int, row_app: GitHubAppId) -> RuleReadResponse {
+fn rule_read_with(rule_row_id: Int, row_app: extdeps.github.app.GitHubAppId) -> gunbc.fleet.deployment_gate_answer.RuleReadResponse {
   rule_read_at(
     path: "/repos/gunb-ai/gunbc/environments/srv1-production/deployment_protection_rules",
     rule_row_id: rule_row_id,
@@ -227,26 +115,26 @@ fn rule_read_with(rule_row_id: Int, row_app: GitHubAppId) -> RuleReadResponse {
   )
 }
 
-fn rule_read_at(path: NonEmptyStr, rule_row_id: Int, row_app: GitHubAppId) -> RuleReadResponse {
-  RuleReadResponse {
-    sent: SentRequest { method: GET, path: path },
+fn rule_read_at(path: std.types.NonEmptyStr, rule_row_id: Int, row_app: extdeps.github.app.GitHubAppId) -> gunbc.fleet.deployment_gate_answer.RuleReadResponse {
+  gunbc.fleet.deployment_gate_answer.RuleReadResponse {
+    sent: gunbc.fleet.deployment_gate_answer.SentRequest { method: extdeps.ietf.http_semantics.GET, path: path },
     status: 200,
     rules: [
-      EnabledDeploymentProtectionRule {
-        id: GitHubDeploymentProtectionRuleId { value: rule_row_id },
+      extdeps.github.deployment_protection_rule.EnabledDeploymentProtectionRule {
+        id: extdeps.github.deployment_protection_rule.GitHubDeploymentProtectionRuleId { value: rule_row_id },
         node_id: "DPPR_1",
         enabled: true,
-        app: RuleOwningApp { id: row_app, slug: "gunbc-deployment-gate" },
+        app: extdeps.github.deployment_protection_rule.RuleOwningApp { id: row_app, slug: "gunbc-deployment-gate" },
       }
     ],
   }
 }
 
-fn honest_rule_read() -> RuleReadResponse {
+fn honest_rule_read() -> gunbc.fleet.deployment_gate_answer.RuleReadResponse {
   rule_read_with(rule_row_id: 900000001, row_app: app_id)
 }
 
-fn review_path_for(run_id: GitHubWorkflowRunId) -> NonEmptyStr {
+fn review_path_for(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId) -> std.types.NonEmptyStr {
   if run_id.value == 35447067113 {
     "/repos/gunb-ai/gunbc/actions/runs/35447067113/deployment_protection_rule"
   } else {
@@ -255,40 +143,40 @@ fn review_path_for(run_id: GitHubWorkflowRunId) -> NonEmptyStr {
 }
 
 fn review_sent(
-  path: NonEmptyStr,
-  environment_name: NonEmptyStr,
-  state: ReviewState
-) -> SentReview {
-  SentReview {
-    method: POST,
+  path: std.types.NonEmptyStr,
+  environment_name: std.types.NonEmptyStr,
+  state: extdeps.github.deployment_protection_rule.ReviewState
+) -> gunbc.fleet.deployment_gate_answer.SentReview {
+  gunbc.fleet.deployment_gate_answer.SentReview {
+    method: extdeps.ietf.http_semantics.POST,
     path: path,
-    body: DeploymentProtectionRuleReview { environment_name: environment_name, state: state, comment: Absent },
+    body: extdeps.github.deployment_protection_rule.DeploymentProtectionRuleReview { environment_name: environment_name, state: state, comment: std.optional.Absent },
   }
 }
 
 type Through
-  = ChainStopped { outcome: GateAnswerOutcome }
-  | ChainAdmitted { admission: BrokerAdmission, next: SentRequest }
+  = ChainStopped { outcome: gunbc.fleet.deployment_gate_answer.GateAnswerOutcome }
+  | ChainAdmitted { admission: gunbc.auth.deployment_gate_authorization.BrokerAdmission, next: gunbc.fleet.deployment_gate_answer.SentRequest }
 
 fn through_broker(
-  boundary: DeploymentGateBoundary,
-  claim: GateRequestClaim,
-  run: WorkflowRunRecord,
-  wait: PendingDeploymentWait,
-  decision: ProposedDecision,
-  installation_read: InstallationReadResponse,
-  rule_read: RuleReadResponse
+  boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary,
+  claim: gunbc.auth.deployment_gate_authorization.GateRequestClaim,
+  run: extdeps.github.actions_runs.WorkflowRunRecord,
+  wait: extdeps.github.deployment_protection_rule.PendingDeploymentWait,
+  decision: gunbc.auth.approval_capability.ProposedDecision,
+  installation_read: gunbc.fleet.deployment_gate_answer.InstallationReadResponse,
+  rule_read: gunbc.fleet.deployment_gate_answer.RuleReadResponse
 ) -> Through {
-  match begin_phase(boundary: boundary, claim: claim) {
-    BeginStopped { outcome: o } => ChainStopped { outcome: o }
-    Begun { next: _ } =>
-      match installation_phase(boundary: boundary, response: installation_read, claim: installation_claim) {
-        InstallationStopped { outcome: o } => ChainStopped { outcome: o }
-        InstallationEstablished { observed: observed, next: _ } =>
-          match ownership_phase(boundary: boundary, response: rule_read, observed: observed) {
-            OwnershipStopped { outcome: o } => ChainStopped { outcome: o }
-            OwnershipEstablished { ownership: ownership } =>
-              match broker_phase(
+  match gunbc.fleet.deployment_gate_answer.begin_phase(boundary: boundary, claim: claim) {
+    gunbc.fleet.deployment_gate_answer.BeginStopped { outcome: o } => ChainStopped { outcome: o }
+    gunbc.fleet.deployment_gate_answer.Begun { next: _ } =>
+      match gunbc.fleet.deployment_gate_answer.installation_phase(boundary: boundary, response: installation_read, claim: installation_claim) {
+        gunbc.fleet.deployment_gate_answer.InstallationStopped { outcome: o } => ChainStopped { outcome: o }
+        gunbc.fleet.deployment_gate_answer.InstallationEstablished { observed: observed, next: _ } =>
+          match gunbc.fleet.deployment_gate_answer.ownership_phase(boundary: boundary, response: rule_read, observed: observed) {
+            gunbc.fleet.deployment_gate_answer.OwnershipStopped { outcome: o } => ChainStopped { outcome: o }
+            gunbc.fleet.deployment_gate_answer.OwnershipEstablished { ownership: ownership } =>
+              match gunbc.fleet.deployment_gate_answer.broker_phase(
                 boundary: boundary,
                 claim: claim,
                 wait: wait,
@@ -296,8 +184,8 @@ fn through_broker(
                 capability: capability_for(decision: decision),
                 ownership: ownership
               ) {
-                BrokerStopped { outcome: o } => ChainStopped { outcome: o }
-                BrokerAdmittedTo { admission: a, next: n } => ChainAdmitted { admission: a, next: n }
+                gunbc.fleet.deployment_gate_answer.BrokerStopped { outcome: o } => ChainStopped { outcome: o }
+                gunbc.fleet.deployment_gate_answer.BrokerAdmittedTo { admission: a, next: n } => ChainAdmitted { admission: a, next: n }
               }
           }
       }
@@ -305,17 +193,17 @@ fn through_broker(
 }
 
 fn drive(
-  boundary: DeploymentGateBoundary,
-  protection_read: ProtectionReadResponse,
-  claim: GateRequestClaim,
-  run: WorkflowRunRecord,
-  wait: PendingDeploymentWait,
-  decision: ProposedDecision,
-  installation_read: InstallationReadResponse,
-  rule_read: RuleReadResponse,
-  sent_override: SentReview?,
-  status: HttpStatus
-) -> GateAnswerOutcome {
+  boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary,
+  protection_read: gunbc.fleet.deployment_gate_answer.ProtectionReadResponse,
+  claim: gunbc.auth.deployment_gate_authorization.GateRequestClaim,
+  run: extdeps.github.actions_runs.WorkflowRunRecord,
+  wait: extdeps.github.deployment_protection_rule.PendingDeploymentWait,
+  decision: gunbc.auth.approval_capability.ProposedDecision,
+  installation_read: gunbc.fleet.deployment_gate_answer.InstallationReadResponse,
+  rule_read: gunbc.fleet.deployment_gate_answer.RuleReadResponse,
+  sent_override: gunbc.fleet.deployment_gate_answer.SentReview?,
+  status: std.types.HttpStatus
+) -> gunbc.fleet.deployment_gate_answer.GateAnswerOutcome {
   match through_broker(
     boundary: boundary,
     claim: claim,
@@ -327,15 +215,15 @@ fn drive(
   ) {
     ChainStopped { outcome: o } => o
     ChainAdmitted { admission: a, next: _ } =>
-      match protection_phase(boundary: boundary, response: protection_read, admission: a) {
-        ProtectionStopped { outcome: o } => o
-        ProtectionCleared { request: request } =>
-          review_phase(
+      match gunbc.fleet.deployment_gate_answer.protection_phase(boundary: boundary, response: protection_read, admission: a) {
+        gunbc.fleet.deployment_gate_answer.ProtectionStopped { outcome: o } => o
+        gunbc.fleet.deployment_gate_answer.ProtectionCleared { request: request } =>
+          gunbc.fleet.deployment_gate_answer.review_phase(
             request: request,
-            response: ReviewResponse {
+            response: gunbc.fleet.deployment_gate_answer.ReviewResponse {
               sent: match sent_override {
-                Present { value: v } => v
-                Absent => SentReview { method: request.method, path: request.path, body: request.body }
+                std.optional.Present { value: v } => v
+                std.optional.Absent => gunbc.fleet.deployment_gate_answer.SentReview { method: request.method, path: request.path, body: request.body }
               },
               status: status,
             },
@@ -346,16 +234,16 @@ fn drive(
 }
 
 fn route(
-  boundary: DeploymentGateBoundary,
-  protection_read: ProtectionReadResponse,
-  claim: GateRequestClaim,
-  run: WorkflowRunRecord,
-  wait: PendingDeploymentWait,
-  decision: ProposedDecision,
-  installation_read: InstallationReadResponse,
-  rule_read: RuleReadResponse,
-  sent_override: SentReview?
-) -> GateAnswerOutcome {
+  boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary,
+  protection_read: gunbc.fleet.deployment_gate_answer.ProtectionReadResponse,
+  claim: gunbc.auth.deployment_gate_authorization.GateRequestClaim,
+  run: extdeps.github.actions_runs.WorkflowRunRecord,
+  wait: extdeps.github.deployment_protection_rule.PendingDeploymentWait,
+  decision: gunbc.auth.approval_capability.ProposedDecision,
+  installation_read: gunbc.fleet.deployment_gate_answer.InstallationReadResponse,
+  rule_read: gunbc.fleet.deployment_gate_answer.RuleReadResponse,
+  sent_override: gunbc.fleet.deployment_gate_answer.SentReview?
+) -> gunbc.fleet.deployment_gate_answer.GateAnswerOutcome {
   drive(
     boundary: boundary,
     protection_read: protection_read,
@@ -370,9 +258,9 @@ fn route(
   )
 }
 
-fn honest_route(run_id: GitHubWorkflowRunId, decision: ProposedDecision) -> GateAnswerOutcome {
+fn honest_route(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, decision: gunbc.auth.approval_capability.ProposedDecision) -> gunbc.fleet.deployment_gate_answer.GateAnswerOutcome {
   route(
-    boundary: srv1_deployment_gate_boundary,
+    boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
     protection_read: protection_with(reviewers: false),
     claim: claim_for(run_id: run_id, environment: gated_env),
     run: in_flight_run(run_id: run_id),
@@ -380,317 +268,317 @@ fn honest_route(run_id: GitHubWorkflowRunId, decision: ProposedDecision) -> Gate
     decision: decision,
     installation_read: honest_installation_read,
     rule_read: honest_rule_read(),
-    sent_override: Absent
+    sent_override: std.optional.Absent
   )
 }
 
 test fn the_honest_wire_facts_are_answered_with_a_receipt_from_the_mint() -> Bool {
-  (match honest_route(run_id: run_a, decision: ProposeApprove) {
-     Answered { receipt: r } =>
+  (match honest_route(run_id: run_a, decision: gunbc.auth.approval_capability.ProposeApprove) {
+     gunbc.fleet.deployment_gate_answer.Answered { receipt: r } =>
        r.run_id.value == 35447067113
          && r.environment_name == gated_env
-         && r.state == Approved
+         && r.state == extdeps.github.deployment_protection_rule.Approved
          && r.rule_id.value == 900000001
          && r.installation_id.value == 888800001
-     Waiting { reason: _ } => false
-     BrokerDeclined { because: _ } => false
+     gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+     gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
    })
-  && (match honest_route(run_id: run_b, decision: ProposeDeny) {
-        Answered { receipt: r } => r.run_id.value == 35447067114 && r.state == Rejected
-        Waiting { reason: _ } => false
-        BrokerDeclined { because: _ } => false
+  && (match honest_route(run_id: run_b, decision: gunbc.auth.approval_capability.ProposeDeny) {
+        gunbc.fleet.deployment_gate_answer.Answered { receipt: r } => r.run_id.value == 35447067114 && r.state == extdeps.github.deployment_protection_rule.Rejected
+        gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+        gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
       })
 }
 
 test fn a_forged_binding_yields_no_receipt_and_waits() -> Bool {
   (match route(
-     boundary: srv1_deployment_gate_boundary,
+     boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
      protection_read: protection_with(reviewers: false),
      claim: claim_for(run_id: run_a, environment: gated_env),
      run: in_flight_run(run_id: run_a),
      wait: wait_for_environment(environment_name: gated_env),
-     decision: ProposeApprove,
-     installation_read: InstallationReadResponse {
+     decision: gunbc.auth.approval_capability.ProposeApprove,
+     installation_read: (gunbc.fleet.deployment_gate_answer.InstallationReadResponse {
        sent: honest_installation_read.sent,
        status: 200,
-       wire: InstallationWireFields {
-         id: Present { value: 777 },
-         app_id: Present { value: 1900000001 },
-         app_slug: Present { value: "gunbc-deployment-gate" },
-       },
-     },
+       wire: (extdeps.github.deployment_protection_rule.InstallationWireFields {
+         id: (std.optional.Present { value: 777 }),
+         app_id: (std.optional.Present { value: 1900000001 }),
+         app_slug: (std.optional.Present { value: "gunbc-deployment-gate" }),
+       }),
+     }),
      rule_read: honest_rule_read(),
-     sent_override: Absent
+     sent_override: std.optional.Absent
    ) {
-     Waiting { reason: InstallationNotObserved { because: _ } } => true
-     Waiting { reason: _ } => false
-     Answered { receipt: _ } => false
-     BrokerDeclined { because: _ } => false
+     gunbc.fleet.deployment_gate_answer.Waiting { reason: gunbc.fleet.deployment_gate_answer.InstallationNotObserved { because: _ } } => true
+     gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+     gunbc.fleet.deployment_gate_answer.Answered { receipt: _ } => false
+     gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
    })
   && (match route(
-        boundary: srv1_deployment_gate_boundary,
+        boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
         protection_read: protection_with(reviewers: false),
         claim: claim_for(run_id: run_a, environment: gated_env),
         run: in_flight_run(run_id: run_a),
         wait: wait_for_environment(environment_name: gated_env),
-        decision: ProposeApprove,
+        decision: gunbc.auth.approval_capability.ProposeApprove,
         installation_read: honest_installation_read,
-        rule_read: rule_read_with(rule_row_id: 900000001, row_app: GitHubAppId { value: 2222222222 }),
-        sent_override: Absent
+        rule_read: rule_read_with(rule_row_id: 900000001, row_app: (extdeps.github.app.GitHubAppId { value: 2222222222 })),
+        sent_override: std.optional.Absent
       ) {
-        Waiting { reason: RuleOwnershipNotObserved { because: _ } } => true
-        Waiting { reason: _ } => false
-        Answered { receipt: _ } => false
-        BrokerDeclined { because: _ } => false
+        gunbc.fleet.deployment_gate_answer.Waiting { reason: gunbc.fleet.deployment_gate_answer.RuleOwnershipNotObserved { because: _ } } => true
+        gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+        gunbc.fleet.deployment_gate_answer.Answered { receipt: _ } => false
+        gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
       })
   && (match route(
-        boundary: srv1_deployment_gate_boundary,
+        boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
         protection_read: protection_with(reviewers: false),
         claim: claim_for(run_id: run_a, environment: gated_env),
         run: in_flight_run(run_id: run_a),
         wait: wait_for_environment(environment_name: gated_env),
-        decision: ProposeApprove,
+        decision: gunbc.auth.approval_capability.ProposeApprove,
         installation_read: honest_installation_read,
         rule_read: rule_read_with(rule_row_id: 900000042, row_app: app_id),
-        sent_override: Absent
+        sent_override: std.optional.Absent
       ) {
-        Waiting { reason: ReviewNotAccepted { because: _ } } => true
-        Waiting { reason: _ } => false
-        Answered { receipt: _ } => false
-        BrokerDeclined { because: _ } => false
+        gunbc.fleet.deployment_gate_answer.Waiting { reason: gunbc.fleet.deployment_gate_answer.ReviewNotAccepted { because: _ } } => true
+        gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+        gunbc.fleet.deployment_gate_answer.Answered { receipt: _ } => false
+        gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
       })
   && (match route(
-        boundary: srv1_deployment_gate_boundary,
+        boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
         protection_read: protection_with(reviewers: false),
         claim: claim_for(run_id: run_a, environment: gated_env),
         run: in_flight_run(run_id: run_a),
         wait: wait_for_environment(environment_name: gated_env),
-        decision: ProposeApprove,
-        installation_read: InstallationReadResponse {
-          sent: SentRequest { method: GET, path: "/repos/gunb-ai/someone-elses-fork/installation" },
+        decision: gunbc.auth.approval_capability.ProposeApprove,
+        installation_read: (gunbc.fleet.deployment_gate_answer.InstallationReadResponse {
+          sent: (gunbc.fleet.deployment_gate_answer.SentRequest { method: extdeps.ietf.http_semantics.GET, path: "/repos/gunb-ai/someone-elses-fork/installation" }),
           status: 200,
           wire: honest_installation_read.wire,
-        },
+        }),
         rule_read: honest_rule_read(),
-        sent_override: Absent
+        sent_override: std.optional.Absent
       ) {
-        Waiting { reason: ReadWasNotTheRoute { route: InstallationRoute, expected: _, sent: _ } } => true
-        Waiting { reason: _ } => false
-        Answered { receipt: _ } => false
-        BrokerDeclined { because: _ } => false
+        gunbc.fleet.deployment_gate_answer.Waiting { reason: gunbc.fleet.deployment_gate_answer.ReadWasNotTheRoute { route: gunbc.fleet.deployment_gate_answer.InstallationRoute, expected: _, sent: _ } } => true
+        gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+        gunbc.fleet.deployment_gate_answer.Answered { receipt: _ } => false
+        gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
       })
 }
 
 test fn a_run_record_for_another_run_is_refused_before_the_mint() -> Bool {
   match route(
-    boundary: srv1_deployment_gate_boundary,
+    boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
     protection_read: protection_with(reviewers: false),
     claim: claim_for(run_id: run_a, environment: gated_env),
     run: in_flight_run(run_id: run_b),
     wait: wait_for_environment(environment_name: gated_env),
-    decision: ProposeApprove,
+    decision: gunbc.auth.approval_capability.ProposeApprove,
     installation_read: honest_installation_read,
     rule_read: honest_rule_read(),
-    sent_override: Absent
+    sent_override: std.optional.Absent
   ) {
-    BrokerDeclined { because: RecordRunIdIsNotTheFiledRun { record_run_id: _, filed_run_id: _ } } => true
-    BrokerDeclined { because: _ } => false
-    Waiting { reason: _ } => false
-    Answered { receipt: _ } => false
+    gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: gunbc.auth.deployment_gate_authorization.RecordRunIdIsNotTheFiledRun { record_run_id: _, filed_run_id: _ } } => true
+    gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
+    gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+    gunbc.fleet.deployment_gate_answer.Answered { receipt: _ } => false
   }
 }
 
 test fn a_crossed_environment_is_refused_by_the_mint_and_by_the_admission() -> Bool {
   (match route(
-     boundary: srv1_deployment_gate_boundary,
+     boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
      protection_read: protection_with(reviewers: false),
      claim: claim_for(run_id: run_a, environment: sibling_env),
      run: in_flight_run(run_id: run_a),
      wait: wait_for_environment(environment_name: sibling_env),
-     decision: ProposeApprove,
+     decision: gunbc.auth.approval_capability.ProposeApprove,
      installation_read: honest_installation_read,
      rule_read: honest_rule_read(),
-     sent_override: Absent
+     sent_override: std.optional.Absent
    ) {
-     Waiting { reason: ClaimNamesAnotherEnvironment { claimed: c, boundary: b } } => c == sibling_env && b == gated_env
-     Waiting { reason: _ } => false
-     BrokerDeclined { because: _ } => false
-     Answered { receipt: _ } => false
+     gunbc.fleet.deployment_gate_answer.Waiting { reason: gunbc.fleet.deployment_gate_answer.ClaimNamesAnotherEnvironment { claimed: c, boundary: b } } => c == sibling_env && b == gated_env
+     gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+     gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
+     gunbc.fleet.deployment_gate_answer.Answered { receipt: _ } => false
    })
-  && (match honest_route(run_id: run_a, decision: ProposeApprove) {
-        Answered { receipt: approve } => match honest_route(run_id: run_b, decision: ProposeDeny) {
-          Answered { receipt: reject } =>
-            match admit_reviewer_removal(
-              approved: Present { value: approve },
-              rejected: Present { value: reject },
+  && (match honest_route(run_id: run_a, decision: gunbc.auth.approval_capability.ProposeApprove) {
+        gunbc.fleet.deployment_gate_answer.Answered { receipt: approve } => match honest_route(run_id: run_b, decision: gunbc.auth.approval_capability.ProposeDeny) {
+          gunbc.fleet.deployment_gate_answer.Answered { receipt: reject } =>
+            match gunbc.auth.deployment_gate_authorization.admit_reviewer_removal(
+              approved: (std.optional.Present { value: approve }),
+              rejected: (std.optional.Present { value: reject }),
               boundary: sibling_boundary
             ) {
-              RemovalRefused {
-                missing: TrialArmIsOnAnotherEnvironment { arm: ApprovingArm, arm_environment: _, expected_environment: _ },
+              gunbc.auth.deployment_gate_authorization.RemovalRefused {
+                missing: gunbc.auth.deployment_gate_authorization.TrialArmIsOnAnotherEnvironment { arm: gunbc.auth.deployment_gate_authorization.ApprovingArm, arm_environment: _, expected_environment: _ },
               } => true
-              RemovalRefused { missing: _ } => false
-              RemovalAdmitted { evidence: _ } => false
+              gunbc.auth.deployment_gate_authorization.RemovalRefused { missing: _ } => false
+              gunbc.auth.deployment_gate_authorization.RemovalAdmitted { evidence: _ } => false
             }
-          Waiting { reason: _ } => false
-          BrokerDeclined { because: _ } => false
+          gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+          gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
         }
-        Waiting { reason: _ } => false
-        BrokerDeclined { because: _ } => false
+        gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+        gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
       })
 }
 
 test fn a_wait_naming_another_environment_is_declined_by_the_broker_with_its_typed_arm() -> Bool {
   match route(
-    boundary: srv1_deployment_gate_boundary,
+    boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
     protection_read: protection_with(reviewers: false),
     claim: claim_for(run_id: run_a, environment: gated_env),
     run: in_flight_run(run_id: run_a),
     wait: wait_for_environment(environment_name: sibling_env),
-    decision: ProposeApprove,
+    decision: gunbc.auth.approval_capability.ProposeApprove,
     installation_read: honest_installation_read,
     rule_read: honest_rule_read(),
-    sent_override: Absent
+    sent_override: std.optional.Absent
   ) {
-    BrokerDeclined {
-      because: WaitNamesAnotherEnvironment { waiting_environment: w, filed_environment: f },
+    gunbc.fleet.deployment_gate_answer.BrokerDeclined {
+      because: gunbc.auth.deployment_gate_authorization.WaitNamesAnotherEnvironment { waiting_environment: w, filed_environment: f },
     } => w == sibling_env && f == gated_env
-    BrokerDeclined { because: _ } => false
-    Waiting { reason: _ } => false
-    Answered { receipt: _ } => false
+    gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
+    gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+    gunbc.fleet.deployment_gate_answer.Answered { receipt: _ } => false
   }
 }
 
 test fn an_operator_denial_is_answered_with_a_rejected_receipt_and_a_rejected_review_body() -> Bool {
-  (match honest_route(run_id: run_a, decision: ProposeDeny) {
-     Answered { receipt: r } => r.state == Rejected && r.run_id.value == 35447067113 && r.environment_name == gated_env
-     Waiting { reason: _ } => false
-     BrokerDeclined { because: _ } => false
+  (match honest_route(run_id: run_a, decision: gunbc.auth.approval_capability.ProposeDeny) {
+     gunbc.fleet.deployment_gate_answer.Answered { receipt: r } => r.state == extdeps.github.deployment_protection_rule.Rejected && r.run_id.value == 35447067113 && r.environment_name == gated_env
+     gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+     gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
    })
 }
 
 test fn a_rule_read_sent_to_another_environment_is_not_the_route() -> Bool {
   match route(
-    boundary: srv1_deployment_gate_boundary,
+    boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
     protection_read: protection_with(reviewers: false),
     claim: claim_for(run_id: run_a, environment: gated_env),
     run: in_flight_run(run_id: run_a),
     wait: wait_for_environment(environment_name: gated_env),
-    decision: ProposeApprove,
+    decision: gunbc.auth.approval_capability.ProposeApprove,
     installation_read: honest_installation_read,
     rule_read: rule_read_at(
       path: "/repos/gunb-ai/gunbc/environments/gcp-iam-bootstrap/deployment_protection_rules",
       rule_row_id: 900000001,
       row_app: app_id
     ),
-    sent_override: Absent
+    sent_override: std.optional.Absent
   ) {
-    Waiting { reason: ReadWasNotTheRoute { route: EnabledRuleRoute, expected: _, sent: _ } } => true
-    Waiting { reason: _ } => false
-    BrokerDeclined { because: _ } => false
-    Answered { receipt: _ } => false
+    gunbc.fleet.deployment_gate_answer.Waiting { reason: gunbc.fleet.deployment_gate_answer.ReadWasNotTheRoute { route: gunbc.fleet.deployment_gate_answer.EnabledRuleRoute, expected: _, sent: _ } } => true
+    gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+    gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
+    gunbc.fleet.deployment_gate_answer.Answered { receipt: _ } => false
   }
 }
 
 test fn a_review_response_recorded_against_another_runs_path_is_not_the_route() -> Bool {
   match route(
-    boundary: srv1_deployment_gate_boundary,
+    boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
     protection_read: protection_with(reviewers: false),
     claim: claim_for(run_id: run_a, environment: gated_env),
     run: in_flight_run(run_id: run_a),
     wait: wait_for_environment(environment_name: gated_env),
-    decision: ProposeApprove,
+    decision: gunbc.auth.approval_capability.ProposeApprove,
     installation_read: honest_installation_read,
     rule_read: honest_rule_read(),
-    sent_override: Present { value: review_sent(path: review_path_for(run_id: run_b), environment_name: gated_env, state: Approved) }
+    sent_override: (std.optional.Present { value: review_sent(path: review_path_for(run_id: run_b), environment_name: gated_env, state: extdeps.github.deployment_protection_rule.Approved) })
   ) {
-    Waiting { reason: ReadWasNotTheRoute { route: ReviewRoute, expected: _, sent: _ } } => true
-    Waiting { reason: _ } => false
-    BrokerDeclined { because: _ } => false
-    Answered { receipt: _ } => false
+    gunbc.fleet.deployment_gate_answer.Waiting { reason: gunbc.fleet.deployment_gate_answer.ReadWasNotTheRoute { route: gunbc.fleet.deployment_gate_answer.ReviewRoute, expected: _, sent: _ } } => true
+    gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+    gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
+    gunbc.fleet.deployment_gate_answer.Answered { receipt: _ } => false
   }
 }
 
 test fn while_required_reviewers_stand_the_route_only_waits() -> Bool {
   (match route(
-    boundary: srv1_deployment_gate_boundary,
+    boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
     protection_read: protection_with(reviewers: true),
     claim: claim_for(run_id: run_a, environment: gated_env),
     run: in_flight_run(run_id: run_a),
     wait: wait_for_environment(environment_name: gated_env),
-    decision: ProposeApprove,
+    decision: gunbc.auth.approval_capability.ProposeApprove,
     installation_read: honest_installation_read,
     rule_read: honest_rule_read(),
-    sent_override: Absent
+    sent_override: std.optional.Absent
   ) {
-    Waiting { reason: ReviewNotCleared { because: ProtectionStillRequiresReviewers } } => true
-    Waiting { reason: _ } => false
-    Answered { receipt: _ } => false
-    BrokerDeclined { because: _ } => false
+    gunbc.fleet.deployment_gate_answer.Waiting { reason: gunbc.fleet.deployment_gate_answer.ReviewNotCleared { because: gunbc.auth.deployment_gate_authorization.ProtectionStillRequiresReviewers } } => true
+    gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+    gunbc.fleet.deployment_gate_answer.Answered { receipt: _ } => false
+    gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
   })
   && (match through_broker(
-        boundary: srv1_deployment_gate_boundary,
+        boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
         claim: claim_for(run_id: run_a, environment: gated_env),
         run: in_flight_run(run_id: run_a),
         wait: wait_for_environment(environment_name: gated_env),
-        decision: ProposeApprove,
+        decision: gunbc.auth.approval_capability.ProposeApprove,
         installation_read: honest_installation_read,
         rule_read: honest_rule_read()
       ) {
         ChainStopped { outcome: _ } => false
         ChainAdmitted { admission: a, next: _ } =>
-          match protection_phase(
-            boundary: srv1_deployment_gate_boundary,
+          match gunbc.fleet.deployment_gate_answer.protection_phase(
+            boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
             response: protection_with(reviewers: true),
             admission: a
           ) {
-            ProtectionStopped { outcome: Waiting { reason: ReviewNotCleared { because: ProtectionStillRequiresReviewers } } } => true
-            ProtectionStopped { outcome: _ } => false
-            ProtectionCleared { request: _ } => false
+            gunbc.fleet.deployment_gate_answer.ProtectionStopped { outcome: gunbc.fleet.deployment_gate_answer.Waiting { reason: gunbc.fleet.deployment_gate_answer.ReviewNotCleared { because: gunbc.auth.deployment_gate_authorization.ProtectionStillRequiresReviewers } } } => true
+            gunbc.fleet.deployment_gate_answer.ProtectionStopped { outcome: _ } => false
+            gunbc.fleet.deployment_gate_answer.ProtectionCleared { request: _ } => false
           }
       })
 }
 
 test fn a_sent_body_naming_the_sibling_environment_is_not_the_request() -> Bool {
   (match route(
-     boundary: srv1_deployment_gate_boundary,
+     boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
      protection_read: protection_with(reviewers: false),
      claim: claim_for(run_id: run_a, environment: gated_env),
      run: in_flight_run(run_id: run_a),
      wait: wait_for_environment(environment_name: gated_env),
-     decision: ProposeApprove,
+     decision: gunbc.auth.approval_capability.ProposeApprove,
      installation_read: honest_installation_read,
      rule_read: honest_rule_read(),
-     sent_override: Present { value: review_sent(path: review_path_for(run_id: run_a), environment_name: sibling_env, state: Approved) }
+     sent_override: (std.optional.Present { value: review_sent(path: review_path_for(run_id: run_a), environment_name: sibling_env, state: extdeps.github.deployment_protection_rule.Approved) })
    ) {
-     Waiting { reason: ReviewBodyWasNotTheRequest { expected: _, sent: _ } } => true
-     Waiting { reason: _ } => false
-     Answered { receipt: _ } => false
-     BrokerDeclined { because: _ } => false
+     gunbc.fleet.deployment_gate_answer.Waiting { reason: gunbc.fleet.deployment_gate_answer.ReviewBodyWasNotTheRequest { expected: _, sent: _ } } => true
+     gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+     gunbc.fleet.deployment_gate_answer.Answered { receipt: _ } => false
+     gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
    })
 }
 
 test fn a_deny_proposal_sent_as_approved_yields_no_receipt() -> Bool {
   match route(
-    boundary: srv1_deployment_gate_boundary,
+    boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
     protection_read: protection_with(reviewers: false),
     claim: claim_for(run_id: run_a, environment: gated_env),
     run: in_flight_run(run_id: run_a),
     wait: wait_for_environment(environment_name: gated_env),
-    decision: ProposeDeny,
+    decision: gunbc.auth.approval_capability.ProposeDeny,
     installation_read: honest_installation_read,
     rule_read: honest_rule_read(),
-    sent_override: Present { value: review_sent(path: review_path_for(run_id: run_a), environment_name: gated_env, state: Approved) }
+    sent_override: (std.optional.Present { value: review_sent(path: review_path_for(run_id: run_a), environment_name: gated_env, state: extdeps.github.deployment_protection_rule.Approved) })
   ) {
-    Waiting { reason: ReviewBodyWasNotTheRequest { expected: _, sent: _ } } => true
-    Waiting { reason: _ } => false
-    Answered { receipt: _ } => false
-    BrokerDeclined { because: _ } => false
+    gunbc.fleet.deployment_gate_answer.Waiting { reason: gunbc.fleet.deployment_gate_answer.ReviewBodyWasNotTheRequest { expected: _, sent: _ } } => true
+    gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+    gunbc.fleet.deployment_gate_answer.Answered { receipt: _ } => false
+    gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
   }
 }
 
 test fn a_protection_response_naming_another_environment_waits_with_its_own_refusal() -> Bool {
   match route(
-    boundary: srv1_deployment_gate_boundary,
+    boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
     protection_read: protection_read_of(
       named: sibling_env as String,
       reviewers: false,
@@ -700,27 +588,27 @@ test fn a_protection_response_naming_another_environment_waits_with_its_own_refu
     claim: claim_for(run_id: run_a, environment: gated_env),
     run: in_flight_run(run_id: run_a),
     wait: wait_for_environment(environment_name: gated_env),
-    decision: ProposeApprove,
+    decision: gunbc.auth.approval_capability.ProposeApprove,
     installation_read: honest_installation_read,
     rule_read: honest_rule_read(),
-    sent_override: Absent
+    sent_override: std.optional.Absent
   ) {
-    Waiting {
-      reason: ProtectionNotEstablished {
-        because: ProtectionResponseNamedAnotherEnvironment { requested_environment: r, named_in_response: n },
+    gunbc.fleet.deployment_gate_answer.Waiting {
+      reason: gunbc.fleet.deployment_gate_answer.ProtectionNotEstablished {
+        because: gunbc.auth.deployment_gate_authorization.ProtectionResponseNamedAnotherEnvironment { requested_environment: r, named_in_response: n },
       },
     } => r == gated_env && n == (sibling_env as String)
-    Waiting { reason: _ } => false
-    BrokerDeclined { because: _ } => false
-    Answered { receipt: _ } => false
+    gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+    gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
+    gunbc.fleet.deployment_gate_answer.Answered { receipt: _ } => false
   }
 }
 
 test fn a_protection_read_from_another_route_is_not_the_route() -> Bool {
   match route(
-    boundary: srv1_deployment_gate_boundary,
+    boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
     protection_read: protection_read_of(
-      named: srv1_production_environment_name as String,
+      named: gunbc.auth.github_deployment_environment.srv1_production_environment_name as String,
       reviewers: false,
       path: "/repos/gunb-ai/gunbc/environments/gcp-iam-bootstrap",
       status: 200
@@ -728,23 +616,23 @@ test fn a_protection_read_from_another_route_is_not_the_route() -> Bool {
     claim: claim_for(run_id: run_a, environment: gated_env),
     run: in_flight_run(run_id: run_a),
     wait: wait_for_environment(environment_name: gated_env),
-    decision: ProposeApprove,
+    decision: gunbc.auth.approval_capability.ProposeApprove,
     installation_read: honest_installation_read,
     rule_read: honest_rule_read(),
-    sent_override: Absent
+    sent_override: std.optional.Absent
   ) {
-    Waiting { reason: ReadWasNotTheRoute { route: EnvironmentRoute, expected: _, sent: _ } } => true
-    Waiting { reason: _ } => false
-    BrokerDeclined { because: _ } => false
-    Answered { receipt: _ } => false
+    gunbc.fleet.deployment_gate_answer.Waiting { reason: gunbc.fleet.deployment_gate_answer.ReadWasNotTheRoute { route: gunbc.fleet.deployment_gate_answer.EnvironmentRoute, expected: _, sent: _ } } => true
+    gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+    gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
+    gunbc.fleet.deployment_gate_answer.Answered { receipt: _ } => false
   }
 }
 
 test fn a_protection_read_that_did_not_answer_waits() -> Bool {
   match route(
-    boundary: srv1_deployment_gate_boundary,
+    boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
     protection_read: protection_read_of(
-      named: srv1_production_environment_name as String,
+      named: gunbc.auth.github_deployment_environment.srv1_production_environment_name as String,
       reviewers: false,
       path: "/repos/gunb-ai/gunbc/environments/srv1-production",
       status: 404
@@ -752,42 +640,42 @@ test fn a_protection_read_that_did_not_answer_waits() -> Bool {
     claim: claim_for(run_id: run_a, environment: gated_env),
     run: in_flight_run(run_id: run_a),
     wait: wait_for_environment(environment_name: gated_env),
-    decision: ProposeApprove,
+    decision: gunbc.auth.approval_capability.ProposeApprove,
     installation_read: honest_installation_read,
     rule_read: honest_rule_read(),
-    sent_override: Absent
+    sent_override: std.optional.Absent
   ) {
-    Waiting { reason: EnvironmentReadDidNotAnswer { status: 404 } } => true
-    Waiting { reason: _ } => false
-    BrokerDeclined { because: _ } => false
-    Answered { receipt: _ } => false
+    gunbc.fleet.deployment_gate_answer.Waiting { reason: gunbc.fleet.deployment_gate_answer.EnvironmentReadDidNotAnswer { status: 404 } } => true
+    gunbc.fleet.deployment_gate_answer.Waiting { reason: _ } => false
+    gunbc.fleet.deployment_gate_answer.BrokerDeclined { because: _ } => false
+    gunbc.fleet.deployment_gate_answer.Answered { receipt: _ } => false
   }
 }
 
 test fn each_read_path_is_its_template_with_the_placeholders_filled() -> Bool {
-  (match installation_readback_path_built_for(owner: "gunb-ai", repo: "gunbc") {
-     BuiltRoutePathOk { path: p } => p == replace(replace(installation_readback_endpoint_path as String, "\{owner\}", "gunb-ai"), "\{repo\}", "gunbc")
-     BuiltRoutePathRefused { refusal: _, hostile_segment: _ } => false
+  (match extdeps.github.deployment_protection_rule.installation_readback_path_built_for(owner: "gunb-ai", repo: "gunbc") {
+     extdeps.github.deployment_protection_rule.BuiltRoutePathOk { path: p } => p == replace(replace(extdeps.github.deployment_protection_rule.installation_readback_endpoint_path as String, "\{owner\}", "gunb-ai"), "\{repo\}", "gunbc")
+     extdeps.github.deployment_protection_rule.BuiltRoutePathRefused { refusal: _, hostile_segment: _ } => false
    })
-  && (match enabled_rule_readback_path_built_for(owner: "gunb-ai", repo: "gunbc", environment_name: gated_env) {
-        BuiltRoutePathOk { path: p } =>
-          p == replace(replace(replace(enabled_rule_readback_endpoint_path as String, "\{owner\}", "gunb-ai"), "\{repo\}", "gunbc"), "\{environment_name\}", gated_env as String)
-        BuiltRoutePathRefused { refusal: _, hostile_segment: _ } => false
+  && (match extdeps.github.deployment_protection_rule.enabled_rule_readback_path_built_for(owner: "gunb-ai", repo: "gunbc", environment_name: gated_env) {
+        extdeps.github.deployment_protection_rule.BuiltRoutePathOk { path: p } =>
+          p == replace(replace(replace(extdeps.github.deployment_protection_rule.enabled_rule_readback_endpoint_path as String, "\{owner\}", "gunb-ai"), "\{repo\}", "gunbc"), "\{environment_name\}", gated_env as String)
+        extdeps.github.deployment_protection_rule.BuiltRoutePathRefused { refusal: _, hostile_segment: _ } => false
       })
-  && (match environment_protection_readback_path_built_for(owner: "gunb-ai", repo: "gunbc", environment_name: gated_env) {
-        BuiltRoutePathOk { path: p } =>
-          p == replace(replace(replace(environment_protection_readback_endpoint_path as String, "\{owner\}", "gunb-ai"), "\{repo\}", "gunbc"), "\{environment_name\}", gated_env as String)
-        BuiltRoutePathRefused { refusal: _, hostile_segment: _ } => false
+  && (match extdeps.github.deployment_protection_rule.environment_protection_readback_path_built_for(owner: "gunb-ai", repo: "gunbc", environment_name: gated_env) {
+        extdeps.github.deployment_protection_rule.BuiltRoutePathOk { path: p } =>
+          p == replace(replace(replace(extdeps.github.deployment_protection_rule.environment_protection_readback_endpoint_path as String, "\{owner\}", "gunb-ai"), "\{repo\}", "gunbc"), "\{environment_name\}", gated_env as String)
+        extdeps.github.deployment_protection_rule.BuiltRoutePathRefused { refusal: _, hostile_segment: _ } => false
       })
-  && (match installation_readback_path_built_for(owner: "gunb-ai", repo: "\{owner\}") {
-        BuiltRoutePathRefused { refusal: HostileSegment {  }, hostile_segment: RepoSegment { value: _ } } => true
-        BuiltRoutePathRefused { refusal: _, hostile_segment: _ } => false
-        BuiltRoutePathOk { path: _ } => false
+  && (match extdeps.github.deployment_protection_rule.installation_readback_path_built_for(owner: "gunb-ai", repo: "\{owner\}") {
+        extdeps.github.deployment_protection_rule.BuiltRoutePathRefused { refusal: extdeps.github.deployment_protection_rule.HostileSegment {  }, hostile_segment: extdeps.github.deployment_protection_rule.RepoSegment { value: _ } } => true
+        extdeps.github.deployment_protection_rule.BuiltRoutePathRefused { refusal: _, hostile_segment: _ } => false
+        extdeps.github.deployment_protection_rule.BuiltRoutePathOk { path: _ } => false
       })
 }
 
-data fork_boundary: DeploymentGateBoundary = DeploymentGateBoundary {
-  repository: Repository {
+data fork_boundary: gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary = gunbc.auth.deployment_gate_authorization.DeploymentGateBoundary {
+  repository: extdeps.github.github.Repository {
     owner: "gunb-ai",
     name: "someone-elses-fork",
     full_name: "gunb-ai/someone-elses-fork",
@@ -798,18 +686,18 @@ data fork_boundary: DeploymentGateBoundary = DeploymentGateBoundary {
 }
 
 test fn an_ownership_observed_for_another_repository_does_not_clear_the_review() -> Bool {
-  match installation_phase(
+  match gunbc.fleet.deployment_gate_answer.installation_phase(
     boundary: fork_boundary,
-    response: InstallationReadResponse {
-      sent: SentRequest { method: GET, path: "/repos/gunb-ai/someone-elses-fork/installation" },
+    response: (gunbc.fleet.deployment_gate_answer.InstallationReadResponse {
+      sent: (gunbc.fleet.deployment_gate_answer.SentRequest { method: extdeps.ietf.http_semantics.GET, path: "/repos/gunb-ai/someone-elses-fork/installation" }),
       status: 200,
       wire: honest_installation_read.wire,
-    },
+    }),
     claim: installation_claim
   ) {
-    InstallationStopped { outcome: _ } => false
-    InstallationEstablished { observed: observed, next: _ } =>
-      match ownership_phase(
+    gunbc.fleet.deployment_gate_answer.InstallationStopped { outcome: _ } => false
+    gunbc.fleet.deployment_gate_answer.InstallationEstablished { observed: observed, next: _ } =>
+      match gunbc.fleet.deployment_gate_answer.ownership_phase(
         boundary: fork_boundary,
         response: rule_read_at(
           path: "/repos/gunb-ai/someone-elses-fork/environments/srv1-production/deployment_protection_rules",
@@ -818,28 +706,28 @@ test fn an_ownership_observed_for_another_repository_does_not_clear_the_review()
         ),
         observed: observed
       ) {
-        OwnershipStopped { outcome: _ } => false
-        OwnershipEstablished { ownership: foreign } =>
-          match broker_phase(
-            boundary: srv1_deployment_gate_boundary,
+        gunbc.fleet.deployment_gate_answer.OwnershipStopped { outcome: _ } => false
+        gunbc.fleet.deployment_gate_answer.OwnershipEstablished { ownership: foreign } =>
+          match gunbc.fleet.deployment_gate_answer.broker_phase(
+            boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
             claim: claim_for(run_id: run_a, environment: gated_env),
             wait: wait_for_environment(environment_name: gated_env),
             run: in_flight_run(run_id: run_a),
-            capability: capability_for(decision: ProposeApprove),
+            capability: capability_for(decision: gunbc.auth.approval_capability.ProposeApprove),
             ownership: foreign
           ) {
-            BrokerStopped { outcome: _ } => false
-            BrokerAdmittedTo { admission: a, next: _ } =>
-              match protection_phase(
-                boundary: srv1_deployment_gate_boundary,
+            gunbc.fleet.deployment_gate_answer.BrokerStopped { outcome: _ } => false
+            gunbc.fleet.deployment_gate_answer.BrokerAdmittedTo { admission: a, next: _ } =>
+              match gunbc.fleet.deployment_gate_answer.protection_phase(
+                boundary: gunbc.auth.deployment_gate_authorization.srv1_deployment_gate_boundary,
                 response: protection_with(reviewers: false),
                 admission: a
               ) {
-                ProtectionStopped {
-                  outcome: Waiting { reason: ReviewNotCleared { because: OwnershipIsAboutAnotherBoundary { because: _ } } },
+                gunbc.fleet.deployment_gate_answer.ProtectionStopped {
+                  outcome: gunbc.fleet.deployment_gate_answer.Waiting { reason: gunbc.fleet.deployment_gate_answer.ReviewNotCleared { because: gunbc.auth.deployment_gate_authorization.OwnershipIsAboutAnotherBoundary { because: _ } } },
                 } => true
-                ProtectionStopped { outcome: _ } => false
-                ProtectionCleared { request: _ } => false
+                gunbc.fleet.deployment_gate_answer.ProtectionStopped { outcome: _ } => false
+                gunbc.fleet.deployment_gate_answer.ProtectionCleared { request: _ } => false
               }
           }
       }

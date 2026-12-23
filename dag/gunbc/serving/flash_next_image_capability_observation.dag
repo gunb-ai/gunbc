@@ -1,12 +1,7 @@
 module gunbc.serving.flash_next_image_capability_observation
 
-import std.types { Bool, List, NonEmptyStr }
-import std.nat { Nat }
-import std.measure { ByteSize, byte_size }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
 
-data image_capability_read_obligation: NonEmptyStr = "Re-read ghcr.io/local-inference-lab/vllm@sha256:751ee72beb242b163e1124b2e0b825a509e20bacaf1423f467d65f6b8b664bc7: its build arch lists (b12x sm120/sm121; FlashInfer wheel sm120-only; vLLM compiled kernels sm_80/sm_90/sm_120a plus PTX sm_80/sm_90) and the quoted engine errors (PLE format 'nvfp4' requires the b12x execution backend; Qwen4Exp QSA requires a BF16 main KV cache). These are the operator's and a peer session's reports of that image, not a read by this repository; no H200 or B200 run has executed the Hopper or sm100 rows." as NonEmptyStr
+data image_capability_read_obligation: std.types.NonEmptyStr = "Re-read ghcr.io/local-inference-lab/vllm@sha256:751ee72beb242b163e1124b2e0b825a509e20bacaf1423f467d65f6b8b664bc7: its build arch lists (b12x sm120/sm121; FlashInfer wheel sm120-only; vLLM compiled kernels sm_80/sm_90/sm_120a plus PTX sm_80/sm_90) and the quoted engine errors (PLE format 'nvfp4' requires the b12x execution backend; Qwen4Exp QSA requires a BF16 main KV cache). These are the operator's and a peer session's reports of that image, not a read by this repository; no H200 or B200 run has executed the Hopper or sm100 rows." as std.types.NonEmptyStr
 
 type ImageGpuArch = Sm90 | Sm100 | Sm120
 
@@ -21,14 +16,14 @@ type ImageCapability
 
 type CapabilityAvailability
   = BuiltIn
-  | NotBuilt { evidence: NonEmptyStr }
+  | NotBuilt { evidence: std.types.NonEmptyStr }
   | JitIfCompiles { fallback: ImageCapability }
 
 type ImageCapabilityObservation {
   arch: ImageGpuArch
   capability: ImageCapability
   availability: CapabilityAvailability
-  standing: CitedFigureStanding
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
 fn image_observation(arch: ImageGpuArch, capability: ImageCapability, availability: CapabilityAvailability) -> ImageCapabilityObservation {
@@ -36,17 +31,17 @@ fn image_observation(arch: ImageGpuArch, capability: ImageCapability, availabili
     arch: arch,
     capability: capability,
     availability: availability,
-    standing: TranscribedUncited { read_obligation: image_capability_read_obligation },
+    standing: extdeps.external_authority.TranscribedUncited { read_obligation: image_capability_read_obligation },
   }
 }
 
-data b12x_sm120_only: NonEmptyStr = "b12x kernels are built only for sm120/sm121; compiled vLLM kernels are sm_80/sm_90/sm_120a" as NonEmptyStr
-data flashinfer_sm120_only: NonEmptyStr = "the FlashInfer wheel in the image is sm120-only" as NonEmptyStr
-data csf_needs_b12x: NonEmptyStr = "the CSF checkpoint requires the b12x execution backend" as NonEmptyStr
-data ple_needs_b12x: NonEmptyStr = "vLLM: PLE format 'nvfp4' requires the b12x execution backend (the PLE table must be re-expressed as BF16 off sm120)" as NonEmptyStr
-data fp8_kv_needs_b12x: NonEmptyStr = "Qwen4Exp QSA requires a BF16 main KV cache off the b12x path; FP8 KV is b12x/sm120-only" as NonEmptyStr
+data b12x_sm120_only: std.types.NonEmptyStr = "b12x kernels are built only for sm120/sm121; compiled vLLM kernels are sm_80/sm_90/sm_120a" as std.types.NonEmptyStr
+data flashinfer_sm120_only: std.types.NonEmptyStr = "the FlashInfer wheel in the image is sm120-only" as std.types.NonEmptyStr
+data csf_needs_b12x: std.types.NonEmptyStr = "the CSF checkpoint requires the b12x execution backend" as std.types.NonEmptyStr
+data ple_needs_b12x: std.types.NonEmptyStr = "vLLM: PLE format 'nvfp4' requires the b12x execution backend (the PLE table must be re-expressed as BF16 off sm120)" as std.types.NonEmptyStr
+data fp8_kv_needs_b12x: std.types.NonEmptyStr = "Qwen4Exp QSA requires a BF16 main KV cache off the b12x path; FP8 KV is b12x/sm120-only" as std.types.NonEmptyStr
 
-data flash_next_image_observations: List<ImageCapabilityObservation> = [
+data flash_next_image_observations: std.types.List<ImageCapabilityObservation> = [
   image_observation(arch: Sm120, capability: B12xKernels, availability: BuiltIn),
   image_observation(arch: Sm120, capability: FlashInferNativeFp4Moe, availability: BuiltIn),
   image_observation(arch: Sm120, capability: CsfCheckpointLoad, availability: BuiltIn),
@@ -88,7 +83,7 @@ fn image_capability_eq(a: ImageCapability, b: ImageCapability) -> Bool {
   }
 }
 
-fn image_capability_availability(rows: List<ImageCapabilityObservation>, arch: ImageGpuArch, capability: ImageCapability) -> CapabilityAvailability? {
+fn image_capability_availability(rows: std.types.List<ImageCapabilityObservation>, arch: ImageGpuArch, capability: ImageCapability) -> CapabilityAvailability? {
   let hits = rows |> filter(r => image_arch_eq(a: r.arch, b: arch) && image_capability_eq(a: r.capability, b: capability))
   if count(hits) == 1 {
     fold(hits, init: none, f: (_acc, r) => Present { value: r.availability })
@@ -104,17 +99,17 @@ fn availability_is_built(a: CapabilityAvailability?) -> Bool {
   }
 }
 
-fn image_main_kv_element_bytes(rows: List<ImageCapabilityObservation>, arch: ImageGpuArch) -> ByteSize? {
+fn image_main_kv_element_bytes(rows: std.types.List<ImageCapabilityObservation>, arch: ImageGpuArch) -> std.measure.ByteSize? {
   match image_capability_availability(rows: rows, arch: arch, capability: Fp8MainKvCache) {
     Present { value: v } => match v {
-      BuiltIn => Present { value: byte_size(count: 1) }
-      NotBuilt { evidence: _ } => Present { value: byte_size(count: 2) }
+      BuiltIn => Present { value: std.measure.byte_size(count: 1) }
+      NotBuilt { evidence: _ } => Present { value: std.measure.byte_size(count: 2) }
       JitIfCompiles { fallback: _ } => none
     }
     none => none
   }
 }
 
-data flash_next_image_observation_frontier: DissolutionCondition = unbound_dissolution(
-  description: "gunbc.design_argument::consumption: flash_next_image_observations is consumed by gunbc.serving.flash_next_roofline through image_main_kv_element_bytes (BF16 vs FP8 KV per card) and by the prediction rows' path conditions. Declared frontier, trigger: a committed H200 or B200 launch log of this digest replaces the Sm90/Sm100 rows' TranscribedUncited standing, and the Sm100 FlashInferNativeFp4Moe JitIfCompiles row is resolved to BuiltIn or NotBuilt by the compile's outcome. Until then the B200 rows are a conditional, not a reading." as NonEmptyStr
+data flash_next_image_observation_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "gunbc.design_argument::consumption: flash_next_image_observations is consumed by gunbc.serving.flash_next_roofline through image_main_kv_element_bytes (BF16 vs FP8 KV per card) and by the prediction rows' path conditions. Declared frontier, trigger: a committed H200 or B200 launch log of this digest replaces the Sm90/Sm100 rows' TranscribedUncited standing, and the Sm100 FlashInferNativeFp4Moe JitIfCompiles row is resolved to BuiltIn or NotBuilt by the compile's outcome. Until then the B200 rows are a conditional, not a reading." as std.types.NonEmptyStr
 )

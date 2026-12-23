@@ -1,111 +1,91 @@
 module gunbc.fleet.printer_delivery_wet_run
 
-import std.types { NonEmptyStr, String, List }
-import gunbc.secret_provision_actuator { VerifiedVersionForAttempt }
-import extdeps.shell
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import gunbc.fleet.fleet_asset_identity { PhysicalAssetIdentity, printer_01, printer_02 }
-import gunbc.auth.access_token_source {
-  AccessTokenSource, OperatorSuppliedToken,
-  SuppliedTokenResolution, SuppliedTokenReady, SuppliedTokenUnavailable, read_supplied_access_token,
-}
-import gunbc.fleet.printer_project_delivery {
-  NamedByContent,
-  PrinterProjectPayload, PayloadIdentification, PayloadIdentified, PayloadIdentificationRefused,
-  PayloadIdentificationRefusedResidueRemains,
-  ProjectDelivery, ProjectDelivered, ProjectDeliveryRefused, ProjectDeliveryUnattempted,
-  ProjectTransferredCleanupRefused, ProjectDeliveryProvisionRequired, ProjectDeliveryRefusedResidueRemains,
-  ProjectDeliveryUnattemptedResidueRemains, ProjectDeliveryProvisionRequiredResidueRemains,
-  abandon_payload,
-  identify_project_payload, deliver_project_to_printer, receipt_remote_name,
-}
-import extdeps.cloud.gcp.secret_ref { secret_ref_secret_resource }
 
-data no_wet_run_materializations: List<VerifiedVersionForAttempt> = []
+data no_wet_run_materializations: std.types.List<gunbc.secret_provision_actuator.VerifiedVersionForAttempt> = []
 
-data wet_run_payload_env: NonEmptyStr = "PRINT_N_WET_PAYLOAD"
+data wet_run_payload_env: std.types.NonEmptyStr = "PRINT_N_WET_PAYLOAD"
 
-data wet_run_printer_env: NonEmptyStr = "PRINT_N_WET_PRINTER"
+data wet_run_printer_env: std.types.NonEmptyStr = "PRINT_N_WET_PRINTER"
 
 type WetRunPrinterSelection
-  = WetRunPrinterSelected { printer: PhysicalAssetIdentity }
+  = WetRunPrinterSelected { printer: product.placement_supply.PhysicalAssetIdentity }
   | WetRunPrinterUnrecognized { supplied: String }
 
 fn select_wet_run_printer(supplied: String) -> WetRunPrinterSelection {
-  if supplied == (printer_01 as String) {
-    WetRunPrinterSelected { printer: printer_01 }
-  } else if supplied == (printer_02 as String) {
-    WetRunPrinterSelected { printer: printer_02 }
+  if supplied == (gunbc.fleet.fleet_asset_identity.printer_01 as String) {
+    WetRunPrinterSelected { printer: gunbc.fleet.fleet_asset_identity.printer_01 }
+  } else if supplied == (gunbc.fleet.fleet_asset_identity.printer_02 as String) {
+    WetRunPrinterSelected { printer: gunbc.fleet.fleet_asset_identity.printer_02 }
   } else {
     WetRunPrinterUnrecognized { supplied: supplied }
   }
 }
 
-fn run() -> ProcessExit {
-  let requested_printer = shell.Env.Get(name: wet_run_printer_env)
+fn run() -> std.process.ProcessExit {
+  let requested_printer = extdeps.shell.shell.Env.Get(name: wet_run_printer_env)
   match requested_printer.value {
     Absent =>
-      exit_failure(reason: concat(concat(
+      std.process.exit_failure(reason: concat(concat(
         "NO PRINTER: set ", wet_run_printer_env as String),
         " to a declared printer identity; this actuator will not guess a machine"))
     Present { value: printer_name } =>
   match select_wet_run_printer(supplied: printer_name) {
     WetRunPrinterUnrecognized { supplied: supplied } =>
-      exit_failure(reason: concat(
+      std.process.exit_failure(reason: concat(
         "UNRECOGNIZED PRINTER: no declared asset identity matches ", supplied))
     WetRunPrinterSelected { printer: target } =>
-  let supplied = shell.Env.Get(name: wet_run_payload_env)
+  let supplied = extdeps.shell.shell.Env.Get(name: wet_run_payload_env)
   match supplied.value {
     Absent =>
-      exit_failure(reason: concat(concat(
+      std.process.exit_failure(reason: concat(concat(
         "NO PAYLOAD: set ", wet_run_payload_env as String),
         " to the absolute path of the .3mf to deliver; this actuator will not guess a file"))
     Present { value: payload_path } =>
-  match identify_project_payload(payload: PrinterProjectPayload { local_path: payload_path as NonEmptyStr, naming: NamedByContent }) {
-    PayloadIdentificationRefused { local_path: p, cause: cause } =>
-      exit_failure(reason: concat(concat("IDENTIFY REFUSED for ", p as String), concat(": ", cause as String)))
-    PayloadIdentificationRefusedResidueRemains { local_path: p, residue_path: rp, cause: cause } =>
-      exit_failure(reason: concat(
+  match gunbc.fleet.printer_project_delivery.identify_project_payload(payload: (gunbc.fleet.printer_project_delivery.PrinterProjectPayload { local_path: payload_path as std.types.NonEmptyStr, naming: gunbc.fleet.printer_project_delivery.NamedByContent })) {
+    gunbc.fleet.printer_project_delivery.PayloadIdentificationRefused { local_path: p, cause: cause } =>
+      std.process.exit_failure(reason: concat(concat("IDENTIFY REFUSED for ", p as String), concat(": ", cause as String)))
+    gunbc.fleet.printer_project_delivery.PayloadIdentificationRefusedResidueRemains { local_path: p, residue_path: rp, cause: cause } =>
+      std.process.exit_failure(reason: concat(
         concat(concat("IDENTIFY REFUSED, RESIDUE MAY REMAIN AT ", rp as String), concat(" for ", p as String)),
         concat(": ", cause as String)))
-    PayloadIdentified { payload: identified } =>
-      match read_supplied_access_token() {
-        SuppliedTokenUnavailable { cause: cause } =>
-          if abandon_payload(payload: identified) {
-            exit_failure(reason: concat("NO TOKEN: ", cause as String))
+    gunbc.fleet.printer_project_delivery.PayloadIdentified { payload: identified } =>
+      match gunbc.auth.access_token_source.read_supplied_access_token() {
+        gunbc.auth.access_token_source.SuppliedTokenUnavailable { cause: cause } =>
+          if gunbc.fleet.printer_project_delivery.abandon_payload(payload: identified) {
+            std.process.exit_failure(reason: concat("NO TOKEN: ", cause as String))
           } else {
-            exit_failure(reason: concat(concat("NO TOKEN: ", cause as String),
+            std.process.exit_failure(reason: concat(concat("NO TOKEN: ", cause as String),
               " -- AND the private payload copy could not be removed, so material may remain on disk"))
           }
-        SuppliedTokenReady { token: operator_token } =>
-      match deliver_project_to_printer(
+        gunbc.auth.access_token_source.SuppliedTokenReady { token: operator_token } =>
+      match gunbc.fleet.printer_project_delivery.deliver_project_to_printer(
         printer: target,
         payload: identified,
-        token_source: OperatorSuppliedToken { token: operator_token },
+        token_source: (gunbc.auth.access_token_source.OperatorSuppliedToken { token: operator_token }),
         materializations: no_wet_run_materializations,
       ) {
-        ProjectDeliveryUnattempted { printer: _, cause: cause } =>
-          exit_failure(reason: concat("UNATTEMPTED: ", cause as String))
-        ProjectDeliveryRefused { printer: _, cause: cause } =>
-          exit_failure(reason: concat("REFUSED: ", cause as String))
-        ProjectDeliveryRefusedResidueRemains { printer: _, cause: cause } =>
-          exit_failure(reason: concat("REFUSED, RESIDUE MAY REMAIN ON DISK: ", cause as String))
-        ProjectDeliveryUnattemptedResidueRemains { printer: _, cause: cause } =>
-          exit_failure(reason: concat("UNATTEMPTED, RESIDUE MAY REMAIN ON DISK: ", cause as String))
-        ProjectDeliveryProvisionRequiredResidueRemains { printer: _, desired: d, cause: cause } =>
-          exit_failure(reason: concat(concat(
-            concat("PROVISION REQUIRED at ", secret_ref_secret_resource(ref: d)),
+        gunbc.fleet.printer_project_delivery.ProjectDeliveryUnattempted { printer: _, cause: cause } =>
+          std.process.exit_failure(reason: concat("UNATTEMPTED: ", cause as String))
+        gunbc.fleet.printer_project_delivery.ProjectDeliveryRefused { printer: _, cause: cause } =>
+          std.process.exit_failure(reason: concat("REFUSED: ", cause as String))
+        gunbc.fleet.printer_project_delivery.ProjectDeliveryRefusedResidueRemains { printer: _, cause: cause } =>
+          std.process.exit_failure(reason: concat("REFUSED, RESIDUE MAY REMAIN ON DISK: ", cause as String))
+        gunbc.fleet.printer_project_delivery.ProjectDeliveryUnattemptedResidueRemains { printer: _, cause: cause } =>
+          std.process.exit_failure(reason: concat("UNATTEMPTED, RESIDUE MAY REMAIN ON DISK: ", cause as String))
+        gunbc.fleet.printer_project_delivery.ProjectDeliveryProvisionRequiredResidueRemains { printer: _, desired: d, cause: cause } =>
+          std.process.exit_failure(reason: concat(concat(
+            concat("PROVISION REQUIRED at ", extdeps.cloud.gcp.secret_ref.secret_ref_secret_resource(ref: d)),
             ", RESIDUE MAY REMAIN ON DISK: "), cause as String))
-        ProjectDeliveryProvisionRequired { printer: _, desired: d } =>
-          exit_failure(reason: concat(
+        gunbc.fleet.printer_project_delivery.ProjectDeliveryProvisionRequired { printer: _, desired: d } =>
+          std.process.exit_failure(reason: concat(
             "PROVISION REQUIRED: no access code has been materialized at ",
-            secret_ref_secret_resource(ref: d)))
-        ProjectTransferredCleanupRefused { receipt: r, cause: cause } =>
-          exit_failure(reason: concat(
-            concat("TRANSFERRED BUT CLEANUP REFUSED, remote=", receipt_remote_name(r: r) as String),
+            extdeps.cloud.gcp.secret_ref.secret_ref_secret_resource(ref: d)))
+        gunbc.fleet.printer_project_delivery.ProjectTransferredCleanupRefused { receipt: r, cause: cause } =>
+          std.process.exit_failure(reason: concat(
+            concat("TRANSFERRED BUT CLEANUP REFUSED, remote=", gunbc.fleet.printer_project_delivery.receipt_remote_name(r: r) as String),
             concat(": ", cause as String)))
-        ProjectDelivered { receipt: _ } =>
-          ExitSuccess
+        gunbc.fleet.printer_project_delivery.ProjectDelivered { receipt: _ } =>
+          std.process.ExitSuccess
       }
       }
   }

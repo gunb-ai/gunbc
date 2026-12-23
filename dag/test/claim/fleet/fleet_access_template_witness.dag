@@ -1,41 +1,7 @@
 module test.claim.fleet.fleet_access_template_witness
 
-import test.fixture.machine_identity { fixture_handle, SyntheticSrvFixture5 }
-import extdeps.ssh.keys { SshPublicKey }
-import gunbc.fleet.fleet_ssh_access {
-  authorized_keys_for_account,
-  operator_macbook_ssh_key,
-  fleet_automation_ssh_key,
-  node_orch_ssh_key,
-}
-import gunbc.fleet.fleet_posix_accounts {
-  FleetAccountRoot,
-  FleetAccountOperator,
-  FleetAccountCiRunner,
-  FleetAccountHostAdministrator,
-  FleetAccountRunnerListener,
-  fleet_posix_runner_listener_login,
-  fleet_posix_ci_runner_user,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv14 }
-import gunbc.runner.runner_host_deploy { runner_host_spec_for, RunnerHostSpecFound, RunnerHostSpecAbsent }
-import gunbc.host.host_authorized_keys_reconcile {
-  host_authorized_keys_reconcile,
-  srv3_observed_briansrls_srv1_key,
-}
-import gunbc.membership_reconcile {
-  membership_tally,
-  MemberAdded,
-  MemberChanged,
-  MemberRemoved,
-  MemberRemovalRefused,
-  MemberRosterDuplicateKeyRefused,
-  OwnershipUnknown,
-  MemberNotOwned,
-  RosterDuplicateKey,
-}
 
-fn key_materials(keys: List<SshPublicKey>) -> List<String> {
+fn key_materials(keys: List<extdeps.ssh.keys.SshPublicKey>) -> List<String> {
   map(keys, k => k.material as String)
 }
 
@@ -43,92 +9,92 @@ fn has_all(hay: List<String>, needle: List<String>) -> Bool {
   all(needle, n => any(hay, h => h == n))
 }
 
-fn same_key_set(a: List<SshPublicKey>, b: List<SshPublicKey>) -> Bool {
+fn same_key_set(a: List<extdeps.ssh.keys.SshPublicKey>, b: List<extdeps.ssh.keys.SshPublicKey>) -> Bool {
   let am = key_materials(keys: a)
   let bm = key_materials(keys: b)
   count(am) == count(bm) && has_all(hay: am, needle: bm) && has_all(hay: bm, needle: am)
 }
 
-fn has_key(keys: List<SshPublicKey>, k: SshPublicKey) -> Bool {
+fn has_key(keys: List<extdeps.ssh.keys.SshPublicKey>, k: extdeps.ssh.keys.SshPublicKey) -> Bool {
   any(key_materials(keys: keys), m => m == k.material as String)
 }
 
 test fn host_administrator_carries_exactly_its_granted_principals() -> Bool {
-  let expected = [operator_macbook_ssh_key, node_orch_ssh_key, fleet_automation_ssh_key]
-  same_key_set(a: authorized_keys_for_account(account: FleetAccountHostAdministrator), b: expected)
+  let expected = [gunbc.fleet.fleet_ssh_access.operator_macbook_ssh_key, gunbc.fleet.fleet_ssh_access.node_orch_ssh_key, gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key]
+  same_key_set(a: gunbc.fleet.fleet_ssh_access.authorized_keys_for_account(account: gunbc.fleet.fleet_posix_accounts.FleetAccountHostAdministrator), b: expected)
 }
 
 test fn operator_account_carries_exactly_the_operator_key() -> Bool {
-  let expected = [operator_macbook_ssh_key]
-  same_key_set(a: authorized_keys_for_account(account: FleetAccountOperator), b: expected)
+  let expected = [gunbc.fleet.fleet_ssh_access.operator_macbook_ssh_key]
+  same_key_set(a: gunbc.fleet.fleet_ssh_access.authorized_keys_for_account(account: gunbc.fleet.fleet_posix_accounts.FleetAccountOperator), b: expected)
 }
 
 test fn ci_runner_and_listener_carry_no_inbound_key() -> Bool {
-  count(authorized_keys_for_account(account: FleetAccountCiRunner)) == 0
-    && count(authorized_keys_for_account(account: FleetAccountRunnerListener)) == 0
+  count(gunbc.fleet.fleet_ssh_access.authorized_keys_for_account(account: gunbc.fleet.fleet_posix_accounts.FleetAccountCiRunner)) == 0
+    && count(gunbc.fleet.fleet_ssh_access.authorized_keys_for_account(account: gunbc.fleet.fleet_posix_accounts.FleetAccountRunnerListener)) == 0
 }
 
 test fn no_key_is_spread_onto_an_account_it_is_not_granted_to() -> Bool {
-  !has_key(keys: authorized_keys_for_account(account: FleetAccountCiRunner), k: operator_macbook_ssh_key)
-    && !has_key(keys: authorized_keys_for_account(account: FleetAccountOperator), k: node_orch_ssh_key)
-    && !has_key(keys: authorized_keys_for_account(account: FleetAccountOperator), k: fleet_automation_ssh_key)
+  !has_key(keys: gunbc.fleet.fleet_ssh_access.authorized_keys_for_account(account: gunbc.fleet.fleet_posix_accounts.FleetAccountCiRunner), k: gunbc.fleet.fleet_ssh_access.operator_macbook_ssh_key)
+    && !has_key(keys: gunbc.fleet.fleet_ssh_access.authorized_keys_for_account(account: gunbc.fleet.fleet_posix_accounts.FleetAccountOperator), k: gunbc.fleet.fleet_ssh_access.node_orch_ssh_key)
+    && !has_key(keys: gunbc.fleet.fleet_ssh_access.authorized_keys_for_account(account: gunbc.fleet.fleet_posix_accounts.FleetAccountOperator), k: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_key)
 }
 
 test fn a_key_no_principal_maps_to_is_refused_not_placed() -> Bool {
-  let plan = host_authorized_keys_reconcile(observed: [srv3_observed_briansrls_srv1_key])
-  let tally = membership_tally(plan: plan)
+  let plan = gunbc.host.host_authorized_keys_reconcile.host_authorized_keys_reconcile(observed: [gunbc.host.host_authorized_keys_reconcile.srv3_observed_briansrls_srv1_key])
+  let tally = gunbc.membership_reconcile.membership_tally(plan: plan)
   let refused_materials = flat_map(plan.actions, a =>
     match a {
-      MemberRemovalRefused { from: m, cause: OwnershipUnknown } => [m.material as String]
-      MemberRemovalRefused { from: _, cause: MemberNotOwned } => []
-      MemberRemovalRefused { from: _, cause: RosterDuplicateKey { roster: _ } } => []
-      MemberAdded { at: _, to: _ } => []
-      MemberChanged { at: _, from: _, to: _ } => []
-      MemberRemoved { at: _, from: _ } => []
-      MemberRosterDuplicateKeyRefused { roster: _, first: _, duplicate: _ } => []
+      gunbc.membership_reconcile.MemberRemovalRefused { from: m, cause: gunbc.membership_reconcile.OwnershipUnknown } => [m.material as String]
+      gunbc.membership_reconcile.MemberRemovalRefused { from: _, cause: gunbc.membership_reconcile.MemberNotOwned } => []
+      gunbc.membership_reconcile.MemberRemovalRefused { from: _, cause: gunbc.membership_reconcile.RosterDuplicateKey { roster: _ } } => []
+      gunbc.membership_reconcile.MemberAdded { at: _, to: _ } => []
+      gunbc.membership_reconcile.MemberChanged { at: _, from: _, to: _ } => []
+      gunbc.membership_reconcile.MemberRemoved { at: _, from: _ } => []
+      gunbc.membership_reconcile.MemberRosterDuplicateKeyRefused { roster: _, first: _, duplicate: _ } => []
     }
   )
   tally.removals == 0
     && tally.refusals == 1
-    && any(refused_materials, m => m == srv3_observed_briansrls_srv1_key.material as String)
+    && any(refused_materials, m => m == gunbc.host.host_authorized_keys_reconcile.srv3_observed_briansrls_srv1_key.material as String)
 }
 
 test fn node_orch_reaches_host_administrator_and_not_root() -> Bool {
-  has_key(keys: authorized_keys_for_account(account: FleetAccountHostAdministrator), k: node_orch_ssh_key)
-    && !has_key(keys: authorized_keys_for_account(account: FleetAccountRoot), k: node_orch_ssh_key)
-    && !has_key(keys: authorized_keys_for_account(account: FleetAccountRunnerListener), k: node_orch_ssh_key)
+  has_key(keys: gunbc.fleet.fleet_ssh_access.authorized_keys_for_account(account: gunbc.fleet.fleet_posix_accounts.FleetAccountHostAdministrator), k: gunbc.fleet.fleet_ssh_access.node_orch_ssh_key)
+    && !has_key(keys: gunbc.fleet.fleet_ssh_access.authorized_keys_for_account(account: gunbc.fleet.fleet_posix_accounts.FleetAccountRoot), k: gunbc.fleet.fleet_ssh_access.node_orch_ssh_key)
+    && !has_key(keys: gunbc.fleet.fleet_ssh_access.authorized_keys_for_account(account: gunbc.fleet.fleet_posix_accounts.FleetAccountRunnerListener), k: gunbc.fleet.fleet_ssh_access.node_orch_ssh_key)
 }
 
 test fn the_runner_principal_fold_is_general_not_per_host() -> Bool {
-  let butch_resolves = match runner_host_spec_for(host: operator_host_srv14) {
-    RunnerHostSpecFound { spec: s } =>
-      s.unit_user == fleet_posix_runner_listener_login && s.job_user == fleet_posix_ci_runner_user.name
-    RunnerHostSpecAbsent { host: _ } => false
+  let butch_resolves = match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+    gunbc.runner.runner_host_deploy.RunnerHostSpecFound { spec: s } =>
+      s.unit_user == gunbc.fleet.fleet_posix_accounts.fleet_posix_runner_listener_login && s.job_user == gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_user.name
+    gunbc.runner.runner_host_deploy.RunnerHostSpecAbsent { host: _ } => false
   }
-  let fixture_refused = match runner_host_spec_for(host: fixture_handle(key: SyntheticSrvFixture5)) {
-    RunnerHostSpecFound { spec: _ } => false
-    RunnerHostSpecAbsent { host: _ } => true
+  let fixture_refused = match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticSrvFixture5)) {
+    gunbc.runner.runner_host_deploy.RunnerHostSpecFound { spec: _ } => false
+    gunbc.runner.runner_host_deploy.RunnerHostSpecAbsent { host: _ } => true
   }
   butch_resolves && fixture_refused
 }
 
 test fn srv1_listener_is_still_root_until_its_b3d_cutover() -> Bool {
-  match runner_host_spec_for(host: operator_host_srv1) {
-    RunnerHostSpecFound { spec: s } => s.unit_user == "root" && s.job_user == "ghrunner"
-    RunnerHostSpecAbsent { host: _ } => false
+  match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
+    gunbc.runner.runner_host_deploy.RunnerHostSpecFound { spec: s } => s.unit_user == "root" && s.job_user == "ghrunner"
+    gunbc.runner.runner_host_deploy.RunnerHostSpecAbsent { host: _ } => false
   }
 }
 
 test fn butch_listener_is_the_gunbc_runner_account() -> Bool {
-  match runner_host_spec_for(host: operator_host_srv14) {
-    RunnerHostSpecFound { spec: s } => s.unit_user == fleet_posix_runner_listener_login && s.job_user == "ghrunner"
-    RunnerHostSpecAbsent { host: _ } => false
+  match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
+    gunbc.runner.runner_host_deploy.RunnerHostSpecFound { spec: s } => s.unit_user == gunbc.fleet.fleet_posix_accounts.fleet_posix_runner_listener_login && s.job_user == "ghrunner"
+    gunbc.runner.runner_host_deploy.RunnerHostSpecAbsent { host: _ } => false
   }
 }
 
 test fn an_unmodeled_host_has_no_runner_principal() -> Bool {
-  match runner_host_spec_for(host: fixture_handle(key: SyntheticSrvFixture5)) {
-    RunnerHostSpecFound { spec: _ } => false
-    RunnerHostSpecAbsent { host: _ } => true
+  match gunbc.runner.runner_host_deploy.runner_host_spec_for(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticSrvFixture5)) {
+    gunbc.runner.runner_host_deploy.RunnerHostSpecFound { spec: _ } => false
+    gunbc.runner.runner_host_deploy.RunnerHostSpecAbsent { host: _ } => true
   }
 }

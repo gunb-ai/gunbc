@@ -1,16 +1,9 @@
 module gunbc.instruments.dag_compile_clean_partition
 
-import gunbc.ci.ci_layer_roots { witness_layer_roots, compile_clean_source_roots }
-import std.types { List }
-import std.types { String, Bool }
-import std.reducible {
-  ReduceVerdict, Reduced, Irreducible, Unknown,
-  reduce_verdicts_located, verdict_eq
-}
 
 type CompileCleanPartitionBoundary {
-  entry_roots: List<String>
-  pool_roots: List<String>
+  entry_roots: std.types.List<String>
+  pool_roots: std.types.List<String>
 }
 
 type CompileCleanModuleShard {
@@ -23,8 +16,8 @@ type CompileCleanShardVerdict
 
 fn compile_clean_partition_boundary() -> CompileCleanPartitionBoundary {
   CompileCleanPartitionBoundary {
-    entry_roots: witness_layer_roots,
-    pool_roots: compile_clean_source_roots()
+    entry_roots: gunbc.ci.ci_layer_roots.witness_layer_roots,
+    pool_roots: gunbc.ci.ci_layer_roots.compile_clean_source_roots()
   }
 }
 
@@ -39,7 +32,7 @@ fn compile_clean_shard_verdict_combine(
 }
 
 fn compose_compile_clean_shard_verdicts(
-  verdicts: List<CompileCleanShardVerdict>
+  verdicts: std.types.List<CompileCleanShardVerdict>
 ) -> CompileCleanShardVerdict {
   fold(
     verdicts,
@@ -48,37 +41,37 @@ fn compose_compile_clean_shard_verdicts(
   )
 }
 
-fn compile_clean_shard_verdict_to_reduce(v: CompileCleanShardVerdict) -> ReduceVerdict {
+fn compile_clean_shard_verdict_to_reduce(v: CompileCleanShardVerdict) -> std.reducible.ReduceVerdict {
   match v {
-    ShardClean => Reduced { last_parts: 0 }
-    ShardFailed { entry_path: p } => Irreducible { witness: p }
+    ShardClean => std.reducible.Reduced { last_parts: 0 }
+    ShardFailed { entry_path: p } => std.reducible.Irreducible { witness: p }
   }
 }
 
 fn compile_clean_shard_verdict_list_nonempty(
-  xs: List<CompileCleanShardVerdict>
+  xs: std.types.List<CompileCleanShardVerdict>
 ) -> Bool {
   fold(xs, init: false, f: fn(_, _) { true })
 }
 
 fn compose_compile_clean_shard_verdicts_as_reduce(
-  verdicts: List<CompileCleanShardVerdict>
-) -> ReduceVerdict {
+  verdicts: std.types.List<CompileCleanShardVerdict>
+) -> std.reducible.ReduceVerdict {
   if compile_clean_shard_verdict_list_nonempty(xs: verdicts) {
     compile_clean_shard_verdict_to_reduce(
       v: compose_compile_clean_shard_verdicts(verdicts: verdicts)
     )
   } else {
-    Unknown { missing: "compile-clean-shard:empty" }
+    std.reducible.Unknown { missing: "compile-clean-shard:empty" }
   }
 }
 
 fn witness_partition_entry_roots_are_witness_layer_roots() -> Bool {
-  compile_clean_partition_boundary().entry_roots == witness_layer_roots
+  compile_clean_partition_boundary().entry_roots == gunbc.ci.ci_layer_roots.witness_layer_roots
 }
 
 fn witness_partition_pool_roots_are_compile_clean_source_roots() -> Bool {
-  compile_clean_partition_boundary().pool_roots == compile_clean_source_roots()
+  compile_clean_partition_boundary().pool_roots == gunbc.ci.ci_layer_roots.compile_clean_source_roots()
 }
 
 fn witness_compose_all_clean_is_clean() -> Bool {
@@ -108,7 +101,7 @@ fn witness_compose_associativity() -> Bool {
 
 fn witness_reduce_projection_preserves_compose() -> Bool {
   let vs = [ShardClean, ShardFailed { entry_path: "dag/x.dag" }]
-  verdict_eq(
+  std.reducible.verdict_eq(
     a: compose_compile_clean_shard_verdicts_as_reduce(verdicts: vs),
     b: compile_clean_shard_verdict_to_reduce(
       v: compose_compile_clean_shard_verdicts(verdicts: vs)
@@ -117,8 +110,8 @@ fn witness_reduce_projection_preserves_compose() -> Bool {
 }
 
 fn witness_empty_compose_is_unknown_reduce() -> Bool {
-  verdict_eq(
-    a: reduce_verdicts_located(verdicts: [], empty_missing: "compile-clean-shard:empty"),
+  std.reducible.verdict_eq(
+    a: std.reducible.reduce_verdicts_located(verdicts: [], empty_missing: "compile-clean-shard:empty"),
     b: compose_compile_clean_shard_verdicts_as_reduce(verdicts: [])
   )
 }

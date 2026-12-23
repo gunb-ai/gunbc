@@ -1,600 +1,530 @@
 module gunbc.fleet.fleet_physical_inventory
 
-import std.types { NonEmptyStr, String, List, Int }
-import std.measure { RackUnit, rack_unit, measure_add }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import product.placement_supply {
-  PhysicalAssetIdentity,
-  SiteIdentity,
-  RackIdentity,
-  RackResidence,
-  RackResidenceUnobserved,
-  PhysicalAsset,
-  PhysicalContainment,
-  HostContainsComponent,
-  PhysicalSite,
-  HostSpatialFacts,
-  WirelessAdapterAbsent,
-  WirelessAdapterUnobserved,
-  RelayIncapable,
-  RelayUnprovisioned,
-  BootstrapNeeded,
-  BootstrapNotNeeded,
-}
-import product.host_identity { HostIdentity }
-import extdeps.chassis.rosewill { rosewill_rsv_r4000u_catalog, rosewill_rsv_z2600u_catalog }
-import extdeps.network.tp_link { tp_link_tl_sg1024s_catalog }
-import extdeps.rack.navepoint { navepoint_18u_open_frame_catalog }
-import extdeps.power.eaton_tripp_lite { eaton_tripp_lite_rs_1215_family_catalog }
-import extdeps.cooling.dynatron { dynatron_w1_catalog }
-import extdeps.cpu.ampere { altra_max_m12830_catalog }
-import gunbc.fleet.fleet_asset_identity { gpu_board_01, gpu_board_02, gpu_board_03, gpu_board_04, gpu_board_05, gpu_board_06, gpu_board_07, gpu_board_08, gpu_board_09, gpu_board_10, gpu_board_14, gpu_board_15, gpu_board_16, gpu_board_17, gpu_board_18, dgx_spark_01, dgx_spark_02, dgx_spark_03, dgx_spark_04, dgx_spark_05, dgx_spark_06, dgx_spark_07, dgx_spark_08, chassis_01, chassis_02, chassis_03, chassis_04, switch_01, router_01, printer_01, printer_02, ams_01, pdu_01, pi_controller, cooler_01, cooler_02 }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14, operator_host_6ce85c, operator_host_e2d4b7, operator_host_ba61f9 }
-import gunbc.fleet.fleet_intent { srv3_baseboard, srv4_baseboard, srv4_memory_population }
-import product.cooling_qualification { InstalledCoolingRealization }
-import std.nat { Nat }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import product.inventory {
-  CatalogRowExact,
-  CatalogRowUnread,
-  LandedCostHeldPrivately,
-  LotReceived,
-  InventoryEvent,
-  InventoryLotEvidence,
-  InventoryLotAllocator,
-  InventoryLotIdentity,
-  LandedCostUnsettled,
-  LotAcquired,
-  ProcurementLot,
-  ReceiptHeldPrivately,
-  inventory_lot_allocator_initial,
-  mint_inventory_lot_identity,
-}
-import gunbc.fleet.fleet_intent {
-  srv1_memory_population,
-  srv2_memory_population,
-  srv3_memory_population,
-}
-import extdeps.memory.sk_hynix { hma82gr7afr4n_vk_catalog }
-import extdeps.memory.samsung { m393a8g40d40_crb0q_catalog }
-import product.installed_bom_reconcile {
-  DimmObservationAbsent,
-  DimmPopulationObserved,
-  DimmReconcileVerdict,
-  HostDimmExpectation,
-  HostDimmObservation,
-  HostProcessorExpectation,
-  HostProcessorObservation,
-  ProcessorObservationAbsent,
-  ProcessorReconcileVerdict,
-  dimm_reconcile_verdict,
-  processor_reconcile_verdict,
-}
 
-data operator_site: SiteIdentity = "operator-lab" as SiteIdentity
-data rack_01: RackIdentity = "rack-01" as RackIdentity
+data operator_site: product.placement_supply.SiteIdentity = "operator-lab" as product.placement_supply.SiteIdentity
+data rack_01: product.placement_supply.RackIdentity = "rack-01" as product.placement_supply.RackIdentity
 
-data operator_physical_site: PhysicalSite = PhysicalSite {
+data operator_physical_site: product.placement_supply.PhysicalSite = product.placement_supply.PhysicalSite {
   identity: operator_site,
   racks: [rack_01],
 }
 
-data nominal_rackmount_units_declared: RackUnit = rack_unit(14)
-data operator_switch_shelf_units: RackUnit = rack_unit(1)
+data nominal_rackmount_units_declared: std.measure.RackUnit = std.measure.rack_unit(14)
+data operator_switch_shelf_units: std.measure.RackUnit = std.measure.rack_unit(1)
 
 
 
-data srv1_chassis_asset: PhysicalAsset = PhysicalAsset {
-  identity: chassis_01,
-  catalog: DeclarationRef {
+data srv1_chassis_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.chassis_01,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.chassis.rosewill",
     decl_name: "rosewill_rsv_r4000u_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: none,
   procurement: none,
 }
 
-data switch_01_asset: PhysicalAsset = PhysicalAsset {
-  identity: switch_01,
-  catalog: DeclarationRef {
+data switch_01_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.switch_01,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.network.tp_link",
     decl_name: "tp_link_tl_sg1024s_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: none,
   procurement: none,
 }
 
-data router_01_asset: PhysicalAsset = PhysicalAsset {
-  identity: router_01,
-  catalog: DeclarationRef {
+data router_01_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.router_01,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.network.mikrotik_rb5009",
     decl_name: "rb5009_facts",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: none,
   procurement: none,
 }
 
-data pdu_01_asset: PhysicalAsset = PhysicalAsset {
-  identity: pdu_01,
-  catalog: DeclarationRef {
+data pdu_01_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.pdu_01,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.power.eaton_tripp_lite",
     decl_name: "eaton_tripp_lite_rs_1215_family_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: none,
   procurement: none,
 }
 
-data printer_01_asset: PhysicalAsset = PhysicalAsset {
-  identity: printer_01,
-  catalog: DeclarationRef {
+data printer_01_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.printer_01,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.printing.bambu_lab_a1_mini",
     decl_name: "a1_mini_build_envelope",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: Present { value: "0300CA652201400" },
   procurement: none,
 }
 
-data printer_02_asset: PhysicalAsset = PhysicalAsset {
-  identity: printer_02,
-  catalog: DeclarationRef {
+data printer_02_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.printer_02,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.printing.bambu_lab_a1_mini",
     decl_name: "a1_mini_build_envelope",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: Present { value: "0300CA660400324" },
   procurement: none,
 }
 
-data ams_01_asset: PhysicalAsset = PhysicalAsset {
-  identity: ams_01,
-  catalog: DeclarationRef {
+data ams_01_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.ams_01,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.printing.bambu_lab_ams_lite",
     decl_name: "ams_lite_feed_path_suitability",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: Present { value: "03C06A642135418" },
   procurement: none,
 }
 
-data rack_01_unobserved_residence: RackResidence = RackResidenceUnobserved
+data rack_01_unobserved_residence: product.placement_supply.RackResidence = product.placement_supply.RackResidenceUnobserved
 
-data fleet_host_spatial_facts: List<HostSpatialFacts> = [
-  HostSpatialFacts {
-    host: operator_host_srv1,
-    asset: chassis_01,
+data fleet_host_spatial_facts: std.types.List<product.placement_supply.HostSpatialFacts> = [
+  product.placement_supply.HostSpatialFacts {
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+    asset: gunbc.fleet.fleet_asset_identity.chassis_01,
     residence: rack_01_unobserved_residence,
-    wireless: WirelessAdapterAbsent,
-    relay: RelayIncapable,
-    bootstrap_need: BootstrapNotNeeded,
+    wireless: product.placement_supply.WirelessAdapterAbsent,
+    relay: product.placement_supply.RelayIncapable,
+    bootstrap_need: product.placement_supply.BootstrapNotNeeded,
   },
-  HostSpatialFacts {
-    host: operator_host_srv2,
-    asset: chassis_02,
+  product.placement_supply.HostSpatialFacts {
+    host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+    asset: gunbc.fleet.fleet_asset_identity.chassis_02,
     residence: rack_01_unobserved_residence,
-    wireless: WirelessAdapterUnobserved,
-    relay: RelayUnprovisioned,
-    bootstrap_need: BootstrapNotNeeded,
+    wireless: product.placement_supply.WirelessAdapterUnobserved,
+    relay: product.placement_supply.RelayUnprovisioned,
+    bootstrap_need: product.placement_supply.BootstrapNotNeeded,
   },
-  HostSpatialFacts {
-    host: operator_host_srv3,
-    asset: chassis_03,
+  product.placement_supply.HostSpatialFacts {
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    asset: gunbc.fleet.fleet_asset_identity.chassis_03,
     residence: rack_01_unobserved_residence,
-    wireless: WirelessAdapterUnobserved,
-    relay: RelayUnprovisioned,
-    bootstrap_need: BootstrapNotNeeded,
+    wireless: product.placement_supply.WirelessAdapterUnobserved,
+    relay: product.placement_supply.RelayUnprovisioned,
+    bootstrap_need: product.placement_supply.BootstrapNotNeeded,
   },
-  HostSpatialFacts {
-    host: operator_host_srv4,
-    asset: chassis_04,
+  product.placement_supply.HostSpatialFacts {
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    asset: gunbc.fleet.fleet_asset_identity.chassis_04,
     residence: rack_01_unobserved_residence,
-    wireless: WirelessAdapterUnobserved,
-    relay: RelayUnprovisioned,
-    bootstrap_need: BootstrapNotNeeded,
+    wireless: product.placement_supply.WirelessAdapterUnobserved,
+    relay: product.placement_supply.RelayUnprovisioned,
+    bootstrap_need: product.placement_supply.BootstrapNotNeeded,
   },
 ]
 
 data srv1_measured_wireless_note: String = "srv1 fleet controller measured WirelessAdapterAbsent: docker0 enP3p3s0f0 enP3p3s0f1 enP3p5s0 enx62a53617b395 lo tailscale0 veth*, no nmcli wireless interface — so no current fleet host can associate with a DGX OOBE hotspot without a dedicated relay."
 
-data srv3_cooler_asset: PhysicalAsset = PhysicalAsset {
-  identity: cooler_01,
-  catalog: DeclarationRef {
+data srv3_cooler_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.cooler_01,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cooling.dynatron",
     decl_name: "dynatron_w1_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: none,
   procurement: none,
 }
 
-data srv4_cooler_asset: PhysicalAsset = PhysicalAsset {
-  identity: cooler_02,
-  catalog: DeclarationRef {
+data srv4_cooler_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.cooler_02,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.cooling.dynatron",
     decl_name: "dynatron_w1_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: none,
   procurement: none,
 }
 
-data installed_cooler_containments: List<PhysicalContainment> = [
-  HostContainsComponent { host: operator_host_srv3, component: cooler_01 },
-  HostContainsComponent { host: operator_host_srv4, component: cooler_02 },
+data installed_cooler_containments: std.types.List<product.placement_supply.PhysicalContainment> = [
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, component: gunbc.fleet.fleet_asset_identity.cooler_01 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, component: gunbc.fleet.fleet_asset_identity.cooler_02 },
 ]
 
-data gpu_board_01_asset: PhysicalAsset = PhysicalAsset {
-  identity: gpu_board_01,
-  catalog: DeclarationRef {
+data gpu_board_01_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.gpu_board_01,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.gpu.nvidia",
     decl_name: "nvidia_rtx_pro_6000_workstation_board_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: Present { value: "1792726101367" },
   procurement: none,
 }
 
-data gpu_board_02_asset: PhysicalAsset = PhysicalAsset {
-  identity: gpu_board_02,
-  catalog: DeclarationRef {
+data gpu_board_02_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.gpu_board_02,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.gpu.gigabyte",
     decl_name: "gigabyte_r9700_ai_top_32g_board_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: none,
   procurement: none,
 }
 
-data gpu_board_03_asset: PhysicalAsset = PhysicalAsset {
-  identity: gpu_board_03,
-  catalog: DeclarationRef {
+data gpu_board_03_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.gpu_board_03,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.gpu.gigabyte",
     decl_name: "gigabyte_r9700_ai_top_32g_board_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: none,
   procurement: none,
 }
 
-data gpu_board_04_asset: PhysicalAsset = PhysicalAsset {
-  identity: gpu_board_04,
-  catalog: DeclarationRef {
+data gpu_board_04_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.gpu_board_04,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.gpu.nvidia",
     decl_name: "nvidia_rtx_pro_6000_max_q_board_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: Present { value: "1793526019879" },
   procurement: none,
 }
 
-data gpu_board_05_asset: PhysicalAsset = PhysicalAsset {
-  identity: gpu_board_05,
-  catalog: DeclarationRef {
+data gpu_board_05_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.gpu_board_05,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.gpu.nvidia",
     decl_name: "nvidia_rtx_2000_ada_board_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: Present { value: "1423925043073" },
   procurement: none,
 }
 
-data gpu_board_06_asset: PhysicalAsset = PhysicalAsset {
-  identity: gpu_board_06,
-  catalog: DeclarationRef {
+data gpu_board_06_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.gpu_board_06,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.gpu.nvidia",
     decl_name: "nvidia_rtx_2000_ada_board_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: Present { value: "1794724026635" },
   procurement: none,
 }
 
-data butch_a2s_removed_pending_sale: DissolutionCondition = unbound_dissolution(
-  description: "The four NVIDIA A2 boards gpu_board_07, gpu_board_08, gpu_board_09 and gpu_board_10 were physically removed from butch (operator_host_srv14) on 2026-11-17 and are pending sale, per the operator's report of 2026-11-17 ('ALL FOUR NVIDIA A2 cards have been physically removed from butch and will be sold; butch is CI only, no serving'), corroborated by the operator's session read at 2026-11-16T22:36Z (strata-pool@a/@b inactive, a2-power-cap.service FAILED, no NVIDIA driver loaded). They remain owned assets of the operator with no containment edge in any host, and their last seated readings are held typed in gunbc.fleet.gpu_device_observation::retired_gpu_device_observations. DISSOLVES -- i.e. these four asset rows and their identities in gunbc.fleet.fleet_asset_identity leave the fleet -- only on the completed sale of the cards, which is an operator-owned act to be witnessed; until it is, they are inventory, not hardware in a box, and neither their absence from installed_gpu_board_containments nor their presence in gpu_board_assets may be 'tidied up' by deleting the other." as NonEmptyStr
+data butch_a2s_removed_pending_sale: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "The four NVIDIA A2 boards gpu_board_07, gpu_board_08, gpu_board_09 and gpu_board_10 were physically removed from butch (operator_host_srv14) on 2026-11-17 and are pending sale, per the operator's report of 2026-11-17 ('ALL FOUR NVIDIA A2 cards have been physically removed from butch and will be sold; butch is CI only, no serving'), corroborated by the operator's session read at 2026-11-16T22:36Z (strata-pool@a/@b inactive, a2-power-cap.service FAILED, no NVIDIA driver loaded). They remain owned assets of the operator with no containment edge in any host, and their last seated readings are held typed in gunbc.fleet.gpu_device_observation::retired_gpu_device_observations. DISSOLVES -- i.e. these four asset rows and their identities in gunbc.fleet.fleet_asset_identity leave the fleet -- only on the completed sale of the cards, which is an operator-owned act to be witnessed; until it is, they are inventory, not hardware in a box, and neither their absence from installed_gpu_board_containments nor their presence in gpu_board_assets may be 'tidied up' by deleting the other." as std.types.NonEmptyStr
 )
 
-data gpu_board_07_asset: PhysicalAsset = PhysicalAsset {
-  identity: gpu_board_07,
-  catalog: DeclarationRef {
+data gpu_board_07_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.gpu_board_07,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.gpu.nvidia_a2",
     decl_name: "nvidia_a2_board_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: Present { value: "1321522057289" },
   procurement: none,
 }
 
-data gpu_board_08_asset: PhysicalAsset = PhysicalAsset {
-  identity: gpu_board_08,
-  catalog: DeclarationRef {
+data gpu_board_08_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.gpu_board_08,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.gpu.nvidia_a2",
     decl_name: "nvidia_a2_board_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: Present { value: "1321522058306" },
   procurement: none,
 }
 
-data gpu_board_09_asset: PhysicalAsset = PhysicalAsset {
-  identity: gpu_board_09,
-  catalog: DeclarationRef {
+data gpu_board_09_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.gpu_board_09,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.gpu.nvidia_a2",
     decl_name: "nvidia_a2_board_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: Present { value: "1321522036087" },
   procurement: none,
 }
 
-data gpu_board_10_asset: PhysicalAsset = PhysicalAsset {
-  identity: gpu_board_10,
-  catalog: DeclarationRef {
+data gpu_board_10_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.gpu_board_10,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.gpu.nvidia_a2",
     decl_name: "nvidia_a2_board_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: Present { value: "1321522057766" },
   procurement: none,
 }
 
-data gpu_board_11_asset: PhysicalAsset = PhysicalAsset {
-  identity: gpu_board_11,
-  catalog: DeclarationRef {
+data gpu_board_11_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.gpu_board_11,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.gpu.nvidia_t10",
     decl_name: "nvidia_tesla_t10_board_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: Present { value: "1322720003956" },
   procurement: none,
 }
 
-data gpu_board_12_asset: PhysicalAsset = PhysicalAsset {
-  identity: gpu_board_12,
-  catalog: DeclarationRef {
+data gpu_board_12_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.gpu_board_12,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.gpu.nvidia_t10",
     decl_name: "nvidia_tesla_t10_board_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: Present { value: "1323619011509" },
   procurement: none,
 }
 
-data gpu_board_13_asset: PhysicalAsset = PhysicalAsset {
-  identity: gpu_board_13,
-  catalog: DeclarationRef {
+data gpu_board_13_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.gpu_board_13,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.gpu.nvidia_t10",
     decl_name: "nvidia_tesla_t10_board_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: Present { value: "1323019027149" },
   procurement: none,
 }
 
-data gpu_board_14_asset: PhysicalAsset = PhysicalAsset {
-  identity: gpu_board_14,
-  catalog: DeclarationRef {
+data gpu_board_14_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.gpu_board_14,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.gpu.nvidia_v100",
     decl_name: "nvidia_tesla_v100_sxm2_16gb_board_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: Present { value: "1562520002708" },
   procurement: none,
 }
 
-data gpu_board_15_asset: PhysicalAsset = PhysicalAsset {
-  identity: gpu_board_15,
-  catalog: DeclarationRef {
+data gpu_board_15_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.gpu_board_15,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.gpu.nvidia_p100",
     decl_name: "nvidia_tesla_p100_pcie_16gb_board_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: Present { value: "0323216058317" },
   procurement: none,
 }
 
-data gpu_board_17_asset: PhysicalAsset = PhysicalAsset {
-  identity: gpu_board_17,
-  catalog: DeclarationRef {
+data gpu_board_17_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.gpu_board_17,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.gpu.nvidia",
     decl_name: "nvidia_rtx_2000_ada_board_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: Present { value: "1425225003720" },
   procurement: none,
 }
 
-data gpu_board_18_asset: PhysicalAsset = PhysicalAsset {
-  identity: gpu_board_18,
-  catalog: DeclarationRef {
+data gpu_board_18_asset: product.placement_supply.PhysicalAsset = product.placement_supply.PhysicalAsset {
+  identity: gunbc.fleet.fleet_asset_identity.gpu_board_18,
+  catalog: std.decl_ref.DeclarationRef {
     module_path: "extdeps.gpu.nvidia",
     decl_name: "nvidia_rtx_2000_ada_board_catalog",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   },
   physical_serial: Present { value: "1425225003714" },
   procurement: none,
 }
 
-data gpu_board_assets: List<PhysicalAsset> = [gpu_board_01_asset, gpu_board_02_asset, gpu_board_03_asset, gpu_board_04_asset, gpu_board_05_asset, gpu_board_06_asset, gpu_board_07_asset, gpu_board_08_asset, gpu_board_09_asset, gpu_board_10_asset, gpu_board_11_asset, gpu_board_12_asset, gpu_board_13_asset, gpu_board_14_asset, gpu_board_15_asset, gpu_board_17_asset, gpu_board_18_asset]
+data gpu_board_assets: std.types.List<product.placement_supply.PhysicalAsset> = [gpu_board_01_asset, gpu_board_02_asset, gpu_board_03_asset, gpu_board_04_asset, gpu_board_05_asset, gpu_board_06_asset, gpu_board_07_asset, gpu_board_08_asset, gpu_board_09_asset, gpu_board_10_asset, gpu_board_11_asset, gpu_board_12_asset, gpu_board_13_asset, gpu_board_14_asset, gpu_board_15_asset, gpu_board_17_asset, gpu_board_18_asset]
 
-data installed_gpu_board_containments: List<PhysicalContainment> = [
-  HostContainsComponent { host: operator_host_srv1, component: gpu_board_01 },
-  HostContainsComponent { host: operator_host_srv1, component: gpu_board_04 },
-  HostContainsComponent { host: operator_host_srv4, component: gpu_board_05 },
-  HostContainsComponent { host: operator_host_srv4, component: gpu_board_06 },
-  HostContainsComponent { host: operator_host_srv3, component: gpu_board_17 },
-  HostContainsComponent { host: operator_host_srv3, component: gpu_board_18 },
-  HostContainsComponent { host: operator_host_6ce85c, component: gpu_board_02 },
-  HostContainsComponent { host: operator_host_6ce85c, component: gpu_board_03 },
-  HostContainsComponent { host: operator_host_e2d4b7, component: gpu_board_11 },
-  HostContainsComponent { host: operator_host_e2d4b7, component: gpu_board_12 },
-  HostContainsComponent { host: operator_host_e2d4b7, component: gpu_board_13 },
-  HostContainsComponent { host: operator_host_ba61f9, component: gpu_board_14 },
-  HostContainsComponent { host: operator_host_ba61f9, component: gpu_board_15 },
-  HostContainsComponent { host: operator_host_ba61f9, component: gpu_board_16 },
+data installed_gpu_board_containments: std.types.List<product.placement_supply.PhysicalContainment> = [
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: gunbc.fleet.fleet_asset_identity.gpu_board_01 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, component: gunbc.fleet.fleet_asset_identity.gpu_board_04 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, component: gunbc.fleet.fleet_asset_identity.gpu_board_05 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, component: gunbc.fleet.fleet_asset_identity.gpu_board_06 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, component: gunbc.fleet.fleet_asset_identity.gpu_board_17 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, component: gunbc.fleet.fleet_asset_identity.gpu_board_18 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, component: gunbc.fleet.fleet_asset_identity.gpu_board_02 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, component: gunbc.fleet.fleet_asset_identity.gpu_board_03 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, component: gunbc.fleet.fleet_asset_identity.gpu_board_11 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, component: gunbc.fleet.fleet_asset_identity.gpu_board_12 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, component: gunbc.fleet.fleet_asset_identity.gpu_board_13 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, component: gunbc.fleet.fleet_asset_identity.gpu_board_14 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, component: gunbc.fleet.fleet_asset_identity.gpu_board_15 },
+  product.placement_supply.HostContainsComponent { host: gunbc.fleet.fleet_host_identity.operator_host_ba61f9, component: gunbc.fleet.fleet_asset_identity.gpu_board_16 },
 ]
 
 
-data installed_cooling_realizations: List<InstalledCoolingRealization> = [
-  InstalledCoolingRealization {
-    host: operator_host_srv3,
-    cooler_asset: cooler_01,
-    cooler: dynatron_w1_catalog,
-    processor: altra_max_m12830_catalog,
-    baseboard_model: srv3_baseboard.catalog.model,
+data installed_cooling_realizations: std.types.List<product.cooling_qualification.InstalledCoolingRealization> = [
+  product.cooling_qualification.InstalledCoolingRealization {
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+    cooler_asset: gunbc.fleet.fleet_asset_identity.cooler_01,
+    cooler: extdeps.cooling.dynatron.dynatron_w1_catalog,
+    processor: extdeps.cpu.ampere.altra_max_m12830_catalog,
+    baseboard_model: gunbc.fleet.fleet_intent.srv3_baseboard.catalog.model,
   },
-  InstalledCoolingRealization {
-    host: operator_host_srv4,
-    cooler_asset: cooler_02,
-    cooler: dynatron_w1_catalog,
-    processor: altra_max_m12830_catalog,
-    baseboard_model: srv4_baseboard.catalog.model,
+  product.cooling_qualification.InstalledCoolingRealization {
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+    cooler_asset: gunbc.fleet.fleet_asset_identity.cooler_02,
+    cooler: extdeps.cooling.dynatron.dynatron_w1_catalog,
+    processor: extdeps.cpu.ampere.altra_max_m12830_catalog,
+    baseboard_model: gunbc.fleet.fleet_intent.srv4_baseboard.catalog.model,
   },
 ]
 
-data rack_01_catalog_units: RackUnit = navepoint_18u_open_frame_catalog.rack_units
+data rack_01_catalog_units: std.measure.RackUnit = extdeps.rack.navepoint.navepoint_18u_open_frame_catalog.rack_units
 
 fn fleet_nominal_rackmount_arithmetic_holds() -> Bool {
-  let declared = measure_add(
-    a: measure_add(
-      a: measure_add(
-        a: measure_add(
-          a: measure_add(
-            a: rosewill_rsv_r4000u_catalog.rack_units,
-            b: rosewill_rsv_r4000u_catalog.rack_units,
+  let declared = std.measure.measure_add(
+    a: std.measure.measure_add(
+      a: std.measure.measure_add(
+        a: std.measure.measure_add(
+          a: std.measure.measure_add(
+            a: extdeps.chassis.rosewill.rosewill_rsv_r4000u_catalog.rack_units,
+            b: extdeps.chassis.rosewill.rosewill_rsv_r4000u_catalog.rack_units,
           ),
-          b: rosewill_rsv_z2600u_catalog.rack_units,
+          b: extdeps.chassis.rosewill.rosewill_rsv_z2600u_catalog.rack_units,
         ),
-        b: rosewill_rsv_z2600u_catalog.rack_units,
+        b: extdeps.chassis.rosewill.rosewill_rsv_z2600u_catalog.rack_units,
       ),
       b: operator_switch_shelf_units,
     ),
-    b: eaton_tripp_lite_rs_1215_family_catalog.rack_units,
+    b: extdeps.power.eaton_tripp_lite.eaton_tripp_lite_rs_1215_family_catalog.rack_units,
   )
   declared == nominal_rackmount_units_declared
-    && rack_01_catalog_units == navepoint_18u_open_frame_catalog.rack_units
+    && rack_01_catalog_units == extdeps.rack.navepoint.navepoint_18u_open_frame_catalog.rack_units
 }
 
-data fleet_dimm_expectations: List<HostDimmExpectation> = [
-  HostDimmExpectation { host: operator_host_srv1, catalog: m393a8g40d40_crb0q_catalog, stick_count: 8 },
-  HostDimmExpectation { host: operator_host_srv2, catalog: hma82gr7afr4n_vk_catalog, stick_count: 8 },
-  HostDimmExpectation { host: operator_host_srv3, catalog: m393a8g40d40_crb0q_catalog, stick_count: 8 },
-  HostDimmExpectation { host: operator_host_srv4, catalog: m393a8g40d40_crb0q_catalog, stick_count: 8 },
+data fleet_dimm_expectations: std.types.List<product.installed_bom_reconcile.HostDimmExpectation> = [
+  product.installed_bom_reconcile.HostDimmExpectation { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, stick_count: 8 },
+  product.installed_bom_reconcile.HostDimmExpectation { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, catalog: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, stick_count: 8 },
+  product.installed_bom_reconcile.HostDimmExpectation { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, stick_count: 8 },
+  product.installed_bom_reconcile.HostDimmExpectation { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, stick_count: 8 },
 ]
 
-data srv1_dimm_observation: HostDimmObservation = DimmPopulationObserved {
-  host: operator_host_srv1,
-  rows: srv1_memory_population.rows,
+data srv1_dimm_observation: product.installed_bom_reconcile.HostDimmObservation = product.installed_bom_reconcile.DimmPopulationObserved {
+  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
+  rows: gunbc.fleet.fleet_intent.srv1_memory_population.rows,
 }
 
-data srv2_dimm_observation: HostDimmObservation = DimmPopulationObserved {
-  host: operator_host_srv2,
-  rows: srv2_memory_population.rows,
+data srv2_dimm_observation: product.installed_bom_reconcile.HostDimmObservation = product.installed_bom_reconcile.DimmPopulationObserved {
+  host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
+  rows: gunbc.fleet.fleet_intent.srv2_memory_population.rows,
 }
 
-data srv3_dimm_observation: HostDimmObservation = DimmPopulationObserved {
-  host: operator_host_srv3,
-  rows: srv3_memory_population.rows,
+data srv3_dimm_observation: product.installed_bom_reconcile.HostDimmObservation = product.installed_bom_reconcile.DimmPopulationObserved {
+  host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
+  rows: gunbc.fleet.fleet_intent.srv3_memory_population.rows,
 }
 
-data srv4_dimm_observation: HostDimmObservation = DimmPopulationObserved {
-  host: operator_host_srv4,
-  rows: srv4_memory_population.rows,
+data srv4_dimm_observation: product.installed_bom_reconcile.HostDimmObservation = product.installed_bom_reconcile.DimmPopulationObserved {
+  host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
+  rows: gunbc.fleet.fleet_intent.srv4_memory_population.rows,
 }
 
-data srv1_dimm_expectation: HostDimmExpectation = HostDimmExpectation { host: operator_host_srv1, catalog: m393a8g40d40_crb0q_catalog, stick_count: 8 }
+data srv1_dimm_expectation: product.installed_bom_reconcile.HostDimmExpectation = product.installed_bom_reconcile.HostDimmExpectation { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, stick_count: 8 }
 
-data srv2_dimm_expectation: HostDimmExpectation = HostDimmExpectation { host: operator_host_srv2, catalog: hma82gr7afr4n_vk_catalog, stick_count: 8 }
+data srv2_dimm_expectation: product.installed_bom_reconcile.HostDimmExpectation = product.installed_bom_reconcile.HostDimmExpectation { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, catalog: extdeps.memory.sk_hynix.hma82gr7afr4n_vk_catalog, stick_count: 8 }
 
-data srv3_dimm_expectation: HostDimmExpectation = HostDimmExpectation { host: operator_host_srv3, catalog: m393a8g40d40_crb0q_catalog, stick_count: 8 }
+data srv3_dimm_expectation: product.installed_bom_reconcile.HostDimmExpectation = product.installed_bom_reconcile.HostDimmExpectation { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, stick_count: 8 }
 
-data srv4_dimm_expectation: HostDimmExpectation = HostDimmExpectation { host: operator_host_srv4, catalog: m393a8g40d40_crb0q_catalog, stick_count: 8 }
+data srv4_dimm_expectation: product.installed_bom_reconcile.HostDimmExpectation = product.installed_bom_reconcile.HostDimmExpectation { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, catalog: extdeps.memory.samsung.m393a8g40d40_crb0q_catalog, stick_count: 8 }
 
-data fleet_dimm_verdicts: List<DimmReconcileVerdict> = [
-  dimm_reconcile_verdict(expectation: srv1_dimm_expectation, observation: srv1_dimm_observation),
-  dimm_reconcile_verdict(expectation: srv2_dimm_expectation, observation: srv2_dimm_observation),
-  dimm_reconcile_verdict(expectation: srv3_dimm_expectation, observation: srv3_dimm_observation),
-  dimm_reconcile_verdict(expectation: srv4_dimm_expectation, observation: srv4_dimm_observation),
+data fleet_dimm_verdicts: std.types.List<product.installed_bom_reconcile.DimmReconcileVerdict> = [
+  product.installed_bom_reconcile.dimm_reconcile_verdict(expectation: srv1_dimm_expectation, observation: srv1_dimm_observation),
+  product.installed_bom_reconcile.dimm_reconcile_verdict(expectation: srv2_dimm_expectation, observation: srv2_dimm_observation),
+  product.installed_bom_reconcile.dimm_reconcile_verdict(expectation: srv3_dimm_expectation, observation: srv3_dimm_observation),
+  product.installed_bom_reconcile.dimm_reconcile_verdict(expectation: srv4_dimm_expectation, observation: srv4_dimm_observation),
 ]
 
-data fleet_processor_expectations: List<HostProcessorExpectation> = [
-  HostProcessorExpectation { host: operator_host_srv1, catalog: altra_max_m12830_catalog },
-  HostProcessorExpectation { host: operator_host_srv2, catalog: altra_max_m12830_catalog },
-  HostProcessorExpectation { host: operator_host_srv3, catalog: altra_max_m12830_catalog },
-  HostProcessorExpectation { host: operator_host_srv4, catalog: altra_max_m12830_catalog },
+data fleet_processor_expectations: std.types.List<product.installed_bom_reconcile.HostProcessorExpectation> = [
+  product.installed_bom_reconcile.HostProcessorExpectation { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, catalog: extdeps.cpu.ampere.altra_max_m12830_catalog },
+  product.installed_bom_reconcile.HostProcessorExpectation { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, catalog: extdeps.cpu.ampere.altra_max_m12830_catalog },
+  product.installed_bom_reconcile.HostProcessorExpectation { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, catalog: extdeps.cpu.ampere.altra_max_m12830_catalog },
+  product.installed_bom_reconcile.HostProcessorExpectation { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, catalog: extdeps.cpu.ampere.altra_max_m12830_catalog },
 ]
 
-data fleet_processor_observation_absent_cause: NonEmptyStr = "no per-host processor reading exists: the fleet processor is modeled intent (gunbc.fleet.fleet_intent fleet_intent_cpu) and no dmidecode -t processor receipt has been supplied"
+data fleet_processor_observation_absent_cause: std.types.NonEmptyStr = "no per-host processor reading exists: the fleet processor is modeled intent (gunbc.fleet.fleet_intent fleet_intent_cpu) and no dmidecode -t processor receipt has been supplied"
 
-data fleet_processor_observations: List<HostProcessorObservation> = [
-  ProcessorObservationAbsent { host: operator_host_srv1, cause: fleet_processor_observation_absent_cause },
-  ProcessorObservationAbsent { host: operator_host_srv2, cause: fleet_processor_observation_absent_cause },
-  ProcessorObservationAbsent { host: operator_host_srv3, cause: fleet_processor_observation_absent_cause },
-  ProcessorObservationAbsent { host: operator_host_srv4, cause: fleet_processor_observation_absent_cause },
+data fleet_processor_observations: std.types.List<product.installed_bom_reconcile.HostProcessorObservation> = [
+  product.installed_bom_reconcile.ProcessorObservationAbsent { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, cause: fleet_processor_observation_absent_cause },
+  product.installed_bom_reconcile.ProcessorObservationAbsent { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, cause: fleet_processor_observation_absent_cause },
+  product.installed_bom_reconcile.ProcessorObservationAbsent { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, cause: fleet_processor_observation_absent_cause },
+  product.installed_bom_reconcile.ProcessorObservationAbsent { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, cause: fleet_processor_observation_absent_cause },
 ]
 
-data fleet_processor_verdicts: List<ProcessorReconcileVerdict> = [
-  processor_reconcile_verdict(
-    expectation: HostProcessorExpectation { host: operator_host_srv1, catalog: altra_max_m12830_catalog },
-    observation: ProcessorObservationAbsent { host: operator_host_srv1, cause: fleet_processor_observation_absent_cause },
+data fleet_processor_verdicts: std.types.List<product.installed_bom_reconcile.ProcessorReconcileVerdict> = [
+  product.installed_bom_reconcile.processor_reconcile_verdict(
+    expectation: product.installed_bom_reconcile.HostProcessorExpectation { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, catalog: extdeps.cpu.ampere.altra_max_m12830_catalog },
+    observation: product.installed_bom_reconcile.ProcessorObservationAbsent { host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, cause: fleet_processor_observation_absent_cause },
   ),
-  processor_reconcile_verdict(
-    expectation: HostProcessorExpectation { host: operator_host_srv2, catalog: altra_max_m12830_catalog },
-    observation: ProcessorObservationAbsent { host: operator_host_srv2, cause: fleet_processor_observation_absent_cause },
+  product.installed_bom_reconcile.processor_reconcile_verdict(
+    expectation: product.installed_bom_reconcile.HostProcessorExpectation { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, catalog: extdeps.cpu.ampere.altra_max_m12830_catalog },
+    observation: product.installed_bom_reconcile.ProcessorObservationAbsent { host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, cause: fleet_processor_observation_absent_cause },
   ),
-  processor_reconcile_verdict(
-    expectation: HostProcessorExpectation { host: operator_host_srv3, catalog: altra_max_m12830_catalog },
-    observation: ProcessorObservationAbsent { host: operator_host_srv3, cause: fleet_processor_observation_absent_cause },
+  product.installed_bom_reconcile.processor_reconcile_verdict(
+    expectation: product.installed_bom_reconcile.HostProcessorExpectation { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, catalog: extdeps.cpu.ampere.altra_max_m12830_catalog },
+    observation: product.installed_bom_reconcile.ProcessorObservationAbsent { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, cause: fleet_processor_observation_absent_cause },
   ),
-  processor_reconcile_verdict(
-    expectation: HostProcessorExpectation { host: operator_host_srv4, catalog: altra_max_m12830_catalog },
-    observation: ProcessorObservationAbsent { host: operator_host_srv4, cause: fleet_processor_observation_absent_cause },
+  product.installed_bom_reconcile.processor_reconcile_verdict(
+    expectation: product.installed_bom_reconcile.HostProcessorExpectation { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, catalog: extdeps.cpu.ampere.altra_max_m12830_catalog },
+    observation: product.installed_bom_reconcile.ProcessorObservationAbsent { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, cause: fleet_processor_observation_absent_cause },
   ),
 ]
 
-data fleet_lot_allocation_seed: InventoryLotAllocator = inventory_lot_allocator_initial()
+data fleet_lot_allocation_seed: product.inventory.InventoryLotAllocator = product.inventory.inventory_lot_allocator_initial()
 
-data dimm_lot_64gib_32x_identity: InventoryLotIdentity = mint_inventory_lot_identity(alloc: fleet_lot_allocation_seed).id
+data dimm_lot_64gib_32x_identity: product.inventory.InventoryLotIdentity = product.inventory.mint_inventory_lot_identity(alloc: fleet_lot_allocation_seed).id
 
-data fleet_lot_allocator_after_dimm_lot: InventoryLotAllocator = mint_inventory_lot_identity(alloc: fleet_lot_allocation_seed).alloc
+data fleet_lot_allocator_after_dimm_lot: product.inventory.InventoryLotAllocator = product.inventory.mint_inventory_lot_identity(alloc: fleet_lot_allocation_seed).alloc
 
-data dimm_lot_64gib_32x: ProcurementLot = ProcurementLot {
+data dimm_lot_64gib_32x: product.inventory.ProcurementLot = product.inventory.ProcurementLot {
   identity: dimm_lot_64gib_32x_identity,
-  receipt: ReceiptHeldPrivately,
-  catalog: CatalogRowExact {
-    row: DeclarationRef {
+  receipt: product.inventory.ReceiptHeldPrivately,
+  catalog: product.inventory.CatalogRowExact {
+    row: std.decl_ref.DeclarationRef {
       module_path: "extdeps.memory.samsung",
       decl_name: "m393a8g40d40_crb0q_catalog",
-      field: WholeDeclaration,
+      field: std.decl_ref.WholeDeclaration,
     },
   },
-  display_label: "64 GiB DIMM lot, 32 sticks, fleet memory uplift" as NonEmptyStr,
+  display_label: "64 GiB DIMM lot, 32 sticks, fleet memory uplift" as std.types.NonEmptyStr,
   quantity_acquired: 32,
-  landed_cost: LandedCostUnsettled,
+  landed_cost: product.inventory.LandedCostUnsettled,
 }
 
-data dimm_lot_64gib_32x_ledger: List<InventoryEvent> = [
-  LotAcquired { lot: dimm_lot_64gib_32x_identity },
-  LotReceived { lot: dimm_lot_64gib_32x_identity, quantity: 32 },
+data dimm_lot_64gib_32x_ledger: std.types.List<product.inventory.InventoryEvent> = [
+  product.inventory.LotAcquired { lot: dimm_lot_64gib_32x_identity },
+  product.inventory.LotReceived { lot: dimm_lot_64gib_32x_identity, quantity: 32 },
 ]
 
 type FleetLotAllocationIntent {
-  lot: InventoryLotIdentity
-  host: HostIdentity
-  intended_quantity: Nat
+  lot: product.inventory.InventoryLotIdentity
+  host: product.host_identity.HostIdentity
+  intended_quantity: std.nat.Nat
 }
 
-data dimm_lot_64gib_32x_intended_allocation: List<FleetLotAllocationIntent> = [
-  FleetLotAllocationIntent { lot: dimm_lot_64gib_32x_identity, host: operator_host_srv1, intended_quantity: 8 },
-  FleetLotAllocationIntent { lot: dimm_lot_64gib_32x_identity, host: operator_host_srv2, intended_quantity: 8 },
-  FleetLotAllocationIntent { lot: dimm_lot_64gib_32x_identity, host: operator_host_srv3, intended_quantity: 8 },
-  FleetLotAllocationIntent { lot: dimm_lot_64gib_32x_identity, host: operator_host_srv4, intended_quantity: 8 },
+data dimm_lot_64gib_32x_intended_allocation: std.types.List<FleetLotAllocationIntent> = [
+  FleetLotAllocationIntent { lot: dimm_lot_64gib_32x_identity, host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, intended_quantity: 8 },
+  FleetLotAllocationIntent { lot: dimm_lot_64gib_32x_identity, host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, intended_quantity: 8 },
+  FleetLotAllocationIntent { lot: dimm_lot_64gib_32x_identity, host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, intended_quantity: 8 },
+  FleetLotAllocationIntent { lot: dimm_lot_64gib_32x_identity, host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, intended_quantity: 8 },
 ]
 
-fn intended_allocation_total(rows: List<FleetLotAllocationIntent>) -> Nat {
+fn intended_allocation_total(rows: std.types.List<FleetLotAllocationIntent>) -> std.nat.Nat {
   if rows.length() == 0 {
     0
   } else {
@@ -610,54 +540,54 @@ fn dimm_lot_intent_fits_the_lot() -> Bool {
     <= dimm_lot_64gib_32x.quantity_acquired
 }
 
-data dgx_spark_micro_center_lot_identity: InventoryLotIdentity = mint_inventory_lot_identity(alloc: fleet_lot_allocator_after_dimm_lot).id
+data dgx_spark_micro_center_lot_identity: product.inventory.InventoryLotIdentity = product.inventory.mint_inventory_lot_identity(alloc: fleet_lot_allocator_after_dimm_lot).id
 
-data fleet_lot_allocator_after_dgx_spark_micro_center: InventoryLotAllocator = mint_inventory_lot_identity(alloc: fleet_lot_allocator_after_dimm_lot).alloc
+data fleet_lot_allocator_after_dgx_spark_micro_center: product.inventory.InventoryLotAllocator = product.inventory.mint_inventory_lot_identity(alloc: fleet_lot_allocator_after_dimm_lot).alloc
 
-data dgx_spark_ebay_pair_lot_identity: InventoryLotIdentity = mint_inventory_lot_identity(alloc: fleet_lot_allocator_after_dgx_spark_micro_center).id
+data dgx_spark_ebay_pair_lot_identity: product.inventory.InventoryLotIdentity = product.inventory.mint_inventory_lot_identity(alloc: fleet_lot_allocator_after_dgx_spark_micro_center).id
 
-data fleet_lot_allocator_after_dgx_spark_ebay: InventoryLotAllocator = mint_inventory_lot_identity(alloc: fleet_lot_allocator_after_dgx_spark_micro_center).alloc
+data fleet_lot_allocator_after_dgx_spark_ebay: product.inventory.InventoryLotAllocator = product.inventory.mint_inventory_lot_identity(alloc: fleet_lot_allocator_after_dgx_spark_micro_center).alloc
 
 
-data dgx_spark_micro_center_catalog_reference: DeclarationRef = DeclarationRef {
+data dgx_spark_micro_center_catalog_reference: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.systems.nvidia",
   decl_name: "nvidia_dgx_spark_4tb_catalog",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
-data dgx_spark_micro_center_lot: ProcurementLot = ProcurementLot {
+data dgx_spark_micro_center_lot: product.inventory.ProcurementLot = product.inventory.ProcurementLot {
   identity: dgx_spark_micro_center_lot_identity,
-  receipt: ReceiptHeldPrivately,
-  catalog: CatalogRowExact { row: dgx_spark_micro_center_catalog_reference },
-  display_label: "NVIDIA DGX Spark, Micro Center acquisition" as NonEmptyStr,
+  receipt: product.inventory.ReceiptHeldPrivately,
+  catalog: product.inventory.CatalogRowExact { row: dgx_spark_micro_center_catalog_reference },
+  display_label: "NVIDIA DGX Spark, Micro Center acquisition" as std.types.NonEmptyStr,
   quantity_acquired: 6,
-  landed_cost: LandedCostHeldPrivately,
+  landed_cost: product.inventory.LandedCostHeldPrivately,
 }
 
-data dgx_spark_micro_center_lot_ledger: List<InventoryEvent> = [
-  LotAcquired { lot: dgx_spark_micro_center_lot_identity },
-  LotReceived { lot: dgx_spark_micro_center_lot_identity, quantity: dgx_spark_micro_center_lot.quantity_acquired },
+data dgx_spark_micro_center_lot_ledger: std.types.List<product.inventory.InventoryEvent> = [
+  product.inventory.LotAcquired { lot: dgx_spark_micro_center_lot_identity },
+  product.inventory.LotReceived { lot: dgx_spark_micro_center_lot_identity, quantity: dgx_spark_micro_center_lot.quantity_acquired },
 ]
 
-data dgx_spark_ebay_pair_lot: ProcurementLot = ProcurementLot {
+data dgx_spark_ebay_pair_lot: product.inventory.ProcurementLot = product.inventory.ProcurementLot {
   identity: dgx_spark_ebay_pair_lot_identity,
-  receipt: ReceiptHeldPrivately,
-  catalog: CatalogRowUnread {
-    observed_family: "NVIDIA DGX Spark" as NonEmptyStr,
-    read_obligation: "Operator attests 4 TB; the cited NVIDIA source documents two storage configurations. Observe storage capacity and source-lot identity of the eBay pair delivered 2026-08-06 before citing an exact extdeps.systems.nvidia catalog row; the Micro Center receipt does not cover this pair" as NonEmptyStr,
+  receipt: product.inventory.ReceiptHeldPrivately,
+  catalog: product.inventory.CatalogRowUnread {
+    observed_family: "NVIDIA DGX Spark" as std.types.NonEmptyStr,
+    read_obligation: "Operator attests 4 TB; the cited NVIDIA source documents two storage configurations. Observe storage capacity and source-lot identity of the eBay pair delivered 2026-08-06 before citing an exact extdeps.systems.nvidia catalog row; the Micro Center receipt does not cover this pair" as std.types.NonEmptyStr,
   },
-  display_label: "NVIDIA DGX Spark, eBay pair acquisition" as NonEmptyStr,
+  display_label: "NVIDIA DGX Spark, eBay pair acquisition" as std.types.NonEmptyStr,
   quantity_acquired: 2,
-  landed_cost: LandedCostHeldPrivately,
+  landed_cost: product.inventory.LandedCostHeldPrivately,
 }
 
-data dgx_spark_ebay_pair_lot_ledger: List<InventoryEvent> = [
-  LotAcquired { lot: dgx_spark_ebay_pair_lot_identity },
-  LotReceived { lot: dgx_spark_ebay_pair_lot_identity, quantity: dgx_spark_ebay_pair_lot.quantity_acquired },
+data dgx_spark_ebay_pair_lot_ledger: std.types.List<product.inventory.InventoryEvent> = [
+  product.inventory.LotAcquired { lot: dgx_spark_ebay_pair_lot_identity },
+  product.inventory.LotReceived { lot: dgx_spark_ebay_pair_lot_identity, quantity: dgx_spark_ebay_pair_lot.quantity_acquired },
 ]
 
-fn dgx_spark_micro_center_asset(identity: PhysicalAssetIdentity, serial: NonEmptyStr) -> PhysicalAsset {
-  PhysicalAsset {
+fn dgx_spark_micro_center_asset(identity: product.placement_supply.PhysicalAssetIdentity, serial: std.types.NonEmptyStr) -> product.placement_supply.PhysicalAsset {
+  product.placement_supply.PhysicalAsset {
     identity: identity,
     catalog: dgx_spark_micro_center_catalog_reference,
     physical_serial: Present { value: serial },
@@ -665,21 +595,21 @@ fn dgx_spark_micro_center_asset(identity: PhysicalAssetIdentity, serial: NonEmpt
   }
 }
 
-data dgx_spark_serialized_assets: List<PhysicalAsset> = [
-  dgx_spark_micro_center_asset(identity: dgx_spark_01, serial: "1980526005202" as NonEmptyStr),
-  dgx_spark_micro_center_asset(identity: dgx_spark_02, serial: "1984025004768" as NonEmptyStr),
-  dgx_spark_micro_center_asset(identity: dgx_spark_03, serial: "1984025004355" as NonEmptyStr),
-  dgx_spark_micro_center_asset(identity: dgx_spark_04, serial: "1980526004162" as NonEmptyStr),
-  dgx_spark_micro_center_asset(identity: dgx_spark_05, serial: "1983925004641" as NonEmptyStr),
-  dgx_spark_micro_center_asset(identity: dgx_spark_06, serial: "1980526004937" as NonEmptyStr),
+data dgx_spark_serialized_assets: std.types.List<product.placement_supply.PhysicalAsset> = [
+  dgx_spark_micro_center_asset(identity: gunbc.fleet.fleet_asset_identity.dgx_spark_01, serial: "1980526005202" as std.types.NonEmptyStr),
+  dgx_spark_micro_center_asset(identity: gunbc.fleet.fleet_asset_identity.dgx_spark_02, serial: "1984025004768" as std.types.NonEmptyStr),
+  dgx_spark_micro_center_asset(identity: gunbc.fleet.fleet_asset_identity.dgx_spark_03, serial: "1984025004355" as std.types.NonEmptyStr),
+  dgx_spark_micro_center_asset(identity: gunbc.fleet.fleet_asset_identity.dgx_spark_04, serial: "1980526004162" as std.types.NonEmptyStr),
+  dgx_spark_micro_center_asset(identity: gunbc.fleet.fleet_asset_identity.dgx_spark_05, serial: "1983925004641" as std.types.NonEmptyStr),
+  dgx_spark_micro_center_asset(identity: gunbc.fleet.fleet_asset_identity.dgx_spark_06, serial: "1980526004937" as std.types.NonEmptyStr),
 ]
 
-data dgx_spark_procurement_ledgers: List<InventoryLotEvidence> = [
-  InventoryLotEvidence { lot: dgx_spark_micro_center_lot, events: dgx_spark_micro_center_lot_ledger },
-  InventoryLotEvidence { lot: dgx_spark_ebay_pair_lot, events: dgx_spark_ebay_pair_lot_ledger },
+data dgx_spark_procurement_ledgers: std.types.List<product.inventory.InventoryLotEvidence> = [
+  product.inventory.InventoryLotEvidence { lot: dgx_spark_micro_center_lot, events: dgx_spark_micro_center_lot_ledger },
+  product.inventory.InventoryLotEvidence { lot: dgx_spark_ebay_pair_lot, events: dgx_spark_ebay_pair_lot_ledger },
 ]
 
-data dgx_spark_asset_identities: List<PhysicalAssetIdentity> = [
-  dgx_spark_01, dgx_spark_02, dgx_spark_03, dgx_spark_04,
-  dgx_spark_05, dgx_spark_06, dgx_spark_07, dgx_spark_08,
+data dgx_spark_asset_identities: std.types.List<product.placement_supply.PhysicalAssetIdentity> = [
+  gunbc.fleet.fleet_asset_identity.dgx_spark_01, gunbc.fleet.fleet_asset_identity.dgx_spark_02, gunbc.fleet.fleet_asset_identity.dgx_spark_03, gunbc.fleet.fleet_asset_identity.dgx_spark_04,
+  gunbc.fleet.fleet_asset_identity.dgx_spark_05, gunbc.fleet.fleet_asset_identity.dgx_spark_06, gunbc.fleet.fleet_asset_identity.dgx_spark_07, gunbc.fleet.fleet_asset_identity.dgx_spark_08,
 ]

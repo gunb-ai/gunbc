@@ -1,76 +1,66 @@
 module test.claim.serving.rented_host_access_witness
 
-import std.types { String, Bool, NonEmptyStr, Int, Port }
-import gunbc.fleet.fleet_known_hosts_anchor { ProbeLeg }
-import extdeps.network.endpoint { SocketAddress, socket_address, host_by_ipv4 }
-import extdeps.network.ipv4 { ipv4_address }
-import product.host_identity { HostIdentity }
-import extdeps.ssh.keys { SshPublicKey, Ed25519 }
-import gunbc.fleet.fleet_host_key_enrollment { KnownHostKeyRow, IndependentlyAnchored }
-import gunbc.serving.rented_host_access {
-  RentedHostAccessDeclaration, RentedHostAccess, RentedHostAccessReady, RentedHostAccessRefused, rented_host_access,
+
+fn w_address(octet4: Int, port: std.types.Port) -> extdeps.network.endpoint.SocketAddress {
+  extdeps.network.endpoint.socket_address(host: extdeps.network.endpoint.host_by_ipv4(addr: extdeps.network.ipv4.ipv4_address(octet1: 203, octet2: 0, octet3: 113, octet4: octet4)), port: port)
 }
 
-fn w_address(octet4: Int, port: Port) -> SocketAddress {
-  socket_address(host: host_by_ipv4(addr: ipv4_address(octet1: 203, octet2: 0, octet3: 113, octet4: octet4)), port: port)
-}
-
-fn w_row_at(address: SocketAddress) -> KnownHostKeyRow {
-  KnownHostKeyRow {
-  host: "rental-1" as HostIdentity,
+fn w_row_at(address: extdeps.network.endpoint.SocketAddress) -> gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
+  gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
+  host: "rental-1" as product.host_identity.HostIdentity,
   address: address,
   key_type: "ssh-ed25519",
   public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIFixtureFixtureFixtureFixtureFixtureFixture",
   sha256_fingerprint: "SHA256:fixture",
-  provenance: IndependentlyAnchored { authority: "synthetic fixture standing for the provider console fingerprint" as NonEmptyStr },
+  provenance: gunbc.fleet.fleet_host_key_enrollment.IndependentlyAnchored { authority: "synthetic fixture standing for the provider console fingerprint" as std.types.NonEmptyStr },
   }
 }
 
-data w_row: KnownHostKeyRow = w_row_at(address: w_address(octet4: 7, port: 22))
+data w_row: gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow = w_row_at(address: w_address(octet4: 7, port: 22))
 
-fn w_declaration_with(address: SocketAddress, row: KnownHostKeyRow) -> RentedHostAccessDeclaration {
-  RentedHostAccessDeclaration {
-    node: "rental-1" as NonEmptyStr,
+fn w_declaration_with(address: extdeps.network.endpoint.SocketAddress, row: gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow) -> gunbc.serving.rented_host_access.RentedHostAccessDeclaration {
+  gunbc.serving.rented_host_access.RentedHostAccessDeclaration {
+    node: "rental-1" as std.types.NonEmptyStr,
     address: address,
-    principal: "root" as NonEmptyStr,
+    principal: "root" as std.types.NonEmptyStr,
     host_key: row,
-    operator_key: SshPublicKey { algorithm: Ed25519, material: "AAAAC3NzaC1lZDI1NTE5AAAAIOperatorOperatorOperatorOperatorOperatorOp" as NonEmptyStr, comment: "operator-rental" },
-    operator_key_fingerprint: "SHA256:operator" as NonEmptyStr,
+    operator_key: extdeps.ssh.keys.SshPublicKey { algorithm: extdeps.ssh.keys.Ed25519, material: "AAAAC3NzaC1lZDI1NTE5AAAAIOperatorOperatorOperatorOperatorOperatorOp" as std.types.NonEmptyStr, comment: "operator-rental" },
+    operator_key_fingerprint: "SHA256:operator" as std.types.NonEmptyStr,
   }
 }
 
-fn w_declaration(octet4: Int) -> RentedHostAccessDeclaration {
+fn w_declaration(octet4: Int) -> gunbc.serving.rented_host_access.RentedHostAccessDeclaration {
   w_declaration_with(address: w_address(octet4: octet4, port: 22), row: w_row)
 }
 
 test fn a_host_key_row_for_another_endpoint_is_refused_and_names_both() -> Bool {
-  match rented_host_access(kind: ProbeLeg, declaration: w_declaration(octet4: 8), attempt_raw: "w-attempt") {
-    RentedHostAccessRefused { node: _, cause: c } =>
+  match gunbc.serving.rented_host_access.rented_host_access(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, declaration: w_declaration(octet4: 8), attempt_raw: "w-attempt") {
+    gunbc.serving.rented_host_access.RentedHostAccessRefused { node: _, cause: c } =>
       string_contains(c, "203.0.113.7") && string_contains(c, "203.0.113.8")
-    RentedHostAccessReady { node: _, transport: _, receipt: _ } => false
+    gunbc.serving.rented_host_access.RentedHostAccessReady { node: _, transport: _, receipt: _ } => false
   }
 }
 
 test fn an_unsafe_attempt_identity_refuses_before_any_leg() -> Bool {
-  match rented_host_access(kind: ProbeLeg, declaration: w_declaration(octet4: 7), attempt_raw: "../escape") {
-    RentedHostAccessRefused { node: _, cause: c } => string_contains(c, "attempt identity")
-    RentedHostAccessReady { node: _, transport: _, receipt: _ } => false
+  match gunbc.serving.rented_host_access.rented_host_access(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, declaration: w_declaration(octet4: 7), attempt_raw: "../escape") {
+    gunbc.serving.rented_host_access.RentedHostAccessRefused { node: _, cause: c } => string_contains(c, "attempt identity")
+    gunbc.serving.rented_host_access.RentedHostAccessReady { node: _, transport: _, receipt: _ } => false
   }
 }
 
 test fn a_port_22_row_does_not_anchor_the_same_host_on_another_port() -> Bool {
-  match rented_host_access(kind: ProbeLeg, declaration: w_declaration_with(address: w_address(octet4: 7, port: 11055), row: w_row), attempt_raw: "w-attempt") {
-    RentedHostAccessRefused { node: _, cause: c } =>
+  match gunbc.serving.rented_host_access.rented_host_access(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, declaration: w_declaration_with(address: w_address(octet4: 7, port: 11055), row: w_row), attempt_raw: "w-attempt") {
+    gunbc.serving.rented_host_access.RentedHostAccessRefused { node: _, cause: c } =>
       string_contains(c, "`203.0.113.7`") && string_contains(c, "`[203.0.113.7]:11055`")
-    RentedHostAccessReady { node: _, transport: _, receipt: _ } => false
+    gunbc.serving.rented_host_access.RentedHostAccessReady { node: _, transport: _, receipt: _ } => false
   }
 }
 
 test fn a_rental_on_another_port_is_not_refused_as_a_mismatch() -> Bool {
   let at = w_address(octet4: 7, port: 11055)
-  match rented_host_access(kind: ProbeLeg, declaration: w_declaration_with(address: at, row: w_row_at(address: at)), attempt_raw: "../escape") {
-    RentedHostAccessRefused { node: _, cause: c } =>
+  match gunbc.serving.rented_host_access.rented_host_access(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, declaration: w_declaration_with(address: at, row: w_row_at(address: at)), attempt_raw: "../escape") {
+    gunbc.serving.rented_host_access.RentedHostAccessRefused { node: _, cause: c } =>
       string_contains(c, "attempt identity") && !string_contains(c, "would anchor a different host") && !string_contains(c, "cannot carry a port")
-    RentedHostAccessReady { node: _, transport: _, receipt: _ } => false
+    gunbc.serving.rented_host_access.RentedHostAccessReady { node: _, transport: _, receipt: _ } => false
   }
 }

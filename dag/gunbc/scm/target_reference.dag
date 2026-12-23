@@ -1,59 +1,34 @@
 module gunbc.scm.target_reference
 
-import std.types { Int, List, String }
-import std.content_hash { fnv1a64_structural_hex_digest }
-import extdeps.languages.json.emit { JsonValue }
-import extdeps.languages.json.parse {
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject,
-  json_object_unique_member,
-}
-import gunbc.scm.json_member {
-  MemberReadRefusal,
-  MemberReadSubjectNotObject,
-  MemberReadMissing,
-  MemberReadDuplicated,
-  MemberReadWrongShape,
-  MemberString,
-  MemberArray,
-  MemberObject,
-  MemberFailed,
-  read_string_member,
-  unexpected_member_key,
-}
-import gunbc.scm.object_store { ObjectId }
-import gunbc.scm.load_standing { LoadStanding, LoadDocumentMalformed }
 
 type TargetReferenceRefusal
-  = TargetReferenceMemberReadRefused { cause: MemberReadRefusal }
+  = TargetReferenceMemberReadRefused { cause: gunbc.scm.json_member.MemberReadRefusal }
   | TargetReferenceUnexpectedMember { key: String }
   | TargetReferenceNotOneArm { found: Int }
   | TargetReferenceUncontainedDigestInvalid { found: String }
 
-fn target_reference_load_standing(cause: TargetReferenceRefusal) -> LoadStanding {
+fn target_reference_load_standing(cause: TargetReferenceRefusal) -> gunbc.scm.load_standing.LoadStanding {
   match cause {
     TargetReferenceMemberReadRefused { cause: m } =>
       match m {
-        MemberReadSubjectNotObject => LoadDocumentMalformed
-        MemberReadMissing { key: _ } => LoadDocumentMalformed
-        MemberReadDuplicated { key: _ } => LoadDocumentMalformed
-        MemberReadWrongShape { key: _ } => LoadDocumentMalformed
+        gunbc.scm.json_member.MemberReadSubjectNotObject => gunbc.scm.load_standing.LoadDocumentMalformed
+        gunbc.scm.json_member.MemberReadMissing { key: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+        gunbc.scm.json_member.MemberReadDuplicated { key: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+        gunbc.scm.json_member.MemberReadWrongShape { key: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
       }
-    TargetReferenceUnexpectedMember { key: _ } => LoadDocumentMalformed
-    TargetReferenceNotOneArm { found: _ } => LoadDocumentMalformed
-    TargetReferenceUncontainedDigestInvalid { found: _ } => LoadDocumentMalformed
+    TargetReferenceUnexpectedMember { key: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+    TargetReferenceNotOneArm { found: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+    TargetReferenceUncontainedDigestInvalid { found: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
   }
 }
 
 type TargetReference
   = TargetContainedAt { reference: String }
-  | TargetUncontained { digest: ObjectId }
+  | TargetUncontained { digest: gunbc.scm.object_store.ObjectId }
   | TargetReferenceRefused { cause: TargetReferenceRefusal }
 
-fn decode_target_reference(target_value: JsonValue) -> TargetReference {
-  match unexpected_member_key(v: target_value, allowed: ["at", "uncontained"]) {
+fn decode_target_reference(target_value: extdeps.languages.json.emit.JsonValue) -> TargetReference {
+  match gunbc.scm.json_member.unexpected_member_key(v: target_value, allowed: ["at", "uncontained"]) {
     Present { value: key } =>
       TargetReferenceRefused { cause: TargetReferenceUnexpectedMember { key: key } }
     Absent => {
@@ -67,67 +42,67 @@ fn decode_target_reference(target_value: JsonValue) -> TargetReference {
   }
 }
 
-fn target_arm_count(v: JsonValue) -> Int {
+fn target_arm_count(v: extdeps.languages.json.emit.JsonValue) -> Int {
   arm_present(v: v, key: "at") + arm_present(v: v, key: "uncontained")
 }
 
-fn arm_present(v: JsonValue, key: String) -> Int {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: _ } => 1
-    JsonMemberDuplicated { count: _ } => 1
-    JsonMemberAbsent => 0
-    JsonMemberNotAnObject => 0
+fn arm_present(v: extdeps.languages.json.emit.JsonValue, key: String) -> Int {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => 1
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => 1
+    extdeps.languages.json.parse.JsonMemberAbsent => 0
+    extdeps.languages.json.parse.JsonMemberNotAnObject => 0
   }
 }
 
-fn decode_target_reference_arm(target_value: JsonValue) -> TargetReference {
-  match json_object_unique_member(v: target_value, key: "at") {
-    JsonMemberFound { value: _ } => decode_at_arm(target_value: target_value)
-    JsonMemberDuplicated { count: _ } =>
+fn decode_target_reference_arm(target_value: extdeps.languages.json.emit.JsonValue) -> TargetReference {
+  match extdeps.languages.json.parse.json_object_unique_member(v: target_value, key: "at") {
+    extdeps.languages.json.parse.JsonMemberFound { value: _ } => decode_at_arm(target_value: target_value)
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } =>
       TargetReferenceRefused {
-        cause: TargetReferenceMemberReadRefused { cause: MemberReadDuplicated { key: "at" } },
+        cause: TargetReferenceMemberReadRefused { cause: gunbc.scm.json_member.MemberReadDuplicated { key: "at" } },
       }
-    JsonMemberNotAnObject =>
+    extdeps.languages.json.parse.JsonMemberNotAnObject =>
       TargetReferenceRefused {
-        cause: TargetReferenceMemberReadRefused { cause: MemberReadSubjectNotObject },
+        cause: TargetReferenceMemberReadRefused { cause: gunbc.scm.json_member.MemberReadSubjectNotObject },
       }
-    JsonMemberAbsent => decode_uncontained_arm(target_value: target_value)
+    extdeps.languages.json.parse.JsonMemberAbsent => decode_uncontained_arm(target_value: target_value)
   }
 }
 
-fn decode_at_arm(target_value: JsonValue) -> TargetReference {
-  match read_string_member(v: target_value, key: "at") {
-    MemberString { value: reference } => TargetContainedAt { reference: reference }
-    MemberFailed { cause: c } =>
+fn decode_at_arm(target_value: extdeps.languages.json.emit.JsonValue) -> TargetReference {
+  match gunbc.scm.json_member.read_string_member(v: target_value, key: "at") {
+    gunbc.scm.json_member.MemberString { value: reference } => TargetContainedAt { reference: reference }
+    gunbc.scm.json_member.MemberFailed { cause: c } =>
       TargetReferenceRefused { cause: TargetReferenceMemberReadRefused { cause: c } }
-    MemberArray { elements: _ } =>
+    gunbc.scm.json_member.MemberArray { elements: _ } =>
       TargetReferenceRefused {
-        cause: TargetReferenceMemberReadRefused { cause: MemberReadWrongShape { key: "at" } },
+        cause: TargetReferenceMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "at" } },
       }
-    MemberObject { value: _ } =>
+    gunbc.scm.json_member.MemberObject { value: _ } =>
       TargetReferenceRefused {
-        cause: TargetReferenceMemberReadRefused { cause: MemberReadWrongShape { key: "at" } },
+        cause: TargetReferenceMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "at" } },
       }
   }
 }
 
-fn decode_uncontained_arm(target_value: JsonValue) -> TargetReference {
-  match read_string_member(v: target_value, key: "uncontained") {
-    MemberString { value: hex } =>
-      match fnv1a64_structural_hex_digest(hex: hex) {
+fn decode_uncontained_arm(target_value: extdeps.languages.json.emit.JsonValue) -> TargetReference {
+  match gunbc.scm.json_member.read_string_member(v: target_value, key: "uncontained") {
+    gunbc.scm.json_member.MemberString { value: hex } =>
+      match std.content_hash.fnv1a64_structural_hex_digest(hex: hex) {
         Present { value: digest } => TargetUncontained { digest: digest }
         Absent =>
           TargetReferenceRefused { cause: TargetReferenceUncontainedDigestInvalid { found: hex } }
       }
-    MemberFailed { cause: c } =>
+    gunbc.scm.json_member.MemberFailed { cause: c } =>
       TargetReferenceRefused { cause: TargetReferenceMemberReadRefused { cause: c } }
-    MemberArray { elements: _ } =>
+    gunbc.scm.json_member.MemberArray { elements: _ } =>
       TargetReferenceRefused {
-        cause: TargetReferenceMemberReadRefused { cause: MemberReadWrongShape { key: "uncontained" } },
+        cause: TargetReferenceMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "uncontained" } },
       }
-    MemberObject { value: _ } =>
+    gunbc.scm.json_member.MemberObject { value: _ } =>
       TargetReferenceRefused {
-        cause: TargetReferenceMemberReadRefused { cause: MemberReadWrongShape { key: "uncontained" } },
+        cause: TargetReferenceMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "uncontained" } },
       }
   }
 }

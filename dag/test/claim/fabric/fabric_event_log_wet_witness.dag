@@ -1,81 +1,53 @@
 module test.claim.fabric.fabric_event_log_wet_witness
 
-import extdeps.shell
-import std.types { Bool, NonEmptyStr, String, List, EpochSecs }
-import std.fabric_storage { fabric_object_ref_of_wire, FabricObjectFetched, FabricObjectGetRefused }
-import product.capacity.event_chain { PartitionId, EventId, ChainEvent, HeadExpectation, HeadAbsent, HeadAt, ChainWalked, ChainIncomplete, ChainBudgetExhausted }
-import product.capacity.pool_events { PoolEvent, PoolAcquired, PoolReleased, pool_event_wire_text }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding, FabricStorageLocalFiles }
-import gunbc.fabric.fabric_storage_file_store { fabric_storage_file_get, fabric_storage_slots, FabricStorageOperations }
-import extdeps.filesystem.filesystem_io {
-  Filesystem, filesystem_listing_observation, filesystem_listing_entry_names,
-  FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused,
-}
-import test.claim.fabric.fabric_storage_fixture { fabric_wet_run, fabric_fixture_instance }
-import gunbc.fabric.fabric_event_log {
-  event_log_append, EventAppended, EventAppendStale, EventAppendRefused,
-  event_log_read_partition, PartitionReadOk, PartitionReadRefused, event_log_read_pool_partition,
-  HeadLoss, HeadLostToWriter, HeadMovedByNoWriter, head_loss_of,
-  SeatAcquisition, SeatGranted, SeatFull, SeatContended, SeatAcquireRefused, SeatStoreRefused,
-  SeatAttemptState, seat_attempt_start, seat_attempt_next, seat_attempt_end, seat_attempt_on, fabric_seat_acquire,
-  SeatRelease, SeatReleased, SeatNotHeld, SeatReleaseContended, SeatReleaseRefused,
-  SeatReleaseState, seat_release_start, seat_release_next, seat_release_end, seat_release_attempt_on,
-}
-import std.nat { Nat, nat_range_inclusive }
-import std.measure { Measure, Count, One }
-import product.capacity.pool { Pool, NoReplenishment, pool_of }
-import product.capacity.pool_events { SeatRequest }
-import product.capacity.lease { LeasePolicy }
-import std.resource_release_law { QuiescenceRequired }
-import gunbc.compute.host_capacity { host_capacity_seat_writers }
 
-fn witness_partition() -> PartitionId { "witness-seats" as PartitionId }
+fn witness_partition() -> product.capacity.event_chain.PartitionId { "witness-seats" as product.capacity.event_chain.PartitionId }
 
 fn fresh_instance() -> HostDashboardInstance {
-  fabric_fixture_instance(root: shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_log.XXXXXX").path as String)
+  test.claim.fabric.fabric_storage_fixture.fabric_fixture_instance(root: extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_fabric_log.XXXXXX").path as String)
 }
 
-fn event(parent: HeadExpectation, at: EpochSecs, payload: PoolEvent) -> ChainEvent<PoolEvent> {
-  ChainEvent {
+fn event(parent: product.capacity.event_chain.HeadExpectation, at: std.types.EpochSecs, payload: product.capacity.pool_events.PoolEvent) -> product.capacity.event_chain.ChainEvent<product.capacity.pool_events.PoolEvent> {
+  product.capacity.event_chain.ChainEvent {
     partition: witness_partition(),
-    parent: match parent { HeadAbsent => none  HeadAt { id: h } => Present { value: h } },
+    parent: match parent { product.capacity.event_chain.HeadAbsent => none  product.capacity.event_chain.HeadAt { id: h } => Present { value: h } },
     recorded_at: at,
-    actor: "witness" as NonEmptyStr,
+    actor: "witness" as std.types.NonEmptyStr,
     payload: payload,
   }
 }
 
-fn acquired(reference: String) -> PoolEvent {
-  PoolAcquired { reference: reference as NonEmptyStr, amount: 1, term_seconds: 300 }
+fn acquired(reference: String) -> product.capacity.pool_events.PoolEvent {
+  product.capacity.pool_events.PoolAcquired { reference: reference as std.types.NonEmptyStr, amount: 1, term_seconds: 300 }
 }
 
-fn append_id(store: FabricStorageBinding, parent: HeadExpectation, at: EpochSecs, payload: PoolEvent) -> EventId? {
-  match event_log_append(store: store, partition: witness_partition(), event: event(parent: parent, at: at, payload: payload), expected: parent) {
-    EventAppended { id: i } => Present { value: i }
-    EventAppendStale { expected: _, observed: _ } => none
-    EventAppendRefused { cause: _ } => none
+fn append_id(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, parent: product.capacity.event_chain.HeadExpectation, at: std.types.EpochSecs, payload: product.capacity.pool_events.PoolEvent) -> product.capacity.event_chain.EventId? {
+  match gunbc.fabric.fabric_event_log.event_log_append(store: store, partition: witness_partition(), event: event(parent: parent, at: at, payload: payload), expected: parent) {
+    gunbc.fabric.fabric_event_log.EventAppended { id: i } => Present { value: i }
+    gunbc.fabric.fabric_event_log.EventAppendStale { expected: _, observed: _ } => none
+    gunbc.fabric.fabric_event_log.EventAppendRefused { cause: _ } => none
   }
 }
 
 test fn three_chained_appends_read_back_whole_oldest_first_by_real_execution() -> Bool {
-  fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
-    let store = FabricStorageLocalFiles { operations: ops }
-    match append_id(store: store, parent: HeadAbsent, at: 1000, payload: acquired(reference: "a")) {
+  test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+    let store = gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops }
+    match append_id(store: store, parent: product.capacity.event_chain.HeadAbsent, at: 1000, payload: acquired(reference: "a")) {
     Absent => false
     Present { value: a } =>
-          match append_id(store: store, parent: HeadAt { id: a }, at: 1001, payload: acquired(reference: "b")) {
+          match append_id(store: store, parent: (product.capacity.event_chain.HeadAt { id: a }), at: 1001, payload: acquired(reference: "b")) {
         Absent => false
         Present { value: b } =>
-              match append_id(store: store, parent: HeadAt { id: b }, at: 1002, payload: PoolReleased { reference: "a" as NonEmptyStr, reason: "done" as NonEmptyStr }) {
+              match append_id(store: store, parent: (product.capacity.event_chain.HeadAt { id: b }), at: 1002, payload: (product.capacity.pool_events.PoolReleased { reference: "a" as std.types.NonEmptyStr, reason: "done" as std.types.NonEmptyStr })) {
             Absent => false
             Present { value: c } =>
-                match event_log_read_partition(store: store, partition: witness_partition(), budget: 16) {
-                PartitionReadRefused { cause: _ } => false
-                PartitionReadOk { head: _, walk: w } =>
+                match gunbc.fabric.fabric_event_log.event_log_read_partition(store: store, partition: witness_partition(), budget: 16) {
+                gunbc.fabric.fabric_event_log.PartitionReadRefused { cause: _ } => false
+                gunbc.fabric.fabric_event_log.PartitionReadOk { head: _, walk: w } =>
                   match w {
-                    ChainWalked { oldest_first: xs } => map(xs, x => x.id as String) == [a as String, b as String, c as String]
-                    ChainIncomplete { missing: _, newest_first_so_far: _ } => false
-                    ChainBudgetExhausted { at: _ } => false
+                    product.capacity.event_chain.ChainWalked { oldest_first: xs } => map(xs, x => x.id as String) == [a as String, b as String, c as String]
+                    product.capacity.event_chain.ChainIncomplete { missing: _, newest_first_so_far: _ } => false
+                    product.capacity.event_chain.ChainBudgetExhausted { at: _ } => false
                   }
               }
           }
@@ -85,78 +57,78 @@ test fn three_chained_appends_read_back_whole_oldest_first_by_real_execution() -
 }
 
 test fn a_second_append_against_an_absent_head_is_stale_naming_the_first_by_real_execution() -> Bool {
-  fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
-    let store = FabricStorageLocalFiles { operations: ops }
-    match append_id(store: store, parent: HeadAbsent, at: 1000, payload: acquired(reference: "first")) {
+  test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+    let store = gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops }
+    match append_id(store: store, parent: product.capacity.event_chain.HeadAbsent, at: 1000, payload: acquired(reference: "first")) {
     Absent => false
     Present { value: first } =>
-        match event_log_append(store: store, partition: witness_partition(), event: event(parent: HeadAbsent, at: 1001, payload: acquired(reference: "racer")), expected: HeadAbsent) {
-        EventAppendStale { expected: _, observed: o } => match o { HeadAt { id: h } => (h as String) == (first as String)  HeadAbsent => false }
-        EventAppended { id: _ } => false
-        EventAppendRefused { cause: _ } => false
+        match gunbc.fabric.fabric_event_log.event_log_append(store: store, partition: witness_partition(), event: event(parent: product.capacity.event_chain.HeadAbsent, at: 1001, payload: acquired(reference: "racer")), expected: product.capacity.event_chain.HeadAbsent) {
+        gunbc.fabric.fabric_event_log.EventAppendStale { expected: _, observed: o } => match o { product.capacity.event_chain.HeadAt { id: h } => (h as String) == (first as String)  product.capacity.event_chain.HeadAbsent => false }
+        gunbc.fabric.fabric_event_log.EventAppended { id: _ } => false
+        gunbc.fabric.fabric_event_log.EventAppendRefused { cause: _ } => false
       }
   }
   })
 }
 
 test fn an_admitted_event_is_stored_as_exactly_its_wire_text_by_real_execution() -> Bool {
-  fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
-    let store = FabricStorageLocalFiles { operations: ops }
-    let recorded = event(parent: HeadAbsent, at: 1000, payload: acquired(reference: "wire-text"))
-    match event_log_append(store: store, partition: witness_partition(), event: recorded, expected: HeadAbsent) {
-    EventAppended { id: i } =>
-      match fabric_object_ref_of_wire(wire: i as String) {
+  test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+    let store = gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops }
+    let recorded = event(parent: product.capacity.event_chain.HeadAbsent, at: 1000, payload: acquired(reference: "wire-text"))
+    match gunbc.fabric.fabric_event_log.event_log_append(store: store, partition: witness_partition(), event: recorded, expected: product.capacity.event_chain.HeadAbsent) {
+    gunbc.fabric.fabric_event_log.EventAppended { id: i } =>
+      match std.fabric_storage.fabric_object_ref_of_wire(wire: i as String) {
         Absent => false
         Present { value: r } =>
-          match fabric_storage_file_get(root: ops, object: r) {
-            FabricObjectFetched { stored: s } => (s.content.body as String) == pool_event_wire_text(event: recorded)
-            FabricObjectGetRefused { fault: _ } => false
+          match gunbc.fabric.fabric_storage_file_store.fabric_storage_file_get(root: ops, object: r) {
+            std.fabric_storage.FabricObjectFetched { stored: s } => (s.content.body as String) == product.capacity.pool_events.pool_event_wire_text(event: recorded)
+            std.fabric_storage.FabricObjectGetRefused { fault: _ } => false
           }
       }
-    EventAppendStale { expected: _, observed: _ } => false
-    EventAppendRefused { cause: _ } => false
+    gunbc.fabric.fabric_event_log.EventAppendStale { expected: _, observed: _ } => false
+    gunbc.fabric.fabric_event_log.EventAppendRefused { cause: _ } => false
   }
   })
 }
 
 
-data lockstep_seats: Nat = 8
+data lockstep_seats: std.nat.Nat = 8
 
-fn lockstep_pool() -> Pool<Count, One> {
-  pool_of(identity: "witness-seats" as NonEmptyStr, ceiling: Measure { count: lockstep_seats }, replenishment: NoReplenishment, release_law: QuiescenceRequired)
+fn lockstep_pool() -> product.capacity.pool.Pool<std.measure.Count, std.measure.One> {
+  product.capacity.pool.pool_of(identity: "witness-seats" as std.types.NonEmptyStr, ceiling: std.measure.Measure { count: lockstep_seats }, replenishment: product.capacity.pool.NoReplenishment, release_law: std.resource_release_law.QuiescenceRequired)
 }
 
-fn lockstep_policy() -> LeasePolicy {
-  LeasePolicy { maximum_duration_seconds: 600, release_law: QuiescenceRequired }
+fn lockstep_policy() -> product.capacity.lease.LeasePolicy {
+  product.capacity.lease.LeasePolicy { maximum_duration_seconds: 600, release_law: std.resource_release_law.QuiescenceRequired }
 }
 
-fn lockstep_reference(k: Nat) -> NonEmptyStr {
-  join(["writer-", to_string(value: k)], "") as NonEmptyStr
+fn lockstep_reference(k: std.nat.Nat) -> std.types.NonEmptyStr {
+  join(["writer-", to_string(value: k)], "") as std.types.NonEmptyStr
 }
 
-fn lockstep_request(k: Nat) -> SeatRequest<Count, One> {
-  SeatRequest { reference: lockstep_reference(k: k), amount: Measure { count: 1 }, at: 1000, term_seconds: 600 }
+fn lockstep_request(k: std.nat.Nat) -> product.capacity.pool_events.SeatRequest<std.measure.Count, std.measure.One> {
+  product.capacity.pool_events.SeatRequest { reference: lockstep_reference(k: k), amount: std.measure.Measure { count: 1 }, at: 1000, term_seconds: 600 }
 }
 
 type LockstepAcquirer {
-  k: Nat
-  state: SeatAttemptState
+  k: std.nat.Nat
+  state: gunbc.fabric.fabric_event_log.SeatAttemptState
 }
 
 fn acquirer_pending(w: LockstepAcquirer) -> Bool {
   match w.state.done { Present { value: _ } => false  Absent => true }
 }
 
-fn lockstep_acquire_round(store: FabricStorageBinding, writers: List<LockstepAcquirer>, round: Nat) -> List<LockstepAcquirer> {
+fn lockstep_acquire_round(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, writers: std.types.List<LockstepAcquirer>, round: std.nat.Nat) -> std.types.List<LockstepAcquirer> {
   if all(writers, w => !acquirer_pending(w: w)) { writers } else {
-    let read = event_log_read_pool_partition(store: store, partition: witness_partition(), budget: 64)
+    let read = gunbc.fabric.fabric_event_log.event_log_read_pool_partition(store: store, partition: witness_partition(), budget: 64)
     map(writers, w =>
       if !acquirer_pending(w: w) { w } else {
         LockstepAcquirer {
           k: w.k,
-          state: seat_attempt_next(
+          state: gunbc.fabric.fabric_event_log.seat_attempt_next(
             state: w.state,
-            step: seat_attempt_on(read: read, store: store, partition: witness_partition(), root: lockstep_pool(), actor: lockstep_reference(k: w.k), request: lockstep_request(k: w.k), policy: lockstep_policy(), attempt: round),
+            step: gunbc.fabric.fabric_event_log.seat_attempt_on(read: read, store: store, partition: witness_partition(), root: lockstep_pool(), actor: lockstep_reference(k: w.k), request: lockstep_request(k: w.k), policy: lockstep_policy(), attempt: round),
             attempt: round,
           ),
         }
@@ -164,60 +136,60 @@ fn lockstep_acquire_round(store: FabricStorageBinding, writers: List<LockstepAcq
   }
 }
 
-fn lockstep_acquire(store: FabricStorageBinding, bound: Nat) -> List<SeatAcquisition> {
-  let start = map(nat_range_inclusive(lo: 1, hi: lockstep_seats), k => LockstepAcquirer { k: k, state: seat_attempt_start() })
-  let finished = fold(nat_range_inclusive(lo: 1, hi: bound), init: start, f: (ws, r) => lockstep_acquire_round(store: store, writers: ws, round: r))
-  map(finished, w => seat_attempt_end(state: w.state))
+fn lockstep_acquire(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, bound: std.nat.Nat) -> std.types.List<gunbc.fabric.fabric_event_log.SeatAcquisition> {
+  let start = map(std.nat.nat_range_inclusive(lo: 1, hi: lockstep_seats), k => LockstepAcquirer { k: k, state: gunbc.fabric.fabric_event_log.seat_attempt_start() })
+  let finished = fold(std.nat.nat_range_inclusive(lo: 1, hi: bound), init: start, f: (ws, r) => lockstep_acquire_round(store: store, writers: ws, round: r))
+  map(finished, w => gunbc.fabric.fabric_event_log.seat_attempt_end(state: w.state))
 }
 
-fn acquisition_word(a: SeatAcquisition) -> String {
+fn acquisition_word(a: gunbc.fabric.fabric_event_log.SeatAcquisition) -> String {
   match a {
-    SeatGranted { grant: _, generation: _, attempts_used: n } => join(["granted@", to_string(value: n)], "")
-    SeatContended { attempts: n, lost: l } => join(["contended@", to_string(value: n), ":", l.won as String], "")
-    SeatFull { wire: _, attempts_used: _ } => "full"
-    SeatAcquireRefused { step: s, reason: _, attempts_used: _ } => join(["refused:", s], "")
-    SeatStoreRefused { cause: _, attempts_used: _ } => "store-refused"
+    gunbc.fabric.fabric_event_log.SeatGranted { grant: _, generation: _, attempts_used: n } => join(["granted@", to_string(value: n)], "")
+    gunbc.fabric.fabric_event_log.SeatContended { attempts: n, lost: l } => join(["contended@", to_string(value: n), ":", l.won as String], "")
+    gunbc.fabric.fabric_event_log.SeatFull { wire: _, attempts_used: _ } => "full"
+    gunbc.fabric.fabric_event_log.SeatAcquireRefused { step: s, reason: _, attempts_used: _ } => join(["refused:", s], "")
+    gunbc.fabric.fabric_event_log.SeatStoreRefused { cause: _, attempts_used: _ } => "store-refused"
   }
 }
 
-fn granted_fence(a: SeatAcquisition) -> String {
+fn granted_fence(a: gunbc.fabric.fabric_event_log.SeatAcquisition) -> String {
   match a {
-    SeatGranted { grant: g, generation: _, attempts_used: _ } => g.fence.resource as String
-    SeatContended { attempts: _, lost: _ } => ""
-    SeatFull { wire: _, attempts_used: _ } => ""
-    SeatAcquireRefused { step: _, reason: _, attempts_used: _ } => ""
-    SeatStoreRefused { cause: _, attempts_used: _ } => ""
+    gunbc.fabric.fabric_event_log.SeatGranted { grant: g, generation: _, attempts_used: _ } => g.fence.resource as String
+    gunbc.fabric.fabric_event_log.SeatContended { attempts: _, lost: _ } => ""
+    gunbc.fabric.fabric_event_log.SeatFull { wire: _, attempts_used: _ } => ""
+    gunbc.fabric.fabric_event_log.SeatAcquireRefused { step: _, reason: _, attempts_used: _ } => ""
+    gunbc.fabric.fabric_event_log.SeatStoreRefused { cause: _, attempts_used: _ } => ""
   }
 }
 
 test fn eight_lockstep_writers_on_eight_free_seats_are_all_granted_within_the_derived_bound_by_real_execution() -> Bool {
-  fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
-    let outcomes = lockstep_acquire(store: FabricStorageLocalFiles { operations: ops }, bound: host_capacity_seat_writers(seats: lockstep_seats))
+  test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+    let outcomes = lockstep_acquire(store: gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops }, bound: gunbc.compute.host_capacity.host_capacity_seat_writers(seats: lockstep_seats))
     map(outcomes, o => acquisition_word(a: o))
       == ["granted@1", "granted@2", "granted@3", "granted@4", "granted@5", "granted@6", "granted@7", "granted@8"]
   })
 }
 
-fn held_object_names(ops: FabricStorageOperations) -> List<String>? {
-  let listing = Filesystem.List(path: ops.objects as String)
-  match filesystem_listing_observation(directory: ops.objects as String, success: listing.success, entries: listing.entries, error: listing.error) {
-    FilesystemDirectorySubjectRefused { directory: _, cause: _ } => none
-    FilesystemDirectoryListingRefused { directory: _, error: _ } => none
-    FilesystemDirectoryListed(listed) => Present { value: map(filesystem_listing_entry_names(listing: listed), n => trim(s: n)) }
+fn held_object_names(ops: gunbc.fabric.fabric_storage_file_store.FabricStorageOperations) -> std.types.List<String>? {
+  let listing = extdeps.filesystem.filesystem_io.Filesystem.List(path: ops.objects as String)
+  match extdeps.filesystem.filesystem_io.filesystem_listing_observation(directory: ops.objects as String, success: listing.success, entries: listing.entries, error: listing.error) {
+    extdeps.filesystem.filesystem_io.FilesystemDirectorySubjectRefused { directory: _, cause: _ } => none
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListingRefused { directory: _, error: _ } => none
+    extdeps.filesystem.filesystem_io.FilesystemDirectoryListed(listed) => Present { value: map(extdeps.filesystem.filesystem_io.filesystem_listing_entry_names(listing: listed), n => trim(s: n)) }
   }
 }
 
 test fn contended_seat_acquires_leave_no_object_off_the_partition_chain_by_real_execution() -> Bool {
-  fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
-    let store = FabricStorageLocalFiles { operations: ops }
-    let granted = map(lockstep_acquire(store: store, bound: host_capacity_seat_writers(seats: lockstep_seats)), o => acquisition_word(a: o))
+  test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+    let store = gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops }
+    let granted = map(lockstep_acquire(store: store, bound: gunbc.compute.host_capacity.host_capacity_seat_writers(seats: lockstep_seats)), o => acquisition_word(a: o))
       == ["granted@1", "granted@2", "granted@3", "granted@4", "granted@5", "granted@6", "granted@7", "granted@8"]
-    let chain = match event_log_read_partition(store: store, partition: witness_partition(), budget: 64) {
-      PartitionReadRefused { cause: _ } => none
-      PartitionReadOk { head: _, walk: w } => match w {
-        ChainWalked { oldest_first: xs } => Present { value: map(xs, x => x.id as String) }
-        ChainIncomplete { missing: _, newest_first_so_far: _ } => none
-        ChainBudgetExhausted { at: _ } => none
+    let chain = match gunbc.fabric.fabric_event_log.event_log_read_partition(store: store, partition: witness_partition(), budget: 64) {
+      gunbc.fabric.fabric_event_log.PartitionReadRefused { cause: _ } => none
+      gunbc.fabric.fabric_event_log.PartitionReadOk { head: _, walk: w } => match w {
+        product.capacity.event_chain.ChainWalked { oldest_first: xs } => Present { value: map(xs, x => x.id as String) }
+        product.capacity.event_chain.ChainIncomplete { missing: _, newest_first_so_far: _ } => none
+        product.capacity.event_chain.ChainBudgetExhausted { at: _ } => none
       }
     }
     match chain {
@@ -239,8 +211,8 @@ type FenceScan {
 }
 
 test fn the_old_bound_of_three_leaves_five_of_the_same_eight_contended_on_writer_three_by_real_execution() -> Bool {
-  fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
-    let outcomes = lockstep_acquire(store: FabricStorageLocalFiles { operations: ops }, bound: 3)
+  test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+    let outcomes = lockstep_acquire(store: gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops }, bound: 3)
     let third = fold(outcomes, init: FenceScan { seen: 0, fence: "" }, f: (acc, o) => FenceScan { seen: acc.seen + 1, fence: if acc.seen == 2 { granted_fence(a: o) } else { acc.fence } }).fence
     let lost = join(["contended@3:", third], "")
     third != "" && map(outcomes, o => acquisition_word(a: o))
@@ -249,24 +221,24 @@ test fn the_old_bound_of_three_leaves_five_of_the_same_eight_contended_on_writer
 }
 
 type LockstepReleaser {
-  k: Nat
-  state: SeatReleaseState
+  k: std.nat.Nat
+  state: gunbc.fabric.fabric_event_log.SeatReleaseState
 }
 
 fn releaser_pending(w: LockstepReleaser) -> Bool {
   match w.state.done { Present { value: _ } => false  Absent => true }
 }
 
-fn lockstep_release_round(store: FabricStorageBinding, writers: List<LockstepReleaser>, round: Nat) -> List<LockstepReleaser> {
+fn lockstep_release_round(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, writers: std.types.List<LockstepReleaser>, round: std.nat.Nat) -> std.types.List<LockstepReleaser> {
   if all(writers, w => !releaser_pending(w: w)) { writers } else {
-    let read = event_log_read_pool_partition(store: store, partition: witness_partition(), budget: 64)
+    let read = gunbc.fabric.fabric_event_log.event_log_read_pool_partition(store: store, partition: witness_partition(), budget: 64)
     map(writers, w =>
       if !releaser_pending(w: w) { w } else {
         LockstepReleaser {
           k: w.k,
-          state: seat_release_next(
+          state: gunbc.fabric.fabric_event_log.seat_release_next(
             state: w.state,
-            step: seat_release_attempt_on(read: read, store: store, partition: witness_partition(), root: lockstep_pool(), reference: lockstep_reference(k: w.k), reason: "done" as NonEmptyStr, at: 1001),
+            step: gunbc.fabric.fabric_event_log.seat_release_attempt_on(read: read, store: store, partition: witness_partition(), root: lockstep_pool(), reference: lockstep_reference(k: w.k), reason: "done" as std.types.NonEmptyStr, at: 1001),
             attempt: round,
           ),
         }
@@ -274,51 +246,51 @@ fn lockstep_release_round(store: FabricStorageBinding, writers: List<LockstepRel
   }
 }
 
-fn lockstep_release(store: FabricStorageBinding, bound: Nat) -> List<String> {
-  let held = map(nat_range_inclusive(lo: 1, hi: lockstep_seats), k =>
-    acquisition_word(a: fabric_seat_acquire(store: store, partition: witness_partition(), root: lockstep_pool(), actor: lockstep_reference(k: k), request: lockstep_request(k: k), policy: lockstep_policy(), attempts: 1, budget: 64)))
+fn lockstep_release(store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, bound: std.nat.Nat) -> std.types.List<String> {
+  let held = map(std.nat.nat_range_inclusive(lo: 1, hi: lockstep_seats), k =>
+    acquisition_word(a: gunbc.fabric.fabric_event_log.fabric_seat_acquire(store: store, partition: witness_partition(), root: lockstep_pool(), actor: lockstep_reference(k: k), request: lockstep_request(k: k), policy: lockstep_policy(), attempts: 1, budget: 64)))
   if held != ["granted@1", "granted@1", "granted@1", "granted@1", "granted@1", "granted@1", "granted@1", "granted@1"] {
     map(held, h => join(["setup:", h], ""))
   } else {
-    let start = map(nat_range_inclusive(lo: 1, hi: lockstep_seats), k => LockstepReleaser { k: k, state: seat_release_start() })
-    let finished = fold(nat_range_inclusive(lo: 1, hi: bound), init: start, f: (ws, r) => lockstep_release_round(store: store, writers: ws, round: r))
-    map(finished, w => release_word(r: seat_release_end(state: w.state), attempts: w.state.attempted))
+    let start = map(std.nat.nat_range_inclusive(lo: 1, hi: lockstep_seats), k => LockstepReleaser { k: k, state: gunbc.fabric.fabric_event_log.seat_release_start() })
+    let finished = fold(std.nat.nat_range_inclusive(lo: 1, hi: bound), init: start, f: (ws, r) => lockstep_release_round(store: store, writers: ws, round: r))
+    map(finished, w => release_word(r: gunbc.fabric.fabric_event_log.seat_release_end(state: w.state), attempts: w.state.attempted))
   }
 }
 
-fn release_word(r: SeatRelease, attempts: Nat) -> String {
+fn release_word(r: gunbc.fabric.fabric_event_log.SeatRelease, attempts: std.nat.Nat) -> String {
   match r {
-    SeatReleased { reference: _, id: _ } => join(["released@", to_string(value: attempts)], "")
-    SeatReleaseContended { attempts: n, lost: _ } => join(["contended@", to_string(value: n)], "")
-    SeatNotHeld { reference: _, wire: _ } => "not-held"
-    SeatReleaseRefused { step: s, reason: _ } => join(["refused:", s], "")
+    gunbc.fabric.fabric_event_log.SeatReleased { reference: _, id: _ } => join(["released@", to_string(value: attempts)], "")
+    gunbc.fabric.fabric_event_log.SeatReleaseContended { attempts: n, lost: _ } => join(["contended@", to_string(value: n)], "")
+    gunbc.fabric.fabric_event_log.SeatNotHeld { reference: _, wire: _ } => "not-held"
+    gunbc.fabric.fabric_event_log.SeatReleaseRefused { step: s, reason: _ } => join(["refused:", s], "")
   }
 }
 
 test fn eight_lockstep_releases_of_eight_held_seats_all_land_within_the_derived_bound_by_real_execution() -> Bool {
-  fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
-    lockstep_release(store: FabricStorageLocalFiles { operations: ops }, bound: host_capacity_seat_writers(seats: lockstep_seats))
+  test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+    lockstep_release(store: gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops }, bound: gunbc.compute.host_capacity.host_capacity_seat_writers(seats: lockstep_seats))
       == ["released@1", "released@2", "released@3", "released@4", "released@5", "released@6", "released@7", "released@8"]
   })
 }
 
 test fn the_old_bound_of_three_leaves_five_of_the_same_eight_releases_contended_by_real_execution() -> Bool {
-  fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
-    lockstep_release(store: FabricStorageLocalFiles { operations: ops }, bound: 3)
+  test.claim.fabric.fabric_storage_fixture.fabric_wet_run(members: gunbc.fabric.fabric_storage_file_store.fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+    lockstep_release(store: gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: ops }, bound: 3)
       == ["released@1", "released@2", "released@3", "contended@3", "contended@3", "contended@3", "contended@3", "contended@3"]
   })
 }
 
 test fn a_head_move_that_names_no_other_writer_is_not_a_loss() -> Bool {
-  let a = HeadAt { id: "a" as EventId }
-  let b = HeadAt { id: "b" as EventId }
-  (match head_loss_of(expected: a, observed: b) { HeadLostToWriter { loss: l } => (l.won as String) == "b"  HeadMovedByNoWriter { expected: _, observed: _ } => false })
-    && (match head_loss_of(expected: HeadAbsent, observed: b) { HeadLostToWriter { loss: l } => (l.won as String) == "b"  HeadMovedByNoWriter { expected: _, observed: _ } => false })
-    && (match head_loss_of(expected: a, observed: a) { HeadLostToWriter { loss: _ } => false  HeadMovedByNoWriter { expected: _, observed: _ } => true })
-    && (match head_loss_of(expected: a, observed: HeadAbsent) { HeadLostToWriter { loss: _ } => false  HeadMovedByNoWriter { expected: _, observed: _ } => true })
+  let a = product.capacity.event_chain.HeadAt { id: "a" as product.capacity.event_chain.EventId }
+  let b = product.capacity.event_chain.HeadAt { id: "b" as product.capacity.event_chain.EventId }
+  (match gunbc.fabric.fabric_event_log.head_loss_of(expected: a, observed: b) { gunbc.fabric.fabric_event_log.HeadLostToWriter { loss: l } => (l.won as String) == "b"  gunbc.fabric.fabric_event_log.HeadMovedByNoWriter { expected: _, observed: _ } => false })
+    && (match gunbc.fabric.fabric_event_log.head_loss_of(expected: product.capacity.event_chain.HeadAbsent, observed: b) { gunbc.fabric.fabric_event_log.HeadLostToWriter { loss: l } => (l.won as String) == "b"  gunbc.fabric.fabric_event_log.HeadMovedByNoWriter { expected: _, observed: _ } => false })
+    && (match gunbc.fabric.fabric_event_log.head_loss_of(expected: a, observed: a) { gunbc.fabric.fabric_event_log.HeadLostToWriter { loss: _ } => false  gunbc.fabric.fabric_event_log.HeadMovedByNoWriter { expected: _, observed: _ } => true })
+    && (match gunbc.fabric.fabric_event_log.head_loss_of(expected: a, observed: product.capacity.event_chain.HeadAbsent) { gunbc.fabric.fabric_event_log.HeadLostToWriter { loss: _ } => false  gunbc.fabric.fabric_event_log.HeadMovedByNoWriter { expected: _, observed: _ } => true })
 }
 
 test fn a_zero_attempt_bound_refuses_without_claiming_a_loss() -> Bool {
-  (match seat_attempt_end(state: seat_attempt_start()) { SeatAcquireRefused { step: s, reason: _, attempts_used: n } => s == "bound" && n == 0  other => false })
-    && (match seat_release_end(state: seat_release_start()) { SeatReleaseRefused { step: s, reason: _ } => s == "bound"  other => false })
+  (match gunbc.fabric.fabric_event_log.seat_attempt_end(state: gunbc.fabric.fabric_event_log.seat_attempt_start()) { gunbc.fabric.fabric_event_log.SeatAcquireRefused { step: s, reason: _, attempts_used: n } => s == "bound" && n == 0  other => false })
+    && (match gunbc.fabric.fabric_event_log.seat_release_end(state: gunbc.fabric.fabric_event_log.seat_release_start()) { gunbc.fabric.fabric_event_log.SeatReleaseRefused { step: s, reason: _ } => s == "bound"  other => false })
 }

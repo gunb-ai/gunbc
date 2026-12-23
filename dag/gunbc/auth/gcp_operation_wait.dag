@@ -1,48 +1,37 @@
 module gunbc.auth.gcp_operation_wait
 
-import std.types { Int, Bool, String, Secret, NonEmptyStr }
-import std.measure { Second, second, second_count }
-import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
-import extdeps.cloud.gcp.gcp {
-  GcpProjectId, GoogleRpcStatus, gcp_access_change_propagation_documented_max, GcpOperationStanding, OperationRunning, OperationDone, OperationFailed, gcp_operation_standing,
-  WifOperationSubject, WifPoolOperation, WifProviderOperation, WifOperationName, WifOperationNamed, WifOperationNameMismatch, wif_operation_name_parse,
-}
-import extdeps.cloud.gcp.iam_admin
-import extdeps.cloud.gcp.iam_deny
-import extdeps.transports.rest { RestAnswered, RestRefused, RestRefusal }
-import gunbc.auth.github_gcp_federation { fleet_secrets_project_number }
 
-data gcp_operation_poll_cadence: Second = second(count: 5)
+data gcp_operation_poll_cadence: std.measure.Second = std.measure.second(count: 5)
 
-data gcp_operation_poll_budget: Second = second(count: 120)
+data gcp_operation_poll_budget: std.measure.Second = std.measure.second(count: 120)
 
-data iam_converge_token_lifetime: Second = second(count: 600)
+data iam_converge_token_lifetime: std.measure.Second = std.measure.second(count: 600)
 
 fn gcp_operation_poll_ticks() -> Int {
-  second_count(s: gcp_operation_poll_budget) / second_count(s: gcp_operation_poll_cadence)
+  std.measure.second_count(s: gcp_operation_poll_budget) / std.measure.second_count(s: gcp_operation_poll_cadence)
 }
 
 fn gcp_operation_budget_fits_actuation_allowance() -> Bool {
-  second_count(s: gcp_operation_poll_budget) <= second_count(s: iam_converge_token_lifetime)
+  std.measure.second_count(s: gcp_operation_poll_budget) <= std.measure.second_count(s: iam_converge_token_lifetime)
 }
 
 fn gcp_access_change_propagation_attempts() -> Int {
-  second_count(s: gcp_access_change_propagation_documented_max) / second_count(s: gcp_operation_poll_cadence) + 1
+  std.measure.second_count(s: extdeps.cloud.gcp.gcp.gcp_access_change_propagation_documented_max) / std.measure.second_count(s: gcp_operation_poll_cadence) + 1
 }
 
-fn gcp_quota_wait_fits_actuation_allowance(wait: Second) -> Bool {
-  second_count(s: wait) <= second_count(s: gcp_operation_poll_budget)
+fn gcp_quota_wait_fits_actuation_allowance(wait: std.measure.Second) -> Bool {
+  std.measure.second_count(s: wait) <= std.measure.second_count(s: gcp_operation_poll_budget)
 }
 
 type OperationReading
-  = OperationRead { returned_name: String, standing: GcpOperationStanding }
-  | OperationUnreadable { refusal: RestRefusal }
+  = OperationRead { returned_name: String, standing: extdeps.cloud.gcp.gcp.GcpOperationStanding }
+  | OperationUnreadable { refusal: extdeps.transports.rest.RestRefusal }
 
 type OperationWaitOutcome
   = OperationWaitDone
   | OperationWaitFailed { operation_name: String, code: Int, message: String }
   | OperationWaitBudgetSpent { operation_name: String }
-  | OperationWaitUnreadable { operation_name: String, refusal: RestRefusal }
+  | OperationWaitUnreadable { operation_name: String, refusal: extdeps.transports.rest.RestRefusal }
   | OperationWaitIdentityMismatch { operation_name: String, returned_name: String }
   | OperationWaitPacingRefused { operation_name: String }
   | OperationWaitNameUnparsed { reason: String }
@@ -57,9 +46,9 @@ fn operation_wait_step(operation_name: String, reading: OperationReading, remain
     OperationRead { returned_name: rn, standing: st } =>
       if rn != operation_name { OperationWaitReturn { outcome: OperationWaitIdentityMismatch { operation_name: operation_name, returned_name: rn } } } else {
       match st {
-        OperationDone => OperationWaitReturn { outcome: OperationWaitDone }
-        OperationFailed { code: c, message: m } => OperationWaitReturn { outcome: OperationWaitFailed { operation_name: operation_name, code: c, message: m } }
-        OperationRunning =>
+        extdeps.cloud.gcp.gcp.OperationDone => OperationWaitReturn { outcome: OperationWaitDone }
+        extdeps.cloud.gcp.gcp.OperationFailed { code: c, message: m } => OperationWaitReturn { outcome: OperationWaitFailed { operation_name: operation_name, code: c, message: m } }
+        extdeps.cloud.gcp.gcp.OperationRunning =>
           if remaining <= 0 { OperationWaitReturn { outcome: OperationWaitBudgetSpent { operation_name: operation_name } } }
           else { OperationWaitSleepAndContinue { next_remaining: remaining - 1 } }
       }
@@ -72,45 +61,45 @@ fn operation_wait_after_pace(operation_name: String, paced: Bool, next_remaining
   else { OperationWaitReturn { outcome: OperationWaitPacingRefused { operation_name: operation_name } } }
 }
 
-fn operation_wait_refusal(outcome: OperationWaitOutcome, render_refusal: fn(RestRefusal) -> String) -> String {
+fn operation_wait_refusal(outcome: OperationWaitOutcome, render_refusal: fn(extdeps.transports.rest.RestRefusal) -> String) -> String {
   match outcome {
     OperationWaitDone => ""
     OperationWaitFailed { operation_name: n, code: c, message: m } =>
       join([n, " finished with error (code ", to_string(c), "): ", m, "; the operation failed; the create is not reissued, and a rerun observes before writing"], "")
     OperationWaitBudgetSpent { operation_name: n } =>
-      join([n, " was still running after ", to_string(second_count(s: gcp_operation_poll_budget)), " seconds; the create is committed and is not reissued -- rerun once it is done"], "")
+      join([n, " was still running after ", to_string(std.measure.second_count(s: gcp_operation_poll_budget)), " seconds; the create is committed and is not reissued -- rerun once it is done"], "")
     OperationWaitUnreadable { operation_name: n, refusal: r } =>
       join([n, " could not be read (the create is not reissued): ", render_refusal(r)], "")
     OperationWaitIdentityMismatch { operation_name: n, returned_name: rn } =>
       join([n, " was polled but the answer names a different operation, ", rn, "; the create is not reissued and a rerun observes before writing"], "")
     OperationWaitPacingRefused { operation_name: n } =>
-      join([n, " could not be paced (the ", to_string(second_count(s: gcp_operation_poll_cadence)), "-second sleep failed), so no interval elapsed; the create is not reissued -- rerun once it is done"], "")
+      join([n, " could not be paced (the ", to_string(std.measure.second_count(s: gcp_operation_poll_cadence)), "-second sleep failed), so no interval elapsed; the create is not reissued -- rerun once it is done"], "")
     OperationWaitNameUnparsed { reason: r } => r
   }
 }
 
-fn read_wif_operation(token: Secret, subject: WifOperationSubject, operation_id: String) -> OperationReading
+fn read_wif_operation(token: Secret, subject: extdeps.cloud.gcp.gcp.WifOperationSubject, operation_id: String) -> OperationReading
 {
   match subject {
-    WifPoolOperation { pool_id: p } =>
-      match gcp.IamAdmin.GetWorkloadIdentityPoolOperation(access_token: token, project_id: fleet_secrets_project_number as GcpProjectId, pool_id: p as NonEmptyStr, operation_id: operation_id as NonEmptyStr) {
-        RestAnswered { answer: a } => OperationRead { returned_name: a.operation_name, standing: gcp_operation_standing(done: a.done, error: a.error) }
-        RestRefused { refusal } => OperationUnreadable { refusal: refusal }
+    extdeps.cloud.gcp.gcp.WifPoolOperation { pool_id: p } =>
+      match extdeps.cloud.gcp.iam_admin.gcp.IamAdmin.GetWorkloadIdentityPoolOperation(access_token: token, project_id: gunbc.auth.github_gcp_federation.fleet_secrets_project_number as extdeps.cloud.gcp.gcp.GcpProjectId, pool_id: p as std.types.NonEmptyStr, operation_id: operation_id as std.types.NonEmptyStr) {
+        extdeps.transports.rest.RestAnswered { answer: a } => OperationRead { returned_name: a.operation_name, standing: extdeps.cloud.gcp.gcp.gcp_operation_standing(done: a.done, error: a.error) }
+        extdeps.transports.rest.RestRefused { refusal } => OperationUnreadable { refusal: refusal }
       }
-    WifProviderOperation { pool_id: p, provider_id: v } =>
-      match gcp.IamAdmin.GetWorkloadIdentityPoolProviderOperation(access_token: token, project_id: fleet_secrets_project_number as GcpProjectId, pool_id: p as NonEmptyStr, provider_id: v as NonEmptyStr, operation_id: operation_id as NonEmptyStr) {
-        RestAnswered { answer: a } => OperationRead { returned_name: a.operation_name, standing: gcp_operation_standing(done: a.done, error: a.error) }
-        RestRefused { refusal } => OperationUnreadable { refusal: refusal }
+    extdeps.cloud.gcp.gcp.WifProviderOperation { pool_id: p, provider_id: v } =>
+      match extdeps.cloud.gcp.iam_admin.gcp.IamAdmin.GetWorkloadIdentityPoolProviderOperation(access_token: token, project_id: gunbc.auth.github_gcp_federation.fleet_secrets_project_number as extdeps.cloud.gcp.gcp.GcpProjectId, pool_id: p as std.types.NonEmptyStr, provider_id: v as std.types.NonEmptyStr, operation_id: operation_id as std.types.NonEmptyStr) {
+        extdeps.transports.rest.RestAnswered { answer: a } => OperationRead { returned_name: a.operation_name, standing: extdeps.cloud.gcp.gcp.gcp_operation_standing(done: a.done, error: a.error) }
+        extdeps.transports.rest.RestRefused { refusal } => OperationUnreadable { refusal: refusal }
       }
   }
 }
 
-fn wif_operation_wait_ticks(remaining: Int, token: Secret, subject: WifOperationSubject, operation_id: String, operation_name: String) -> OperationWaitOutcome
+fn wif_operation_wait_ticks(remaining: Int, token: Secret, subject: extdeps.cloud.gcp.gcp.WifOperationSubject, operation_id: String, operation_name: String) -> OperationWaitOutcome
 {
   match operation_wait_step(operation_name: operation_name, reading: read_wif_operation(token: token, subject: subject, operation_id: operation_id), remaining: remaining) {
     OperationWaitReturn { outcome: o } => o
     OperationWaitSleepAndContinue { next_remaining: n } => {
-      let paced = sleep_delay_seconds_second_carrier_projection(duration: gcp_operation_poll_cadence)
+      let paced = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: gcp_operation_poll_cadence)
       match operation_wait_after_pace(operation_name: operation_name, paced: paced, next_remaining: n) {
         OperationWaitReturn { outcome: o } => o
         OperationWaitSleepAndContinue { next_remaining: m } => wif_operation_wait_ticks(remaining: m, token: token, subject: subject, operation_id: operation_id, operation_name: operation_name)
@@ -119,20 +108,20 @@ fn wif_operation_wait_ticks(remaining: Int, token: Secret, subject: WifOperation
   }
 }
 
-fn wif_create_operation_wait(token: Secret, subject: WifOperationSubject, operation_name: String, done: Bool?, error: GoogleRpcStatus?, render_refusal: fn(RestRefusal) -> String) -> String
+fn wif_create_operation_wait(token: Secret, subject: extdeps.cloud.gcp.gcp.WifOperationSubject, operation_name: String, done: Bool?, error: extdeps.cloud.gcp.gcp.GoogleRpcStatus?, render_refusal: fn(extdeps.transports.rest.RestRefusal) -> String) -> String
 {
   operation_wait_refusal(outcome: wif_create_operation_outcome(token: token, subject: subject, operation_name: operation_name, done: done, error: error), render_refusal: render_refusal)
 }
 
-fn wif_create_operation_outcome(token: Secret, subject: WifOperationSubject, operation_name: String, done: Bool?, error: GoogleRpcStatus?) -> OperationWaitOutcome
+fn wif_create_operation_outcome(token: Secret, subject: extdeps.cloud.gcp.gcp.WifOperationSubject, operation_name: String, done: Bool?, error: extdeps.cloud.gcp.gcp.GoogleRpcStatus?) -> OperationWaitOutcome
 {
-  match gcp_operation_standing(done: done, error: error) {
-    OperationDone => OperationWaitDone
-    OperationFailed { code: c, message: m } => OperationWaitFailed { operation_name: operation_name, code: c, message: m }
-    OperationRunning =>
-      match wif_operation_name_parse(name: operation_name, project_number: fleet_secrets_project_number, subject: subject) {
-        WifOperationNameMismatch { reason: r } => OperationWaitNameUnparsed { reason: r }
-        WifOperationNamed { operation_id: id } =>
+  match extdeps.cloud.gcp.gcp.gcp_operation_standing(done: done, error: error) {
+    extdeps.cloud.gcp.gcp.OperationDone => OperationWaitDone
+    extdeps.cloud.gcp.gcp.OperationFailed { code: c, message: m } => OperationWaitFailed { operation_name: operation_name, code: c, message: m }
+    extdeps.cloud.gcp.gcp.OperationRunning =>
+      match extdeps.cloud.gcp.gcp.wif_operation_name_parse(name: operation_name, project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number, subject: subject) {
+        extdeps.cloud.gcp.gcp.WifOperationNameMismatch { reason: r } => OperationWaitNameUnparsed { reason: r }
+        extdeps.cloud.gcp.gcp.WifOperationNamed { operation_id: id } =>
           wif_operation_wait_ticks(remaining: gcp_operation_poll_ticks(), token: token, subject: subject, operation_id: id, operation_name: operation_name)
       }
   }
@@ -159,9 +148,9 @@ fn iam_deny_operation_name_parse(name: String, attachment_point: String, policy_
 
 fn read_iam_deny_operation(token: Secret, attachment_point: String, policy_id: String, operation_id: String) -> OperationReading
 {
-  match gcp.IamDeny.GetPolicyOperation(access_token: token, attachment_point: attachment_point as NonEmptyStr, policy_id: policy_id as NonEmptyStr, operation_id: operation_id as NonEmptyStr) {
-    RestAnswered { answer: a } => OperationRead { returned_name: a.operation_name, standing: gcp_operation_standing(done: a.done, error: a.error) }
-    RestRefused { refusal } => OperationUnreadable { refusal: refusal }
+  match extdeps.cloud.gcp.iam_deny.gcp.IamDeny.GetPolicyOperation(access_token: token, attachment_point: attachment_point as std.types.NonEmptyStr, policy_id: policy_id as std.types.NonEmptyStr, operation_id: operation_id as std.types.NonEmptyStr) {
+    extdeps.transports.rest.RestAnswered { answer: a } => OperationRead { returned_name: a.operation_name, standing: extdeps.cloud.gcp.gcp.gcp_operation_standing(done: a.done, error: a.error) }
+    extdeps.transports.rest.RestRefused { refusal } => OperationUnreadable { refusal: refusal }
   }
 }
 
@@ -170,7 +159,7 @@ fn iam_deny_operation_wait_ticks(remaining: Int, token: Secret, attachment_point
   match operation_wait_step(operation_name: operation_name, reading: read_iam_deny_operation(token: token, attachment_point: attachment_point, policy_id: policy_id, operation_id: operation_id), remaining: remaining) {
     OperationWaitReturn { outcome: o } => o
     OperationWaitSleepAndContinue { next_remaining: n } => {
-      let paced = sleep_delay_seconds_second_carrier_projection(duration: gcp_operation_poll_cadence)
+      let paced = extdeps.tools.sleep.sleep_delay_seconds_second_carrier_projection(duration: gcp_operation_poll_cadence)
       match operation_wait_after_pace(operation_name: operation_name, paced: paced, next_remaining: n) {
         OperationWaitReturn { outcome: o } => o
         OperationWaitSleepAndContinue { next_remaining: m } => iam_deny_operation_wait_ticks(remaining: m, token: token, attachment_point: attachment_point, policy_id: policy_id, operation_id: operation_id, operation_name: operation_name)
@@ -179,12 +168,12 @@ fn iam_deny_operation_wait_ticks(remaining: Int, token: Secret, attachment_point
   }
 }
 
-fn iam_deny_create_operation_outcome(token: Secret, attachment_point: String, policy_id: String, operation_name: String, done: Bool?, error: GoogleRpcStatus?) -> OperationWaitOutcome
+fn iam_deny_create_operation_outcome(token: Secret, attachment_point: String, policy_id: String, operation_name: String, done: Bool?, error: extdeps.cloud.gcp.gcp.GoogleRpcStatus?) -> OperationWaitOutcome
 {
-  match gcp_operation_standing(done: done, error: error) {
-    OperationDone => OperationWaitDone
-    OperationFailed { code: c, message: m } => OperationWaitFailed { operation_name: operation_name, code: c, message: m }
-    OperationRunning =>
+  match extdeps.cloud.gcp.gcp.gcp_operation_standing(done: done, error: error) {
+    extdeps.cloud.gcp.gcp.OperationDone => OperationWaitDone
+    extdeps.cloud.gcp.gcp.OperationFailed { code: c, message: m } => OperationWaitFailed { operation_name: operation_name, code: c, message: m }
+    extdeps.cloud.gcp.gcp.OperationRunning =>
       match iam_deny_operation_name_parse(name: operation_name, attachment_point: attachment_point, policy_id: policy_id) {
         IamDenyOperationNameMismatch { reason: r } => OperationWaitNameUnparsed { reason: r }
         IamDenyOperationNamed { operation_id: id } =>

@@ -1,41 +1,32 @@
 module v2.test.claim.parse.condition_position_record_parse
 
-import v2.compiler.parse { PreparedModeled, PreparedVoidGrammar, parse_module_prepared, parse_production_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.std.compilers.lexing { token_stream_all }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, Symbol }
-import v2.std.grammar { parse_production_emitted_identity_optional }
-import std.optional { Absent, Optional, Present }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn g_tokenize_parse(text: String, file: Symbol) -> Outcome<Node> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: prepared, diagnostics: _ } =>
-      bind_outcome(
-        o: tokenize_prepared(text: text, file: file, prepared: dag_prepared_lex()),
+fn g_tokenize_parse(text: String, file: v2.std.node.Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.tokenize.tokenize_prepared(text: text, file: file, prepared: v2.compiler.program_assembly.dag_prepared_lex()),
         f: fn(token_stream) {
-          match parse_module_prepared(
+          match v2.compiler.parse.parse_module_prepared(
             tokens: token_stream,
             prepared: prepared
           ) {
-            Rejected { diagnostics: r } => Rejected { diagnostics: r }
-            Accepted { value: artifact, diagnostics: d } =>
-              Accepted { value: artifact.tree, diagnostics: d }
+            v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: d } =>
+              v2.std.diagnostic.Accepted { value: artifact.tree, diagnostics: d }
           }
         }
       )
   }
 }
 
-fn g_parse_accepted(text: String, file: Symbol) -> Bool {
+fn g_parse_accepted(text: String, file: v2.std.node.Symbol) -> Bool {
   match g_tokenize_parse(text: text, file: file) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
@@ -87,44 +78,44 @@ fn record_chain_condition_still_parses() -> Bool { g_parse_accepted(text: record
 
 fn else_if_chain_still_parses() -> Bool { g_parse_accepted(text: else_if_chain_source, file: ^else_chain_probe) }
 
-fn g_find_production(root: Node, emitted: Symbol) -> Optional<Node> {
+fn g_find_production(root: v2.std.node.Node, emitted: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
   if g_is_production(node: root, emitted: emitted) {
-    Present { value: root }
+    std.optional.Present { value: root }
   } else {
-    fold(root.children, init: Absent, f: fn(acc, e) {
+    fold(root.children, init: std.optional.Absent, f: fn(acc, e) {
       match acc {
-        Present { value: found } => Present { value: found }
-        Absent => g_find_production(root: e.target, emitted: emitted)
+        std.optional.Present { value: found } => std.optional.Present { value: found }
+        std.optional.Absent => g_find_production(root: e.target, emitted: emitted)
       }
     })
   }
 }
 
-fn g_is_production(node: Node, emitted: Symbol) -> Bool {
-  match parse_production_emitted_identity_optional(node: node) {
-    Present { value: id } => id == emitted
-    Absent => false
+fn g_is_production(node: v2.std.node.Node, emitted: v2.std.node.Symbol) -> Bool {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
+    std.optional.Present { value: id } => id == emitted
+    std.optional.Absent => false
   }
 }
 
-fn g_count_production(root: Node, emitted: Symbol) -> Int {
+fn g_count_production(root: v2.std.node.Node, emitted: v2.std.node.Symbol) -> Int {
   let here = if g_is_production(node: root, emitted: emitted) { 1 } else { 0 }
   fold(root.children, init: here, f: fn(acc, e) { acc + g_count_production(root: e.target, emitted: emitted) })
 }
 
-fn g_count_production_below(root: Node, emitted: Symbol) -> Int {
+fn g_count_production_below(root: v2.std.node.Node, emitted: v2.std.node.Symbol) -> Int {
   fold(root.children, init: 0, f: fn(acc, e) { acc + g_count_production(root: e.target, emitted: emitted) })
 }
 
 fn elseless_if_with_tail_tree_shape() -> Bool {
   match g_tokenize_parse(text: elseless_if_with_tail_source, file: ^elseless_probe) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: root, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
       g_count_production(root: root, emitted: ^dag_surface_if_expr) == 1 &&
       g_count_production(root: root, emitted: ^dag_surface_stmt) == 3 &&
       match g_find_production(root: root, emitted: ^dag_surface_if_expr) {
-        Absent => false
-        Present { value: if_node } =>
+        std.optional.Absent => false
+        std.optional.Present { value: if_node } =>
           g_count_production_below(root: if_node, emitted: ^dag_surface_fn_body) == 1 &&
           g_count_production_below(root: if_node, emitted: ^dag_surface_stmt) == 1
       }
@@ -133,23 +124,23 @@ fn elseless_if_with_tail_tree_shape() -> Bool {
 
 fn then_branch_record_tree_shape() -> Bool {
   match g_tokenize_parse(text: then_branch_record_source, file: ^thenform_probe) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: root, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
       match g_find_production(root: root, emitted: ^dag_surface_if_expr) {
-        Absent => false
-        Present { value: if_node } => g_count_production_below(root: if_node, emitted: ^dag_surface_fn_body) == 0
+        std.optional.Absent => false
+        std.optional.Present { value: if_node } => g_count_production_below(root: if_node, emitted: ^dag_surface_fn_body) == 0
       }
   }
 }
 
 fn dotcond_with_tail_tree_shape() -> Bool {
   match g_tokenize_parse(text: dotcond_with_tail_source, file: ^dotcond_probe) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: root, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
       g_count_production(root: root, emitted: ^dag_surface_stmt) == 3 &&
       match g_find_production(root: root, emitted: ^dag_surface_if_expr) {
-        Absent => false
-        Present { value: if_node } =>
+        std.optional.Absent => false
+        std.optional.Present { value: if_node } =>
           g_count_production_below(root: if_node, emitted: ^dag_surface_postfix_expr) == 2 &&
           g_count_production_below(root: if_node, emitted: ^dag_surface_fn_body) == 1 &&
           g_count_production_below(root: if_node, emitted: ^dag_surface_stmt) == 1

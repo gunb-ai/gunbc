@@ -1,139 +1,126 @@
 module test.claim.css_grid_track_values_witness
 
-import std.types { Bool, String, Int }
-import std.algebra { string_contains, non_empty_singleton, non_empty_append }
-import gunbc.design.material { BuildRule, StaticRule, decl, serialize_rules }
-import extdeps.languages.css.selectors { ClassSelector }
-import extdeps.languages.css.properties { GridTemplateColumns }
-import extdeps.languages.css.values { CssLength, Px, Ch, css_px, css_length_wire, CssVarRef }
-import extdeps.languages.css.grid_values {
-  CssTrackBreadth, CssTrackSize, CssTrackList,
-  FlexTracks, LengthTrack, InflexLength, InflexVar,
-  TrackBreadth, TrackMinMax, TrackList, RepeatCount, RepeatAutoFill,
-  css_inflexible_breadth_wire, css_track_breadth_wire, css_track_size_wire,
-  css_track_list_wire, one_track,
-}
 
-fn grid_rule(tracks: CssTrackList) -> BuildRule {
-  StaticRule {
-    selector: ClassSelector { name: "grid-witness" },
-    decls: [decl(prop: GridTemplateColumns, value: css_track_list_wire(l: tracks))],
+fn grid_rule(tracks: extdeps.languages.css.grid_values.CssTrackList) -> gunbc.design.material.BuildRule {
+  gunbc.design.material.StaticRule {
+    selector: extdeps.languages.css.selectors.ClassSelector { name: "grid-witness" },
+    decls: [gunbc.design.material.decl(prop: extdeps.languages.css.properties.GridTemplateColumns, value: extdeps.languages.css.grid_values.css_track_list_wire(l: tracks))],
   }
 }
 
-fn rendered(tracks: CssTrackList) -> String {
-  serialize_rules(rules: [grid_rule(tracks: tracks)])
+fn rendered(tracks: extdeps.languages.css.grid_values.CssTrackList) -> String {
+  gunbc.design.material.serialize_rules(rules: [grid_rule(tracks: tracks)])
 }
 
 test fn witness_track_list_notations_serialize() -> Bool {
-  let two_track = TrackList { tracks: non_empty_append(
-    left: non_empty_singleton(item: TrackBreadth { breadth: LengthTrack { length: css_px(n: 200) } }),
-    right: non_empty_singleton(item: TrackBreadth { breadth: FlexTracks { factor: 1 } }),
+  let two_track = extdeps.languages.css.grid_values.TrackList { tracks: std.algebra.non_empty_append(
+    left: std.algebra.non_empty_singleton(item: extdeps.languages.css.grid_values.TrackBreadth { breadth: extdeps.languages.css.grid_values.LengthTrack { length: extdeps.languages.css.values.css_px(n: 200) } }),
+    right: std.algebra.non_empty_singleton(item: extdeps.languages.css.grid_values.TrackBreadth { breadth: extdeps.languages.css.grid_values.FlexTracks { factor: 1 } }),
   ) }
-  let three_repeat = RepeatCount {
+  let three_repeat = extdeps.languages.css.grid_values.RepeatCount {
     count: 3,
-    tracks: one_track(t: TrackMinMax {
-      min: InflexLength { length: CssLength { n: 0, unit: Px } },
-      max: FlexTracks { factor: 1 },
+    tracks: extdeps.languages.css.grid_values.one_track(t: extdeps.languages.css.grid_values.TrackMinMax {
+      min: extdeps.languages.css.grid_values.InflexLength { length: extdeps.languages.css.values.CssLength { n: 0, unit: extdeps.languages.css.values.Px } },
+      max: extdeps.languages.css.grid_values.FlexTracks { factor: 1 },
     }),
   }
-  let autofill = RepeatAutoFill {
-    tracks: one_track(t: TrackMinMax {
-      min: InflexVar { reference: CssVarRef { name: "card-min" } },
-      max: FlexTracks { factor: 1 },
+  let autofill = extdeps.languages.css.grid_values.RepeatAutoFill {
+    tracks: extdeps.languages.css.grid_values.one_track(t: extdeps.languages.css.grid_values.TrackMinMax {
+      min: extdeps.languages.css.grid_values.InflexVar { reference: extdeps.languages.css.values.CssVarRef { name: "card-min" } },
+      max: extdeps.languages.css.grid_values.FlexTracks { factor: 1 },
     }),
   }
-  css_track_list_wire(l: two_track) == "200px 1fr"
-    && css_track_list_wire(l: three_repeat) == "repeat(3, minmax(0, 1fr))"
-    && css_track_list_wire(l: autofill) == "repeat(auto-fill, minmax(var(--card-min), 1fr))"
+  extdeps.languages.css.grid_values.css_track_list_wire(l: two_track) == "200px 1fr"
+    && extdeps.languages.css.grid_values.css_track_list_wire(l: three_repeat) == "repeat(3, minmax(0, 1fr))"
+    && extdeps.languages.css.grid_values.css_track_list_wire(l: autofill) == "repeat(auto-fill, minmax(var(--card-min), 1fr))"
 }
 
 test fn witness_flex_factor_is_not_a_length() -> Bool {
-  css_track_breadth_wire(b: FlexTracks { factor: 2 }) == "2fr"
-    && css_length_wire(l: CssLength { n: 2, unit: Px }) == "2px"
-    && css_length_wire(l: CssLength { n: 2, unit: Ch }) == "2ch"
-    && !string_contains(s: css_length_wire(l: CssLength { n: 2, unit: Px }), pattern: "fr")
-    && !string_contains(s: css_track_breadth_wire(b: LengthTrack { length: css_px(n: 200) }), pattern: "fr")
+  extdeps.languages.css.grid_values.css_track_breadth_wire(b: extdeps.languages.css.grid_values.FlexTracks { factor: 2 }) == "2fr"
+    && extdeps.languages.css.values.css_length_wire(l: extdeps.languages.css.values.CssLength { n: 2, unit: extdeps.languages.css.values.Px }) == "2px"
+    && extdeps.languages.css.values.css_length_wire(l: extdeps.languages.css.values.CssLength { n: 2, unit: extdeps.languages.css.values.Ch }) == "2ch"
+    && !std.algebra.string_contains(s: extdeps.languages.css.values.css_length_wire(l: extdeps.languages.css.values.CssLength { n: 2, unit: extdeps.languages.css.values.Px }), pattern: "fr")
+    && !std.algebra.string_contains(s: extdeps.languages.css.grid_values.css_track_breadth_wire(b: extdeps.languages.css.grid_values.LengthTrack { length: extdeps.languages.css.values.css_px(n: 200) }), pattern: "fr")
 }
 
 test fn witness_minmax_min_position_is_inflexible() -> Bool {
-  let legal = TrackMinMax {
-    min: InflexLength { length: css_px(n: 200) },
-    max: FlexTracks { factor: 1 },
+  let legal = extdeps.languages.css.grid_values.TrackMinMax {
+    min: extdeps.languages.css.grid_values.InflexLength { length: extdeps.languages.css.values.css_px(n: 200) },
+    max: extdeps.languages.css.grid_values.FlexTracks { factor: 1 },
   }
-  let zero_fr = TrackList { tracks: one_track(t: TrackMinMax {
-    min: InflexLength { length: CssLength { n: 0, unit: Px } },
-    max: FlexTracks { factor: 1 },
+  let zero_fr = extdeps.languages.css.grid_values.TrackList { tracks: extdeps.languages.css.grid_values.one_track(t: extdeps.languages.css.grid_values.TrackMinMax {
+    min: extdeps.languages.css.grid_values.InflexLength { length: extdeps.languages.css.values.CssLength { n: 0, unit: extdeps.languages.css.values.Px } },
+    max: extdeps.languages.css.grid_values.FlexTracks { factor: 1 },
   }) }
-  css_track_size_wire(t: legal) == "minmax(200px, 1fr)"
-    && !string_contains(s: css_track_size_wire(t: legal), pattern: "minmax(1fr")
-    && css_inflexible_breadth_wire(b: InflexVar { reference: CssVarRef { name: "card-min" } }) == "var(--card-min)"
-    && css_track_breadth_wire(b: FlexTracks { factor: 1 }) == "1fr"
+  extdeps.languages.css.grid_values.css_track_size_wire(t: legal) == "minmax(200px, 1fr)"
+    && !std.algebra.string_contains(s: extdeps.languages.css.grid_values.css_track_size_wire(t: legal), pattern: "minmax(1fr")
+    && extdeps.languages.css.grid_values.css_inflexible_breadth_wire(b: extdeps.languages.css.grid_values.InflexVar { reference: extdeps.languages.css.values.CssVarRef { name: "card-min" } }) == "var(--card-min)"
+    && extdeps.languages.css.grid_values.css_track_breadth_wire(b: extdeps.languages.css.grid_values.FlexTracks { factor: 1 }) == "1fr"
     && rendered(tracks: zero_fr) == ".grid-witness { grid-template-columns: minmax(0, 1fr) }"
 }
 
 test fn witness_tracks_reach_a_declaration_through_material() -> Bool {
-  let autofill = RepeatAutoFill {
-    tracks: one_track(t: TrackMinMax {
-      min: InflexVar { reference: CssVarRef { name: "card-min" } },
-      max: FlexTracks { factor: 1 },
+  let autofill = extdeps.languages.css.grid_values.RepeatAutoFill {
+    tracks: extdeps.languages.css.grid_values.one_track(t: extdeps.languages.css.grid_values.TrackMinMax {
+      min: extdeps.languages.css.grid_values.InflexVar { reference: extdeps.languages.css.values.CssVarRef { name: "card-min" } },
+      max: extdeps.languages.css.grid_values.FlexTracks { factor: 1 },
     }),
   }
-  let three_repeat = RepeatCount {
+  let three_repeat = extdeps.languages.css.grid_values.RepeatCount {
     count: 3,
-    tracks: one_track(t: TrackMinMax {
-      min: InflexLength { length: CssLength { n: 0, unit: Px } },
-      max: FlexTracks { factor: 1 },
+    tracks: extdeps.languages.css.grid_values.one_track(t: extdeps.languages.css.grid_values.TrackMinMax {
+      min: extdeps.languages.css.grid_values.InflexLength { length: extdeps.languages.css.values.CssLength { n: 0, unit: extdeps.languages.css.values.Px } },
+      max: extdeps.languages.css.grid_values.FlexTracks { factor: 1 },
     }),
   }
-  let one_fr = TrackList { tracks: one_track(t: TrackBreadth { breadth: FlexTracks { factor: 1 } }) }
+  let one_fr = extdeps.languages.css.grid_values.TrackList { tracks: extdeps.languages.css.grid_values.one_track(t: extdeps.languages.css.grid_values.TrackBreadth { breadth: extdeps.languages.css.grid_values.FlexTracks { factor: 1 } }) }
   rendered(tracks: autofill) == ".grid-witness { grid-template-columns: repeat(auto-fill, minmax(var(--card-min), 1fr)) }"
     && rendered(tracks: three_repeat) == ".grid-witness { grid-template-columns: repeat(3, minmax(0, 1fr)) }"
     && rendered(tracks: one_fr) == ".grid-witness { grid-template-columns: 1fr }"
 }
 
 test fn witness_zero_min_is_unitless() -> Bool {
-  let zero_fr = TrackMinMax {
-    min: InflexLength { length: CssLength { n: 0, unit: Px } },
-    max: FlexTracks { factor: 1 },
+  let zero_fr = extdeps.languages.css.grid_values.TrackMinMax {
+    min: extdeps.languages.css.grid_values.InflexLength { length: extdeps.languages.css.values.CssLength { n: 0, unit: extdeps.languages.css.values.Px } },
+    max: extdeps.languages.css.grid_values.FlexTracks { factor: 1 },
   }
-  let zero_list = TrackList { tracks: one_track(t: TrackBreadth { breadth: LengthTrack { length: CssLength { n: 0, unit: Px } } }) }
-  css_track_size_wire(t: zero_fr) == "minmax(0, 1fr)"
-    && css_track_list_wire(l: zero_list) == "0"
+  let zero_list = extdeps.languages.css.grid_values.TrackList { tracks: extdeps.languages.css.grid_values.one_track(t: extdeps.languages.css.grid_values.TrackBreadth { breadth: extdeps.languages.css.grid_values.LengthTrack { length: extdeps.languages.css.values.CssLength { n: 0, unit: extdeps.languages.css.values.Px } } }) }
+  extdeps.languages.css.grid_values.css_track_size_wire(t: zero_fr) == "minmax(0, 1fr)"
+    && extdeps.languages.css.grid_values.css_track_list_wire(l: zero_list) == "0"
 }
 
 test fn witness_track_list_carries_its_plus_cardinality() -> Bool {
-  let one = one_track(t: TrackBreadth { breadth: FlexTracks { factor: 1 } })
-  let two = non_empty_append(
-    left: non_empty_singleton(item: TrackBreadth { breadth: LengthTrack { length: css_px(n: 100) } }),
-    right: non_empty_singleton(item: TrackBreadth { breadth: LengthTrack { length: css_px(n: 110) } }),
+  let one = extdeps.languages.css.grid_values.one_track(t: extdeps.languages.css.grid_values.TrackBreadth { breadth: extdeps.languages.css.grid_values.FlexTracks { factor: 1 } })
+  let two = std.algebra.non_empty_append(
+    left: std.algebra.non_empty_singleton(item: extdeps.languages.css.grid_values.TrackBreadth { breadth: extdeps.languages.css.grid_values.LengthTrack { length: extdeps.languages.css.values.css_px(n: 100) } }),
+    right: std.algebra.non_empty_singleton(item: extdeps.languages.css.grid_values.TrackBreadth { breadth: extdeps.languages.css.grid_values.LengthTrack { length: extdeps.languages.css.values.css_px(n: 110) } }),
   )
-  let one_list = TrackList { tracks: one }
-  let two_list = TrackList { tracks: two }
-  css_track_list_wire(l: one_list) == "1fr"
-    && css_track_list_wire(l: two_list) == "100px 110px"
+  let one_list = extdeps.languages.css.grid_values.TrackList { tracks: one }
+  let two_list = extdeps.languages.css.grid_values.TrackList { tracks: two }
+  extdeps.languages.css.grid_values.css_track_list_wire(l: one_list) == "1fr"
+    && extdeps.languages.css.grid_values.css_track_list_wire(l: two_list) == "100px 110px"
     && rendered(tracks: two_list) == ".grid-witness { grid-template-columns: 100px 110px }"
-    && css_track_list_wire(l: RepeatAutoFill { tracks: two })
+    && extdeps.languages.css.grid_values.css_track_list_wire(l: extdeps.languages.css.grid_values.RepeatAutoFill { tracks: two })
          == "repeat(auto-fill, 100px 110px)"
 }
 
 test fn witness_repeat_count_carries_its_domain() -> Bool {
-  let three = RepeatCount { count: 3, tracks: one_track(t: TrackBreadth { breadth: FlexTracks { factor: 1 } }) }
-  css_track_list_wire(l: three) == "repeat(3, 1fr)"
+  let three = extdeps.languages.css.grid_values.RepeatCount { count: 3, tracks: extdeps.languages.css.grid_values.one_track(t: extdeps.languages.css.grid_values.TrackBreadth { breadth: extdeps.languages.css.grid_values.FlexTracks { factor: 1 } }) }
+  extdeps.languages.css.grid_values.css_track_list_wire(l: three) == "repeat(3, 1fr)"
     && rendered(tracks: three) == ".grid-witness { grid-template-columns: repeat(3, 1fr) }"
-    && !string_contains(s: css_track_list_wire(l: three), pattern: "repeat(0")
-    && !string_contains(s: css_track_list_wire(l: three), pattern: "repeat(-")
+    && !std.algebra.string_contains(s: extdeps.languages.css.grid_values.css_track_list_wire(l: three), pattern: "repeat(0")
+    && !std.algebra.string_contains(s: extdeps.languages.css.grid_values.css_track_list_wire(l: three), pattern: "repeat(-")
 }
 
 test fn witness_track_list_joins_in_order_exactly_once() -> Bool {
-  let joined = non_empty_append(
-    left: non_empty_append(
-      left: non_empty_singleton(item: TrackBreadth { breadth: LengthTrack { length: css_px(n: 100) } }),
-      right: non_empty_singleton(item: TrackBreadth { breadth: LengthTrack { length: css_px(n: 110) } }),
+  let joined = std.algebra.non_empty_append(
+    left: std.algebra.non_empty_append(
+      left: std.algebra.non_empty_singleton(item: extdeps.languages.css.grid_values.TrackBreadth { breadth: extdeps.languages.css.grid_values.LengthTrack { length: extdeps.languages.css.values.css_px(n: 100) } }),
+      right: std.algebra.non_empty_singleton(item: extdeps.languages.css.grid_values.TrackBreadth { breadth: extdeps.languages.css.grid_values.LengthTrack { length: extdeps.languages.css.values.css_px(n: 110) } }),
     ),
-    right: non_empty_singleton(item: TrackBreadth { breadth: LengthTrack { length: css_px(n: 120) } }),
+    right: std.algebra.non_empty_singleton(item: extdeps.languages.css.grid_values.TrackBreadth { breadth: extdeps.languages.css.grid_values.LengthTrack { length: extdeps.languages.css.values.css_px(n: 120) } }),
   )
-  let three = TrackList { tracks: joined }
-  css_track_list_wire(l: three) == "100px 110px 120px"
+  let three = extdeps.languages.css.grid_values.TrackList { tracks: joined }
+  extdeps.languages.css.grid_values.css_track_list_wire(l: three) == "100px 110px 120px"
     && rendered(tracks: three) == ".grid-witness { grid-template-columns: 100px 110px 120px }"
 }

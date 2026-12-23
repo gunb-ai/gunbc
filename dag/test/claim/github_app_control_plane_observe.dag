@@ -1,27 +1,12 @@
 module test.claim.github_app_control_plane_observe
 
-import std.types { Bool, String, Map }
-import extdeps.auth.jws { JwsSigningKeyRef, HostKeyFile }
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestRefusal, RestStatusRefused, RestTransportRefused }
-import extdeps.github.github { GitHubUser, Organization }
-import extdeps.github.app { GitHubAppPublicRecord, GitHubAppInstallationRecord }
-import gunbc.auth.github_credential { app_installation_metadata_baseline }
-import gunbc.auth.github_apps {
-  DeclaredGitHubApp, gunbai_ci_declared, gunbai_bot_declared, gunbai_ci_declared_installation_id,
-  GitHubAppControlPlaneState, app_control_plane_state,
-  SignerCustodyUnresolved, InstallationUnobserved, InstallationGrantObserved,
-  SignerReadbackFailed, SignerKeyRejected, SignerNamesDifferentApp, SignerReadbackNotReached,
-}
-import gunbc.auth.github_app_control_plane_observe {
-  signer_custody_of_app_read, registration_of_app_read, installation_of_read,
-}
 
-data key: JwsSigningKeyRef = HostKeyFile { path: "/nonexistent/witness-app.pem" }
+data key: extdeps.auth.jws.JwsSigningKeyRef = extdeps.auth.jws.HostKeyFile { path: "/nonexistent/witness-app.pem" }
 
-data metadata_read: Map<String, String> = { "metadata": "read" }
+data metadata_read: std.types.Map<String, String> = { "metadata": "read" }
 
-fn app_record(app: DeclaredGitHubApp) -> GitHubAppPublicRecord {
-  GitHubAppPublicRecord {
+fn app_record(app: gunbc.auth.github_apps.DeclaredGitHubApp) -> extdeps.github.app.GitHubAppPublicRecord {
+  extdeps.github.app.GitHubAppPublicRecord {
     id: app.app_id.value,
     slug: app.slug,
     node_id: "A_witness",
@@ -32,77 +17,77 @@ fn app_record(app: DeclaredGitHubApp) -> GitHubAppPublicRecord {
   }
 }
 
-data installation_record: GitHubAppInstallationRecord = GitHubAppInstallationRecord {
-  id: gunbai_ci_declared_installation_id.value,
-  app_id: gunbai_ci_declared.app_id.value,
+data installation_record: extdeps.github.app.GitHubAppInstallationRecord = extdeps.github.app.GitHubAppInstallationRecord {
+  id: gunbc.auth.github_apps.gunbai_ci_declared_installation_id.value,
+  app_id: gunbc.auth.github_apps.gunbai_ci_declared.app_id.value,
   app_slug: "gunbai-ci",
   html_url: "https://github.com/organizations/gunb-ai/settings/installations/104134109",
-  account: GitHubUser { login: "gunb-ai", id: 0, type: Organization },
+  account: extdeps.github.github.GitHubUser { login: "gunb-ai", id: 0, type: extdeps.github.github.Organization },
   repository_selection: "all",
   permissions: metadata_read,
   events: [],
 }
 
-fn app_answered(app_seen: DeclaredGitHubApp) -> RestResult<GitHubAppPublicRecord> {
-  RestAnswered { answer: app_record(app: app_seen) }
+fn app_answered(app_seen: gunbc.auth.github_apps.DeclaredGitHubApp) -> extdeps.transports.rest.RestResult<extdeps.github.app.GitHubAppPublicRecord> {
+  extdeps.transports.rest.RestAnswered { answer: app_record(app: app_seen) }
 }
 
-fn app_refused(refusal: RestRefusal) -> RestResult<GitHubAppPublicRecord> {
-  RestRefused { refusal: refusal }
+fn app_refused(refusal: extdeps.transports.rest.RestRefusal) -> extdeps.transports.rest.RestResult<extdeps.github.app.GitHubAppPublicRecord> {
+  extdeps.transports.rest.RestRefused { refusal: refusal }
 }
 
-fn installation_answered() -> RestResult<GitHubAppInstallationRecord> {
-  RestAnswered { answer: installation_record }
+fn installation_answered() -> extdeps.transports.rest.RestResult<extdeps.github.app.GitHubAppInstallationRecord> {
+  extdeps.transports.rest.RestAnswered { answer: installation_record }
 }
 
-fn installation_refused(refusal: RestRefusal) -> RestResult<GitHubAppInstallationRecord> {
-  RestRefused { refusal: refusal }
+fn installation_refused(refusal: extdeps.transports.rest.RestRefusal) -> extdeps.transports.rest.RestResult<extdeps.github.app.GitHubAppInstallationRecord> {
+  extdeps.transports.rest.RestRefused { refusal: refusal }
 }
 
-fn sealed(app_outcome: RestResult<GitHubAppPublicRecord>, installation_outcome: RestResult<GitHubAppInstallationRecord>) -> GitHubAppControlPlaneState {
-  app_control_plane_state(
-    app: gunbai_ci_declared,
-    custody: signer_custody_of_app_read(key: key, observed_at: 1790000000, outcome: app_outcome),
-    registration: registration_of_app_read(outcome: app_outcome),
-    observed: installation_of_read(outcome: installation_outcome),
-    required: [app_installation_metadata_baseline],
+fn sealed(app_outcome: extdeps.transports.rest.RestResult<extdeps.github.app.GitHubAppPublicRecord>, installation_outcome: extdeps.transports.rest.RestResult<extdeps.github.app.GitHubAppInstallationRecord>) -> gunbc.auth.github_apps.GitHubAppControlPlaneState {
+  gunbc.auth.github_apps.app_control_plane_state(
+    app: gunbc.auth.github_apps.gunbai_ci_declared,
+    custody: gunbc.auth.github_app_control_plane_observe.signer_custody_of_app_read(key: key, observed_at: 1790000000, outcome: app_outcome),
+    registration: gunbc.auth.github_app_control_plane_observe.registration_of_app_read(outcome: app_outcome),
+    observed: gunbc.auth.github_app_control_plane_observe.installation_of_read(outcome: installation_outcome),
+    required: [gunbc.auth.github_credential.app_installation_metadata_baseline],
     reason: "witness",
   )
 }
 
 test fn witness_accepted_key_and_granting_installation_seal_the_grant() -> Bool {
-  match sealed(app_outcome: app_answered(app_seen: gunbai_ci_declared), installation_outcome: installation_answered()) {
-    InstallationGrantObserved { installation: i } => i.installation_id.value == gunbai_ci_declared_installation_id.value
+  match sealed(app_outcome: app_answered(app_seen: gunbc.auth.github_apps.gunbai_ci_declared), installation_outcome: installation_answered()) {
+    gunbc.auth.github_apps.InstallationGrantObserved { installation: i } => i.installation_id.value == gunbc.auth.github_apps.gunbai_ci_declared_installation_id.value
     _ => false
   }
 }
 
 test fn witness_a_rejected_key_is_signer_key_rejected() -> Bool {
-  match signer_custody_of_app_read(
+  match gunbc.auth.github_app_control_plane_observe.signer_custody_of_app_read(
     key: key,
     observed_at: 1790000000,
-    outcome: app_refused(refusal: RestStatusRefused { status: 401, body: "{\"message\":\"A JSON web token could not be decoded\"}" }),
+    outcome: app_refused(refusal: (extdeps.transports.rest.RestStatusRefused { status: 401, body: "{\"message\":\"A JSON web token could not be decoded\"}" })),
   ) {
-    SignerReadbackFailed { cause } => match cause {
-      SignerKeyRejected { status: s, body: _ } => s == 401
+    gunbc.auth.github_apps.SignerReadbackFailed { cause } => match cause {
+      gunbc.auth.github_apps.SignerKeyRejected { status: s, body: _ } => s == 401
       _ => false
     }
     _ => false
   } && match sealed(
-    app_outcome: app_refused(refusal: RestStatusRefused { status: 401, body: "bad credentials" }),
+    app_outcome: app_refused(refusal: (extdeps.transports.rest.RestStatusRefused { status: 401, body: "bad credentials" })),
     installation_outcome: installation_answered(),
   ) {
-    SignerCustodyUnresolved { app: _, custody: _ } => true
+    gunbc.auth.github_apps.SignerCustodyUnresolved { app: _, custody: _ } => true
     _ => false
   }
 }
 
 test fn witness_a_key_accepted_as_another_app_refuses_by_name() -> Bool {
-  match sealed(app_outcome: app_answered(app_seen: gunbai_bot_declared), installation_outcome: installation_answered()) {
-    SignerCustodyUnresolved { app: _, custody } => match custody {
-      SignerReadbackFailed { cause } => match cause {
-        SignerNamesDifferentApp { observed_app_id: o, declared_app_id: d } =>
-          o.value == gunbai_bot_declared.app_id.value && d.value == gunbai_ci_declared.app_id.value
+  match sealed(app_outcome: app_answered(app_seen: gunbc.auth.github_apps.gunbai_bot_declared), installation_outcome: installation_answered()) {
+    gunbc.auth.github_apps.SignerCustodyUnresolved { app: _, custody } => match custody {
+      gunbc.auth.github_apps.SignerReadbackFailed { cause } => match cause {
+        gunbc.auth.github_apps.SignerNamesDifferentApp { observed_app_id: o, declared_app_id: d } =>
+          o.value == gunbc.auth.github_apps.gunbai_bot_declared.app_id.value && d.value == gunbc.auth.github_apps.gunbai_ci_declared.app_id.value
         _ => false
       }
       _ => false
@@ -112,15 +97,15 @@ test fn witness_a_key_accepted_as_another_app_refuses_by_name() -> Bool {
 }
 
 test fn witness_a_non_401_refusal_is_unreached_not_rejected() -> Bool {
-  match signer_custody_of_app_read(key: key, observed_at: 1790000000, outcome: app_refused(refusal: RestStatusRefused { status: 403, body: "rate limited" })) {
-    SignerReadbackFailed { cause } => match cause {
-      SignerReadbackNotReached { detail: _ } => true
+  match gunbc.auth.github_app_control_plane_observe.signer_custody_of_app_read(key: key, observed_at: 1790000000, outcome: app_refused(refusal: (extdeps.transports.rest.RestStatusRefused { status: 403, body: "rate limited" }))) {
+    gunbc.auth.github_apps.SignerReadbackFailed { cause } => match cause {
+      gunbc.auth.github_apps.SignerReadbackNotReached { detail: _ } => true
       _ => false
     }
     _ => false
-  } && match signer_custody_of_app_read(key: key, observed_at: 1790000000, outcome: app_refused(refusal: RestTransportRefused { cause: "connection refused" })) {
-    SignerReadbackFailed { cause } => match cause {
-      SignerReadbackNotReached { detail: _ } => true
+  } && match gunbc.auth.github_app_control_plane_observe.signer_custody_of_app_read(key: key, observed_at: 1790000000, outcome: app_refused(refusal: (extdeps.transports.rest.RestTransportRefused { cause: "connection refused" }))) {
+    gunbc.auth.github_apps.SignerReadbackFailed { cause } => match cause {
+      gunbc.auth.github_apps.SignerReadbackNotReached { detail: _ } => true
       _ => false
     }
     _ => false
@@ -128,8 +113,8 @@ test fn witness_a_non_401_refusal_is_unreached_not_rejected() -> Bool {
 }
 
 test fn witness_an_unread_installation_is_unobserved() -> Bool {
-  match sealed(app_outcome: app_answered(app_seen: gunbai_ci_declared), installation_outcome: installation_refused(refusal: RestStatusRefused { status: 404, body: "Not Found" })) {
-    InstallationUnobserved { app: _, reason: _ } => true
+  match sealed(app_outcome: app_answered(app_seen: gunbc.auth.github_apps.gunbai_ci_declared), installation_outcome: installation_refused(refusal: (extdeps.transports.rest.RestStatusRefused { status: 404, body: "Not Found" }))) {
+    gunbc.auth.github_apps.InstallationUnobserved { app: _, reason: _ } => true
     _ => false
   }
 }

@@ -1,26 +1,9 @@
 module gunbc.http_ingress
 
-import std.types { Int, List, String, Bool, NonEmptyStr, CommitSha }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.decl_ref { DeclarationRef, DeclField, WholeDeclaration, declaration_ref_eq }
-import std.measure { ByteSize, byte_size_count, Millisecond, millisecond, millisecond_count }
-import std.compiler_entry { NativeIngressProgram }
-import std.algebra { Cons, Empty, list_push }
-import extdeps.http.server { ServeWireResponse, ServeRequestHeader }
-import gunbc.running_release_identity { release_revision_text_valid }
-import gunbc.serve_liveness { serve_liveness_path, serve_liveness_document }
-import gunbc.native_serve {
-  native_serve_head_limit, native_serve_body_limit, native_serve_read_timeout,
-  native_serve_frame_within, NativeServeFrame, NativeServeFramed, NativeServeFrameRefused,
-  NativeServeRequestHead, NativeServeHeaderField,
-  native_serve_read_refused, native_serve_effect_failed, native_serve_outgoing, NativeServeOutgoing,
-  native_serve_text_plain, native_serve_application_json,
-  native_serve_startup_deadline, NativeServeContract, native_serve_authorization,
-}
 
 type HttpIngressListener
   = HttpIngressTcp { host: String, port: Int }
-  | HttpIngressUnixSocket { path: NonEmptyStr, mode: Int }
+  | HttpIngressUnixSocket { path: std.types.NonEmptyStr, mode: Int }
 
 data http_ingress_unix_socket_mode: Int = 438
 
@@ -83,7 +66,7 @@ fn http_ingress_listener_of(text: String) -> HttpIngressListenerReading {
     if path == "" {
       HttpIngressListenerRefused { reason: "listener unix: names no socket path" }
     } else {
-      HttpIngressListenerRead { listener: HttpIngressUnixSocket { path: path as NonEmptyStr, mode: http_ingress_unix_socket_mode } }
+      HttpIngressListenerRead { listener: HttpIngressUnixSocket { path: path as std.types.NonEmptyStr, mode: http_ingress_unix_socket_mode } }
     }
   } else {
     HttpIngressListenerRefused { reason: concat("listener must be tcp:<host>:<port> or unix:<path>, got ", text) }
@@ -91,32 +74,32 @@ fn http_ingress_listener_of(text: String) -> HttpIngressListenerReading {
 }
 
 type HttpIngressBinding {
-  handler: DeclarationRef
+  handler: std.decl_ref.DeclarationRef
   listener: HttpIngressListener
-  release_revision: CommitSha
-  head_limit: ByteSize
-  body_limit: ByteSize
-  read_timeout: Millisecond
-  cpu_limit: Millisecond
-  wall_limit: Millisecond
-  answered_before_evaluation: List<HttpIngressPreEvaluationRoute>
+  release_revision: std.types.CommitSha
+  head_limit: std.measure.ByteSize
+  body_limit: std.measure.ByteSize
+  read_timeout: std.measure.Millisecond
+  cpu_limit: std.measure.Millisecond
+  wall_limit: std.measure.Millisecond
+  answered_before_evaluation: std.types.List<HttpIngressPreEvaluationRoute>
 }
 
 type HttpIngressAdmission
   = HttpIngressBound { binding: HttpIngressBinding }
   | HttpIngressRefused { reason: String }
 
-fn http_ingress_limit_of(ms: Int) -> Millisecond? {
-  if ms > 0 { Present { value: millisecond(count: ms) } } else { none }
+fn http_ingress_limit_of(ms: Int) -> std.measure.Millisecond? {
+  if ms > 0 { Present { value: std.measure.millisecond(count: ms) } } else { none }
 }
 
-data http_ingress_run_arg_boundary_dissolve_on: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: `gunbc run --arg` binds a std.measure Measure parameter (and a closed variant such as HttpIngressListener) from its declared type, at which point http_ingress_binding takes cpu_limit and wall_limit as Millisecond and the listener as HttpIngressListener, and http_ingress_limit_of and the listener text codec are deleted. Owning lane: gunbc.plans.converged_ingress (the run-argument binder is the binding's realization boundary).")
+data http_ingress_run_arg_boundary_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: `gunbc run --arg` binds a std.measure Measure parameter (and a closed variant such as HttpIngressListener) from its declared type, at which point http_ingress_binding takes cpu_limit and wall_limit as Millisecond and the listener as HttpIngressListener, and http_ingress_limit_of and the listener text codec are deleted. Owning lane: gunbc.plans.converged_ingress (the run-argument binder is the binding's realization boundary).")
 
 fn http_ingress_binding(
   handler_module: String, handler: String, listener: String, release_revision: String,
   cpu_limit_ms: Int, wall_limit_ms: Int,
 ) -> HttpIngressAdmission {
-  if !release_revision_text_valid(text: release_revision) {
+  if !gunbc.running_release_identity.release_revision_text_valid(text: release_revision) {
     HttpIngressRefused { reason: concat("release_revision must be exactly 40 lowercase hex digits (a git object name); got [", concat(release_revision, "]")) }
   } else if handler_module == "" || handler == "" {
     HttpIngressRefused { reason: "the binding names no handler" }
@@ -130,12 +113,12 @@ fn http_ingress_binding(
             match http_ingress_limit_of(ms: wall_limit_ms) {
               Absent => HttpIngressRefused { reason: concat("wall_limit_ms must be a positive integer, got ", to_string(value: wall_limit_ms)) }
               Present { value: wall } => HttpIngressBound { binding: HttpIngressBinding {
-                handler: DeclarationRef { module_path: handler_module as NonEmptyStr, decl_name: handler as NonEmptyStr, field: WholeDeclaration },
+                handler: std.decl_ref.DeclarationRef { module_path: handler_module as std.types.NonEmptyStr, decl_name: handler as std.types.NonEmptyStr, field: std.decl_ref.WholeDeclaration },
                 listener: l,
-                release_revision: release_revision as CommitSha,
-                head_limit: native_serve_head_limit,
-                body_limit: native_serve_body_limit,
-                read_timeout: native_serve_read_timeout,
+                release_revision: release_revision as std.types.CommitSha,
+                head_limit: gunbc.native_serve.native_serve_head_limit,
+                body_limit: gunbc.native_serve.native_serve_body_limit,
+                read_timeout: gunbc.native_serve.native_serve_read_timeout,
                 cpu_limit: cpu,
                 wall_limit: wall,
                 answered_before_evaluation: [],
@@ -146,16 +129,16 @@ fn http_ingress_binding(
   }
 }
 
-fn http_ingress_head_limit_bytes(b: HttpIngressBinding) -> Int { byte_size_count(b: b.head_limit) }
-fn http_ingress_body_limit_bytes(b: HttpIngressBinding) -> Int { byte_size_count(b: b.body_limit) }
-fn http_ingress_read_timeout_ms(b: HttpIngressBinding) -> Int { millisecond_count(m: b.read_timeout) }
-fn http_ingress_cpu_limit_ms(b: HttpIngressBinding) -> Int { millisecond_count(m: b.cpu_limit) }
-fn http_ingress_wall_limit_ms(b: HttpIngressBinding) -> Int { millisecond_count(m: b.wall_limit) }
+fn http_ingress_head_limit_bytes(b: HttpIngressBinding) -> Int { std.measure.byte_size_count(b: b.head_limit) }
+fn http_ingress_body_limit_bytes(b: HttpIngressBinding) -> Int { std.measure.byte_size_count(b: b.body_limit) }
+fn http_ingress_read_timeout_ms(b: HttpIngressBinding) -> Int { std.measure.millisecond_count(m: b.read_timeout) }
+fn http_ingress_cpu_limit_ms(b: HttpIngressBinding) -> Int { std.measure.millisecond_count(m: b.cpu_limit) }
+fn http_ingress_wall_limit_ms(b: HttpIngressBinding) -> Int { std.measure.millisecond_count(m: b.wall_limit) }
 fn http_ingress_handler_name(b: HttpIngressBinding) -> String { b.handler.decl_name as String }
 fn http_ingress_handler_module(b: HttpIngressBinding) -> String { b.handler.module_path as String }
 fn http_ingress_handler_identity(b: HttpIngressBinding) -> String { concat(http_ingress_handler_module(b: b), concat(".", http_ingress_handler_name(b: b))) }
 
-fn http_ingress_serves_declared_handler(served_handlers: List<String>, handler: String) -> Bool {
+fn http_ingress_serves_declared_handler(served_handlers: std.types.List<String>, handler: String) -> Bool {
   fold(served_handlers, init: false, f: (admitted, declared) =>
     if admitted { true } else if declared == handler { true } else { false })
 }
@@ -170,7 +153,7 @@ fn http_ingress_undeclared_handler_reason(entry: String, row: String, handler: S
   ], "")
 }
 
-fn http_ingress_row_missing_authority_handler_reason(row: String, handlers: List<String>) -> String {
+fn http_ingress_row_missing_authority_handler_reason(row: String, handlers: std.types.List<String>) -> String {
   join([
     "ingress row ", row, " does not name every handler the deployment authority launches this entry",
     " with; missing:", fold(handlers, init: "", f: (acc, h) => concat(acc, concat(" [", concat(h, "]")))),
@@ -202,7 +185,7 @@ type HttpIngressRequestFact
   | IngressFactPeerUser
   | IngressFactRequestHeaders
 
-data http_ingress_request_facts: List<HttpIngressRequestFact> = [
+data http_ingress_request_facts: std.types.List<HttpIngressRequestFact> = [
   IngressFactMethod, IngressFactPath, IngressFactBody, IngressFactTailscaleIdentity,
   IngressFactAuthorization, IngressFactReleaseRevision, IngressFactPeerUser, IngressFactRequestHeaders,
 ]
@@ -221,7 +204,7 @@ fn http_ingress_fact_name(f: HttpIngressRequestFact) -> String {
 }
 
 type HttpIngressFactPlan
-  = HttpIngressFactsPlanned { facts: List<HttpIngressRequestFact> }
+  = HttpIngressFactsPlanned { facts: std.types.List<HttpIngressRequestFact> }
   | HttpIngressFactsRefused { reason: String }
 
 fn http_ingress_offered_names() -> String {
@@ -232,10 +215,10 @@ fn http_ingress_fact_named(name: String) -> HttpIngressRequestFact? {
   http_ingress_request_facts |> filter(f => http_ingress_fact_name(f: f) == name) |> first
 }
 
-fn http_ingress_plan_from(b: HttpIngressBinding, declared: List<String>, acc: List<HttpIngressRequestFact>) -> HttpIngressFactPlan {
+fn http_ingress_plan_from(b: HttpIngressBinding, declared: std.types.List<String>, acc: std.types.List<HttpIngressRequestFact>) -> HttpIngressFactPlan {
   match declared {
-    Empty => HttpIngressFactsPlanned { facts: acc }
-    Cons { head: name, tail: rest } =>
+    std.algebra.Empty => HttpIngressFactsPlanned { facts: acc }
+    std.algebra.Cons { head: name, tail: rest } =>
       match http_ingress_fact_named(name: name) {
         Absent => HttpIngressFactsRefused { reason: concat("handler declares parameter `", concat(name, concat("`, which names no request fact (offered: ", concat(http_ingress_offered_names(), ")")))) }
         Present { value: f } =>
@@ -252,43 +235,43 @@ fn http_ingress_plan_from(b: HttpIngressBinding, declared: List<String>, acc: Li
   }
 }
 
-fn http_ingress_fact_plan(b: HttpIngressBinding, declared: List<String>) -> HttpIngressFactPlan {
+fn http_ingress_fact_plan(b: HttpIngressBinding, declared: std.types.List<String>) -> HttpIngressFactPlan {
   http_ingress_plan_from(b: b, declared: declared, acc: [])
 }
 
-fn http_ingress_frame(b: HttpIngressBinding, request_line: String, header_lines: List<String>) -> NativeServeFrame {
-  native_serve_frame_within(body_limit: http_ingress_body_limit_bytes(b: b), request_line: request_line, header_lines: header_lines)
+fn http_ingress_frame(b: HttpIngressBinding, request_line: String, header_lines: std.types.List<String>) -> gunbc.native_serve.NativeServeFrame {
+  gunbc.native_serve.native_serve_frame_within(body_limit: http_ingress_body_limit_bytes(b: b), request_line: request_line, header_lines: header_lines)
 }
 
 type HttpIngressPreEvaluationRoute {
   method: String
   target: String
-  response: ServeWireResponse
+  response: extdeps.http.server.ServeWireResponse
 }
 
-fn http_ingress_pre_evaluation_routes(b: HttpIngressBinding, bound_host: String, bound_port: Int) -> List<HttpIngressPreEvaluationRoute> {
+fn http_ingress_pre_evaluation_routes(b: HttpIngressBinding, bound_host: String, bound_port: Int) -> std.types.List<HttpIngressPreEvaluationRoute> {
   concat([http_ingress_liveness_route(b: b, bound_host: bound_host, bound_port: bound_port)], b.answered_before_evaluation)
 }
 
 fn http_ingress_liveness_route(b: HttpIngressBinding, bound_host: String, bound_port: Int) -> HttpIngressPreEvaluationRoute {
   HttpIngressPreEvaluationRoute {
     method: "GET",
-    target: serve_liveness_path as String,
-    response: ServeWireResponse {
+    target: gunbc.serve_liveness.serve_liveness_path as String,
+    response: extdeps.http.server.ServeWireResponse {
       status: 200,
-      content_type_label: native_serve_application_json,
-      body: serve_liveness_document(revision: b.release_revision, entry_function: http_ingress_handler_name(b: b), bound_host: bound_host, bound_port: bound_port),
+      content_type_label: gunbc.native_serve.native_serve_application_json,
+      body: gunbc.serve_liveness.serve_liveness_document(revision: b.release_revision, entry_function: http_ingress_handler_name(b: b), bound_host: bound_host, bound_port: bound_port),
       headers: [],
     },
   }
 }
 
-fn http_ingress_answering_before_evaluation(admission: HttpIngressAdmission, routes: List<HttpIngressPreEvaluationRoute>) -> HttpIngressAdmission {
+fn http_ingress_answering_before_evaluation(admission: HttpIngressAdmission, routes: std.types.List<HttpIngressPreEvaluationRoute>) -> HttpIngressAdmission {
   match admission {
     HttpIngressRefused { reason: r } => HttpIngressRefused { reason: r }
     HttpIngressBound { binding: b } =>
       match http_ingress_pre_evaluation_collision(
-        seen: concat([http_ingress_route_key(method: "GET", target: serve_liveness_path as String)], map(b.answered_before_evaluation, r => http_ingress_route_key(method: r.method, target: r.target))),
+        seen: concat([http_ingress_route_key(method: "GET", target: gunbc.serve_liveness.serve_liveness_path as String)], map(b.answered_before_evaluation, r => http_ingress_route_key(method: r.method, target: r.target))),
         routes: routes,
       ) {
         Present { value: why } => HttpIngressRefused { reason: why }
@@ -311,10 +294,10 @@ fn http_ingress_route_key(method: String, target: String) -> String {
   concat(method, concat(" ", target))
 }
 
-fn http_ingress_pre_evaluation_collision(seen: List<String>, routes: List<HttpIngressPreEvaluationRoute>) -> String? {
+fn http_ingress_pre_evaluation_collision(seen: std.types.List<String>, routes: std.types.List<HttpIngressPreEvaluationRoute>) -> String? {
   match routes {
-    Empty => none
-    Cons { head: r, tail: rest } => {
+    std.algebra.Empty => none
+    std.algebra.Cons { head: r, tail: rest } => {
       let key = http_ingress_route_key(method: r.method, target: r.target)
       if fold(seen, init: false, f: (hit, k) => if hit { true } else { k == key }) {
         Present { value: concat("two pre-evaluation answers claim the request line ", key) }
@@ -327,7 +310,7 @@ fn http_ingress_pre_evaluation_collision(seen: List<String>, routes: List<HttpIn
 
 type HttpIngressArgument
   = HttpIngressTextArgument { name: String, value: String }
-  | HttpIngressHeadersArgument { name: String, value: List<ServeRequestHeader> }
+  | HttpIngressHeadersArgument { name: String, value: std.types.List<extdeps.http.server.ServeRequestHeader> }
 
 type HttpIngressArgumentShape
   = HttpIngressTextShape
@@ -359,7 +342,7 @@ fn http_ingress_lower_char(c: String) -> String {
   if cp >= 65 && cp <= 90 { substring(s: http_ingress_lower_ascii, start: cp - 65, end: cp - 64) } else { c }
 }
 
-fn http_ingress_ascii_lower_from(s: String, i: Int, acc: List<String>) -> String {
+fn http_ingress_ascii_lower_from(s: String, i: Int, acc: std.types.List<String>) -> String {
   if i >= string_length(s: s) {
     join(acc, "")
   } else {
@@ -371,50 +354,50 @@ fn http_ingress_ascii_lower(s: String) -> String {
   http_ingress_ascii_lower_from(s: s, i: 0, acc: [])
 }
 
-fn http_ingress_request_headers(head: NativeServeRequestHead) -> List<ServeRequestHeader> {
-  head.headers |> map(f => ServeRequestHeader { name: http_ingress_ascii_lower(s: f.name), value: f.value })
+fn http_ingress_request_headers(head: gunbc.native_serve.NativeServeRequestHead) -> std.types.List<extdeps.http.server.ServeRequestHeader> {
+  head.headers |> map(f => extdeps.http.server.ServeRequestHeader { name: http_ingress_ascii_lower(s: f.name), value: f.value })
 }
 
-fn http_ingress_argument(f: HttpIngressRequestFact, b: HttpIngressBinding, head: NativeServeRequestHead, body: String, peer_user: String) -> HttpIngressArgument {
+fn http_ingress_argument(f: HttpIngressRequestFact, b: HttpIngressBinding, head: gunbc.native_serve.NativeServeRequestHead, body: String, peer_user: String) -> HttpIngressArgument {
   let name = http_ingress_fact_name(f: f)
   match f {
     IngressFactMethod => HttpIngressTextArgument { name: name, value: head.method }
     IngressFactPath => HttpIngressTextArgument { name: name, value: head.target }
     IngressFactBody => HttpIngressTextArgument { name: name, value: body }
     IngressFactTailscaleIdentity => HttpIngressTextArgument { name: name, value: head.tailscale_identity }
-    IngressFactAuthorization => HttpIngressTextArgument { name: name, value: native_serve_authorization(head: head) }
+    IngressFactAuthorization => HttpIngressTextArgument { name: name, value: gunbc.native_serve.native_serve_authorization(head: head) }
     IngressFactReleaseRevision => HttpIngressTextArgument { name: name, value: b.release_revision as String }
     IngressFactPeerUser => HttpIngressTextArgument { name: name, value: peer_user }
     IngressFactRequestHeaders => HttpIngressHeadersArgument { name: name, value: http_ingress_request_headers(head: head) }
   }
 }
 
-fn http_ingress_arguments(b: HttpIngressBinding, facts: List<HttpIngressRequestFact>, head: NativeServeRequestHead, body: String, peer_user: String) -> List<HttpIngressArgument> {
+fn http_ingress_arguments(b: HttpIngressBinding, facts: std.types.List<HttpIngressRequestFact>, head: gunbc.native_serve.NativeServeRequestHead, body: String, peer_user: String) -> std.types.List<HttpIngressArgument> {
   facts |> map(f => http_ingress_argument(f: f, b: b, head: head, body: body, peer_user: peer_user))
 }
 
-fn http_ingress_read_refused(reason: String) -> ServeWireResponse { native_serve_read_refused(reason: reason) }
+fn http_ingress_read_refused(reason: String) -> extdeps.http.server.ServeWireResponse { gunbc.native_serve.native_serve_read_refused(reason: reason) }
 
-fn http_ingress_handler_error(reason: String) -> ServeWireResponse { native_serve_effect_failed(reason: reason) }
+fn http_ingress_handler_error(reason: String) -> extdeps.http.server.ServeWireResponse { gunbc.native_serve.native_serve_effect_failed(reason: reason) }
 
-fn http_ingress_budget_refused(machine_body: String) -> ServeWireResponse {
-  ServeWireResponse { status: 500, content_type_label: native_serve_application_json, body: machine_body, headers: [] }
+fn http_ingress_budget_refused(machine_body: String) -> extdeps.http.server.ServeWireResponse {
+  extdeps.http.server.ServeWireResponse { status: 500, content_type_label: gunbc.native_serve.native_serve_application_json, body: machine_body, headers: [] }
 }
 
-fn http_ingress_not_a_response(rendered: String) -> ServeWireResponse {
-  ServeWireResponse {
+fn http_ingress_not_a_response(rendered: String) -> extdeps.http.server.ServeWireResponse {
+  extdeps.http.server.ServeWireResponse {
     status: 500,
-    content_type_label: native_serve_text_plain,
+    content_type_label: gunbc.native_serve.native_serve_text_plain,
     body: concat("handler returned `", concat(rendered, "`, not a ServeWireResponse\n")),
     headers: [],
   }
 }
 
-fn http_ingress_outgoing(r: ServeWireResponse) -> NativeServeOutgoing {
-  native_serve_outgoing(r: r)
+fn http_ingress_outgoing(r: extdeps.http.server.ServeWireResponse) -> gunbc.native_serve.NativeServeOutgoing {
+  gunbc.native_serve.native_serve_outgoing(r: r)
 }
 
-fn http_ingress_wire_head(o: NativeServeOutgoing, body_octets: Int) -> String {
+fn http_ingress_wire_head(o: gunbc.native_serve.NativeServeOutgoing, body_octets: Int) -> String {
   join([
     "HTTP/1.1 ", to_string(value: o.status), " \r\n",
     "Content-Type: ", o.content_type_label, "\r\n",
@@ -427,21 +410,21 @@ fn http_ingress_wire_head(o: NativeServeOutgoing, body_octets: Int) -> String {
 
 data http_ingress_release_argument_prefix: String = "release_revision="
 
-fn http_ingress_binding_arguments(handler: String, listener: HttpIngressListener, release_revision: String, cpu_limit_ms: Int?, wall_limit_ms: Int?) -> List<String> {
+fn http_ingress_binding_arguments(handler: String, listener: HttpIngressListener, release_revision: String, cpu_limit_ms: Int?, wall_limit_ms: Int?) -> std.types.List<String> {
   concat(http_ingress_binding_identity_arguments(handler: handler, listener: listener),
     concat(["--arg", concat(http_ingress_release_argument_prefix, release_revision)],
       http_ingress_binding_limit_arguments(cpu_limit_ms: cpu_limit_ms, wall_limit_ms: wall_limit_ms)))
 }
 
-fn http_ingress_binding_identity_arguments(handler: String, listener: HttpIngressListener) -> List<String> {
+fn http_ingress_binding_identity_arguments(handler: String, listener: HttpIngressListener) -> std.types.List<String> {
   ["--arg", concat("handler=", handler), "--arg", concat("listener=", http_ingress_listener_text(listener: listener))]
 }
 
-fn http_ingress_binding_limit_arguments(cpu_limit_ms: Int?, wall_limit_ms: Int?) -> List<String> {
+fn http_ingress_binding_limit_arguments(cpu_limit_ms: Int?, wall_limit_ms: Int?) -> std.types.List<String> {
   concat(http_ingress_limit_argument(name: "cpu_limit_ms", ms: cpu_limit_ms), http_ingress_limit_argument(name: "wall_limit_ms", ms: wall_limit_ms))
 }
 
-fn http_ingress_limit_argument(name: String, ms: Int?) -> List<String> {
+fn http_ingress_limit_argument(name: String, ms: Int?) -> std.types.List<String> {
   match ms {
     Present { value: v } => ["--arg", concat(name, concat("=", to_string(value: v)))]
     Absent => []
@@ -454,44 +437,44 @@ type HttpIngressNativeArgument {
 }
 
 type HttpIngressNativeArgv
-  = HttpIngressNativeArgvRead { arguments: List<HttpIngressNativeArgument> }
+  = HttpIngressNativeArgvRead { arguments: std.types.List<HttpIngressNativeArgument> }
   | HttpIngressNativeArgvRefused { reason: String }
 
-fn http_ingress_native_usage(declared: List<String>) -> String {
+fn http_ingress_native_usage(declared: std.types.List<String>) -> String {
   concat("usage: ", declared |> map(n => concat("--arg ", concat(n, "=<value>"))) |> join(separator: " "))
 }
 
-fn http_ingress_native_named(arguments: List<HttpIngressNativeArgument>, name: String) -> List<String> {
+fn http_ingress_native_named(arguments: std.types.List<HttpIngressNativeArgument>, name: String) -> std.types.List<String> {
   arguments |> filter(a => a.name == name) |> map(a => a.value)
 }
 
 fn http_ingress_native_pair(word: String) -> HttpIngressNativeArgument? {
   match split(s: word, delimiter: "=") {
-    Cons { head: name, tail: rest } =>
+    std.algebra.Cons { head: name, tail: rest } =>
       match rest {
-        Empty => none
-        Cons { head: _, tail: _ } => if name == "" { none } else { Present { value: HttpIngressNativeArgument { name: name, value: join(rest, "=") } } }
+        std.algebra.Empty => none
+        std.algebra.Cons { head: _, tail: _ } => if name == "" { none } else { Present { value: HttpIngressNativeArgument { name: name, value: join(rest, "=") } } }
       }
-    Empty => none
+    std.algebra.Empty => none
   }
 }
 
-fn http_ingress_native_argv_from(argv: List<String>, declared: List<String>, acc: List<HttpIngressNativeArgument>) -> HttpIngressNativeArgv {
+fn http_ingress_native_argv_from(argv: std.types.List<String>, declared: std.types.List<String>, acc: std.types.List<HttpIngressNativeArgument>) -> HttpIngressNativeArgv {
   match argv {
-    Empty =>
+    std.algebra.Empty =>
       let missing = declared |> filter(n => (http_ingress_native_named(arguments: acc, name: n) |> count) == 0)
       if (missing |> count) > 0 {
         HttpIngressNativeArgvRefused { reason: concat("missing binding argument(s) ", concat(missing |> join(separator: ", "), concat("; ", http_ingress_native_usage(declared: declared)))) }
       } else {
         HttpIngressNativeArgvRead { arguments: acc }
       }
-    Cons { head: flag, tail: rest } =>
+    std.algebra.Cons { head: flag, tail: rest } =>
       if flag != "--arg" {
         HttpIngressNativeArgvRefused { reason: concat("a native binding takes only --arg name=value (its source, entry and function were fixed at emission); got ", concat(flag, concat("; ", http_ingress_native_usage(declared: declared)))) }
       } else {
         match rest {
-          Empty => HttpIngressNativeArgvRefused { reason: concat("--arg without a value; ", http_ingress_native_usage(declared: declared)) }
-          Cons { head: word, tail: more } =>
+          std.algebra.Empty => HttpIngressNativeArgvRefused { reason: concat("--arg without a value; ", http_ingress_native_usage(declared: declared)) }
+          std.algebra.Cons { head: word, tail: more } =>
             match http_ingress_native_pair(word: word) {
               Absent => HttpIngressNativeArgvRefused { reason: concat("--arg expects name=value, got ", word) }
               Present { value: a } =>
@@ -508,15 +491,15 @@ fn http_ingress_native_argv_from(argv: List<String>, declared: List<String>, acc
   }
 }
 
-fn http_ingress_native_argv(argv: List<String>, declared: List<String>) -> HttpIngressNativeArgv {
+fn http_ingress_native_argv(argv: std.types.List<String>, declared: std.types.List<String>) -> HttpIngressNativeArgv {
   http_ingress_native_argv_from(argv: argv, declared: declared, acc: [])
 }
 
-fn http_ingress_native_text_argument(arguments: List<HttpIngressNativeArgument>, name: String) -> String? {
+fn http_ingress_native_text_argument(arguments: std.types.List<HttpIngressNativeArgument>, name: String) -> String? {
   http_ingress_native_named(arguments: arguments, name: name) |> first
 }
 
-fn http_ingress_native_int_argument(arguments: List<HttpIngressNativeArgument>, name: String) -> Int? {
+fn http_ingress_native_int_argument(arguments: std.types.List<HttpIngressNativeArgument>, name: String) -> Int? {
   match http_ingress_native_named(arguments: arguments, name: name) |> first {
     Present { value: t } => parse_int(s: t)
     Absent => none
@@ -528,16 +511,16 @@ fn http_ingress_native_argument_refused(name: String, kind: String) -> String {
 }
 
 type HttpIngressNativeStart
-  = HttpIngressNativeListen { contract: NativeServeContract, listener: HttpIngressListener, binding: HttpIngressBinding, facts: List<HttpIngressRequestFact> }
+  = HttpIngressNativeListen { contract: gunbc.native_serve.NativeServeContract, listener: HttpIngressListener, binding: HttpIngressBinding, facts: std.types.List<HttpIngressRequestFact> }
   | HttpIngressNativeRefused { reason: String }
 
-fn http_ingress_shape_refusal(declared: List<HttpIngressDeclaredParameter>, facts: List<HttpIngressRequestFact>) -> String? {
+fn http_ingress_shape_refusal(declared: std.types.List<HttpIngressDeclaredParameter>, facts: std.types.List<HttpIngressRequestFact>) -> String? {
   match declared {
-    Empty => match facts { Empty => none  Cons { head: _, tail: _ } => Present { value: "the fact plan names more facts than the handler declares parameters" } }
-    Cons { head: d, tail: ds } =>
+    std.algebra.Empty => match facts { std.algebra.Empty => none  std.algebra.Cons { head: _, tail: _ } => Present { value: "the fact plan names more facts than the handler declares parameters" } }
+    std.algebra.Cons { head: d, tail: ds } =>
       match facts {
-        Empty => Present { value: "the handler declares more parameters than the fact plan names" }
-        Cons { head: f, tail: fs } =>
+        std.algebra.Empty => Present { value: "the handler declares more parameters than the fact plan names" }
+        std.algebra.Cons { head: f, tail: fs } =>
           if http_ingress_fact_shape(f: f) != d.shape {
             Present { value: concat("handler parameter `", concat(d.name, concat("` is declared as ", concat(http_ingress_shape_text(shape: d.shape), concat(", but the request fact it names is ", http_ingress_shape_text(shape: http_ingress_fact_shape(f: f))))))) }
           } else {
@@ -552,18 +535,18 @@ fn http_ingress_native_listener_or_pre_evaluation_refusal(b: HttpIngressBinding)
     Present { value: why } => Present { value: why }
     Absent =>
       match b.answered_before_evaluation {
-        Empty => none
-        Cons { head: r, tail: _ } =>
+        std.algebra.Empty => none
+        std.algebra.Cons { head: r, tail: _ } =>
           Present { value: concat("the native door does not realize a binding's pre-evaluation answers; this binding supplies ", http_ingress_route_key(method: r.method, target: r.target)) }
       }
   }
 }
 
-fn http_ingress_native_contract(admission: HttpIngressAdmission, program: NativeIngressProgram, declared: List<HttpIngressDeclaredParameter>) -> HttpIngressNativeStart {
+fn http_ingress_native_contract(admission: HttpIngressAdmission, program: std.compiler_entry.NativeIngressProgram, declared: std.types.List<HttpIngressDeclaredParameter>) -> HttpIngressNativeStart {
   match admission {
     HttpIngressRefused { reason: r } => HttpIngressNativeRefused { reason: r }
     HttpIngressBound { binding: b } =>
-      if !declaration_ref_eq(a: b.handler, b: program.handler) {
+      if !std.decl_ref.declaration_ref_eq(a: b.handler, b: program.handler) {
         HttpIngressNativeRefused { reason: concat("the binding names handler ", concat(http_ingress_handler_identity(b: b), concat(" but this binary realizes ", concat(program.handler.module_path as String, concat(".", program.handler.decl_name as String))))) }
       } else {
         match http_ingress_native_listener_or_pre_evaluation_refusal(b: b) {
@@ -576,7 +559,7 @@ fn http_ingress_native_contract(admission: HttpIngressAdmission, program: Native
               Present { value: why } => HttpIngressNativeRefused { reason: why }
               Absent =>
                 HttpIngressNativeListen {
-                  contract: NativeServeContract {
+                  contract: gunbc.native_serve.NativeServeContract {
                     release_revision: b.release_revision,
                     handler_identity: http_ingress_handler_identity(b: b),
                     head_limit: b.head_limit,
@@ -584,10 +567,10 @@ fn http_ingress_native_contract(admission: HttpIngressAdmission, program: Native
                     read_timeout: b.read_timeout,
                     cpu_limit: b.cpu_limit,
                     wall_limit: b.wall_limit,
-                    request_deadline: if millisecond_count(m: b.cpu_limit) < millisecond_count(m: b.wall_limit) { b.cpu_limit } else { b.wall_limit },
+                    request_deadline: if std.measure.millisecond_count(m: b.cpu_limit) < std.measure.millisecond_count(m: b.wall_limit) { b.cpu_limit } else { b.wall_limit },
                     startup_deadline: match program.startup {
                       Present { value: st } => st.bound
-                      Absent => native_serve_startup_deadline
+                      Absent => gunbc.native_serve.native_serve_startup_deadline
                     },
                   },
                   listener: b.listener,
@@ -601,7 +584,7 @@ fn http_ingress_native_contract(admission: HttpIngressAdmission, program: Native
   }
 }
 
-data http_ingress_host_read_folds: List<String> = [
+data http_ingress_host_read_folds: std.types.List<String> = [
   "http_ingress_arguments",
   "http_ingress_announcement",
   "http_ingress_body_limit_bytes",
@@ -623,4 +606,4 @@ data http_ingress_host_read_folds: List<String> = [
   "http_ingress_host_read_folds_reader",
 ]
 
-fn http_ingress_host_read_folds_reader() -> List<String> { http_ingress_host_read_folds }
+fn http_ingress_host_read_folds_reader() -> std.types.List<String> { http_ingress_host_read_folds }

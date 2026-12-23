@@ -1,18 +1,10 @@
 module v2.test.claim.body_lowering.match_as_field_name
 
-import std.live_tree { LiveTreeDisposition }
-import v2.compiler.body_lowering_fold {
-  body_lowering_match_field_name_spine_does_not_sniff_holds
-}
-import v2.test.claim.body_lowering.normalize_outcome_helpers {
-  body_lowering_normalize_outcome
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn normalize_outcome(src: String) -> String {
-  body_lowering_normalize_outcome(src: src, file: ^match_as_field_name_subject)
+  v2.test.claim.body_lowering.normalize_outcome_helpers.body_lowering_normalize_outcome(src: src, file: ^match_as_field_name_subject)
 }
 
 data src_field_named_match: String = "module m.t\ntype R {\n  match: Int\n  other: Int\n}\nfn f(r: R) -> Int {\n  r.match\n}\n"
@@ -46,5 +38,5 @@ test fn infix_field_named_match_normalizes_holds() -> Bool {
 }
 
 test fn match_keyword_after_dot_is_not_a_match_expr_sniff_holds() -> Bool {
-  body_lowering_match_field_name_spine_does_not_sniff_holds()
+  v2.compiler.body_lowering_fold.body_lowering_match_field_name_spine_does_not_sniff_holds()
 }

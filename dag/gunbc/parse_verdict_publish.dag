@@ -1,104 +1,41 @@
 module gunbc.parse_verdict_publish
 
-import gunbc.host.memory_policy {
-  EnvelopeSlotRequired,
-  EnvelopeNotRequested,
-  EnvelopeRequirementUnreadable,
-}
-import std.types { String, List }
-import std.optional { Present }
-import extdeps.languages.yaml.types { YamlKeyValue, yaml_string, kv }
-import extdeps.github.actions { Step, RunStep, UsesStep, github_event_name_push, github_event_name_pull_request, github_event_name_schedule }
-import gunbc.action_use_admission { cache_save_action }
-import v2.cli.population_verb_names { cli_verb_parse_population }
-import v2.cli.parse_verdict_invocation {
-  ParseVerdictInvocationArg, cli_option_compiler, cli_option_write_identity, cli_option_receipts,
-  parse_verdict_invocation_command, parse_verdict_invocation_source_root_args
-}
-import gunbc.instrument_targets { v2_native_cli_source_roots }
-import gunbc.emitted_subject_build_gate {
-  native_step_memory_inputs,
-  emitted_subject_v2_native_cli_step_id,
-}
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_job_cgroup_ownership }
-import gunbc.host.memory_envelope {
-  memory_envelope_required_ci_contract,
-}
-import std.algebra { list_map, list_append }
-import extdeps.cache.github_actions {
-  GhaCacheEntryScope,
-  GhaCacheDefaultBranchScope,
-  GhaCachePullRequestMergeRefScope,
-  gha_cache_entry_restorable_by,
-}
-import extdeps.github.expressions {
-  Expression,
-  ContextAccess,
-  Github,
-  Steps,
-  StringLiteral,
-  Equals,
-  LogicalAnd,
-  LogicalOr,
-  FunctionCall,
-  Format,
-  ExpressionTemplate,
-  LiteralText,
-  Interpolation,
-  StepOutcomeSuccess,
-  step_outcome_is,
-  serialize_expression,
-  serialize_template,
-  runner_temp,
-}
-import gunbc.parse_verdict_schema {
-  parse_verdict_request_family,
-  parse_verdict_restore_identity_basename,
-  parse_verdict_restore_receipts_basename,
-}
-import gunbc.read_set_schema {
-  fast_lane_decision_step_id,
-  fast_lane_skip_output,
-  fast_lane_skip_true,
-  fast_lane_compiler_identity_output,
-  fast_lane_native_cli_basename,
-}
 
 data materialization_default_branch_ref: String = "refs/heads/main"
 
-fn materialization_publish_scope() -> GhaCacheEntryScope { GhaCacheDefaultBranchScope }
+fn materialization_publish_scope() -> extdeps.cache.github_actions.GhaCacheEntryScope { extdeps.cache.github_actions.GhaCacheDefaultBranchScope }
 
 fn materialization_publish_restorable_by_pull_request() -> Bool {
-  gha_cache_entry_restorable_by(saved: materialization_publish_scope(), restorer: GhaCachePullRequestMergeRefScope)
+  extdeps.cache.github_actions.gha_cache_entry_restorable_by(saved: materialization_publish_scope(), restorer: extdeps.cache.github_actions.GhaCachePullRequestMergeRefScope)
 }
 
-fn github_context_value(name: String) -> Expression { ContextAccess { context: Github, path: [name] } }
+fn github_context_value(name: String) -> extdeps.github.expressions.Expression { extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Github, path: [name] } }
 
-fn materialization_scope_guard(scope: GhaCacheEntryScope) -> Expression {
+fn materialization_scope_guard(scope: extdeps.cache.github_actions.GhaCacheEntryScope) -> extdeps.github.expressions.Expression {
   match scope {
-    GhaCacheDefaultBranchScope =>
-      LogicalAnd {
-        left: Equals { left: github_context_value(name: "event_name"), right: StringLiteral { value: github_event_name_push } },
-        right: Equals { left: github_context_value(name: "ref"), right: StringLiteral { value: materialization_default_branch_ref } }
+    extdeps.cache.github_actions.GhaCacheDefaultBranchScope =>
+      extdeps.github.expressions.LogicalAnd {
+        left: extdeps.github.expressions.Equals { left: github_context_value(name: "event_name"), right: extdeps.github.expressions.StringLiteral { value: extdeps.github.actions.github_event_name_push } },
+        right: extdeps.github.expressions.Equals { left: github_context_value(name: "ref"), right: extdeps.github.expressions.StringLiteral { value: materialization_default_branch_ref } }
       }
-    GhaCachePullRequestMergeRefScope =>
-      Equals { left: github_context_value(name: "event_name"), right: StringLiteral { value: github_event_name_pull_request } }
+    extdeps.cache.github_actions.GhaCachePullRequestMergeRefScope =>
+      extdeps.github.expressions.Equals { left: github_context_value(name: "event_name"), right: extdeps.github.expressions.StringLiteral { value: extdeps.github.actions.github_event_name_pull_request } }
   }
 }
 
 fn materialization_publish_if() -> String {
-  serialize_expression(expression: materialization_scope_guard(scope: materialization_publish_scope()))
+  extdeps.github.expressions.serialize_expression(expression: materialization_scope_guard(scope: materialization_publish_scope()))
 }
 
-fn materialization_audit_publish_guard() -> Expression {
-  LogicalAnd {
-    left: Equals { left: github_context_value(name: "event_name"), right: StringLiteral { value: github_event_name_schedule } },
-    right: Equals { left: github_context_value(name: "ref"), right: StringLiteral { value: materialization_default_branch_ref } }
+fn materialization_audit_publish_guard() -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.LogicalAnd {
+    left: extdeps.github.expressions.Equals { left: github_context_value(name: "event_name"), right: extdeps.github.expressions.StringLiteral { value: extdeps.github.actions.github_event_name_schedule } },
+    right: extdeps.github.expressions.Equals { left: github_context_value(name: "ref"), right: extdeps.github.expressions.StringLiteral { value: materialization_default_branch_ref } }
   }
 }
 
 fn materialization_audit_publish_if() -> String {
-  serialize_expression(expression: materialization_audit_publish_guard())
+  extdeps.github.expressions.serialize_expression(expression: materialization_audit_publish_guard())
 }
 
 fn materialization_gha_cache_key_prefix(family: String) -> String {
@@ -108,76 +45,76 @@ fn materialization_gha_cache_key_prefix(family: String) -> String {
 data parse_verdict_publish_step_name: String = "Walk parse-population on default-branch push"
 data parse_verdict_walk_step_id: String = "parse_population_walk"
 fn parse_verdict_save_step_name() -> String {
-  join(["Save ", parse_verdict_request_family, " receipts to Actions cache"], "")
+  join(["Save ", gunbc.parse_verdict_schema.parse_verdict_request_family, " receipts to Actions cache"], "")
 }
 
 data parse_verdict_compiler_output: String = "compiler_identity"
 data parse_verdict_generation_one_basename: String = "v2-native-cli-gen-one"
 
 fn runner_temp_file(basename: String) -> String {
-  serialize_template(template: ExpressionTemplate {
-    segments: [Interpolation { expression: runner_temp() }, LiteralText { text: join(["/", basename], "") }]
+  extdeps.github.expressions.serialize_template(template: extdeps.github.expressions.ExpressionTemplate {
+    segments: [extdeps.github.expressions.Interpolation { expression: extdeps.github.expressions.runner_temp() }, extdeps.github.expressions.LiteralText { text: join(["/", basename], "") }]
   })
 }
 
 fn parse_verdict_generation_one_bin() -> String { runner_temp_file(basename: parse_verdict_generation_one_basename) }
 
-fn parse_verdict_fresh_compiler_output_expression() -> Expression {
-  ContextAccess { context: Steps, path: [emitted_subject_v2_native_cli_step_id, "outputs", parse_verdict_compiler_output] }
+fn parse_verdict_fresh_compiler_output_expression() -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Steps, path: [gunbc.emitted_subject_build_gate.emitted_subject_v2_native_cli_step_id, "outputs", parse_verdict_compiler_output] }
 }
 
 fn parse_verdict_fresh_compiler_expr() -> String {
-  serialize_template(template: ExpressionTemplate {
-    segments: [Interpolation { expression: parse_verdict_fresh_compiler_output_expression() }]
+  extdeps.github.expressions.serialize_template(template: extdeps.github.expressions.ExpressionTemplate {
+    segments: [extdeps.github.expressions.Interpolation { expression: parse_verdict_fresh_compiler_output_expression() }]
   })
 }
 
-fn native_cli_reused_expression() -> Expression {
-  Equals {
-    left: ContextAccess { context: Steps, path: [fast_lane_decision_step_id, "outputs", fast_lane_skip_output] },
-    right: StringLiteral { value: fast_lane_skip_true }
+fn native_cli_reused_expression() -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.Equals {
+    left: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Steps, path: [gunbc.read_set_schema.fast_lane_decision_step_id, "outputs", gunbc.read_set_schema.fast_lane_skip_output] },
+    right: extdeps.github.expressions.StringLiteral { value: gunbc.read_set_schema.fast_lane_skip_true }
   }
 }
 
-fn parse_verdict_compiler_output_expression() -> Expression {
-  LogicalOr {
-    left: LogicalAnd {
+fn parse_verdict_compiler_output_expression() -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.LogicalOr {
+    left: extdeps.github.expressions.LogicalAnd {
       left: native_cli_reused_expression(),
-      right: ContextAccess { context: Steps, path: [fast_lane_decision_step_id, "outputs", fast_lane_compiler_identity_output] }
+      right: extdeps.github.expressions.ContextAccess { context: extdeps.github.expressions.Steps, path: [gunbc.read_set_schema.fast_lane_decision_step_id, "outputs", gunbc.read_set_schema.fast_lane_compiler_identity_output] }
     },
     right: parse_verdict_fresh_compiler_output_expression()
   }
 }
 
 fn parse_verdict_compiler_expr() -> String {
-  serialize_template(template: ExpressionTemplate {
-    segments: [Interpolation { expression: parse_verdict_compiler_output_expression() }]
+  extdeps.github.expressions.serialize_template(template: extdeps.github.expressions.ExpressionTemplate {
+    segments: [extdeps.github.expressions.Interpolation { expression: parse_verdict_compiler_output_expression() }]
   })
 }
 
-fn native_cli_bin_expression() -> Expression {
-  LogicalOr {
-    left: LogicalAnd {
+fn native_cli_bin_expression() -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.LogicalOr {
+    left: extdeps.github.expressions.LogicalAnd {
       left: native_cli_reused_expression(),
-      right: StringLiteral { value: join(["./", fast_lane_native_cli_basename], "") }
+      right: extdeps.github.expressions.StringLiteral { value: join(["./", gunbc.read_set_schema.fast_lane_native_cli_basename], "") }
     },
-    right: FunctionCall {
-      function: Format,
-      args: [StringLiteral { value: join(["{0}/", parse_verdict_generation_one_basename], "") }, runner_temp()]
+    right: extdeps.github.expressions.FunctionCall {
+      function: extdeps.github.expressions.Format,
+      args: [extdeps.github.expressions.StringLiteral { value: join(["{0}/", parse_verdict_generation_one_basename], "") }, extdeps.github.expressions.runner_temp()]
     }
   }
 }
 
 fn native_cli_bin() -> String {
-  serialize_template(template: ExpressionTemplate {
-    segments: [Interpolation { expression: native_cli_bin_expression() }]
+  extdeps.github.expressions.serialize_template(template: extdeps.github.expressions.ExpressionTemplate {
+    segments: [extdeps.github.expressions.Interpolation { expression: native_cli_bin_expression() }]
   })
 }
 
 data parse_verdict_cache_working_directory: String = "."
 
-fn parse_verdict_identity_blob_file() -> String { parse_verdict_restore_identity_basename }
-fn parse_verdict_receipts_file() -> String { parse_verdict_restore_receipts_basename }
+fn parse_verdict_identity_blob_file() -> String { gunbc.parse_verdict_schema.parse_verdict_restore_identity_basename }
+fn parse_verdict_receipts_file() -> String { gunbc.parse_verdict_schema.parse_verdict_restore_receipts_basename }
 
 fn parse_verdict_unit_path() -> String {
   join([parse_verdict_identity_blob_file(), "\n", parse_verdict_receipts_file()], "")
@@ -194,37 +131,37 @@ data parse_verdict_digest_trusted_value: String = "1"
 data parse_verdict_digest_unemittable_marker: String = "__GUNBC_PARSE_VERDICT_DIGEST_UNEMITTABLE__"
 
 fn parse_verdict_population_digest_expr() -> String {
-  serialize_template(template: ExpressionTemplate {
-    segments: [Interpolation {
-      expression: ContextAccess {
-        context: Steps,
+  extdeps.github.expressions.serialize_template(template: extdeps.github.expressions.ExpressionTemplate {
+    segments: [extdeps.github.expressions.Interpolation {
+      expression: extdeps.github.expressions.ContextAccess {
+        context: extdeps.github.expressions.Steps,
         path: [parse_verdict_digest_step_id, "outputs", parse_verdict_population_digest_output]
       }
     }]
   })
 }
 
-fn parse_verdict_walk_succeeded() -> Expression {
-  step_outcome_is(step_id: parse_verdict_walk_step_id, outcome: StepOutcomeSuccess)
+fn parse_verdict_walk_succeeded() -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.step_outcome_is(step_id: parse_verdict_walk_step_id, outcome: extdeps.github.expressions.StepOutcomeSuccess)
 }
 
-fn parse_verdict_digest_outcome_succeeded() -> Expression {
-  step_outcome_is(step_id: parse_verdict_digest_step_id, outcome: StepOutcomeSuccess)
+fn parse_verdict_digest_outcome_succeeded() -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.step_outcome_is(step_id: parse_verdict_digest_step_id, outcome: extdeps.github.expressions.StepOutcomeSuccess)
 }
 
-fn parse_verdict_digest_trusted() -> Expression {
-  Equals {
-    left: ContextAccess {
-      context: Steps,
+fn parse_verdict_digest_trusted() -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.Equals {
+    left: extdeps.github.expressions.ContextAccess {
+      context: extdeps.github.expressions.Steps,
       path: [parse_verdict_digest_step_id, "outputs", parse_verdict_digest_trusted_output]
     },
-    right: StringLiteral { value: parse_verdict_digest_trusted_value }
+    right: extdeps.github.expressions.StringLiteral { value: parse_verdict_digest_trusted_value }
   }
 }
 
-fn parse_verdict_publish_trust_conjunct() -> Expression {
-  LogicalAnd {
-    left: LogicalAnd {
+fn parse_verdict_publish_trust_conjunct() -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.LogicalAnd {
+    left: extdeps.github.expressions.LogicalAnd {
       left: parse_verdict_walk_succeeded(),
       right: parse_verdict_digest_outcome_succeeded()
     },
@@ -232,63 +169,63 @@ fn parse_verdict_publish_trust_conjunct() -> Expression {
   }
 }
 
-fn parse_verdict_publish_save_guard_expression(scope: Expression) -> Expression {
-  LogicalAnd {
+fn parse_verdict_publish_save_guard_expression(scope: extdeps.github.expressions.Expression) -> extdeps.github.expressions.Expression {
+  extdeps.github.expressions.LogicalAnd {
     left: scope,
     right: parse_verdict_publish_trust_conjunct()
   }
 }
 
-fn parse_verdict_publish_save_guard_if(scope: Expression) -> String {
-  serialize_expression(expression: parse_verdict_publish_save_guard_expression(scope: scope))
+fn parse_verdict_publish_save_guard_if(scope: extdeps.github.expressions.Expression) -> String {
+  extdeps.github.expressions.serialize_expression(expression: parse_verdict_publish_save_guard_expression(scope: scope))
 }
 
 fn github_sha_expr() -> String {
-  serialize_template(template: ExpressionTemplate {
-    segments: [Interpolation { expression: github_context_value(name: "sha") }]
+  extdeps.github.expressions.serialize_template(template: extdeps.github.expressions.ExpressionTemplate {
+    segments: [extdeps.github.expressions.Interpolation { expression: github_context_value(name: "sha") }]
   })
 }
 
-fn parse_verdict_publish_args() -> List<ParseVerdictInvocationArg> {
-  list_append(
+fn parse_verdict_publish_args() -> std.types.List<v2.cli.parse_verdict_invocation.ParseVerdictInvocationArg> {
+  std.algebra.list_append(
     left: [
-      ParseVerdictInvocationArg { option: cli_option_compiler, value: parse_verdict_compiler_expr() },
-      ParseVerdictInvocationArg { option: cli_option_write_identity, value: parse_verdict_identity_blob_file() },
-      ParseVerdictInvocationArg { option: cli_option_receipts, value: parse_verdict_receipts_file() }
+      v2.cli.parse_verdict_invocation.ParseVerdictInvocationArg { option: v2.cli.parse_verdict_invocation.cli_option_compiler, value: parse_verdict_compiler_expr() },
+      v2.cli.parse_verdict_invocation.ParseVerdictInvocationArg { option: v2.cli.parse_verdict_invocation.cli_option_write_identity, value: parse_verdict_identity_blob_file() },
+      v2.cli.parse_verdict_invocation.ParseVerdictInvocationArg { option: v2.cli.parse_verdict_invocation.cli_option_receipts, value: parse_verdict_receipts_file() }
     ],
-    right: parse_verdict_invocation_source_root_args(roots: v2_native_cli_source_roots())
+    right: v2.cli.parse_verdict_invocation.parse_verdict_invocation_source_root_args(roots: gunbc.instrument_targets.v2_native_cli_source_roots())
   )
 }
 
 fn parse_verdict_publish_command() -> String {
-  parse_verdict_invocation_command(
+  v2.cli.parse_verdict_invocation.parse_verdict_invocation_command(
     bin: native_cli_bin(),
-    verb: cli_verb_parse_population,
+    verb: v2.cli.population_verb_names.cli_verb_parse_population,
     args: parse_verdict_publish_args()
   )
 }
 
-fn parse_verdict_publish_memory_env() -> List<YamlKeyValue> {
-  match memory_envelope_required_ci_contract().requirement {
-    EnvelopeSlotRequired =>
-      list_map(
-        xs: native_step_memory_inputs(ownership: gunbc_runner_slot_job_cgroup_ownership),
-        f: fn(env_input) { kv(key: env_input.env_name, value: yaml_string(s: env_input.env_value)) }
+fn parse_verdict_publish_memory_env() -> std.types.List<extdeps.languages.yaml.types.YamlKeyValue> {
+  match gunbc.host.memory_envelope.memory_envelope_required_ci_contract().requirement {
+    gunbc.host.memory_policy.EnvelopeSlotRequired =>
+      std.algebra.list_map(
+        xs: gunbc.emitted_subject_build_gate.native_step_memory_inputs(ownership: gunbc.runner.runner_slot_desired.gunbc_runner_slot_job_cgroup_ownership),
+        f: fn(env_input) { extdeps.languages.yaml.types.kv(key: env_input.env_name, value: extdeps.languages.yaml.types.yaml_string(s: env_input.env_value)) }
       )
-    EnvelopeNotRequested => []
-    EnvelopeRequirementUnreadable { raw: _ } => []
+    gunbc.host.memory_policy.EnvelopeNotRequested => []
+    gunbc.host.memory_policy.EnvelopeRequirementUnreadable { raw: _ } => []
   }
 }
 
-fn parse_verdict_publish_walk_step_guarded(if_value: String) -> Step {
-  RunStep {
-    name: Present { value: parse_verdict_publish_step_name },
-    id: Present { value: parse_verdict_walk_step_id },
+fn parse_verdict_publish_walk_step_guarded(if_value: String) -> extdeps.github.actions.Step {
+  extdeps.github.actions.RunStep {
+    name: std.optional.Present { value: parse_verdict_publish_step_name },
+    id: std.optional.Present { value: parse_verdict_walk_step_id },
     run: concat(parse_verdict_publish_command(), "\n"),
     shell: none,
-    env: Present { value: parse_verdict_publish_memory_env() },
+    env: std.optional.Present { value: parse_verdict_publish_memory_env() },
     working_directory: none,
-    if_condition: Present { value: if_value },
+    if_condition: std.optional.Present { value: if_value },
     continue_on_error: none,
     timeout_minutes: none
   }
@@ -297,7 +234,7 @@ fn parse_verdict_publish_walk_step_guarded(if_value: String) -> Step {
 fn parse_verdict_publish_cache_key() -> String {
   join(
     [
-      materialization_gha_cache_key_prefix(family: parse_verdict_request_family),
+      materialization_gha_cache_key_prefix(family: gunbc.parse_verdict_schema.parse_verdict_request_family),
       parse_verdict_compiler_expr(),
       "-",
       parse_verdict_population_digest_expr()
@@ -306,27 +243,27 @@ fn parse_verdict_publish_cache_key() -> String {
   )
 }
 
-fn materialization_family_cache_save_step_guarded(family: String, path: String, cache_key: String, if_value: String) -> Step {
-  UsesStep {
-    name: Present { value: join(["Save ", family, " receipts to Actions cache"], "") },
+fn materialization_family_cache_save_step_guarded(family: String, path: String, cache_key: String, if_value: String) -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: std.optional.Present { value: join(["Save ", family, " receipts to Actions cache"], "") },
     id: none,
-    uses: cache_save_action,
-    with: Present {
+    uses: gunbc.action_use_admission.cache_save_action,
+    with: std.optional.Present {
       value: [
-        kv(key: "path", value: yaml_string(s: path)),
-        kv(key: "key", value: yaml_string(s: cache_key))
+        extdeps.languages.yaml.types.kv(key: "path", value: extdeps.languages.yaml.types.yaml_string(s: path)),
+        extdeps.languages.yaml.types.kv(key: "key", value: extdeps.languages.yaml.types.yaml_string(s: cache_key))
       ]
     },
     env: none,
-    if_condition: Present { value: if_value },
+    if_condition: std.optional.Present { value: if_value },
     continue_on_error: none,
     timeout_minutes: none
   }
 }
 
-fn parse_verdict_publish_save_step_guarded(scope: Expression) -> Step {
+fn parse_verdict_publish_save_step_guarded(scope: extdeps.github.expressions.Expression) -> extdeps.github.actions.Step {
   materialization_family_cache_save_step_guarded(
-    family: parse_verdict_request_family,
+    family: gunbc.parse_verdict_schema.parse_verdict_request_family,
     path: parse_verdict_unit_path(),
     cache_key: parse_verdict_publish_cache_key(),
     if_value: parse_verdict_publish_save_guard_if(scope: scope)

@@ -1,29 +1,16 @@
 module gunbc.harness.harness_session_recovery
 
-import std.types { String, Bool, Int, List, HttpStatus, NonEmptyStr, EpochSecs }
-import std.algebra { trim, length, string_contains }
-import std.optional { Present, Absent }
-import std.content_hash { content_hash_atom }
-import extdeps.http.header_dump { HttpHeaderDump, HeaderDumpRead, HeaderDumpUnread, http_header_dump_status, http_header_dump_field }
-import extdeps.languages.json.emit {
-  JsonValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject,
-  json_kv, json_string, json_int, json_bool, json_array, json_object, serialize_json,
-}
-import extdeps.languages.json.parse {
-  JsonDocumentParsed, JsonDocumentUnreadable, JsonFieldRead, FieldRead, FieldAbsent, FieldMalformed, json_field, json_field_string, JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-  parse_json_document, json_object_unique_member,
-}
 
 type UnexplainedEngineRefusal {
-  status: HttpStatus
+  status: std.types.HttpStatus
   request_id: String?
   request_body_digest: String
 }
 
 fn session_request_id_text(refusal: UnexplainedEngineRefusal) -> String {
   match refusal.request_id {
-    Present { value: id } => id
-    Absent => "absent"
+    std.optional.Present { value: id } => id
+    std.optional.Absent => "absent"
   }
 }
 
@@ -31,25 +18,25 @@ fn harness_unexplained_refusal(
   route_qualifies: Bool,
   success: Bool,
   body: String,
-  headers: HttpHeaderDump?,
+  headers: extdeps.http.header_dump.HttpHeaderDump?,
   request_body: String,
 ) -> UnexplainedEngineRefusal? {
-  if !route_qualifies || success || trim(body) != "" {
+  if !route_qualifies || success || std.algebra.trim(body) != "" {
     none
   } else {
     match headers {
-      Absent => none
-      Present { value: dump } =>
-        match http_header_dump_status(dump: dump) {
-          Absent => none
-          Present { value: status } =>
+      std.optional.Absent => none
+      std.optional.Present { value: dump } =>
+        match extdeps.http.header_dump.http_header_dump_status(dump: dump) {
+          std.optional.Absent => none
+          std.optional.Present { value: status } =>
             if status >= 200 && status < 300 || request_body == "" {
               none
             } else {
-              Present { value: UnexplainedEngineRefusal {
+              std.optional.Present { value: UnexplainedEngineRefusal {
                 status: status,
-                request_id: http_header_dump_field(dump: dump, name: "x-request-id"),
-                request_body_digest: content_hash_atom(value: request_body as NonEmptyStr).digest as String,
+                request_id: extdeps.http.header_dump.http_header_dump_field(dump: dump, name: "x-request-id"),
+                request_body_digest: std.content_hash.content_hash_atom(value: request_body as std.types.NonEmptyStr).digest as String,
               } }
             }
         }
@@ -61,93 +48,93 @@ data session_resume_bound: Int = 3
 
 type SessionValidation
   = SessionValidated
-  | SessionInterrupted { unrecorded_call_ids: List<String> }
+  | SessionInterrupted { unrecorded_call_ids: std.types.List<String> }
   | SessionUnresumable { cause: String }
 
 type SessionIds
-  = SessionIdsRead { ids: List<String> }
+  = SessionIdsRead { ids: std.types.List<String> }
   | SessionIdsMalformed { mismatch: String }
 
-fn session_member_elements(v: JsonValue, key: String) -> JsonFieldRead<List<JsonValue>> {
-  match json_field(obj: v, key: key) {
-    FieldAbsent => FieldAbsent
-    FieldMalformed { cause: c } => FieldMalformed { cause: c }
-    FieldRead { value: found } =>
+fn session_member_elements(v: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.parse.JsonFieldRead<std.types.List<extdeps.languages.json.emit.JsonValue>> {
+  match extdeps.languages.json.parse.json_field(obj: v, key: key) {
+    extdeps.languages.json.parse.FieldAbsent => extdeps.languages.json.parse.FieldAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: found } =>
       match found {
-        JsonArray { elements: es } => FieldRead { value: es }
-        JsonString { value: _ } => FieldAbsent
-        JsonNull => FieldAbsent
-        JsonBool { value: _ } => FieldMalformed { cause: join(["member ", key, " is a boolean, not an array"], "") }
-        JsonNumber { lexeme: _ } => FieldMalformed { cause: join(["member ", key, " is a number, not an array"], "") }
-        JsonObject { members: _ } => FieldMalformed { cause: join(["member ", key, " is an object, not an array"], "") }
+        extdeps.languages.json.emit.JsonArray { elements: es } => extdeps.languages.json.parse.FieldRead { value: es }
+        extdeps.languages.json.emit.JsonString { value: _ } => extdeps.languages.json.parse.FieldAbsent
+        extdeps.languages.json.emit.JsonNull => extdeps.languages.json.parse.FieldAbsent
+        extdeps.languages.json.emit.JsonBool { value: _ } => extdeps.languages.json.parse.FieldMalformed { cause: join(["member ", key, " is a boolean, not an array"], "") }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => extdeps.languages.json.parse.FieldMalformed { cause: join(["member ", key, " is a number, not an array"], "") }
+        extdeps.languages.json.emit.JsonObject { members: _ } => extdeps.languages.json.parse.FieldMalformed { cause: join(["member ", key, " is an object, not an array"], "") }
       }
   }
 }
 
-fn session_message_role(m: JsonValue) -> JsonFieldRead<String> {
-  json_field_string(obj: m, key: "role")
+fn session_message_role(m: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.parse.JsonFieldRead<String> {
+  extdeps.languages.json.parse.json_field_string(obj: m, key: "role")
 }
 
 type SessionRoled {
-  message: JsonValue
+  message: extdeps.languages.json.emit.JsonValue
   role: String
 }
 
-fn session_role_refusals(messages: List<JsonValue>) -> List<String> {
+fn session_role_refusals(messages: std.types.List<extdeps.languages.json.emit.JsonValue>) -> std.types.List<String> {
   messages |> flat_map(m => match session_message_role(m: m) {
-    FieldRead { value: _ } => [] as List<String>
-    FieldAbsent => ["a message has no role member"]
-    FieldMalformed { cause: x } => [x]
+    extdeps.languages.json.parse.FieldRead { value: _ } => [] as std.types.List<String>
+    extdeps.languages.json.parse.FieldAbsent => ["a message has no role member"]
+    extdeps.languages.json.parse.FieldMalformed { cause: x } => [x]
   })
 }
 
-fn session_roled(messages: List<JsonValue>) -> List<SessionRoled> {
+fn session_roled(messages: std.types.List<extdeps.languages.json.emit.JsonValue>) -> std.types.List<SessionRoled> {
   messages |> flat_map(m => match session_message_role(m: m) {
-    FieldRead { value: r } => [SessionRoled { message: m, role: r }]
-    FieldAbsent => [] as List<SessionRoled>
-    FieldMalformed { cause: _ } => [] as List<SessionRoled>
+    extdeps.languages.json.parse.FieldRead { value: r } => [SessionRoled { message: m, role: r }]
+    extdeps.languages.json.parse.FieldAbsent => [] as std.types.List<SessionRoled>
+    extdeps.languages.json.parse.FieldMalformed { cause: _ } => [] as std.types.List<SessionRoled>
   })
 }
 
-fn session_ids_combine(parts: List<SessionIds>) -> SessionIds {
+fn session_ids_combine(parts: std.types.List<SessionIds>) -> SessionIds {
   let bad = parts |> flat_map(p => match p {
     SessionIdsMalformed { mismatch } => [mismatch]
-    SessionIdsRead { ids: _ } => [] as List<String>
+    SessionIdsRead { ids: _ } => [] as std.types.List<String>
   })
   match bad.first() {
-    Present { value: mismatch } => SessionIdsMalformed { mismatch: mismatch }
-    Absent => SessionIdsRead { ids: flat_map(parts, p => match p { SessionIdsRead { ids } => ids SessionIdsMalformed { mismatch: _ } => [] as List<String> }) }
+    std.optional.Present { value: mismatch } => SessionIdsMalformed { mismatch: mismatch }
+    std.optional.Absent => SessionIdsRead { ids: flat_map(parts, p => match p { SessionIdsRead { ids } => ids SessionIdsMalformed { mismatch: _ } => [] as std.types.List<String> }) }
   }
 }
 
-fn session_id_of(v: JsonValue, key: String) -> SessionIds {
-  match json_field_string(obj: v, key: key) {
-    FieldRead { value: id } => SessionIdsRead { ids: [id] }
-    FieldAbsent => SessionIdsMalformed { mismatch: join(["an entry carries no ", key], "") }
-    FieldMalformed { cause: m } => SessionIdsMalformed { mismatch: m }
+fn session_id_of(v: extdeps.languages.json.emit.JsonValue, key: String) -> SessionIds {
+  match extdeps.languages.json.parse.json_field_string(obj: v, key: key) {
+    extdeps.languages.json.parse.FieldRead { value: id } => SessionIdsRead { ids: [id] }
+    extdeps.languages.json.parse.FieldAbsent => SessionIdsMalformed { mismatch: join(["an entry carries no ", key], "") }
+    extdeps.languages.json.parse.FieldMalformed { cause: m } => SessionIdsMalformed { mismatch: m }
   }
 }
 
-fn session_block_ids(m: JsonValue, block_type: String, id_key: String) -> SessionIds {
+fn session_block_ids(m: extdeps.languages.json.emit.JsonValue, block_type: String, id_key: String) -> SessionIds {
   match session_member_elements(v: m, key: "content") {
-    FieldMalformed { cause: x } => SessionIdsMalformed { mismatch: x }
-    FieldAbsent => SessionIdsRead { ids: [] as List<String> }
-    FieldRead { value: blocks } =>
+    extdeps.languages.json.parse.FieldMalformed { cause: x } => SessionIdsMalformed { mismatch: x }
+    extdeps.languages.json.parse.FieldAbsent => SessionIdsRead { ids: [] as std.types.List<String> }
+    extdeps.languages.json.parse.FieldRead { value: blocks } =>
       session_ids_combine(parts: blocks |> map(b =>
-        match json_field_string(obj: b, key: "type") {
-          FieldRead { value: t } => if t == block_type { session_id_of(v: b, key: id_key) } else { SessionIdsRead { ids: [] as List<String> } }
-          FieldAbsent => SessionIdsRead { ids: [] as List<String> }
-          FieldMalformed { cause: x } => SessionIdsMalformed { mismatch: x }
+        match extdeps.languages.json.parse.json_field_string(obj: b, key: "type") {
+          extdeps.languages.json.parse.FieldRead { value: t } => if t == block_type { session_id_of(v: b, key: id_key) } else { SessionIdsRead { ids: [] as std.types.List<String> } }
+          extdeps.languages.json.parse.FieldAbsent => SessionIdsRead { ids: [] as std.types.List<String> }
+          extdeps.languages.json.parse.FieldMalformed { cause: x } => SessionIdsMalformed { mismatch: x }
         }))
   }
 }
 
-fn session_assistant_call_ids(m: JsonValue) -> SessionIds {
+fn session_assistant_call_ids(m: extdeps.languages.json.emit.JsonValue) -> SessionIds {
   session_ids_combine(parts: [
     match session_member_elements(v: m, key: "tool_calls") {
-      FieldMalformed { cause: x } => SessionIdsMalformed { mismatch: x }
-      FieldAbsent => SessionIdsRead { ids: [] as List<String> }
-      FieldRead { value: calls } => session_ids_combine(parts: calls |> map(c => session_id_of(v: c, key: "id")))
+      extdeps.languages.json.parse.FieldMalformed { cause: x } => SessionIdsMalformed { mismatch: x }
+      extdeps.languages.json.parse.FieldAbsent => SessionIdsRead { ids: [] as std.types.List<String> }
+      extdeps.languages.json.parse.FieldRead { value: calls } => session_ids_combine(parts: calls |> map(c => session_id_of(v: c, key: "id")))
     },
     session_block_ids(m: m, block_type: "tool_use", id_key: "id"),
   ])
@@ -155,22 +142,22 @@ fn session_assistant_call_ids(m: JsonValue) -> SessionIds {
 
 fn session_result_ids(r: SessionRoled) -> SessionIds {
   session_ids_combine(parts: [
-    if r.role == "tool" { session_id_of(v: r.message, key: "tool_call_id") } else { SessionIdsRead { ids: [] as List<String> } },
+    if r.role == "tool" { session_id_of(v: r.message, key: "tool_call_id") } else { SessionIdsRead { ids: [] as std.types.List<String> } },
     session_block_ids(m: r.message, block_type: "tool_result", id_key: "tool_use_id"),
   ])
 }
 
-fn session_messages_validation(messages: List<JsonValue>) -> SessionValidation {
+fn session_messages_validation(messages: std.types.List<extdeps.languages.json.emit.JsonValue>) -> SessionValidation {
   let roled = session_roled(messages: messages)
   let indexed = enumerate(roled)
-  if length(xs: messages) == 0 {
+  if std.algebra.length(xs: messages) == 0 {
     SessionUnresumable { cause: "the request carries no messages" }
-  } else if length(xs: roled) != length(xs: messages) {
+  } else if std.algebra.length(xs: roled) != std.algebra.length(xs: messages) {
     SessionUnresumable { cause: join(["a message carries no readable string role, so the conversation's state is not established: ", join(session_role_refusals(messages: messages), "; ")], "") }
   } else {
     match indexed |> filter(p => p.second.role == "assistant") |> last() {
-      Absent => SessionUnresumable { cause: "the conversation carries no assistant message, so no answered state was persisted" }
-      Present { value: assistant } => {
+      std.optional.Absent => SessionUnresumable { cause: "the conversation carries no assistant message, so no answered state was persisted" }
+      std.optional.Present { value: assistant } => {
         let after = indexed |> filter(p => p.first > assistant.first) |> map(p => p.second)
         match session_assistant_call_ids(m: assistant.second.message) {
           SessionIdsMalformed { mismatch: x } => SessionUnresumable { cause: join(["the last assistant message's calls are unreadable: ", x], "") }
@@ -178,10 +165,10 @@ fn session_messages_validation(messages: List<JsonValue>) -> SessionValidation {
             match session_ids_combine(parts: after |> map(r => session_result_ids(r: r))) {
               SessionIdsMalformed { mismatch: x } => SessionUnresumable { cause: join(["a recorded result is unreadable: ", x], "") }
               SessionIdsRead { ids: recorded } => {
-                let unrecorded = called |> filter(id => length(xs: filter(recorded, r => r == id)) == 0)
-                if length(xs: unrecorded) > 0 {
+                let unrecorded = called |> filter(id => std.algebra.length(xs: filter(recorded, r => r == id)) == 0)
+                if std.algebra.length(xs: unrecorded) > 0 {
                   SessionInterrupted { unrecorded_call_ids: unrecorded }
-                } else if length(xs: after) == 0 {
+                } else if std.algebra.length(xs: after) == 0 {
                   SessionUnresumable { cause: "the conversation ends on an assistant message, which the engine is not asked to answer" }
                 } else {
                   SessionValidated
@@ -194,50 +181,50 @@ fn session_messages_validation(messages: List<JsonValue>) -> SessionValidation {
   }
 }
 
-fn session_validation_interrupted_ids(v: SessionValidation) -> List<String> {
+fn session_validation_interrupted_ids(v: SessionValidation) -> std.types.List<String> {
   match v {
-    SessionValidated => [] as List<String>
+    SessionValidated => [] as std.types.List<String>
     SessionInterrupted { unrecorded_call_ids: ids } => ids
-    SessionUnresumable { cause: _ } => [] as List<String>
+    SessionUnresumable { cause: _ } => [] as std.types.List<String>
   }
 }
 
-fn session_conversation_from_request(request_body: String, leading_system: Bool) -> JsonValue? {
-  match parse_json_document(s: request_body) {
-    JsonDocumentUnreadable { gap: _ } => none
-    JsonDocumentParsed { value: doc } => {
+fn session_conversation_from_request(request_body: String, leading_system: Bool) -> extdeps.languages.json.emit.JsonValue? {
+  match extdeps.languages.json.parse.parse_json_document(s: request_body) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => none
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } => {
       match session_member_elements(v: doc, key: "messages") {
-        FieldAbsent => none
-        FieldMalformed { cause: _ } => none
-        FieldRead { value: all } =>
-      if length(xs: all) == 0 {
+        extdeps.languages.json.parse.FieldAbsent => none
+        extdeps.languages.json.parse.FieldMalformed { cause: _ } => none
+        extdeps.languages.json.parse.FieldRead { value: all } =>
+      if std.algebra.length(xs: all) == 0 {
         none
       } else if leading_system {
         match all.get(0) {
-          Present { value: head } =>
+          std.optional.Present { value: head } =>
             match session_message_role(m: head) {
-              FieldRead { value: r } => if r == "system" { Present { value: json_array(elements: all.skip(n: 1)) } } else { none }
-              FieldAbsent => none
-              FieldMalformed { cause: _ } => none
+              extdeps.languages.json.parse.FieldRead { value: r } => if r == "system" { std.optional.Present { value: extdeps.languages.json.emit.json_array(elements: all.skip(n: 1)) } } else { none }
+              extdeps.languages.json.parse.FieldAbsent => none
+              extdeps.languages.json.parse.FieldMalformed { cause: _ } => none
             }
-          Absent => none
+          std.optional.Absent => none
         }
       } else {
-        Present { value: json_array(elements: all) }
+        std.optional.Present { value: extdeps.languages.json.emit.json_array(elements: all) }
       }
       }
     }
   }
 }
 
-fn session_conversation_messages(conversation: JsonValue) -> List<JsonValue> {
+fn session_conversation_messages(conversation: extdeps.languages.json.emit.JsonValue) -> std.types.List<extdeps.languages.json.emit.JsonValue> {
   match conversation {
-    JsonArray { elements: es } => es
-    JsonNull => [] as List<JsonValue>
-    JsonBool { value: _ } => [] as List<JsonValue>
-    JsonNumber { lexeme: _ } => [] as List<JsonValue>
-    JsonString { value: _ } => [] as List<JsonValue>
-    JsonObject { members: _ } => [] as List<JsonValue>
+    extdeps.languages.json.emit.JsonArray { elements: es } => es
+    extdeps.languages.json.emit.JsonNull => [] as std.types.List<extdeps.languages.json.emit.JsonValue>
+    extdeps.languages.json.emit.JsonBool { value: _ } => [] as std.types.List<extdeps.languages.json.emit.JsonValue>
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => [] as std.types.List<extdeps.languages.json.emit.JsonValue>
+    extdeps.languages.json.emit.JsonString { value: _ } => [] as std.types.List<extdeps.languages.json.emit.JsonValue>
+    extdeps.languages.json.emit.JsonObject { members: _ } => [] as std.types.List<extdeps.languages.json.emit.JsonValue>
   }
 }
 
@@ -256,7 +243,7 @@ fn session_lifecycle_event_type_word(t: SessionLifecycleEventType) -> String {
   }
 }
 
-data session_lifecycle_event_types: List<SessionLifecycleEventType> = [LifecycleRecoveryNeeded, LifecycleResumed, LifecycleRequestPending, LifecycleRequestRedelivered]
+data session_lifecycle_event_types: std.types.List<SessionLifecycleEventType> = [LifecycleRecoveryNeeded, LifecycleResumed, LifecycleRequestPending, LifecycleRequestRedelivered]
 
 fn session_lifecycle_event_type_spelled(spelled: fn(String) -> Bool) -> SessionLifecycleEventType? {
   (session_lifecycle_event_types |> filter(t => spelled(session_lifecycle_event_type_word(t: t)))).first()
@@ -270,14 +257,14 @@ fn session_cause_text(round: Int, refusal: UnexplainedEngineRefusal) -> String {
 }
 
 fn session_event_recovery_needed(round: Int, refusal: UnexplainedEngineRefusal, validation: SessionValidation) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: session_lifecycle_event_type_word(t: LifecycleRecoveryNeeded))),
-    json_kv(key: "round", value: json_int(n: round)),
-    json_kv(key: "status", value: json_int(n: refusal.status)),
-    json_kv(key: "request_id", value: json_string(s: session_request_id_text(refusal: refusal))),
-    json_kv(key: "request_body_digest", value: json_string(s: refusal.request_body_digest)),
-    json_kv(key: "cause", value: json_string(s: session_cause_text(round: round, refusal: refusal))),
-    json_kv(key: "interrupted_calls", value: json_array(elements: session_validation_interrupted_ids(v: validation) |> map(id => json_string(s: id)))),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: session_lifecycle_event_type_word(t: LifecycleRecoveryNeeded))),
+    extdeps.languages.json.emit.json_kv(key: "round", value: extdeps.languages.json.emit.json_int(n: round)),
+    extdeps.languages.json.emit.json_kv(key: "status", value: extdeps.languages.json.emit.json_int(n: refusal.status)),
+    extdeps.languages.json.emit.json_kv(key: "request_id", value: extdeps.languages.json.emit.json_string(s: session_request_id_text(refusal: refusal))),
+    extdeps.languages.json.emit.json_kv(key: "request_body_digest", value: extdeps.languages.json.emit.json_string(s: refusal.request_body_digest)),
+    extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: session_cause_text(round: round, refusal: refusal))),
+    extdeps.languages.json.emit.json_kv(key: "interrupted_calls", value: extdeps.languages.json.emit.json_array(elements: session_validation_interrupted_ids(v: validation) |> map(id => extdeps.languages.json.emit.json_string(s: id)))),
   ]))
 }
 
@@ -297,22 +284,22 @@ fn request_pending_cause_wire(c: RequestPendingCause) -> String {
 }
 
 fn request_pending_cause_of_wire(wire: String) -> RequestPendingCause? {
-  if wire == "no_card_serving" { Present { value: PendingNoCardServing } }
-  else if wire == "card_unanswered" { Present { value: PendingCardUnanswered } }
-  else if wire == "upstream_busy" { Present { value: PendingUpstreamBusy } }
-  else if wire == "no_response" { Present { value: PendingNoResponse } }
+  if wire == "no_card_serving" { std.optional.Present { value: PendingNoCardServing } }
+  else if wire == "card_unanswered" { std.optional.Present { value: PendingCardUnanswered } }
+  else if wire == "upstream_busy" { std.optional.Present { value: PendingUpstreamBusy } }
+  else if wire == "no_response" { std.optional.Present { value: PendingNoResponse } }
   else { none }
 }
 
 fn request_pending_cause_of_legacy_text(text: String) -> RequestPendingCause? {
-  if string_contains(s: text, pattern: "answered 429") {
-    Present { value: PendingUpstreamBusy }
-  } else if string_contains(s: text, pattern: "answered 503") {
-    Present { value: PendingNoCardServing }
-  } else if string_contains(s: text, pattern: "answered 502") {
-    Present { value: PendingCardUnanswered }
-  } else if string_contains(s: text, pattern: "drew no response at all") {
-    Present { value: PendingNoResponse }
+  if std.algebra.string_contains(s: text, pattern: "answered 429") {
+    std.optional.Present { value: PendingUpstreamBusy }
+  } else if std.algebra.string_contains(s: text, pattern: "answered 503") {
+    std.optional.Present { value: PendingNoCardServing }
+  } else if std.algebra.string_contains(s: text, pattern: "answered 502") {
+    std.optional.Present { value: PendingCardUnanswered }
+  } else if std.algebra.string_contains(s: text, pattern: "drew no response at all") {
+    std.optional.Present { value: PendingNoResponse }
   } else {
     none
   }
@@ -334,47 +321,47 @@ fn session_request_pending_cause(round: Int, cause: RequestPendingCause) -> Stri
   ], "")
 }
 
-fn session_event_request_pending(round: Int, cause: RequestPendingCause, since: EpochSecs, validation: SessionValidation) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: session_lifecycle_event_type_word(t: LifecycleRequestPending))),
-    json_kv(key: "round", value: json_int(n: round)),
-    json_kv(key: "cause", value: json_string(s: session_request_pending_cause(round: round, cause: cause))),
-    json_kv(key: "cause_class", value: json_string(s: request_pending_cause_wire(c: cause))),
-    json_kv(key: "since_epoch_seconds", value: json_int(n: since)),
-    json_kv(key: "resumable", value: json_bool(b: match validation { SessionValidated => true SessionInterrupted { unrecorded_call_ids: _ } => false SessionUnresumable { cause: _ } => false })),
-    json_kv(key: "interrupted_calls", value: json_array(elements: session_validation_interrupted_ids(v: validation) |> map(id => json_string(s: id)))),
+fn session_event_request_pending(round: Int, cause: RequestPendingCause, since: std.types.EpochSecs, validation: SessionValidation) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: session_lifecycle_event_type_word(t: LifecycleRequestPending))),
+    extdeps.languages.json.emit.json_kv(key: "round", value: extdeps.languages.json.emit.json_int(n: round)),
+    extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: session_request_pending_cause(round: round, cause: cause))),
+    extdeps.languages.json.emit.json_kv(key: "cause_class", value: extdeps.languages.json.emit.json_string(s: request_pending_cause_wire(c: cause))),
+    extdeps.languages.json.emit.json_kv(key: "since_epoch_seconds", value: extdeps.languages.json.emit.json_int(n: since)),
+    extdeps.languages.json.emit.json_kv(key: "resumable", value: extdeps.languages.json.emit.json_bool(b: match validation { SessionValidated => true SessionInterrupted { unrecorded_call_ids: _ } => false SessionUnresumable { cause: _ } => false })),
+    extdeps.languages.json.emit.json_kv(key: "interrupted_calls", value: extdeps.languages.json.emit.json_array(elements: session_validation_interrupted_ids(v: validation) |> map(id => extdeps.languages.json.emit.json_string(s: id)))),
   ]))
 }
 
-fn session_event_request_redelivered(ordinal: Int, round: Int, at: EpochSecs) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: session_lifecycle_event_type_word(t: LifecycleRequestRedelivered))),
-    json_kv(key: "ordinal", value: json_int(n: ordinal)),
-    json_kv(key: "round", value: json_int(n: round)),
-    json_kv(key: "at_epoch_seconds", value: json_int(n: at)),
+fn session_event_request_redelivered(ordinal: Int, round: Int, at: std.types.EpochSecs) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: session_lifecycle_event_type_word(t: LifecycleRequestRedelivered))),
+    extdeps.languages.json.emit.json_kv(key: "ordinal", value: extdeps.languages.json.emit.json_int(n: ordinal)),
+    extdeps.languages.json.emit.json_kv(key: "round", value: extdeps.languages.json.emit.json_int(n: round)),
+    extdeps.languages.json.emit.json_kv(key: "at_epoch_seconds", value: extdeps.languages.json.emit.json_int(n: at)),
   ]))
 }
 
 fn session_event_resumed(ordinal: Int, round: Int, cause: String) -> String {
-  serialize_json(v: json_object([
-    json_kv(key: "type", value: json_string(s: session_lifecycle_event_type_word(t: LifecycleResumed))),
-    json_kv(key: "ordinal", value: json_int(n: ordinal)),
-    json_kv(key: "round", value: json_int(n: round)),
-    json_kv(key: "cause", value: json_string(s: cause)),
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+    extdeps.languages.json.emit.json_kv(key: "type", value: extdeps.languages.json.emit.json_string(s: session_lifecycle_event_type_word(t: LifecycleResumed))),
+    extdeps.languages.json.emit.json_kv(key: "ordinal", value: extdeps.languages.json.emit.json_int(n: ordinal)),
+    extdeps.languages.json.emit.json_kv(key: "round", value: extdeps.languages.json.emit.json_int(n: round)),
+    extdeps.languages.json.emit.json_kv(key: "cause", value: extdeps.languages.json.emit.json_string(s: cause)),
   ]))
 }
 
 type SessionRecovery
   = SessionRecoveryNone
-  | SessionRecoveryPending { causes: List<String>, resumes_made: Int, wakes_made: Int, interrupted_calls: List<String>, resume_round: Int }
-  | SessionRecoveryRequestPending { cause: RequestPendingCause, since: EpochSecs, re_deliveries: Int, wakes_made: Int, last_delivery_at: EpochSecs, resumable: Bool, interrupted_calls: List<String>, resume_round: Int }
+  | SessionRecoveryPending { causes: std.types.List<String>, resumes_made: Int, wakes_made: Int, interrupted_calls: std.types.List<String>, resume_round: Int }
+  | SessionRecoveryRequestPending { cause: RequestPendingCause, since: std.types.EpochSecs, re_deliveries: Int, wakes_made: Int, last_delivery_at: std.types.EpochSecs, resumable: Bool, interrupted_calls: std.types.List<String>, resume_round: Int }
   | SessionRecoveryMalformed { mismatch: String }
   | SessionRecoveryUnreadable { detail: String }
 
 type SessionResumability
   = ResumabilityResumable
   | ResumabilityRequestPendingNotResumable
-  | ResumabilityRequestPendingInterrupted { interrupted_calls: List<String> }
+  | ResumabilityRequestPendingInterrupted { interrupted_calls: std.types.List<String> }
   | ResumabilityMalformed { mismatch: String }
   | ResumabilityUnreadable { detail: String }
   | ResumabilityNotRequestPending
@@ -384,7 +371,7 @@ fn session_recovery_resumability(recovery: SessionRecovery) -> SessionResumabili
     SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: _, wakes_made: _, last_delivery_at: _, resumable: resumable, interrupted_calls: interrupted_calls, resume_round: _ } =>
       if !resumable {
         ResumabilityRequestPendingNotResumable
-      } else if length(xs: interrupted_calls) > 0 {
+      } else if std.algebra.length(xs: interrupted_calls) > 0 {
         ResumabilityRequestPendingInterrupted { interrupted_calls: interrupted_calls }
       } else {
         ResumabilityResumable
@@ -397,9 +384,9 @@ fn session_recovery_resumability(recovery: SessionRecovery) -> SessionResumabili
 }
 
 type SessionRecoveryEvent
-  = RecoveryEventNeeded { cause: String, round: Int, interrupted_calls: List<String> }
-  | RecoveryEventRequestPending { cause: RequestPendingCause, round: Int, interrupted_calls: List<String>, since: EpochSecs, resumable: Bool }
-  | RecoveryEventRequestRedelivered { round: Int, at: EpochSecs }
+  = RecoveryEventNeeded { cause: String, round: Int, interrupted_calls: std.types.List<String> }
+  | RecoveryEventRequestPending { cause: RequestPendingCause, round: Int, interrupted_calls: std.types.List<String>, since: std.types.EpochSecs, resumable: Bool }
+  | RecoveryEventRequestRedelivered { round: Int, at: std.types.EpochSecs }
   | RecoveryEventCompleted
   | RecoveryEventResumed
   | RecoveryEventOther
@@ -410,59 +397,59 @@ type SessionInt
   | SessionIntMalformed { mismatch: String }
 
 type SessionEpoch
-  = SessionEpochRead { value: EpochSecs }
+  = SessionEpochRead { value: std.types.EpochSecs }
   | SessionEpochMalformed { mismatch: String }
 
-fn session_epoch_member(v: JsonValue, key: String) -> SessionEpoch {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: found } =>
+fn session_epoch_member(v: extdeps.languages.json.emit.JsonValue, key: String) -> SessionEpoch {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: found } =>
       match found {
-        JsonNumber { lexeme: l } =>
-          match parse_int(text: serialize_json(v: JsonNumber { lexeme: l })) {
-            Present { value: n } => if n >= 0 { SessionEpochRead { value: n } } else { SessionEpochMalformed { mismatch: join([key, " is negative: ", to_string(value: n)], "") } }
-            Absent => SessionEpochMalformed { mismatch: join(["member ", key, " is not an integer"], "") }
+        extdeps.languages.json.emit.JsonNumber { lexeme: l } =>
+          match parse_int(text: extdeps.languages.json.emit.serialize_json(v: (extdeps.languages.json.emit.JsonNumber { lexeme: l }))) {
+            std.optional.Present { value: n } => if n >= 0 { SessionEpochRead { value: n } } else { SessionEpochMalformed { mismatch: join([key, " is negative: ", to_string(value: n)], "") } }
+            std.optional.Absent => SessionEpochMalformed { mismatch: join(["member ", key, " is not an integer"], "") }
           }
-        JsonNull => SessionEpochMalformed { mismatch: join([key, " is null, not an epoch second"], "") }
-        JsonBool { value: _ } => SessionEpochMalformed { mismatch: join([key, " is a boolean, not an epoch second"], "") }
-        JsonString { value: _ } => SessionEpochMalformed { mismatch: join([key, " is a string, not an epoch second"], "") }
-        JsonArray { elements: _ } => SessionEpochMalformed { mismatch: join([key, " is an array, not an epoch second"], "") }
-        JsonObject { members: _ } => SessionEpochMalformed { mismatch: join([key, " is an object, not an epoch second"], "") }
+        extdeps.languages.json.emit.JsonNull => SessionEpochMalformed { mismatch: join([key, " is null, not an epoch second"], "") }
+        extdeps.languages.json.emit.JsonBool { value: _ } => SessionEpochMalformed { mismatch: join([key, " is a boolean, not an epoch second"], "") }
+        extdeps.languages.json.emit.JsonString { value: _ } => SessionEpochMalformed { mismatch: join([key, " is a string, not an epoch second"], "") }
+        extdeps.languages.json.emit.JsonArray { elements: _ } => SessionEpochMalformed { mismatch: join([key, " is an array, not an epoch second"], "") }
+        extdeps.languages.json.emit.JsonObject { members: _ } => SessionEpochMalformed { mismatch: join([key, " is an object, not an epoch second"], "") }
       }
-    JsonMemberAbsent => SessionEpochMalformed { mismatch: join(["member ", key, " is absent"], "") }
-    JsonMemberDuplicated { count: _ } => SessionEpochMalformed { mismatch: join(["member ", key, " appears more than once"], "") }
-    JsonMemberNotAnObject => SessionEpochMalformed { mismatch: join(["the value carrying member ", key, " is not an object"], "") }
+    extdeps.languages.json.parse.JsonMemberAbsent => SessionEpochMalformed { mismatch: join(["member ", key, " is absent"], "") }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => SessionEpochMalformed { mismatch: join(["member ", key, " appears more than once"], "") }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => SessionEpochMalformed { mismatch: join(["the value carrying member ", key, " is not an object"], "") }
   }
 }
 
-fn session_int_member(v: JsonValue, key: String) -> SessionInt {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: found } =>
+fn session_int_member(v: extdeps.languages.json.emit.JsonValue, key: String) -> SessionInt {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: found } =>
       match found {
-        JsonNumber { lexeme: l } =>
-          match parse_int(text: serialize_json(v: JsonNumber { lexeme: l })) {
-            Present { value: n } => SessionIntFound { value: n }
-            Absent => SessionIntMalformed { mismatch: join(["member ", key, " is not an integer"], "") }
+        extdeps.languages.json.emit.JsonNumber { lexeme: l } =>
+          match parse_int(text: extdeps.languages.json.emit.serialize_json(v: (extdeps.languages.json.emit.JsonNumber { lexeme: l }))) {
+            std.optional.Present { value: n } => SessionIntFound { value: n }
+            std.optional.Absent => SessionIntMalformed { mismatch: join(["member ", key, " is not an integer"], "") }
           }
-        JsonNull => SessionIntMalformed { mismatch: join(["member ", key, " is null, not an integer"], "") }
-        JsonBool { value: _ } => SessionIntMalformed { mismatch: join(["member ", key, " is a boolean, not an integer"], "") }
-        JsonString { value: _ } => SessionIntMalformed { mismatch: join(["member ", key, " is a string, not an integer"], "") }
-        JsonArray { elements: _ } => SessionIntMalformed { mismatch: join(["member ", key, " is an array, not an integer"], "") }
-        JsonObject { members: _ } => SessionIntMalformed { mismatch: join(["member ", key, " is an object, not an integer"], "") }
+        extdeps.languages.json.emit.JsonNull => SessionIntMalformed { mismatch: join(["member ", key, " is null, not an integer"], "") }
+        extdeps.languages.json.emit.JsonBool { value: _ } => SessionIntMalformed { mismatch: join(["member ", key, " is a boolean, not an integer"], "") }
+        extdeps.languages.json.emit.JsonString { value: _ } => SessionIntMalformed { mismatch: join(["member ", key, " is a string, not an integer"], "") }
+        extdeps.languages.json.emit.JsonArray { elements: _ } => SessionIntMalformed { mismatch: join(["member ", key, " is an array, not an integer"], "") }
+        extdeps.languages.json.emit.JsonObject { members: _ } => SessionIntMalformed { mismatch: join(["member ", key, " is an object, not an integer"], "") }
       }
-    JsonMemberAbsent => SessionIntMalformed { mismatch: join(["member ", key, " is absent"], "") }
-    JsonMemberDuplicated { count: _ } => SessionIntMalformed { mismatch: join(["member ", key, " appears more than once"], "") }
-    JsonMemberNotAnObject => SessionIntMalformed { mismatch: join(["the value carrying member ", key, " is not a JSON object"], "") }
+    extdeps.languages.json.parse.JsonMemberAbsent => SessionIntMalformed { mismatch: join(["member ", key, " is absent"], "") }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => SessionIntMalformed { mismatch: join(["member ", key, " appears more than once"], "") }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => SessionIntMalformed { mismatch: join(["the value carrying member ", key, " is not a JSON object"], "") }
   }
 }
 
-fn session_string_elements(es: List<JsonValue>) -> SessionIds {
+fn session_string_elements(es: std.types.List<extdeps.languages.json.emit.JsonValue>) -> SessionIds {
   session_ids_combine(parts: es |> map(c => match c {
-    JsonString { value: id } => SessionIdsRead { ids: [id] }
-    JsonNull => SessionIdsMalformed { mismatch: "an interrupted_calls entry is null, not a string" }
-    JsonBool { value: _ } => SessionIdsMalformed { mismatch: "an interrupted_calls entry is a boolean, not a string" }
-    JsonNumber { lexeme: _ } => SessionIdsMalformed { mismatch: "an interrupted_calls entry is a number, not a string" }
-    JsonArray { elements: _ } => SessionIdsMalformed { mismatch: "an interrupted_calls entry is an array, not a string" }
-    JsonObject { members: _ } => SessionIdsMalformed { mismatch: "an interrupted_calls entry is an object, not a string" }
+    extdeps.languages.json.emit.JsonString { value: id } => SessionIdsRead { ids: [id] }
+    extdeps.languages.json.emit.JsonNull => SessionIdsMalformed { mismatch: "an interrupted_calls entry is null, not a string" }
+    extdeps.languages.json.emit.JsonBool { value: _ } => SessionIdsMalformed { mismatch: "an interrupted_calls entry is a boolean, not a string" }
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => SessionIdsMalformed { mismatch: "an interrupted_calls entry is a number, not a string" }
+    extdeps.languages.json.emit.JsonArray { elements: _ } => SessionIdsMalformed { mismatch: "an interrupted_calls entry is an array, not a string" }
+    extdeps.languages.json.emit.JsonObject { members: _ } => SessionIdsMalformed { mismatch: "an interrupted_calls entry is an object, not a string" }
   }))
 }
 
@@ -470,35 +457,35 @@ type SessionBool
   = SessionBoolFound { value: Bool }
   | SessionBoolMalformed { mismatch: String }
 
-fn session_bool_member(v: JsonValue, key: String) -> SessionBool {
-  match json_object_unique_member(v: v, key: key) {
-    JsonMemberFound { value: found } =>
+fn session_bool_member(v: extdeps.languages.json.emit.JsonValue, key: String) -> SessionBool {
+  match extdeps.languages.json.parse.json_object_unique_member(v: v, key: key) {
+    extdeps.languages.json.parse.JsonMemberFound { value: found } =>
       match found {
-        JsonBool { value: b } => SessionBoolFound { value: b }
-        JsonNull => SessionBoolMalformed { mismatch: join(["member ", key, " is null, not a boolean"], "") }
-        JsonNumber { lexeme: _ } => SessionBoolMalformed { mismatch: join(["member ", key, " is a number, not a boolean"], "") }
-        JsonString { value: _ } => SessionBoolMalformed { mismatch: join(["member ", key, " is a string, not a boolean"], "") }
-        JsonArray { elements: _ } => SessionBoolMalformed { mismatch: join(["member ", key, " is an array, not a boolean"], "") }
-        JsonObject { members: _ } => SessionBoolMalformed { mismatch: join(["member ", key, " is an object, not a boolean"], "") }
+        extdeps.languages.json.emit.JsonBool { value: b } => SessionBoolFound { value: b }
+        extdeps.languages.json.emit.JsonNull => SessionBoolMalformed { mismatch: join(["member ", key, " is null, not a boolean"], "") }
+        extdeps.languages.json.emit.JsonNumber { lexeme: _ } => SessionBoolMalformed { mismatch: join(["member ", key, " is a number, not a boolean"], "") }
+        extdeps.languages.json.emit.JsonString { value: _ } => SessionBoolMalformed { mismatch: join(["member ", key, " is a string, not a boolean"], "") }
+        extdeps.languages.json.emit.JsonArray { elements: _ } => SessionBoolMalformed { mismatch: join(["member ", key, " is an array, not a boolean"], "") }
+        extdeps.languages.json.emit.JsonObject { members: _ } => SessionBoolMalformed { mismatch: join(["member ", key, " is an object, not a boolean"], "") }
       }
-    JsonMemberAbsent => SessionBoolMalformed { mismatch: join(["member ", key, " is absent"], "") }
-    JsonMemberDuplicated { count: _ } => SessionBoolMalformed { mismatch: join(["member ", key, " appears more than once"], "") }
-    JsonMemberNotAnObject => SessionBoolMalformed { mismatch: join(["the value carrying member ", key, " is not an object"], "") }
+    extdeps.languages.json.parse.JsonMemberAbsent => SessionBoolMalformed { mismatch: join(["member ", key, " is absent"], "") }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => SessionBoolMalformed { mismatch: join(["member ", key, " appears more than once"], "") }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => SessionBoolMalformed { mismatch: join(["the value carrying member ", key, " is not an object"], "") }
   }
 }
 
-fn session_needed_event_of(doc: JsonValue) -> SessionRecoveryEvent {
+fn session_needed_event_of(doc: extdeps.languages.json.emit.JsonValue) -> SessionRecoveryEvent {
   match session_int_member(v: doc, key: "round") {
     SessionIntMalformed { mismatch: m } => RecoveryEventMalformed { mismatch: join(["turn.recovery_needed: ", m], "") }
     SessionIntFound { value: round } =>
-      match json_field_string(obj: doc, key: "cause") {
-        FieldAbsent => RecoveryEventMalformed { mismatch: "turn.recovery_needed: member cause is absent" }
-        FieldMalformed { cause: m } => RecoveryEventMalformed { mismatch: join(["turn.recovery_needed: ", m], "") }
-        FieldRead { value: cause } =>
+      match extdeps.languages.json.parse.json_field_string(obj: doc, key: "cause") {
+        extdeps.languages.json.parse.FieldAbsent => RecoveryEventMalformed { mismatch: "turn.recovery_needed: member cause is absent" }
+        extdeps.languages.json.parse.FieldMalformed { cause: m } => RecoveryEventMalformed { mismatch: join(["turn.recovery_needed: ", m], "") }
+        extdeps.languages.json.parse.FieldRead { value: cause } =>
           match session_member_elements(v: doc, key: "interrupted_calls") {
-            FieldMalformed { cause: m } => RecoveryEventMalformed { mismatch: join(["turn.recovery_needed: ", m], "") }
-            FieldAbsent => RecoveryEventMalformed { mismatch: "turn.recovery_needed: member interrupted_calls is absent" }
-            FieldRead { value: es } =>
+            extdeps.languages.json.parse.FieldMalformed { cause: m } => RecoveryEventMalformed { mismatch: join(["turn.recovery_needed: ", m], "") }
+            extdeps.languages.json.parse.FieldAbsent => RecoveryEventMalformed { mismatch: "turn.recovery_needed: member interrupted_calls is absent" }
+            extdeps.languages.json.parse.FieldRead { value: es } =>
               match session_string_elements(es: es) {
                 SessionIdsMalformed { mismatch: m } => RecoveryEventMalformed { mismatch: join(["turn.recovery_needed: ", m], "") }
                 SessionIdsRead { ids: ids } => RecoveryEventNeeded { cause: cause, round: round, interrupted_calls: ids }
@@ -509,7 +496,7 @@ fn session_needed_event_of(doc: JsonValue) -> SessionRecoveryEvent {
 }
 
 
-fn session_request_pending_event_of(doc: JsonValue) -> SessionRecoveryEvent {
+fn session_request_pending_event_of(doc: extdeps.languages.json.emit.JsonValue) -> SessionRecoveryEvent {
   match session_needed_event_of(doc: doc) {
     RecoveryEventMalformed { mismatch: m } => RecoveryEventMalformed { mismatch: join(["turn.request_pending (read as a recovery event): ", m], "") }
     RecoveryEventNeeded { cause: _, round, interrupted_calls } =>
@@ -519,22 +506,22 @@ fn session_request_pending_event_of(doc: JsonValue) -> SessionRecoveryEvent {
           match session_bool_member(v: doc, key: "resumable") {
             SessionBoolMalformed { mismatch: m } => RecoveryEventMalformed { mismatch: join(["turn.request_pending: ", m], "") }
             SessionBoolFound { value: resumable } =>
-              match json_field_string(obj: doc, key: "cause_class") {
-                FieldAbsent =>
-                  match json_field_string(obj: doc, key: "cause") {
-                    FieldAbsent => RecoveryEventMalformed { mismatch: "turn.request_pending: member cause_class is absent and no legacy cause text to derive it from" }
-                    FieldMalformed { cause: m } => RecoveryEventMalformed { mismatch: join(["turn.request_pending legacy cause text: ", m], "") }
-                    FieldRead { value: cause_text } =>
+              match extdeps.languages.json.parse.json_field_string(obj: doc, key: "cause_class") {
+                extdeps.languages.json.parse.FieldAbsent =>
+                  match extdeps.languages.json.parse.json_field_string(obj: doc, key: "cause") {
+                    extdeps.languages.json.parse.FieldAbsent => RecoveryEventMalformed { mismatch: "turn.request_pending: member cause_class is absent and no legacy cause text to derive it from" }
+                    extdeps.languages.json.parse.FieldMalformed { cause: m } => RecoveryEventMalformed { mismatch: join(["turn.request_pending legacy cause text: ", m], "") }
+                    extdeps.languages.json.parse.FieldRead { value: cause_text } =>
                       match request_pending_cause_of_legacy_text(text: cause_text) {
-                        Absent => RecoveryEventMalformed { mismatch: join(["turn.request_pending: the legacy cause text carries no recognized cause anchor (no \"answered 503/502/429\", no \"drew no response at all\"): ", cause_text], "") }
-                        Present { value: derived } => RecoveryEventRequestPending { cause: derived, round: round, interrupted_calls: interrupted_calls, since: since, resumable: resumable }
+                        std.optional.Absent => RecoveryEventMalformed { mismatch: join(["turn.request_pending: the legacy cause text carries no recognized cause anchor (no \"answered 503/502/429\", no \"drew no response at all\"): ", cause_text], "") }
+                        std.optional.Present { value: derived } => RecoveryEventRequestPending { cause: derived, round: round, interrupted_calls: interrupted_calls, since: since, resumable: resumable }
                       }
                   }
-                FieldMalformed { cause: m } => RecoveryEventMalformed { mismatch: join(["turn.request_pending: ", m], "") }
-                FieldRead { value: wire } =>
+                extdeps.languages.json.parse.FieldMalformed { cause: m } => RecoveryEventMalformed { mismatch: join(["turn.request_pending: ", m], "") }
+                extdeps.languages.json.parse.FieldRead { value: wire } =>
                   match request_pending_cause_of_wire(wire: wire) {
-                    Absent => RecoveryEventMalformed { mismatch: join(["turn.request_pending: cause_class '", wire, "' is not a known request-pending cause"], "") }
-                    Present { value: typed } => RecoveryEventRequestPending { cause: typed, round: round, interrupted_calls: interrupted_calls, since: since, resumable: resumable }
+                    std.optional.Absent => RecoveryEventMalformed { mismatch: join(["turn.request_pending: cause_class '", wire, "' is not a known request-pending cause"], "") }
+                    std.optional.Present { value: typed } => RecoveryEventRequestPending { cause: typed, round: round, interrupted_calls: interrupted_calls, since: since, resumable: resumable }
                   }
               }
           }
@@ -544,17 +531,17 @@ fn session_request_pending_event_of(doc: JsonValue) -> SessionRecoveryEvent {
 }
 
 fn session_recovery_event_of_line(line: String) -> SessionRecoveryEvent {
-  match parse_json_document(s: line) {
-    JsonDocumentUnreadable { gap: _ } => RecoveryEventOther
-    JsonDocumentParsed { value: doc } =>
-      match json_field_string(obj: doc, key: "type") {
-        FieldAbsent => RecoveryEventOther
-        FieldMalformed { cause: m } => RecoveryEventMalformed { mismatch: join(["an event line's type: ", m], "") }
-        FieldRead { value: kind } =>
+  match extdeps.languages.json.parse.parse_json_document(s: line) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => RecoveryEventOther
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match extdeps.languages.json.parse.json_field_string(obj: doc, key: "type") {
+        extdeps.languages.json.parse.FieldAbsent => RecoveryEventOther
+        extdeps.languages.json.parse.FieldMalformed { cause: m } => RecoveryEventMalformed { mismatch: join(["an event line's type: ", m], "") }
+        extdeps.languages.json.parse.FieldRead { value: kind } =>
           match session_lifecycle_event_type_spelled(spelled: w => w == kind) {
-            Absent =>
+            std.optional.Absent =>
               if kind == "turn.completed" { RecoveryEventCompleted } else { RecoveryEventOther }
-            Present { value: lifecycle } =>
+            std.optional.Present { value: lifecycle } =>
               match lifecycle {
                 LifecycleResumed => RecoveryEventResumed
                 LifecycleRequestPending => session_request_pending_event_of(doc: doc)
@@ -575,29 +562,29 @@ fn session_recovery_event_of_line(line: String) -> SessionRecoveryEvent {
 }
 
 fn session_recovery_of_stream(content: String) -> SessionRecovery {
-  session_recovery_of_events(lines: split(s: content, delimiter: "\n") |> filter(l => trim(l) != ""))
+  session_recovery_of_events(lines: split(s: content, delimiter: "\n") |> filter(l => std.algebra.trim(l) != ""))
 }
 
-fn session_recovery_of_events(lines: List<String>) -> SessionRecovery {
+fn session_recovery_of_events(lines: std.types.List<String>) -> SessionRecovery {
   let events = lines |> map(l => session_recovery_event_of_line(line: l))
   let malformed = events |> flat_map(e => match e {
     RecoveryEventMalformed { mismatch } => [mismatch]
-    RecoveryEventNeeded { cause: _, round: _, interrupted_calls: _ } => [] as List<String>
-    RecoveryEventRequestPending { cause: _, round: _, interrupted_calls: _, since: _, resumable: _ } => [] as List<String>
-    RecoveryEventRequestRedelivered { round: _, at: _ } => [] as List<String>
-    RecoveryEventCompleted => [] as List<String>
-    RecoveryEventResumed => [] as List<String>
-    RecoveryEventOther => [] as List<String>
+    RecoveryEventNeeded { cause: _, round: _, interrupted_calls: _ } => [] as std.types.List<String>
+    RecoveryEventRequestPending { cause: _, round: _, interrupted_calls: _, since: _, resumable: _ } => [] as std.types.List<String>
+    RecoveryEventRequestRedelivered { round: _, at: _ } => [] as std.types.List<String>
+    RecoveryEventCompleted => [] as std.types.List<String>
+    RecoveryEventResumed => [] as std.types.List<String>
+    RecoveryEventOther => [] as std.types.List<String>
   })
   match malformed.first() {
-    Present { value: mismatch } => SessionRecoveryMalformed { mismatch: mismatch }
-    Absent => session_recovery_of_read_events(events: events)
+    std.optional.Present { value: mismatch } => SessionRecoveryMalformed { mismatch: mismatch }
+    std.optional.Absent => session_recovery_of_read_events(events: events)
   }
 }
 
 type SessionRecoveryScan {
   pending: SessionRecoveryEvent?
-  s3_causes: List<String>
+  s3_causes: std.types.List<String>
   s3_resumed: Int
   redelivered: Int
 }
@@ -606,14 +593,14 @@ fn session_recovery_scan_step(acc: SessionRecoveryScan, e: SessionRecoveryEvent)
   match e {
     RecoveryEventNeeded { cause, round, interrupted_calls } =>
       SessionRecoveryScan {
-        pending: Present { value: RecoveryEventNeeded { cause: cause, round: round, interrupted_calls: interrupted_calls } },
+        pending: std.optional.Present { value: RecoveryEventNeeded { cause: cause, round: round, interrupted_calls: interrupted_calls } },
         s3_causes: concat(acc.s3_causes, [cause]),
         s3_resumed: acc.s3_resumed,
         redelivered: acc.redelivered,
       }
     RecoveryEventRequestPending { cause, round, interrupted_calls, since, resumable } =>
       SessionRecoveryScan {
-        pending: Present { value: RecoveryEventRequestPending { cause: cause, round: round, interrupted_calls: interrupted_calls, since: since, resumable: resumable } },
+        pending: std.optional.Present { value: RecoveryEventRequestPending { cause: cause, round: round, interrupted_calls: interrupted_calls, since: since, resumable: resumable } },
         s3_causes: acc.s3_causes,
         s3_resumed: acc.s3_resumed,
         redelivered: acc.redelivered,
@@ -623,7 +610,7 @@ fn session_recovery_scan_step(acc: SessionRecoveryScan, e: SessionRecoveryEvent)
     RecoveryEventCompleted => SessionRecoveryScan { pending: none, s3_causes: acc.s3_causes, s3_resumed: acc.s3_resumed, redelivered: acc.redelivered }
     RecoveryEventResumed => SessionRecoveryScan {
       pending: match acc.pending {
-        Present { value: RecoveryEventNeeded { cause: _, round: _, interrupted_calls: _ } } => none
+        std.optional.Present { value: RecoveryEventNeeded { cause: _, round: _, interrupted_calls: _ } } => none
         _ => acc.pending
       },
       s3_causes: acc.s3_causes,
@@ -635,11 +622,11 @@ fn session_recovery_scan_step(acc: SessionRecoveryScan, e: SessionRecoveryEvent)
   }
 }
 
-fn session_recovery_of_read_events(events: List<SessionRecoveryEvent>) -> SessionRecovery {
+fn session_recovery_of_read_events(events: std.types.List<SessionRecoveryEvent>) -> SessionRecovery {
   let scan = fold(events, init: SessionRecoveryScan { pending: none, s3_causes: [], s3_resumed: 0, redelivered: 0 }, f: (acc, e) => session_recovery_scan_step(acc: acc, e: e))
   match scan.pending {
-    Absent => SessionRecoveryNone
-    Present { value: latest } =>
+    std.optional.Absent => SessionRecoveryNone
+    std.optional.Present { value: latest } =>
       match latest {
         RecoveryEventNeeded { cause: _, round, interrupted_calls } =>
           SessionRecoveryPending { causes: scan.s3_causes, resumes_made: scan.s3_resumed, wakes_made: scan.s3_resumed + scan.redelivered, interrupted_calls: interrupted_calls, resume_round: round }
@@ -662,51 +649,51 @@ fn session_recovery_of_read_events(events: List<SessionRecoveryEvent>) -> Sessio
   }
 }
 
-fn session_request_pending_since_for(events: List<SessionRecoveryEvent>, round: Int) -> EpochSecs? {
+fn session_request_pending_since_for(events: std.types.List<SessionRecoveryEvent>, round: Int) -> std.types.EpochSecs? {
   let sinces = events |> flat_map(e => match e {
     RecoveryEventRequestPending { cause: _, round: r, interrupted_calls: _, since, resumable: _ } => if r == round { [since] } else { [] }
     _ => []
   })
   fold(sinces, init: none, f: fn(acc, x) {
     match acc {
-      Present { value: v } => if x < v { Present { value: x } } else { Present { value: v } }
-      Absent => Present { value: x }
+      std.optional.Present { value: v } => if x < v { std.optional.Present { value: x } } else { std.optional.Present { value: v } }
+      std.optional.Absent => std.optional.Present { value: x }
     }
   })
 }
 
-fn session_request_redelivery_stamps_for(events: List<SessionRecoveryEvent>, round: Int) -> List<EpochSecs> {
+fn session_request_redelivery_stamps_for(events: std.types.List<SessionRecoveryEvent>, round: Int) -> std.types.List<std.types.EpochSecs> {
   events |> flat_map(e => match e {
     RecoveryEventRequestRedelivered { round: r, at } => if r == round { [at] } else { [] }
     _ => []
   })
 }
 
-fn session_request_redeliveries_for(events: List<SessionRecoveryEvent>, round: Int) -> Int {
+fn session_request_redeliveries_for(events: std.types.List<SessionRecoveryEvent>, round: Int) -> Int {
   session_request_redelivery_stamps_for(events: events, round: round) |> count()
 }
 
-fn session_latest_instant(instants: List<EpochSecs>) -> EpochSecs? {
+fn session_latest_instant(instants: std.types.List<std.types.EpochSecs>) -> std.types.EpochSecs? {
   fold(instants, init: none, f: fn(acc, x) {
     match acc {
-      Present { value: v } => if v < x { Present { value: x } } else { Present { value: v } }
-      Absent => Present { value: x }
+      std.optional.Present { value: v } => if v < x { std.optional.Present { value: x } } else { std.optional.Present { value: v } }
+      std.optional.Absent => std.optional.Present { value: x }
     }
   })
 }
 
-fn session_request_pending_recovery(events: List<SessionRecoveryEvent>, cause: RequestPendingCause, round: Int, interrupted_calls: List<String>, resumable: Bool, wakes_made: Int) -> SessionRecovery {
+fn session_request_pending_recovery(events: std.types.List<SessionRecoveryEvent>, cause: RequestPendingCause, round: Int, interrupted_calls: std.types.List<String>, resumable: Bool, wakes_made: Int) -> SessionRecovery {
   let stamps = session_request_redelivery_stamps_for(events: events, round: round)
   match session_request_pending_since_for(events: events, round: round) {
-    Absent => SessionRecoveryMalformed { mismatch: join(["turn.request_pending round ", to_string(value: round), " stands with no readable since"], "") }
-    Present { value: window } => SessionRecoveryRequestPending {
+    std.optional.Absent => SessionRecoveryMalformed { mismatch: join(["turn.request_pending round ", to_string(value: round), " stands with no readable since"], "") }
+    std.optional.Present { value: window } => SessionRecoveryRequestPending {
       cause: cause,
       since: window,
       re_deliveries: session_request_redeliveries_for(events: events, round: round),
       wakes_made: wakes_made,
       last_delivery_at: match session_latest_instant(instants: stamps) {
-        Present { value: latest } => latest
-        Absent => window
+        std.optional.Present { value: latest } => latest
+        std.optional.Absent => window
       },
       resumable: resumable,
       interrupted_calls: interrupted_calls,
@@ -715,18 +702,18 @@ fn session_request_pending_recovery(events: List<SessionRecoveryEvent>, cause: R
   }
 }
 
-fn session_request_redeliveries_of(lines: List<String>, round: Int) -> Int {
+fn session_request_redeliveries_of(lines: std.types.List<String>, round: Int) -> Int {
   session_request_redeliveries_for(events: lines |> map(l => session_recovery_event_of_line(line: l)), round: round)
 }
 
-fn epoch_not_above(instant: EpochSecs, ceiling: EpochSecs) -> EpochSecs {
+fn epoch_not_above(instant: std.types.EpochSecs, ceiling: std.types.EpochSecs) -> std.types.EpochSecs {
   if instant < ceiling { instant } else { ceiling }
 }
 
-fn session_request_pending_since_of(lines: List<String>, round: Int, now: EpochSecs) -> EpochSecs {
+fn session_request_pending_since_of(lines: std.types.List<String>, round: Int, now: std.types.EpochSecs) -> std.types.EpochSecs {
   let events = lines |> map(l => session_recovery_event_of_line(line: l))
   match session_request_pending_since_for(events: events, round: round) {
-    Present { value: window } => epoch_not_above(instant: window, ceiling: now)
-    Absent => now
+    std.optional.Present { value: window } => epoch_not_above(instant: window, ceiling: now)
+    std.optional.Absent => now
   }
 }

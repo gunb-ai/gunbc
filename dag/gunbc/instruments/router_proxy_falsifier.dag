@@ -1,45 +1,16 @@
 module gunbc.instruments.router_proxy_falsifier
 
-import std.nat { Nat, nat_to_decimal_string }
-import std.types { Int, List, String, Bool, NonEmptyStr, Port }
-import std.optional { Optional, Present, Absent }
-import std.algebra { skip, list_append }
-import std.measure { byte_size, token_count }
-import std.decimal { fixed_point_trimmed_wire }
-import std.compiler_entry { CompilerEntryDriver, NativeClaimDriver, NativeClaimReport, NativeClaimTerminal, NativeClaimHeld, NativeClaimNotHeld, NativeClaimNoObservation }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, json_object_members_named, json_field, FieldRead }
-import extdeps.languages.json.emit { JsonValue, JsonString, JsonBool, JsonArray, JsonObject, JsonNumber, json_int, json_string, json_object, json_kv, serialize_json }
-import extdeps.docker.cli_service { DockerCli, SignalHangup }
-import extdeps.container.curlimages_curl { curlimages_curl_8_11_1_image }
-import extdeps.proxy.openresty {
-  NginxDirective, NginxToken, NginxVariable, WorkerProcesses, EventsBlock, HttpBlock, AccessLogOff, ServerBlock, ListenOn, LocationBlock, ExactMatch, PrefixMatch,
-  ClientMaxBodySize, ClientBodyBufferSize, LuaPhaseBlock, AccessPhase, ContentPhase, LogPhase, LuaSharedDict, ListenTlsOn, SslCertificate, SslCertificateKey, nginx_token, nginx_variable, ProxyPassDirective, ProxyPassToHost, ProxyNextUpstreamDirective,
-  ProxyBufferingDirective, ProxyRequestBufferingDirective, render_nginx_directives, openresty_1_27_1_1_image, openresty_image_config_path,
-}
-import gunbc.serving.router_dev_policy { router_dev_comparison_quotes, RouterDevSite, RouterDevConfig, RouterDevConfigRendered, RouterDevConfigRefused, router_dev_config, RouterDevUpstream, RouterUpstreamScheme, UpstreamHttp, UpstreamHttps, AnchorStrataProfile, OwnedCap, NoRetention, RetentionAdmitted, EffortRewriteTo, router_dev_first_party_json, router_dev_first_party, router_dev_retiring_name_conflict, no_effort_rules, RouterDevRetention, RouterDevReplicaNaming, RouterDevReplicaProjected, RouterDevReplicaRefused, router_dev_replica_projection, router_dev_h11_namings, router_dev_h11_naming, router_dev_srv3_namings, router_dev_srv4_namings, RouterDevFirstParty, RouterDevFirstPartyRows, RouterDevFirstPartyRefused, router_dev_first_party_for, router_dev_first_party_refusal, RouterDevHostRoster, router_dev_first_party_for_roster, RouterDevReplicaAnchor }
-import gunbc.serving.serving_layout { host_6ce85c_layout, srv3_layout, srv4_layout, ServingLayoutResult, ServingLayoutConfigured, ServingLayoutRefused, ServingLayoutNoGroups, ServingReplicaConfig, srv3_card_0, srv4_card_0, srv4_card_1, rtx_2000_ada_sm89_card_class, ServingCardRow }
-import gunbc.serving.serving_replica_profile { srv3_qwen4_card_profile, srv_strata_profile_unread }
-import gunbc.serving.strata_names { srv4_strata_names, strata_card_group }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_6ce85c, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_5b57b9 }
-import gunbc.serving.serving_host_memory { ServingMemoryUnread }
-import gunbc.serving.flex_aws_router_rows { flex_aws_read_router_stats, FlexAwsStatsReadOk, FlexAwsStatsRefused }
-import product.fabric.flex_aws_apply { flex_aws_asks, FlexAwsDemandRouter }
-import gunbc.serving.router_proxy_config {
-  RouterProxyConfig, RouterProxyConfigRendered, RouterProxyConfigRefused, router_proxy_config, router_proxy_vocabulary, router_proxy_directives,
-}
 
-data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
+data compiler_pipeline_entry: std.compiler_entry.CompilerEntryDriver = std.compiler_entry.NativeClaimDriver
 
-fn docker() -> NonEmptyStr { "docker" as NonEmptyStr }
-fn fixture_name() -> NonEmptyStr { "gunbc-rpf-fixture" as NonEmptyStr }
-fn router_name() -> NonEmptyStr { "gunbc-rpf-router" as NonEmptyStr }
-fn unreachable_router_name() -> NonEmptyStr { "gunbc-rpf-router-noauthz" as NonEmptyStr }
-fn dev_router_name() -> NonEmptyStr { "gunbc-rpf-dev" as NonEmptyStr }
-fn test_name() -> NonEmptyStr { "gunbc-rpf-test" as NonEmptyStr }
-fn shared_namespace() -> NonEmptyStr { "container:gunbc-rpf-fixture" as NonEmptyStr }
-fn absent_daemon() -> NonEmptyStr { "unix:///nonexistent/gunbc-router-proxy-falsifier.sock" as NonEmptyStr }
+fn docker() -> std.types.NonEmptyStr { "docker" as std.types.NonEmptyStr }
+fn fixture_name() -> std.types.NonEmptyStr { "gunbc-rpf-fixture" as std.types.NonEmptyStr }
+fn router_name() -> std.types.NonEmptyStr { "gunbc-rpf-router" as std.types.NonEmptyStr }
+fn unreachable_router_name() -> std.types.NonEmptyStr { "gunbc-rpf-router-noauthz" as std.types.NonEmptyStr }
+fn dev_router_name() -> std.types.NonEmptyStr { "gunbc-rpf-dev" as std.types.NonEmptyStr }
+fn test_name() -> std.types.NonEmptyStr { "gunbc-rpf-test" as std.types.NonEmptyStr }
+fn shared_namespace() -> std.types.NonEmptyStr { "container:gunbc-rpf-fixture" as std.types.NonEmptyStr }
+fn absent_daemon() -> std.types.NonEmptyStr { "unix:///nonexistent/gunbc-router-proxy-falsifier.sock" as std.types.NonEmptyStr }
 
 fn router_conf_path() -> String { "/tmp/gunbc-rpf-router.conf" }
 fn unreachable_conf_path() -> String { "/tmp/gunbc-rpf-router-noauthz.conf" }
@@ -64,27 +35,27 @@ fn case_of(identity: String, held: Bool, observed: String) -> FalsifierCase {
   FalsifierCase { identity: identity, held: held, observed: observed }
 }
 
-fn text_of(r: RouterProxyConfig) -> String {
-  match r { RouterProxyConfigRendered { text: t } => t RouterProxyConfigRefused { token: _ } => "" }
+fn text_of(r: gunbc.serving.router_proxy_config.RouterProxyConfig) -> String {
+  match r { gunbc.serving.router_proxy_config.RouterProxyConfigRendered { text: t } => t gunbc.serving.router_proxy_config.RouterProxyConfigRefused { token: _ } => "" }
 }
 
-fn tok(text: String) -> NginxToken? { nginx_token(text: text) }
+fn tok(text: String) -> extdeps.proxy.openresty.NginxToken? { extdeps.proxy.openresty.nginx_token(text: text) }
 
-fn fixture_location(path: String, exact: Bool, lines: List<String>) -> List<NginxDirective> {
+fn fixture_location(path: String, exact: Bool, lines: std.types.List<String>) -> std.types.List<extdeps.proxy.openresty.NginxDirective> {
   match tok(text: path) {
-    Present { value: p } => [LocationBlock {
-      matching: if exact { ExactMatch { path: p } } else { PrefixMatch { path: p } },
-      body: [LuaPhaseBlock { phase: ContentPhase, lines: lines }],
+    std.optional.Present { value: p } => [extdeps.proxy.openresty.LocationBlock {
+      matching: if exact { extdeps.proxy.openresty.ExactMatch { path: p } } else { extdeps.proxy.openresty.PrefixMatch { path: p } },
+      body: [extdeps.proxy.openresty.LuaPhaseBlock { phase: extdeps.proxy.openresty.ContentPhase, lines: lines }],
     }]
-    Absent => no_directives()
+    std.optional.Absent => no_directives()
   }
 }
 
-fn echo_lines(name: String) -> List<String> {
+fn echo_lines(name: String) -> std.types.List<String> {
   ["ngx.req.read_body()", "ngx.say('upstream=" + name + " auth=', ngx.var.http_authorization or '', ' body=', ngx.req.get_body_data() or '')"]
 }
 
-fn echo_lines_holding_turn(name: String) -> List<String> {
+fn echo_lines_holding_turn(name: String) -> std.types.List<String> {
   ["ngx.req.read_body()", "if ngx.var.arg_hold then if ngx.var.arg_enter then ngx.say('entered') ngx.flush(true) end ngx.sleep(6) end", "ngx.say('upstream=" + name + " auth=', ngx.var.http_authorization or '', ' body=', ngx.req.get_body_data() or '')"]
 }
 
@@ -94,7 +65,7 @@ fn sse_usage_tail() -> String { "\"prompt_tokens_details\":\{\"cached_tokens\":5
 fn sse_done_frame() -> String { "data: [DONE]" }
 fn sse_stream_text() -> String { sse_content_frame() + "\n\n" + sse_usage_head() + sse_usage_tail() + "\n\n" + sse_done_frame() + "\n\n" }
 
-fn echo_lines_or_sse(name: String) -> List<String> {
+fn echo_lines_or_sse(name: String) -> std.types.List<String> {
   [
     "ngx.req.read_body()",
     "if ngx.var.arg_sse then",
@@ -109,22 +80,22 @@ fn echo_lines_or_sse(name: String) -> List<String> {
   ]
 }
 
-fn tls_fixture_server(port: Port, cert: String, key: String, name: String) -> List<NginxDirective> {
-  match tok(text: "127.0.0.1") { Absent => no_directives() Present { value: host } =>
-  match tok(text: cert) { Absent => no_directives() Present { value: c } =>
-  match tok(text: key) { Absent => no_directives() Present { value: k } =>
-    [ServerBlock { body: concat([ListenTlsOn { address: host, port: port }, SslCertificate { path: c }, SslCertificateKey { path: k }], fixture_location(path: "/", exact: false, lines: echo_lines(name: name))) }]
+fn tls_fixture_server(port: std.types.Port, cert: String, key: String, name: String) -> std.types.List<extdeps.proxy.openresty.NginxDirective> {
+  match tok(text: "127.0.0.1") { std.optional.Absent => no_directives() std.optional.Present { value: host } =>
+  match tok(text: cert) { std.optional.Absent => no_directives() std.optional.Present { value: c } =>
+  match tok(text: key) { std.optional.Absent => no_directives() std.optional.Present { value: k } =>
+    [extdeps.proxy.openresty.ServerBlock { body: concat([extdeps.proxy.openresty.ListenTlsOn { address: host, port: port }, extdeps.proxy.openresty.SslCertificate { path: c }, extdeps.proxy.openresty.SslCertificateKey { path: k }], fixture_location(path: "/", exact: false, lines: echo_lines(name: name))) }]
   } } }
 }
 
-fn fixture_server(port: Port, locations: List<NginxDirective>) -> List<NginxDirective> {
+fn fixture_server(port: std.types.Port, locations: std.types.List<extdeps.proxy.openresty.NginxDirective>) -> std.types.List<extdeps.proxy.openresty.NginxDirective> {
   match tok(text: "127.0.0.1") {
-    Present { value: host } => [ServerBlock { body: concat([ListenOn { address: host, port: port }], locations) }]
-    Absent => no_directives()
+    std.optional.Present { value: host } => [extdeps.proxy.openresty.ServerBlock { body: concat([extdeps.proxy.openresty.ListenOn { address: host, port: port }], locations) }]
+    std.optional.Absent => no_directives()
   }
 }
 
-fn dev_upstreams() -> List<NginxDirective> {
+fn dev_upstreams() -> std.types.List<extdeps.proxy.openresty.NginxDirective> {
   concat(concat(concat(concat(concat(
       fixture_server(port: 19101, locations: fixture_location(path: "/", exact: false, lines: echo_lines_or_sse(name: "a"))),
       tls_fixture_server(port: 19443, cert: "/etc/fake/b.crt", key: "/etc/fake/b.key", name: "b")),
@@ -136,7 +107,7 @@ fn dev_upstreams() -> List<NginxDirective> {
   ))
 }
 
-fn fixture_directives() -> List<NginxDirective> {
+fn fixture_directives() -> std.types.List<extdeps.proxy.openresty.NginxDirective> {
   let authz = fixture_location(path: "/authz", exact: true, lines: [
     "if ngx.var.http_x_deny then return ngx.exit(403) end",
     "ngx.req.read_body()",
@@ -176,18 +147,18 @@ fn fixture_directives() -> List<NginxDirective> {
     "ngx.say('data: two') ngx.say('')",
   ])
   let dict = match tok(text: "seen") {
-    Present { value: n } => [LuaSharedDict { name: n, size: byte_size(count: 1048576) }]
-    Absent => no_directives()
+    std.optional.Present { value: n } => [extdeps.proxy.openresty.LuaSharedDict { name: n, size: std.measure.byte_size(count: 1048576) }]
+    std.optional.Absent => no_directives()
   }
   [
-    WorkerProcesses { count: 1 },
-    EventsBlock,
-    HttpBlock { body: concat(concat(concat(concat(concat([AccessLogOff, ClientMaxBodySize { size: byte_size(count: 16777216) }, ClientBodyBufferSize { size: byte_size(count: 16777216) }], dict), fixture_server(port: 19001, locations: authz)), fixture_server(port: 19002, locations: concat(stream_end, ends))), fixture_server(port: 19003, locations: upstream)), dev_upstreams()) },
+    extdeps.proxy.openresty.WorkerProcesses { count: 1 },
+    extdeps.proxy.openresty.EventsBlock,
+    extdeps.proxy.openresty.HttpBlock { body: concat(concat(concat(concat(concat([extdeps.proxy.openresty.AccessLogOff, extdeps.proxy.openresty.ClientMaxBodySize { size: std.measure.byte_size(count: 16777216) }, extdeps.proxy.openresty.ClientBodyBufferSize { size: std.measure.byte_size(count: 16777216) }], dict), fixture_server(port: 19001, locations: authz)), fixture_server(port: 19002, locations: concat(stream_end, ends))), fixture_server(port: 19003, locations: upstream)), dev_upstreams()) },
   ]
 }
 
-fn curl(arguments: List<String>) -> String {
-  let r = DockerCli.RunRemoved(docker: docker(), network: shared_namespace(), image: curlimages_curl_8_11_1_image, arguments: arguments)
+fn curl(arguments: std.types.List<String>) -> String {
+  let r = extdeps.docker.cli_service.DockerCli.RunRemoved(docker: docker(), network: shared_namespace(), image: extdeps.container.curlimages_curl.curlimages_curl_8_11_1_image, arguments: arguments)
   concat(concat(r.stdout, " exit="), to_string(r.exit_code))
 }
 
@@ -208,40 +179,40 @@ fn ready(port: String) -> String {
 }
 
 fn remove_all() -> Int {
-  let a = DockerCli.RemoveForce(docker: docker(), name: test_name())
-  let b = DockerCli.RemoveForce(docker: docker(), name: router_name())
-  let c = DockerCli.RemoveForce(docker: docker(), name: unreachable_router_name())
-  let e = DockerCli.RemoveForce(docker: docker(), name: dev_router_name())
-  let d = DockerCli.RemoveForce(docker: docker(), name: fixture_name())
+  let a = extdeps.docker.cli_service.DockerCli.RemoveForce(docker: docker(), name: test_name())
+  let b = extdeps.docker.cli_service.DockerCli.RemoveForce(docker: docker(), name: router_name())
+  let c = extdeps.docker.cli_service.DockerCli.RemoveForce(docker: docker(), name: unreachable_router_name())
+  let e = extdeps.docker.cli_service.DockerCli.RemoveForce(docker: docker(), name: dev_router_name())
+  let d = extdeps.docker.cli_service.DockerCli.RemoveForce(docker: docker(), name: fixture_name())
   a.exit_code + b.exit_code + c.exit_code + e.exit_code + d.exit_code
 }
 
-fn destination(name: NonEmptyStr) -> String {
-  concat(concat(name as String, ":"), openresty_image_config_path as String)
+fn destination(name: std.types.NonEmptyStr) -> String {
+  concat(concat(name as String, ":"), extdeps.proxy.openresty.openresty_image_config_path as String)
 }
 
 fn openresty_test(conf_path: String) -> String {
-  let created = DockerCli.Create(docker: docker(), name: test_name(), network: "none" as NonEmptyStr, image: openresty_1_27_1_1_image, command: ["openresty", "-t"])
-  let copied = DockerCli.CopyInto(docker: docker(), source: conf_path, destination: destination(name: test_name()))
-  let ran = DockerCli.StartAttached(docker: docker(), name: test_name())
-  let cleaned = DockerCli.RemoveForce(docker: docker(), name: test_name())
+  let created = extdeps.docker.cli_service.DockerCli.Create(docker: docker(), name: test_name(), network: "none" as std.types.NonEmptyStr, image: extdeps.proxy.openresty.openresty_1_27_1_1_image, command: ["openresty", "-t"])
+  let copied = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: conf_path, destination: destination(name: test_name()))
+  let ran = extdeps.docker.cli_service.DockerCli.StartAttached(docker: docker(), name: test_name())
+  let cleaned = extdeps.docker.cli_service.DockerCli.RemoveForce(docker: docker(), name: test_name())
   concat(concat(concat(concat(ran.stderr, " exit="), to_string(ran.exit_code)), " setup="), to_string(created.exit_code + copied.exit_code + cleaned.exit_code))
 }
 
-fn image_default_command() -> List<String> { [] }
+fn image_default_command() -> std.types.List<String> { [] }
 
-fn start_with(name: NonEmptyStr, network: NonEmptyStr, conf_path: String) -> Int {
-  let created = DockerCli.Create(docker: docker(), name: name, network: network, image: openresty_1_27_1_1_image, command: image_default_command())
-  let copied = DockerCli.CopyInto(docker: docker(), source: conf_path, destination: destination(name: name))
-  let started = DockerCli.Start(docker: docker(), name: name)
+fn start_with(name: std.types.NonEmptyStr, network: std.types.NonEmptyStr, conf_path: String) -> Int {
+  let created = extdeps.docker.cli_service.DockerCli.Create(docker: docker(), name: name, network: network, image: extdeps.proxy.openresty.openresty_1_27_1_1_image, command: image_default_command())
+  let copied = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: conf_path, destination: destination(name: name))
+  let started = extdeps.docker.cli_service.DockerCli.Start(docker: docker(), name: name)
   created.exit_code + copied.exit_code + started.exit_code
 }
 
-fn start_with_command(name: NonEmptyStr, network: NonEmptyStr, conf_path: String, command: List<String>, extras: List<CopyPair>) -> Int {
-  let created = DockerCli.Create(docker: docker(), name: name, network: network, image: openresty_1_27_1_1_image, command: command)
-  let copied = DockerCli.CopyInto(docker: docker(), source: conf_path, destination: destination(name: name))
+fn start_with_command(name: std.types.NonEmptyStr, network: std.types.NonEmptyStr, conf_path: String, command: std.types.List<String>, extras: std.types.List<CopyPair>) -> Int {
+  let created = extdeps.docker.cli_service.DockerCli.Create(docker: docker(), name: name, network: network, image: extdeps.proxy.openresty.openresty_1_27_1_1_image, command: command)
+  let copied = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: conf_path, destination: destination(name: name))
   let extras_copied = copy_all(name: name, extras: extras, acc: 0)
-  let started = DockerCli.Start(docker: docker(), name: name)
+  let started = extdeps.docker.cli_service.DockerCli.Start(docker: docker(), name: name)
   created.exit_code + copied.exit_code + extras_copied + started.exit_code
 }
 
@@ -250,14 +221,14 @@ type CopyPair {
   target: String
 }
 
-fn no_copies() -> List<CopyPair> { [] }
+fn no_copies() -> std.types.List<CopyPair> { [] }
 
-fn copy_all(name: NonEmptyStr, extras: List<CopyPair>, acc: Int) -> Int {
+fn copy_all(name: std.types.NonEmptyStr, extras: std.types.List<CopyPair>, acc: Int) -> Int {
   match first(extras) {
-    Absent => acc
-    Present { value: c } => {
-      let r = DockerCli.CopyInto(docker: docker(), source: c.source, destination: concat(concat(name as String, ":"), c.target))
-      copy_all(name: name, extras: skip(extras, 1), acc: acc + r.exit_code)
+    std.optional.Absent => acc
+    std.optional.Present { value: c } => {
+      let r = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: c.source, destination: concat(concat(name as String, ":"), c.target))
+      copy_all(name: name, extras: std.algebra.skip(extras, 1), acc: acc + r.exit_code)
     }
   }
 }
@@ -266,28 +237,28 @@ fn self_signed(key: String, cert: String, cn: String) -> String {
   "openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=" + cn + " -addext subjectAltName=DNS:" + cn + " -keyout " + key + " -out " + cert + " 2>/dev/null"
 }
 
-fn fixture_command() -> List<String> {
+fn fixture_command() -> std.types.List<String> {
   ["sh", "-c", "mkdir -p /etc/fake && " + self_signed(key: "/etc/fake/b.key", cert: "/etc/fake/b.crt", cn: "fakeb") + " && " + self_signed(key: "/etc/fake/o.key", cert: "/etc/fake/o.crt", cn: "fakeb") + " && exec openresty -g 'daemon off;'"]
 }
 
 fn dev_state_dir() -> String { "/usr/local/openresty/nginx/conf" }
 
-fn dev_router_command() -> List<String> {
+fn dev_router_command() -> std.types.List<String> {
   ["sh", "-c", "mkdir -p " + dev_state_dir() + "/tls && " + self_signed(key: dev_state_dir() + "/tls/key.pem", cert: dev_state_dir() + "/tls/cert.pem", cn: "router") + " && exec openresty -g 'daemon off;'"]
 }
 
-fn dev_site() -> RouterDevSite {
-  RouterDevSite { listen_address: "127.0.0.1", listen_port: 18445, state_dir: dev_state_dir(), model_alias: "flash-next" }
+fn dev_site() -> gunbc.serving.router_dev_policy.RouterDevSite {
+  gunbc.serving.router_dev_policy.RouterDevSite { listen_address: "127.0.0.1", listen_port: 18445, state_dir: dev_state_dir(), model_alias: "flash-next" }
 }
 
-fn dev_config() -> RouterDevConfig { router_dev_config(site: dev_site()) }
+fn dev_config() -> gunbc.serving.router_dev_policy.RouterDevConfig { gunbc.serving.router_dev_policy.router_dev_config(site: dev_site()) }
 
 fn dev_text() -> String {
-  match dev_config() { RouterDevConfigRendered { text: t } => t RouterDevConfigRefused { token: _ } => "" }
+  match dev_config() { gunbc.serving.router_dev_policy.RouterDevConfigRendered { text: t } => t gunbc.serving.router_dev_policy.RouterDevConfigRefused { token: _ } => "" }
 }
 
 fn dev_refusal() -> String {
-  match dev_config() { RouterDevConfigRendered { text: _ } => "" RouterDevConfigRefused { token: k } => concat("dev config refused token ", k) }
+  match dev_config() { gunbc.serving.router_dev_policy.RouterDevConfigRendered { text: _ } => "" gunbc.serving.router_dev_policy.RouterDevConfigRefused { token: k } => concat("dev config refused token ", k) }
 }
 
 fn dev_upstreams_json() -> String { dev_upstreams_json_with(f1: dev_f1_row(cap: "1", extra: ""), r1: dev_r1_row(retain: "1"), h1: dev_h1_row(name: "h1", extra: "")) }
@@ -392,39 +363,39 @@ fn await_models(mark: String, n: Int) -> String {
 
 fn contains(s: String, p: String) -> Bool { string_contains(s: s, pattern: p) }
 
-fn dev_row(name: String, retiring: List<String>) -> RouterDevUpstream {
-  dev_row_retaining(name: name, retiring: retiring, retention: NoRetention)
+fn dev_row(name: String, retiring: std.types.List<String>) -> gunbc.serving.router_dev_policy.RouterDevUpstream {
+  dev_row_retaining(name: name, retiring: retiring, retention: gunbc.serving.router_dev_policy.NoRetention)
 }
 
-fn dev_row_retaining(name: String, retiring: List<String>, retention: RouterDevRetention) -> RouterDevUpstream {
-  RouterDevUpstream { name: name, scheme: UpstreamHttp, host: "127.0.0.1", port: 19101, tls_name: Absent, model: "m", capacity: OwnedCap { turns: 1 }, max_model_len: 0, path_prefix: "", retiring_names: retiring, in_service: true, retention: retention, effort_effects: no_effort_rules(), capacity_rests_on: [] }
+fn dev_row_retaining(name: String, retiring: std.types.List<String>, retention: gunbc.serving.router_dev_policy.RouterDevRetention) -> gunbc.serving.router_dev_policy.RouterDevUpstream {
+  gunbc.serving.router_dev_policy.RouterDevUpstream { name: name, scheme: gunbc.serving.router_dev_policy.UpstreamHttp, host: "127.0.0.1", port: 19101, tls_name: std.optional.Absent, model: "m", capacity: gunbc.serving.router_dev_policy.OwnedCap { turns: 1 }, max_model_len: 0, path_prefix: "", retiring_names: retiring, in_service: true, retention: retention, effort_effects: gunbc.serving.router_dev_policy.no_effort_rules(), capacity_rests_on: [] }
 }
 
-fn shipped_rows_hold(p: fn(List<RouterDevUpstream>) -> Bool) -> Bool {
-  match router_dev_first_party() {
-    RouterDevFirstPartyRows { rows: rs } => p(rs)
-    RouterDevFirstPartyRefused { reason: _ } => false
+fn shipped_rows_hold(p: fn(std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>) -> Bool) -> Bool {
+  match gunbc.serving.router_dev_policy.router_dev_first_party() {
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => p(rs)
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
   }
 }
 
 fn shipped_json_holds(p: fn(String) -> Bool) -> Bool {
-  match router_dev_first_party_json(fp: router_dev_first_party()) {
-    Present { value: j } => p(j)
-    Absent => false
+  match gunbc.serving.router_dev_policy.router_dev_first_party_json(fp: gunbc.serving.router_dev_policy.router_dev_first_party()) {
+    std.optional.Present { value: j } => p(j)
+    std.optional.Absent => false
   }
 }
 
-fn shipped_row_member_is(name: String, key: String, want: JsonValue) -> Bool {
+fn shipped_row_member_is(name: String, key: String, want: extdeps.languages.json.emit.JsonValue) -> Bool {
   shipped_json_holds(p: j => any(row_array(json: j), r => match r {
-    JsonObject { members } => any(json_object_members_named(members: members, key: "name"), n => n == json_string(s: name)) && any(json_object_members_named(members: members, key: key), v => v == want)
+    extdeps.languages.json.emit.JsonObject { members } => any(extdeps.languages.json.parse.json_object_members_named(members: members, key: "name"), n => n == extdeps.languages.json.emit.json_string(s: name)) && any(extdeps.languages.json.parse.json_object_members_named(members: members, key: key), v => v == want)
     _ => false
   }))
 }
 
 fn shipped_row_effort_rule_is(name: String, client: String, to: String) -> Bool {
   shipped_json_holds(p: j => any(row_array(json: j), r => match r {
-    JsonObject { members } => any(json_object_members_named(members: members, key: "name"), n => n == json_string(s: name)) && any(json_object_members_named(members: members, key: "effort_effects"), v => match v {
-      JsonArray { elements } => any(elements, e => e == json_object(members: [json_kv(key: "client", value: json_string(s: client)), json_kv(key: "to", value: json_string(s: to))]))
+    extdeps.languages.json.emit.JsonObject { members } => any(extdeps.languages.json.parse.json_object_members_named(members: members, key: "name"), n => n == extdeps.languages.json.emit.json_string(s: name)) && any(extdeps.languages.json.parse.json_object_members_named(members: members, key: "effort_effects"), v => match v {
+      extdeps.languages.json.emit.JsonArray { elements } => any(elements, e => e == extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "client", value: extdeps.languages.json.emit.json_string(s: client)), extdeps.languages.json.emit.json_kv(key: "to", value: extdeps.languages.json.emit.json_string(s: to))]))
       _ => false
     })
     _ => false
@@ -435,123 +406,123 @@ fn shipped_h11_05_renders_derived_retain_and_cap() -> Bool {
   shipped_rows_hold(p: all_rows => shipped_h11_05_rows_hold(rows: filter(all_rows, u => u.name == "h11-05")))
 }
 
-fn shipped_h11_05_rows_hold(rows: List<RouterDevUpstream>) -> Bool {
+fn shipped_h11_05_rows_hold(rows: std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>) -> Bool {
   count(rows) == 1 && all(rows, u => match u.retention {
-    RetentionAdmitted { conversations: n } => shipped_row_member_is(name: "h11-05", key: "retain", want: json_int(n: n as Int)) && match u.capacity {
-      OwnedCap { turns: t } => shipped_row_member_is(name: "h11-05", key: "cap", want: json_int(n: t as Int))
+    gunbc.serving.router_dev_policy.RetentionAdmitted { conversations: n } => shipped_row_member_is(name: "h11-05", key: "retain", want: extdeps.languages.json.emit.json_int(n: n as Int)) && match u.capacity {
+      gunbc.serving.router_dev_policy.OwnedCap { turns: t } => shipped_row_member_is(name: "h11-05", key: "cap", want: extdeps.languages.json.emit.json_int(n: t as Int))
       _ => false
     }
     _ => false
   })
 }
 
-fn h11_population_with_ungranted() -> List<RouterDevReplicaNaming> {
-  concat(router_dev_h11_namings(), [
-    router_dev_h11_naming(name: "h11-85", port: 18085, bus: "c5", retiring: []),
-    router_dev_h11_naming(name: "h11-87", port: 18087, bus: "c7", retiring: []),
+fn h11_population_with_ungranted() -> std.types.List<gunbc.serving.router_dev_policy.RouterDevReplicaNaming> {
+  concat(gunbc.serving.router_dev_policy.router_dev_h11_namings(), [
+    gunbc.serving.router_dev_policy.router_dev_h11_naming(name: "h11-85", port: 18085, bus: "c5", retiring: []),
+    gunbc.serving.router_dev_policy.router_dev_h11_naming(name: "h11-87", port: 18087, bus: "c7", retiring: []),
   ])
 }
 
-fn h11_retain_text(r: RouterDevRetention) -> String {
+fn h11_retain_text(r: gunbc.serving.router_dev_policy.RouterDevRetention) -> String {
   match r {
-    RetentionAdmitted { conversations: n } => to_string(n as Int)
+    gunbc.serving.router_dev_policy.RetentionAdmitted { conversations: n } => to_string(n as Int)
     _ => "none"
   }
 }
 
-fn h11_projection_summary(layout: ServingLayoutResult, engines: List<RouterDevReplicaNaming>) -> String {
-  match router_dev_replica_projection(host: operator_host_6ce85c, layout: layout, namings: engines) {
-    RouterDevReplicaRefused { reason: r } => concat("REFUSED: ", r)
-    RouterDevReplicaProjected { rows: rs } => fold(rs, init: "", f: (acc, u) => concat(acc, concat(if acc == "" { "" } else { "," }, concat(u.name, concat(":", h11_retain_text(r: u.retention))))))
+fn h11_projection_summary(layout: gunbc.serving.serving_layout.ServingLayoutResult, engines: std.types.List<gunbc.serving.router_dev_policy.RouterDevReplicaNaming>) -> String {
+  match gunbc.serving.router_dev_policy.router_dev_replica_projection(host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, layout: layout, namings: engines) {
+    gunbc.serving.router_dev_policy.RouterDevReplicaRefused { reason: r } => concat("REFUSED: ", r)
+    gunbc.serving.router_dev_policy.RouterDevReplicaProjected { rows: rs } => fold(rs, init: "", f: (acc, u) => concat(acc, concat(if acc == "" { "" } else { "," }, concat(u.name, concat(":", h11_retain_text(r: u.retention))))))
   }
 }
 
 fn h11_summary_is_refused(text: String) -> Bool { contains(s: text, p: "REFUSED: ") }
 
-fn h11_without_one_granted_naming() -> List<RouterDevReplicaNaming> {
+fn h11_without_one_granted_naming() -> std.types.List<gunbc.serving.router_dev_policy.RouterDevReplicaNaming> {
   filter(h11_population_with_ungranted(), e => e.group != "h11-strata@c8")
 }
 
-fn h11_with_a_duplicate_naming() -> List<RouterDevReplicaNaming> {
-  concat(h11_population_with_ungranted(), [router_dev_h11_naming(name: "h11-05b", port: 19081, bus: "85", retiring: [])])
+fn h11_with_a_duplicate_naming() -> std.types.List<gunbc.serving.router_dev_policy.RouterDevReplicaNaming> {
+  concat(h11_population_with_ungranted(), [gunbc.serving.router_dev_policy.router_dev_h11_naming(name: "h11-05b", port: 19081, bus: "85", retiring: [])])
 }
 
-fn h11_refused_layout() -> ServingLayoutResult { ServingLayoutRefused { refusal: ServingLayoutNoGroups } }
+fn h11_refused_layout() -> gunbc.serving.serving_layout.ServingLayoutResult { gunbc.serving.serving_layout.ServingLayoutRefused { refusal: gunbc.serving.serving_layout.ServingLayoutNoGroups } }
 
 fn h11_refused_layout_stops_the_write() -> Bool {
-  match router_dev_first_party_refusal(fp: router_dev_first_party_for(h11: h11_refused_layout(), srv3: srv3_layout, srv4: srv4_layout)) {
-    Present { value: _ } => true
-    Absent => false
+  match gunbc.serving.router_dev_policy.router_dev_first_party_refusal(fp: gunbc.serving.router_dev_policy.router_dev_first_party_for(h11: h11_refused_layout(), srv3: gunbc.serving.serving_layout.srv3_layout, srv4: gunbc.serving.serving_layout.srv4_layout)) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
 fn srv3_projection_summary() -> String {
-  h11_projection_summary(layout: srv3_layout, engines: router_dev_srv3_namings())
+  h11_projection_summary(layout: gunbc.serving.serving_layout.srv3_layout, engines: gunbc.serving.router_dev_policy.router_dev_srv3_namings())
 }
 
 fn srv3_refused_layout_stops_the_write() -> Bool {
-  h11_summary_is_refused(text: h11_projection_summary(layout: h11_refused_layout(), engines: router_dev_srv3_namings()))
+  h11_summary_is_refused(text: h11_projection_summary(layout: h11_refused_layout(), engines: gunbc.serving.router_dev_policy.router_dev_srv3_namings()))
 }
 
 fn srv3_second_replica_without_a_naming_refuses() -> Bool {
-  h11_summary_is_refused(text: h11_projection_summary(layout: srv3_with_a_second_replica(), engines: router_dev_srv3_namings()))
+  h11_summary_is_refused(text: h11_projection_summary(layout: srv3_with_a_second_replica(), engines: gunbc.serving.router_dev_policy.router_dev_srv3_namings()))
 }
 
-fn srv3_with_a_second_replica() -> ServingLayoutResult {
-  match srv3_layout {
-    ServingLayoutConfigured { replicas: rs, unallocated_ram: u, evidence: e } =>
+fn srv3_with_a_second_replica() -> gunbc.serving.serving_layout.ServingLayoutResult {
+  match gunbc.serving.serving_layout.srv3_layout {
+    gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: rs, unallocated_ram: u, evidence: e } =>
       if count(rs) >= 1 {
-        let c = fold(rs, init: ServingReplicaConfig { group: "witness" as NonEmptyStr, devices: [] as List<NonEmptyStr>, memory_max: byte_size(count: 0), swap_max: ServingMemoryUnread { reason: "seed only: every field is replaced from the real replica below" as NonEmptyStr }, retention_budget: byte_size(count: 0), admitted_conversations: 0, active_slots: 0, max_context: token_count(count: 0) }, f: (acc, r) => r)
-        ServingLayoutConfigured { replicas: concat(rs, [ServingReplicaConfig {
-          group: "srv3-strata@unnamed" as NonEmptyStr, devices: c.devices, memory_max: c.memory_max, swap_max: c.swap_max,
+        let c = fold(rs, init: gunbc.serving.serving_layout.ServingReplicaConfig { group: "witness" as std.types.NonEmptyStr, devices: [] as std.types.List<std.types.NonEmptyStr>, memory_max: std.measure.byte_size(count: 0), swap_max: gunbc.serving.serving_host_memory.ServingMemoryUnread { reason: "seed only: every field is replaced from the real replica below" as std.types.NonEmptyStr }, retention_budget: std.measure.byte_size(count: 0), admitted_conversations: 0, active_slots: 0, max_context: std.measure.token_count(count: 0) }, f: (acc, r) => r)
+        gunbc.serving.serving_layout.ServingLayoutConfigured { replicas: concat(rs, [gunbc.serving.serving_layout.ServingReplicaConfig {
+          group: "srv3-strata@unnamed" as std.types.NonEmptyStr, devices: c.devices, memory_max: c.memory_max, swap_max: c.swap_max,
           retention_budget: c.retention_budget, admitted_conversations: c.admitted_conversations,
           active_slots: c.active_slots, max_context: c.max_context,
         }]), unallocated_ram: u, evidence: e }
-      } else { srv3_layout }
-    _ => srv3_layout
+      } else { gunbc.serving.serving_layout.srv3_layout }
+    _ => gunbc.serving.serving_layout.srv3_layout
   }
 }
 
-fn srv3_stale_naming() -> List<RouterDevReplicaNaming> {
-  [RouterDevReplicaNaming { group: "strata-pool", name: "srv3-strata", model: rtx_2000_ada_sm89_card_class.launch.served_model_name as String, effort_effects: [], scheme: UpstreamHttp, port: 18080, tls_name: Absent, anchor: AnchorStrataProfile { profile: srv3_qwen4_card_profile(row: srv3_card_0) }, retiring: [] }]
+fn srv3_stale_naming() -> std.types.List<gunbc.serving.router_dev_policy.RouterDevReplicaNaming> {
+  [gunbc.serving.router_dev_policy.RouterDevReplicaNaming { group: "strata-pool", name: "srv3-strata", model: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class.launch.served_model_name as String, effort_effects: [], scheme: gunbc.serving.router_dev_policy.UpstreamHttp, port: 18080, tls_name: std.optional.Absent, anchor: gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_0) }, retiring: [] }]
 }
 
 fn srv3_naming_for_a_group_nothing_grants() -> Bool {
-  h11_summary_is_refused(text: h11_projection_summary(layout: srv3_layout, engines: srv3_stale_naming()))
+  h11_summary_is_refused(text: h11_projection_summary(layout: gunbc.serving.serving_layout.srv3_layout, engines: srv3_stale_naming()))
 }
 
-fn card_rows_named(rs: List<RouterDevUpstream>, zero: String, one: String) -> Bool {
+fn card_rows_named(rs: std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>, zero: String, one: String) -> Bool {
   count(rs) == 2
     && count(filter(rs, u => u.name == zero && u.port == 18080 && any(u.retiring_names, n => n == "srv3-strata" || n == "srv4-strata"))) == 1
     && count(filter(rs, u => u.name == one && u.port == 18081 && count(u.retiring_names) == 0)) == 1
-    && all(rs, u => match u.scheme { UpstreamHttp => true _ => false })
+    && all(rs, u => match u.scheme { gunbc.serving.router_dev_policy.UpstreamHttp => true _ => false })
 }
 
 fn srv3_one_row_per_card() -> Bool {
-  match router_dev_replica_projection(host: operator_host_srv3, layout: srv3_layout, namings: router_dev_srv3_namings()) {
-    RouterDevReplicaRefused { reason: _ } => false
-    RouterDevReplicaProjected { rows: rs } => card_rows_named(rs: rs, zero: "srv3-strata-0", one: "srv3-strata-1")
+  match gunbc.serving.router_dev_policy.router_dev_replica_projection(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: gunbc.serving.serving_layout.srv3_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv3_namings()) {
+    gunbc.serving.router_dev_policy.RouterDevReplicaRefused { reason: _ } => false
+    gunbc.serving.router_dev_policy.RouterDevReplicaProjected { rows: rs } => card_rows_named(rs: rs, zero: "srv3-strata-0", one: "srv3-strata-1")
   }
 }
 
 fn srv4_one_row_per_card() -> Bool {
-  match router_dev_replica_projection(host: operator_host_srv4, layout: srv4_layout, namings: router_dev_srv4_namings()) {
-    RouterDevReplicaRefused { reason: _ } => false
-    RouterDevReplicaProjected { rows: rs } => card_rows_named(rs: rs, zero: "srv4-strata-0", one: "srv4-strata-1")
+  match gunbc.serving.router_dev_policy.router_dev_replica_projection(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: gunbc.serving.serving_layout.srv4_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv4_namings()) {
+    gunbc.serving.router_dev_policy.RouterDevReplicaRefused { reason: _ } => false
+    gunbc.serving.router_dev_policy.RouterDevReplicaProjected { rows: rs } => card_rows_named(rs: rs, zero: "srv4-strata-0", one: "srv4-strata-1")
   }
 }
 
-fn row_array(json: String) -> List<JsonValue> {
-  match parse_json_document(s: json) {
-    JsonDocumentParsed { value: JsonArray { elements } } => elements
+fn row_array(json: String) -> std.types.List<extdeps.languages.json.emit.JsonValue> {
+  match extdeps.languages.json.parse.parse_json_document(s: json) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: extdeps.languages.json.emit.JsonArray { elements } } => elements
     _ => []
   }
 }
 
 fn row_string_field_count(json: String, key: String, want: String) -> Int {
   count(filter(row_array(json: json), r => match r {
-    JsonObject { members } => any(json_object_members_named(members: members, key: key), v => match v {
-      JsonString { value } => value == want
+    extdeps.languages.json.emit.JsonObject { members } => any(extdeps.languages.json.parse.json_object_members_named(members: members, key: key), v => match v {
+      extdeps.languages.json.emit.JsonString { value } => value == want
       _ => false
     })
     _ => false
@@ -560,8 +531,8 @@ fn row_string_field_count(json: String, key: String, want: String) -> Int {
 
 fn row_bool_field_count(json: String, key: String, want: Bool) -> Int {
   count(filter(row_array(json: json), r => match r {
-    JsonObject { members } => any(json_object_members_named(members: members, key: key), v => match v {
-      JsonBool { value } => value == want
+    extdeps.languages.json.emit.JsonObject { members } => any(extdeps.languages.json.parse.json_object_members_named(members: members, key: key), v => match v {
+      extdeps.languages.json.emit.JsonBool { value } => value == want
       _ => false
     })
     _ => false
@@ -570,7 +541,7 @@ fn row_bool_field_count(json: String, key: String, want: Bool) -> Int {
 
 fn row_key_count(json: String, key: String) -> Int {
   count(filter(row_array(json: json), r => match r {
-    JsonObject { members } => count(json_object_members_named(members: members, key: key)) > 0
+    extdeps.languages.json.emit.JsonObject { members } => count(extdeps.languages.json.parse.json_object_members_named(members: members, key: key)) > 0
     _ => false
   }))
 }
@@ -585,14 +556,14 @@ fn vllm_rows_rewrite_high_to_xhigh() -> Bool {
   shipped_rows_hold(p: all_rows => vllm_rows_hold(vllm: filter(all_rows, u => u.model == "Qwen3.8-Flash-Next")))
 }
 
-fn vllm_rows_hold(vllm: List<RouterDevUpstream>) -> Bool {
+fn vllm_rows_hold(vllm: std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>) -> Bool {
   count(vllm) > 0 && all(vllm, u => any(u.effort_effects, r => r.client == "high" && match r.effect {
-    EffortRewriteTo { value: v } => v == "xhigh"
+    gunbc.serving.router_dev_policy.EffortRewriteTo { value: v } => v == "xhigh"
     _ => false
   }))
 }
 
-fn text_lines(text: String) -> List<String> { split(s: text, delimiter: "\n") }
+fn text_lines(text: String) -> std.types.List<String> { split(s: text, delimiter: "\n") }
 
 fn last_line(text: String) -> String {
   fold(text_lines(text: text), init: "", f: (acc, l) => l)
@@ -607,24 +578,24 @@ fn stats_line(text: String) -> String {
 }
 
 fn rented_unplaceable_for(text: String, model: String) -> Int {
-  match flex_aws_read_router_stats(body: stats_line(text: text), instance_ids: [], model: model as NonEmptyStr) {
-    FlexAwsStatsReadOk { reading: r } => r.unplaceable
-    FlexAwsStatsRefused { cause: _ } => -1
+  match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: stats_line(text: text), instance_ids: [], model: model as std.types.NonEmptyStr) {
+    gunbc.serving.flex_aws_router_rows.FlexAwsStatsReadOk { reading: r } => r.unplaceable
+    gunbc.serving.flex_aws_router_rows.FlexAwsStatsRefused { cause: _ } => -1
   }
 }
 
 fn rented_asks(text: String, model: String) -> Bool {
-  match flex_aws_read_router_stats(body: stats_line(text: text), instance_ids: [], model: model as NonEmptyStr) {
-    FlexAwsStatsReadOk { reading: r } => flex_aws_asks(demand: FlexAwsDemandRouter { router: r, max_cards: 3 })
-    FlexAwsStatsRefused { cause: _ } => false
+  match gunbc.serving.flex_aws_router_rows.flex_aws_read_router_stats(body: stats_line(text: text), instance_ids: [], model: model as std.types.NonEmptyStr) {
+    gunbc.serving.flex_aws_router_rows.FlexAwsStatsReadOk { reading: r } => product.fabric.flex_aws_apply.flex_aws_asks(demand: product.fabric.flex_aws_apply.FlexAwsDemandRouter { router: r, max_cards: 3 })
+    gunbc.serving.flex_aws_router_rows.FlexAwsStatsRefused { cause: _ } => false
   }
 }
 
 fn pending_total(text: String) -> Int {
-  match parse_json_document(s: stats_line(text: text)) {
-    JsonDocumentParsed { value: d } => match json_field(obj: d, key: "pending") {
-      FieldRead { value: p } => match json_field(obj: p, key: "total") {
-        FieldRead { value: JsonNumber { lexeme: _ } } => match parse_int(s: serialize_json(v: match json_field(obj: p, key: "total") { FieldRead { value: v } => v  _ => json_int(n: 0) })) { Present { value: n } => n  Absent => -1 }
+  match extdeps.languages.json.parse.parse_json_document(s: stats_line(text: text)) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: d } => match extdeps.languages.json.parse.json_field(obj: d, key: "pending") {
+      extdeps.languages.json.parse.FieldRead { value: p } => match extdeps.languages.json.parse.json_field(obj: p, key: "total") {
+        extdeps.languages.json.parse.FieldRead { value: extdeps.languages.json.emit.JsonNumber { lexeme: _ } } => match parse_int(s: extdeps.languages.json.emit.serialize_json(v: match extdeps.languages.json.parse.json_field(obj: p, key: "total") { extdeps.languages.json.parse.FieldRead { value: v } => v  _ => extdeps.languages.json.emit.json_int(n: 0) })) { std.optional.Present { value: n } => n  std.optional.Absent => -1 }
         _ => -1
       }
       _ => -1
@@ -633,31 +604,31 @@ fn pending_total(text: String) -> Int {
   }
 }
 
-fn body_doc(text: String, marker: String) -> JsonValue {
+fn body_doc(text: String, marker: String) -> extdeps.languages.json.emit.JsonValue {
   let found = filter(text_lines(text: text), l => contains(s: l, p: marker))
   if count(found) == 1 {
-    match parse_json_document(s: fold(found, init: "", f: (acc, l) => l)) {
-      JsonDocumentParsed { value: v } => v
-      _ => JsonBool { value: false }
+    match extdeps.languages.json.parse.parse_json_document(s: fold(found, init: "", f: (acc, l) => l)) {
+      extdeps.languages.json.parse.JsonDocumentParsed { value: v } => v
+      _ => extdeps.languages.json.emit.JsonBool { value: false }
     }
-  } else { JsonBool { value: false } }
+  } else { extdeps.languages.json.emit.JsonBool { value: false } }
 }
 
-fn doc_members(v: JsonValue, key: String) -> List<JsonValue> {
+fn doc_members(v: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.List<extdeps.languages.json.emit.JsonValue> {
   match v {
-    JsonObject { members } => json_object_members_named(members: members, key: key)
+    extdeps.languages.json.emit.JsonObject { members } => extdeps.languages.json.parse.json_object_members_named(members: members, key: key)
     _ => []
   }
 }
 
-fn literal_json(text: String) -> JsonValue {
-  match parse_json_document(s: text) {
-    JsonDocumentParsed { value: v } => v
-    _ => JsonBool { value: false }
+fn literal_json(text: String) -> extdeps.languages.json.emit.JsonValue {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentParsed { value: v } => v
+    _ => extdeps.languages.json.emit.JsonBool { value: false }
   }
 }
 
-fn member_is(v: JsonValue, key: String, literal: String) -> Bool {
+fn member_is(v: extdeps.languages.json.emit.JsonValue, key: String, literal: String) -> Bool {
   let ms = doc_members(v: v, key: key)
   count(ms) == 1 && all(ms, m => m == literal_json(text: literal))
 }
@@ -672,29 +643,29 @@ fn rented_reports_uncapped_in_flight(text: String) -> Bool {
   count(rs) == 1 && all(rs, r => member_is(v: r, key: "active", literal: "1") && member_is(v: r, key: "cap", literal: "1") && member_is(v: r, key: "full", literal: "false"))
 }
 
-fn model_entries(models: String, model: String) -> List<JsonValue> {
+fn model_entries(models: String, model: String) -> std.types.List<extdeps.languages.json.emit.JsonValue> {
   let doc = body_doc(text: models, marker: "\"data\"")
   let all_entries = fold(doc_members(v: doc, key: "data"), init: row_none(), f: (acc, d) => match d {
-    JsonArray { elements } => list_append(left: acc, right: elements)
+    extdeps.languages.json.emit.JsonArray { elements } => std.algebra.list_append(left: acc, right: elements)
     _ => acc
   })
   filter(all_entries, e => member_is(v: e, key: "id", literal: concat(concat("\"", model), "\"")))
 }
 
-fn row_none() -> List<JsonValue> { [] }
+fn row_none() -> std.types.List<extdeps.languages.json.emit.JsonValue> { [] }
 
 fn aq1_card_facts() -> String { ",\"hourly_usd\":3.6,\"billed_since_unix\":1700000000" }
 
-fn by_route_docs(text: String) -> List<JsonValue> { doc_members(v: body_doc(text: text, marker: "\"usage_all\""), key: "usage_by_route") }
+fn by_route_docs(text: String) -> std.types.List<extdeps.languages.json.emit.JsonValue> { doc_members(v: body_doc(text: text, marker: "\"usage_all\""), key: "usage_by_route") }
 
-fn route_entries(text: String) -> List<JsonValue> {
+fn route_entries(text: String) -> std.types.List<extdeps.languages.json.emit.JsonValue> {
   fold(by_route_docs(text: text), init: row_none(), f: (acc, u) => fold(doc_members(v: u, key: "routes"), init: acc, f: (acc2, rs) => match rs {
-    JsonArray { elements } => list_append(left: acc2, right: elements)
+    extdeps.languages.json.emit.JsonArray { elements } => std.algebra.list_append(left: acc2, right: elements)
     _ => acc2
   }))
 }
 
-fn route_named(text: String, name: String) -> List<JsonValue> {
+fn route_named(text: String, name: String) -> std.types.List<extdeps.languages.json.emit.JsonValue> {
   filter(route_entries(text: text), e => member_is(v: e, key: "name", literal: concat(concat("\"", name), "\"")))
 }
 
@@ -705,9 +676,9 @@ fn route_member_is(text: String, name: String, key: String, literal: String) -> 
 
 fn route_is(text: String, name: String, state: String) -> Bool { route_member_is(text: text, name: name, key: "state", literal: concat(concat("\"", state), "\"")) }
 
-fn int_member(v: JsonValue, key: String) -> Int {
+fn int_member(v: extdeps.languages.json.emit.JsonValue, key: String) -> Int {
   fold(doc_members(v: v, key: key), init: -1, f: (acc, m) => match m {
-    JsonNumber { lexeme: _ } => match parse_int(s: serialize_json(v: m)) { Present { value: n } => n  Absent => -1 }
+    extdeps.languages.json.emit.JsonNumber { lexeme: _ } => match parse_int(s: extdeps.languages.json.emit.serialize_json(v: m)) { std.optional.Present { value: n } => n  std.optional.Absent => -1 }
     _ => -1
   })
 }
@@ -719,10 +690,10 @@ fn route_int(text: String, name: String, key: String) -> Int {
 fn route_spend_holds(text: String, name: String, stop_key: String) -> Bool {
   let stop = if stop_key == "now_unix" { fold(by_route_docs(text: text), init: -1, f: (acc, u) => int_member(v: u, key: "now_unix")) } else { route_int(text: text, name: name, key: stop_key) }
   let since = route_int(text: text, name: name, key: "billed_since_unix")
-  (stop > since) && (since > 0) && route_member_is(text: text, name: name, key: "spend_usd", literal: fixed_point_trimmed_wire(value: (3600000 * (stop - since) + 1800) / 3600, decimals: 6))
+  (stop > since) && (since > 0) && route_member_is(text: text, name: name, key: "spend_usd", literal: std.decimal.fixed_point_trimmed_wire(value: (3600000 * (stop - since) + 1800) / 3600, decimals: 6))
 }
 
-fn price_matches(q: JsonValue, input: String, cached: String, output: String, as_of: String) -> Bool {
+fn price_matches(q: extdeps.languages.json.emit.JsonValue, input: String, cached: String, output: String, as_of: String) -> Bool {
   member_is(v: q, key: "input", literal: input) && member_is(v: q, key: "cached", literal: cached) && member_is(v: q, key: "output", literal: output) && member_is(v: q, key: "as_of", literal: concat(concat("\"", as_of), "\"")) && member_is(v: q, key: "estimated", literal: "true")
 }
 
@@ -740,68 +711,68 @@ fn occurrences(s: String, needle: String) -> Int {
   if needle == "" { 0 } else { count(split(s: s, delimiter: needle)) - 1 }
 }
 
-fn no_directives() -> List<NginxDirective> { [] }
+fn no_directives() -> std.types.List<extdeps.proxy.openresty.NginxDirective> { [] }
 
-fn rows() -> List<NginxDirective> {
-  match router_proxy_vocabulary() {
-    Present { value: v } => router_proxy_directives(v: v, listen_port: 18443, authz_port: 19001, stream_end_port: 19002)
-    Absent => no_directives()
+fn rows() -> std.types.List<extdeps.proxy.openresty.NginxDirective> {
+  match gunbc.serving.router_proxy_config.router_proxy_vocabulary() {
+    std.optional.Present { value: v } => gunbc.serving.router_proxy_config.router_proxy_directives(v: v, listen_port: 18443, authz_port: 19001, stream_end_port: 19002)
+    std.optional.Absent => no_directives()
   }
 }
 
-fn v1_body(ds: List<NginxDirective>) -> List<NginxDirective> {
+fn v1_body(ds: std.types.List<extdeps.proxy.openresty.NginxDirective>) -> std.types.List<extdeps.proxy.openresty.NginxDirective> {
   fold(ds, init: no_directives(), f: (acc, d) => concat(acc, match d {
-    HttpBlock { body: b } => v1_body(ds: b)
-    ServerBlock { body: b } => v1_body(ds: b)
-    LocationBlock { matching: m, body: b } => match m { PrefixMatch { path: _ } => b _ => no_directives() }
+    extdeps.proxy.openresty.HttpBlock { body: b } => v1_body(ds: b)
+    extdeps.proxy.openresty.ServerBlock { body: b } => v1_body(ds: b)
+    extdeps.proxy.openresty.LocationBlock { matching: m, body: b } => match m { extdeps.proxy.openresty.PrefixMatch { path: _ } => b _ => no_directives() }
     _ => no_directives()
   }))
 }
 
-fn is_pass(d: NginxDirective) -> Bool { match d { ProxyPassDirective { target: _, variable: _ } => true _ => false } }
-fn is_fixed_pass(d: NginxDirective) -> Bool { match d { ProxyPassToHost { host: _, port: _, path: _ } => true _ => false } }
-fn is_retry_off(d: NginxDirective) -> Bool { match d { ProxyNextUpstreamDirective { value: _ } => true _ => false } }
-fn is_buffering_off(d: NginxDirective) -> Bool {
-  match d { ProxyBufferingDirective { value: _ } => true ProxyRequestBufferingDirective { value: _ } => true _ => false }
+fn is_pass(d: extdeps.proxy.openresty.NginxDirective) -> Bool { match d { extdeps.proxy.openresty.ProxyPassDirective { target: _, variable: _ } => true _ => false } }
+fn is_fixed_pass(d: extdeps.proxy.openresty.NginxDirective) -> Bool { match d { extdeps.proxy.openresty.ProxyPassToHost { host: _, port: _, path: _ } => true _ => false } }
+fn is_retry_off(d: extdeps.proxy.openresty.NginxDirective) -> Bool { match d { extdeps.proxy.openresty.ProxyNextUpstreamDirective { value: _ } => true _ => false } }
+fn is_buffering_off(d: extdeps.proxy.openresty.NginxDirective) -> Bool {
+  match d { extdeps.proxy.openresty.ProxyBufferingDirective { value: _ } => true extdeps.proxy.openresty.ProxyRequestBufferingDirective { value: _ } => true _ => false }
 }
-fn is_access_hook(d: NginxDirective) -> Bool { match d { LuaPhaseBlock { phase: ph, lines: _ } => match ph { AccessPhase => true _ => false } _ => false } }
-fn is_log_hook(d: NginxDirective) -> Bool { match d { LuaPhaseBlock { phase: ph, lines: _ } => match ph { LogPhase => true _ => false } _ => false } }
+fn is_access_hook(d: extdeps.proxy.openresty.NginxDirective) -> Bool { match d { extdeps.proxy.openresty.LuaPhaseBlock { phase: ph, lines: _ } => match ph { extdeps.proxy.openresty.AccessPhase => true _ => false } _ => false } }
+fn is_log_hook(d: extdeps.proxy.openresty.NginxDirective) -> Bool { match d { extdeps.proxy.openresty.LuaPhaseBlock { phase: ph, lines: _ } => match ph { extdeps.proxy.openresty.LogPhase => true _ => false } _ => false } }
 
-fn token_absent(t: NginxToken?) -> Bool { match t { Absent => true Present { value: _ } => false } }
-fn variable_absent(t: NginxVariable?) -> Bool { match t { Absent => true Present { value: _ } => false } }
+fn token_absent(t: extdeps.proxy.openresty.NginxToken?) -> Bool { match t { std.optional.Absent => true std.optional.Present { value: _ } => false } }
+fn variable_absent(t: extdeps.proxy.openresty.NginxVariable?) -> Bool { match t { std.optional.Absent => true std.optional.Present { value: _ } => false } }
 
 fn unsafe_tokens_are_absent() -> Bool {
-  let quote = token_absent(t: nginx_token(text: "x'; os.execute('x"))
-  let dollar = variable_absent(t: nginx_variable(text: "a$b"))
-  let hash = token_absent(t: nginx_token(text: "x#"))
-  let dash = variable_absent(t: nginx_variable(text: "a-b"))
-  let safe = !token_absent(t: nginx_token(text: "x-seat-permit"))
-  let question = token_absent(t: nginx_token(text: "a?b"))
-  let comma = token_absent(t: nginx_token(text: "a,b"))
-  let equals = token_absent(t: nginx_token(text: "a=b"))
-  let amp = token_absent(t: nginx_token(text: "a&b"))
-  let lt = token_absent(t: nginx_token(text: "a<b"))
-  let pipe = token_absent(t: nginx_token(text: "a|b"))
-  let backtick = token_absent(t: nginx_token(text: "a`b"))
-  let parens = token_absent(t: nginx_token(text: "a(b)"))
-  let digit_head = variable_absent(t: nginx_variable(text: "1abc"))
-  let dot = variable_absent(t: nginx_variable(text: "a.b"))
-  let underscore_ok = !variable_absent(t: nginx_variable(text: "a_b"))
+  let quote = token_absent(t: extdeps.proxy.openresty.nginx_token(text: "x'; os.execute('x"))
+  let dollar = variable_absent(t: extdeps.proxy.openresty.nginx_variable(text: "a$b"))
+  let hash = token_absent(t: extdeps.proxy.openresty.nginx_token(text: "x#"))
+  let dash = variable_absent(t: extdeps.proxy.openresty.nginx_variable(text: "a-b"))
+  let safe = !token_absent(t: extdeps.proxy.openresty.nginx_token(text: "x-seat-permit"))
+  let question = token_absent(t: extdeps.proxy.openresty.nginx_token(text: "a?b"))
+  let comma = token_absent(t: extdeps.proxy.openresty.nginx_token(text: "a,b"))
+  let equals = token_absent(t: extdeps.proxy.openresty.nginx_token(text: "a=b"))
+  let amp = token_absent(t: extdeps.proxy.openresty.nginx_token(text: "a&b"))
+  let lt = token_absent(t: extdeps.proxy.openresty.nginx_token(text: "a<b"))
+  let pipe = token_absent(t: extdeps.proxy.openresty.nginx_token(text: "a|b"))
+  let backtick = token_absent(t: extdeps.proxy.openresty.nginx_token(text: "a`b"))
+  let parens = token_absent(t: extdeps.proxy.openresty.nginx_token(text: "a(b)"))
+  let digit_head = variable_absent(t: extdeps.proxy.openresty.nginx_variable(text: "1abc"))
+  let dot = variable_absent(t: extdeps.proxy.openresty.nginx_variable(text: "a.b"))
+  let underscore_ok = !variable_absent(t: extdeps.proxy.openresty.nginx_variable(text: "a_b"))
   quote && dollar && hash && dash && safe && question && comma && equals && amp && lt && pipe && backtick && parens
     && digit_head && dot && underscore_ok
 }
 
 fn forced_cast_renders_unescaped() -> Bool {
-  let injected = render_nginx_directives(rows: [ProxyPassToHost {
-    host: "127.0.0.1'; os.exit(1)" as NginxToken,
+  let injected = extdeps.proxy.openresty.render_nginx_directives(rows: [extdeps.proxy.openresty.ProxyPassToHost {
+    host: "127.0.0.1'; os.exit(1)" as extdeps.proxy.openresty.NginxToken,
     port: 9001,
-    path: "/" as NginxToken,
+    path: "/" as extdeps.proxy.openresty.NginxToken,
   }])
   contains(s: injected, p: "'; os.exit(1)")
 }
 
 fn emitted_text() -> String {
-  text_of(r: router_proxy_config(listen_port: 18443, authz_port: 19001, stream_end_port: 19002))
+  text_of(r: gunbc.serving.router_proxy_config.router_proxy_config(listen_port: 18443, authz_port: 19001, stream_end_port: 19002))
 }
 
 fn fragments_held(t: String) -> Bool {
@@ -812,74 +783,74 @@ fn fragments_held(t: String) -> Bool {
     && contains(s: t, p: "string.match(v, '^[A-Za-z0-9._:/%-]+$')") && !contains(s: t, p: "v ~= ''")
 }
 
-fn first_party_row(rs: List<RouterDevUpstream>, name: String) -> Optional<RouterDevUpstream> {
+fn first_party_row(rs: std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>, name: String) -> std.optional.Optional<gunbc.serving.router_dev_policy.RouterDevUpstream> {
   filter(rs, r => (r.name as String) == name) |> first()
 }
 
-fn row_is_in_service(rs: List<RouterDevUpstream>, name: String) -> Bool {
-  match first_party_row(rs: rs, name: name) { Present { value: u } => u.in_service Absent => false }
+fn row_is_in_service(rs: std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>, name: String) -> Bool {
+  match first_party_row(rs: rs, name: name) { std.optional.Present { value: u } => u.in_service std.optional.Absent => false }
 }
 
-fn row_is_present(rs: List<RouterDevUpstream>, name: String) -> Bool {
-  match first_party_row(rs: rs, name: name) { Present { value: _ } => true Absent => false }
+fn row_is_present(rs: std.types.List<gunbc.serving.router_dev_policy.RouterDevUpstream>, name: String) -> Bool {
+  match first_party_row(rs: rs, name: name) { std.optional.Present { value: _ } => true std.optional.Absent => false }
 }
 
-data b4a_read_identity: HostIdentity = operator_host_srv2
-data b4a_unread_identity: HostIdentity = operator_host_5b57b9
+data b4a_read_identity: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
+data b4a_unread_identity: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_5b57b9
 
-fn b4a_card_naming(prefix: String, row: ServingCardRow, port: Nat, anchor: RouterDevReplicaAnchor) -> RouterDevReplicaNaming {
-  RouterDevReplicaNaming { group: strata_card_group(names: srv4_strata_names, bus: row.bus) as String, name: concat(prefix, "-", nat_to_decimal_string(value: row.card)), model: rtx_2000_ada_sm89_card_class.launch.served_model_name as String, effort_effects: [], scheme: UpstreamHttps, port: port, tls_name: Absent, anchor: anchor, retiring: [] }
+fn b4a_card_naming(prefix: String, row: gunbc.serving.serving_layout.ServingCardRow, port: std.nat.Nat, anchor: gunbc.serving.router_dev_policy.RouterDevReplicaAnchor) -> gunbc.serving.router_dev_policy.RouterDevReplicaNaming {
+  gunbc.serving.router_dev_policy.RouterDevReplicaNaming { group: gunbc.serving.strata_names.strata_card_group(names: gunbc.serving.strata_names.srv4_strata_names, bus: row.bus) as String, name: concat(prefix, "-", std.nat.nat_to_decimal_string(value: row.card)), model: gunbc.serving.serving_layout.rtx_2000_ada_sm89_card_class.launch.served_model_name as String, effort_effects: [], scheme: gunbc.serving.router_dev_policy.UpstreamHttps, port: port, tls_name: std.optional.Absent, anchor: anchor, retiring: [] }
 }
 
-fn b4a_card_namings(prefix: String, port_0: Nat, port_1: Nat, anchor: RouterDevReplicaAnchor) -> List<RouterDevReplicaNaming> {
-  [b4a_card_naming(prefix: prefix, row: srv4_card_0, port: port_0, anchor: anchor), b4a_card_naming(prefix: prefix, row: srv4_card_1, port: port_1, anchor: anchor)]
+fn b4a_card_namings(prefix: String, port_0: std.nat.Nat, port_1: std.nat.Nat, anchor: gunbc.serving.router_dev_policy.RouterDevReplicaAnchor) -> std.types.List<gunbc.serving.router_dev_policy.RouterDevReplicaNaming> {
+  [b4a_card_naming(prefix: prefix, row: gunbc.serving.serving_layout.srv4_card_0, port: port_0, anchor: anchor), b4a_card_naming(prefix: prefix, row: gunbc.serving.serving_layout.srv4_card_1, port: port_1, anchor: anchor)]
 }
 
 fn fourth_strata_host_joins_as_a_row() -> Bool {
   let roster = [
-    RouterDevHostRoster { host: operator_host_6ce85c, layout: host_6ce85c_layout, namings: router_dev_h11_namings() },
-    RouterDevHostRoster { host: operator_host_srv3, layout: srv3_layout, namings: router_dev_srv3_namings() },
-    RouterDevHostRoster { host: operator_host_srv4, layout: srv4_layout, namings: router_dev_srv4_namings() },
-    RouterDevHostRoster { host: b4a_read_identity, layout: srv4_layout, namings: b4a_card_namings(prefix: "b4a-read-host", port_0: 19001, port_1: 19002, anchor: AnchorStrataProfile { profile: srv3_qwen4_card_profile(row: srv3_card_0) }) },
+    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_6ce85c, layout: gunbc.serving.serving_layout.host_6ce85c_layout, namings: gunbc.serving.router_dev_policy.router_dev_h11_namings() },
+    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: gunbc.serving.serving_layout.srv3_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv3_namings() },
+    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: gunbc.serving.serving_layout.srv4_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv4_namings() },
+    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: b4a_read_identity, layout: gunbc.serving.serving_layout.srv4_layout, namings: b4a_card_namings(prefix: "b4a-read-host", port_0: 19001, port_1: 19002, anchor: gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: gunbc.serving.serving_replica_profile.srv3_qwen4_card_profile(row: gunbc.serving.serving_layout.srv3_card_0) }) },
   ]
-  match router_dev_first_party_for_roster(roster) {
-    RouterDevFirstPartyRefused { reason: _ } => false
-    RouterDevFirstPartyRows { rows: rs } => row_is_in_service(rs: rs, name: "b4a-read-host-0") && row_is_in_service(rs: rs, name: "b4a-read-host-1") && row_is_present(rs: rs, name: "srv3-strata-0")
+  match gunbc.serving.router_dev_policy.router_dev_first_party_for_roster(roster) {
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => row_is_in_service(rs: rs, name: "b4a-read-host-0") && row_is_in_service(rs: rs, name: "b4a-read-host-1") && row_is_present(rs: rs, name: "srv3-strata-0")
   }
 }
 
 fn unread_replica_named_not_in_service() -> Bool {
   let roster = [
-    RouterDevHostRoster { host: operator_host_srv3, layout: srv3_layout, namings: router_dev_srv3_namings() },
-    RouterDevHostRoster { host: operator_host_srv4, layout: srv4_layout, namings: router_dev_srv4_namings() },
-    RouterDevHostRoster { host: b4a_unread_identity, layout: srv4_layout, namings: b4a_card_namings(prefix: "b4a-unread-host", port_0: 19011, port_1: 19012, anchor: AnchorStrataProfile { profile: srv_strata_profile_unread }) },
+    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: gunbc.serving.serving_layout.srv3_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv3_namings() },
+    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, layout: gunbc.serving.serving_layout.srv4_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv4_namings() },
+    gunbc.serving.router_dev_policy.RouterDevHostRoster { host: b4a_unread_identity, layout: gunbc.serving.serving_layout.srv4_layout, namings: b4a_card_namings(prefix: "b4a-unread-host", port_0: 19011, port_1: 19012, anchor: gunbc.serving.router_dev_policy.AnchorStrataProfile { profile: gunbc.serving.serving_replica_profile.srv_strata_profile_unread }) },
   ]
-  match router_dev_first_party_for_roster(roster) {
-    RouterDevFirstPartyRefused { reason: _ } => false
-    RouterDevFirstPartyRows { rows: rs } => row_is_present(rs: rs, name: "b4a-unread-host-0") && !row_is_in_service(rs: rs, name: "b4a-unread-host-0") && !row_is_in_service(rs: rs, name: "b4a-unread-host-1") && row_is_in_service(rs: rs, name: "srv3-strata-0")
+  match gunbc.serving.router_dev_policy.router_dev_first_party_for_roster(roster) {
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRefused { reason: _ } => false
+    gunbc.serving.router_dev_policy.RouterDevFirstPartyRows { rows: rs } => row_is_present(rs: rs, name: "b4a-unread-host-0") && !row_is_in_service(rs: rs, name: "b4a-unread-host-0") && !row_is_in_service(rs: rs, name: "b4a-unread-host-1") && row_is_in_service(rs: rs, name: "srv3-strata-0")
   }
 }
 
-data no_tailnet_name_identity: HostIdentity = "b4a-read"
+data no_tailnet_name_identity: product.host_identity.HostIdentity = "b4a-read"
 
 fn srv3_strata_address_is_a_tailnet_name() -> Bool {
-  match router_dev_replica_projection(host: operator_host_srv3, layout: srv3_layout, namings: router_dev_srv3_namings()) {
-    RouterDevReplicaProjected { rows: rs } => match first(filter(rs, r => (r.name as String) == "srv3-strata-0")) {
-      Present { value: u } => u.host == "srv3.tailecbe08.ts.net"
-      Absent => false
+  match gunbc.serving.router_dev_policy.router_dev_replica_projection(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, layout: gunbc.serving.serving_layout.srv3_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv3_namings()) {
+    gunbc.serving.router_dev_policy.RouterDevReplicaProjected { rows: rs } => match first(filter(rs, r => (r.name as String) == "srv3-strata-0")) {
+      std.optional.Present { value: u } => u.host == "srv3.tailecbe08.ts.net"
+      std.optional.Absent => false
     }
-    RouterDevReplicaRefused { reason: _ } => false
+    gunbc.serving.router_dev_policy.RouterDevReplicaRefused { reason: _ } => false
   }
 }
 
 fn machine_without_a_tailnet_name_refuses_the_upstream() -> Bool {
-  match router_dev_replica_projection(host: no_tailnet_name_identity, layout: srv3_layout, namings: router_dev_srv3_namings()) {
-    RouterDevReplicaProjected { rows: _ } => false
-    RouterDevReplicaRefused { reason: _ } => true
+  match gunbc.serving.router_dev_policy.router_dev_replica_projection(host: no_tailnet_name_identity, layout: gunbc.serving.serving_layout.srv3_layout, namings: gunbc.serving.router_dev_policy.router_dev_srv3_namings()) {
+    gunbc.serving.router_dev_policy.RouterDevReplicaProjected { rows: _ } => false
+    gunbc.serving.router_dev_policy.RouterDevReplicaRefused { reason: _ } => true
   }
 }
 
-fn row_cases() -> List<FalsifierCase> {
+fn row_cases() -> std.types.List<FalsifierCase> {
   let body = v1_body(ds: rows())
   let passes = count(filter(body, d => is_pass(d: d)))
   let fixed = count(filter(body, d => is_fixed_pass(d: d)))
@@ -887,7 +858,7 @@ fn row_cases() -> List<FalsifierCase> {
     case_of(identity: "rows_router_location_proxies_only_to_the_authz_supplied_upstream", held: passes == 1 && fixed == 0, observed: concat(concat(to_string(passes), "/"), to_string(fixed))),
     case_of(identity: "rows_retries_and_buffering_are_off", held: count(filter(body, d => is_retry_off(d: d))) == 1 && count(filter(body, d => is_buffering_off(d: d))) == 2, observed: to_string(count(body))),
     case_of(identity: "rows_one_authz_hook_and_one_stream_end_hook", held: count(filter(body, d => is_access_hook(d: d))) == 1 && count(filter(body, d => is_log_hook(d: d))) == 1, observed: to_string(count(body))),
-    case_of(identity: "rows_rendering_follows_the_rows", held: emitted_text() != "" && emitted_text() == render_nginx_directives(rows: rows()), observed: "rendered"),
+    case_of(identity: "rows_rendering_follows_the_rows", held: emitted_text() != "" && emitted_text() == extdeps.proxy.openresty.render_nginx_directives(rows: rows()), observed: "rendered"),
     case_of(identity: "rows_the_rendered_text_holds_the_expected_fragments", held: fragments_held(t: emitted_text()), observed: "fragments"),
     case_of(identity: "rows_red_unsafe_tokens_have_no_constructor_result", held: unsafe_tokens_are_absent(), observed: "tokens"),
     case_of(identity: "rows_pinned_a_forced_cast_bypasses_the_brand_and_renders_unescaped", held: forced_cast_renders_unescaped(), observed: "cast"),
@@ -896,19 +867,19 @@ fn row_cases() -> List<FalsifierCase> {
   ]
 }
 
-fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
-  let router = text_of(r: router_proxy_config(listen_port: 18443, authz_port: 19001, stream_end_port: 19002))
-  let unreachable = text_of(r: router_proxy_config(listen_port: 18444, authz_port: 19009, stream_end_port: 19002))
-  let w1 = Filesystem.Write(path: router_conf_path(), content: router)
-  let w2 = Filesystem.Write(path: unreachable_conf_path(), content: unreachable)
-  let w3 = Filesystem.Write(path: broken_conf_path(), content: concat(router, "gunbc_no_such_directive on;\n"))
-  let w4 = Filesystem.Write(path: fixture_conf_path(), content: render_nginx_directives(rows: fixture_directives()))
+fn falsifier_cases(daemon_control: DaemonReading) -> std.types.List<FalsifierCase> {
+  let router = text_of(r: gunbc.serving.router_proxy_config.router_proxy_config(listen_port: 18443, authz_port: 19001, stream_end_port: 19002))
+  let unreachable = text_of(r: gunbc.serving.router_proxy_config.router_proxy_config(listen_port: 18444, authz_port: 19009, stream_end_port: 19002))
+  let w1 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: router_conf_path(), content: router)
+  let w2 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: unreachable_conf_path(), content: unreachable)
+  let w3 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: broken_conf_path(), content: concat(router, "gunbc_no_such_directive on;\n"))
+  let w4 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: fixture_conf_path(), content: extdeps.proxy.openresty.render_nginx_directives(rows: fixture_directives()))
   let written = w1.success && w2.success && w3.success && w4.success && router != "" && unreachable != ""
   let cleared = remove_all()
   let t_ok = openresty_test(conf_path: router_conf_path())
   let t_broken = openresty_test(conf_path: broken_conf_path())
   let t_unreachable = openresty_test(conf_path: unreachable_conf_path())
-  let started_fixture = start_with_command(name: fixture_name(), network: "bridge" as NonEmptyStr, conf_path: fixture_conf_path(), command: fixture_command(), extras: no_copies())
+  let started_fixture = start_with_command(name: fixture_name(), network: "bridge" as std.types.NonEmptyStr, conf_path: fixture_conf_path(), command: fixture_command(), extras: no_copies())
   let started_router = start_with(name: router_name(), network: shared_namespace(), conf_path: router_conf_path())
   let started_unreachable = start_with(name: unreachable_router_name(), network: shared_namespace(), conf_path: unreachable_conf_path())
   let ready_sink = ready(port: "19002")
@@ -930,10 +901,10 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
   let bad_port_high = request(port: "18443", case_header: "x-case: badporthigh", query: "", max_seconds: "10")
   let no_authz = request(port: "18444", case_header: "x-case: noauthz", query: "", max_seconds: "10")
   let after_refusals = sink(n: "0")
-  let w5 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev.conf", content: dev_text())
-  let w6 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-client-keys", content: "ck-falsifier\n")
-  let w7 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams.json", content: dev_upstreams_json())
-  let pinned = DockerCli.CopyInto(docker: docker(), source: "gunbc-rpf-fixture:/etc/fake/b.crt", destination: "/tmp/gunbc-rpf-dev-upstream-ca.pem")
+  let w5 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-rpf-dev.conf", content: dev_text())
+  let w6 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-rpf-dev-client-keys", content: "ck-falsifier\n")
+  let w7 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams.json", content: dev_upstreams_json())
+  let pinned = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: "gunbc-rpf-fixture:/etc/fake/b.crt", destination: "/tmp/gunbc-rpf-dev-upstream-ca.pem")
   let started_dev = start_with_command(name: dev_router_name(), network: shared_namespace(), conf_path: "/tmp/gunbc-rpf-dev.conf", command: dev_router_command(),
     extras: [
       CopyPair { source: "/tmp/gunbc-rpf-dev-client-keys", target: dev_state_dir() + "/client_keys" },
@@ -966,9 +937,9 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
   let two_sites = dev_request(key: "ck-falsifier", session: "dup-1", body: "\{\"model\": \"flash-next\", \"metadata\": \{\"model\": \"flash-next\"}}", path: "/v1/chat/completions")
   let sse = dev_request(key: "ck-falsifier", session: "sse-1", body: model_body(model: "m-a"), path: "/v1/chat/completions?sse=1")
   let sse_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
-  let w8 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-f1-cap-0.json", content: dev_upstreams_json_f1_cap_0())
-  let lowered = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-f1-cap-0.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
-  let reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
+  let w8 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-f1-cap-0.json", content: dev_upstreams_json_f1_cap_0())
+  let lowered = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-f1-cap-0.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
+  let reloaded = extdeps.docker.cli_service.DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: extdeps.docker.cli_service.SignalHangup)
   let reloaded_models = await_models(mark: "4321", n: 20)
   let cap_0_bound = dev_request(key: "ck-falsifier", session: "cap-1", body: model_body(model: "m-f"), path: "/v1/chat/completions")
   let cap_0_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
@@ -985,53 +956,53 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
   let overflow_contended = curl(arguments: ["-k", "-sS", "-i", "-Z", "--parallel-immediate", "--max-time", "30", "-H", "Authorization: Bearer ck-falsifier", "-H", "x-session-id: ov-1", "--data-binary", "\{\"model\":\"m-o\"\}", "-w", "\n%\{http_code\}\n", "https://127.0.0.1:18445/v1/chat/completions?hold=1", "https://127.0.0.1:18445/v1/chat/completions?hold=1"])
   let effort_high = dev_request(key: "ck-falsifier", session: "h-1", body: order_body(model: "m-h", kwargs: "\"reasoning_effort\": \"high\", \"zeta\": 1"), path: "/v1/chat/completions")
   let effort_unmapped = curl(arguments: ["-k", "-sS", "-i", "--max-time", "10", "-H", "Authorization: Bearer ck-falsifier", "-H", "x-session-id: h-2", "--data-binary", order_body(model: "m-h", kwargs: "\"reasoning_effort\": \"turbo\", \"zeta\": 1"), "-w", "\n%\{http_code\}", "https://127.0.0.1:18445/v1/chat/completions"])
-  let w9 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-r1-retain-0.json", content: dev_upstreams_json_r1_retain_0())
-  let lowered_r1 = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-r1-retain-0.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
-  let reloaded_r1 = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
+  let w9 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-r1-retain-0.json", content: dev_upstreams_json_r1_retain_0())
+  let lowered_r1 = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-r1-retain-0.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
+  let reloaded_r1 = extdeps.docker.cli_service.DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: extdeps.docker.cli_service.SignalHangup)
   let reloaded_r1_models = await_models(mark: "4322", n: 20)
   let trim_no_key = dev_request(key: "wrong", session: "t", body: "\{\}", path: "/router/trim-bindings")
   let trim_get = dev_get(key: "ck-falsifier", path: "/router/trim-bindings")
   let trim_post = dev_request(key: "ck-falsifier", session: "t", body: "\{\}", path: "/router/trim-bindings")
   let ret_1_after_trim = dev_request(key: "ck-falsifier", session: "ret-1", body: model_body(model: "m-r"), path: "/v1/chat/completions")
-  let w10 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-h1-renamed.json", content: dev_upstreams_json_h1_renamed())
-  let renamed = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-h1-renamed.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
-  let reloaded_h1 = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
+  let w10 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-h1-renamed.json", content: dev_upstreams_json_h1_renamed())
+  let renamed = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-h1-renamed.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
+  let reloaded_h1 = extdeps.docker.cli_service.DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: extdeps.docker.cli_service.SignalHangup)
   let reloaded_h1_models = await_models(mark: "4323", n: 20)
   let carried = dev_request(key: "ck-falsifier", session: "h-1", body: model_body(model: "m-h"), path: "/v1/chat/completions")
   let uncarried = dev_request(key: "ck-falsifier", session: "h-new", body: model_body(model: "m-h"), path: "/v1/chat/completions")
-  let w11 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-h1-renamed-again.json", content: dev_upstreams_json_h1_renamed_again())
-  let renamed_again = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-h1-renamed-again.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
-  let reloaded_again = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
+  let w11 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-h1-renamed-again.json", content: dev_upstreams_json_h1_renamed_again())
+  let renamed_again = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-h1-renamed-again.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
+  let reloaded_again = extdeps.docker.cli_service.DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: extdeps.docker.cli_service.SignalHangup)
   let reloaded_again_models = await_models(mark: "4324", n: 20)
   let retired_other_model = dev_request(key: "ck-falsifier", session: "h-1", body: model_body(model: "m-a"), path: "/v1/chat/completions")
   let renamed_new_session = dev_request(key: "ck-falsifier", session: "h-new2", body: model_body(model: "m-h"), path: "/v1/chat/completions")
   let mixed_pool_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
-  let w13 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-h1-predecessor-drained.json", content: dev_upstreams_json_h1_renamed_predecessor_drained())
-  let drained_copy = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-h1-predecessor-drained.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
-  let reloaded_drained = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
+  let w13 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-h1-predecessor-drained.json", content: dev_upstreams_json_h1_renamed_predecessor_drained())
+  let drained_copy = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-h1-predecessor-drained.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
+  let reloaded_drained = extdeps.docker.cli_service.DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: extdeps.docker.cli_service.SignalHangup)
   let reloaded_drained_models = await_models(mark: "4326", n: 20)
   let drained_other_model = dev_request(key: "ck-falsifier", session: "h-1", body: model_body(model: "m-a"), path: "/v1/chat/completions")
   let drained_new_session = dev_request(key: "ck-falsifier", session: "h-new3", body: model_body(model: "m-h"), path: "/v1/chat/completions")
-  let w12 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-h1-retain-0-pool-zero.json", content: dev_upstreams_json_h1_retain_0_pool_zero())
-  let lowered_again = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-h1-retain-0-pool-zero.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
-  let reloaded_zero = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
+  let w12 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-h1-retain-0-pool-zero.json", content: dev_upstreams_json_h1_retain_0_pool_zero())
+  let lowered_again = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-h1-retain-0-pool-zero.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
+  let reloaded_zero = extdeps.docker.cli_service.DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: extdeps.docker.cli_service.SignalHangup)
   let reloaded_zero_models = await_models(mark: "4325", n: 20)
   let zero_pool_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
-  let w14 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-rented-admission.json", content: dev_upstreams_json_rented_admission(mark: "4327", aq: dev_aq_row(name: "aq1", extra: aq1_card_facts() + ",\"retain\":1")))
-  let admission_copy = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-rented-admission.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
-  let admission_reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
+  let w14 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-rented-admission.json", content: dev_upstreams_json_rented_admission(mark: "4327", aq: dev_aq_row(name: "aq1", extra: aq1_card_facts() + ",\"retain\":1")))
+  let admission_copy = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-rented-admission.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
+  let admission_reloaded = extdeps.docker.cli_service.DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: extdeps.docker.cli_service.SignalHangup)
   let admission_models = await_models(mark: "4327", n: 20)
   let warm_1 = dev_request(key: "ck-falsifier", session: "warm-1", body: model_body(model: "m-q"), path: "/v1/chat/completions")
   let warm_2 = dev_request(key: "ck-falsifier", session: "warm-2", body: model_body(model: "m-q"), path: "/v1/chat/completions")
   let warm_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
-  let w16 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-owned-room.json", content: dev_upstreams_json_rented_admission(mark: "4329", aq: dev_aq_row(name: "aq1", extra: ",\"retain\":1") + dev_oq_row()))
-  let owned_room_copy = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-owned-room.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
-  let owned_room_reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
+  let w16 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-owned-room.json", content: dev_upstreams_json_rented_admission(mark: "4329", aq: dev_aq_row(name: "aq1", extra: ",\"retain\":1") + dev_oq_row()))
+  let owned_room_copy = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-owned-room.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
+  let owned_room_reloaded = extdeps.docker.cli_service.DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: extdeps.docker.cli_service.SignalHangup)
   let owned_room_models = await_models(mark: "4329", n: 20)
   let owned_room_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
-  let w15 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-rented-withdrawn.json", content: dev_upstreams_json_rented_admission(mark: "4328", aq: dev_aq_row(name: "aq1", extra: aq1_card_facts() + ",\"retain\":1,\"in_service\":false") + dev_aq_row(name: "aq2", extra: "")))
-  let withdrawn_copy = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-rented-withdrawn.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
-  let withdrawn_reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
+  let w15 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-rented-withdrawn.json", content: dev_upstreams_json_rented_admission(mark: "4328", aq: dev_aq_row(name: "aq1", extra: aq1_card_facts() + ",\"retain\":1,\"in_service\":false") + dev_aq_row(name: "aq2", extra: "")))
+  let withdrawn_copy = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-rented-withdrawn.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
+  let withdrawn_reloaded = extdeps.docker.cli_service.DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: extdeps.docker.cli_service.SignalHangup)
   let withdrawn_models = await_models(mark: "4328", n: 20)
   let resumed = dev_request(key: "ck-falsifier", session: "warm-1", body: model_body(model: "m-q"), path: "/v1/chat/completions")
   let withdrawn_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
@@ -1040,31 +1011,31 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
   let trim_old_names = dev_request(key: "ck-falsifier", session: "t", body: "\{\}", path: "/router/trim-bindings")
   let large = curl(arguments: ["-sS", "--max-time", "30", "-H", "x-case: large", "--data-binary", "@/usr/lib/libcrypto.so.3", "-w", "\n%\{http_code\}", "http://127.0.0.1:18443/v1/x"])
   let after_large = sink(n: "5")
-  let w17 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-bound-binds.json", content: dev_upstreams_json_rented_admission(mark: "4330", aq: dev_oq_row()))
-  let bound_binds_copy = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-bound-binds.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
-  let bound_binds_reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
+  let w17 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-bound-binds.json", content: dev_upstreams_json_rented_admission(mark: "4330", aq: dev_oq_row()))
+  let bound_binds_copy = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-bound-binds.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
+  let bound_binds_reloaded = extdeps.docker.cli_service.DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: extdeps.docker.cli_service.SignalHangup)
   let bound_binds_models = await_models(mark: "4330", n: 20)
   let bound_first = dev_request(key: "ck-falsifier", session: "bound-1", body: model_body(model: "m-q"), path: "/v1/chat/completions")
-  let w18 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-bound-waits.json", content: dev_upstreams_json_rented_admission(mark: "4331", aq: dev_oq_row_cap(cap: "0")))
-  let bound_waits_copy = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-bound-waits.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
-  let bound_waits_reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
+  let w18 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-bound-waits.json", content: dev_upstreams_json_rented_admission(mark: "4331", aq: dev_oq_row_cap(cap: "0")))
+  let bound_waits_copy = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-bound-waits.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
+  let bound_waits_reloaded = extdeps.docker.cli_service.DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: extdeps.docker.cli_service.SignalHangup)
   let bound_waits_models = await_models(mark: "4331", n: 20)
   let bound_refused = dev_request(key: "ck-falsifier", session: "bound-1", body: model_body(model: "m-q"), path: "/v1/chat/completions")
-  let w19 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-bound-slot.json", content: dev_upstreams_json_rented_admission(mark: "4332", aq: dev_oq_row()))
-  let bound_slot_copy = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-bound-slot.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
-  let bound_slot_reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
+  let w19 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-bound-slot.json", content: dev_upstreams_json_rented_admission(mark: "4332", aq: dev_oq_row()))
+  let bound_slot_copy = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-bound-slot.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
+  let bound_slot_reloaded = extdeps.docker.cli_service.DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: extdeps.docker.cli_service.SignalHangup)
   let bound_slot_models = await_models(mark: "4332", n: 20)
   let bound_slot_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
-  let w20 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-uncapped-retained.json", content: dev_upstreams_json_rented_admission(mark: "4333", aq: dev_oq_row_cap(cap: "0") + dev_aqu_row()))
-  let uncapped_copy = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-uncapped-retained.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
-  let uncapped_reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
+  let w20 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-uncapped-retained.json", content: dev_upstreams_json_rented_admission(mark: "4333", aq: dev_oq_row_cap(cap: "0") + dev_aqu_row()))
+  let uncapped_copy = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-uncapped-retained.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
+  let uncapped_reloaded = extdeps.docker.cli_service.DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: extdeps.docker.cli_service.SignalHangup)
   let uncapped_models = await_models(mark: "4333", n: 20)
   let unc_1 = dev_request(key: "ck-falsifier", session: "unc-1", body: model_body(model: "m-q"), path: "/v1/chat/completions")
   let unc_2 = dev_request(key: "ck-falsifier", session: "unc-2", body: model_body(model: "m-q"), path: "/v1/chat/completions")
   let uncapped_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
-  let w21 = Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-alias-retry.json", content: dev_upstreams_json_rented_admission(mark: "4334", aq: dev_oq_row()))
-  let alias_retry_copy = DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-alias-retry.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
-  let alias_retry_reloaded = DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: SignalHangup)
+  let w21 = extdeps.filesystem.filesystem_io.Filesystem.Write(path: "/tmp/gunbc-rpf-dev-upstreams-alias-retry.json", content: dev_upstreams_json_rented_admission(mark: "4334", aq: dev_oq_row()))
+  let alias_retry_copy = extdeps.docker.cli_service.DockerCli.CopyInto(docker: docker(), source: "/tmp/gunbc-rpf-dev-upstreams-alias-retry.json", destination: concat(concat(dev_router_name() as String, ":"), dev_state_dir() + "/upstreams.json"))
+  let alias_retry_reloaded = extdeps.docker.cli_service.DockerCli.Signal(docker: docker(), name: dev_router_name(), signal: extdeps.docker.cli_service.SignalHangup)
   let alias_retry_models = await_models(mark: "4334", n: 20)
   let alias_retry = dev_request(key: "ck-falsifier", session: "bound-1", body: model_body(model: "flash-next"), path: "/v1/chat/completions")
   let alias_retry_stats = dev_get(key: "ck-falsifier", path: "/router/stats")
@@ -1094,12 +1065,12 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
     case_of(identity: "no_refusal_forwarded_or_fired_stream_end", held: contains(s: after_refusals, p: "ends=4 last=p-reset-alpha hits=4"), observed: after_refusals),
     case_of(identity: "dev_world_starts", held: dev_refusal() == "" && count(dev_upstreams()) == 7 && w5.success && w6.success && w7.success && dev_text() != "" && pinned.exit_code == 0 && started_dev == 0 && contains(s: dev_ready, p: "404"), observed: concat(dev_refusal(), dev_ready)),
     case_of(identity: "dev_red_wrong_client_key_answers_401", held: contains(s: dev_no_key, p: "\n401 exit=0"), observed: dev_no_key),
-    case_of(identity: "rows_carry_retain_capacity_and_in_service", held: shipped_json_holds(p: j => shipped_rows_hold(rows => row_key_count(json: j, key: "retain") == count(filter(rows, u => match u.retention { RetentionAdmitted { conversations: _ } => true NoRetention => false })) && row_key_count(json: j, key: "cap") == count(rows) && row_bool_field_count(json: j, key: "overflow", want: true) == count(filter(rows, u => match u.capacity { OwnedCap { turns: _ } => false })) && row_bool_field_count(json: j, key: "in_service", want: true) == count(filter(rows, u => u.in_service)) && row_bool_field_count(json: j, key: "in_service", want: false) == count(filter(rows, u => !u.in_service)))) && contains(s: dev_text(), p: "retains(") && contains(s: dev_text(), p: "u.in_service ~= false"), observed: ""),
-    case_of(identity: "a_retiring_name_that_is_live_or_double_claimed_is_refused", held: shipped_rows_hold(p: rs => match router_dev_retiring_name_conflict(rows: rs) { Absent => true Present { value: why } => false }) && match router_dev_retiring_name_conflict(rows: [dev_row(name: "live-one", retiring: ["live-two"]), dev_row(name: "live-two", retiring: [])]) { Present { value: why } => string_contains(s: why, pattern: "live-two") Absent => false } && match router_dev_retiring_name_conflict(rows: [dev_row(name: "one", retiring: ["gone"]), dev_row(name: "two", retiring: ["gone"])]) { Present { value: why } => string_contains(s: why, pattern: "more than one row") Absent => false }, observed: ""),
+    case_of(identity: "rows_carry_retain_capacity_and_in_service", held: shipped_json_holds(p: j => shipped_rows_hold(rows => row_key_count(json: j, key: "retain") == count(filter(rows, u => match u.retention { gunbc.serving.router_dev_policy.RetentionAdmitted { conversations: _ } => true gunbc.serving.router_dev_policy.NoRetention => false })) && row_key_count(json: j, key: "cap") == count(rows) && row_bool_field_count(json: j, key: "overflow", want: true) == count(filter(rows, u => match u.capacity { gunbc.serving.router_dev_policy.OwnedCap { turns: _ } => false })) && row_bool_field_count(json: j, key: "in_service", want: true) == count(filter(rows, u => u.in_service)) && row_bool_field_count(json: j, key: "in_service", want: false) == count(filter(rows, u => !u.in_service)))) && contains(s: dev_text(), p: "retains(") && contains(s: dev_text(), p: "u.in_service ~= false"), observed: ""),
+    case_of(identity: "a_retiring_name_that_is_live_or_double_claimed_is_refused", held: shipped_rows_hold(p: rs => match gunbc.serving.router_dev_policy.router_dev_retiring_name_conflict(rows: rs) { std.optional.Absent => true std.optional.Present { value: why } => false }) && match gunbc.serving.router_dev_policy.router_dev_retiring_name_conflict(rows: [dev_row(name: "live-one", retiring: ["live-two"]), dev_row(name: "live-two", retiring: [])]) { std.optional.Present { value: why } => string_contains(s: why, pattern: "live-two") std.optional.Absent => false } && match gunbc.serving.router_dev_policy.router_dev_retiring_name_conflict(rows: [dev_row(name: "one", retiring: ["gone"]), dev_row(name: "two", retiring: ["gone"])]) { std.optional.Present { value: why } => string_contains(s: why, pattern: "more than one row") std.optional.Absent => false }, observed: ""),
     case_of(identity: "the_meter_tallies_owned_turns_and_never_invents_tokens", held: contains(s: dev_stats, p: "\"version\":2") && occurrences(s: dev_stats, needle: "\"billing\":\"owned\"") == 20 + count(filter(route_entries(text: dev_stats), e => member_is(v: e, key: "billing", literal: "\"owned\""))) && occurrences(s: dev_stats, needle: "\"unmeasured_requests\":") == 22 + count(route_entries(text: dev_stats)) && occurrences(s: dev_stats, needle: "\"comparison_pricing\"") == 2 && contains(s: dev_stats, p: "\"actual_spend_usd\":0"), observed: one_line(s: dev_stats)),
     case_of(identity: "a_drained_upstream_answers_404_and_is_never_proxied", held: contains(s: drained, p: "\n404 exit=0") && contains(s: drained, p: "unknown model") && !contains(s: drained, p: "502"), observed: one_line(s: drained)),
     case_of(identity: "effort_translation_is_a_row_not_a_lua_literal", held: occurrences(s: dev_text(), needle: "ROUTER_EFFORT") >= 3 && contains(s: dev_text(), p: "chat_template_kwargs") && contains(s: dev_text(), p: "enable_thinking"), observed: to_string(occurrences(s: dev_text(), needle: "ROUTER_EFFORT"))),
-    case_of(identity: "comparison_pricing_arrives_as_cited_rows", held: occurrences(s: dev_text(), needle: "ROUTER_COMPARISON['") == count(router_dev_comparison_quotes()) && contains(s: dev_text(), p: "reference_model") && contains(s: dev_text(), p: "read_on") && contains(s: dev_text(), p: "input_micro") && contains(s: dev_text(), p: "as_of") && contains(s: dev_text(), p: "X-Gunbc-Comparison-Estimated") && occurrences(s: dev_text(), needle: "0.15") == 0, observed: to_string(occurrences(s: dev_text(), needle: "ROUTER_COMPARISON["))),
+    case_of(identity: "comparison_pricing_arrives_as_cited_rows", held: occurrences(s: dev_text(), needle: "ROUTER_COMPARISON['") == count(gunbc.serving.router_dev_policy.router_dev_comparison_quotes()) && contains(s: dev_text(), p: "reference_model") && contains(s: dev_text(), p: "read_on") && contains(s: dev_text(), p: "input_micro") && contains(s: dev_text(), p: "as_of") && contains(s: dev_text(), p: "X-Gunbc-Comparison-Estimated") && occurrences(s: dev_text(), needle: "0.15") == 0, observed: to_string(occurrences(s: dev_text(), needle: "ROUTER_COMPARISON["))),
     case_of(identity: "dev_models_lists_both_models_and_the_alias", held: contains(s: dev_models, p: "m-a") && contains(s: dev_models, p: "m-b") && contains(s: dev_models, p: "flash-next") && !contains(s: dev_models, p: "m-g") && contains(s: dev_models, p: "\n200 exit=0"), observed: dev_models),
     case_of(identity: "dev_routes_by_model_with_that_upstreams_key", held: contains(s: dev_a, p: "upstream=a auth=Bearer ka") && contains(s: dev_a, p: "\n200 exit=0"), observed: dev_a),
     case_of(identity: "dev_https_upstream_is_verified_against_its_pin", held: contains(s: dev_b, p: "upstream=b auth=Bearer kb") && contains(s: dev_b, p: "\n200 exit=0"), observed: dev_b),
@@ -1160,15 +1131,15 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
     case_of(identity: "dev_rented_stats_count_uncapped_turns_in_flight", held: rented_reports_uncapped_in_flight(text: uncapped_inflight), observed: one_line(s: uncapped_inflight)),
     case_of(identity: "dev_rented_pool_full_keeps_capped_zero_and_uncapped_distinct", held: contains(s: mixed_pool_stats, p: "\"full\":false") && contains(s: zero_pool_stats, p: "\"full\":true"), observed: concat(one_line(s: mixed_pool_stats), one_line(s: zero_pool_stats))),
     case_of(identity: "shipped_rows_render_the_derived_retain_cap_and_effort_values", held: shipped_h11_05_renders_derived_retain_and_cap() && shipped_row_effort_rule_is(name: "srv1-vllm", client: "high", to: "xhigh"), observed: ""),
-    case_of(identity: "h11_rows_follow_the_layout_grant", held: h11_projection_summary(layout: host_6ce85c_layout, engines: h11_population_with_ungranted()) == "h11-05:2,h11-07:1,h11-08:1,h11-88:1" && shipped_json_holds(p: j => !contains(s: j, p: "h11-85") && !contains(s: j, p: "h11-87")) && shipped_row_member_is(name: "h11-05", key: "retain", want: json_int(n: 2)) && shipped_row_member_is(name: "h11-07", key: "retain", want: json_int(n: 1)) && shipped_row_member_is(name: "h11-08", key: "retain", want: json_int(n: 1)) && shipped_row_member_is(name: "h11-88", key: "retain", want: json_int(n: 1)), observed: h11_projection_summary(layout: host_6ce85c_layout, engines: h11_population_with_ungranted())),
+    case_of(identity: "h11_rows_follow_the_layout_grant", held: h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_population_with_ungranted()) == "h11-05:2,h11-07:1,h11-08:1,h11-88:1" && shipped_json_holds(p: j => !contains(s: j, p: "h11-85") && !contains(s: j, p: "h11-87")) && shipped_row_member_is(name: "h11-05", key: "retain", want: extdeps.languages.json.emit.json_int(n: 2)) && shipped_row_member_is(name: "h11-07", key: "retain", want: extdeps.languages.json.emit.json_int(n: 1)) && shipped_row_member_is(name: "h11-08", key: "retain", want: extdeps.languages.json.emit.json_int(n: 1)) && shipped_row_member_is(name: "h11-88", key: "retain", want: extdeps.languages.json.emit.json_int(n: 1)), observed: h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_population_with_ungranted())),
     case_of(identity: "bindings_keep_the_live_key_scheme_in_router_state", held: contains(s: dev_text(), p: "lua_shared_dict router_state ") && !contains(s: dev_text(), p: "router_bindings") && contains(s: dev_text(), p: "state:get('session:' .. session)") && contains(s: dev_text(), p: "state:set('session:' .. session, pick.name") && contains(s: dev_text(), p: "k:sub(1, 8) == 'session:'"), observed: ""),
     case_of(identity: "a_refused_layout_refuses_the_h11_projection_and_stops_the_write", held: h11_summary_is_refused(text: h11_projection_summary(layout: h11_refused_layout(), engines: h11_population_with_ungranted())) && h11_refused_layout_stops_the_write(), observed: h11_projection_summary(layout: h11_refused_layout(), engines: h11_population_with_ungranted())),
-    case_of(identity: "a_granted_replica_without_or_with_two_namings_is_refused", held: h11_summary_is_refused(text: h11_projection_summary(layout: host_6ce85c_layout, engines: h11_without_one_granted_naming())) && h11_summary_is_refused(text: h11_projection_summary(layout: host_6ce85c_layout, engines: h11_with_a_duplicate_naming())), observed: concat(h11_projection_summary(layout: host_6ce85c_layout, engines: h11_without_one_granted_naming()), concat(" | ", h11_projection_summary(layout: host_6ce85c_layout, engines: h11_with_a_duplicate_naming())))),
-    case_of(identity: "srv3_rows_come_from_srv3_layout: a refused srv3 layout stops the write", held: srv3_refused_layout_stops_the_write(), observed: h11_projection_summary(layout: h11_refused_layout(), engines: router_dev_srv3_namings())),
-    case_of(identity: "a_second_srv3_replica_without_its_own_naming_refuses_the_write", held: srv3_second_replica_without_a_naming_refuses(), observed: h11_projection_summary(layout: srv3_with_a_second_replica(), engines: router_dev_srv3_namings())),
-    case_of(identity: "a_srv3_naming_whose_group_nothing_grants_refuses_the_write", held: srv3_naming_for_a_group_nothing_grants(), observed: h11_projection_summary(layout: srv3_layout, engines: srv3_stale_naming())),
+    case_of(identity: "a_granted_replica_without_or_with_two_namings_is_refused", held: h11_summary_is_refused(text: h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_without_one_granted_naming())) && h11_summary_is_refused(text: h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_with_a_duplicate_naming())), observed: concat(h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_without_one_granted_naming()), concat(" | ", h11_projection_summary(layout: gunbc.serving.serving_layout.host_6ce85c_layout, engines: h11_with_a_duplicate_naming())))),
+    case_of(identity: "srv3_rows_come_from_srv3_layout: a refused srv3 layout stops the write", held: srv3_refused_layout_stops_the_write(), observed: h11_projection_summary(layout: h11_refused_layout(), engines: gunbc.serving.router_dev_policy.router_dev_srv3_namings())),
+    case_of(identity: "a_second_srv3_replica_without_its_own_naming_refuses_the_write", held: srv3_second_replica_without_a_naming_refuses(), observed: h11_projection_summary(layout: srv3_with_a_second_replica(), engines: gunbc.serving.router_dev_policy.router_dev_srv3_namings())),
+    case_of(identity: "a_srv3_naming_whose_group_nothing_grants_refuses_the_write", held: srv3_naming_for_a_group_nothing_grants(), observed: h11_projection_summary(layout: gunbc.serving.serving_layout.srv3_layout, engines: srv3_stale_naming())),
     case_of(identity: "srv3_projects_one_row_per_card_its_layout_grants", held: srv3_one_row_per_card(), observed: srv3_projection_summary()),
-    case_of(identity: "srv4_projects_one_row_per_card_its_layout_grants", held: srv4_one_row_per_card(), observed: h11_projection_summary(layout: srv4_layout, engines: router_dev_srv4_namings())),
+    case_of(identity: "srv4_projects_one_row_per_card_its_layout_grants", held: srv4_one_row_per_card(), observed: h11_projection_summary(layout: gunbc.serving.serving_layout.srv4_layout, engines: gunbc.serving.router_dev_policy.router_dev_srv4_namings())),
     case_of(identity: "a_fourth_strata_host_joins_the_first_party_router_as_a_data_row", held: fourth_strata_host_joins_as_a_row(), observed: "a fourth host joins the host-keyed router as a data row, in service"),
     case_of(identity: "an_unread_replica_is_named_but_not_in_service_without_refusing_the_router", held: unread_replica_named_not_in_service(), observed: "an unread replica is named, not in service, and does not refuse its siblings"),
     case_of(identity: "comparison_rows_carry_the_cited_quote_values_and_the_live_shape", held: priced_entry_is(models: dev_models, model: "Qwen3.8-Flash-Next", input: "0.15", cached: "0.016", output: "0.47", as_of: "2026-10-26") && unpriced_entry_has_no_price(models: dev_models, model: "m-a") && has_line(text: priced_turn, want: "X-Gunbc-Comparison-Input-Per-M: 0.15") && has_line(text: priced_turn, want: "X-Gunbc-Comparison-Cached-Per-M: 0.016") && has_line(text: priced_turn, want: "X-Gunbc-Comparison-Output-Per-M: 0.47") && has_line(text: priced_turn, want: "X-Gunbc-Comparison-Estimated: true") && has_line(text: priced_turn, want: "X-Gunbc-Comparison-Read-On: 2026-10-26") && !contains(s: unpriced_turn, p: "X-Gunbc-Comparison-Output-Per-M"), observed: concat(one_line(s: priced_turn), one_line(s: unpriced_turn))),
@@ -1177,7 +1148,7 @@ fn falsifier_cases(daemon_control: DaemonReading) -> List<FalsifierCase> {
   ]
 }
 
-fn falsifier_expected_identities() -> List<String> {
+fn falsifier_expected_identities() -> std.types.List<String> {
   [
     "rows_router_location_proxies_only_to_the_authz_supplied_upstream",
     "rows_retries_and_buffering_are_off",
@@ -1283,28 +1254,28 @@ fn case_row(c: FalsifierCase) -> String {
   join(["case ", c.identity, if c.held { " held" } else { " not_held" }, " observed=", one_line(s: c.observed), "\n"], "")
 }
 
-fn strings_same_set(a: List<String>, b: List<String>) -> Bool {
+fn strings_same_set(a: std.types.List<String>, b: std.types.List<String>) -> Bool {
   count(a) == count(b) && all(a, x => any(b, y => x == y)) && all(b, x => any(a, y => x == y))
 }
 
-fn set_diff_text(a: List<String>, b: List<String>) -> String {
+fn set_diff_text(a: std.types.List<String>, b: std.types.List<String>) -> String {
   let missing = join(filter(a, x => !any(b, y => x == y)), ",")
   let extra = join(filter(b, y => !any(a, x => x == y)), ",")
   concat(if missing == "" { "" } else { concat(" ran-but-not-expected: ", missing) },
          if extra == "" { "" } else { concat(" expected-but-not-run: ", extra) })
 }
 
-fn native_claim_report() -> NativeClaimReport {
+fn native_claim_report() -> std.compiler_entry.NativeClaimReport {
   let rows_first = row_cases()
   let rows_failed = map(filter(rows_first, c => !c.held), c => c.identity)
-  let probe = DockerCli.Version(docker: docker())
+  let probe = extdeps.docker.cli_service.DockerCli.Version(docker: docker())
   match daemon_reading(exit_code: probe.exit_code, stderr: probe.stderr) {
-    DaemonUnavailable { stderr: e } => NativeClaimReport {
+    DaemonUnavailable { stderr: e } => std.compiler_entry.NativeClaimReport {
       stdout: concat(concat("roster ", join(map(rows_first, c => c.identity), ","), "\n"), join(map(rows_first, c => case_row(c: c)), "")),
-      terminal: if count(rows_failed) == 0 { NativeClaimNoObservation { reason: concat("row cases held; docker daemon unavailable for the process cases: ", e) } } else { not_held_terminal(reason: concat("not held: ", join(rows_failed, ","))) },
+      terminal: if count(rows_failed) == 0 { std.compiler_entry.NativeClaimNoObservation { reason: concat("row cases held; docker daemon unavailable for the process cases: ", e) } } else { not_held_terminal(reason: concat("not held: ", join(rows_failed, ","))) },
     }
     DaemonAnswered => {
-      let control = DockerCli.VersionAtHost(docker: docker(), host: absent_daemon())
+      let control = extdeps.docker.cli_service.DockerCli.VersionAtHost(docker: docker(), host: absent_daemon())
       let cases = concat(rows_first, falsifier_cases(daemon_control: daemon_reading(exit_code: control.exit_code, stderr: control.stderr)))
       let ran = map(cases, c => c.identity)
       let roster = concat("roster ", join(ran, ","), "\n")
@@ -1312,11 +1283,11 @@ fn native_claim_report() -> NativeClaimReport {
       let expected = falsifier_expected_identities()
       let roster_drift = if strings_same_set(a: ran, b: expected) { "" } else { concat(" roster does not join the declared expectations at: ", set_diff_text(a: ran, b: expected)) }
       let terminal = if count(failed) == 0 && roster_drift == "" { held_terminal() } else { not_held_terminal(reason: concat("not held: ", join(failed, ","), roster_drift)) }
-      NativeClaimReport { stdout: concat(roster, join(map(cases, c => case_row(c: c)), "")), terminal: terminal }
+      std.compiler_entry.NativeClaimReport { stdout: concat(roster, join(map(cases, c => case_row(c: c)), "")), terminal: terminal }
     }
   }
 }
 
-fn held_terminal() -> NativeClaimTerminal { NativeClaimHeld }
+fn held_terminal() -> std.compiler_entry.NativeClaimTerminal { std.compiler_entry.NativeClaimHeld }
 
-fn not_held_terminal(reason: String) -> NativeClaimTerminal { NativeClaimNotHeld { reason: reason } }
+fn not_held_terminal(reason: String) -> std.compiler_entry.NativeClaimTerminal { std.compiler_entry.NativeClaimNotHeld { reason: reason } }

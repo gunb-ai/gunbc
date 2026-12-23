@@ -1,41 +1,38 @@
 module v2.std.sorted_floor
 
-import std.algebra { Cons, Empty, FreeMonoid, fold_list }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.integer { Int }
 
 type SortedFloorStrides {
   count: Int
-  strides: FreeMonoid<Int>
+  strides: std.algebra.FreeMonoid<Int>
   next_power: Int
 }
 
 fn sorted_floor_strides_empty() -> SortedFloorStrides {
-  SortedFloorStrides { count: 0, strides: Empty, next_power: 1 }
+  SortedFloorStrides { count: 0, strides: std.algebra.Empty, next_power: 1 }
 }
 
 fn sorted_floor_strides_grown(s: SortedFloorStrides) -> SortedFloorStrides {
   let count = s.count + 1
   if count == s.next_power {
-    SortedFloorStrides { count: count, strides: Cons { head: count, tail: s.strides }, next_power: s.next_power * 2 }
+    SortedFloorStrides { count: count, strides: std.algebra.Cons { head: count, tail: s.strides }, next_power: s.next_power * 2 }
   } else {
     SortedFloorStrides { count: count, strides: s.strides, next_power: s.next_power }
   }
 }
 
-fn sorted_floor_position(strides: SortedFloorStrides, key: Int, key_at: fn(Int) -> Optional<Int>) -> Optional<Int> {
+fn sorted_floor_position(strides: SortedFloorStrides, key: Int, key_at: fn(Int) -> std.optional.Optional<Int>) -> std.optional.Optional<Int> {
   match key_at(0) {
-    Absent => optional_absent()
-    Present { value: first } =>
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: first } =>
       if first <= key {
-        optional_present(value: fold_list(xs: strides.strides, empty: 0, cons: fn(at, stride) {
+        std.optional.optional_present(value: std.algebra.fold_list(xs: strides.strides, empty: 0, cons: fn(at, stride) {
           match key_at(at + stride) {
-            Absent => at
-            Present { value: k } => if k <= key { at + stride } else { at }
+            std.optional.Absent => at
+            std.optional.Present { value: k } => if k <= key { at + stride } else { at }
           }
         }))
       } else {
-        optional_absent()
+        std.optional.optional_absent()
       }
   }
 }

@@ -1,33 +1,15 @@
 module test.claim.check_removal_residual_witness
 
-import gunbc.commit_workflow {
-  CheckRemoval,
-  RemovalResidual,
-  RemovalCoverageClaimed,
-  RemovalUncovered,
-  CommitSpecGate,
-  CommitCargoFmtCheck,
-  GitPrePushHook,
-  GithubActionsCiJob,
-  check_removal_roster,
-  removals_declared_uncovered,
-  removals_with_unverified_coverage_claim,
-}
-import gunbc.ci.ci_gate { GeneratedArtifactDriftGate }
-import std.decl_ref { decl_ref }
-import std.types { NonEmptyStr }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Present, Absent }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn synthetic_covered() -> CheckRemoval {
-  CheckRemoval {
-    check: CommitSpecGate { gate: GeneratedArtifactDriftGate },
-    removed_from: GitPrePushHook,
-    removed_on: "2026-01-01" as NonEmptyStr,
-    residual: RemovalCoverageClaimed {
-      mechanism: decl_ref(
+fn synthetic_covered() -> gunbc.commit_workflow.CheckRemoval {
+  gunbc.commit_workflow.CheckRemoval {
+    check: gunbc.commit_workflow.CommitSpecGate { gate: gunbc.ci.ci_gate.GeneratedArtifactDriftGate },
+    removed_from: gunbc.commit_workflow.GitPrePushHook,
+    removed_on: "2026-01-01" as std.types.NonEmptyStr,
+    residual: gunbc.commit_workflow.RemovalCoverageClaimed {
+      mechanism: std.decl_ref.decl_ref(
         module_path: "gunbc.generated_artifact_emit",
         decl_name: "generated_artifact_body_for_path"
       )
@@ -35,41 +17,41 @@ fn synthetic_covered() -> CheckRemoval {
   }
 }
 
-fn synthetic_uncovered() -> CheckRemoval {
-  CheckRemoval {
-    check: CommitCargoFmtCheck,
-    removed_from: GithubActionsCiJob,
-    removed_on: "2026-01-02" as NonEmptyStr,
-    residual: RemovalUncovered { cause: "synthetic" as NonEmptyStr }
+fn synthetic_uncovered() -> gunbc.commit_workflow.CheckRemoval {
+  gunbc.commit_workflow.CheckRemoval {
+    check: gunbc.commit_workflow.CommitCargoFmtCheck,
+    removed_from: gunbc.commit_workflow.GithubActionsCiJob,
+    removed_on: "2026-01-02" as std.types.NonEmptyStr,
+    residual: gunbc.commit_workflow.RemovalUncovered { cause: "synthetic" as std.types.NonEmptyStr }
   }
 }
 
 test fn uncovered_selection_descends_into_the_residual() -> Bool {
-  let selected = removals_declared_uncovered(removals: [synthetic_covered(), synthetic_uncovered()])
+  let selected = gunbc.commit_workflow.removals_declared_uncovered(removals: [synthetic_covered(), synthetic_uncovered()])
   selected.count() == 1
 }
 
 test fn uncovered_selection_is_exact_and_keeps_the_cause_payload() -> Bool {
-  let selected = removals_declared_uncovered(
+  let selected = gunbc.commit_workflow.removals_declared_uncovered(
     removals: [synthetic_covered(), synthetic_uncovered(), synthetic_covered()]
   )
   selected.count() == 1
     && match selected[0] {
-      Absent => false
-      Present { value: r } => match r.residual {
-        RemovalCoverageClaimed { mechanism: _ } => false
-        RemovalUncovered { cause: c } => c == ("synthetic" as NonEmptyStr)
+      std.optional.Absent => false
+      std.optional.Present { value: r } => match r.residual {
+        gunbc.commit_workflow.RemovalCoverageClaimed { mechanism: _ } => false
+        gunbc.commit_workflow.RemovalUncovered { cause: c } => c == ("synthetic" as std.types.NonEmptyStr)
       }
     }
 }
 
 test fn live_removal_roster_occupies_both_residual_arms() -> Bool {
-  let uncovered = removals_declared_uncovered(removals: check_removal_roster).count()
-  uncovered > 0 && uncovered < check_removal_roster.count()
+  let uncovered = gunbc.commit_workflow.removals_declared_uncovered(removals: gunbc.commit_workflow.check_removal_roster).count()
+  uncovered > 0 && uncovered < gunbc.commit_workflow.check_removal_roster.count()
 }
 
 test fn the_two_queries_partition_the_roster_leaving_no_guarded_remainder() -> Bool {
-  let uncovered = removals_declared_uncovered(removals: check_removal_roster).count()
-  let claimed = removals_with_unverified_coverage_claim(removals: check_removal_roster).count()
-  uncovered + claimed == check_removal_roster.count() && uncovered > 0 && claimed > 0
+  let uncovered = gunbc.commit_workflow.removals_declared_uncovered(removals: gunbc.commit_workflow.check_removal_roster).count()
+  let claimed = gunbc.commit_workflow.removals_with_unverified_coverage_claim(removals: gunbc.commit_workflow.check_removal_roster).count()
+  uncovered + claimed == gunbc.commit_workflow.check_removal_roster.count() && uncovered > 0 && claimed > 0
 }

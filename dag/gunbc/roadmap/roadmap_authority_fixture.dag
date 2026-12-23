@@ -1,178 +1,127 @@
 module gunbc.roadmap.roadmap_authority_fixture
 
-import gunbc.planning.piece { MintedIdentity, owed_tests, new_module }
-import std.types { String, List, Bool, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.content_hash { Fnv1a64Structural }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import gunbc.principal_projection { PrincipalRef }
-import gunbc.roadmap.roadmap_model {
-  RoadmapNodeId,
-  RoadmapNode,
-  RoadmapAcceptanceReceipt,
-  AcceptanceNodeRemainsSuperseded,
-  roadmap_criteria_digest,
-  Dispatchable,
-  PrsMerged,
-}
-import gunbc.roadmap.roadmap_status {
-  TicketLine,
-  TicketFields,
-  RedObservedOnMain, RedControlExecuted,
-  HandbackDelivered,
-}
-import gunbc.roadmap.roadmap_execution_contract { ExecutionContractUnspecified }
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapEvent,
-  RoadmapEventKind,
-  RoadmapEventId,
-  RoadmapNodeStanding,
-  NodeOpen,
-  NodeClaimed,
-  NodeInProgress,
-  NodeBlocked,
-  NodeHandedBack,
-  NodeRetired,
-  NodeAccepted,
-  NodeReadyForReview,
-  NodeForked,
-  NodeHistoryIncomplete,
-  roadmap_node_standing_key,
-  EventPrincipalAuthenticated,
-  AcceptancePrEvidence,
-  AcceptanceRecordedEvent,
-  AcceptanceRevokedEvent,
-  Retired,
-  EarnedByPullRequest,
-  roadmap_event_envelope,
-  roadmap_event_id,
-  roadmap_event_wire_text,
-  roadmap_event_schema,
-}
-import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction }
-import gunbc.generated_artifact { RoadmapAuthorityAcceptedScenarioAcceptanceArtifact, RoadmapAuthoritySupersededScenarioAcceptanceArtifact, RoadmapAuthoritySupersededScenarioRevocationArtifact, RoadmapAuthoritySupersededScenarioRetiredArtifact, RoadmapAuthorityAbsentNodeAcceptanceArtifact }
 
 data roadmap_authority_fixture_worktree_dir: String = "fixtures/roadmap_authority"
 
 fn roadmap_authority_fixture_worktree_root() -> String { roadmap_authority_fixture_worktree_dir }
 
 type RoadmapAuthorityFixtureScenario {
-  node: RoadmapNodeId
-  identity: MintedIdentity
+  node: gunbc.roadmap.roadmap_model.RoadmapNodeId
+  identity: gunbc.planning.piece.MintedIdentity
 }
 
 fn roadmap_authority_fixture_accepted_scenario() -> RoadmapAuthorityFixtureScenario {
   RoadmapAuthorityFixtureScenario {
-    node: "roadmap-authority-scenario-accepted" as NonEmptyStr as RoadmapNodeId,
-    identity: "roadmap-authority-fixture-accepted" as NonEmptyStr as MintedIdentity,
+    node: "roadmap-authority-scenario-accepted" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    identity: "roadmap-authority-fixture-accepted" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
   }
 }
 
 fn roadmap_authority_fixture_superseded_scenario() -> RoadmapAuthorityFixtureScenario {
   RoadmapAuthorityFixtureScenario {
-    node: "roadmap-authority-scenario-superseded" as NonEmptyStr as RoadmapNodeId,
-    identity: "roadmap-authority-fixture-superseded" as NonEmptyStr as MintedIdentity,
+    node: "roadmap-authority-scenario-superseded" as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId,
+    identity: "roadmap-authority-fixture-superseded" as std.types.NonEmptyStr as gunbc.planning.piece.MintedIdentity,
   }
 }
 
-fn roadmap_authority_fixture_scenarios() -> List<RoadmapAuthorityFixtureScenario> {
+fn roadmap_authority_fixture_scenarios() -> std.types.List<RoadmapAuthorityFixtureScenario> {
   [roadmap_authority_fixture_accepted_scenario(), roadmap_authority_fixture_superseded_scenario()]
 }
 
-fn roadmap_authority_fixture_scenario_node_id(s: String) -> RoadmapNodeId { s as NonEmptyStr as RoadmapNodeId }
+fn roadmap_authority_fixture_scenario_node_id(s: String) -> gunbc.roadmap.roadmap_model.RoadmapNodeId { s as std.types.NonEmptyStr as gunbc.roadmap.roadmap_model.RoadmapNodeId }
 
-fn roadmap_authority_fixture_absent_node() -> RoadmapNodeId {
+fn roadmap_authority_fixture_absent_node() -> gunbc.roadmap.roadmap_model.RoadmapNodeId {
   roadmap_authority_fixture_scenario_node_id(s: "roadmap-authority-scenario-absent-node")
 }
 
-fn roadmap_authority_fixture_scenario_identity(s: RoadmapAuthorityFixtureScenario) -> MintedIdentity {
-  (s.identity as String) as MintedIdentity
+fn roadmap_authority_fixture_scenario_identity(s: RoadmapAuthorityFixtureScenario) -> gunbc.planning.piece.MintedIdentity {
+  (s.identity as String) as gunbc.planning.piece.MintedIdentity
 }
 
-fn roadmap_authority_fixture_absent_identity() -> MintedIdentity {
-  "roadmap-authority-fixture-absent-node" as MintedIdentity
+fn roadmap_authority_fixture_absent_identity() -> gunbc.planning.piece.MintedIdentity {
+  "roadmap-authority-fixture-absent-node" as gunbc.planning.piece.MintedIdentity
 }
 
-fn roadmap_authority_fixture_accepted_node() -> RoadmapNodeId {
+fn roadmap_authority_fixture_accepted_node() -> gunbc.roadmap.roadmap_model.RoadmapNodeId {
   roadmap_authority_fixture_accepted_scenario().node
 }
 
-fn roadmap_authority_fixture_superseded_node() -> RoadmapNodeId {
+fn roadmap_authority_fixture_superseded_node() -> gunbc.roadmap.roadmap_model.RoadmapNodeId {
   roadmap_authority_fixture_superseded_scenario().node
 }
 
-fn roadmap_authority_fixture_ticket(s: RoadmapAuthorityFixtureScenario) -> TicketFields {
-  TicketFields { headline: "Roadmap-authority fixture scenario row", produces: [], needs: [], checks: [owed_tests(module_path: new_module(path: s.node as String))] }
+fn roadmap_authority_fixture_ticket(s: RoadmapAuthorityFixtureScenario) -> gunbc.roadmap.roadmap_status.TicketFields {
+  gunbc.roadmap.roadmap_status.TicketFields { headline: "Roadmap-authority fixture scenario row", produces: [], needs: [], checks: [gunbc.planning.piece.owed_tests(module_path: gunbc.planning.piece.new_module(path: s.node as String))] }
 }
 
-fn roadmap_authority_fixture_declared_row(s: RoadmapAuthorityFixtureScenario) -> RoadmapNode {
-  RoadmapNode {
+fn roadmap_authority_fixture_declared_row(s: RoadmapAuthorityFixtureScenario) -> gunbc.roadmap.roadmap_model.RoadmapNode {
+  gunbc.roadmap.roadmap_model.RoadmapNode {
     identity: s.identity,
     node: s.node,
-    line: TicketLine { ticket: roadmap_authority_fixture_ticket(s: s) },
+    line: gunbc.roadmap.roadmap_status.TicketLine { ticket: roadmap_authority_fixture_ticket(s: s) },
     carriers: [],
-    dispatch: Dispatchable { repo: "gunbc", acceptance: PrsMerged },
-    execution: ExecutionContractUnspecified,
+    dispatch: gunbc.roadmap.roadmap_model.Dispatchable { repo: "gunbc", acceptance: gunbc.roadmap.roadmap_model.PrsMerged },
+    execution: gunbc.roadmap.roadmap_execution_contract.ExecutionContractUnspecified,
     owner: "briansrls",
-    parent: Absent,
+    parent: std.optional.Absent,
   }
 }
 
-fn roadmap_authority_fixture_declared_rows() -> List<RoadmapNode> {
+fn roadmap_authority_fixture_declared_rows() -> std.types.List<gunbc.roadmap.roadmap_model.RoadmapNode> {
   roadmap_authority_fixture_scenarios() |> map(s => roadmap_authority_fixture_declared_row(s: s))
 }
 
-fn roadmap_authority_fixture_digest(s: RoadmapAuthorityFixtureScenario) -> Fnv1a64Structural {
-  roadmap_criteria_digest(t: roadmap_authority_fixture_ticket(s: s))
+fn roadmap_authority_fixture_digest(s: RoadmapAuthorityFixtureScenario) -> std.content_hash.Fnv1a64Structural {
+  gunbc.roadmap.roadmap_model.roadmap_criteria_digest(t: roadmap_authority_fixture_ticket(s: s))
 }
 
 fn roadmap_authority_fixture_receipt(
-  identity: MintedIdentity,
+  identity: gunbc.planning.piece.MintedIdentity,
   terms: RoadmapAuthorityFixtureScenario,
-) -> RoadmapAcceptanceReceipt {
-  RoadmapAcceptanceReceipt {
+) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
     identity: identity,
     criteria_digest: roadmap_authority_fixture_digest(s: terms),
-    red_control: RedControlExecuted {
+    red_control: gunbc.roadmap.roadmap_status.RedControlExecuted {
       witness_module: "test.fixture",
       witness_fn: "fixture_red_control",
-      executed_on: "2026-07-28", observation: RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
+      executed_on: "2026-07-28", observation: gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678", green_at: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
     },
-    handback: HandbackDelivered { first_artifact: "fixture-handback", further_artifacts: [] },
+    handback: gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: "fixture-handback", further_artifacts: [] },
     accepted_by: "operator",
     accepted_on: "2026-07-28",
   }
 }
 
-fn roadmap_authority_fixture_evidence() -> AcceptancePrEvidence {
-  EarnedByPullRequest {
-    pr_url: "https://github.com/gunb-ai/gunbc/pull/0" as NonEmptyStr,
-    merged_at: "2026-11-18T00:00:00Z" as NonEmptyStr,
-    head_sha: "0000000000000000000000000000000000000000" as NonEmptyStr,
+fn roadmap_authority_fixture_evidence() -> gunbc.roadmap.roadmap_event_log.AcceptancePrEvidence {
+  gunbc.roadmap.roadmap_event_log.EarnedByPullRequest {
+    pr_url: "https://github.com/gunb-ai/gunbc/pull/0" as std.types.NonEmptyStr,
+    merged_at: "2026-11-18T00:00:00Z" as std.types.NonEmptyStr,
+    head_sha: "0000000000000000000000000000000000000000" as std.types.NonEmptyStr,
   }
 }
 
-fn roadmap_authority_fixture_principal() -> EventPrincipalAuthenticated {
-  EventPrincipalAuthenticated { ref: PrincipalRef {
-    authority: "google-oidc" as NonEmptyStr,
-    namespace: "accounts" as NonEmptyStr,
-    subject: "sub-roadmap-authority-scenario" as NonEmptyStr,
+fn roadmap_authority_fixture_principal() -> gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated {
+  gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: gunbc.principal_projection.PrincipalRef {
+    authority: "google-oidc" as std.types.NonEmptyStr,
+    namespace: "accounts" as std.types.NonEmptyStr,
+    subject: "sub-roadmap-authority-scenario" as std.types.NonEmptyStr,
   } }
 }
 
 fn roadmap_authority_fixture_event(
-  identity: MintedIdentity,
-  parent: RoadmapEventId?,
-  kind: RoadmapEventKind,
-) -> RoadmapEvent {
-  RoadmapEvent {
+  identity: gunbc.planning.piece.MintedIdentity,
+  parent: gunbc.roadmap.roadmap_event_log.RoadmapEventId?,
+  kind: gunbc.roadmap.roadmap_event_log.RoadmapEventKind,
+) -> gunbc.roadmap.roadmap_event_log.RoadmapEvent {
+  gunbc.roadmap.roadmap_event_log.RoadmapEvent {
     identity: identity, author: roadmap_authority_fixture_principal(), parent: parent, kind: kind,
     recorded_at: "2026-11-18T00:00:00Z",
   }
 }
 
-fn roadmap_authority_fixture_acceptance_kind(s: RoadmapAuthorityFixtureScenario) -> RoadmapEventKind {
-  AcceptanceRecordedEvent {
+fn roadmap_authority_fixture_acceptance_kind(s: RoadmapAuthorityFixtureScenario) -> gunbc.roadmap.roadmap_event_log.RoadmapEventKind {
+  gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent {
     receipt: roadmap_authority_fixture_receipt(identity: roadmap_authority_fixture_scenario_identity(s: s), terms: s),
     evidence: roadmap_authority_fixture_evidence(),
   }
@@ -180,31 +129,31 @@ fn roadmap_authority_fixture_acceptance_kind(s: RoadmapAuthorityFixtureScenario)
 
 fn expected_roadmap_authority_accepted_scenario_acceptance_json() -> String {
   let s = roadmap_authority_fixture_accepted_scenario()
-  roadmap_event_wire_text(env: roadmap_event_envelope(e: roadmap_authority_fixture_event(
-    identity: roadmap_authority_fixture_scenario_identity(s: s), parent: Absent, kind: roadmap_authority_fixture_acceptance_kind(s: s),
+  gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: roadmap_authority_fixture_event(
+    identity: roadmap_authority_fixture_scenario_identity(s: s), parent: std.optional.Absent, kind: roadmap_authority_fixture_acceptance_kind(s: s),
   )))
 }
 
 fn expected_roadmap_authority_superseded_scenario_acceptance_json() -> String {
   let s = roadmap_authority_fixture_superseded_scenario()
-  roadmap_event_wire_text(env: roadmap_event_envelope(e: roadmap_authority_fixture_event(
-    identity: roadmap_authority_fixture_scenario_identity(s: s), parent: Absent, kind: roadmap_authority_fixture_acceptance_kind(s: s),
+  gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: roadmap_authority_fixture_event(
+    identity: roadmap_authority_fixture_scenario_identity(s: s), parent: std.optional.Absent, kind: roadmap_authority_fixture_acceptance_kind(s: s),
   )))
 }
 
 fn expected_roadmap_authority_superseded_scenario_revocation_json() -> String {
   let s = roadmap_authority_fixture_superseded_scenario()
   let opened = roadmap_authority_fixture_event(
-    identity: roadmap_authority_fixture_scenario_identity(s: s), parent: Absent, kind: roadmap_authority_fixture_acceptance_kind(s: s))
-  roadmap_event_wire_text(env: roadmap_event_envelope(e: roadmap_authority_fixture_event(
+    identity: roadmap_authority_fixture_scenario_identity(s: s), parent: std.optional.Absent, kind: roadmap_authority_fixture_acceptance_kind(s: s))
+  gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: roadmap_authority_fixture_event(
     identity: roadmap_authority_fixture_scenario_identity(s: s),
-    parent: Present { value: roadmap_event_id(e: opened) },
-    kind: AcceptanceRevokedEvent {
+    parent: std.optional.Present { value: gunbc.roadmap.roadmap_event_log.roadmap_event_id(e: opened) },
+    kind: gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent {
       receipt: roadmap_authority_fixture_receipt(identity: roadmap_authority_fixture_scenario_identity(s: s), terms: s),
-      disposition: AcceptanceNodeRemainsSuperseded {},
-      revoked_by: "operator" as NonEmptyStr,
-      revoked_on: "2026-11-18" as NonEmptyStr,
-      reason: "the scenario took the acceptance back" as NonEmptyStr,
+      disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeRemainsSuperseded {},
+      revoked_by: "operator" as std.types.NonEmptyStr,
+      revoked_on: "2026-11-18" as std.types.NonEmptyStr,
+      reason: "the scenario took the acceptance back" as std.types.NonEmptyStr,
     },
   )))
 }
@@ -212,31 +161,31 @@ fn expected_roadmap_authority_superseded_scenario_revocation_json() -> String {
 fn expected_roadmap_authority_superseded_scenario_retired_json() -> String {
   let s = roadmap_authority_fixture_superseded_scenario()
   let opened = roadmap_authority_fixture_event(
-    identity: roadmap_authority_fixture_scenario_identity(s: s), parent: Absent, kind: roadmap_authority_fixture_acceptance_kind(s: s))
+    identity: roadmap_authority_fixture_scenario_identity(s: s), parent: std.optional.Absent, kind: roadmap_authority_fixture_acceptance_kind(s: s))
   let taken_back = roadmap_authority_fixture_event(
     identity: roadmap_authority_fixture_scenario_identity(s: s),
-    parent: Present { value: roadmap_event_id(e: opened) },
-    kind: AcceptanceRevokedEvent {
+    parent: std.optional.Present { value: gunbc.roadmap.roadmap_event_log.roadmap_event_id(e: opened) },
+    kind: gunbc.roadmap.roadmap_event_log.AcceptanceRevokedEvent {
       receipt: roadmap_authority_fixture_receipt(identity: roadmap_authority_fixture_scenario_identity(s: s), terms: s),
-      disposition: AcceptanceNodeRemainsSuperseded {},
-      revoked_by: "operator" as NonEmptyStr,
-      revoked_on: "2026-11-18" as NonEmptyStr,
-      reason: "the scenario took the acceptance back" as NonEmptyStr,
+      disposition: gunbc.roadmap.roadmap_model.AcceptanceNodeRemainsSuperseded {},
+      revoked_by: "operator" as std.types.NonEmptyStr,
+      revoked_on: "2026-11-18" as std.types.NonEmptyStr,
+      reason: "the scenario took the acceptance back" as std.types.NonEmptyStr,
     })
-  roadmap_event_wire_text(env: roadmap_event_envelope(e: roadmap_authority_fixture_event(
+  gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: roadmap_authority_fixture_event(
     identity: roadmap_authority_fixture_scenario_identity(s: s),
-    parent: Present { value: roadmap_event_id(e: taken_back) },
-    kind: Retired { reason: "the scenario closed the node" as NonEmptyStr },
+    parent: std.optional.Present { value: gunbc.roadmap.roadmap_event_log.roadmap_event_id(e: taken_back) },
+    kind: gunbc.roadmap.roadmap_event_log.Retired { reason: "the scenario closed the node" as std.types.NonEmptyStr },
   )))
 }
 
 fn expected_roadmap_authority_absent_node_acceptance_json() -> String {
   let stranger = roadmap_authority_fixture_absent_identity()
   let terms = roadmap_authority_fixture_accepted_scenario()
-  roadmap_event_wire_text(env: roadmap_event_envelope(e: roadmap_authority_fixture_event(
+  gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: gunbc.roadmap.roadmap_event_log.roadmap_event_envelope(e: roadmap_authority_fixture_event(
     identity: stranger,
-    parent: Absent,
-    kind: AcceptanceRecordedEvent {
+    parent: std.optional.Absent,
+    kind: gunbc.roadmap.roadmap_event_log.AcceptanceRecordedEvent {
       receipt: roadmap_authority_fixture_receipt(identity: stranger, terms: terms),
       evidence: roadmap_authority_fixture_evidence(),
     },
@@ -244,128 +193,128 @@ fn expected_roadmap_authority_absent_node_acceptance_json() -> String {
 }
 
 fn roadmap_authority_fixture_json_is_a_written_event(content: String, identity: String) -> Bool {
-  content.contains(fragment: concat("\"schema\": \"", roadmap_event_schema))
+  content.contains(fragment: concat("\"schema\": \"", gunbc.roadmap.roadmap_event_log.roadmap_event_schema))
     && content.contains(fragment: concat("\"identity\": \"", identity))
     && content.contains(fragment: "\"id\": ")
 }
 
-fn roadmap_authority_fixture_standing_samples() -> List<RoadmapNodeStanding> {
+fn roadmap_authority_fixture_standing_samples() -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapNodeStanding> {
   [
-    NodeOpen,
-    NodeClaimed { by: roadmap_authority_fixture_principal(), since: "2026-07-28" },
-    NodeInProgress { by: roadmap_authority_fixture_principal(), last_note: "fixture-sample" as NonEmptyStr },
-    NodeBlocked { by: roadmap_authority_fixture_principal(), reason: "fixture-sample" as NonEmptyStr },
-    NodeHandedBack { by: roadmap_authority_fixture_principal(), reason: "fixture-sample" as NonEmptyStr },
-    NodeRetired { by: roadmap_authority_fixture_principal(), reason: "fixture-sample" as NonEmptyStr },
-    NodeAccepted {
+    gunbc.roadmap.roadmap_event_log.NodeOpen,
+    gunbc.roadmap.roadmap_event_log.NodeClaimed { by: roadmap_authority_fixture_principal(), since: "2026-07-28" },
+    gunbc.roadmap.roadmap_event_log.NodeInProgress { by: roadmap_authority_fixture_principal(), last_note: "fixture-sample" as std.types.NonEmptyStr },
+    gunbc.roadmap.roadmap_event_log.NodeBlocked { by: roadmap_authority_fixture_principal(), reason: "fixture-sample" as std.types.NonEmptyStr },
+    gunbc.roadmap.roadmap_event_log.NodeHandedBack { by: roadmap_authority_fixture_principal(), reason: "fixture-sample" as std.types.NonEmptyStr },
+    gunbc.roadmap.roadmap_event_log.NodeRetired { by: roadmap_authority_fixture_principal(), reason: "fixture-sample" as std.types.NonEmptyStr },
+    gunbc.roadmap.roadmap_event_log.NodeAccepted {
       by: roadmap_authority_fixture_principal(),
       receipt: roadmap_authority_fixture_receipt(
         identity: roadmap_authority_fixture_scenario_identity(s: roadmap_authority_fixture_accepted_scenario()),
         terms: roadmap_authority_fixture_accepted_scenario(),
       ),
     },
-    NodeReadyForReview {
+    gunbc.roadmap.roadmap_event_log.NodeReadyForReview {
       by: roadmap_authority_fixture_principal(),
-      pr: "0" as NonEmptyStr,
-      head: "0000000" as NonEmptyStr,
+      pr: "0" as std.types.NonEmptyStr,
+      head: "0000000" as std.types.NonEmptyStr,
     },
-    NodeForked { heads: ["fixture-head-1" as RoadmapEventId, "fixture-head-2" as RoadmapEventId] },
-    NodeHistoryIncomplete { missing_parents: ["fixture-missing-parent" as RoadmapEventId] },
+    gunbc.roadmap.roadmap_event_log.NodeForked { heads: ["fixture-head-1" as gunbc.roadmap.roadmap_event_log.RoadmapEventId, "fixture-head-2" as gunbc.roadmap.roadmap_event_log.RoadmapEventId] },
+    gunbc.roadmap.roadmap_event_log.NodeHistoryIncomplete { missing_parents: ["fixture-missing-parent" as gunbc.roadmap.roadmap_event_log.RoadmapEventId] },
   ]
 }
 
-data roadmap_node_standing_keys: List<String> =
-  map(roadmap_authority_fixture_standing_samples(), s => roadmap_node_standing_key(s: s))
+data roadmap_node_standing_keys: std.types.List<String> =
+  map(roadmap_authority_fixture_standing_samples(), s => gunbc.roadmap.roadmap_event_log.roadmap_node_standing_key(s: s))
 
-data roadmap_node_standing_keys_next_rung: DissolutionCondition = unbound_dissolution(
+data roadmap_node_standing_keys_next_rung: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "dissolve-on: the language enumerating the constructors of a closed sum type (gunb-ai/gunbc#16925), so a per-variant sample list is derived from the sum instead of written by hand. SUFFICIENT FOR deleting roadmap_node_standing_samples and the matching list in dag/test/claim/roadmap/roadmap_event_log_witness.dag, and for deleting this declaration: the export is already the fold over the samples, so what remains hand-written is only the enumeration of the samples.",
 )
 
-fn roadmap_authority_accepted_scenario_acceptance_artifact_generated() -> ArtifactGenerationOutcome {
-  ArtifactGenerated { content: expected_roadmap_authority_accepted_scenario_acceptance_json() }
+fn roadmap_authority_accepted_scenario_acceptance_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerated { content: expected_roadmap_authority_accepted_scenario_acceptance_json() }
 }
 
-fn roadmap_authority_accepted_scenario_acceptance_artifact_extra_valid(generated: ArtifactGenerationOutcome) -> Bool {
+fn roadmap_authority_accepted_scenario_acceptance_artifact_extra_valid(generated: gunbc.generated_artifact_production.ArtifactGenerationOutcome) -> Bool {
   match generated {
-      ArtifactGenerated { content } => roadmap_authority_fixture_json_is_a_written_event(content: content, identity: "roadmap-authority-fixture-accepted")
-      ArtifactGenerationRefused { reason: _ } => false
+      gunbc.generated_artifact_production.ArtifactGenerated { content } => roadmap_authority_fixture_json_is_a_written_event(content: content, identity: "roadmap-authority-fixture-accepted")
+      gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => false
     }
 }
 
-data roadmap_authority_accepted_scenario_acceptance_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: RoadmapAuthorityAcceptedScenarioAcceptanceArtifact,
+data roadmap_authority_accepted_scenario_acceptance_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.RoadmapAuthorityAcceptedScenarioAcceptanceArtifact,
   generate: roadmap_authority_accepted_scenario_acceptance_artifact_generated,
   extra_valid: roadmap_authority_accepted_scenario_acceptance_artifact_extra_valid,
   provenance: none,
 }
 
-fn roadmap_authority_superseded_scenario_acceptance_artifact_generated() -> ArtifactGenerationOutcome {
-  ArtifactGenerated { content: expected_roadmap_authority_superseded_scenario_acceptance_json() }
+fn roadmap_authority_superseded_scenario_acceptance_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerated { content: expected_roadmap_authority_superseded_scenario_acceptance_json() }
 }
 
-fn roadmap_authority_superseded_scenario_acceptance_artifact_extra_valid(generated: ArtifactGenerationOutcome) -> Bool {
+fn roadmap_authority_superseded_scenario_acceptance_artifact_extra_valid(generated: gunbc.generated_artifact_production.ArtifactGenerationOutcome) -> Bool {
   match generated {
-      ArtifactGenerated { content } => roadmap_authority_fixture_json_is_a_written_event(content: content, identity: "roadmap-authority-fixture-superseded")
-      ArtifactGenerationRefused { reason: _ } => false
+      gunbc.generated_artifact_production.ArtifactGenerated { content } => roadmap_authority_fixture_json_is_a_written_event(content: content, identity: "roadmap-authority-fixture-superseded")
+      gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => false
     }
 }
 
-data roadmap_authority_superseded_scenario_acceptance_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: RoadmapAuthoritySupersededScenarioAcceptanceArtifact,
+data roadmap_authority_superseded_scenario_acceptance_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.RoadmapAuthoritySupersededScenarioAcceptanceArtifact,
   generate: roadmap_authority_superseded_scenario_acceptance_artifact_generated,
   extra_valid: roadmap_authority_superseded_scenario_acceptance_artifact_extra_valid,
   provenance: none,
 }
 
-fn roadmap_authority_superseded_scenario_revocation_artifact_generated() -> ArtifactGenerationOutcome {
-  ArtifactGenerated { content: expected_roadmap_authority_superseded_scenario_revocation_json() }
+fn roadmap_authority_superseded_scenario_revocation_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerated { content: expected_roadmap_authority_superseded_scenario_revocation_json() }
 }
 
-fn roadmap_authority_superseded_scenario_revocation_artifact_extra_valid(generated: ArtifactGenerationOutcome) -> Bool {
+fn roadmap_authority_superseded_scenario_revocation_artifact_extra_valid(generated: gunbc.generated_artifact_production.ArtifactGenerationOutcome) -> Bool {
   match generated {
-      ArtifactGenerated { content } => roadmap_authority_fixture_json_is_a_written_event(content: content, identity: "roadmap-authority-fixture-superseded")
-      ArtifactGenerationRefused { reason: _ } => false
+      gunbc.generated_artifact_production.ArtifactGenerated { content } => roadmap_authority_fixture_json_is_a_written_event(content: content, identity: "roadmap-authority-fixture-superseded")
+      gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => false
     }
 }
 
-data roadmap_authority_superseded_scenario_revocation_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: RoadmapAuthoritySupersededScenarioRevocationArtifact,
+data roadmap_authority_superseded_scenario_revocation_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.RoadmapAuthoritySupersededScenarioRevocationArtifact,
   generate: roadmap_authority_superseded_scenario_revocation_artifact_generated,
   extra_valid: roadmap_authority_superseded_scenario_revocation_artifact_extra_valid,
   provenance: none,
 }
 
-fn roadmap_authority_superseded_scenario_retired_artifact_generated() -> ArtifactGenerationOutcome {
-  ArtifactGenerated { content: expected_roadmap_authority_superseded_scenario_retired_json() }
+fn roadmap_authority_superseded_scenario_retired_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerated { content: expected_roadmap_authority_superseded_scenario_retired_json() }
 }
 
-fn roadmap_authority_superseded_scenario_retired_artifact_extra_valid(generated: ArtifactGenerationOutcome) -> Bool {
+fn roadmap_authority_superseded_scenario_retired_artifact_extra_valid(generated: gunbc.generated_artifact_production.ArtifactGenerationOutcome) -> Bool {
   match generated {
-      ArtifactGenerated { content } => roadmap_authority_fixture_json_is_a_written_event(content: content, identity: "roadmap-authority-fixture-superseded")
-      ArtifactGenerationRefused { reason: _ } => false
+      gunbc.generated_artifact_production.ArtifactGenerated { content } => roadmap_authority_fixture_json_is_a_written_event(content: content, identity: "roadmap-authority-fixture-superseded")
+      gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => false
     }
 }
 
-data roadmap_authority_superseded_scenario_retired_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: RoadmapAuthoritySupersededScenarioRetiredArtifact,
+data roadmap_authority_superseded_scenario_retired_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.RoadmapAuthoritySupersededScenarioRetiredArtifact,
   generate: roadmap_authority_superseded_scenario_retired_artifact_generated,
   extra_valid: roadmap_authority_superseded_scenario_retired_artifact_extra_valid,
   provenance: none,
 }
 
-fn roadmap_authority_absent_node_acceptance_artifact_generated() -> ArtifactGenerationOutcome {
-  ArtifactGenerated { content: expected_roadmap_authority_absent_node_acceptance_json() }
+fn roadmap_authority_absent_node_acceptance_artifact_generated() -> gunbc.generated_artifact_production.ArtifactGenerationOutcome {
+  gunbc.generated_artifact_production.ArtifactGenerated { content: expected_roadmap_authority_absent_node_acceptance_json() }
 }
 
-fn roadmap_authority_absent_node_acceptance_artifact_extra_valid(generated: ArtifactGenerationOutcome) -> Bool {
+fn roadmap_authority_absent_node_acceptance_artifact_extra_valid(generated: gunbc.generated_artifact_production.ArtifactGenerationOutcome) -> Bool {
   match generated {
-      ArtifactGenerated { content } => roadmap_authority_fixture_json_is_a_written_event(content: content, identity: "roadmap-authority-fixture-absent-node")
-      ArtifactGenerationRefused { reason: _ } => false
+      gunbc.generated_artifact_production.ArtifactGenerated { content } => roadmap_authority_fixture_json_is_a_written_event(content: content, identity: "roadmap-authority-fixture-absent-node")
+      gunbc.generated_artifact_production.ArtifactGenerationRefused { reason: _ } => false
     }
 }
 
-data roadmap_authority_absent_node_acceptance_artifact_production: GeneratedArtifactProduction = GeneratedArtifactProduction {
-  artifact: RoadmapAuthorityAbsentNodeAcceptanceArtifact,
+data roadmap_authority_absent_node_acceptance_artifact_production: gunbc.generated_artifact_production.GeneratedArtifactProduction = gunbc.generated_artifact_production.GeneratedArtifactProduction {
+  artifact: gunbc.generated_artifact.RoadmapAuthorityAbsentNodeAcceptanceArtifact,
   generate: roadmap_authority_absent_node_acceptance_artifact_generated,
   extra_valid: roadmap_authority_absent_node_acceptance_artifact_extra_valid,
   provenance: none,

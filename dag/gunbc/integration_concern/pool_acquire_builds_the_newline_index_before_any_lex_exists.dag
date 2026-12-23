@@ -1,41 +1,38 @@
 module gunbc.integration_concern.pool_acquire_builds_the_newline_index_before_any_lex_exists
 
-import std.algebra { FreeSemigroup }
-import std.decl_ref { decl_ref }
-import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementEstablished, SuspectedCapabilityGap }
 
-data pool_acquire_builds_the_newline_index_before_any_lex_exists: IntegrationConcern = IntegrationConcern {
+data pool_acquire_builds_the_newline_index_before_any_lex_exists: gunbc.integration_concern.IntegrationConcern = gunbc.integration_concern.IntegrationConcern {
   identity: "pool_acquire_builds_the_newline_index_before_any_lex_exists",
-  kind: SuspectedCapabilityGap {
-    model: decl_ref(module_path: "v1_compiler.cli_run.pool_acquire", decl_name: "acquire"),
+  kind: gunbc.integration_concern.SuspectedCapabilityGap {
+    model: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run.pool_acquire", decl_name: "acquire"),
     requirement: "One ingested source file supplies both the lexer and the newline index through one conversion to characters. The acquisition pool now builds the index from the first lex. When a full parse follows a heads-only read, the second lex still converts the same bytes even though the index holds their characters.",
-    standing: RequirementEstablished {
-      by: CitesDeclaration { declaration: decl_ref(module_path: "v1.std.core", decl_name: "newline_index_from_chars") },
+    standing: gunbc.integration_concern.RequirementEstablished {
+      by: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.std.core", decl_name: "newline_index_from_chars") },
     },
   },
-  affected: FreeSemigroup {
-    head: decl_ref(module_path: "v1_compiler.cli_run.pool_acquire", decl_name: "acquire"),
+  affected: std.algebra.FreeSemigroup {
+    head: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run.pool_acquire", decl_name: "acquire"),
     tail: [
-      decl_ref(module_path: "v1.std.core", decl_name: "build_newline_index"),
-      decl_ref(module_path: "v1.std.core", decl_name: "newline_index_from_chars"),
-      decl_ref(module_path: "v1.compiler.tokenize", decl_name: "tokenize_artifact"),
-      decl_ref(module_path: "v1.compiler.compile", decl_name: "parse_frontend_files"),
+      std.decl_ref.decl_ref(module_path: "v1.std.core", decl_name: "build_newline_index"),
+      std.decl_ref.decl_ref(module_path: "v1.std.core", decl_name: "newline_index_from_chars"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.tokenize", decl_name: "tokenize_artifact"),
+      std.decl_ref.decl_ref(module_path: "v1.compiler.compile", decl_name: "parse_frontend_files"),
     ],
   },
   question: "Can a full parse after a heads-only read replay the lexer over the characters in the existing newline index while still releasing the heads-only tokens?",
-  sightings: FreeSemigroup {
-    head: ConcernSighting {
+  sightings: std.algebra.FreeSemigroup {
+    head: gunbc.integration_concern.ConcernSighting {
       revision: "7a34b6ecb217de0295aff1bc5081bdb791dfcf69",
-      evidence: FreeSemigroup {
-        head: CitesDeclaration { declaration: decl_ref(module_path: "v1_compiler.cli_run.pool_acquire", decl_name: "acquire") },
+      evidence: std.algebra.FreeSemigroup {
+        head: gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1_compiler.cli_run.pool_acquire", decl_name: "acquire") },
         tail: [
-          CitesDeclaration { declaration: decl_ref(module_path: "v1.std.core", decl_name: "build_newline_index") },
-          CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.tokenize", decl_name: "tokenize_artifact") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.std.core", decl_name: "build_newline_index") },
+          gunbc.integration_concern.CitesDeclaration { declaration: std.decl_ref.decl_ref(module_path: "v1.compiler.tokenize", decl_name: "tokenize_artifact") },
         ],
       },
       account: "Found by leaf v1-source-chars-converted-once (roadmap, debt-payoff, owner parse) while it converted-once-ified the front-end ingest route. Reading `acquire` for the same defect: `newline_index` is built unconditionally there with `build_newline_index(file, content)`, whose emitted body converts `content` to characters, while `artifact` is a lazily filled `RefCell<Option<Rc<V1LexArtifact>>>` that `retained_artifact` populates on the first full-parse demand through `tokenize_artifact`, which converts the same `content` again. `provider_acquire.rs` and `entry_resolve.rs` are the pair-consumers: each takes `artifact_for(path, content)` and `newline_index_for(path, content)` for the same bytes, so those files' bytes are converted twice on that route. It was left out of that leaf because the leaf's first slice names the ingest route, the change would edit hand-maintained seed Rust, and the ordering question above is a decision about the pool's retention contract rather than a deletion. Recorded on operator direction; `pool_acquire.rs` is untouched by the leaf that found it.",
     },
     tail: [],
   },
-  disposition: Open,
+  disposition: gunbc.integration_concern.Open,
 }

@@ -1,242 +1,90 @@
 module gunbc.scm.commit_closure_json_v2
 
-import std.types { Bool, Int, List, String, Map }
 
-import std.content_hash { fnv1a64_structural_hex_digest }
-import gunbc.scm.commit_closure {
-  CommitClosure,
-  AdmittedPartialCommitClosure,
-  closure_is_complete,
-  closure_census,
-  ClosureCensus,
-  wrong_kind_identities,
-  WellKindedClosure,
-  WellKindedAdmission,
-  WellKinded,
-  NotWellKinded,
-  admit_well_kinded_closure,
-  admitted_well_kinded,
-  well_kinded_nodes,
-  well_kinded_root,
-}
-import gunbc.scm.object_table_json {
-  NodeTableDecodeRefusal,
-  node_table_load_standing,
-  EncodePositions,
-  EncodeAcc,
-  NodeDecodeAcc,
-  NodeDecodePositions,
-  node_decode_acc_refused,
-  decode_node_entry_into_node_table,
-  encode_record,
-  encode_target,
-  encode_object,
-  object_id_key,
-  position_reference,
-  node_entry_member_set_refusal,
-}
-import gunbc.scm.load_standing {
-  LoadStanding,
-  LoadComplete,
-  LoadPartial,
-  LoadRequirementAtWrongKind,
-  LoadUnsupportedProtocol,
-  LoadDocumentMalformed,
-  LoadIdentityCollision,
-}
-import extdeps.languages.json.emit {
-  JsonValue,
-  JsonNull,
-  JsonBool,
-  JsonNumber,
-  JsonString,
-  JsonArray,
-  JsonObject,
-  JsonKeyValue,
-  json_kv,
-  json_array,
-  json_object,
-  json_string,
-}
-import gunbc.scm.json_member {
-  MemberReadRefusal,
-  MemberReadSubjectNotObject,
-  MemberReadMissing,
-  MemberReadDuplicated,
-  MemberReadWrongShape,
-  MemberString,
-  MemberArray,
-  MemberObject,
-  MemberFailed,
-  read_member,
-  read_string_member,
-  unexpected_member_key,
-}
-import gunbc.scm.target_reference {
-  TargetReferenceRefusal,
-  TargetReference,
-  TargetContainedAt,
-  TargetUncontained,
-  TargetReferenceRefused,
-  TargetReferenceMemberReadRefused,
-  TargetReferenceUnexpectedMember,
-  TargetReferenceNotOneArm,
-  TargetReferenceUncontainedDigestInvalid,
-  decode_target_reference,
-  target_reference_load_standing,
-}
-import extdeps.languages.json.grammar { JsonNumberLexeme, json_int_lexeme }
-import extdeps.languages.json.parse {
-  JsonMemberLookup,
-  JsonMemberFound,
-  JsonMemberAbsent,
-  JsonMemberDuplicated,
-  JsonMemberNotAnObject,
-  json_object_unique_member,
-}
 
-import v2.std.node {
-  EdgeLabel,
-  Authored,
-  Positional,
-  NodeKind,
-  TypeNode,
-  ComputationNode,
-  Connective,
-  Atom,
-  Conj,
-  Disj,
-  Arrow,
-  Instantiation,
-  Behavior,
-  Value,
-  Transform,
-  Branch,
-  Loop,
-  Bind,
-  Match,
-  Symbol,
-  symbol_intern_lexeme,
-  symbol_lexeme,
-}
-import std.algebra { empty_map, map_insert, map_lookup, length }
 
-import gunbc.scm.object_store {
-  ObjectId,
-  ObjectRecord,
-  ObjectStore,
-  ScmObject,
-  SemanticNodeObject,
-  AuthoredSourceObject,
-  CorpusManifestObject,
-  CorpusManifestEntry,
-  authored_source_target_locator,
-  AuthoredSourceContent,
-  AuthoredSourceEmpty,
-  AuthoredSourceText,
-  StoredEdge,
-  SemanticNodeTarget,
-  node_target_locator,
-  ScmObjectRef,
-  SemanticNodeRef,
-  AuthoredSourceRef,
-  CorpusManifestRef,
-  StoreOutcome,
-  Stored,
-  LocatorCollision,
-  SourceStoreOutcome,
-  SourceStored,
-  SourceLocatorCollision,
-  empty_store,
-  insert_from_structure,
-  store_authored_source,
-  object_id_eq,
-  scm_object_identity,
-  store_records_in_dependency_order,
-  node_target_of,
-}
 
 
 type ClosureDocRefusal
-  = ClosureDocMemberReadRefused { cause: MemberReadRefusal }
+  = ClosureDocMemberReadRefused { cause: gunbc.scm.json_member.MemberReadRefusal }
   | ClosureDocFormatUnrecognized { found: String }
   | ClosureDocRootPositionUnresolved { reference: String }
   | ClosureDocUnexpectedMember { key: String }
-  | ClosureDocTargetReferenceRefused { cause: TargetReferenceRefusal }
-  | ClosureDocNodeTableRefused { cause: NodeTableDecodeRefusal }
+  | ClosureDocTargetReferenceRefused { cause: gunbc.scm.target_reference.TargetReferenceRefusal }
+  | ClosureDocNodeTableRefused { cause: gunbc.scm.object_table_json.NodeTableDecodeRefusal }
 
 type ClosureDocEncodeRefusal
   = ClosureDocIncompleteWithoutAdmission { identity: String }
   | ClosureDocRequiresNodeAtWrongKind {
-      source_occupied: List<ObjectId>,
-      manifest_occupied: List<ObjectId>
+      source_occupied: std.types.List<gunbc.scm.object_store.ObjectId>,
+      manifest_occupied: std.types.List<gunbc.scm.object_store.ObjectId>
     }
 
-fn member_set_refusal(v: JsonValue, allowed: List<String>) -> ClosureDocRefusal? {
-  match unexpected_member_key(v: v, allowed: allowed) {
+fn member_set_refusal(v: extdeps.languages.json.emit.JsonValue, allowed: std.types.List<String>) -> ClosureDocRefusal? {
+  match gunbc.scm.json_member.unexpected_member_key(v: v, allowed: allowed) {
     Absent => none
     Present { value: key } => Present { value: ClosureDocUnexpectedMember { key: key } }
   }
 }
 
 type ClosureDocLoadOutcome
-  = ClosureDocLoaded { store: ObjectStore, root: SemanticNodeTarget }
+  = ClosureDocLoaded { store: gunbc.scm.object_store.ObjectStore, root: gunbc.scm.object_store.SemanticNodeTarget }
   | ClosureDocRefused { cause: ClosureDocRefusal }
 
 data closure_document_format_tag: String = "gunbc-scm-commit-closure-v4"
 
-fn encode_node_step(acc: EncodeAcc, record: ObjectRecord) -> EncodeAcc {
-  let key = object_id_key(identity: record.identity.locator)
-  let reference = position_reference(n: acc.positions.next)
-  EncodeAcc {
-    positions: EncodePositions {
-      nodes_by_identity: map_insert(m: acc.positions.nodes_by_identity, key: key, value: reference),
+fn encode_node_step(acc: gunbc.scm.object_table_json.EncodeAcc, record: gunbc.scm.object_store.ObjectRecord) -> gunbc.scm.object_table_json.EncodeAcc {
+  let key = gunbc.scm.object_table_json.object_id_key(identity: record.identity.locator)
+  let reference = gunbc.scm.object_table_json.position_reference(n: acc.positions.next)
+  gunbc.scm.object_table_json.EncodeAcc {
+    positions: gunbc.scm.object_table_json.EncodePositions {
+      nodes_by_identity: std.algebra.map_insert(m: acc.positions.nodes_by_identity, key: key, value: reference),
       sources_by_identity: acc.positions.sources_by_identity,
       manifests_by_identity: acc.positions.manifests_by_identity,
       next: acc.positions.next + 1,
     },
-    objects: concat([encode_record(positions: acc.positions, record: record)], acc.objects),
+    objects: concat([gunbc.scm.object_table_json.encode_record(positions: acc.positions, record: record)], acc.objects),
   }
 }
 
-fn encode_node_table(nodes: List<ObjectRecord>) -> EncodeAcc {
+fn encode_node_table(nodes: std.types.List<gunbc.scm.object_store.ObjectRecord>) -> gunbc.scm.object_table_json.EncodeAcc {
   match fold(
     nodes,
-    init: EncodeAcc {
-      positions: EncodePositions {
-        nodes_by_identity: empty_map(),
-        sources_by_identity: empty_map(),
-        manifests_by_identity: empty_map(),
+    init: (gunbc.scm.object_table_json.EncodeAcc {
+      positions: (gunbc.scm.object_table_json.EncodePositions {
+        nodes_by_identity: std.algebra.empty_map(),
+        sources_by_identity: std.algebra.empty_map(),
+        manifests_by_identity: std.algebra.empty_map(),
         next: 0,
-      },
+      }),
       objects: [],
-    },
+    }),
     f: fn(acc, record) { encode_node_step(acc: acc, record: record) }
   ) {
-    EncodeAcc { positions: positions, objects: reversed } =>
-      EncodeAcc { positions: positions, objects: reverse(reversed) }
+    gunbc.scm.object_table_json.EncodeAcc { positions: positions, objects: reversed } =>
+      gunbc.scm.object_table_json.EncodeAcc { positions: positions, objects: reverse(reversed) }
   }
 }
 
-fn encoded_root_reference(acc: EncodeAcc, root: ObjectId) -> JsonValue {
-  encode_target(positions: acc.positions, target: root)
+fn encoded_root_reference(acc: gunbc.scm.object_table_json.EncodeAcc, root: gunbc.scm.object_store.ObjectId) -> extdeps.languages.json.emit.JsonValue {
+  gunbc.scm.object_table_json.encode_target(positions: acc.positions, target: root)
 }
 
 type ClosureDocEncodeOutcome
-  = ClosureDocEncoded { value: JsonValue }
+  = ClosureDocEncoded { value: extdeps.languages.json.emit.JsonValue }
   | ClosureDocEncodeRefused { cause: ClosureDocEncodeRefusal }
 
-fn encode_complete_closure_document(closure: CommitClosure) -> ClosureDocEncodeOutcome {
-  match admit_well_kinded_closure(closure: closure) {
-    NotWellKinded { source_occupied: sources, manifest_occupied: manifests } =>
+fn encode_complete_closure_document(closure: gunbc.scm.commit_closure.CommitClosure) -> ClosureDocEncodeOutcome {
+  match gunbc.scm.commit_closure.admit_well_kinded_closure(closure: closure) {
+    gunbc.scm.commit_closure.NotWellKinded { source_occupied: sources, manifest_occupied: manifests } =>
       ClosureDocEncodeRefused {
         cause: ClosureDocRequiresNodeAtWrongKind {
           source_occupied: sources,
           manifest_occupied: manifests,
         }
       }
-    WellKinded { admitted: image, unresolved: missing } =>
-      if length(xs: missing) == 0 {
+    gunbc.scm.commit_closure.WellKinded { admitted: image, unresolved: missing } =>
+      if std.algebra.length(xs: missing) == 0 {
         ClosureDocEncoded { value: encode_closure_document(image: image) }
       } else {
         ClosureDocEncodeRefused {
@@ -248,57 +96,57 @@ fn encode_complete_closure_document(closure: CommitClosure) -> ClosureDocEncodeO
   }
 }
 
-fn encode_admitted_partial_closure_document(admitted: AdmittedPartialCommitClosure) -> JsonValue {
-  encode_closure_document(image: admitted_well_kinded(admitted: admitted))
+fn encode_admitted_partial_closure_document(admitted: gunbc.scm.commit_closure.AdmittedPartialCommitClosure) -> extdeps.languages.json.emit.JsonValue {
+  encode_closure_document(image: gunbc.scm.commit_closure.admitted_well_kinded(admitted: admitted))
 }
 
-fn an_uncontained_key(missing: List<ObjectId>) -> String {
+fn an_uncontained_key(missing: std.types.List<gunbc.scm.object_store.ObjectId>) -> String {
   fold(missing, init: "", f: fn(acc, id) {
-    if acc == "" { object_id_key(identity: id) } else { acc }
+    if acc == "" { gunbc.scm.object_table_json.object_id_key(identity: id) } else { acc }
   })
 }
 
-fn encode_closure_document(image: WellKindedClosure) -> JsonValue {
-  let root = well_kinded_root(admitted: image)
-  let acc = encode_node_table(nodes: well_kinded_nodes(admitted: image))
-  let root_reference = encoded_root_reference(acc: acc, root: node_target_locator(target: root))
-  json_object(
+fn encode_closure_document(image: gunbc.scm.commit_closure.WellKindedClosure) -> extdeps.languages.json.emit.JsonValue {
+  let root = gunbc.scm.commit_closure.well_kinded_root(admitted: image)
+  let acc = encode_node_table(nodes: gunbc.scm.commit_closure.well_kinded_nodes(admitted: image))
+  let root_reference = encoded_root_reference(acc: acc, root: gunbc.scm.object_store.node_target_locator(target: root))
+  extdeps.languages.json.emit.json_object(
     members: [
-      json_kv(key: "format", value: json_string(s: closure_document_format_tag)),
-      json_kv(key: "objects", value: json_array(elements: acc.objects)),
-      json_kv(key: "root", value: root_reference),
+      extdeps.languages.json.emit.json_kv(key: "format", value: extdeps.languages.json.emit.json_string(s: closure_document_format_tag)),
+      extdeps.languages.json.emit.json_kv(key: "objects", value: extdeps.languages.json.emit.json_array(elements: acc.objects)),
+      extdeps.languages.json.emit.json_kv(key: "root", value: root_reference),
     ]
   )
 }
 
-fn decode_node_step(acc: NodeDecodeAcc, object_value: JsonValue) -> NodeDecodeAcc {
+fn decode_node_step(acc: gunbc.scm.object_table_json.NodeDecodeAcc, object_value: extdeps.languages.json.emit.JsonValue) -> gunbc.scm.object_table_json.NodeDecodeAcc {
   match acc.refusal {
     Present { value: _ } => acc
     Absent =>
-      match node_entry_member_set_refusal(
+      match gunbc.scm.object_table_json.node_entry_member_set_refusal(
         v: object_value,
         allowed: ["kind", "children"],
         context: NodeEntrySemanticNodeMembers
       ) {
         Present { value: set_cause } =>
-          node_decode_acc_refused(acc: acc, cause: NodeTableEntryRefused { cause: set_cause })
-        Absent => decode_node_entry_into_node_table(acc: acc, object_value: object_value)
+          gunbc.scm.object_table_json.node_decode_acc_refused(acc: acc, cause: NodeTableEntryRefused { cause: set_cause })
+        Absent => gunbc.scm.object_table_json.decode_node_entry_into_node_table(acc: acc, object_value: object_value)
       }
   }
 }
 
-fn decode_node_table(object_values: List<JsonValue>) -> NodeDecodeAcc {
+fn decode_node_table(object_values: std.types.List<extdeps.languages.json.emit.JsonValue>) -> gunbc.scm.object_table_json.NodeDecodeAcc {
   fold(
     object_values,
-    init: NodeDecodeAcc { store: empty_store(), positions: empty_map(), next: 0, refusal: none },
+    init: gunbc.scm.object_table_json.NodeDecodeAcc { store: gunbc.scm.object_store.empty_store(), positions: std.algebra.empty_map(), next: 0, refusal: none },
     f: fn(acc, object_value) { decode_node_step(acc: acc, object_value: object_value) }
   )
 }
 
-fn decode_closure_document(v: JsonValue) -> ClosureDocLoadOutcome {
-  match read_string_member(v: v, key: "format") {
-    MemberFailed { cause: c } => ClosureDocRefused { cause: ClosureDocMemberReadRefused { cause: c } }
-    MemberString { value: format } =>
+fn decode_closure_document(v: extdeps.languages.json.emit.JsonValue) -> ClosureDocLoadOutcome {
+  match gunbc.scm.json_member.read_string_member(v: v, key: "format") {
+    gunbc.scm.json_member.MemberFailed { cause: c } => ClosureDocRefused { cause: ClosureDocMemberReadRefused { cause: c } }
+    gunbc.scm.json_member.MemberString { value: format } =>
       if format != closure_document_format_tag {
         ClosureDocRefused { cause: ClosureDocFormatUnrecognized { found: format } }
       } else {
@@ -307,77 +155,77 @@ fn decode_closure_document(v: JsonValue) -> ClosureDocLoadOutcome {
           Absent => decode_closure_document_body(v: v)
         }
       }
-    MemberArray { elements: _ } => ClosureDocRefused { cause: ClosureDocMemberReadRefused { cause: MemberReadWrongShape { key: "format" } } }
-    MemberObject { value: _ } => ClosureDocRefused { cause: ClosureDocMemberReadRefused { cause: MemberReadWrongShape { key: "format" } } }
+    gunbc.scm.json_member.MemberArray { elements: _ } => ClosureDocRefused { cause: ClosureDocMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "format" } } }
+    gunbc.scm.json_member.MemberObject { value: _ } => ClosureDocRefused { cause: ClosureDocMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "format" } } }
   }
 }
 
-fn decode_closure_document_body(v: JsonValue) -> ClosureDocLoadOutcome {
-  match read_member(v: v, key: "objects") {
-    MemberFailed { cause: c } => ClosureDocRefused { cause: ClosureDocMemberReadRefused { cause: c } }
-    MemberArray { elements: object_values } =>
+fn decode_closure_document_body(v: extdeps.languages.json.emit.JsonValue) -> ClosureDocLoadOutcome {
+  match gunbc.scm.json_member.read_member(v: v, key: "objects") {
+    gunbc.scm.json_member.MemberFailed { cause: c } => ClosureDocRefused { cause: ClosureDocMemberReadRefused { cause: c } }
+    gunbc.scm.json_member.MemberArray { elements: object_values } =>
       match decode_node_table(object_values: object_values) {
-        NodeDecodeAcc { store: store, positions: positions, next: _, refusal: refusal } =>
+        gunbc.scm.object_table_json.NodeDecodeAcc { store: store, positions: positions, next: _, refusal: refusal } =>
           match refusal {
             Present { value: c } => ClosureDocRefused { cause: ClosureDocNodeTableRefused { cause: c } }
             Absent =>
-              match read_member(v: v, key: "root") {
-                MemberFailed { cause: c } => ClosureDocRefused { cause: ClosureDocMemberReadRefused { cause: c } }
-                MemberObject { value: root_value } =>
-                  match decode_target_reference(target_value: root_value) {
-                    TargetReferenceRefused { cause: c } =>
+              match gunbc.scm.json_member.read_member(v: v, key: "root") {
+                gunbc.scm.json_member.MemberFailed { cause: c } => ClosureDocRefused { cause: ClosureDocMemberReadRefused { cause: c } }
+                gunbc.scm.json_member.MemberObject { value: root_value } =>
+                  match gunbc.scm.target_reference.decode_target_reference(target_value: root_value) {
+                    gunbc.scm.target_reference.TargetReferenceRefused { cause: c } =>
                       ClosureDocRefused { cause: ClosureDocTargetReferenceRefused { cause: c } }
-                    TargetUncontained { digest: root } =>
-                      ClosureDocLoaded { store: store, root: SemanticNodeTarget { locator: root } }
-                    TargetContainedAt { reference: reference } =>
-                      match map_lookup(m: positions, key: reference) {
+                    gunbc.scm.target_reference.TargetUncontained { digest: root } =>
+                      ClosureDocLoaded { store: store, root: gunbc.scm.object_store.SemanticNodeTarget { locator: root } }
+                    gunbc.scm.target_reference.TargetContainedAt { reference: reference } =>
+                      match std.algebra.map_lookup(m: positions, key: reference) {
                         Present { value: root } =>
-                          ClosureDocLoaded { store: store, root: node_target_of(reference: root) }
+                          ClosureDocLoaded { store: store, root: gunbc.scm.object_store.node_target_of(reference: root) }
                         Absent =>
                           ClosureDocRefused { cause: ClosureDocRootPositionUnresolved { reference: reference } }
                       }
                   }
-                MemberString { value: _ } => ClosureDocRefused { cause: ClosureDocMemberReadRefused { cause: MemberReadWrongShape { key: "root" } } }
-                MemberArray { elements: _ } => ClosureDocRefused { cause: ClosureDocMemberReadRefused { cause: MemberReadWrongShape { key: "root" } } }
+                gunbc.scm.json_member.MemberString { value: _ } => ClosureDocRefused { cause: ClosureDocMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "root" } } }
+                gunbc.scm.json_member.MemberArray { elements: _ } => ClosureDocRefused { cause: ClosureDocMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "root" } } }
               }
           }
       }
-    MemberString { value: _ } => ClosureDocRefused { cause: ClosureDocMemberReadRefused { cause: MemberReadWrongShape { key: "objects" } } }
-    MemberObject { value: _ } => ClosureDocRefused { cause: ClosureDocMemberReadRefused { cause: MemberReadWrongShape { key: "objects" } } }
+    gunbc.scm.json_member.MemberString { value: _ } => ClosureDocRefused { cause: ClosureDocMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "objects" } } }
+    gunbc.scm.json_member.MemberObject { value: _ } => ClosureDocRefused { cause: ClosureDocMemberReadRefused { cause: gunbc.scm.json_member.MemberReadWrongShape { key: "objects" } } }
   }
 }
 
-fn closure_document_load_standing(cause: ClosureDocRefusal) -> LoadStanding {
+fn closure_document_load_standing(cause: ClosureDocRefusal) -> gunbc.scm.load_standing.LoadStanding {
   match cause {
-    ClosureDocFormatUnrecognized { found: _ } => LoadUnsupportedProtocol
+    ClosureDocFormatUnrecognized { found: _ } => gunbc.scm.load_standing.LoadUnsupportedProtocol
     ClosureDocMemberReadRefused { cause: c } =>
       match c {
-        MemberReadSubjectNotObject => LoadDocumentMalformed
-        MemberReadMissing { key: _ } => LoadDocumentMalformed
-        MemberReadDuplicated { key: _ } => LoadDocumentMalformed
-        MemberReadWrongShape { key: _ } => LoadDocumentMalformed
+        gunbc.scm.json_member.MemberReadSubjectNotObject => gunbc.scm.load_standing.LoadDocumentMalformed
+        gunbc.scm.json_member.MemberReadMissing { key: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+        gunbc.scm.json_member.MemberReadDuplicated { key: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+        gunbc.scm.json_member.MemberReadWrongShape { key: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
       }
-    ClosureDocUnexpectedMember { key: _ } => LoadDocumentMalformed
-    ClosureDocRootPositionUnresolved { reference: _ } => LoadDocumentMalformed
-    ClosureDocNodeTableRefused { cause: c } => node_table_load_standing(cause: c)
-    ClosureDocTargetReferenceRefused { cause: c } => target_reference_load_standing(cause: c)
+    ClosureDocUnexpectedMember { key: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+    ClosureDocRootPositionUnresolved { reference: _ } => gunbc.scm.load_standing.LoadDocumentMalformed
+    ClosureDocNodeTableRefused { cause: c } => gunbc.scm.object_table_json.node_table_load_standing(cause: c)
+    ClosureDocTargetReferenceRefused { cause: c } => gunbc.scm.target_reference.target_reference_load_standing(cause: c)
   }
 }
 
-fn loaded_closure_standing(store: ObjectStore, root: SemanticNodeTarget) -> LoadStanding {
-  let census = closure_census(closure: CommitClosure { store: store, root: root })
-  if length(xs: wrong_kind_identities(census: census)) > 0 {
-    LoadRequirementAtWrongKind
+fn loaded_closure_standing(store: gunbc.scm.object_store.ObjectStore, root: gunbc.scm.object_store.SemanticNodeTarget) -> gunbc.scm.load_standing.LoadStanding {
+  let census = gunbc.scm.commit_closure.closure_census(closure: gunbc.scm.commit_closure.CommitClosure { store: store, root: root })
+  if std.algebra.length(xs: gunbc.scm.commit_closure.wrong_kind_identities(census: census)) > 0 {
+    gunbc.scm.load_standing.LoadRequirementAtWrongKind
   } else {
-    if length(xs: census.absent) == 0 {
-      LoadComplete
+    if std.algebra.length(xs: census.absent) == 0 {
+      gunbc.scm.load_standing.LoadComplete
     } else {
-      LoadPartial
+      gunbc.scm.load_standing.LoadPartial
     }
   }
 }
 
-fn closure_document_standing(outcome: ClosureDocLoadOutcome) -> LoadStanding {
+fn closure_document_standing(outcome: ClosureDocLoadOutcome) -> gunbc.scm.load_standing.LoadStanding {
   match outcome {
     ClosureDocLoaded { store: store, root: root } =>
       loaded_closure_standing(store: store, root: root)

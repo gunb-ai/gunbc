@@ -1,28 +1,19 @@
 module extdeps.access.aws_iam
 
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.types { List, NonEmptyStr, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.optional { Present, Absent }
-import std.types { Map }
-import std.algebra { empty_map, map_insert, map_lookup }
-import std.list { distinct_by_key }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_kv, json_string, json_array, json_object, serialize_json }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_grammar.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.access.aws_iam",
       decl_name: "Effect",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -35,30 +26,30 @@ type Effect
 
 type Principal
   = AnyPrincipal
-  | AwsPrincipal { arns: List<NonEmptyStr> }
-  | ServicePrincipal { services: List<NonEmptyStr> }
-  | FederatedPrincipal { providers: List<NonEmptyStr> }
-  | CanonicalUserPrincipal { ids: List<NonEmptyStr> }
+  | AwsPrincipal { arns: std.types.List<std.types.NonEmptyStr> }
+  | ServicePrincipal { services: std.types.List<std.types.NonEmptyStr> }
+  | FederatedPrincipal { providers: std.types.List<std.types.NonEmptyStr> }
+  | CanonicalUserPrincipal { ids: std.types.List<std.types.NonEmptyStr> }
 
 type ConditionEntry {
-  operator: NonEmptyStr
-  key: NonEmptyStr
-  values: List<NonEmptyStr>
+  operator: std.types.NonEmptyStr
+  key: std.types.NonEmptyStr
+  values: std.types.List<std.types.NonEmptyStr>
 }
 
 type Statement {
-  sid: NonEmptyStr?
+  sid: std.types.NonEmptyStr?
   effect: Effect
   principal: Principal?
-  actions: List<NonEmptyStr>
-  resources: List<NonEmptyStr>
-  conditions: List<ConditionEntry>
+  actions: std.types.List<std.types.NonEmptyStr>
+  resources: std.types.List<std.types.NonEmptyStr>
+  conditions: std.types.List<ConditionEntry>
 }
 
 type PolicyDocument {
-  version: NonEmptyStr
-  id: NonEmptyStr?
-  statements: List<Statement>
+  version: std.types.NonEmptyStr
+  id: std.types.NonEmptyStr?
+  statements: std.types.List<Statement>
 }
 
 fn aws_iam_effect_wire(e: Effect) -> String {
@@ -68,70 +59,70 @@ fn aws_iam_effect_wire(e: Effect) -> String {
   }
 }
 
-fn aws_iam_strings(xs: List<NonEmptyStr>) -> JsonValue {
-  json_array(elements: map(xs, x => json_string(s: x as String)))
+fn aws_iam_strings(xs: std.types.List<std.types.NonEmptyStr>) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_array(elements: map(xs, x => extdeps.languages.json.emit.json_string(s: x as String)))
 }
 
-fn aws_iam_principal_json(p: Principal) -> JsonValue {
+fn aws_iam_principal_json(p: Principal) -> extdeps.languages.json.emit.JsonValue {
   match p {
-    AnyPrincipal => json_string(s: "*")
-    AwsPrincipal { arns: a } => json_object(members: [json_kv(key: "AWS", value: aws_iam_strings(xs: a))])
-    ServicePrincipal { services: s } => json_object(members: [json_kv(key: "Service", value: aws_iam_strings(xs: s))])
-    FederatedPrincipal { providers: f } => json_object(members: [json_kv(key: "Federated", value: aws_iam_strings(xs: f))])
-    CanonicalUserPrincipal { ids: c } => json_object(members: [json_kv(key: "CanonicalUser", value: aws_iam_strings(xs: c))])
+    AnyPrincipal => extdeps.languages.json.emit.json_string(s: "*")
+    AwsPrincipal { arns: a } => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "AWS", value: aws_iam_strings(xs: a))])
+    ServicePrincipal { services: s } => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "Service", value: aws_iam_strings(xs: s))])
+    FederatedPrincipal { providers: f } => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "Federated", value: aws_iam_strings(xs: f))])
+    CanonicalUserPrincipal { ids: c } => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "CanonicalUser", value: aws_iam_strings(xs: c))])
   }
 }
 
-fn aws_iam_condition_groups(conditions: List<ConditionEntry>) -> Map<String, List<JsonKeyValue>> {
-  fold(conditions, init: empty_map(), f: (acc, c) => {
-    let kv = json_kv(key: c.key as String, value: aws_iam_strings(xs: c.values))
-    match map_lookup(m: acc, key: c.operator as String) {
-      Present { value: members } => map_insert(acc, c.operator as String, concat(members, [kv]))
-      Absent => map_insert(acc, c.operator as String, [kv])
+fn aws_iam_condition_groups(conditions: std.types.List<ConditionEntry>) -> std.types.Map<String, std.types.List<extdeps.languages.json.emit.JsonKeyValue>> {
+  fold(conditions, init: std.algebra.empty_map(), f: (acc, c) => {
+    let kv = extdeps.languages.json.emit.json_kv(key: c.key as String, value: aws_iam_strings(xs: c.values))
+    match std.algebra.map_lookup(m: acc, key: c.operator as String) {
+      std.optional.Present { value: members } => std.algebra.map_insert(acc, c.operator as String, concat(members, [kv]))
+      std.optional.Absent => std.algebra.map_insert(acc, c.operator as String, [kv])
     }
   })
 }
 
-fn aws_iam_condition_json(conditions: List<ConditionEntry>) -> JsonValue {
+fn aws_iam_condition_json(conditions: std.types.List<ConditionEntry>) -> extdeps.languages.json.emit.JsonValue {
   let groups = aws_iam_condition_groups(conditions: conditions)
-  let operators = distinct_by_key(xs: conditions, key: c => c.operator as String)
-  json_object(members: map(operators, c => json_kv(key: c.operator as String, value: json_object(members: match map_lookup(m: groups, key: c.operator as String) {
-    Present { value: members } => members
-    Absent => []
+  let operators = std.list.distinct_by_key(xs: conditions, key: c => c.operator as String)
+  extdeps.languages.json.emit.json_object(members: map(operators, c => extdeps.languages.json.emit.json_kv(key: c.operator as String, value: extdeps.languages.json.emit.json_object(members: match std.algebra.map_lookup(m: groups, key: c.operator as String) {
+    std.optional.Present { value: members } => members
+    std.optional.Absent => []
   }))))
 }
 
-fn aws_iam_condition_pairs_unique(conditions: List<ConditionEntry>) -> Bool {
-  count(distinct_by_key(xs: conditions, key: c => join([c.operator as String, " ", c.key as String], ""))) == count(conditions)
+fn aws_iam_condition_pairs_unique(conditions: std.types.List<ConditionEntry>) -> Bool {
+  count(std.list.distinct_by_key(xs: conditions, key: c => join([c.operator as String, " ", c.key as String], ""))) == count(conditions)
 }
 
-fn aws_iam_statement_json(s: Statement) -> JsonValue {
-  json_object(members: concat(
+fn aws_iam_statement_json(s: Statement) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: concat(
     concat(
-      match s.sid { Present { value: v } => [json_kv(key: "Sid", value: json_string(s: v as String))]  Absent => [] },
+      match s.sid { std.optional.Present { value: v } => [extdeps.languages.json.emit.json_kv(key: "Sid", value: extdeps.languages.json.emit.json_string(s: v as String))]  std.optional.Absent => [] },
       concat(
-        [json_kv(key: "Effect", value: json_string(s: aws_iam_effect_wire(e: s.effect)))],
-        match s.principal { Present { value: p } => [json_kv(key: "Principal", value: aws_iam_principal_json(p: p))]  Absent => [] },
+        [extdeps.languages.json.emit.json_kv(key: "Effect", value: extdeps.languages.json.emit.json_string(s: aws_iam_effect_wire(e: s.effect)))],
+        match s.principal { std.optional.Present { value: p } => [extdeps.languages.json.emit.json_kv(key: "Principal", value: aws_iam_principal_json(p: p))]  std.optional.Absent => [] },
       ),
     ),
     concat(
-      [json_kv(key: "Action", value: aws_iam_strings(xs: s.actions))],
+      [extdeps.languages.json.emit.json_kv(key: "Action", value: aws_iam_strings(xs: s.actions))],
       concat(
-        if count(s.resources) == 0 { [] } else { [json_kv(key: "Resource", value: aws_iam_strings(xs: s.resources))] },
-        if count(s.conditions) == 0 { [] } else { [json_kv(key: "Condition", value: aws_iam_condition_json(conditions: s.conditions))] },
+        if count(s.resources) == 0 { [] } else { [extdeps.languages.json.emit.json_kv(key: "Resource", value: aws_iam_strings(xs: s.resources))] },
+        if count(s.conditions) == 0 { [] } else { [extdeps.languages.json.emit.json_kv(key: "Condition", value: aws_iam_condition_json(conditions: s.conditions))] },
       ),
     ),
   ))
 }
 
 fn aws_iam_policy_document_json(d: PolicyDocument) -> String {
-  serialize_json(v: json_object(members: concat(
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: concat(
     concat(
-      [json_kv(key: "Version", value: json_string(s: d.version as String))],
-      match d.id { Present { value: v } => [json_kv(key: "Id", value: json_string(s: v as String))]  Absent => [] },
+      [extdeps.languages.json.emit.json_kv(key: "Version", value: extdeps.languages.json.emit.json_string(s: d.version as String))],
+      match d.id { std.optional.Present { value: v } => [extdeps.languages.json.emit.json_kv(key: "Id", value: extdeps.languages.json.emit.json_string(s: v as String))]  std.optional.Absent => [] },
     ),
-    [json_kv(key: "Statement", value: json_array(elements: map(d.statements, s => aws_iam_statement_json(s: s))))],
+    [extdeps.languages.json.emit.json_kv(key: "Statement", value: extdeps.languages.json.emit.json_array(elements: map(d.statements, s => aws_iam_statement_json(s: s))))],
   )))
 }
 
-data aws_iam_policy_version: NonEmptyStr = "2012-10-17" as NonEmptyStr
+data aws_iam_policy_version: std.types.NonEmptyStr = "2012-10-17" as std.types.NonEmptyStr

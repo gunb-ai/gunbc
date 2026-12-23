@@ -1,37 +1,12 @@
 module test.claim.kernel_container_carrier_identity_witness
 
-import std.types { String, Bool, Int, List }
-import std.algebra {
-  string_contains,
-  trim,
-  carrier_container_alias_rows,
-  carrier_container_arity_rows,
-}
-import std.dissolution {
-  DissolutionCondition, DissolutionFired, DissolutionPending, bound_dissolution, dissolution_status,
-}
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import extdeps.filesystem.filesystem_io
-import gunbc.source_layout { layout_module_storage_path }
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  RunnerFixtureManifest,
-  manifest_fixture,
-  inline_fixture_module_at,
-  row_completed_emission,
-  row_count,
-  selector_all_blocking,
-  cmp_at_least,
-  measure_occurrences
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data carrier_algebra_source: String = "module std.algebra\ntype FreeMonoid<T>\n  = Empty\n  | Cons { head: T, tail: FreeMonoid<T> }\n"
 
-fn carrier_manifest(entry_source: String) -> RunnerFixtureManifest {
-  manifest_fixture([inline_fixture_module_at("std/algebra.dag", carrier_algebra_source), inline_fixture_module_at("kc/entry.dag", entry_source)], "kc/entry.dag")
+fn carrier_manifest(entry_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("std/algebra.dag", carrier_algebra_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("kc/entry.dag", entry_source)], "kc/entry.dag")
 }
 
 data kc_prelude: String = "module kc.entry\nimport std.algebra { FreeMonoid, Empty, Cons }\nfn kc_take(xs: List<Int>) -> Int { 0 }\n"
@@ -40,64 +15,64 @@ data set_carrier_algebra_source: String = "module std.algebra\ntype FreeMonoid<T
 
 data set_carrier_types_source: String = "module std.types\ntype Set<T> = FinitePowerSet<T>\n"
 
-fn set_carrier_manifest(entry_source: String) -> RunnerFixtureManifest {
-  manifest_fixture([inline_fixture_module_at("std/algebra.dag", set_carrier_algebra_source), inline_fixture_module_at("std/types.dag", set_carrier_types_source), inline_fixture_module_at("kc/entry.dag", entry_source)], "kc/entry.dag")
+fn set_carrier_manifest(entry_source: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+  gunbc.instruments.multi_module_compile_fixture.manifest_fixture([gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("std/algebra.dag", set_carrier_algebra_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("std/types.dag", set_carrier_types_source), gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at("kc/entry.dag", entry_source)], "kc/entry.dag")
 }
 
 data kc_set_prelude: String = "module kc.entry\nimport std.algebra { FreeMonoid, Empty, Cons, FinitePowerSet }\nimport std.types { Set }\nfn kc_member(v: Int) -> Bool { true }\n"
 
-test fn kc_empty_record_literal_is_a_list_value() -> CompileFixtureRow {
-  row_completed_emission(carrier_manifest(concat(kc_prelude, "fn kc_use() -> Int { kc_take(xs: Empty {}) }\n")))
+test fn kc_empty_record_literal_is_a_list_value() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(carrier_manifest(concat(kc_prelude, "fn kc_use() -> Int { kc_take(xs: Empty {}) }\n")))
 }
 
-test fn kc_cons_record_literal_is_a_list_value() -> CompileFixtureRow {
-  row_completed_emission(carrier_manifest(concat(kc_prelude, "fn kc_use() -> Int { kc_take(xs: Cons { head: 1, tail: Empty {} }) }\n")))
+test fn kc_cons_record_literal_is_a_list_value() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(carrier_manifest(concat(kc_prelude, "fn kc_use() -> Int { kc_take(xs: Cons { head: 1, tail: Empty {} }) }\n")))
 }
 
-test fn kc_bare_empty_is_a_list_value() -> CompileFixtureRow {
-  row_completed_emission(carrier_manifest(concat(kc_prelude, "fn kc_use() -> Int { kc_take(xs: Empty) }\n")))
+test fn kc_bare_empty_is_a_list_value() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(carrier_manifest(concat(kc_prelude, "fn kc_use() -> Int { kc_take(xs: Empty) }\n")))
 }
 
-test fn kc_local_alias_of_the_carrier_admits_its_constructor() -> CompileFixtureRow {
-  row_completed_emission(carrier_manifest(concat(kc_prelude, "type KcAlias<T> = FreeMonoid<T>\nfn kc_take_alias(xs: KcAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_alias(xs: Empty {}) }\n")))
+test fn kc_local_alias_of_the_carrier_admits_its_constructor() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(carrier_manifest(concat(kc_prelude, "type KcAlias<T> = FreeMonoid<T>\nfn kc_take_alias(xs: KcAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_alias(xs: Empty {}) }\n")))
 }
 
-test fn kc_local_alias_of_the_carrier_refuses_an_unrelated_record() -> CompileFixtureRow {
-  row_count(carrier_manifest(concat(kc_prelude, "type KcAlias<T> = FreeMonoid<T>\ntype KcPoint { x: Int }\nfn kc_take_alias(xs: KcAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_alias(xs: KcPoint { x: 1 }) }\n")), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+test fn kc_local_alias_of_the_carrier_refuses_an_unrelated_record() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(carrier_manifest(concat(kc_prelude, "type KcAlias<T> = FreeMonoid<T>\ntype KcPoint { x: Int }\nfn kc_take_alias(xs: KcAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_alias(xs: KcPoint { x: 1 }) }\n")), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn kc_local_alias_of_an_alias_of_the_carrier_admits_its_constructor() -> CompileFixtureRow {
-  row_completed_emission(carrier_manifest(concat(kc_prelude, "type KcAlias<T> = FreeMonoid<T>\ntype KcAlias2<T> = KcAlias<T>\nfn kc_take_alias(xs: KcAlias2<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_alias(xs: Empty {}) }\n")))
+test fn kc_local_alias_of_an_alias_of_the_carrier_admits_its_constructor() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(carrier_manifest(concat(kc_prelude, "type KcAlias<T> = FreeMonoid<T>\ntype KcAlias2<T> = KcAlias<T>\nfn kc_take_alias(xs: KcAlias2<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_alias(xs: Empty {}) }\n")))
 }
 
-test fn kc_local_alias_of_the_set_carrier_admits_its_constructor() -> CompileFixtureRow {
-  row_completed_emission(set_carrier_manifest(concat(kc_set_prelude, "type KcSetAlias<T> = Set<T>\nfn kc_take_set(xs: KcSetAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_set(xs: FinitePowerSet { member: kc_member }) }\n")))
+test fn kc_local_alias_of_the_set_carrier_admits_its_constructor() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(set_carrier_manifest(concat(kc_set_prelude, "type KcSetAlias<T> = Set<T>\nfn kc_take_set(xs: KcSetAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_set(xs: FinitePowerSet { member: kc_member }) }\n")))
 }
 
-test fn kc_local_alias_of_the_set_carrier_refuses_an_unrelated_record() -> CompileFixtureRow {
-  row_count(set_carrier_manifest(concat(kc_set_prelude, "type KcSetAlias<T> = Set<T>\ntype KcPoint { x: Int }\nfn kc_take_set(xs: KcSetAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_set(xs: KcPoint { x: 1 }) }\n")), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+test fn kc_local_alias_of_the_set_carrier_refuses_an_unrelated_record() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(set_carrier_manifest(concat(kc_set_prelude, "type KcSetAlias<T> = Set<T>\ntype KcPoint { x: Int }\nfn kc_take_set(xs: KcSetAlias<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take_set(xs: KcPoint { x: 1 }) }\n")), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn kc_list_field_admits_the_carrier_constructor() -> CompileFixtureRow {
-  row_completed_emission(carrier_manifest(concat(kc_prelude, "type KcHolder { xs: List<Int> }\nfn kc_use() -> KcHolder { KcHolder { xs: Empty {} } }\n")))
+test fn kc_list_field_admits_the_carrier_constructor() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(carrier_manifest(concat(kc_prelude, "type KcHolder { xs: List<Int> }\nfn kc_use() -> KcHolder { KcHolder { xs: Empty {} } }\n")))
 }
 
-test fn kc_own_freemonoid_record_is_not_a_list_value() -> CompileFixtureRow {
-  row_count(carrier_manifest("module kc.entry\ntype FreeMonoid<T> { items: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take(xs: FreeMonoid { items: 1 }) }\n"), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+test fn kc_own_freemonoid_record_is_not_a_list_value() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(carrier_manifest("module kc.entry\ntype FreeMonoid<T> { items: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take(xs: FreeMonoid { items: 1 }) }\n"), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn kc_own_freemonoid_through_a_local_is_not_a_list_value() -> CompileFixtureRow {
-  row_count(carrier_manifest("module kc.entry\ntype FreeMonoid<T> { items: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int {\n  let v = FreeMonoid { items: 1 }\n  kc_take(xs: v)\n}\n"), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+test fn kc_own_freemonoid_through_a_local_is_not_a_list_value() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(carrier_manifest("module kc.entry\ntype FreeMonoid<T> { items: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int {\n  let v = FreeMonoid { items: 1 }\n  kc_take(xs: v)\n}\n"), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
-test fn kc_unrelated_record_is_not_a_list_value() -> CompileFixtureRow {
-  row_count(carrier_manifest("module kc.entry\ntype KcPoint { x: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take(xs: KcPoint { x: 1 }) }\n"), selector_all_blocking(), cmp_at_least(), 1, measure: measure_occurrences())
+test fn kc_unrelated_record_is_not_a_list_value() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(carrier_manifest("module kc.entry\ntype KcPoint { x: Int }\nfn kc_take(xs: List<Int>) -> Int { 0 }\nfn kc_use() -> Int { kc_take(xs: KcPoint { x: 1 }) }\n"), gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
 
 data std_types_module: String = "std.types"
 
 fn std_types_declared_text() -> String {
-  match layout_module_storage_path(module: std_types_module) {
+  match gunbc.source_layout.layout_module_storage_path(module: std_types_module) {
     Absent => ""
     Present { value: path } => filesystem_read(path: path).content
   }
@@ -110,15 +85,15 @@ fn std_types_declares_alias_of(spelling: String, carrier: String, text: String) 
         && match split(s: line, separator: "=") |> skip(n: 1) |> first {
              Absent => false,
              Present { value: rhs_head } =>
-               starts_with(s: trim(s: rhs_head), prefix: carrier + "<")
+               starts_with(s: std.algebra.trim(s: rhs_head), prefix: carrier + "<")
            })
 }
 
 test fn every_declaration_position_alias_is_declared_in_std_types() -> Bool {
   let types_text = std_types_declared_text()
-  sorted_map_keys(carrier_container_arity_rows())
+  sorted_map_keys(std.algebra.carrier_container_arity_rows())
     |> all(spelling =>
-      match carrier_container_alias_rows() |> get(spelling) {
+      match std.algebra.carrier_container_alias_rows() |> get(spelling) {
         Absent => false,
         Present { value: carrier } => std_types_declares_alias_of(spelling: spelling, carrier: carrier, text: types_text)
       })
@@ -155,32 +130,32 @@ test fn a_repointed_alias_hiding_the_expected_carrier_in_a_comment_is_refused() 
 }
 
 test fn the_dissolution_condition_keys_on_its_named_producer_ref() -> Bool {
-  dissolution_status(condition: single_authority_alias_dissolve_on, present_decls: [])
-    == DissolutionPending
-    && dissolution_status(
+  std.dissolution.dissolution_status(condition: single_authority_alias_dissolve_on, present_decls: [])
+    == std.dissolution.DissolutionPending
+    && std.dissolution.dissolution_status(
       condition: single_authority_alias_dissolve_on,
       present_decls: [
-        decl_ref(
+        std.decl_ref.decl_ref(
           module_path: "std.types",
           decl_name: "container_alias_declaration_rows",
         ),
       ],
     )
-    == DissolutionFired
-    && dissolution_status(
+    == std.dissolution.DissolutionFired
+    && std.dissolution.dissolution_status(
       condition: single_authority_alias_dissolve_on,
       present_decls: [
-        decl_ref(
+        std.decl_ref.decl_ref(
           module_path: "std.types",
           decl_name: "container_template_alias_rows",
         ),
       ],
     )
-    == DissolutionPending
+    == std.dissolution.DissolutionPending
 }
 
-data single_authority_alias_dissolve_on: DissolutionCondition = bound_dissolution(
-  decl_ref(
+data single_authority_alias_dissolve_on: std.dissolution.DissolutionCondition = std.dissolution.bound_dissolution(
+  std.decl_ref.decl_ref(
     module_path: "std.types",
     decl_name: "container_alias_declaration_rows",
   ),
