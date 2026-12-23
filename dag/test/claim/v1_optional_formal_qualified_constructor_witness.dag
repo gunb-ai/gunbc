@@ -1,0 +1,130 @@
+module test.claim.v1_optional_formal_qualified_constructor_witness
+
+import test.fixture.v1_optional_formal.sum_specimen { OfInt, Alpha }
+
+fn take_int(x: Int?) -> Int {
+  match x {
+    std.optional.Present { value: v } => v
+    std.optional.Absent => 0
+  }
+}
+
+fn take_sum(x: OfInt?) -> Int {
+  match x {
+    std.optional.Present { value: v } =>
+      match v {
+        Alpha(n) => n
+        Beta { k: k } => k
+      }
+    std.optional.Absent => 0
+  }
+}
+
+fn take_nat(n: std.nat.Nat?) -> Int {
+  match n {
+    std.optional.Present { value: Succ { prev: _ } } => 1
+    std.optional.Absent => 0
+  }
+}
+
+fn vofc_file(path: String, content: String) -> v1.compiler.compile.SourceFile {
+  v1.compiler.compile.SourceFile { path: path, content: content }
+}
+
+fn vofc_blocking_messages(sources: std.types.List<v1.compiler.compile.SourceFile>) -> std.types.List<String> {
+  let result = v1.compiler.compile.compile_to_resolved(sources: sources)
+  v1.compiler.compile.interpreter_blocking_diagnostic_messages_with_source_indices(
+    diagnostics: result.diagnostics,
+    source_indices: result.source_indices
+  )
+}
+
+fn vofc_has(sources: std.types.List<v1.compiler.compile.SourceFile>, needle: String) -> Bool {
+  vofc_blocking_messages(sources: sources) |> any(m => m.contains(needle))
+}
+
+test fn qualified_present_at_an_optional_int_formal_is_accepted() -> Bool {
+  take_int(x: std.optional.Present { value: 3 }) == 3
+}
+
+test fn qualified_present_at_an_optional_sum_formal_is_accepted() -> Bool {
+  take_sum(x: std.optional.Present { value: Alpha(4) }) == 4
+}
+
+test fn qualified_present_at_an_optional_nat_formal_is_accepted() -> Bool {
+  take_nat(n: std.optional.Present { value: std.nat.Succ { prev: std.nat.Zero } }) == 1
+}
+
+test fn qualified_absent_at_an_optional_formal_is_accepted() -> Bool {
+  take_int(x: std.optional.Absent) == 0 && take_sum(x: std.optional.Absent) == 0
+}
+
+test fn bare_present_and_absent_at_optional_formals_still_work() -> Bool {
+  take_int(x: Present { value: 5 }) == 5
+    && take_int(x: Absent) == 0
+    && take_sum(x: Present { value: Beta { k: 9 } }) == 9
+}
+
+data vofc_std_optional_text: String = join([
+  "module std.optional",
+  "",
+  "type Optional<T>",
+  "  = Absent",
+  "  | Present { value: T }",
+  ""
+], "\n")
+
+data vofc_foreign_present_text: String = join([
+  "module zz.foreign",
+  "",
+  "type Wrapped",
+  "  = Present { value: Int }",
+  "  | Missing",
+  ""
+], "\n")
+
+data vofc_wrong_payload_consumer: String = join([
+  "module zz.consumer",
+  "",
+  "fn take_int(x: Int?) -> Int {",
+  "  match x {",
+  "    std.optional.Present { value: v } => v",
+  "    std.optional.Absent => 0",
+  "  }",
+  "}",
+  "",
+  "fn wrong_payload_qualified() -> Int {",
+  "  take_int(x: std.optional.Present { value: \"nope\" })",
+  "}",
+  "",
+  "fn wrong_payload_bare() -> Int {",
+  "  take_int(x: Present { value: \"nope\" })",
+  "}"
+], "\n")
+
+data vofc_foreign_consumer: String = join([
+  "module zz.consumer",
+  "",
+  "fn take_int(x: Int?) -> Int {",
+  "  match x {",
+  "    std.optional.Present { value: v } => v",
+  "    std.optional.Absent => 0",
+  "  }",
+  "}",
+  "",
+  "fn foreign_qualified_present() -> Int {",
+  "  take_int(x: zz.foreign.Present { value: 1 })",
+  "}"
+], "\n")
+
+test fn wrong_payload_qualified_and_bare_still_refuse() -> Bool {
+  vofc_has([vofc_file(path: "std/optional.dag", content: vofc_std_optional_text), vofc_file(path: "zz/consumer.dag", content: vofc_wrong_payload_consumer)], "type mismatch")
+}
+
+test fn foreign_qualified_present_at_an_optional_formal_refuses() -> Bool {
+  vofc_has([
+    vofc_file(path: "std/optional.dag", content: vofc_std_optional_text),
+    vofc_file(path: "zz/foreign.dag", content: vofc_foreign_present_text),
+    vofc_file(path: "zz/consumer.dag", content: vofc_foreign_consumer)
+  ], "type mismatch")
+}

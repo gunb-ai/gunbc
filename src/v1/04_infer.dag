@@ -3543,7 +3543,9 @@ fn structured_application_lit_is_declared_optional_variant(
     Present { value: resolved } => resolved
     Absent => v1.std.core.with_required_cardinality(n: formal)
   }
-  if formal.return_cardinality == v1.std.core.CardOptional && (lit_name == "Present" || lit_name == "Absent") {
+  if formal.return_cardinality == v1.std.core.CardOptional
+    && ((lit_name == "Present" || lit_name == "Absent")
+        || v1.compiler.infer_patterns.qualified_constructor_is_std_optional(variant_name: lit_name, env: scope.type_env)) {
     true
   } else {
     v1.std.core.has_child_named(n: formal_resolved, name: lit_name, source_indices: source_indices)
