@@ -1,0 +1,11 @@
+module probe_pkg.s11_bracket_acc
+type FreeMonoid<T> = Empty | Cons { head: T, tail: FreeMonoid<T> }
+fn fold_list<T, A>(xs: FreeMonoid<T>, empty: A, cons: fn(A, T) -> A) -> A {
+  match xs {
+    Empty => empty
+    Cons { head: h, tail: t } => fold_list(xs: t, empty: cons(empty, h), cons: cons)
+  }
+}
+fn split_text(s: String) -> FreeMonoid<String> {
+  fold_list(xs: [], empty: [], cons: fn(acc, field) { Cons { head: field, tail: acc } })
+}

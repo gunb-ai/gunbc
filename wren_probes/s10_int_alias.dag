@@ -1,0 +1,12 @@
+module probe_pkg.s10_int_alias
+type MyList<T> = MEmpty | MCons { head: T, tail: MyList<T> }
+type IntList = MyList<Int>
+fn my_fold<T, A>(xs: MyList<T>, empty: A, cons: fn(A, T) -> A) -> A {
+  match xs {
+    MEmpty => empty
+    MCons { head: h, tail: t } => my_fold(xs: t, empty: cons(empty, h), cons: cons)
+  }
+}
+fn probe(xs: IntList) -> IntList {
+  my_fold(xs: xs, empty: MEmpty, cons: fn(acc, x) { MCons { head: x, tail: acc } })
+}

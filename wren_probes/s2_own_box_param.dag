@@ -1,0 +1,11 @@
+module probe_pkg.s2_own_box_param
+type Box<E> = Bare | Full { value: E, next: Box<E> }
+fn box_fold<T, A>(xs: Box<T>, empty: A, cons: fn(A, T) -> A) -> A {
+  match xs {
+    Bare => empty
+    Full { value: v, next: n } => box_fold(xs: n, empty: cons(empty, v), cons: cons)
+  }
+}
+fn probe(xs: Box<Int>) -> Box<Int> {
+  box_fold(xs: xs, empty: Bare, cons: fn(acc, x) { Full { value: x, next: acc } })
+}

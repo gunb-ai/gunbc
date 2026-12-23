@@ -1,0 +1,11 @@
+module probe_pkg.s12_bracket_builtin
+import std.types { List }
+fn my_fold<T, A>(xs: FreeMonoid<T>, empty: A, cons: fn(A, T) -> A) -> A {
+  match xs {
+    Empty => empty
+    Cons { head: h, tail: t } => my_fold(xs: t, empty: cons(empty, h), cons: cons)
+  }
+}
+fn probe(xs: List<String>) -> FreeMonoid<String> {
+  my_fold(xs: xs, empty: [], cons: fn(acc, f) { Cons { head: f, tail: acc } })
+}
