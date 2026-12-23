@@ -1,51 +1,20 @@
 module gunbc.instruments.native_serve_device_crypto_probe
 
-import std.types { Int, List, String, Bool, NonEmptyStr }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.algebra { Cons, Empty }
-import extdeps.standards.rfc_6979 {
-  rfc6979_a25_message_sample, rfc6979_a25_message_test, rfc6979_a25_p256_sha256_sample_signature,
-}
-import extdeps.apple.app_attest_sample_ios_14_4 { sample_attestation_octets, sample_assertion_octets, sample_client_data }
-import gunbc.instruments.app_attest_operator_device_ios_26_6_2 {
-  operator_device_attestation_octets, operator_device_client_data, operator_device_key_id_b64,
-  operator_device_team_identifier, operator_device_bundle_identifier, operator_device_observed_at,
-}
-import extdeps.apple.app_attest { AttestationExpectation, AttestKeyId, AppIdPrefix, AppAttestDevelopment, app_attest_app_id }
-import gunbc.auth.approval_device_crypto_self_check {
-  octets_text, first_octet_changed, rfc6979_check, sample_attestation_expectation, sample_assertion_expectation, assertion_expectation_with,
-}
-import gunbc.auth.approval_device_wire { WireDecoded, WireRefused }
-import gunbc.native_serve_probe_plan {
-  NativeServePhase, native_serve_phase_refusals, NativeServeWire, native_serve_wire_parse, no_observation, native_serve_probe_not_held_code, native_serve_probe_launch,
-}
-import extdeps.crypto.signature { SignatureVerified, SignatureInvalid }
-import gunbc.auth.approval_device_crypto_realization {
-  DeviceCryptoAdmission, DeviceCryptoHandlerReceipt, device_crypto_receipt_admission, device_crypto_obligations,
-  DeviceCryptoExpectation, DeviceCryptoRequirement, DeviceCryptoEchoJoined, DeviceCryptoEchoRefused, device_crypto_echo_join, device_crypto_handler_identity,
-}
-import gunbc.auth.approval_device_crypto_client { SidecarAnswered, SidecarFailed, signature_from_answer }
-import gunbc.auth.approval_device_crypto_wire {
-  decode_device_crypto_answer, decode_device_crypto_echoed_answer,
-  device_crypto_signature_path, device_crypto_attestation_path, device_crypto_assertion_path, device_crypto_p256_order_path,
-  SignatureCheck, P256Multiple, OrderItself, OrderMinusOne,
-  signature_check_request_json, p256_multiple_request_json, attestation_check_request_json, assertion_check_request_json,
-}
 
-fn native_serve_probe_phases() -> List<NativeServePhase> {
+fn native_serve_probe_phases() -> std.types.List<gunbc.native_serve_probe_plan.NativeServePhase> {
   []
 }
 
-fn native_serve_probe_phases_refused(declared: List<String>) -> List<String> {
-  native_serve_phase_refusals(declared: declared, judged: native_serve_probe_phases())
+fn native_serve_probe_phases_refused(declared: std.types.List<String>) -> std.types.List<String> {
+  gunbc.native_serve_probe_plan.native_serve_phase_refusals(declared: declared, judged: native_serve_probe_phases())
 }
 
 fn native_serve_probe_release_revision() -> String {
   "0123456789abcdef0123456789abcdef01234567"
 }
 
-fn native_serve_probe_launch_argv() -> List<String> {
-  native_serve_probe_launch(handler: "approval_device_crypto_handle", release_revision: native_serve_probe_release_revision(), cpu_limit_ms: 30000, wall_limit_ms: 30000)
+fn native_serve_probe_launch_argv() -> std.types.List<String> {
+  gunbc.native_serve_probe_plan.native_serve_probe_launch(handler: "approval_device_crypto_handle", release_revision: native_serve_probe_release_revision(), cpu_limit_ms: 30000, wall_limit_ms: 30000)
 }
 
 type DeviceCryptoClientReading
@@ -66,23 +35,23 @@ fn crypto_post(path: String, body: String) -> String {
   concat("POST ", concat(path, concat(" HTTP/1.1\r\nHost: probe\r\nContent-Length: ", concat(to_string(value: string_length(s: body)), concat("\r\n\r\n", body)))))
 }
 
-fn operator_device_attestation_expectation(client_data: NonEmptyStr) -> AttestationExpectation {
-  operator_device_with(client_data: client_data, app_id: app_attest_app_id(prefix: operator_device_team_identifier as AppIdPrefix, bundle_id: operator_device_bundle_identifier))
+fn operator_device_attestation_expectation(client_data: std.types.NonEmptyStr) -> extdeps.apple.app_attest.AttestationExpectation {
+  operator_device_with(client_data: client_data, app_id: extdeps.apple.app_attest.app_attest_app_id(prefix: gunbc.instruments.app_attest_operator_device_ios_26_6_2.operator_device_team_identifier as extdeps.apple.app_attest.AppIdPrefix, bundle_id: gunbc.instruments.app_attest_operator_device_ios_26_6_2.operator_device_bundle_identifier))
 }
 
-fn operator_device_with_app_id(a: NonEmptyStr) -> AttestationExpectation {
-  operator_device_with(client_data: operator_device_client_data, app_id: a)
+fn operator_device_with_app_id(a: std.types.NonEmptyStr) -> extdeps.apple.app_attest.AttestationExpectation {
+  operator_device_with(client_data: gunbc.instruments.app_attest_operator_device_ios_26_6_2.operator_device_client_data, app_id: a)
 }
 
-fn operator_device_with(client_data: NonEmptyStr, app_id: NonEmptyStr) -> AttestationExpectation {
-  AttestationExpectation {
-    key_id: operator_device_key_id_b64 as AttestKeyId,
+fn operator_device_with(client_data: std.types.NonEmptyStr, app_id: std.types.NonEmptyStr) -> extdeps.apple.app_attest.AttestationExpectation {
+  extdeps.apple.app_attest.AttestationExpectation {
+    key_id: gunbc.instruments.app_attest_operator_device_ios_26_6_2.operator_device_key_id_b64 as extdeps.apple.app_attest.AttestKeyId,
     client_data: client_data,
     app_id: app_id,
-    environment: AppAttestDevelopment,
-    observed_at: operator_device_observed_at as String,
+    environment: extdeps.apple.app_attest.AppAttestDevelopment,
+    observed_at: gunbc.instruments.app_attest_operator_device_ios_26_6_2.operator_device_observed_at as String,
     admitted_validation_categories: [2, 3, 4],
-    expected_bundle_version: "1" as NonEmptyStr,
+    expected_bundle_version: "1" as std.types.NonEmptyStr,
   }
 }
 
@@ -90,109 +59,109 @@ fn answer_words(verdict: String, arm: String) -> String {
   concat("\"verdict\": \"", concat(verdict, concat("\", \"arm\": \"", concat(arm, "\""))))
 }
 
-fn crypto_cases() -> List<DeviceCryptoProbeCase> {
+fn crypto_cases() -> std.types.List<DeviceCryptoProbeCase> {
   [
     DeviceCryptoProbeCase {
       identity: "signature_rfc6979_sample_verifies",
-      request: crypto_post(path: device_crypto_signature_path, body: signature_check_request_json(c: rfc6979_check(octets: rfc6979_a25_p256_sha256_sample_signature, message: rfc6979_a25_message_sample))),
+      request: crypto_post(path: gunbc.auth.approval_device_crypto_wire.device_crypto_signature_path, body: gunbc.auth.approval_device_crypto_wire.signature_check_request_json(c: gunbc.auth.approval_device_crypto_self_check.rfc6979_check(octets: extdeps.standards.rfc_6979.rfc6979_a25_p256_sha256_sample_signature, message: extdeps.standards.rfc_6979.rfc6979_a25_message_sample))),
       status: 200,
       body_contains: answer_words(verdict: "verified", arm: "SignatureVerified"),
-      client_reading: ClientReadsSignatureVerifiedFor { message: rfc6979_a25_message_sample as String },
+      client_reading: ClientReadsSignatureVerifiedFor { message: extdeps.standards.rfc_6979.rfc6979_a25_message_sample as String },
     },
     DeviceCryptoProbeCase {
       identity: "echo_of_the_running_binary_joins_only_its_own_digest",
-      request: crypto_post(path: device_crypto_signature_path, body: signature_check_request_json(c: rfc6979_check(octets: rfc6979_a25_p256_sha256_sample_signature, message: rfc6979_a25_message_sample))),
+      request: crypto_post(path: gunbc.auth.approval_device_crypto_wire.device_crypto_signature_path, body: gunbc.auth.approval_device_crypto_wire.signature_check_request_json(c: gunbc.auth.approval_device_crypto_self_check.rfc6979_check(octets: extdeps.standards.rfc_6979.rfc6979_a25_p256_sha256_sample_signature, message: extdeps.standards.rfc_6979.rfc6979_a25_message_sample))),
       status: 200,
       body_contains: answer_words(verdict: "verified", arm: "SignatureVerified"),
       client_reading: ClientReadsEchoJoin,
     },
     DeviceCryptoProbeCase {
       identity: "red_signature_with_a_changed_octet_is_invalid",
-      request: crypto_post(path: device_crypto_signature_path, body: signature_check_request_json(c: rfc6979_check(octets: first_octet_changed(octets: rfc6979_a25_p256_sha256_sample_signature), message: rfc6979_a25_message_sample))),
+      request: crypto_post(path: gunbc.auth.approval_device_crypto_wire.device_crypto_signature_path, body: gunbc.auth.approval_device_crypto_wire.signature_check_request_json(c: gunbc.auth.approval_device_crypto_self_check.rfc6979_check(octets: gunbc.auth.approval_device_crypto_self_check.first_octet_changed(octets: extdeps.standards.rfc_6979.rfc6979_a25_p256_sha256_sample_signature), message: extdeps.standards.rfc_6979.rfc6979_a25_message_sample))),
       status: 200,
       body_contains: answer_words(verdict: "invalid", arm: "SignatureInvalid"),
       client_reading: ClientReadsSignatureInvalid,
     },
     DeviceCryptoProbeCase {
       identity: "red_signature_over_a_different_message_is_invalid",
-      request: crypto_post(path: device_crypto_signature_path, body: signature_check_request_json(c: rfc6979_check(octets: rfc6979_a25_p256_sha256_sample_signature, message: rfc6979_a25_message_test))),
+      request: crypto_post(path: gunbc.auth.approval_device_crypto_wire.device_crypto_signature_path, body: gunbc.auth.approval_device_crypto_wire.signature_check_request_json(c: gunbc.auth.approval_device_crypto_self_check.rfc6979_check(octets: extdeps.standards.rfc_6979.rfc6979_a25_p256_sha256_sample_signature, message: extdeps.standards.rfc_6979.rfc6979_a25_message_test))),
       status: 200,
       body_contains: answer_words(verdict: "invalid", arm: "SignatureInvalid"),
       client_reading: ClientReadsSignatureInvalid,
     },
     DeviceCryptoProbeCase {
       identity: "p256_base_point_has_order_n",
-      request: crypto_post(path: device_crypto_p256_order_path, body: p256_multiple_request_json(m: OrderItself)),
+      request: crypto_post(path: gunbc.auth.approval_device_crypto_wire.device_crypto_p256_order_path, body: gunbc.auth.approval_device_crypto_wire.p256_multiple_request_json(m: gunbc.auth.approval_device_crypto_wire.OrderItself)),
       status: 200,
       body_contains: answer_words(verdict: "infinity", arm: "Infinity"),
       client_reading: ClientReadingNotJudged,
     },
     DeviceCryptoProbeCase {
       identity: "red_n_minus_one_times_g_is_finite",
-      request: crypto_post(path: device_crypto_p256_order_path, body: p256_multiple_request_json(m: OrderMinusOne)),
+      request: crypto_post(path: gunbc.auth.approval_device_crypto_wire.device_crypto_p256_order_path, body: gunbc.auth.approval_device_crypto_wire.p256_multiple_request_json(m: gunbc.auth.approval_device_crypto_wire.OrderMinusOne)),
       status: 200,
       body_contains: answer_words(verdict: "finite", arm: "Finite"),
       client_reading: ClientReadingNotJudged,
     },
     DeviceCryptoProbeCase {
       identity: "attestation_ios_14_4_sample_verifies",
-      request: crypto_post(path: device_crypto_attestation_path, body: attestation_check_request_json(object_b64: octets_text(octets: sample_attestation_octets, url_safe: false) as NonEmptyStr, e: sample_attestation_expectation(client_data: sample_client_data))),
+      request: crypto_post(path: gunbc.auth.approval_device_crypto_wire.device_crypto_attestation_path, body: gunbc.auth.approval_device_crypto_wire.attestation_check_request_json(object_b64: gunbc.auth.approval_device_crypto_self_check.octets_text(octets: extdeps.apple.app_attest_sample_ios_14_4.sample_attestation_octets, url_safe: false) as std.types.NonEmptyStr, e: gunbc.auth.approval_device_crypto_self_check.sample_attestation_expectation(client_data: extdeps.apple.app_attest_sample_ios_14_4.sample_client_data))),
       status: 200,
       body_contains: answer_words(verdict: "verified", arm: "AttestationVerified"),
       client_reading: ClientReadingNotJudged,
     },
     DeviceCryptoProbeCase {
       identity: "attestation_operator_iphone_verifies",
-      request: crypto_post(path: device_crypto_attestation_path, body: attestation_check_request_json(object_b64: octets_text(octets: operator_device_attestation_octets, url_safe: false) as NonEmptyStr, e: operator_device_attestation_expectation(client_data: operator_device_client_data))),
+      request: crypto_post(path: gunbc.auth.approval_device_crypto_wire.device_crypto_attestation_path, body: gunbc.auth.approval_device_crypto_wire.attestation_check_request_json(object_b64: gunbc.auth.approval_device_crypto_self_check.octets_text(octets: gunbc.instruments.app_attest_operator_device_ios_26_6_2.operator_device_attestation_octets, url_safe: false) as std.types.NonEmptyStr, e: operator_device_attestation_expectation(client_data: gunbc.instruments.app_attest_operator_device_ios_26_6_2.operator_device_client_data))),
       status: 200,
       body_contains: answer_words(verdict: "verified", arm: "AttestationVerified"),
       client_reading: ClientReadingNotJudged,
     },
     DeviceCryptoProbeCase {
       identity: "red_operator_iphone_with_another_app_id_is_an_app_id_mismatch",
-      request: crypto_post(path: device_crypto_attestation_path, body: attestation_check_request_json(object_b64: octets_text(octets: operator_device_attestation_octets, url_safe: false) as NonEmptyStr, e: operator_device_with_app_id(a: "72HGYAMBVQ.ai.gunb.other" as NonEmptyStr))),
+      request: crypto_post(path: gunbc.auth.approval_device_crypto_wire.device_crypto_attestation_path, body: gunbc.auth.approval_device_crypto_wire.attestation_check_request_json(object_b64: gunbc.auth.approval_device_crypto_self_check.octets_text(octets: gunbc.instruments.app_attest_operator_device_ios_26_6_2.operator_device_attestation_octets, url_safe: false) as std.types.NonEmptyStr, e: operator_device_with_app_id(a: "72HGYAMBVQ.ai.gunb.other" as std.types.NonEmptyStr))),
       status: 200,
       body_contains: answer_words(verdict: "refused", arm: "AttestationAppIdMismatch"),
       client_reading: ClientReadingNotJudged,
     },
     DeviceCryptoProbeCase {
       identity: "red_operator_iphone_with_another_client_data_is_a_nonce_mismatch",
-      request: crypto_post(path: device_crypto_attestation_path, body: attestation_check_request_json(object_b64: octets_text(octets: operator_device_attestation_octets, url_safe: false) as NonEmptyStr, e: operator_device_attestation_expectation(client_data: "not-the-operator-client-data" as NonEmptyStr))),
+      request: crypto_post(path: gunbc.auth.approval_device_crypto_wire.device_crypto_attestation_path, body: gunbc.auth.approval_device_crypto_wire.attestation_check_request_json(object_b64: gunbc.auth.approval_device_crypto_self_check.octets_text(octets: gunbc.instruments.app_attest_operator_device_ios_26_6_2.operator_device_attestation_octets, url_safe: false) as std.types.NonEmptyStr, e: operator_device_attestation_expectation(client_data: "not-the-operator-client-data" as std.types.NonEmptyStr))),
       status: 200,
       body_contains: answer_words(verdict: "refused", arm: "AttestationNonceMismatch"),
       client_reading: ClientReadingNotJudged,
     },
     DeviceCryptoProbeCase {
       identity: "red_attestation_with_another_client_data_is_a_nonce_mismatch",
-      request: crypto_post(path: device_crypto_attestation_path, body: attestation_check_request_json(object_b64: octets_text(octets: sample_attestation_octets, url_safe: false) as NonEmptyStr, e: sample_attestation_expectation(client_data: "not-the-sample-client-data" as NonEmptyStr))),
+      request: crypto_post(path: gunbc.auth.approval_device_crypto_wire.device_crypto_attestation_path, body: gunbc.auth.approval_device_crypto_wire.attestation_check_request_json(object_b64: gunbc.auth.approval_device_crypto_self_check.octets_text(octets: extdeps.apple.app_attest_sample_ios_14_4.sample_attestation_octets, url_safe: false) as std.types.NonEmptyStr, e: gunbc.auth.approval_device_crypto_self_check.sample_attestation_expectation(client_data: "not-the-sample-client-data" as std.types.NonEmptyStr))),
       status: 200,
       body_contains: answer_words(verdict: "refused", arm: "AttestationNonceMismatch"),
       client_reading: ClientReadingNotJudged,
     },
     DeviceCryptoProbeCase {
       identity: "assertion_ios_14_4_sample_is_authentic",
-      request: crypto_post(path: device_crypto_assertion_path, body: assertion_check_request_json(object_b64: octets_text(octets: sample_assertion_octets, url_safe: false) as NonEmptyStr, e: sample_assertion_expectation())),
+      request: crypto_post(path: gunbc.auth.approval_device_crypto_wire.device_crypto_assertion_path, body: gunbc.auth.approval_device_crypto_wire.assertion_check_request_json(object_b64: gunbc.auth.approval_device_crypto_self_check.octets_text(octets: extdeps.apple.app_attest_sample_ios_14_4.sample_assertion_octets, url_safe: false) as std.types.NonEmptyStr, e: gunbc.auth.approval_device_crypto_self_check.sample_assertion_expectation())),
       status: 200,
       body_contains: answer_words(verdict: "verified", arm: "AssertionAuthentic"),
       client_reading: ClientReadingNotJudged,
     },
     DeviceCryptoProbeCase {
       identity: "red_assertion_with_another_app_id_is_an_app_id_mismatch",
-      request: crypto_post(path: device_crypto_assertion_path, body: assertion_check_request_json(object_b64: octets_text(octets: sample_assertion_octets, url_safe: false) as NonEmptyStr, e: assertion_expectation_with(e: sample_assertion_expectation(), client_data: sample_assertion_expectation().client_data, app_id: "6MURL8TA57.de.other" as NonEmptyStr))),
+      request: crypto_post(path: gunbc.auth.approval_device_crypto_wire.device_crypto_assertion_path, body: gunbc.auth.approval_device_crypto_wire.assertion_check_request_json(object_b64: gunbc.auth.approval_device_crypto_self_check.octets_text(octets: extdeps.apple.app_attest_sample_ios_14_4.sample_assertion_octets, url_safe: false) as std.types.NonEmptyStr, e: gunbc.auth.approval_device_crypto_self_check.assertion_expectation_with(e: gunbc.auth.approval_device_crypto_self_check.sample_assertion_expectation(), client_data: gunbc.auth.approval_device_crypto_self_check.sample_assertion_expectation().client_data, app_id: "6MURL8TA57.de.other" as std.types.NonEmptyStr))),
       status: 200,
       body_contains: answer_words(verdict: "refused", arm: "AssertionAppIdMismatch"),
       client_reading: ClientReadingNotJudged,
     },
     DeviceCryptoProbeCase {
       identity: "wire_refuses_an_unreadable_body_as_400",
-      request: crypto_post(path: device_crypto_signature_path, body: "{\"key\":"),
+      request: crypto_post(path: gunbc.auth.approval_device_crypto_wire.device_crypto_signature_path, body: "{\"key\":"),
       status: 400,
       body_contains: "\"refused_at\"",
       client_reading: ClientReadingNotJudged,
     },
     DeviceCryptoProbeCase {
       identity: "wire_refuses_an_unknown_member_as_400",
-      request: crypto_post(path: device_crypto_p256_order_path, body: "{\"multiple\":\"n\",\"scalar\":\"1\"}"),
+      request: crypto_post(path: gunbc.auth.approval_device_crypto_wire.device_crypto_p256_order_path, body: "{\"multiple\":\"n\",\"scalar\":\"1\"}"),
       status: 400,
       body_contains: "unknown member",
       client_reading: ClientReadingNotJudged,
@@ -214,12 +183,12 @@ fn crypto_cases() -> List<DeviceCryptoProbeCase> {
   ]
 }
 
-fn native_serve_probe_requests(peer_port: Int) -> List<String> {
+fn native_serve_probe_requests(peer_port: Int) -> std.types.List<String> {
   crypto_cases() |> map(c => c.request)
 }
 
 fn crypto_case_failure(c: DeviceCryptoProbeCase, response: String) -> String {
-  match native_serve_wire_parse(response: response) {
+  match gunbc.native_serve_probe_plan.native_serve_wire_parse(response: response) {
     Absent => concat(c.identity, ": the response is not an HTTP/1.1 status line and body")
     Present { value: w } =>
       if w.status != c.status { concat(c.identity, concat(": status ", concat(to_string(value: w.status), concat(" [", concat(w.body, "]"))))) }
@@ -228,24 +197,24 @@ fn crypto_case_failure(c: DeviceCryptoProbeCase, response: String) -> String {
   }
 }
 
-fn probe_admission() -> DeviceCryptoAdmission {
-  device_crypto_receipt_admission(receipt: DeviceCryptoHandlerReceipt { handler_identity: "probe", exact_revision: "0000000", covered: device_crypto_obligations }, required: device_crypto_obligations)
+fn probe_admission() -> gunbc.auth.approval_device_crypto_realization.DeviceCryptoAdmission {
+  gunbc.auth.approval_device_crypto_realization.device_crypto_receipt_admission(receipt: gunbc.auth.approval_device_crypto_realization.DeviceCryptoHandlerReceipt { handler_identity: "probe", exact_revision: "0000000", covered: gunbc.auth.approval_device_crypto_realization.device_crypto_obligations }, required: gunbc.auth.approval_device_crypto_realization.device_crypto_obligations)
 }
 
 fn echo_join_failure(c: DeviceCryptoProbeCase, body: String) -> String {
-  match decode_device_crypto_echoed_answer(text: body) {
-    WireRefused { at: a, cause: x } => concat(c.identity, concat(": the answer carries no decodable echo at ", concat(a as String, concat(": ", x as String))))
-    WireDecoded { value: e } =>
-      let own = DeviceCryptoExpectation { requirement: DeviceCryptoRequirement { handler_identity: device_crypto_handler_identity, required: device_crypto_obligations }, deployed_digest: e.echo.exact_revision }
-      let other = DeviceCryptoExpectation { requirement: DeviceCryptoRequirement { handler_identity: device_crypto_handler_identity, required: device_crypto_obligations }, deployed_digest: concat(e.echo.exact_revision as String, "0") as NonEmptyStr }
-      let joins_own = match device_crypto_echo_join(expectation: own, echo: e.echo) { DeviceCryptoEchoJoined { admission: _ } => true  DeviceCryptoEchoRefused { cause: _ } => false }
-      let refuses_other = match device_crypto_echo_join(expectation: other, echo: e.echo) { DeviceCryptoEchoJoined { admission: _ } => false  DeviceCryptoEchoRefused { cause: _ } => true }
-      let refuses_each_drop = device_crypto_obligations |> all(dropped =>
-        match device_crypto_echo_join(
+  match gunbc.auth.approval_device_crypto_wire.decode_device_crypto_echoed_answer(text: body) {
+    gunbc.auth.approval_device_wire.WireRefused { at: a, cause: x } => concat(c.identity, concat(": the answer carries no decodable echo at ", concat(a as String, concat(": ", x as String))))
+    gunbc.auth.approval_device_wire.WireDecoded { value: e } =>
+      let own = gunbc.auth.approval_device_crypto_realization.DeviceCryptoExpectation { requirement: gunbc.auth.approval_device_crypto_realization.DeviceCryptoRequirement { handler_identity: gunbc.auth.approval_device_crypto_realization.device_crypto_handler_identity, required: gunbc.auth.approval_device_crypto_realization.device_crypto_obligations }, deployed_digest: e.echo.exact_revision }
+      let other = gunbc.auth.approval_device_crypto_realization.DeviceCryptoExpectation { requirement: gunbc.auth.approval_device_crypto_realization.DeviceCryptoRequirement { handler_identity: gunbc.auth.approval_device_crypto_realization.device_crypto_handler_identity, required: gunbc.auth.approval_device_crypto_realization.device_crypto_obligations }, deployed_digest: concat(e.echo.exact_revision as String, "0") as std.types.NonEmptyStr }
+      let joins_own = match gunbc.auth.approval_device_crypto_realization.device_crypto_echo_join(expectation: own, echo: e.echo) { gunbc.auth.approval_device_crypto_realization.DeviceCryptoEchoJoined { admission: _ } => true  gunbc.auth.approval_device_crypto_realization.DeviceCryptoEchoRefused { cause: _ } => false }
+      let refuses_other = match gunbc.auth.approval_device_crypto_realization.device_crypto_echo_join(expectation: other, echo: e.echo) { gunbc.auth.approval_device_crypto_realization.DeviceCryptoEchoJoined { admission: _ } => false  gunbc.auth.approval_device_crypto_realization.DeviceCryptoEchoRefused { cause: _ } => true }
+      let refuses_each_drop = gunbc.auth.approval_device_crypto_realization.device_crypto_obligations |> all(dropped =>
+        match gunbc.auth.approval_device_crypto_realization.device_crypto_echo_join(
           expectation: own,
-          echo: DeviceCryptoHandlerReceipt { handler_identity: e.echo.handler_identity, exact_revision: e.echo.exact_revision, covered: e.echo.covered |> filter(o => o != dropped) },
-        ) { DeviceCryptoEchoJoined { admission: _ } => false  DeviceCryptoEchoRefused { cause: _ } => true })
-      let covers_all = (e.echo.covered |> count) == (device_crypto_obligations |> count)
+          echo: (gunbc.auth.approval_device_crypto_realization.DeviceCryptoHandlerReceipt { handler_identity: e.echo.handler_identity, exact_revision: e.echo.exact_revision, covered: e.echo.covered |> filter(o => o != dropped) }),
+        ) { gunbc.auth.approval_device_crypto_realization.DeviceCryptoEchoJoined { admission: _ } => false  gunbc.auth.approval_device_crypto_realization.DeviceCryptoEchoRefused { cause: _ } => true })
+      let covers_all = (e.echo.covered |> count) == (gunbc.auth.approval_device_crypto_realization.device_crypto_obligations |> count)
       if !joins_own { concat(c.identity, ": the expectation naming the echoed digest did not join") }
       else if !refuses_other { concat(c.identity, ": an expectation naming another digest joined the echo") }
       else if !refuses_each_drop { concat(c.identity, ": an echo missing an obligation joined") }
@@ -259,54 +228,54 @@ fn client_reading_failure(c: DeviceCryptoProbeCase, body: String) -> String {
     ClientReadingNotJudged => ""
     ClientReadsEchoJoin => echo_join_failure(c: c, body: body)
     ClientReadsSignatureVerifiedFor { message: m } =>
-      match decode_device_crypto_answer(text: body) {
-        WireRefused { at: a, cause: x } => concat(c.identity, concat(": the client cannot decode the answer at ", concat(a as String, concat(": ", x as String))))
-        WireDecoded { value: answer } =>
-          match signature_from_answer(admission: probe_admission(), answer: answer, key: rfc6979_check(octets: rfc6979_a25_p256_sha256_sample_signature, message: m).key, message: m as NonEmptyStr) {
-            SidecarAnswered { verification: SignatureVerified { verified: v } } =>
+      match gunbc.auth.approval_device_crypto_wire.decode_device_crypto_answer(text: body) {
+        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: x } => concat(c.identity, concat(": the client cannot decode the answer at ", concat(a as String, concat(": ", x as String))))
+        gunbc.auth.approval_device_wire.WireDecoded { value: answer } =>
+          match gunbc.auth.approval_device_crypto_client.signature_from_answer(admission: probe_admission(), answer: answer, key: gunbc.auth.approval_device_crypto_self_check.rfc6979_check(octets: extdeps.standards.rfc_6979.rfc6979_a25_p256_sha256_sample_signature, message: m).key, message: m as std.types.NonEmptyStr) {
+            gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: extdeps.crypto.signature.SignatureVerified { verified: v } } =>
               if (v.message as String) == m { "" } else { concat(c.identity, ": the verified payload names another message") }
             _ => concat(c.identity, ": the client did not read a verified signature")
           }
       }
     ClientReadsSignatureInvalid =>
-      match decode_device_crypto_answer(text: body) {
-        WireRefused { at: a, cause: x } => concat(c.identity, concat(": the client cannot decode the answer at ", concat(a as String, concat(": ", x as String))))
-        WireDecoded { value: answer } =>
-          match signature_from_answer(admission: probe_admission(), answer: answer, key: rfc6979_check(octets: rfc6979_a25_p256_sha256_sample_signature, message: rfc6979_a25_message_sample).key, message: rfc6979_a25_message_sample as NonEmptyStr) {
-            SidecarAnswered { verification: SignatureInvalid { suite: _ } } => ""
+      match gunbc.auth.approval_device_crypto_wire.decode_device_crypto_answer(text: body) {
+        gunbc.auth.approval_device_wire.WireRefused { at: a, cause: x } => concat(c.identity, concat(": the client cannot decode the answer at ", concat(a as String, concat(": ", x as String))))
+        gunbc.auth.approval_device_wire.WireDecoded { value: answer } =>
+          match gunbc.auth.approval_device_crypto_client.signature_from_answer(admission: probe_admission(), answer: answer, key: gunbc.auth.approval_device_crypto_self_check.rfc6979_check(octets: extdeps.standards.rfc_6979.rfc6979_a25_p256_sha256_sample_signature, message: extdeps.standards.rfc_6979.rfc6979_a25_message_sample).key, message: extdeps.standards.rfc_6979.rfc6979_a25_message_sample as std.types.NonEmptyStr) {
+            gunbc.auth.approval_device_crypto_client.SidecarAnswered { verification: extdeps.crypto.signature.SignatureInvalid { suite: _ } } => ""
             _ => concat(c.identity, ": the client did not read an invalid signature")
           }
       }
   }
 }
 
-fn crypto_case_failures(cases: List<DeviceCryptoProbeCase>, responses: List<String>, acc: List<String>) -> List<String>? {
+fn crypto_case_failures(cases: std.types.List<DeviceCryptoProbeCase>, responses: std.types.List<String>, acc: std.types.List<String>) -> std.types.List<String>? {
   match cases {
-    Empty =>
+    std.algebra.Empty =>
       match responses {
-        Empty => Present { value: acc }
-        Cons { head: _, tail: _ } => none
+        std.algebra.Empty => Present { value: acc }
+        std.algebra.Cons { head: _, tail: _ } => none
       }
-    Cons { head: c, tail: more } =>
+    std.algebra.Cons { head: c, tail: more } =>
       match responses {
-        Empty => none
-        Cons { head: r, tail: rs } =>
+        std.algebra.Empty => none
+        std.algebra.Cons { head: r, tail: rs } =>
           let f = crypto_case_failure(c: c, response: r)
           crypto_case_failures(cases: more, responses: rs, acc: if f == "" { acc } else { acc |> list_push(f) })
       }
   }
 }
 
-fn native_serve_probe_standing(announcement: String, peer_announcement: String, peer_port: Int, responses: List<String>, refused_statuses: List<Int>, refused_stderrs: List<String>, deadline_announcements: List<String>, deadline_responses: List<String>, deadline_exit_statuses: List<Int>, unix_peer_account: String, unix_contended_statuses: List<Int>, unix_contended_stderrs: List<String>, unix_contended_kept: List<Bool>) -> ProcessExit {
+fn native_serve_probe_standing(announcement: String, peer_announcement: String, peer_port: Int, responses: std.types.List<String>, refused_statuses: std.types.List<Int>, refused_stderrs: std.types.List<String>, deadline_announcements: std.types.List<String>, deadline_responses: std.types.List<String>, deadline_exit_statuses: std.types.List<Int>, unix_peer_account: String, unix_contended_statuses: std.types.List<Int>, unix_contended_stderrs: std.types.List<String>, unix_contended_kept: std.types.List<Bool>) -> std.process.ProcessExit {
   if !starts_with(s: announcement, prefix: "native-serve listening on ") {
-    no_observation(reason: concat("the service did not announce a bound address: ", announcement))
+    gunbc.native_serve_probe_plan.no_observation(reason: concat("the service did not announce a bound address: ", announcement))
   } else {
     match crypto_case_failures(cases: crypto_cases(), responses: responses, acc: []) {
-      Absent => no_observation(reason: "the responses do not join the cases one for one")
+      Absent => gunbc.native_serve_probe_plan.no_observation(reason: "the responses do not join the cases one for one")
       Present { value: failures } =>
         if (failures |> count) > 0 {
-          ExitFailure { code: native_serve_probe_not_held_code, reason: concat("not held: ", failures |> join(separator: "; ")) }
-        } else { ExitSuccess }
+          std.process.ExitFailure { code: gunbc.native_serve_probe_plan.native_serve_probe_not_held_code, reason: concat("not held: ", failures |> join(separator: "; ")) }
+        } else { std.process.ExitSuccess }
     }
   }
 }

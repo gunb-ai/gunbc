@@ -1,87 +1,41 @@
 module test.claim.fleet.fleet_host_truth_sources_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.algebra { string_contains }
-import std.measure { ByteSize, byte_size, gibibyte, gibibyte_to_byte_size }
-import std.nat { Nat }
-import std.optional { Present, Absent }
-import extdeps.systemd {
-  SystemdCgroupMemoryLimit,
-  MemoryLimitBytes,
-  MemoryLimitUnbounded,
-  MemoryLimitAbsent,
-}
-import gunbc.fleet.fleet_host_key_enrollment { enrolled_fingerprint_for }
-import gunbc.fleet.fleet_host_truth_sources {
-  host_truth_cap_read,
-  host_truth_leaf_swap_read,
-  host_truth_identity_expectation,
-  host_truth_identity_read,
-}
-import gunbc.fleet.fleet_host_truth_read {
-  HostTruthExpectation,
-  HostTruthRead,
-  HostTruthValue,
-  TruthSize,
-  TruthUnbounded,
-  TruthMarking,
-  HostTruthObserved,
-  HostTruthReadBlank,
-  HostTruthReadRefused,
-  HostTruthDeclared,
-  HostTruthNothingDeclared,
-  HostTruthVerdict,
-  HostTruthNothingRead,
-  HostTruthCgroupLimitUnreadable,
-  host_truth_read_cause_explains,
-  HostTruthComparison,
-  HostTruthClass,
-  TruthClassAgreement,
-  TruthClassDivergence,
-  host_truth_class,
-  host_truth_compare,
-  TruthCapBindsDeclaredWorkingSet,
-  TruthSlotSwapBackingDeclared,
-  TruthIdentityAnchoredNotAddressed,
-  fleet_host_truth_verdict_for_host,
-  fleet_truth_admits_host,
-}
 
-fn truth_size(gib: Nat) -> HostTruthValue { TruthSize { size: gibibyte_to_byte_size(g: gibibyte(count: gib)) } }
-fn declared_cap(host: NonEmptyStr, gib: Nat) -> HostTruthExpectation {
-  HostTruthDeclared {
+fn truth_size(gib: std.nat.Nat) -> gunbc.fleet.fleet_host_truth_read.HostTruthValue { gunbc.fleet.fleet_host_truth_read.TruthSize { size: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: gib)) } }
+fn declared_cap(host: std.types.NonEmptyStr, gib: std.nat.Nat) -> gunbc.fleet.fleet_host_truth_read.HostTruthExpectation {
+  gunbc.fleet.fleet_host_truth_read.HostTruthDeclared {
     host: host,
-    axis: TruthCapBindsDeclaredWorkingSet,
+    axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet,
     expected: truth_size(gib),
     declared_by: "the serving grant's slot"
   }
 }
-fn declared_swap(host: NonEmptyStr, gib: Nat) -> HostTruthExpectation {
-  HostTruthDeclared {
+fn declared_swap(host: std.types.NonEmptyStr, gib: std.nat.Nat) -> gunbc.fleet.fleet_host_truth_read.HostTruthExpectation {
+  gunbc.fleet.fleet_host_truth_read.HostTruthDeclared {
     host: host,
-    axis: TruthSlotSwapBackingDeclared,
+    axis: gunbc.fleet.fleet_host_truth_read.TruthSlotSwapBackingDeclared,
     expected: truth_size(gib),
     declared_by: "gunbc.host.memory_envelope for that slot"
   }
 }
 
 test fn RED_a_cgroup_limit_unset_at_the_leaf_refuses_rather_than_answering_zero_or_infinity() -> Bool {
-  let read = host_truth_cap_read(host: "srv4" as NonEmptyStr, at_run: "converge-2026-11-21", limit: MemoryLimitAbsent)
+  let read = gunbc.fleet.fleet_host_truth_sources.host_truth_cap_read(host: "srv4" as std.types.NonEmptyStr, at_run: "converge-2026-11-21", limit: extdeps.systemd.MemoryLimitAbsent)
   match read {
-    HostTruthReadRefused { host: _, axis: _, cause: HostTruthCgroupLimitUnreadable { property: p } } =>
+    gunbc.fleet.fleet_host_truth_read.HostTruthReadRefused { host: _, axis: _, cause: gunbc.fleet.fleet_host_truth_read.HostTruthCgroupLimitUnreadable { property: p } } =>
       p.contains(substring: "memory.high")
-        && !(host_truth_class(comparison: host_truth_compare(read: read, expectation: declared_cap("srv4" as NonEmptyStr, 40))) == TruthClassAgreement)
+        && !(gunbc.fleet.fleet_host_truth_read.host_truth_class(comparison: gunbc.fleet.fleet_host_truth_read.host_truth_compare(read: read, expectation: declared_cap("srv4" as std.types.NonEmptyStr, 40))) == gunbc.fleet.fleet_host_truth_read.TruthClassAgreement)
     _ => false
   }
 }
 
 test fn RED_the_absent_cap_refuses_without_claiming_which_kind_of_no_it_was() -> Bool {
-  match host_truth_cap_read(host: "srv4" as NonEmptyStr, at_run: "converge-2026-11-21", limit: MemoryLimitAbsent) {
-    HostTruthReadRefused { host: _, axis: TruthCapBindsDeclaredWorkingSet, cause: c } =>
+  match gunbc.fleet.fleet_host_truth_sources.host_truth_cap_read(host: "srv4" as std.types.NonEmptyStr, at_run: "converge-2026-11-21", limit: extdeps.systemd.MemoryLimitAbsent) {
+    gunbc.fleet.fleet_host_truth_read.HostTruthReadRefused { host: _, axis: gunbc.fleet.fleet_host_truth_read.TruthCapBindsDeclaredWorkingSet, cause: c } =>
       match c {
-        HostTruthCgroupLimitUnreadable { property: p } =>
+        gunbc.fleet.fleet_host_truth_read.HostTruthCgroupLimitUnreadable { property: p } =>
           p.contains(substring: "memory.high")
-            && !(host_truth_read_cause_explains(cause: c).contains(substring: "printed no value"))
+            && !(gunbc.fleet.fleet_host_truth_read.host_truth_read_cause_explains(cause: c).contains(substring: "printed no value"))
         _ => false
       }
     _ => false
@@ -89,72 +43,72 @@ test fn RED_the_absent_cap_refuses_without_claiming_which_kind_of_no_it_was() ->
 }
 
 test fn a_cgroup_limit_of_infinity_is_a_cap_the_machine_does_not_set() -> Bool {
-  match host_truth_cap_read(host: "srv4" as NonEmptyStr, at_run: "converge-2026-11-21", limit: MemoryLimitUnbounded) {
-    HostTruthObserved { host: _, axis: _, observed: TruthUnbounded, at_run: _, receipt: _ } => true
+  match gunbc.fleet.fleet_host_truth_sources.host_truth_cap_read(host: "srv4" as std.types.NonEmptyStr, at_run: "converge-2026-11-21", limit: extdeps.systemd.MemoryLimitUnbounded) {
+    gunbc.fleet.fleet_host_truth_read.HostTruthObserved { host: _, axis: _, observed: gunbc.fleet.fleet_host_truth_read.TruthUnbounded, at_run: _, receipt: _ } => true
     _ => false
   }
 }
 
 test fn RED_the_leaf_cap_the_machine_reports_diverges_from_the_working_set_the_role_needs() -> Bool {
-  let low = host_truth_cap_read(
-    host: "srv4" as NonEmptyStr,
+  let low = gunbc.fleet.fleet_host_truth_sources.host_truth_cap_read(
+    host: "srv4" as std.types.NonEmptyStr,
     at_run: "converge-2026-11-21",
-    limit: MemoryLimitBytes { bytes: gibibyte_to_byte_size(g: gibibyte(count: 40)) })
-  let roomy = host_truth_cap_read(
-    host: "srv4" as NonEmptyStr,
+    limit: extdeps.systemd.MemoryLimitBytes { bytes: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 40)) })
+  let roomy = gunbc.fleet.fleet_host_truth_sources.host_truth_cap_read(
+    host: "srv4" as std.types.NonEmptyStr,
     at_run: "converge-2026-11-21",
-    limit: MemoryLimitBytes { bytes: byte_size(count: 68719476736) })
-  host_truth_class(comparison: host_truth_compare(read: low, expectation: declared_cap("srv4" as NonEmptyStr, 56))) == TruthClassDivergence
-    && host_truth_class(comparison: host_truth_compare(read: roomy, expectation: declared_cap("srv4" as NonEmptyStr, 56))) == TruthClassAgreement
+    limit: extdeps.systemd.MemoryLimitBytes { bytes: std.measure.byte_size(count: 68719476736) })
+  gunbc.fleet.fleet_host_truth_read.host_truth_class(comparison: gunbc.fleet.fleet_host_truth_read.host_truth_compare(read: low, expectation: declared_cap("srv4" as std.types.NonEmptyStr, 56))) == gunbc.fleet.fleet_host_truth_read.TruthClassDivergence
+    && gunbc.fleet.fleet_host_truth_read.host_truth_class(comparison: gunbc.fleet.fleet_host_truth_read.host_truth_compare(read: roomy, expectation: declared_cap("srv4" as std.types.NonEmptyStr, 56))) == gunbc.fleet.fleet_host_truth_read.TruthClassAgreement
 }
 
 test fn the_leaf_swap_ceiling_is_read_from_the_same_observation_as_the_cap() -> Bool {
-  match host_truth_leaf_swap_read(host: "srv4" as NonEmptyStr, at_run: "converge-2026-11-21", limit: MemoryLimitBytes { bytes: byte_size(count: 0) }) {
-    HostTruthObserved { host: _, axis: TruthSlotSwapBackingDeclared, observed: _, at_run: _, receipt: r } => string_contains(s: r, pattern: "gunbc.host.host_memory_envelope_observe")
+  match gunbc.fleet.fleet_host_truth_sources.host_truth_leaf_swap_read(host: "srv4" as std.types.NonEmptyStr, at_run: "converge-2026-11-21", limit: (extdeps.systemd.MemoryLimitBytes { bytes: std.measure.byte_size(count: 0) })) {
+    gunbc.fleet.fleet_host_truth_read.HostTruthObserved { host: _, axis: gunbc.fleet.fleet_host_truth_read.TruthSlotSwapBackingDeclared, observed: _, at_run: _, receipt: r } => std.algebra.string_contains(s: r, pattern: "gunbc.host.host_memory_envelope_observe")
     _ => false
   }
 }
 
 test fn the_leaf_swap_ceiling_refuses_without_naming_a_kind_of_no() -> Bool {
-  match host_truth_leaf_swap_read(host: "srv4" as NonEmptyStr, at_run: "converge-2026-11-21", limit: MemoryLimitAbsent) {
-    HostTruthReadRefused { axis: TruthSlotSwapBackingDeclared, cause: HostTruthCgroupLimitUnreadable { property: p } } =>
+  match gunbc.fleet.fleet_host_truth_sources.host_truth_leaf_swap_read(host: "srv4" as std.types.NonEmptyStr, at_run: "converge-2026-11-21", limit: extdeps.systemd.MemoryLimitAbsent) {
+    gunbc.fleet.fleet_host_truth_read.HostTruthReadRefused { axis: gunbc.fleet.fleet_host_truth_read.TruthSlotSwapBackingDeclared, cause: gunbc.fleet.fleet_host_truth_read.HostTruthCgroupLimitUnreadable { property: p } } =>
       p.contains(substring: "memory.swap.max")
     _ => false
   }
 }
 
 test fn an_enrolled_hosts_identity_expectation_is_the_anchors_own_fingerprint() -> Bool {
-  let anchor = enrolled_fingerprint_for(host: "srv1")
-  match host_truth_identity_expectation(host: "srv1" as NonEmptyStr, declared_by: "gunbc.fleet.fleet_host_key_enrollment") {
-    HostTruthDeclared { host: _, axis: _, expected: TruthMarking { text: wants }, declared_by: _ } => match anchor {
-      Present { value: got } => wants == got && string_contains(s: got, pattern: "SHA256:")
-      Absent => false
+  let anchor = gunbc.fleet.fleet_host_key_enrollment.enrolled_fingerprint_for(host: "srv1")
+  match gunbc.fleet.fleet_host_truth_sources.host_truth_identity_expectation(host: "srv1" as std.types.NonEmptyStr, declared_by: "gunbc.fleet.fleet_host_key_enrollment") {
+    gunbc.fleet.fleet_host_truth_read.HostTruthDeclared { host: _, axis: _, expected: gunbc.fleet.fleet_host_truth_read.TruthMarking { text: wants }, declared_by: _ } => match anchor {
+      std.optional.Present { value: got } => wants == got && std.algebra.string_contains(s: got, pattern: "SHA256:")
+      std.optional.Absent => false
     }
     _ => false
   }
 }
 
 test fn RED_a_host_with_no_enrolled_row_is_undeclared_and_not_admitted() -> Bool {
-  let presented = host_truth_identity_read(
-    host: "butch" as NonEmptyStr,
+  let presented = gunbc.fleet.fleet_host_truth_sources.host_truth_identity_read(
+    host: "butch" as std.types.NonEmptyStr,
     at_run: "converge-2026-11-21",
-    presented: Present { value: "SHA256:9kQ2previous-occupant" },
+    presented: std.optional.Present { value: "SHA256:9kQ2previous-occupant" },
   )
-  let expectation = host_truth_identity_expectation(host: "butch" as NonEmptyStr, declared_by: "gunbc.fleet.fleet_host_key_enrollment")
-  let verdict = fleet_host_truth_verdict_for_host(
-    host: "butch" as NonEmptyStr,
+  let expectation = gunbc.fleet.fleet_host_truth_sources.host_truth_identity_expectation(host: "butch" as std.types.NonEmptyStr, declared_by: "gunbc.fleet.fleet_host_key_enrollment")
+  let verdict = gunbc.fleet.fleet_host_truth_read.fleet_host_truth_verdict_for_host(
+    host: "butch" as std.types.NonEmptyStr,
     reads: [ presented ],
     expectations: [ expectation ],
   )
   match verdict {
-    HostTruthNothingRead { host: _ } => !fleet_truth_admits_host(verdict: verdict)
+    gunbc.fleet.fleet_host_truth_read.HostTruthNothingRead { host: _ } => !gunbc.fleet.fleet_host_truth_read.fleet_truth_admits_host(verdict: verdict)
     _ => false
   }
 }
 
 test fn RED_a_presented_fingerprint_of_nothing_is_a_blank_read_not_an_empty_key() -> Bool {
-  match host_truth_identity_read(host: "butch" as NonEmptyStr, at_run: "converge-2026-11-21", presented: none) {
-    HostTruthReadBlank { host: _, axis: _ } => true
+  match gunbc.fleet.fleet_host_truth_sources.host_truth_identity_read(host: "butch" as std.types.NonEmptyStr, at_run: "converge-2026-11-21", presented: none) {
+    gunbc.fleet.fleet_host_truth_read.HostTruthReadBlank { host: _, axis: _ } => true
     _ => false
   }
 }

@@ -1,75 +1,65 @@
 module gunbc.workspace_money_codec
-import std.types { String, NonEmptyStr, Int, List }
-import std.measure { Currency, Micro, money_amount_micro, money_amount_micro_count }
-import extdeps.currency.currency { Usd, Eur, currency_alphabetic_code }
-import product.fabric.budget { MoneyAccount, MoneyLease, money_epoch_to_wire, money_epoch_from_wire }
-import product.fabric.execution { ReservationRef }
-import product.fabric.demand { BudgetAccountId }
-import extdeps.accounting.encumbrance { Encumbrance, EncumbranceLedger, Held, Expended, Released }
-import extdeps.accounting.budget { Appropriation }
-import extdeps.languages.json.emit { JsonValue, JsonNull, JsonBool, JsonString, JsonNumber, JsonArray, JsonObject, json_object, json_kv, json_string, json_int, json_array }
-import extdeps.languages.json.parse { json_field, json_field_string, json_field_int, json_field_value }
-fn workspace_money_string(v: JsonValue, key: String) -> String? {
-  json_field_value(r: json_field_string(obj: v, key: key))
+fn workspace_money_string(v: extdeps.languages.json.emit.JsonValue, key: String) -> String? {
+  extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_string(obj: v, key: key))
 }
-fn workspace_money_int(v: JsonValue, key: String) -> Int? {
-  json_field_value(r: json_field_int(obj: v, key: key))
+fn workspace_money_int(v: extdeps.languages.json.emit.JsonValue, key: String) -> Int? {
+  extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field_int(obj: v, key: key))
 }
-fn workspace_money_array(v: JsonValue, key: String) -> List<JsonValue>? {
-  match json_field_value(r: json_field(obj: v, key: key)) {
+fn workspace_money_array(v: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.List<extdeps.languages.json.emit.JsonValue>? {
+  match extdeps.languages.json.parse.json_field_value(r: extdeps.languages.json.parse.json_field(obj: v, key: key)) {
     Absent => none
     Present { value: member } => match member {
-      JsonArray { elements: elements } => Present { value: elements }
-      JsonNull => none
-      JsonBool { value: _ } => none
-      JsonNumber { lexeme: _ } => none
-      JsonString { value: _ } => none
-      JsonObject { members: _ } => none
+      extdeps.languages.json.emit.JsonArray { elements: elements } => Present { value: elements }
+      extdeps.languages.json.emit.JsonNull => none
+      extdeps.languages.json.emit.JsonBool { value: _ } => none
+      extdeps.languages.json.emit.JsonNumber { lexeme: _ } => none
+      extdeps.languages.json.emit.JsonString { value: _ } => none
+      extdeps.languages.json.emit.JsonObject { members: _ } => none
     }
   }
 }
-fn workspace_money_entries_json(e: Encumbrance<Currency, Micro>) -> JsonValue {
-  let fields = [json_kv(key: "reference", value: json_string(s: e.reference as String))]
-  json_object(members: fields + match e.state {
-    Held { maximum_liability: n } => [json_kv(key: "state", value: json_string(s: "held")), json_kv(key: "amount", value: json_int(n: money_amount_micro_count(m: n)))]
-    Expended { actual: n, settled_at: t } => [json_kv(key: "state", value: json_string(s: "expended")), json_kv(key: "amount", value: json_int(n: money_amount_micro_count(m: n))), json_kv(key: "at", value: json_string(s: t))]
-    Released { reason: r, released_at: t } => [json_kv(key: "state", value: json_string(s: "released")), json_kv(key: "reason", value: json_string(s: r as String)), json_kv(key: "at", value: json_string(s: t))]
+fn workspace_money_entries_json(e: extdeps.accounting.encumbrance.Encumbrance<std.measure.Currency, std.measure.Micro>) -> extdeps.languages.json.emit.JsonValue {
+  let fields = [extdeps.languages.json.emit.json_kv(key: "reference", value: extdeps.languages.json.emit.json_string(s: e.reference as String))]
+  extdeps.languages.json.emit.json_object(members: fields + match e.state {
+    extdeps.accounting.encumbrance.Held { maximum_liability: n } => [extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: "held")), extdeps.languages.json.emit.json_kv(key: "amount", value: extdeps.languages.json.emit.json_int(n: std.measure.money_amount_micro_count(m: n)))]
+    extdeps.accounting.encumbrance.Expended { actual: n, settled_at: t } => [extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: "expended")), extdeps.languages.json.emit.json_kv(key: "amount", value: extdeps.languages.json.emit.json_int(n: std.measure.money_amount_micro_count(m: n))), extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: t))]
+    extdeps.accounting.encumbrance.Released { reason: r, released_at: t } => [extdeps.languages.json.emit.json_kv(key: "state", value: extdeps.languages.json.emit.json_string(s: "released")), extdeps.languages.json.emit.json_kv(key: "reason", value: extdeps.languages.json.emit.json_string(s: r as String)), extdeps.languages.json.emit.json_kv(key: "at", value: extdeps.languages.json.emit.json_string(s: t))]
   })
 }
-fn workspace_money_json(account: MoneyAccount) -> JsonValue {
-  json_object(members: [
-    json_kv(key: "account", value: json_string(s: account.account as String)),
-    json_kv(key: "currency", value: json_string(s: currency_alphabetic_code(c: account.currency))),
-    json_kv(key: "ceiling", value: json_int(n: money_amount_micro_count(m: account.ledger.appropriation.ceiling))),
-    json_kv(key: "entries", value: json_array(elements: map(account.ledger.entries, e => workspace_money_entries_json(e: e)))),
-    json_kv(key: "leases", value: json_array(elements: map(account.leases, l => json_object(members: [json_kv(key: "reference", value: json_string(s: l.reference as String)), json_kv(key: "generation", value: json_int(n: money_epoch_to_wire(g: l.generation)))])))),
+fn workspace_money_json(account: product.fabric.budget.MoneyAccount) -> extdeps.languages.json.emit.JsonValue {
+  extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "account", value: extdeps.languages.json.emit.json_string(s: account.account as String)),
+    extdeps.languages.json.emit.json_kv(key: "currency", value: extdeps.languages.json.emit.json_string(s: extdeps.currency.currency.currency_alphabetic_code(c: account.currency))),
+    extdeps.languages.json.emit.json_kv(key: "ceiling", value: extdeps.languages.json.emit.json_int(n: std.measure.money_amount_micro_count(m: account.ledger.appropriation.ceiling))),
+    extdeps.languages.json.emit.json_kv(key: "entries", value: extdeps.languages.json.emit.json_array(elements: map(account.ledger.entries, e => workspace_money_entries_json(e: e)))),
+    extdeps.languages.json.emit.json_kv(key: "leases", value: extdeps.languages.json.emit.json_array(elements: map(account.leases, l => extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "reference", value: extdeps.languages.json.emit.json_string(s: l.reference as String)), extdeps.languages.json.emit.json_kv(key: "generation", value: extdeps.languages.json.emit.json_int(n: product.fabric.budget.money_epoch_to_wire(g: l.generation)))])))),
   ])
 }
-fn workspace_money_entry_decode(v: JsonValue) -> Encumbrance<Currency, Micro>? {
+fn workspace_money_entry_decode(v: extdeps.languages.json.emit.JsonValue) -> extdeps.accounting.encumbrance.Encumbrance<std.measure.Currency, std.measure.Micro>? {
   match workspace_money_string(v: v, key: "reference") { Absent => none Present { value: reference } =>
   if reference == "" { none } else {
     match workspace_money_string(v: v, key: "state") { Absent => none Present { value: state } =>
       if state == "held" || state == "expended" {
         match workspace_money_int(v: v, key: "amount") { Absent => none Present { value: n } =>
-          if n < 0 { none } else if state == "held" { Present { value: Encumbrance { reference: reference as NonEmptyStr, state: Held { maximum_liability: money_amount_micro(count: n) } } } }
-          else { match workspace_money_string(v: v, key: "at") { Absent => none Present { value: at } => Present { value: Encumbrance { reference: reference as NonEmptyStr, state: Expended { actual: money_amount_micro(count: n), settled_at: at } } } } }
+          if n < 0 { none } else if state == "held" { Present { value: extdeps.accounting.encumbrance.Encumbrance { reference: reference as std.types.NonEmptyStr, state: extdeps.accounting.encumbrance.Held { maximum_liability: std.measure.money_amount_micro(count: n) } } } }
+          else { match workspace_money_string(v: v, key: "at") { Absent => none Present { value: at } => Present { value: extdeps.accounting.encumbrance.Encumbrance { reference: reference as std.types.NonEmptyStr, state: extdeps.accounting.encumbrance.Expended { actual: std.measure.money_amount_micro(count: n), settled_at: at } } } } }
         }
       } else if state == "released" {
         match workspace_money_string(v: v, key: "reason") { Absent => none Present { value: reason } => if reason == "" { none } else {
-          match workspace_money_string(v: v, key: "at") { Absent => none Present { value: at } => Present { value: Encumbrance { reference: reference as NonEmptyStr, state: Released { reason: reason as NonEmptyStr, released_at: at } } } }
+          match workspace_money_string(v: v, key: "at") { Absent => none Present { value: at } => Present { value: extdeps.accounting.encumbrance.Encumbrance { reference: reference as std.types.NonEmptyStr, state: extdeps.accounting.encumbrance.Released { reason: reason as std.types.NonEmptyStr, released_at: at } } } }
         } }
       } else { none }
     }
   } }
 }
-fn workspace_money_lease_decode(v: JsonValue) -> MoneyLease? {
+fn workspace_money_lease_decode(v: extdeps.languages.json.emit.JsonValue) -> product.fabric.budget.MoneyLease? {
   match workspace_money_string(v: v, key: "reference") { Absent => none Present { value: reference } =>
     match workspace_money_int(v: v, key: "generation") { Absent => none Present { value: generation } =>
-      if reference == "" { none } else { match money_epoch_from_wire(n: generation) { Absent => none Present { value: g } => Present { value: MoneyLease { reference: reference as ReservationRef, generation: g } } } }
+      if reference == "" { none } else { match product.fabric.budget.money_epoch_from_wire(n: generation) { Absent => none Present { value: g } => Present { value: product.fabric.budget.MoneyLease { reference: reference as product.fabric.execution.ReservationRef, generation: g } } } }
     }
   }
 }
-fn workspace_money_from_json(value: JsonValue) -> MoneyAccount? {
+fn workspace_money_from_json(value: extdeps.languages.json.emit.JsonValue) -> product.fabric.budget.MoneyAccount? {
   match workspace_money_string(v: value, key: "account") { Absent => none Present { value: account } =>
   match workspace_money_string(v: value, key: "currency") { Absent => none Present { value: currency } =>
   match workspace_money_int(v: value, key: "ceiling") { Absent => none Present { value: ceiling } =>
@@ -78,6 +68,6 @@ fn workspace_money_from_json(value: JsonValue) -> MoneyAccount? {
     let es = fold(entries, init: [], f: (acc, e) => match workspace_money_entry_decode(v: e) { Absent => acc Present { value: parsed } => acc + [parsed] })
     let ls = fold(leases, init: [], f: (acc, l) => match workspace_money_lease_decode(v: l) { Absent => acc Present { value: parsed } => acc + [parsed] })
     if account == "" || ceiling < 0 || (currency != "USD" && currency != "EUR") || es.count() != entries.count() || ls.count() != leases.count() { none }
-    else { Present { value: MoneyAccount { account: account as BudgetAccountId, currency: if currency == "USD" { Usd } else { Eur }, ledger: EncumbranceLedger { appropriation: Appropriation { ceiling: money_amount_micro(count: ceiling) }, entries: es }, leases: ls } } }
+    else { Present { value: product.fabric.budget.MoneyAccount { account: account as product.fabric.demand.BudgetAccountId, currency: if currency == "USD" { extdeps.currency.currency.Usd } else { extdeps.currency.currency.Eur }, ledger: extdeps.accounting.encumbrance.EncumbranceLedger { appropriation: extdeps.accounting.budget.Appropriation { ceiling: std.measure.money_amount_micro(count: ceiling) }, entries: es }, leases: ls } } }
   } } } } } }
 }

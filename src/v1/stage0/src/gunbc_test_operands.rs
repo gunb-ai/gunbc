@@ -5,18 +5,8 @@ use self::TestOperandAdmission::*;
 use self::TestOperandFoldRefusal::*;
 use self::TestOperandSelection::*;
 pub use crate::extdeps_bazel_label::Label;
-use crate::extdeps_bazel_target_pattern::TargetPattern::{
-    PackageTargets, SingleTarget, SubtreeTargets,
-};
-use crate::extdeps_bazel_target_pattern::TargetPatternParse::{
-    TargetPatternParsed, TargetPatternRefused,
-};
+pub use crate::extdeps_bazel_target_pattern::TargetPatternRefusal;
 use crate::extdeps_bazel_target_pattern::TargetPatternRefusal::*;
-pub use crate::extdeps_bazel_target_pattern::{
-    parse_target_pattern, target_pattern_refusal_text, target_pattern_within, TargetPattern,
-    TargetPatternParse, TargetPatternRefusal,
-};
-pub use crate::std_types::{Bool, List};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -28,7 +18,7 @@ use std::rc::Rc;
 #[serde(tag = "_variant")]
 pub enum TestOperandAdmission {
     TestOperandExactTarget {
-        label: Rc<Label>,
+        label: Rc<crate::extdeps_bazel_label::Label>,
     },
     TestOperandNativeRoute {
         pattern: Rc<crate::extdeps_bazel_target_pattern::TargetPattern>,
@@ -41,14 +31,14 @@ pub enum TestOperandAdmission {
     },
     TestOperandRefused {
         operand: String,
-        cause: Rc<TargetPatternRefusal>,
+        cause: Rc<crate::extdeps_bazel_target_pattern::TargetPatternRefusal>,
     },
 }
 
 pub fn admit_test_operand(
     operand: String,
-    native_universe: Rc<TargetPattern>,
-    claim_universe: Rc<TargetPattern>,
+    native_universe: Rc<crate::extdeps_bazel_target_pattern::TargetPattern>,
+    claim_universe: Rc<crate::extdeps_bazel_target_pattern::TargetPattern>,
 ) -> Rc<TestOperandAdmission> {
     match (*crate::extdeps_bazel_target_pattern::parse_target_pattern(operand.clone())).clone() {
         crate::extdeps_bazel_target_pattern::TargetPatternParse::TargetPatternRefused {
@@ -108,7 +98,7 @@ pub fn test_operand_set_form_refusal_rendered(operand: String) -> String {
 #[serde(tag = "_variant")]
 pub enum TestOperandSelection {
     TestOperandsSelected {
-        exact: Rc<Vec<Rc<Label>>>,
+        exact: Rc<Vec<Rc<crate::extdeps_bazel_label::Label>>>,
         native: Rc<Vec<Rc<crate::extdeps_bazel_target_pattern::TargetPattern>>>,
         claim: Rc<Vec<Rc<crate::extdeps_bazel_target_pattern::TargetPattern>>>,
         seen: Rc<Vec<String>>,
@@ -124,7 +114,7 @@ pub enum TestOperandSelection {
 #[serde(tag = "_variant")]
 pub enum TestOperandFoldRefusal {
     FoldPatternRefused {
-        cause: Rc<TargetPatternRefusal>,
+        cause: Rc<crate::extdeps_bazel_target_pattern::TargetPatternRefusal>,
     },
     FoldSetFormOutsideEveryUniverse {
         pattern: Rc<crate::extdeps_bazel_target_pattern::TargetPattern>,
@@ -133,8 +123,8 @@ pub enum TestOperandFoldRefusal {
 
 pub fn test_operands_admit_one(
     operand: String,
-    native_universe: Rc<TargetPattern>,
-    claim_universe: Rc<TargetPattern>,
+    native_universe: Rc<crate::extdeps_bazel_target_pattern::TargetPattern>,
+    claim_universe: Rc<crate::extdeps_bazel_target_pattern::TargetPattern>,
 ) -> Rc<TestOperandSelection> {
     match (*admit_test_operand(operand.clone(), native_universe, claim_universe)).clone() {
         crate::gunbc_test_operands::TestOperandAdmission::TestOperandExactTarget {
@@ -188,78 +178,36 @@ pub fn test_operands_merge(
     next: Rc<TestOperandSelection>,
 ) -> Rc<TestOperandSelection> {
     match (*acc.clone()).clone() {
-        crate::gunbc_test_operands::TestOperandSelection::TestOperandsRefused {
-            operand: o,
-            cause: c,
-            ..
-        } => Rc::new(TestOperandSelection::TestOperandsRefused {
-            operand: o.clone(),
-            cause: c.clone(),
-        }),
-        crate::gunbc_test_operands::TestOperandSelection::TestOperandsEmpty => next.clone(),
-        crate::gunbc_test_operands::TestOperandSelection::TestOperandsSelected {
-            exact: e,
-            native: n,
-            claim: c,
-            seen: s,
-            ..
-        } => match (*next.clone()).clone() {
-            crate::gunbc_test_operands::TestOperandSelection::TestOperandsSelected {
-                exact: e2,
-                native: n2,
-                claim: c2,
-                seen: s2,
-                ..
-            } => Rc::new(TestOperandSelection::TestOperandsSelected {
-                exact: e2
-                    .iter()
-                    .cloned()
-                    .fold(e.clone(), |a1: Rc<Vec<Rc<Label>>>, x: Rc<Label>| {
-                        Rc::new(v1_rt::append(a1, x.clone()))
-                    }),
-                native: n2.iter().cloned().fold(
-                    n.clone(),
-                    |a2: Rc<Vec<Rc<TargetPattern>>>, x: Rc<TargetPattern>| {
-                        Rc::new(v1_rt::append(a2, x.clone()))
-                    },
-                ),
-                claim: c2.iter().cloned().fold(
-                    c.clone(),
-                    |a3: Rc<Vec<Rc<TargetPattern>>>, x: Rc<TargetPattern>| {
-                        Rc::new(v1_rt::append(a3, x.clone()))
-                    },
-                ),
-                seen: s2
-                    .iter()
-                    .cloned()
-                    .fold(s.clone(), |a4: Rc<Vec<String>>, x: String| {
-                        Rc::new(v1_rt::append(a4, x.clone()))
-                    }),
-            }),
-            crate::gunbc_test_operands::TestOperandSelection::TestOperandsEmpty => {
-                Rc::new(TestOperandSelection::TestOperandsSelected {
-                    exact: e.clone(),
-                    native: n.clone(),
-                    claim: c.clone(),
-                    seen: s.clone(),
-                })
-            }
-            crate::gunbc_test_operands::TestOperandSelection::TestOperandsRefused {
-                operand: o,
-                cause: c2,
-                ..
-            } => Rc::new(TestOperandSelection::TestOperandsRefused {
-                operand: o.clone(),
-                cause: c2.clone(),
-            }),
-        },
-    }
+    crate::gunbc_test_operands::TestOperandSelection::TestOperandsRefused { operand: o, cause: c, .. } => Rc::new(TestOperandSelection::TestOperandsRefused {
+    operand: o.clone(),
+    cause: c.clone(),
+}),
+    crate::gunbc_test_operands::TestOperandSelection::TestOperandsEmpty => next.clone(),
+    crate::gunbc_test_operands::TestOperandSelection::TestOperandsSelected { exact: e, native: n, claim: c, seen: s, .. } => match (*next.clone()).clone() {
+    crate::gunbc_test_operands::TestOperandSelection::TestOperandsSelected { exact: e2, native: n2, claim: c2, seen: s2, .. } => Rc::new(TestOperandSelection::TestOperandsSelected {
+    exact: e2.iter().cloned().fold(e.clone(), |a1: Rc<Vec<Rc<Label>>>, x: Rc<Label>| Rc::new(v1_rt::append(a1, x.clone()))),
+    native: n2.iter().cloned().fold(n.clone(), |a2: Rc<Vec<Rc<crate::extdeps_bazel_target_pattern::TargetPattern>>>, x: Rc<crate::extdeps_bazel_target_pattern::TargetPattern>| Rc::new(v1_rt::append(a2, x.clone()))),
+    claim: c2.iter().cloned().fold(c.clone(), |a3: Rc<Vec<Rc<crate::extdeps_bazel_target_pattern::TargetPattern>>>, x: Rc<crate::extdeps_bazel_target_pattern::TargetPattern>| Rc::new(v1_rt::append(a3, x.clone()))),
+    seen: s2.iter().cloned().fold(s.clone(), |a4: Rc<Vec<String>>, x: String| Rc::new(v1_rt::append(a4, x.clone()))),
+}),
+    crate::gunbc_test_operands::TestOperandSelection::TestOperandsEmpty => Rc::new(TestOperandSelection::TestOperandsSelected {
+    exact: e.clone(),
+    native: n.clone(),
+    claim: c.clone(),
+    seen: s.clone(),
+}),
+    crate::gunbc_test_operands::TestOperandSelection::TestOperandsRefused { operand: o, cause: c2, .. } => Rc::new(TestOperandSelection::TestOperandsRefused {
+    operand: o.clone(),
+    cause: c2.clone(),
+}),
+},
+}
 }
 
 pub fn admit_test_operands(
     operands: Rc<Vec<String>>,
-    native_universe: Rc<TargetPattern>,
-    claim_universe: Rc<TargetPattern>,
+    native_universe: Rc<crate::extdeps_bazel_target_pattern::TargetPattern>,
+    claim_universe: Rc<crate::extdeps_bazel_target_pattern::TargetPattern>,
 ) -> Rc<TestOperandSelection> {
     if ((operands.clone().len() as i64) == 0) {
         Rc::new(TestOperandSelection::TestOperandsEmpty)

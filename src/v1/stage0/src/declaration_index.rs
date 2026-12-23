@@ -278,6 +278,8 @@ pub fn import_surface_has(record: &ModuleDeclarationRecord, name: &str) -> bool 
 pub enum DeclarationIntegrityKind {
     /// `import m { X }` and `m` declares, re-exports and varies no `X`.
     ImportMemberAbsent,
+    /// Authored imports have been removed from the governed source roots.
+    AuthoredImport,
     /// An authored `DeclarationRef` whose module path names no module in the corpus.
     CitedModuleAbsent,
     /// An authored `DeclarationRef` whose module exists and declares no such symbol.
@@ -301,6 +303,7 @@ pub enum DeclarationIntegrityKind {
 pub fn integrity_kind_label(kind: &DeclarationIntegrityKind) -> &'static str {
     match kind {
         DeclarationIntegrityKind::ImportMemberAbsent => "IMPORT-MEMBER-ABSENT",
+        DeclarationIntegrityKind::AuthoredImport => "AUTHORED-IMPORT",
         DeclarationIntegrityKind::CitedModuleAbsent => "CITED-MODULE-ABSENT",
         DeclarationIntegrityKind::CitedDeclarationAbsent => "CITED-DECLARATION-ABSENT",
         DeclarationIntegrityKind::CitedFieldAbsent => "CITED-FIELD-ABSENT",
@@ -1691,6 +1694,30 @@ pub fn duplicate_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityF
         .collect()
 }
 
+/// These tests use the import itself as data. Removing an import-only edge,
+/// a re-export hop or the distinction between two arm lists erases the test.
+/// Ordinary claims and fixtures use the same policy as their subjects.
+pub fn import_syntax_specimen(path: &str) -> bool {
+    matches!(
+        path,
+        "dag/test/fixture/import_admission_pool_carrier.dag"
+            | "dag/test/fixture/import_view_union/wrapper.dag"
+            | "dag/test/fixture/imported_arms/relay_plain_fn.dag"
+            | "dag/test/fixture/imported_arms/relay_with_arms.dag"
+            | "dag/test/fixture/imported_arms/relay_without_arms.dag"
+            | "dag/test/fixture/reexport_owner_probe/b.dag"
+            | "dag/test/fixture/reference_derived_graph/consumer_both.dag"
+            | "dag/test/fixture/reference_derived_graph/consumer_import_only.dag"
+            | "dag/test/fixture/reference_derived_graph/consumer_type_imported.dag"
+            | "dag/test/fixture/unit_variant_binding/marker_relay.dag"
+            | "fixtures/native_emission_controls_optional_importer.dag"
+    ) || path.starts_with("test/fixture_roots/dependency_capture_import_spellings/")
+        || path.starts_with("test/fixture_roots/review_closure_import_spellings/")
+        || path.starts_with("test/fixture_roots/text_string_importer_census/")
+        || path.starts_with("test/fixture_roots/text_string_importer_census_literals/")
+        || path.starts_with("fixtures/free_call_pool_binding/")
+}
+
 /// Every finding, ordered so the report is stable across runs.
 /// Every finding DERIVABLE FROM THE INDEX ITSELF — the four arms whose subject is the tree
 /// that was swept, whatever tree that is.
@@ -1745,6 +1772,24 @@ pub fn index_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFindi
 pub fn corpus_findings(index: &DeclarationIndex) -> Vec<DeclarationIntegrityFinding> {
     let mut out = duplicate_findings(index);
     out.extend(import_member_findings(index));
+    // Source policy for the live corpus. Dedicated grammar fixtures and
+    // historical inputs still use the parser and its import-member checks.
+    for record in index.modules.values() {
+        if import_syntax_specimen(&record.rel_path) {
+            continue;
+        }
+        for import in &record.imports {
+            out.push(DeclarationIntegrityFinding {
+                kind: DeclarationIntegrityKind::AuthoredImport,
+                rel_path: record.rel_path.clone(),
+                offset: span_offset_in(&import.location, &record.rel_path),
+                message: format!(
+                    "qualify references to declarations in `{}` instead of importing the module",
+                    import.target
+                ),
+            });
+        }
+    }
     out.extend(cited_symbol_findings_against(
         index,
         &[
@@ -2281,8 +2326,9 @@ mod import_binding_authority_tests {
     #[test]
     fn declared_candidate_rivals_the_builtin_discriminates_by_row_fidelity() {
         use crate::v1_compiler_infer_lookup::declared_candidate_rivals_the_builtin;
+        use crate::v1_compiler_infer_sigs::CallableCandidate;
         use crate::v1_compiler_infer_sigs::CallableIdentity::{BuiltinCallable, DeclaredCallable};
-        use crate::v1_compiler_infer_sigs::{CallableCandidate, DeclaredCallableIdentity};
+        use crate::v1_std_core::DeclaredCallableIdentity;
 
         let candidate_for = |owner: &str, decl: &str| {
             Rc::new(CallableCandidate {

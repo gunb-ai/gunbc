@@ -1,32 +1,19 @@
 module extdeps.strata.serve_flags
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.nat { Nat }
-import std.measure {
-  TokenCount, token_count_value, Mebibyte, mebibyte_count, PositiveSlotCount, positive_slot_count,
-  positive_slot_count_value,
-  Measure, Memory, Mebi, measure_count,
-  PositiveMeasureCount, PositiveMeasureCountBuilt, PositiveMeasureCountRefused,
-  positive_measure_count, positive_measure_count_from_int, positive_measure_count_value,
-}
-import std.optional { Present, Absent }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, CitedToAuthority, TranscribedUncited }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
-    locator: "github.com/Niko1221/Strata/tree/8183c6b67162340c09b67360860177c577a65f2e/docs" as NonEmptyStr
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
+    locator: "github.com/Niko1221/Strata/tree/8183c6b67162340c09b67360860177c577a65f2e/docs" as std.types.NonEmptyStr
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.strata.serve_flags",
       decl_name: "StrataServeFlags",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -39,16 +26,16 @@ type StrataKvFormat
   | StrataKvK8v4
 
 type StrataKvResidency
-  = StrataKvResidentWindow { tokens: TokenCount }
+  = StrataKvResidentWindow { tokens: std.measure.TokenCount }
   | StrataKvFullyResident
 
 type StrataBatchGroups
   = StrataBatchGroupsAuto
-  | StrataBatchGroupsCount { groups: PositiveSlotCount }
+  | StrataBatchGroupsCount { groups: std.measure.PositiveSlotCount }
 
 type StrataLayerSplit
   = StrataLayerSplitAuto
-  | StrataLayerSplitAt { boundaries: List<Nat> }
+  | StrataLayerSplitAt { boundaries: std.types.List<std.nat.Nat> }
 
 type StrataStagePlacement
   = StrataSingleStage
@@ -59,65 +46,65 @@ type StrataExpertResidency
   | StrataExpertsMapped
 
 type StrataConversationCacheMebibytesBuild
-  = StrataConversationCacheMebibytesBuilt { budget: Measure<Memory, Mebi, PositiveMeasureCount> }
+  = StrataConversationCacheMebibytesBuilt { budget: std.measure.Measure<std.measure.Memory, std.measure.Mebi, std.measure.PositiveMeasureCount> }
   | StrataConversationCacheMebibytesNonPositive { observed: Int }
 
 fn strata_conversation_cache_mebibytes(
-  count: PositiveMeasureCount,
-) -> Measure<Memory, Mebi, PositiveMeasureCount> {
-  Measure { count: count }
+  count: std.measure.PositiveMeasureCount,
+) -> std.measure.Measure<std.measure.Memory, std.measure.Mebi, std.measure.PositiveMeasureCount> {
+  std.measure.Measure { count: count }
 }
 
 fn strata_conversation_cache_mebibytes_from_int(observed: Int) -> StrataConversationCacheMebibytesBuild {
-  match positive_measure_count_from_int(count: observed) {
-    PositiveMeasureCountBuilt { count: positive } =>
+  match std.measure.positive_measure_count_from_int(count: observed) {
+    std.measure.PositiveMeasureCountBuilt { count: positive } =>
       StrataConversationCacheMebibytesBuilt { budget: strata_conversation_cache_mebibytes(count: positive) }
-    PositiveMeasureCountRefused { cause: cause } =>
+    std.measure.PositiveMeasureCountRefused { cause: cause } =>
       StrataConversationCacheMebibytesNonPositive { observed: cause.observed }
   }
 }
 
-fn strata_conversation_cache_mebibytes_value(budget: Measure<Memory, Mebi, PositiveMeasureCount>) -> Int {
-  positive_measure_count_value(count: measure_count(budget))
+fn strata_conversation_cache_mebibytes_value(budget: std.measure.Measure<std.measure.Memory, std.measure.Mebi, std.measure.PositiveMeasureCount>) -> Int {
+  std.measure.positive_measure_count_value(count: std.measure.measure_count(budget))
 }
 
 type StrataConversationCache
-  = StrataConversationCacheBudget { budget: Measure<Memory, Mebi, PositiveMeasureCount>, slots: PositiveSlotCount }
-  | StrataConversationCacheOff { reason: NonEmptyStr }
-  | StrataConversationCacheUnset { detail: NonEmptyStr }
+  = StrataConversationCacheBudget { budget: std.measure.Measure<std.measure.Memory, std.measure.Mebi, std.measure.PositiveMeasureCount>, slots: std.measure.PositiveSlotCount }
+  | StrataConversationCacheOff { reason: std.types.NonEmptyStr }
+  | StrataConversationCacheUnset { detail: std.types.NonEmptyStr }
 
 type StrataServeFlags {
   launch: StrataLaunchParameters
-  parallel: PositiveSlotCount
+  parallel: std.measure.PositiveSlotCount
 }
 
 type StrataLaunchParameters {
   kv_format: StrataKvFormat
   kv_residency: StrataKvResidency
-  max_context: TokenCount
+  max_context: std.measure.TokenCount
   batch_groups: StrataBatchGroups?
-  pool_workers: Nat?
+  pool_workers: std.nat.Nat?
   stages: StrataStagePlacement
   experts: StrataExpertResidency
-  vram_reserve: Mebibyte?
+  vram_reserve: std.measure.Mebibyte?
   conversation_cache: Optional<StrataConversationCache>
 }
 
-data strata_conversation_cache_unset_standing: CitedFigureStanding = CitedToAuthority {
+data strata_conversation_cache_unset_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.CitedToAuthority {
   authority: extdeps_external_authority_anchor,
 }
 
-data strata_conversation_cache_unset_standing_pre_0_2_3: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "read Strata's own release notes / CHANGELOG at the tags before 0.2.3, and the engine log line docs/DETAILS.md promises names the budget it chose, for what an absent --conversation-cache-mib did on those releases; this module holds no reading of them, so nothing beyond the statement that no auto-sizing is documented there may be asserted from here" as NonEmptyStr,
+data strata_conversation_cache_unset_standing_pre_0_2_3: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "read Strata's own release notes / CHANGELOG at the tags before 0.2.3, and the engine log line docs/DETAILS.md promises names the budget it chose, for what an absent --conversation-cache-mib did on those releases; this module holds no reading of them, so nothing beyond the statement that no auto-sizing is documented there may be asserted from here" as std.types.NonEmptyStr,
 }
 
-fn strata_launch_with_parallel(parameters: StrataLaunchParameters, parallel: PositiveSlotCount) -> StrataServeFlags {
+fn strata_launch_with_parallel(parameters: StrataLaunchParameters, parallel: std.measure.PositiveSlotCount) -> StrataServeFlags {
   StrataServeFlags { launch: parameters, parallel: parallel, }
 }
 
 fn strata_parallel_minimum_slots() -> Int {
-  positive_slot_count_value(
-    slots: positive_slot_count(count: positive_measure_count(predecessor: 0)),
+  std.measure.positive_slot_count_value(
+    slots: std.measure.positive_slot_count(count: std.measure.positive_measure_count(predecessor: 0)),
   )
 }
 
@@ -129,39 +116,39 @@ fn strata_kv_format_word(f: StrataKvFormat) -> String {
   }
 }
 
-fn strata_optional_words(present: Bool, words: List<String>) -> List<String> {
-  if present { words } else { [] as List<String> }
+fn strata_optional_words(present: Bool, words: std.types.List<String>) -> std.types.List<String> {
+  if present { words } else { [] as std.types.List<String> }
 }
 
-fn strata_conversation_cache_words(cache: StrataConversationCache) -> List<String> {
+fn strata_conversation_cache_words(cache: StrataConversationCache) -> std.types.List<String> {
   match cache {
     StrataConversationCacheBudget { budget: n, slots: k } =>
-      ["--conversation-cache-mib", to_string(strata_conversation_cache_mebibytes_value(budget: n)), "--conversation-cache-slots", to_string(positive_slot_count_value(slots: k))]
+      ["--conversation-cache-mib", to_string(strata_conversation_cache_mebibytes_value(budget: n)), "--conversation-cache-slots", to_string(std.measure.positive_slot_count_value(slots: k))]
     StrataConversationCacheOff { reason: _ } => ["--conversation-cache-mib", "0"]
-    StrataConversationCacheUnset { detail: _ } => [] as List<String>
+    StrataConversationCacheUnset { detail: _ } => [] as std.types.List<String>
   }
 }
 
-fn strata_launch_conversation_cache_words(read: Optional<StrataConversationCache>) -> List<String> {
+fn strata_launch_conversation_cache_words(read: Optional<StrataConversationCache>) -> std.types.List<String> {
   match read {
-    Present { value: cache } => strata_conversation_cache_words(cache: cache)
-    Absent => [] as List<String>
+    std.optional.Present { value: cache } => strata_conversation_cache_words(cache: cache)
+    std.optional.Absent => [] as std.types.List<String>
   }
 }
 
-fn strata_serve_flag_words(flags: StrataServeFlags) -> List<String> {
+fn strata_serve_flag_words(flags: StrataServeFlags) -> std.types.List<String> {
   let kv_resident = match flags.launch.kv_residency {
-    StrataKvResidentWindow { tokens: t } => ["--kv-resident", to_string(token_count_value(t: t))]
-    StrataKvFullyResident => [] as List<String>
+    StrataKvResidentWindow { tokens: t } => ["--kv-resident", to_string(std.measure.token_count_value(t: t))]
+    StrataKvFullyResident => [] as std.types.List<String>
   }
   let batch_groups = match flags.launch.batch_groups {
-    Absent => [] as List<String>
-    Present { value: StrataBatchGroupsAuto } => ["--batch-groups", "auto"]
-    Present { value: StrataBatchGroupsCount { groups: g } } => ["--batch-groups", to_string(positive_slot_count_value(slots: g))]
+    std.optional.Absent => [] as std.types.List<String>
+    std.optional.Present { value: StrataBatchGroupsAuto } => ["--batch-groups", "auto"]
+    std.optional.Present { value: StrataBatchGroupsCount { groups: g } } => ["--batch-groups", to_string(std.measure.positive_slot_count_value(slots: g))]
   }
-  let pool = match flags.launch.pool_workers { Absent => [] as List<String>, Present { value: n } => ["--pool-workers", to_string(n)] }
+  let pool = match flags.launch.pool_workers { std.optional.Absent => [] as std.types.List<String>, std.optional.Present { value: n } => ["--pool-workers", to_string(n)] }
   let stages = match flags.launch.stages {
-    StrataSingleStage => [] as List<String>
+    StrataSingleStage => [] as std.types.List<String>
     StrataSplitStages { split: s, trim_stage_weights: trim } => concat(
       match s {
         StrataLayerSplitAuto => ["--layer-split", "auto"]
@@ -170,12 +157,12 @@ fn strata_serve_flag_words(flags: StrataServeFlags) -> List<String> {
       strata_optional_words(present: trim, words: ["--trim-stage-weights"]),
     )
   }
-  let experts = match flags.launch.experts { StrataExpertsMapped => ["--mmap-experts"], StrataExpertsPrivate => [] as List<String> }
-  let reserve = match flags.launch.vram_reserve { Absent => [] as List<String>, Present { value: m } => ["--vram-reserve-mib", to_string(mebibyte_count(m: m))] }
+  let experts = match flags.launch.experts { StrataExpertsMapped => ["--mmap-experts"], StrataExpertsPrivate => [] as std.types.List<String> }
+  let reserve = match flags.launch.vram_reserve { std.optional.Absent => [] as std.types.List<String>, std.optional.Present { value: m } => ["--vram-reserve-mib", to_string(std.measure.mebibyte_count(m: m))] }
   concat(concat(concat(concat(concat(concat(concat(concat(
     ["--kv", strata_kv_format_word(f: flags.launch.kv_format)],
     kv_resident),
-    ["--max-context", to_string(token_count_value(t: flags.launch.max_context)), "--parallel", to_string(positive_slot_count_value(slots: flags.parallel))]),
+    ["--max-context", to_string(std.measure.token_count_value(t: flags.launch.max_context)), "--parallel", to_string(std.measure.positive_slot_count_value(slots: flags.parallel))]),
     batch_groups),
     pool),
     stages),

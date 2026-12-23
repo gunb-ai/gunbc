@@ -2,16 +2,12 @@ module test.claim.service_endpoint_supply_module_resolve
 
 
 
-import std.types { String, NonEmptyStr, Bool }
 
 
-import extdeps.ietf.http_semantics { POST }
 
 
-import test.claim.service_endpoint_supply_fixture_parse_test { endpoint_shape }
 
 
-import test.claim.service_endpoint_supply_fixtures { parameter_endpoint_source }
 
 service module_resolve_bound {
   config {
@@ -20,27 +16,27 @@ service module_resolve_bound {
 
   operation GetToken {
     input {
-      audience: NonEmptyStr
+      audience: std.types.NonEmptyStr
       request_url: String
     }
     output {
       access_token: String
     }
-    transport rest { method: POST, path: "/v1/token" }
+    transport rest { method: extdeps.ietf.http_semantics.POST, path: "/v1/token" }
   }
 
   operation GetAssertion {
     input {
-      subject: NonEmptyStr
+      subject: std.types.NonEmptyStr
       request_url: String
     }
     output {
       assertion: String
     }
-    transport rest { method: POST, path: "/v1/assertion" }
+    transport rest { method: extdeps.ietf.http_semantics.POST, path: "/v1/assertion" }
   }
 }
 
 test fn the_parameter_bound_endpoint_is_still_the_authored_variable_holds() -> Bool {
-  endpoint_shape(source: parameter_endpoint_source) == "identifier:request_url"
+  test.claim.service_endpoint_supply_fixture_parse_test.endpoint_shape(source: test.claim.service_endpoint_supply_fixtures.parameter_endpoint_source) == "identifier:request_url"
 }

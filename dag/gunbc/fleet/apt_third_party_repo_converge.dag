@@ -1,54 +1,24 @@
 module gunbc.fleet.apt_third_party_repo_converge
 
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.package_managers.apt {
-  AptRepoArgvLiteral,
-  AptRepoArgvStagingDir,
-  AptRepoGuard,
-  AptRepoInstallArgvToken,
-  AptRepoInstallLegKind,
-  AptRepoInstallStep,
-  AptRepoLeg,
-  AptRepoLegMktemp,
-  AptRepoLegShowKeys,
-  PinnedAptKeyFingerprint,
-  ThirdPartyAptRepo,
-  apt_repo_install_leg_kind_name,
-  apt_third_party_keyring_colons_are_pinned,
-  apt_third_party_repo_install_plan,
-}
-import extdeps.tools.gnu_coreutils { coreutils_rm_force_recursive_argv }
-import gunbc.fleet.fleet_known_hosts_anchor { FleetSshExecutionContext, ProbeLeg, SshTarget }
-import gunbc.fleet.host_credential_custody_converge {
-  CustodyHost,
-  ElevatedLeg,
-  ElevatedLegRan,
-  ElevatedLegRefused,
-  run_elevated_leg,
-}
-import gunbc.typed_argv_exec { TypedArgvExecConverged, TypedArgvExecOverran, TypedArgvExecRefused, typed_argv_exec_over_fleet_ssh }
-import std.algebra { trim }
-import std.optional { Absent, Optional, Present }
-import std.types { Bool, Int, List, NonEmptyStr, String, string_non_empty }
 
 fn read_one_host_word(
-  target: SshTarget,
-  context: FleetSshExecutionContext,
-  command: ArgvCommand,
-) -> NonEmptyStr? {
-  match typed_argv_exec_over_fleet_ssh(
-    kind: ProbeLeg,
+  target: gunbc.fleet.fleet_known_hosts_anchor.SshTarget,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  command: extdeps.exec.command.ArgvCommand,
+) -> std.types.NonEmptyStr? {
+  match gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(
+    kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg,
     target: target,
     context: context,
-    argv: argv_words(command: command),
+    argv: extdeps.exec.command.argv_words(command: command),
   ) {
-    TypedArgvExecRefused { reason: _ } => Absent
-    TypedArgvExecOverran { deadline: _ } => Absent
-    TypedArgvExecConverged { result: r } =>
-      if !r.success || !string_non_empty(value: trim(s: r.stdout)) {
-        Absent
+    gunbc.typed_argv_exec.TypedArgvExecRefused { reason: _ } => std.optional.Absent
+    gunbc.typed_argv_exec.TypedArgvExecOverran { deadline: _ } => std.optional.Absent
+    gunbc.typed_argv_exec.TypedArgvExecConverged { result: r } =>
+      if !r.success || !std.types.string_non_empty(value: std.algebra.trim(s: r.stdout)) {
+        std.optional.Absent
       } else {
-        Present { value: trim(s: r.stdout) as NonEmptyStr }
+        std.optional.Present { value: std.algebra.trim(s: r.stdout) as std.types.NonEmptyStr }
       }
   }
 }
@@ -59,105 +29,105 @@ type AptRepoInstallState {
   refusal: String?
 }
 
-fn apt_repo_elevated_refusal(leg: ElevatedLeg, label: String) -> String? {
+fn apt_repo_elevated_refusal(leg: gunbc.fleet.host_credential_custody_converge.ElevatedLeg, label: String) -> String? {
   match leg {
-    ElevatedLegRan { exit_code: code, stdout: _, stderr: err } =>
+    gunbc.fleet.host_credential_custody_converge.ElevatedLegRan { exit_code: code, stdout: _, stderr: err } =>
       if code == 0 {
-        Absent
+        std.optional.Absent
       } else {
-        Present {
+        std.optional.Present {
           value: concat(
             concat(concat(label, " exit="), to_string(code)),
-            if string_non_empty(value: trim(s: err)) { concat(": ", trim(s: err)) } else { "" },
+            if std.types.string_non_empty(value: std.algebra.trim(s: err)) { concat(": ", std.algebra.trim(s: err)) } else { "" },
           )
         }
       }
-    ElevatedLegRefused { reason: reason } =>
-      Present { value: concat(concat(label, " not run: "), reason) }
+    gunbc.fleet.host_credential_custody_converge.ElevatedLegRefused { reason: reason } =>
+      std.optional.Present { value: concat(concat(label, " not run: "), reason) }
   }
 }
 
 fn apt_repo_install_argv(
-  tokens: List<AptRepoInstallArgvToken>,
+  tokens: std.types.List<extdeps.package_managers.apt.AptRepoInstallArgvToken>,
   dir: String?,
-) -> List<String>? {
+) -> std.types.List<String>? {
   let needs_dir = fold(
     tokens,
     init: false,
     f: (acc, t) => match t {
-      AptRepoArgvStagingDir { suffix: _ } => true
-      AptRepoArgvLiteral { value: _ } => acc
+      extdeps.package_managers.apt.AptRepoArgvStagingDir { suffix: _ } => true
+      extdeps.package_managers.apt.AptRepoArgvLiteral { value: _ } => acc
     },
   )
   match dir {
-    Present { value: d } =>
-      Present {
+    std.optional.Present { value: d } =>
+      std.optional.Present {
         value: map(
           tokens,
           fn(t) {
             match t {
-              AptRepoArgvLiteral { value: v } => v
-              AptRepoArgvStagingDir { suffix: s } => concat(d, s)
+              extdeps.package_managers.apt.AptRepoArgvLiteral { value: v } => v
+              extdeps.package_managers.apt.AptRepoArgvStagingDir { suffix: s } => concat(d, s)
             }
           },
         )
       }
-    Absent =>
+    std.optional.Absent =>
       if needs_dir {
         none
       } else {
-        Present { value: map(tokens, fn(t) { match t { AptRepoArgvLiteral { value: v } => v  AptRepoArgvStagingDir { suffix: s } => s } }) }
+        std.optional.Present { value: map(tokens, fn(t) { match t { extdeps.package_managers.apt.AptRepoArgvLiteral { value: v } => v  extdeps.package_managers.apt.AptRepoArgvStagingDir { suffix: s } => s } }) }
       }
   }
 }
 
 fn apt_repo_install_stdin(payload: String?) -> String {
   match payload {
-    Present { value: v } => v
-    Absent => ""
+    std.optional.Present { value: v } => v
+    std.optional.Absent => ""
   }
 }
 
 fn apt_repo_install_after_leg(
-  kind: AptRepoInstallLegKind,
-  leg: ElevatedLeg,
+  kind: extdeps.package_managers.apt.AptRepoInstallLegKind,
+  leg: gunbc.fleet.host_credential_custody_converge.ElevatedLeg,
   label: String,
   state: AptRepoInstallState,
 ) -> AptRepoInstallState {
   match leg {
-    ElevatedLegRefused { reason: reason } =>
+    gunbc.fleet.host_credential_custody_converge.ElevatedLegRefused { reason: reason } =>
       AptRepoInstallState {
         dir: state.dir,
         colons: state.colons,
-        refusal: Present {
-          value: concat("third-party apt repository install refused for ", label, ": ", apt_repo_install_leg_kind_name(kind: kind), " (", reason, ")"),
+        refusal: std.optional.Present {
+          value: concat("third-party apt repository install refused for ", label, ": ", extdeps.package_managers.apt.apt_repo_install_leg_kind_name(kind: kind), " (", reason, ")"),
         },
       }
-    ElevatedLegRan { exit_code: exit_code, stdout: stdout, stderr: _ } =>
+    gunbc.fleet.host_credential_custody_converge.ElevatedLegRan { exit_code: exit_code, stdout: stdout, stderr: _ } =>
       if exit_code != 0 {
         AptRepoInstallState {
           dir: state.dir,
           colons: state.colons,
-          refusal: Present {
-            value: concat("third-party apt repository install failed for ", label, ": ", apt_repo_install_leg_kind_name(kind: kind), " exited nonzero"),
+          refusal: std.optional.Present {
+            value: concat("third-party apt repository install failed for ", label, ": ", extdeps.package_managers.apt.apt_repo_install_leg_kind_name(kind: kind), " exited nonzero"),
           },
         }
       } else {
         match kind {
-          AptRepoLegMktemp => {
-            let d = trim(s: stdout)
-            if string_non_empty(value: d) {
-              AptRepoInstallState { dir: Present { value: d }, colons: state.colons, refusal: state.refusal }
+          extdeps.package_managers.apt.AptRepoLegMktemp => {
+            let d = std.algebra.trim(s: stdout)
+            if std.types.string_non_empty(value: d) {
+              AptRepoInstallState { dir: std.optional.Present { value: d }, colons: state.colons, refusal: state.refusal }
             } else {
               AptRepoInstallState {
                 dir: state.dir,
                 colons: state.colons,
-                refusal: Present { value: concat("third-party apt repository install refused for ", label, ": mktemp printed no staging directory") },
+                refusal: std.optional.Present { value: concat("third-party apt repository install refused for ", label, ": mktemp printed no staging directory") },
               }
             }
           }
-          AptRepoLegShowKeys =>
-            AptRepoInstallState { dir: state.dir, colons: Present { value: stdout }, refusal: state.refusal }
+          extdeps.package_managers.apt.AptRepoLegShowKeys =>
+            AptRepoInstallState { dir: state.dir, colons: std.optional.Present { value: stdout }, refusal: state.refusal }
           _ => state
         }
       }
@@ -165,25 +135,25 @@ fn apt_repo_install_after_leg(
 }
 
 fn apt_repo_install_guard(
-  pinned: PinnedAptKeyFingerprint,
+  pinned: extdeps.package_managers.apt.PinnedAptKeyFingerprint,
   label: String,
   state: AptRepoInstallState,
 ) -> AptRepoInstallState {
   match state.colons {
-    Absent =>
+    std.optional.Absent =>
       AptRepoInstallState {
         dir: state.dir,
         colons: state.colons,
-        refusal: Present { value: concat("third-party apt repository install refused for ", label, ": the signing key was never listed, so its fingerprint cannot be checked") },
+        refusal: std.optional.Present { value: concat("third-party apt repository install refused for ", label, ": the signing key was never listed, so its fingerprint cannot be checked") },
       }
-    Present { value: colons } =>
-      if apt_third_party_keyring_colons_are_pinned(colons: colons, pinned: pinned) {
+    std.optional.Present { value: colons } =>
+      if extdeps.package_managers.apt.apt_third_party_keyring_colons_are_pinned(colons: colons, pinned: pinned) {
         state
       } else {
         AptRepoInstallState {
           dir: state.dir,
           colons: state.colons,
-          refusal: Present {
+          refusal: std.optional.Present {
             value: concat(
               "third-party apt repository install refused for ",
               label,
@@ -197,35 +167,35 @@ fn apt_repo_install_guard(
 }
 
 fn apt_repo_install_step(
-  subject: CustodyHost,
-  context: FleetSshExecutionContext,
-  pinned: PinnedAptKeyFingerprint,
+  subject: gunbc.fleet.host_credential_custody_converge.CustodyHost,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  pinned: extdeps.package_managers.apt.PinnedAptKeyFingerprint,
   label: String,
-  step: AptRepoInstallStep,
+  step: extdeps.package_managers.apt.AptRepoInstallStep,
   state: AptRepoInstallState,
 ) -> AptRepoInstallState {
   match step {
-    AptRepoGuard => apt_repo_install_guard(pinned: pinned, label: label, state: state)
-    AptRepoLeg { kind: kind, argv: argv, stdin: stdin } =>
+    extdeps.package_managers.apt.AptRepoGuard => apt_repo_install_guard(pinned: pinned, label: label, state: state)
+    extdeps.package_managers.apt.AptRepoLeg { kind: kind, argv: argv, stdin: stdin } =>
       match apt_repo_install_argv(tokens: argv, dir: state.dir) {
-        Absent =>
+        std.optional.Absent =>
           AptRepoInstallState {
             dir: state.dir,
             colons: state.colons,
-            refusal: Present {
+            refusal: std.optional.Present {
               value: concat(
                 "third-party apt repository install refused for ",
                 label,
                 ": the ",
-                apt_repo_install_leg_kind_name(kind: kind),
+                extdeps.package_managers.apt.apt_repo_install_leg_kind_name(kind: kind),
                 " leg needed the staging directory before it existed",
               ),
             },
           }
-        Present { value: words } =>
+        std.optional.Present { value: words } =>
           apt_repo_install_after_leg(
             kind: kind,
-            leg: run_elevated_leg(
+            leg: gunbc.fleet.host_credential_custody_converge.run_elevated_leg(
               subject: subject,
               context: context,
               argv: words,
@@ -239,19 +209,19 @@ fn apt_repo_install_step(
 }
 
 fn apt_repo_install_cleanup(
-  subject: CustodyHost,
-  context: FleetSshExecutionContext,
+  subject: gunbc.fleet.host_credential_custody_converge.CustodyHost,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
   label: String,
   dir: String?,
 ) -> String? {
   match dir {
-    Absent => none
-    Present { value: d } =>
+    std.optional.Absent => none
+    std.optional.Present { value: d } =>
       apt_repo_elevated_refusal(
-        leg: run_elevated_leg(
+        leg: gunbc.fleet.host_credential_custody_converge.run_elevated_leg(
           subject: subject,
           context: context,
-          argv: coreutils_rm_force_recursive_argv(path: d),
+          argv: extdeps.tools.gnu_coreutils.coreutils_rm_force_recursive_argv(path: d),
           stdin_payload: "",
         ),
         label: concat("remove the third-party apt repository staging directory for ", label),
@@ -260,30 +230,30 @@ fn apt_repo_install_cleanup(
 }
 
 fn apt_third_party_repo_install(
-  subject: CustodyHost,
-  context: FleetSshExecutionContext,
-  repo: ThirdPartyAptRepo,
-  packages: List<NonEmptyStr>,
+  subject: gunbc.fleet.host_credential_custody_converge.CustodyHost,
+  context: gunbc.fleet.fleet_known_hosts_anchor.FleetSshExecutionContext,
+  repo: extdeps.package_managers.apt.ThirdPartyAptRepo,
+  packages: std.types.List<std.types.NonEmptyStr>,
 ) -> String? {
-  let steps = apt_third_party_repo_install_plan(repo: repo, packages: packages)
+  let steps = extdeps.package_managers.apt.apt_third_party_repo_install_plan(repo: repo, packages: packages)
   let pinned = repo.keyring_fingerprint
   let label = repo.keyring_url as String
   let walked = fold(
     steps,
     init: AptRepoInstallState { dir: none, colons: none, refusal: none },
     f: (state, step) => match state.refusal {
-      Present { value: _ } => state
-      Absent => apt_repo_install_step(subject: subject, context: context, pinned: pinned, label: label, step: step, state: state)
+      std.optional.Present { value: _ } => state
+      std.optional.Absent => apt_repo_install_step(subject: subject, context: context, pinned: pinned, label: label, step: step, state: state)
     },
   )
   match walked.refusal {
-    Absent => none
-    Present { value: why } => {
+    std.optional.Absent => none
+    std.optional.Present { value: why } => {
       let cleanup = apt_repo_install_cleanup(subject: subject, context: context, label: label, dir: walked.dir)
       match cleanup {
-        Absent => Present { value: why }
-        Present { value: cleanup_why } =>
-          Present { value: concat(why, "; and the staging directory could not be removed: ", cleanup_why) }
+        std.optional.Absent => std.optional.Present { value: why }
+        std.optional.Present { value: cleanup_why } =>
+          std.optional.Present { value: concat(why, "; and the staging directory could not be removed: ", cleanup_why) }
       }
     }
   }

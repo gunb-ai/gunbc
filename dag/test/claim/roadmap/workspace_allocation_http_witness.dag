@@ -1,50 +1,22 @@
 module test.claim.roadmap.workspace_allocation_http_witness
 
-import test.claim.request_authentication_witness { witness_mint_session }
-import gunbc.auth.session { SessionMinted, SessionRefused }
-import gunbc.auth.request_authentication { RequestAccessPath, AccessPathLocalDev, GoogleOidcSession, DeploymentAccessPolicy, ServeActionCreateAllocation, RequestAuthenticationEvidence, request_access_path_of }
-import gunbc.auth.session { AuthenticatedSession }
-import extdeps.tailscale.serve { ServeStatusProxies, TailscaleServeRouteKey, ServeRootMount }
-import gunbc.tailscale_operator_acl { operator_tailscale_acl_policy }
-import extdeps.http.server { RequestSecurityContext }
-import gunbc.workspace_allocation_admission { workspace_write_admission }
-import test.claim.runner.workspace_owner_access_witness { witness_single_owner_policy, witness_empty_policy }
-import std.access { Permit, Deny }
-import std.types { String, Bool, NonEmptyStr, Int }
-import extdeps.ietf.http_semantics { POST }
-import extdeps.http.server { ServeHttpRequest, ServeHttpResponse }
-import gunbc.roadmap.workspace_allocation_http { workspace_http_reason }
-import extdeps.tailscale.serve { tailscale_serve_route_key_eq, TailscaleServeEndpoint }
-import gunbc.auth.request_authentication {
-  AccessPathTailnetUnobserved, TailnetRouteGap, RequestIngress, IngressUnattested, IngressAttestedPeer,
-  TailnetIngressUnattested, TailnetIngressNotTheProxy, TailnetReadbackNotDemanded, TailnetReadbackCommandFailed, TailnetReadbackNotSpawned,
-  TailnetRouteUndeclared, TailnetReadbackUntaken, TailnetReadbackStale, TailnetStatusUnreadable, TailnetRouteNotProxied, TailnetRouteProxiesElsewhere,
-}
-import gunbc.auth.request_authentication { AccessPathTailnetProxy, AccessPathDirectHttps, TailnetRouteReadbackObserved, TailnetRouteReadbackUnobserved, SessionStandingInvalid }
-import gunbc.auth.session { SessionCookieMalformed }
-import gunbc.auth.tailnet_serve_readback { TailnetServeReadback, TailnetServeReadbackTaken, TailnetServeReadbackUntaken }
-import gunbc.roadmap.roadmap_serve { roadmap_serve_access_path, roadmap_serve_access_path_over, roadmap_serve_route_table_build, RoadmapServeHandler, AllocationCreateHandler, AllocationReleaseHandler }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance, dashboard_instance_tailnet_door_socket }
-import gunbc.roadmap.workspace_allocation_routes { workspace_route_create_over, workspace_route_release_over, workspace_create_terms }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding, FabricStorageBindingUnplaced }
-import extdeps.http.server { RouteSelection, ServedRouteTableBuilt, ServedRouteTableBuildRefused, serve_select_route, SelectedDynamic, SelectedStatic, MethodNotAllowed, NoRouteMatched }
 
 test fn witness_allocation_enrollment_and_csrf_both_required() -> Bool {
-  match witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
-    SessionRefused { cause: _ } => false
-    SessionMinted { session } => {
-      let security = RequestSecurityContext { access_path: AccessPathLocalDev, authentication: GoogleOidcSession { session: session } }
-      match witness_single_owner_policy(owner: session.principal) {
+  match test.claim.request_authentication_witness.witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
+    gunbc.auth.session.SessionRefused { cause: _ } => false
+    gunbc.auth.session.SessionMinted { session } => {
+      let security = extdeps.http.server.RequestSecurityContext { access_path: gunbc.auth.request_authentication.AccessPathLocalDev, authentication: gunbc.auth.request_authentication.GoogleOidcSession { session: session } }
+      match test.claim.runner.workspace_owner_access_witness.witness_single_owner_policy(owner: session.principal) {
         Absent => false
-        Present { value: allowed } => match witness_empty_policy() {
+        Present { value: allowed } => match test.claim.runner.workspace_owner_access_witness.witness_empty_policy() {
         Absent => false
         Present { value: empty } => {
-          let good = workspace_write_admission(security: security, owner: session.principal, policy: allowed, deployment_policy: DeploymentAccessPolicy { tailnet_path_required: false }, observed_at: "2026-09-25T00:10:00Z", route_path: "/allocations", action: ServeActionCreateAllocation, csrf_presented: "csrf-1")
-          let bad_csrf = workspace_write_admission(security: security, owner: session.principal, policy: allowed, deployment_policy: DeploymentAccessPolicy { tailnet_path_required: false }, observed_at: "2026-09-25T00:10:00Z", route_path: "/allocations", action: ServeActionCreateAllocation, csrf_presented: "wrong")
-          let unenrolled = workspace_write_admission(security: security, owner: session.principal, policy: empty, deployment_policy: DeploymentAccessPolicy { tailnet_path_required: false }, observed_at: "2026-09-25T00:10:00Z", route_path: "/allocations", action: ServeActionCreateAllocation, csrf_presented: "csrf-1")
-          match good { Permit => true Deny { refusal: _ } => false }
-            && match bad_csrf { Deny { refusal: _ } => true Permit => false }
-            && match unenrolled { Deny { refusal: _ } => true Permit => false }
+          let good = gunbc.workspace_allocation_admission.workspace_write_admission(security: security, owner: session.principal, policy: allowed, deployment_policy: gunbc.auth.request_authentication.DeploymentAccessPolicy { tailnet_path_required: false }, observed_at: "2026-09-25T00:10:00Z", route_path: "/allocations", action: gunbc.auth.request_authentication.ServeActionCreateAllocation, csrf_presented: "csrf-1")
+          let bad_csrf = gunbc.workspace_allocation_admission.workspace_write_admission(security: security, owner: session.principal, policy: allowed, deployment_policy: gunbc.auth.request_authentication.DeploymentAccessPolicy { tailnet_path_required: false }, observed_at: "2026-09-25T00:10:00Z", route_path: "/allocations", action: gunbc.auth.request_authentication.ServeActionCreateAllocation, csrf_presented: "wrong")
+          let unenrolled = gunbc.workspace_allocation_admission.workspace_write_admission(security: security, owner: session.principal, policy: empty, deployment_policy: gunbc.auth.request_authentication.DeploymentAccessPolicy { tailnet_path_required: false }, observed_at: "2026-09-25T00:10:00Z", route_path: "/allocations", action: gunbc.auth.request_authentication.ServeActionCreateAllocation, csrf_presented: "csrf-1")
+          match good { std.access.Permit => true std.access.Deny { refusal: _ } => false }
+            && match bad_csrf { std.access.Deny { refusal: _ } => true std.access.Permit => false }
+            && match unenrolled { std.access.Deny { refusal: _ } => true std.access.Permit => false }
         }
         }
       }
@@ -52,34 +24,34 @@ test fn witness_allocation_enrollment_and_csrf_both_required() -> Bool {
   }
 }
 
-fn allocation_tailnet_security(session: AuthenticatedSession, route_observed: Bool) -> RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence> {
-  RequestSecurityContext {
-    access_path: request_access_path_of(
+fn allocation_tailnet_security(session: gunbc.auth.session.AuthenticatedSession, route_observed: Bool) -> extdeps.http.server.RequestSecurityContext<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence> {
+  extdeps.http.server.RequestSecurityContext {
+    access_path: gunbc.auth.request_authentication.request_access_path_of(
       listen_host: "127.0.0.1",
       tailscale_header: "operator@example.invalid",
       ingress: seam_proxy_ingress(),
-      serve_status: ServeStatusProxies { targets: ["http://127.0.0.1:8080"] },
-      serve_route: if route_observed { Present { value: TailscaleServeRouteKey { https_port: 443, mount: ServeRootMount } } } else { none },
-      acl_policy: operator_tailscale_acl_policy,
+      serve_status: extdeps.tailscale.serve.ServeStatusProxies { targets: ["http://127.0.0.1:8080"] },
+      serve_route: if route_observed { Present { value: extdeps.tailscale.serve.TailscaleServeRouteKey { https_port: 443, mount: extdeps.tailscale.serve.ServeRootMount } } } else { none },
+      acl_policy: gunbc.tailscale_operator_acl.operator_tailscale_acl_policy,
     ),
-    authentication: GoogleOidcSession { session: session },
+    authentication: gunbc.auth.request_authentication.GoogleOidcSession { session: session },
   }
 }
 
 test fn allocation_write_requires_an_observed_tailnet_route() -> Bool {
-  match witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
-    SessionRefused { cause: _ } => false
-    SessionMinted { session } => {
-      match witness_single_owner_policy(owner: session.principal) {
+  match test.claim.request_authentication_witness.witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
+    gunbc.auth.session.SessionRefused { cause: _ } => false
+    gunbc.auth.session.SessionMinted { session } => {
+      match test.claim.runner.workspace_owner_access_witness.witness_single_owner_policy(owner: session.principal) {
         Absent => false
         Present { value: allowed } => {
-          let required = DeploymentAccessPolicy { tailnet_path_required: true }
-          let observed = workspace_write_admission(security: allocation_tailnet_security(session: session, route_observed: true), owner: session.principal, policy: allowed, deployment_policy: required, observed_at: "2026-09-25T00:10:00Z", route_path: "/allocations", action: ServeActionCreateAllocation, csrf_presented: "csrf-1")
-          let unobserved = workspace_write_admission(security: allocation_tailnet_security(session: session, route_observed: false), owner: session.principal, policy: allowed, deployment_policy: required, observed_at: "2026-09-25T00:10:00Z", route_path: "/allocations", action: ServeActionCreateAllocation, csrf_presented: "csrf-1")
-          let local = workspace_write_admission(security: RequestSecurityContext { access_path: AccessPathLocalDev, authentication: GoogleOidcSession { session: session } }, owner: session.principal, policy: allowed, deployment_policy: required, observed_at: "2026-09-25T00:10:00Z", route_path: "/allocations", action: ServeActionCreateAllocation, csrf_presented: "csrf-1")
-          match observed { Permit => true Deny { refusal: _ } => false }
-            && match unobserved { Deny { refusal: _ } => true Permit => false }
-            && match local { Deny { refusal: _ } => true Permit => false }
+          let required = gunbc.auth.request_authentication.DeploymentAccessPolicy { tailnet_path_required: true }
+          let observed = gunbc.workspace_allocation_admission.workspace_write_admission(security: allocation_tailnet_security(session: session, route_observed: true), owner: session.principal, policy: allowed, deployment_policy: required, observed_at: "2026-09-25T00:10:00Z", route_path: "/allocations", action: gunbc.auth.request_authentication.ServeActionCreateAllocation, csrf_presented: "csrf-1")
+          let unobserved = gunbc.workspace_allocation_admission.workspace_write_admission(security: allocation_tailnet_security(session: session, route_observed: false), owner: session.principal, policy: allowed, deployment_policy: required, observed_at: "2026-09-25T00:10:00Z", route_path: "/allocations", action: gunbc.auth.request_authentication.ServeActionCreateAllocation, csrf_presented: "csrf-1")
+          let local = gunbc.workspace_allocation_admission.workspace_write_admission(security: extdeps.http.server.RequestSecurityContext { access_path: gunbc.auth.request_authentication.AccessPathLocalDev, authentication: gunbc.auth.request_authentication.GoogleOidcSession { session: session } }, owner: session.principal, policy: allowed, deployment_policy: required, observed_at: "2026-09-25T00:10:00Z", route_path: "/allocations", action: gunbc.auth.request_authentication.ServeActionCreateAllocation, csrf_presented: "csrf-1")
+          match observed { std.access.Permit => true std.access.Deny { refusal: _ } => false }
+            && match unobserved { std.access.Deny { refusal: _ } => true std.access.Permit => false }
+            && match local { std.access.Deny { refusal: _ } => true std.access.Permit => false }
         }
       }
     }
@@ -96,26 +68,26 @@ fn seam_status_json(host_port: String, proxy: String) -> String {
 
 data seam_socket_backend: String = "unix:/run/gunbc-fixture/roadmap.sock"
 
-fn seam_declared() -> TailscaleServeEndpoint? {
-  Present { value: TailscaleServeEndpoint { https_port: 443, mount: ServeRootMount, backend: seam_socket_backend as NonEmptyStr } }
+fn seam_declared() -> extdeps.tailscale.serve.TailscaleServeEndpoint? {
+  Present { value: extdeps.tailscale.serve.TailscaleServeEndpoint { https_port: 443, mount: extdeps.tailscale.serve.ServeRootMount, backend: seam_socket_backend as std.types.NonEmptyStr } }
 }
 
-fn seam_proxy_ingress() -> RequestIngress {
-  IngressAttestedPeer { peer_user: "root" }
+fn seam_proxy_ingress() -> gunbc.auth.request_authentication.RequestIngress {
+  gunbc.auth.request_authentication.IngressAttestedPeer { peer_user: "root" }
 }
 
-fn seam_matching_readback(observed_at: String) -> TailnetServeReadback {
-  TailnetServeReadbackTaken { status_json: seam_status_json(host_port: "srv1.example.ts.net:443", proxy: seam_socket_backend), observed_at: observed_at }
+fn seam_matching_readback(observed_at: String) -> gunbc.auth.tailnet_serve_readback.TailnetServeReadback {
+  gunbc.auth.tailnet_serve_readback.TailnetServeReadbackTaken { status_json: seam_status_json(host_port: "srv1.example.ts.net:443", proxy: seam_socket_backend), observed_at: observed_at }
 }
 
-fn seam_path(header: String, ingress: RequestIngress, readback: TailnetServeReadback, decided_at: String) -> RequestAccessPath {
-  roadmap_serve_access_path_over(listen_host: "127.0.0.1" as NonEmptyStr, declared: seam_declared(), tailscale_identity: header, ingress: ingress, readback: readback, decided_at: decided_at)
+fn seam_path(header: String, ingress: gunbc.auth.request_authentication.RequestIngress, readback: gunbc.auth.tailnet_serve_readback.TailnetServeReadback, decided_at: String) -> gunbc.auth.request_authentication.RequestAccessPath {
+  gunbc.roadmap.roadmap_serve.roadmap_serve_access_path_over(listen_host: "127.0.0.1" as std.types.NonEmptyStr, declared: seam_declared(), tailscale_identity: header, ingress: ingress, readback: readback, decided_at: decided_at)
 }
 
-fn seam_security(session: AuthenticatedSession, header: String, readback: TailnetServeReadback, decided_at: String) -> RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence> {
-  RequestSecurityContext {
+fn seam_security(session: gunbc.auth.session.AuthenticatedSession, header: String, readback: gunbc.auth.tailnet_serve_readback.TailnetServeReadback, decided_at: String) -> extdeps.http.server.RequestSecurityContext<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence> {
+  extdeps.http.server.RequestSecurityContext {
     access_path: seam_path(header: header, ingress: seam_proxy_ingress(), readback: readback, decided_at: decided_at),
-    authentication: GoogleOidcSession { session: session },
+    authentication: gunbc.auth.request_authentication.GoogleOidcSession { session: session },
   }
 }
 
@@ -123,36 +95,36 @@ fn seam_create_body(csrf: String) -> String {
   join(["\{\"csrf_token\":\"", csrf, "\",\"idempotency_key\":\"seam-request-1\",\"profile\":\"2cpu-4gib\"\}"], "")
 }
 
-fn seam_create(security: RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence>, owner: AuthenticatedSession, store: FabricStorageBinding, body: String) -> ServeHttpResponse {
-  match witness_single_owner_policy(owner: owner.principal) {
-    Absent => workspace_http_reason(status: 500, reason: "witness policy refused at admission")
-    Present { value: policy } => workspace_route_create_over(
-      request: ServeHttpRequest { method: POST, path: "/allocations", body: body, security: security },
+fn seam_create(security: extdeps.http.server.RequestSecurityContext<gunbc.auth.request_authentication.RequestAccessPath, gunbc.auth.request_authentication.RequestAuthenticationEvidence>, owner: gunbc.auth.session.AuthenticatedSession, store: gunbc.fabric.fabric_storage_client.FabricStorageBinding, body: String) -> extdeps.http.server.ServeHttpResponse {
+  match test.claim.runner.workspace_owner_access_witness.witness_single_owner_policy(owner: owner.principal) {
+    Absent => gunbc.roadmap.workspace_allocation_http.workspace_http_reason(status: 500, reason: "witness policy refused at admission")
+    Present { value: policy } => gunbc.roadmap.workspace_allocation_routes.workspace_route_create_over(
+      request: extdeps.http.server.ServeHttpRequest { method: extdeps.ietf.http_semantics.POST, path: "/allocations", body: body, security: security },
       store: store,
       policy: policy,
       observed_at: seam_decided_at,
-      terms: workspace_create_terms(expires_at: "2026-09-25T01:00:00Z"),
+      terms: gunbc.roadmap.workspace_allocation_routes.workspace_create_terms(expires_at: "2026-09-25T01:00:00Z"),
     )
   }
 }
 
-fn seam_create_status(header: String, readback: TailnetServeReadback, decided_at: String) -> Int {
-  match witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
-    SessionRefused { cause: _ } => 0
-    SessionMinted { session } =>
-      seam_create(security: seam_security(session: session, header: header, readback: readback, decided_at: decided_at), owner: session, store: FabricStorageBindingUnplaced, body: seam_create_body(csrf: "csrf-1")).status
+fn seam_create_status(header: String, readback: gunbc.auth.tailnet_serve_readback.TailnetServeReadback, decided_at: String) -> Int {
+  match test.claim.request_authentication_witness.witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
+    gunbc.auth.session.SessionRefused { cause: _ } => 0
+    gunbc.auth.session.SessionMinted { session } =>
+      seam_create(security: seam_security(session: session, header: header, readback: readback, decided_at: decided_at), owner: session, store: gunbc.fabric.fabric_storage_client.FabricStorageBindingUnplaced, body: seam_create_body(csrf: "csrf-1")).status
   }
 }
 
-fn seam_create_response(header: String, readback: TailnetServeReadback, decided_at: String) -> ServeHttpResponse {
-  match witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
-    SessionRefused { cause: _ } => workspace_http_reason(status: 500, reason: "fixture session refused")
-    SessionMinted { session } =>
-      seam_create(security: seam_security(session: session, header: header, readback: readback, decided_at: decided_at), owner: session, store: FabricStorageBindingUnplaced, body: seam_create_body(csrf: "csrf-1"))
+fn seam_create_response(header: String, readback: gunbc.auth.tailnet_serve_readback.TailnetServeReadback, decided_at: String) -> extdeps.http.server.ServeHttpResponse {
+  match test.claim.request_authentication_witness.witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
+    gunbc.auth.session.SessionRefused { cause: _ } => gunbc.roadmap.workspace_allocation_http.workspace_http_reason(status: 500, reason: "fixture session refused")
+    gunbc.auth.session.SessionMinted { session } =>
+      seam_create(security: seam_security(session: session, header: header, readback: readback, decided_at: decided_at), owner: session, store: gunbc.fabric.fabric_storage_client.FabricStorageBindingUnplaced, body: seam_create_body(csrf: "csrf-1"))
   }
 }
 
-fn seam_unavailable_with(header: String, readback: TailnetServeReadback, decided_at: String, cause: String) -> Bool {
+fn seam_unavailable_with(header: String, readback: gunbc.auth.tailnet_serve_readback.TailnetServeReadback, decided_at: String, cause: String) -> Bool {
   let r = seam_create_response(header: header, readback: readback, decided_at: decided_at)
   r.status == 503
     && string_contains(s: r.body, pattern: "\"availability\": \"unavailable\"")
@@ -162,13 +134,13 @@ fn seam_unavailable_with(header: String, readback: TailnetServeReadback, decided
 test fn seam_fresh_matching_route_mints_the_tailnet_path_and_passes_admission() -> Bool {
   let path = seam_path(header: seam_tailnet_login, ingress: seam_proxy_ingress(), readback: seam_matching_readback(observed_at: seam_observed_at), decided_at: seam_decided_at)
   let minted = match path {
-    AccessPathTailnetProxy { transport_observation: _, route_readback: rb } => match rb {
-      TailnetRouteReadbackObserved { acl_revision: _, serve_route: r } => tailscale_serve_route_key_eq(a: r, b: TailscaleServeRouteKey { https_port: 443, mount: ServeRootMount })
-      TailnetRouteReadbackUnobserved { reason: _ } => false
+    gunbc.auth.request_authentication.AccessPathTailnetProxy { transport_observation: _, route_readback: rb } => match rb {
+      gunbc.auth.request_authentication.TailnetRouteReadbackObserved { acl_revision: _, serve_route: r } => extdeps.tailscale.serve.tailscale_serve_route_key_eq(a: r, b: extdeps.tailscale.serve.TailscaleServeRouteKey { https_port: 443, mount: extdeps.tailscale.serve.ServeRootMount })
+      gunbc.auth.request_authentication.TailnetRouteReadbackUnobserved { reason: _ } => false
     }
-    AccessPathTailnetUnobserved { gap: _ } => false
-    AccessPathDirectHttps => false
-    AccessPathLocalDev => false
+    gunbc.auth.request_authentication.AccessPathTailnetUnobserved { gap: _ } => false
+    gunbc.auth.request_authentication.AccessPathDirectHttps => false
+    gunbc.auth.request_authentication.AccessPathLocalDev => false
   }
   let r = seam_create_response(header: seam_tailnet_login, readback: seam_matching_readback(observed_at: seam_observed_at), decided_at: seam_decided_at)
   minted && r.status == 503
@@ -177,103 +149,103 @@ test fn seam_fresh_matching_route_mints_the_tailnet_path_and_passes_admission() 
 }
 
 test fn seam_missing_route_refuses_the_write() -> Bool {
-  seam_unavailable_with(header: seam_tailnet_login, readback: TailnetServeReadbackTaken { status_json: "\{\"TCP\":\{\}\}", observed_at: seam_observed_at }, decided_at: seam_decided_at, cause: "route-not-proxied")
+  seam_unavailable_with(header: seam_tailnet_login, readback: gunbc.auth.tailnet_serve_readback.TailnetServeReadbackTaken { status_json: "\{\"TCP\":\{\}\}", observed_at: seam_observed_at }, decided_at: seam_decided_at, cause: "route-not-proxied")
 }
 
 test fn seam_mismatched_route_refuses_the_write() -> Bool {
-  let other_backend = TailnetServeReadbackTaken { status_json: seam_status_json(host_port: "srv1.example.ts.net:443", proxy: "http://127.0.0.1:9999"), observed_at: seam_observed_at }
-  let other_listener = TailnetServeReadbackTaken { status_json: seam_status_json(host_port: "srv1.example.ts.net:8443", proxy: seam_socket_backend), observed_at: seam_observed_at }
+  let other_backend = gunbc.auth.tailnet_serve_readback.TailnetServeReadbackTaken { status_json: seam_status_json(host_port: "srv1.example.ts.net:443", proxy: "http://127.0.0.1:9999"), observed_at: seam_observed_at }
+  let other_listener = gunbc.auth.tailnet_serve_readback.TailnetServeReadbackTaken { status_json: seam_status_json(host_port: "srv1.example.ts.net:8443", proxy: seam_socket_backend), observed_at: seam_observed_at }
   seam_unavailable_with(header: seam_tailnet_login, readback: other_backend, decided_at: seam_decided_at, cause: "route-proxies-elsewhere")
     && seam_unavailable_with(header: seam_tailnet_login, readback: other_listener, decided_at: seam_decided_at, cause: "route-not-proxied")
 }
 
 test fn seam_forged_header_on_direct_local_ingress_mints_no_tailnet_path() -> Bool {
   let reading = seam_matching_readback(observed_at: seam_observed_at)
-  let unattested = seam_path(header: seam_tailnet_login, ingress: IngressUnattested, readback: reading, decided_at: seam_decided_at)
-  let local_account = seam_path(header: seam_tailnet_login, ingress: IngressAttestedPeer { peer_user: "briansrls" }, readback: reading, decided_at: seam_decided_at)
+  let unattested = seam_path(header: seam_tailnet_login, ingress: gunbc.auth.request_authentication.IngressUnattested, readback: reading, decided_at: seam_decided_at)
+  let local_account = seam_path(header: seam_tailnet_login, ingress: gunbc.auth.request_authentication.IngressAttestedPeer { peer_user: "briansrls" }, readback: reading, decided_at: seam_decided_at)
   let proxied = seam_path(header: seam_tailnet_login, ingress: seam_proxy_ingress(), readback: reading, decided_at: seam_decided_at)
-  let refused = match witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
-    SessionRefused { cause: _ } => false
-    SessionMinted { session } => {
-      let r = seam_create(security: RequestSecurityContext { access_path: unattested, authentication: GoogleOidcSession { session: session } }, owner: session, store: FabricStorageBindingUnplaced, body: seam_create_body(csrf: "csrf-1"))
+  let refused = match test.claim.request_authentication_witness.witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
+    gunbc.auth.session.SessionRefused { cause: _ } => false
+    gunbc.auth.session.SessionMinted { session } => {
+      let r = seam_create(security: extdeps.http.server.RequestSecurityContext { access_path: unattested, authentication: gunbc.auth.request_authentication.GoogleOidcSession { session: session } }, owner: session, store: gunbc.fabric.fabric_storage_client.FabricStorageBindingUnplaced, body: seam_create_body(csrf: "csrf-1"))
       r.status == 503 && string_contains(s: r.body, pattern: "\"cause\": \"ingress-unattested\"")
     }
   }
-  unattested == AccessPathTailnetUnobserved { gap: TailnetIngressUnattested }
-    && local_account == AccessPathTailnetUnobserved { gap: TailnetIngressNotTheProxy { peer_user: "briansrls" } }
+  unattested == gunbc.auth.request_authentication.AccessPathTailnetUnobserved { gap: gunbc.auth.request_authentication.TailnetIngressUnattested }
+    && local_account == gunbc.auth.request_authentication.AccessPathTailnetUnobserved { gap: gunbc.auth.request_authentication.TailnetIngressNotTheProxy { peer_user: "briansrls" } }
     && refused
     && match proxied {
-      AccessPathTailnetProxy { transport_observation: _, route_readback: _ } => true
-      AccessPathTailnetUnobserved { gap: _ } => false
-      AccessPathDirectHttps => false
-      AccessPathLocalDev => false
+      gunbc.auth.request_authentication.AccessPathTailnetProxy { transport_observation: _, route_readback: _ } => true
+      gunbc.auth.request_authentication.AccessPathTailnetUnobserved { gap: _ } => false
+      gunbc.auth.request_authentication.AccessPathDirectHttps => false
+      gunbc.auth.request_authentication.AccessPathLocalDev => false
     }
 }
 
 test fn seam_production_instance_mints_the_tailnet_path_only_through_its_door() -> Bool {
-  let door = dashboard_instance_tailnet_door_socket(instance: srv1_live_dashboard_instance()) as String
-  let door_reading = TailnetServeReadbackTaken { status_json: seam_status_json(host_port: "srv1.example.ts.net:443", proxy: concat("unix:", door)), observed_at: seam_observed_at }
-  let port_reading = TailnetServeReadbackTaken { status_json: seam_status_json(host_port: "srv1.example.ts.net:443", proxy: "http://127.0.0.1:8080"), observed_at: seam_observed_at }
-  let through_door = roadmap_serve_access_path(instance: srv1_live_dashboard_instance(), tailscale_identity: seam_tailnet_login, ingress: seam_proxy_ingress(), readback: door_reading, decided_at: seam_decided_at)
-  let loopback_entry = roadmap_serve_access_path(instance: srv1_live_dashboard_instance(), tailscale_identity: seam_tailnet_login, ingress: IngressUnattested, readback: door_reading, decided_at: seam_decided_at)
-  let not_retargeted = roadmap_serve_access_path(instance: srv1_live_dashboard_instance(), tailscale_identity: seam_tailnet_login, ingress: seam_proxy_ingress(), readback: port_reading, decided_at: seam_decided_at)
-  loopback_entry == AccessPathTailnetUnobserved { gap: TailnetIngressUnattested }
-    && not_retargeted == AccessPathTailnetUnobserved { gap: TailnetRouteProxiesElsewhere { targets: ["http://127.0.0.1:8080"] } }
+  let door = gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_tailnet_door_socket(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()) as String
+  let door_reading = gunbc.auth.tailnet_serve_readback.TailnetServeReadbackTaken { status_json: seam_status_json(host_port: "srv1.example.ts.net:443", proxy: concat("unix:", door)), observed_at: seam_observed_at }
+  let port_reading = gunbc.auth.tailnet_serve_readback.TailnetServeReadbackTaken { status_json: seam_status_json(host_port: "srv1.example.ts.net:443", proxy: "http://127.0.0.1:8080"), observed_at: seam_observed_at }
+  let through_door = gunbc.roadmap.roadmap_serve.roadmap_serve_access_path(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), tailscale_identity: seam_tailnet_login, ingress: seam_proxy_ingress(), readback: door_reading, decided_at: seam_decided_at)
+  let loopback_entry = gunbc.roadmap.roadmap_serve.roadmap_serve_access_path(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), tailscale_identity: seam_tailnet_login, ingress: gunbc.auth.request_authentication.IngressUnattested, readback: door_reading, decided_at: seam_decided_at)
+  let not_retargeted = gunbc.roadmap.roadmap_serve.roadmap_serve_access_path(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance(), tailscale_identity: seam_tailnet_login, ingress: seam_proxy_ingress(), readback: port_reading, decided_at: seam_decided_at)
+  loopback_entry == gunbc.auth.request_authentication.AccessPathTailnetUnobserved { gap: gunbc.auth.request_authentication.TailnetIngressUnattested }
+    && not_retargeted == gunbc.auth.request_authentication.AccessPathTailnetUnobserved { gap: gunbc.auth.request_authentication.TailnetRouteProxiesElsewhere { targets: ["http://127.0.0.1:8080"] } }
     && match through_door {
-      AccessPathTailnetProxy { transport_observation: _, route_readback: rb } => match rb {
-        TailnetRouteReadbackObserved { acl_revision: _, serve_route: r } => tailscale_serve_route_key_eq(a: r, b: TailscaleServeRouteKey { https_port: 443, mount: ServeRootMount })
-        TailnetRouteReadbackUnobserved { reason: _ } => false
+      gunbc.auth.request_authentication.AccessPathTailnetProxy { transport_observation: _, route_readback: rb } => match rb {
+        gunbc.auth.request_authentication.TailnetRouteReadbackObserved { acl_revision: _, serve_route: r } => extdeps.tailscale.serve.tailscale_serve_route_key_eq(a: r, b: extdeps.tailscale.serve.TailscaleServeRouteKey { https_port: 443, mount: extdeps.tailscale.serve.ServeRootMount })
+        gunbc.auth.request_authentication.TailnetRouteReadbackUnobserved { reason: _ } => false
       }
-      AccessPathTailnetUnobserved { gap: _ } => false
-      AccessPathDirectHttps => false
-      AccessPathLocalDev => false
+      gunbc.auth.request_authentication.AccessPathTailnetUnobserved { gap: _ } => false
+      gunbc.auth.request_authentication.AccessPathDirectHttps => false
+      gunbc.auth.request_authentication.AccessPathLocalDev => false
     }
 }
 
 test fn seam_header_without_a_readable_reading_refuses_the_write() -> Bool {
   seam_unavailable_with(header: seam_tailnet_login, readback: seam_permission_denied_readback(), decided_at: seam_decided_at, cause: "readback-command-failed")
-    && seam_unavailable_with(header: seam_tailnet_login, readback: TailnetServeReadbackTaken { status_json: "not-json", observed_at: seam_observed_at }, decided_at: seam_decided_at, cause: "status-unreadable")
+    && seam_unavailable_with(header: seam_tailnet_login, readback: gunbc.auth.tailnet_serve_readback.TailnetServeReadbackTaken { status_json: "not-json", observed_at: seam_observed_at }, decided_at: seam_decided_at, cause: "status-unreadable")
 }
 
-fn seam_permission_denied_readback() -> TailnetServeReadback {
-  TailnetServeReadbackUntaken { gap: TailnetReadbackCommandFailed { exit_code: 1, stderr: "Access denied: serve config access denied" } }
+fn seam_permission_denied_readback() -> gunbc.auth.tailnet_serve_readback.TailnetServeReadback {
+  gunbc.auth.tailnet_serve_readback.TailnetServeReadbackUntaken { gap: gunbc.auth.request_authentication.TailnetReadbackCommandFailed { exit_code: 1, stderr: "Access denied: serve config access denied" } }
 }
 
-fn seam_gap(readback: TailnetServeReadback, decided_at: String) -> TailnetRouteGap? {
+fn seam_gap(readback: gunbc.auth.tailnet_serve_readback.TailnetServeReadback, decided_at: String) -> gunbc.auth.request_authentication.TailnetRouteGap? {
   match seam_path(header: seam_tailnet_login, ingress: seam_proxy_ingress(), readback: readback, decided_at: decided_at) {
-    AccessPathTailnetUnobserved { gap: g } => Present { value: g }
-    AccessPathTailnetProxy { transport_observation: _, route_readback: _ } => none
-    AccessPathDirectHttps => none
-    AccessPathLocalDev => none
+    gunbc.auth.request_authentication.AccessPathTailnetUnobserved { gap: g } => Present { value: g }
+    gunbc.auth.request_authentication.AccessPathTailnetProxy { transport_observation: _, route_readback: _ } => none
+    gunbc.auth.request_authentication.AccessPathDirectHttps => none
+    gunbc.auth.request_authentication.AccessPathLocalDev => none
   }
 }
 
-fn seam_refusal_body(readback: TailnetServeReadback) -> String {
-  match witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
-    SessionRefused { cause: _ } => ""
-    SessionMinted { session } =>
-      seam_create(security: seam_security(session: session, header: seam_tailnet_login, readback: readback, decided_at: seam_decided_at), owner: session, store: FabricStorageBindingUnplaced, body: seam_create_body(csrf: "csrf-1")).body
+fn seam_refusal_body(readback: gunbc.auth.tailnet_serve_readback.TailnetServeReadback) -> String {
+  match test.claim.request_authentication_witness.witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
+    gunbc.auth.session.SessionRefused { cause: _ } => ""
+    gunbc.auth.session.SessionMinted { session } =>
+      seam_create(security: seam_security(session: session, header: seam_tailnet_login, readback: readback, decided_at: seam_decided_at), owner: session, store: gunbc.fabric.fabric_storage_client.FabricStorageBindingUnplaced, body: seam_create_body(csrf: "csrf-1")).body
   }
 }
 
 test fn seam_each_unvouched_cause_is_its_own_arm() -> Bool {
   let denied = seam_gap(readback: seam_permission_denied_readback(), decided_at: seam_decided_at)
-  let no_binary = seam_gap(readback: TailnetServeReadbackUntaken { gap: TailnetReadbackNotSpawned { cause: "No such file or directory" } }, decided_at: seam_decided_at)
-  let unreadable = seam_gap(readback: TailnetServeReadbackTaken { status_json: "not-json", observed_at: seam_observed_at }, decided_at: seam_decided_at)
-  let not_proxied = seam_gap(readback: TailnetServeReadbackTaken { status_json: "\{\"TCP\":\{\}\}", observed_at: seam_observed_at }, decided_at: seam_decided_at)
-  let elsewhere = seam_gap(readback: TailnetServeReadbackTaken { status_json: seam_status_json(host_port: "srv1.example.ts.net:443", proxy: "unix:/run/other.sock"), observed_at: seam_observed_at }, decided_at: seam_decided_at)
+  let no_binary = seam_gap(readback: gunbc.auth.tailnet_serve_readback.TailnetServeReadbackUntaken { gap: gunbc.auth.request_authentication.TailnetReadbackNotSpawned { cause: "No such file or directory" } }, decided_at: seam_decided_at)
+  let unreadable = seam_gap(readback: gunbc.auth.tailnet_serve_readback.TailnetServeReadbackTaken { status_json: "not-json", observed_at: seam_observed_at }, decided_at: seam_decided_at)
+  let not_proxied = seam_gap(readback: gunbc.auth.tailnet_serve_readback.TailnetServeReadbackTaken { status_json: "\{\"TCP\":\{\}\}", observed_at: seam_observed_at }, decided_at: seam_decided_at)
+  let elsewhere = seam_gap(readback: gunbc.auth.tailnet_serve_readback.TailnetServeReadbackTaken { status_json: seam_status_json(host_port: "srv1.example.ts.net:443", proxy: "unix:/run/other.sock"), observed_at: seam_observed_at }, decided_at: seam_decided_at)
   let stale = seam_gap(readback: seam_matching_readback(observed_at: "2026-09-25T00:09:00Z"), decided_at: seam_decided_at)
-  denied == Present { value: TailnetReadbackUntaken { gap: TailnetReadbackCommandFailed { exit_code: 1, stderr: "Access denied: serve config access denied" } } }
-    && no_binary == Present { value: TailnetReadbackUntaken { gap: TailnetReadbackNotSpawned { cause: "No such file or directory" } } }
-    && unreadable == Present { value: TailnetStatusUnreadable }
-    && not_proxied == Present { value: TailnetRouteNotProxied }
-    && elsewhere == Present { value: TailnetRouteProxiesElsewhere { targets: ["unix:/run/other.sock"] } }
-    && stale == Present { value: TailnetReadbackStale }
+  denied == Present { value: gunbc.auth.request_authentication.TailnetReadbackUntaken { gap: gunbc.auth.request_authentication.TailnetReadbackCommandFailed { exit_code: 1, stderr: "Access denied: serve config access denied" } } }
+    && no_binary == Present { value: gunbc.auth.request_authentication.TailnetReadbackUntaken { gap: gunbc.auth.request_authentication.TailnetReadbackNotSpawned { cause: "No such file or directory" } } }
+    && unreadable == Present { value: gunbc.auth.request_authentication.TailnetStatusUnreadable }
+    && not_proxied == Present { value: gunbc.auth.request_authentication.TailnetRouteNotProxied }
+    && elsewhere == Present { value: gunbc.auth.request_authentication.TailnetRouteProxiesElsewhere { targets: ["unix:/run/other.sock"] } }
+    && stale == Present { value: gunbc.auth.request_authentication.TailnetReadbackStale }
 }
 
 test fn seam_permission_denied_refusal_names_the_command_failure() -> Bool {
   let denied = seam_refusal_body(readback: seam_permission_denied_readback())
-  let not_proxied = seam_refusal_body(readback: TailnetServeReadbackTaken { status_json: "\{\"TCP\":\{\}\}", observed_at: seam_observed_at })
+  let not_proxied = seam_refusal_body(readback: gunbc.auth.tailnet_serve_readback.TailnetServeReadbackTaken { status_json: "\{\"TCP\":\{\}\}", observed_at: seam_observed_at })
   string_contains(s: denied, pattern: "tailscale serve status exited 1")
     && string_contains(s: denied, pattern: "Access denied: serve config access denied")
     && string_contains(s: denied, pattern: "readback-command-failed")
@@ -282,29 +254,29 @@ test fn seam_permission_denied_refusal_names_the_command_failure() -> Bool {
 }
 
 test fn seam_malformed_identity_refuses_the_write() -> Bool {
-  match witness_empty_policy() {
+  match test.claim.runner.workspace_owner_access_witness.witness_empty_policy() {
     Absent => false
     Present { value: empty } => {
       let no_login = seam_create_status(header: "", readback: seam_matching_readback(observed_at: seam_observed_at), decided_at: seam_decided_at)
-      let malformed_session = workspace_route_create_over(
-        request: ServeHttpRequest { method: POST, path: "/allocations", body: seam_create_body(csrf: "csrf-1"), security: RequestSecurityContext {
+      let malformed_session = gunbc.roadmap.workspace_allocation_routes.workspace_route_create_over(
+        request: extdeps.http.server.ServeHttpRequest { method: extdeps.ietf.http_semantics.POST, path: "/allocations", body: seam_create_body(csrf: "csrf-1"), security: extdeps.http.server.RequestSecurityContext {
           access_path: seam_path(header: seam_tailnet_login, ingress: seam_proxy_ingress(), readback: seam_matching_readback(observed_at: seam_observed_at), decided_at: seam_decided_at),
-          authentication: SessionStandingInvalid { standing: SessionCookieMalformed { detail: "two session cookies" } },
+          authentication: gunbc.auth.request_authentication.SessionStandingInvalid { standing: gunbc.auth.session.SessionCookieMalformed { detail: "two session cookies" } },
         } },
-        store: FabricStorageBindingUnplaced,
+        store: gunbc.fabric.fabric_storage_client.FabricStorageBindingUnplaced,
         policy: empty,
         observed_at: seam_decided_at,
-        terms: workspace_create_terms(expires_at: "2026-09-25T01:00:00Z"),
+        terms: gunbc.roadmap.workspace_allocation_routes.workspace_create_terms(expires_at: "2026-09-25T01:00:00Z"),
       ).status
-      let unauthenticated_unvouched = workspace_route_create_over(
-        request: ServeHttpRequest { method: POST, path: "/allocations", body: seam_create_body(csrf: "csrf-1"), security: RequestSecurityContext {
+      let unauthenticated_unvouched = gunbc.roadmap.workspace_allocation_routes.workspace_route_create_over(
+        request: extdeps.http.server.ServeHttpRequest { method: extdeps.ietf.http_semantics.POST, path: "/allocations", body: seam_create_body(csrf: "csrf-1"), security: extdeps.http.server.RequestSecurityContext {
           access_path: seam_path(header: seam_tailnet_login, ingress: seam_proxy_ingress(), readback: seam_permission_denied_readback(), decided_at: seam_decided_at),
-          authentication: SessionStandingInvalid { standing: SessionCookieMalformed { detail: "two session cookies" } },
+          authentication: gunbc.auth.request_authentication.SessionStandingInvalid { standing: gunbc.auth.session.SessionCookieMalformed { detail: "two session cookies" } },
         } },
-        store: FabricStorageBindingUnplaced,
+        store: gunbc.fabric.fabric_storage_client.FabricStorageBindingUnplaced,
         policy: empty,
         observed_at: seam_decided_at,
-        terms: workspace_create_terms(expires_at: "2026-09-25T01:00:00Z"),
+        terms: gunbc.roadmap.workspace_allocation_routes.workspace_create_terms(expires_at: "2026-09-25T01:00:00Z"),
       )
       no_login == 403 && malformed_session == 401
         && unauthenticated_unvouched.status == 401 && !string_contains(s: unauthenticated_unvouched.body, pattern: "Access denied")
@@ -319,18 +291,18 @@ test fn seam_stale_readback_refuses_the_write() -> Bool {
 }
 
 test fn seam_csrf_and_release_are_held_to_the_same_law() -> Bool {
-  match witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
-    SessionRefused { cause: _ } => false
-    SessionMinted { session } => {
+  match test.claim.request_authentication_witness.witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
+    gunbc.auth.session.SessionRefused { cause: _ } => false
+    gunbc.auth.session.SessionMinted { session } => {
       let good_path = seam_security(session: session, header: seam_tailnet_login, readback: seam_matching_readback(observed_at: seam_observed_at), decided_at: seam_decided_at)
-      let no_path = seam_security(session: session, header: seam_tailnet_login, readback: TailnetServeReadbackUntaken { gap: TailnetReadbackNotDemanded }, decided_at: seam_decided_at)
-      match witness_single_owner_policy(owner: session.principal) {
+      let no_path = seam_security(session: session, header: seam_tailnet_login, readback: gunbc.auth.tailnet_serve_readback.TailnetServeReadbackUntaken { gap: gunbc.auth.request_authentication.TailnetReadbackNotDemanded }, decided_at: seam_decided_at)
+      match test.claim.runner.workspace_owner_access_witness.witness_single_owner_policy(owner: session.principal) {
         Absent => false
         Present { value: allowed } => {
           let release_body = "\{\"csrf_token\":\"csrf-1\",\"generation\":\"0\"\}"
-          let release_refused = workspace_route_release_over(request: ServeHttpRequest { method: POST, path: "/allocations/seam-request-1/release", body: release_body, security: no_path }, store: FabricStorageBindingUnplaced, policy: allowed, observed_at: seam_decided_at, allocation_id: "seam-request-1")
-          let release_admitted = workspace_route_release_over(request: ServeHttpRequest { method: POST, path: "/allocations/seam-request-1/release", body: release_body, security: good_path }, store: FabricStorageBindingUnplaced, policy: allowed, observed_at: seam_decided_at, allocation_id: "seam-request-1")
-          seam_create(security: good_path, owner: session, store: FabricStorageBindingUnplaced, body: seam_create_body(csrf: "wrong")).status == 403
+          let release_refused = gunbc.roadmap.workspace_allocation_routes.workspace_route_release_over(request: extdeps.http.server.ServeHttpRequest { method: extdeps.ietf.http_semantics.POST, path: "/allocations/seam-request-1/release", body: release_body, security: no_path }, store: gunbc.fabric.fabric_storage_client.FabricStorageBindingUnplaced, policy: allowed, observed_at: seam_decided_at, allocation_id: "seam-request-1")
+          let release_admitted = gunbc.roadmap.workspace_allocation_routes.workspace_route_release_over(request: extdeps.http.server.ServeHttpRequest { method: extdeps.ietf.http_semantics.POST, path: "/allocations/seam-request-1/release", body: release_body, security: good_path }, store: gunbc.fabric.fabric_storage_client.FabricStorageBindingUnplaced, policy: allowed, observed_at: seam_decided_at, allocation_id: "seam-request-1")
+          seam_create(security: good_path, owner: session, store: gunbc.fabric.fabric_storage_client.FabricStorageBindingUnplaced, body: seam_create_body(csrf: "wrong")).status == 403
             && release_refused.status == 503 && string_contains(s: release_refused.body, pattern: "readback-not-demanded")
             && release_admitted.status == 409
         }
@@ -340,32 +312,32 @@ test fn seam_csrf_and_release_are_held_to_the_same_law() -> Bool {
 }
 
 test fn seam_browser_supplied_terms_are_refused() -> Bool {
-  match witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
-    SessionRefused { cause: _ } => false
-    SessionMinted { session } => {
+  match test.claim.request_authentication_witness.witness_mint_session(expires_at: "2026-09-25T01:00:00Z") {
+    gunbc.auth.session.SessionRefused { cause: _ } => false
+    gunbc.auth.session.SessionMinted { session } => {
       let good_path = seam_security(session: session, header: seam_tailnet_login, readback: seam_matching_readback(observed_at: seam_observed_at), decided_at: seam_decided_at)
       let with_image = "\{\"csrf_token\":\"csrf-1\",\"idempotency_key\":\"seam-request-1\",\"profile\":\"2cpu-4gib\",\"image\":\"sha256:browser\"\}"
       let with_expiry = "\{\"csrf_token\":\"csrf-1\",\"idempotency_key\":\"seam-request-1\",\"expires_at\":\"2027-01-01T00:00:00Z\"\}"
-      seam_create(security: good_path, owner: session, store: FabricStorageBindingUnplaced, body: with_image).status == 400
-        && seam_create(security: good_path, owner: session, store: FabricStorageBindingUnplaced, body: with_expiry).status == 400
+      seam_create(security: good_path, owner: session, store: gunbc.fabric.fabric_storage_client.FabricStorageBindingUnplaced, body: with_image).status == 400
+        && seam_create(security: good_path, owner: session, store: gunbc.fabric.fabric_storage_client.FabricStorageBindingUnplaced, body: with_expiry).status == 400
     }
   }
 }
 
-fn seam_selects_an_allocation_write(sel: RouteSelection<RoadmapServeHandler>) -> Bool {
+fn seam_selects_an_allocation_write(sel: extdeps.http.server.RouteSelection<gunbc.roadmap.roadmap_serve.RoadmapServeHandler>) -> Bool {
   match sel {
-    SelectedDynamic { handler: h, params: _ } => h == AllocationCreateHandler || h == AllocationReleaseHandler
-    SelectedStatic { route: _ } => false
-    MethodNotAllowed { allowed: _ } => false
-    NoRouteMatched => false
+    extdeps.http.server.SelectedDynamic { handler: h, params: _ } => h == gunbc.roadmap.roadmap_serve.AllocationCreateHandler || h == gunbc.roadmap.roadmap_serve.AllocationReleaseHandler
+    extdeps.http.server.SelectedStatic { route: _ } => false
+    extdeps.http.server.MethodNotAllowed { allowed: _ } => false
+    extdeps.http.server.NoRouteMatched => false
   }
 }
 
 test fn seam_both_allocation_writes_are_mounted() -> Bool {
-  match roadmap_serve_route_table_build() {
-    ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => false
-    ServedRouteTableBuilt { table: t } =>
-      seam_selects_an_allocation_write(sel: serve_select_route(table: t, method: POST, path: "/allocations"))
-        && seam_selects_an_allocation_write(sel: serve_select_route(table: t, method: POST, path: "/allocations/seam-request-1/release"))
+  match gunbc.roadmap.roadmap_serve.roadmap_serve_route_table_build() {
+    extdeps.http.server.ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => false
+    extdeps.http.server.ServedRouteTableBuilt { table: t } =>
+      seam_selects_an_allocation_write(sel: extdeps.http.server.serve_select_route(table: t, method: extdeps.ietf.http_semantics.POST, path: "/allocations"))
+        && seam_selects_an_allocation_write(sel: extdeps.http.server.serve_select_route(table: t, method: extdeps.ietf.http_semantics.POST, path: "/allocations/seam-request-1/release"))
   }
 }

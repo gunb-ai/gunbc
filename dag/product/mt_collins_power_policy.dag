@@ -1,117 +1,88 @@
 module product.mt_collins_power_policy
 
-import std.types { List, NonEmptyStr }
-import std.decl_ref { decl_ref }
-import std.pareto { HigherIsBetter }
-import extdeps.external_authority { CitedToAuthority, TranscribedUncited }
-import extdeps.cpu.ampere { ampere_altra_classic_rev_a1_datasheet_authority }
-import std.decision {
-  DecisionVariable,
-  ContextParameter,
-  DecisionConstraint,
-  ObjectiveTerm,
-  ObjectiveMeasure,
-  ChoiceDomain,
-  DecisionSubject,
-  ObjectiveTermSensitivity,
-  SensitivityUnestablished,
-  ConstraintDisposition,
-  ConstraintUnestablished,
-  ParameterDisposition,
-  ParameterUnestablished,
-  DecisionAssessment,
-  DecisionStanding,
-  mint_settled_policy,
-  accept_settled_policy,
-  SettledPolicyAcceptance,
-  PhysicalModelPopulation,
-  PhysicalModelEstablished,
-  CausalModelPopulation,
-  CausalModelUnestablished,
+
+data var_socket_power_cap: std.decision.DecisionVariable = std.decision.DecisionVariable {
+  identity: std.decl_ref.decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "var_socket_power_cap"),
 }
 
-data var_socket_power_cap: DecisionVariable = DecisionVariable {
-  identity: decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "var_socket_power_cap"),
+data var_powered_chassis_count: std.decision.DecisionVariable = std.decision.DecisionVariable {
+  identity: std.decl_ref.decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "var_powered_chassis_count"),
 }
 
-data var_powered_chassis_count: DecisionVariable = DecisionVariable {
-  identity: decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "var_powered_chassis_count"),
+data param_workload_class: std.decision.ContextParameter = std.decision.ContextParameter {
+  identity: std.decl_ref.decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "param_workload_class"),
 }
 
-data param_workload_class: ContextParameter = ContextParameter {
-  identity: decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "param_workload_class"),
+data param_installed_hardware: std.decision.ContextParameter = std.decision.ContextParameter {
+  identity: std.decl_ref.decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "param_installed_hardware"),
 }
 
-data param_installed_hardware: ContextParameter = ContextParameter {
-  identity: decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "param_installed_hardware"),
+data param_electricity_tariff: std.decision.ContextParameter = std.decision.ContextParameter {
+  identity: std.decl_ref.decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "param_electricity_tariff"),
 }
 
-data param_electricity_tariff: ContextParameter = ContextParameter {
-  identity: decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "param_electricity_tariff"),
+data param_thermal_region: std.decision.ContextParameter = std.decision.ContextParameter {
+  identity: std.decl_ref.decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "param_thermal_region"),
 }
 
-data param_thermal_region: ContextParameter = ContextParameter {
-  identity: decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "param_thermal_region"),
+data constraint_site_rack_power: std.decision.DecisionConstraint = std.decision.DecisionConstraint {
+  identity: std.decl_ref.decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "constraint_site_rack_power"),
 }
 
-data constraint_site_rack_power: DecisionConstraint = DecisionConstraint {
-  identity: decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "constraint_site_rack_power"),
+data constraint_available_chassis: std.decision.DecisionConstraint = std.decision.DecisionConstraint {
+  identity: std.decl_ref.decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "constraint_available_chassis"),
 }
 
-data constraint_available_chassis: DecisionConstraint = DecisionConstraint {
-  identity: decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "constraint_available_chassis"),
+data constraint_min_service_capacity: std.decision.DecisionConstraint = std.decision.DecisionConstraint {
+  identity: std.decl_ref.decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "constraint_min_service_capacity"),
 }
 
-data constraint_min_service_capacity: DecisionConstraint = DecisionConstraint {
-  identity: decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "constraint_min_service_capacity"),
+data constraint_hardware_cap_range: std.decision.DecisionConstraint = std.decision.DecisionConstraint {
+  identity: std.decl_ref.decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "constraint_hardware_cap_range"),
 }
 
-data constraint_hardware_cap_range: DecisionConstraint = DecisionConstraint {
-  identity: decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "constraint_hardware_cap_range"),
-}
-
-data term_platform_power: ObjectiveTerm = ObjectiveTerm {
-  identity: decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "term_platform_power"),
-  ground: TranscribedUncited {
-    read_obligation: "cite platform/fan/PSU wall-draw decomposition; PowerAssumedOnly / unread memory is not an observed 0 W" as NonEmptyStr,
+data term_platform_power: std.decision.ObjectiveTerm = std.decision.ObjectiveTerm {
+  identity: std.decl_ref.decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "term_platform_power"),
+  ground: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "cite platform/fan/PSU wall-draw decomposition; PowerAssumedOnly / unread memory is not an observed 0 W" as std.types.NonEmptyStr,
   },
 }
 
-data term_service_capacity: ObjectiveTerm = ObjectiveTerm {
-  identity: decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "term_service_capacity"),
-  ground: CitedToAuthority { authority: ampere_altra_classic_rev_a1_datasheet_authority },
+data term_service_capacity: std.decision.ObjectiveTerm = std.decision.ObjectiveTerm {
+  identity: std.decl_ref.decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "term_service_capacity"),
+  ground: extdeps.external_authority.CitedToAuthority { authority: extdeps.cpu.ampere.ampere_altra_classic_rev_a1_datasheet_authority },
 }
 
-data term_fan_power: ObjectiveTerm = ObjectiveTerm {
-  identity: decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "term_fan_power"),
-  ground: TranscribedUncited {
-    read_obligation: "cite BMC fan curve against temperature or type the fleet-observed coupling receipt; fan power is in the physical model and absent from the declared objective" as NonEmptyStr,
+data term_fan_power: std.decision.ObjectiveTerm = std.decision.ObjectiveTerm {
+  identity: std.decl_ref.decl_ref(module_path: "product.mt_collins_power_policy", decl_name: "term_fan_power"),
+  ground: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "cite BMC fan curve against temperature or type the fleet-observed coupling receipt; fan power is in the physical model and absent from the declared objective" as std.types.NonEmptyStr,
   },
 }
 
-data objective_max_capacity_under_site_power: ObjectiveMeasure = ObjectiveMeasure {
-  identity: decl_ref(
+data objective_max_capacity_under_site_power: std.decision.ObjectiveMeasure = std.decision.ObjectiveMeasure {
+  identity: std.decl_ref.decl_ref(
     module_path: "product.mt_collins_power_policy",
     decl_name: "objective_max_capacity_under_site_power",
   ),
-  goal: HigherIsBetter,
+  goal: std.pareto.HigherIsBetter,
   terms: [term_service_capacity, term_platform_power],
 }
 
-data mt_collins_power_choice_domain: ChoiceDomain = ChoiceDomain {
-  identity: decl_ref(
+data mt_collins_power_choice_domain: std.decision.ChoiceDomain = std.decision.ChoiceDomain {
+  identity: std.decl_ref.decl_ref(
     module_path: "product.mt_collins_power_policy",
     decl_name: "mt_collins_power_choice_domain",
   ),
   variables: [var_socket_power_cap, var_powered_chassis_count],
 }
 
-data mt_collins_power_policy_subject: DecisionSubject = DecisionSubject {
-  identity: decl_ref(
+data mt_collins_power_policy_subject: std.decision.DecisionSubject = std.decision.DecisionSubject {
+  identity: std.decl_ref.decl_ref(
     module_path: "product.mt_collins_power_policy",
     decl_name: "mt_collins_power_policy_subject",
   ),
-  question: "which admitted socket-power-cap and active-chassis policy should the Mt. Collins deployment use within its declared workload and site constraints" as NonEmptyStr,
+  question: "which admitted socket-power-cap and active-chassis policy should the Mt. Collins deployment use within its declared workload and site constraints" as std.types.NonEmptyStr,
   parameters: [
     param_workload_class,
     param_installed_hardware,
@@ -128,32 +99,32 @@ data mt_collins_power_policy_subject: DecisionSubject = DecisionSubject {
   choice_domain: mt_collins_power_choice_domain,
 }
 
-data available_chassis_confirm_obligation: NonEmptyStr = "available chassis count must be bound from the held-unit census before settlement; a figure authored in this module is not that census" as NonEmptyStr
+data available_chassis_confirm_obligation: std.types.NonEmptyStr = "available chassis count must be bound from the held-unit census before settlement; a figure authored in this module is not that census" as std.types.NonEmptyStr
 
-data obligation_memory_population_unread: NonEmptyStr = "JOIN strategy.mt_collins_power power_standing PowerAssumedOnly: product.node_power_envelope node_draw refuses while MemoryPopulationEvidence is PopulationModuleUnread — host-side per-slot memory census required before any derived wall figure may close platform-power cells" as NonEmptyStr
+data obligation_memory_population_unread: std.types.NonEmptyStr = "JOIN strategy.mt_collins_power power_standing PowerAssumedOnly: product.node_power_envelope node_draw refuses while MemoryPopulationEvidence is PopulationModuleUnread — host-side per-slot memory census required before any derived wall figure may close platform-power cells" as std.types.NonEmptyStr
 
-data obligation_bmc_power_cap_sweep: NonEmptyStr = "controlled workload and BMC power-cap sweep reading actual wall draw and ACHIEVED frequency across the hardware-supported socket-power-cap range; TDP and cubic fits over rounded SKU ratings are withdrawn and must not close these cells" as NonEmptyStr
+data obligation_bmc_power_cap_sweep: std.types.NonEmptyStr = "controlled workload and BMC power-cap sweep reading actual wall draw and ACHIEVED frequency across the hardware-supported socket-power-cap range; TDP and cubic fits over rounded SKU ratings are withdrawn and must not close these cells" as std.types.NonEmptyStr
 
-data obligation_chassis_policy_measurement: NonEmptyStr = "measure or derive how powered_chassis_count jointly with socket_power_cap moves service capacity and platform power under the site/rack power limit and the twenty available chassis" as NonEmptyStr
+data obligation_chassis_policy_measurement: std.types.NonEmptyStr = "measure or derive how powered_chassis_count jointly with socket_power_cap moves service capacity and platform power under the site/rack power limit and the twenty available chassis" as std.types.NonEmptyStr
 
-fn mt_collins_power_sensitivities() -> List<ObjectiveTermSensitivity> {
+fn mt_collins_power_sensitivities() -> std.types.List<std.decision.ObjectiveTermSensitivity> {
   [
-    SensitivityUnestablished {
+    std.decision.SensitivityUnestablished {
       term: term_platform_power.identity,
       variable: var_socket_power_cap.identity,
       obligation: obligation_bmc_power_cap_sweep,
     },
-    SensitivityUnestablished {
+    std.decision.SensitivityUnestablished {
       term: term_platform_power.identity,
       variable: var_powered_chassis_count.identity,
       obligation: obligation_chassis_policy_measurement,
     },
-    SensitivityUnestablished {
+    std.decision.SensitivityUnestablished {
       term: term_service_capacity.identity,
       variable: var_socket_power_cap.identity,
       obligation: obligation_bmc_power_cap_sweep,
     },
-    SensitivityUnestablished {
+    std.decision.SensitivityUnestablished {
       term: term_service_capacity.identity,
       variable: var_powered_chassis_count.identity,
       obligation: obligation_chassis_policy_measurement,
@@ -161,63 +132,63 @@ fn mt_collins_power_sensitivities() -> List<ObjectiveTermSensitivity> {
   ]
 }
 
-fn mt_collins_power_constraints() -> List<ConstraintDisposition> {
+fn mt_collins_power_constraints() -> std.types.List<std.decision.ConstraintDisposition> {
   [
-    ConstraintUnestablished {
+    std.decision.ConstraintUnestablished {
       constraint: constraint_site_rack_power.identity,
-      obligation: "site/rack power limit must be bound from the live electrical plan once strategy.mt_collins_power can derive rather than assume node wall draw" as NonEmptyStr,
+      obligation: "site/rack power limit must be bound from the live electrical plan once strategy.mt_collins_power can derive rather than assume node wall draw" as std.types.NonEmptyStr,
     },
-    ConstraintUnestablished {
+    std.decision.ConstraintUnestablished {
       constraint: constraint_available_chassis.identity,
       obligation: available_chassis_confirm_obligation,
     },
-    ConstraintUnestablished {
+    std.decision.ConstraintUnestablished {
       constraint: constraint_min_service_capacity.identity,
-      obligation: "minimum admitted service capacity has no grounded threshold yet for this deployment" as NonEmptyStr,
+      obligation: "minimum admitted service capacity has no grounded threshold yet for this deployment" as std.types.NonEmptyStr,
     },
-    ConstraintUnestablished {
+    std.decision.ConstraintUnestablished {
       constraint: constraint_hardware_cap_range.identity,
-      obligation: "hardware-supported socket power-cap range must come from the BMC/SCP surface for the installed Q80-30 build, not from SKU TDP tables" as NonEmptyStr,
+      obligation: "hardware-supported socket power-cap range must come from the BMC/SCP surface for the installed Q80-30 build, not from SKU TDP tables" as std.types.NonEmptyStr,
     },
   ]
 }
 
-fn mt_collins_power_parameters() -> List<ParameterDisposition> {
+fn mt_collins_power_parameters() -> std.types.List<std.decision.ParameterDisposition> {
   [
-    ParameterUnestablished {
+    std.decision.ParameterUnestablished {
       parameter: param_workload_class.identity,
-      obligation: "workload class for the controlled sweep is not yet named" as NonEmptyStr,
+      obligation: "workload class for the controlled sweep is not yet named" as std.types.NonEmptyStr,
     },
-    ParameterUnestablished {
+    std.decision.ParameterUnestablished {
       parameter: param_installed_hardware.identity,
       obligation: obligation_memory_population_unread,
     },
-    ParameterUnestablished {
+    std.decision.ParameterUnestablished {
       parameter: param_electricity_tariff.identity,
-      obligation: "electricity tariff is a context parameter for this subject and is unbound; it does not substitute for the capacity-under-power objective" as NonEmptyStr,
+      obligation: "electricity tariff is a context parameter for this subject and is unbound; it does not substitute for the capacity-under-power objective" as std.types.NonEmptyStr,
     },
-    ParameterUnestablished {
+    std.decision.ParameterUnestablished {
       parameter: param_thermal_region.identity,
-      obligation: "thermal region for the deployment site is unbound" as NonEmptyStr,
+      obligation: "thermal region for the deployment site is unbound" as std.types.NonEmptyStr,
     },
   ]
 }
 
-fn mt_collins_physical_model() -> PhysicalModelPopulation {
-  PhysicalModelEstablished {
+fn mt_collins_physical_model() -> std.decision.PhysicalModelPopulation {
+  std.decision.PhysicalModelEstablished {
     terms: [term_service_capacity.identity, term_platform_power.identity, term_fan_power.identity],
   }
 }
 
-fn mt_collins_causal_model() -> CausalModelPopulation {
-  CausalModelUnestablished {
+fn mt_collins_causal_model() -> std.decision.CausalModelPopulation {
+  std.decision.CausalModelUnestablished {
     subject: mt_collins_power_policy_subject.identity,
-    read_obligation: "establish vendor-documented BMC fan-curve coupling in extdeps or a gunbc-layer fleet observation receipt; the .dag import graph is not the causal authority" as NonEmptyStr,
+    read_obligation: "establish vendor-documented BMC fan-curve coupling in extdeps or a gunbc-layer fleet observation receipt; the .dag import graph is not the causal authority" as std.types.NonEmptyStr,
   }
 }
 
-fn mt_collins_power_assessment() -> DecisionAssessment {
-  DecisionAssessment {
+fn mt_collins_power_assessment() -> std.decision.DecisionAssessment {
+  std.decision.DecisionAssessment {
     subject: mt_collins_power_policy_subject,
     sensitivities: mt_collins_power_sensitivities(),
     constraints: mt_collins_power_constraints(),
@@ -229,10 +200,10 @@ fn mt_collins_power_assessment() -> DecisionAssessment {
   }
 }
 
-fn mt_collins_power_policy_standing() -> DecisionStanding {
-  mint_settled_policy(assessment: mt_collins_power_assessment())
+fn mt_collins_power_policy_standing() -> std.decision.DecisionStanding {
+  std.decision.mint_settled_policy(assessment: mt_collins_power_assessment())
 }
 
-fn mt_collins_power_policy_acceptance() -> SettledPolicyAcceptance {
-  accept_settled_policy(standing: mt_collins_power_policy_standing())
+fn mt_collins_power_policy_acceptance() -> std.decision.SettledPolicyAcceptance {
+  std.decision.accept_settled_policy(standing: mt_collins_power_policy_standing())
 }

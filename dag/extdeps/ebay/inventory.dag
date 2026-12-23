@@ -1,39 +1,26 @@
 module extdeps.ebay.inventory
-import std.types { Bearer }
 
-import std.types { NonEmptyStr, AuthScheme }
-import extdeps.currency.currency { CurrencyCode }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.coverage { CoverageClosureEntry, CoverageClosureFact }
-import extdeps.ebay.ebay { production_api_base, MarketplaceEnum }
-import extdeps.ebay.errors { EbayErrorShape }
-import extdeps.ebay.inventory_contracts { condition_wire_contract, format_type_wire_contract }
-import extdeps.ietf.http_semantics { HttpMethod }
-import std.resources { Network }
-import extdeps.transports.rest { RestResult }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "developer.ebay.com/api-docs/sell/inventory/resources/methods"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ebay.inventory",
       decl_name: "ebay.Inventory",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data inventory_api_contract_version: NonEmptyStr = "1.18.5"
+data inventory_api_contract_version: std.types.NonEmptyStr = "1.18.5"
 
 type ConditionEnum
   = New
@@ -128,7 +115,7 @@ fn parse_format_type(raw: String) -> FormatTypeEnum? {
 
 type EbayAmount {
   value: String
-  currency: CurrencyCode
+  currency: extdeps.currency.currency.CurrencyCode
 }
 
 type ShipToLocationAvailability {
@@ -140,7 +127,7 @@ type InventoryItemAvailability {
 }
 
 type InventoryItemProduct {
-  title: NonEmptyStr
+  title: std.types.NonEmptyStr
   description: String?
   aspects: Json?
   imageUrls: List<String>?
@@ -153,7 +140,7 @@ type InventoryItem {
   product: InventoryItemProduct?
 }
 
-data structural_coverage_gap_inventory_item_response_residual: List<CoverageClosureEntry> = [
+data structural_coverage_gap_inventory_item_response_residual: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "InventoryItem" },
@@ -174,14 +161,14 @@ data structural_coverage_gap_inventory_item_response_residual: List<CoverageClos
 ]
 
 type InventoryItemWithSkuLocaleGroupid {
-  sku: NonEmptyStr
+  sku: std.types.NonEmptyStr
   locale: String?
   condition: ConditionEnum?
   availability: InventoryItemAvailability?
   product: InventoryItemProduct?
 }
 
-data structural_coverage_gap_inventory_item_row_residual: List<CoverageClosureEntry> = [
+data structural_coverage_gap_inventory_item_row_residual: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "InventoryItemWithSkuLocaleGroupid" },
@@ -210,7 +197,7 @@ type PricingSummary {
   price: EbayAmount
 }
 
-data structural_coverage_gap_pricing_summary_residual: List<CoverageClosureEntry> = [
+data structural_coverage_gap_pricing_summary_residual: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "PricingSummary" },
@@ -226,12 +213,12 @@ data structural_coverage_gap_pricing_summary_residual: List<CoverageClosureEntry
 ]
 
 type ListingPolicies {
-  fulfillmentPolicyId: NonEmptyStr
-  paymentPolicyId: NonEmptyStr
-  returnPolicyId: NonEmptyStr
+  fulfillmentPolicyId: std.types.NonEmptyStr
+  paymentPolicyId: std.types.NonEmptyStr
+  returnPolicyId: std.types.NonEmptyStr
 }
 
-data structural_coverage_gap_listing_policies_residual: List<CoverageClosureEntry> = [
+data structural_coverage_gap_listing_policies_residual: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "ListingPolicies" },
@@ -246,8 +233,8 @@ data structural_coverage_gap_listing_policies_residual: List<CoverageClosureEntr
 ]
 
 type EbayOfferDetailsWithKeys {
-  sku: NonEmptyStr
-  marketplaceId: MarketplaceEnum
+  sku: std.types.NonEmptyStr
+  marketplaceId: extdeps.ebay.ebay.MarketplaceEnum
   format: FormatTypeEnum
   availableQuantity: Int?
   categoryId: String?
@@ -258,7 +245,7 @@ type EbayOfferDetailsWithKeys {
   merchantLocationKey: String?
 }
 
-data structural_coverage_gap_offer_details_residual: List<CoverageClosureEntry> = [
+data structural_coverage_gap_offer_details_residual: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "EbayOfferDetailsWithKeys" },
@@ -279,26 +266,26 @@ data structural_coverage_gap_offer_details_residual: List<CoverageClosureEntry> 
 ]
 
 type OfferResponse {
-  offerId: NonEmptyStr
+  offerId: std.types.NonEmptyStr
   warnings: Json?
 }
 
 type PublishResponse {
-  listingId: NonEmptyStr
+  listingId: std.types.NonEmptyStr
   warnings: Json?
 }
 
 type EbayOfferDetailsWithAll {
-  offerId: NonEmptyStr
-  sku: NonEmptyStr?
-  marketplaceId: MarketplaceEnum?
+  offerId: std.types.NonEmptyStr
+  sku: std.types.NonEmptyStr?
+  marketplaceId: extdeps.ebay.ebay.MarketplaceEnum?
   format: FormatTypeEnum?
   availableQuantity: Int?
   pricingSummary: PricingSummary?
   listing: Json?
 }
 
-data structural_coverage_gap_offer_row_residual: List<CoverageClosureEntry> = [
+data structural_coverage_gap_offer_row_residual: List<extdeps.coverage.CoverageClosureEntry> = [
   {
     facts: [
       Subject { path: "EbayOfferDetailsWithAll" },
@@ -331,17 +318,17 @@ data default_inventory_items_limit: Int = 25
 
 service ebay.Inventory {
   config {
-    endpoint: production_api_base
-    auth: Bearer
+    endpoint: extdeps.ebay.ebay.production_api_base
+    auth: std.types.Bearer
     auth_input: access_token
   }
 
   operation CreateOrReplaceInventoryItem {
-    requires Network
+    requires std.resources.Network
     input {
       access_token: Secret
-      sku: NonEmptyStr
-      content_language: NonEmptyStr
+      sku: std.types.NonEmptyStr
+      content_language: std.types.NonEmptyStr
       item: InventoryItem
     }
     output {
@@ -357,22 +344,22 @@ service ebay.Inventory {
     response {
       200 => BaseResponse
       201 => BaseResponse
-      400 => EbayErrorShape
-      401 => EbayErrorShape
-      403 => EbayErrorShape
-      429 => EbayErrorShape
-      5xx => EbayErrorShape
+      400 => extdeps.ebay.errors.EbayErrorShape
+      401 => extdeps.ebay.errors.EbayErrorShape
+      403 => extdeps.ebay.errors.EbayErrorShape
+      429 => extdeps.ebay.errors.EbayErrorShape
+      5xx => extdeps.ebay.errors.EbayErrorShape
     }
   }
 
   operation GetInventoryItem {
-    requires Network
+    requires std.resources.Network
     input {
       access_token: Secret
-      sku: NonEmptyStr
+      sku: std.types.NonEmptyStr
     }
     output {
-      item_sku: NonEmptyStr from "sku"
+      item_sku: std.types.NonEmptyStr from "sku"
     }
     readonly
     transport rest {
@@ -381,14 +368,14 @@ service ebay.Inventory {
     }
     response {
       200 => InventoryItemWithSkuLocaleGroupid
-      401 => EbayErrorShape
-      404 => EbayErrorShape
-      5xx => EbayErrorShape
+      401 => extdeps.ebay.errors.EbayErrorShape
+      404 => extdeps.ebay.errors.EbayErrorShape
+      5xx => extdeps.ebay.errors.EbayErrorShape
     }
   }
 
   operation GetInventoryItems {
-    requires Network
+    requires std.resources.Network
     input {
       access_token: Secret
       limit: Int = default_inventory_items_limit
@@ -406,21 +393,21 @@ service ebay.Inventory {
     }
     response {
       200 => InventoryItemsWithTotal
-      400 => EbayErrorShape
-      401 => EbayErrorShape
-      5xx => EbayErrorShape
+      400 => extdeps.ebay.errors.EbayErrorShape
+      401 => extdeps.ebay.errors.EbayErrorShape
+      5xx => extdeps.ebay.errors.EbayErrorShape
     }
   }
 
   operation CreateOffer {
-    requires Network
+    requires std.resources.Network
     input {
       access_token: Secret
-      content_language: NonEmptyStr
+      content_language: std.types.NonEmptyStr
       offer: EbayOfferDetailsWithKeys
     }
     output {
-      offer_id: NonEmptyStr from "offerId"
+      offer_id: std.types.NonEmptyStr from "offerId"
     }
     transport rest {
       method: POST,
@@ -430,19 +417,19 @@ service ebay.Inventory {
     }
     response {
       201 => OfferResponse
-      400 => EbayErrorShape
-      401 => EbayErrorShape
-      403 => EbayErrorShape
-      409 => EbayErrorShape
-      5xx => EbayErrorShape
+      400 => extdeps.ebay.errors.EbayErrorShape
+      401 => extdeps.ebay.errors.EbayErrorShape
+      403 => extdeps.ebay.errors.EbayErrorShape
+      409 => extdeps.ebay.errors.EbayErrorShape
+      5xx => extdeps.ebay.errors.EbayErrorShape
     }
   }
 
   operation GetOffers {
-    requires Network
+    requires std.resources.Network
     input {
       access_token: Secret
-      sku: NonEmptyStr
+      sku: std.types.NonEmptyStr
     }
     output {
       total: Int from "total"
@@ -455,21 +442,21 @@ service ebay.Inventory {
     }
     response {
       200 => Offers
-      400 => EbayErrorShape
-      401 => EbayErrorShape
-      404 => EbayErrorShape
-      5xx => EbayErrorShape
+      400 => extdeps.ebay.errors.EbayErrorShape
+      401 => extdeps.ebay.errors.EbayErrorShape
+      404 => extdeps.ebay.errors.EbayErrorShape
+      5xx => extdeps.ebay.errors.EbayErrorShape
     }
   }
 
   operation PublishOffer {
-    requires Network
+    requires std.resources.Network
     input {
       access_token: Secret
-      offer_id: NonEmptyStr
+      offer_id: std.types.NonEmptyStr
     }
     output {
-      listing_id: NonEmptyStr from "listingId"
+      listing_id: std.types.NonEmptyStr from "listingId"
     }
     transport rest {
       method: POST,
@@ -477,10 +464,10 @@ service ebay.Inventory {
     }
     response {
       200 => PublishResponse
-      400 => EbayErrorShape
-      401 => EbayErrorShape
-      404 => EbayErrorShape
-      5xx => EbayErrorShape
+      400 => extdeps.ebay.errors.EbayErrorShape
+      401 => extdeps.ebay.errors.EbayErrorShape
+      404 => extdeps.ebay.errors.EbayErrorShape
+      5xx => extdeps.ebay.errors.EbayErrorShape
     }
   }
 }

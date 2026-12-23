@@ -1,17 +1,5 @@
 module v2.test.claim.normalize.service_declaration_lowering
 
-import v2.compiler.normalize { normalize, normalize_census }
-import v2.compiler.normalized_tree { CensusTree, NormalizedTree, census_tree_binding_source }
-import v2.compiler.symbol_index_fill { symbol_index_fill_module_roots }
-import v2.test.claim.parse.supplied_token_stream_support { supplied_stream_matches_tokenize, supplied_stream_parse }
-import v2.std.compilers.lexing { Token, TokenStream, token_stream_new }
-import v2.std.symbol_index { SymbolIndex, empty_symbol_index, symbol_index_lookup }
-import v2.std.diagnostic { Accepted, Diagnostic, Diagnostics, NonEmptyDiagnostics, Outcome, Rejected, Some, bind_outcome, diagnostics_fatal_reason }
-import std.optional { Absent, Present }
-import v2.std.integer { Int }
-import v2.std.node { Node, Symbol, symbol_intern_lexeme }
-import v2.std.text { String }
-import std.algebra { Cons, Empty, FreeMonoid, fold_list }
 
 data posix_service_source: String = "module m\nservice a.P {\n  operation R {\n    output { o: Int = 1 }\n    readonly\n    transport shell {}\n  }\n}\n"
 
@@ -19,45 +7,45 @@ data shared_prefix_source: String = "module m\nservice s.F {\n  operation R {}\n
 
 data repeated_input_source: String = "module m\nservice S {\n  operation Op {\n    input { x: Int }\n    input { y: Int }\n  }\n}\n"
 
-fn census_of_stream(tokens: TokenStream) -> Outcome<CensusTree> {
-  bind_outcome(o: supplied_stream_parse(tokens: tokens), f: fn(tree) { normalize_census(parse_tree: tree) })
+fn census_of_stream(tokens: v2.std.compilers.lexing.TokenStream) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.CensusTree> {
+  v2.std.diagnostic.bind_outcome(o: v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: tokens), f: fn(tree) { v2.compiler.normalize.normalize_census(parse_tree: tree) })
 }
 
-fn full_of_stream(tokens: TokenStream) -> Outcome<NormalizedTree> {
-  bind_outcome(o: supplied_stream_parse(tokens: tokens), f: fn(tree) { normalize(parse_tree: tree) })
+fn full_of_stream(tokens: v2.std.compilers.lexing.TokenStream) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
+  v2.std.diagnostic.bind_outcome(o: v2.test.claim.parse.supplied_token_stream_support.supplied_stream_parse(tokens: tokens), f: fn(tree) { v2.compiler.normalize.normalize(parse_tree: tree) })
 }
 
 data repeated_operation_source: String = "module m\nservice S {\n  operation Op {}\n  operation Op {}\n}\n"
 
-fn index_of(t: CensusTree) -> SymbolIndex {
-  symbol_index_fill_module_roots(index: empty_symbol_index(), roots: Cons { head: census_tree_binding_source(t: t), tail: Empty })
+fn index_of(t: v2.compiler.normalized_tree.CensusTree) -> v2.std.symbol_index.SymbolIndex {
+  v2.compiler.symbol_index_fill.symbol_index_fill_module_roots(index: v2.std.symbol_index.empty_symbol_index(), roots: std.algebra.Cons { head: v2.compiler.normalized_tree.census_tree_binding_source(t: t), tail: std.algebra.Empty })
 }
 
-fn declares_at(index: SymbolIndex, path: FreeMonoid<String>) -> Bool {
-  match symbol_index_lookup(
+fn declares_at(index: v2.std.symbol_index.SymbolIndex, path: std.algebra.FreeMonoid<String>) -> Bool {
+  match v2.std.symbol_index.symbol_index_lookup(
     index: index,
-    qualified_path: Cons { head: ^m, tail: path |> map(s => symbol_intern_lexeme(lexeme: s)) }
+    qualified_path: (std.algebra.Cons { head: ^m, tail: path |> map(s => v2.std.node.symbol_intern_lexeme(lexeme: s)) })
   ) {
-    Absent => false
-    Present { value: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
-fn declares(index: SymbolIndex, service: String, member: String) -> Bool {
-  match symbol_index_lookup(
+fn declares(index: v2.std.symbol_index.SymbolIndex, service: String, member: String) -> Bool {
+  match v2.std.symbol_index.symbol_index_lookup(
     index: index,
-    qualified_path: Cons { head: ^m, tail: Cons { head: symbol_intern_lexeme(lexeme: service), tail: Cons { head: symbol_intern_lexeme(lexeme: member), tail: Empty } } }
+    qualified_path: (std.algebra.Cons { head: ^m, tail: (std.algebra.Cons { head: v2.std.node.symbol_intern_lexeme(lexeme: service), tail: (std.algebra.Cons { head: v2.std.node.symbol_intern_lexeme(lexeme: member), tail: std.algebra.Empty }) }) })
   ) {
-    Absent => false
-    Present { value: _ } => true
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
-fn reason_count(d: Diagnostics, reason: Symbol) -> Int {
+fn reason_count(d: v2.std.diagnostic.Diagnostics, reason: v2.std.node.Symbol) -> Int {
   match d {
     None => 0
-    Some { diagnostics: ne } =>
-      fold_list(
+    v2.std.diagnostic.Some { diagnostics: ne } =>
+      std.algebra.fold_list(
         xs: ne.tail,
         empty: if ne.head.reason == reason { 1 } else { 0 },
         cons: fn(n, x) { if x.reason == reason { n + 1 } else { n } }
@@ -65,30 +53,30 @@ fn reason_count(d: Diagnostics, reason: Symbol) -> Int {
   }
 }
 
-fn carries(ne: NonEmptyDiagnostics, reason: Symbol) -> Bool {
-  reason_count(d: Some { diagnostics: ne }, reason: reason) > 0
+fn carries(ne: v2.std.diagnostic.NonEmptyDiagnostics, reason: v2.std.node.Symbol) -> Bool {
+  reason_count(d: v2.std.diagnostic.Some { diagnostics: ne }, reason: reason) > 0
 }
 
-fn sdl_posix_census() -> Outcome<CensusTree> {
+fn sdl_posix_census() -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.CensusTree> {
   census_of_stream(tokens: posix_service_stream())
 }
 
-fn sdl_shared_prefix_census() -> Outcome<CensusTree> {
+fn sdl_shared_prefix_census() -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.CensusTree> {
   census_of_stream(tokens: shared_prefix_stream())
 }
 
 test fn census_admits_the_posix_service_and_indexes_its_operation_holds() -> Bool {
   match sdl_posix_census() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       declares_at(index: index_of(t: t), path: ["a", "P", "R"])
   }
 }
 
 test fn census_counts_realization_and_unmodeled_interface_apart_holds() -> Bool {
   match sdl_posix_census() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: _, diagnostics: d } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: d } =>
       (reason_count(d: d, reason: ^body_lowering_reason_realization_member_set_aside) == 0)
         && (reason_count(d: d, reason: ^body_lowering_reason_interface_member_unmodeled) == 0)
   }
@@ -96,15 +84,15 @@ test fn census_counts_realization_and_unmodeled_interface_apart_holds() -> Bool 
 
 test fn full_door_admits_a_service_whose_members_lower_holds() -> Bool {
   match full_of_stream(tokens: posix_service_stream()) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn two_services_sharing_a_prefix_admit_with_distinct_labels_holds() -> Bool {
   match sdl_shared_prefix_census() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } =>
       declares_at(index: index_of(t: t), path: ["s", "F", "R"])
         && declares_at(index: index_of(t: t), path: ["s", "E", "R"])
   }
@@ -112,175 +100,175 @@ test fn two_services_sharing_a_prefix_admit_with_distinct_labels_holds() -> Bool
 
 test fn a_repeated_input_block_refuses_located_RED() -> Bool {
   match census_of_stream(tokens: repeated_input_stream()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: r } => diagnostics_fatal_reason(d: r) == ^body_lowering_reason_service_io_block_repeated
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^body_lowering_reason_service_io_block_repeated
   }
 }
 
-fn posix_service_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^service_lowering_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^service_lowering_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "service", file: ^service_lowering_probe, start: 9, end: 16 },
-    Token { class: ^dag_token_ident, lexeme: "a", file: ^service_lowering_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^service_lowering_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_ident, lexeme: "P", file: ^service_lowering_probe, start: 19, end: 20 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 21, end: 22 },
-    Token { class: ^dag_token_ident, lexeme: "operation", file: ^service_lowering_probe, start: 25, end: 34 },
-    Token { class: ^dag_token_ident, lexeme: "R", file: ^service_lowering_probe, start: 35, end: 36 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 37, end: 38 },
-    Token { class: ^dag_token_ident, lexeme: "output", file: ^service_lowering_probe, start: 43, end: 49 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 50, end: 51 },
-    Token { class: ^dag_token_ident, lexeme: "o", file: ^service_lowering_probe, start: 52, end: 53 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^service_lowering_probe, start: 53, end: 54 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^service_lowering_probe, start: 55, end: 58 },
-    Token { class: ^dag_token_eq, lexeme: "=", file: ^service_lowering_probe, start: 59, end: 60 },
-    Token { class: ^dag_token_int_literal, lexeme: "1", file: ^service_lowering_probe, start: 61, end: 62 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 63, end: 64 },
-    Token { class: ^dag_token_ident, lexeme: "readonly", file: ^service_lowering_probe, start: 69, end: 77 },
-    Token { class: ^dag_token_ident, lexeme: "transport", file: ^service_lowering_probe, start: 82, end: 91 },
-    Token { class: ^dag_token_ident, lexeme: "shell", file: ^service_lowering_probe, start: 92, end: 97 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 98, end: 99 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 99, end: 100 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 103, end: 104 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 105, end: 106 }
+fn posix_service_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^service_lowering_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^service_lowering_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "service", file: ^service_lowering_probe, start: 9, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "a", file: ^service_lowering_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^service_lowering_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "P", file: ^service_lowering_probe, start: 19, end: 20 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 21, end: 22 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "operation", file: ^service_lowering_probe, start: 25, end: 34 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "R", file: ^service_lowering_probe, start: 35, end: 36 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 37, end: 38 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "output", file: ^service_lowering_probe, start: 43, end: 49 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 50, end: 51 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "o", file: ^service_lowering_probe, start: 52, end: 53 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^service_lowering_probe, start: 53, end: 54 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^service_lowering_probe, start: 55, end: 58 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_eq, lexeme: "=", file: ^service_lowering_probe, start: 59, end: 60 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_int_literal, lexeme: "1", file: ^service_lowering_probe, start: 61, end: 62 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 63, end: 64 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "readonly", file: ^service_lowering_probe, start: 69, end: 77 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "transport", file: ^service_lowering_probe, start: 82, end: 91 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "shell", file: ^service_lowering_probe, start: 92, end: 97 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 98, end: 99 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 99, end: 100 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 103, end: 104 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 105, end: 106 }
   ])
 }
 
 test fn posix_service_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: posix_service_source, file: ^service_lowering_probe, supplied: posix_service_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: posix_service_source, file: ^service_lowering_probe, supplied: posix_service_stream())
 }
 
-fn shared_prefix_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^service_lowering_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^service_lowering_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "service", file: ^service_lowering_probe, start: 9, end: 16 },
-    Token { class: ^dag_token_ident, lexeme: "s", file: ^service_lowering_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^service_lowering_probe, start: 18, end: 19 },
-    Token { class: ^dag_token_ident, lexeme: "F", file: ^service_lowering_probe, start: 19, end: 20 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 21, end: 22 },
-    Token { class: ^dag_token_ident, lexeme: "operation", file: ^service_lowering_probe, start: 25, end: 34 },
-    Token { class: ^dag_token_ident, lexeme: "R", file: ^service_lowering_probe, start: 35, end: 36 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 37, end: 38 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 38, end: 39 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 40, end: 41 },
-    Token { class: ^dag_token_ident, lexeme: "service", file: ^service_lowering_probe, start: 42, end: 49 },
-    Token { class: ^dag_token_ident, lexeme: "s", file: ^service_lowering_probe, start: 50, end: 51 },
-    Token { class: ^dag_token_dot, lexeme: ".", file: ^service_lowering_probe, start: 51, end: 52 },
-    Token { class: ^dag_token_ident, lexeme: "E", file: ^service_lowering_probe, start: 52, end: 53 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 54, end: 55 },
-    Token { class: ^dag_token_ident, lexeme: "operation", file: ^service_lowering_probe, start: 58, end: 67 },
-    Token { class: ^dag_token_ident, lexeme: "R", file: ^service_lowering_probe, start: 68, end: 69 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 70, end: 71 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 71, end: 72 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 73, end: 74 }
+fn shared_prefix_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^service_lowering_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^service_lowering_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "service", file: ^service_lowering_probe, start: 9, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "s", file: ^service_lowering_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^service_lowering_probe, start: 18, end: 19 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "F", file: ^service_lowering_probe, start: 19, end: 20 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 21, end: 22 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "operation", file: ^service_lowering_probe, start: 25, end: 34 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "R", file: ^service_lowering_probe, start: 35, end: 36 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 37, end: 38 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 38, end: 39 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 40, end: 41 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "service", file: ^service_lowering_probe, start: 42, end: 49 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "s", file: ^service_lowering_probe, start: 50, end: 51 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_dot, lexeme: ".", file: ^service_lowering_probe, start: 51, end: 52 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "E", file: ^service_lowering_probe, start: 52, end: 53 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 54, end: 55 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "operation", file: ^service_lowering_probe, start: 58, end: 67 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "R", file: ^service_lowering_probe, start: 68, end: 69 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 70, end: 71 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 71, end: 72 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 73, end: 74 }
   ])
 }
 
 test fn shared_prefix_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: shared_prefix_source, file: ^service_lowering_probe, supplied: shared_prefix_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: shared_prefix_source, file: ^service_lowering_probe, supplied: shared_prefix_stream())
 }
 
-fn repeated_input_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^service_lowering_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^service_lowering_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "service", file: ^service_lowering_probe, start: 9, end: 16 },
-    Token { class: ^dag_token_ident, lexeme: "S", file: ^service_lowering_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 19, end: 20 },
-    Token { class: ^dag_token_ident, lexeme: "operation", file: ^service_lowering_probe, start: 23, end: 32 },
-    Token { class: ^dag_token_ident, lexeme: "Op", file: ^service_lowering_probe, start: 33, end: 35 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 36, end: 37 },
-    Token { class: ^dag_token_ident, lexeme: "input", file: ^service_lowering_probe, start: 42, end: 47 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 48, end: 49 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^service_lowering_probe, start: 50, end: 51 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^service_lowering_probe, start: 51, end: 52 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^service_lowering_probe, start: 53, end: 56 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 57, end: 58 },
-    Token { class: ^dag_token_ident, lexeme: "input", file: ^service_lowering_probe, start: 63, end: 68 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 69, end: 70 },
-    Token { class: ^dag_token_ident, lexeme: "y", file: ^service_lowering_probe, start: 71, end: 72 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^service_lowering_probe, start: 72, end: 73 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^service_lowering_probe, start: 74, end: 77 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 78, end: 79 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 82, end: 83 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 84, end: 85 }
+fn repeated_input_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^service_lowering_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^service_lowering_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "service", file: ^service_lowering_probe, start: 9, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "S", file: ^service_lowering_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 19, end: 20 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "operation", file: ^service_lowering_probe, start: 23, end: 32 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Op", file: ^service_lowering_probe, start: 33, end: 35 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 36, end: 37 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "input", file: ^service_lowering_probe, start: 42, end: 47 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 48, end: 49 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^service_lowering_probe, start: 50, end: 51 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^service_lowering_probe, start: 51, end: 52 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^service_lowering_probe, start: 53, end: 56 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 57, end: 58 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "input", file: ^service_lowering_probe, start: 63, end: 68 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 69, end: 70 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "y", file: ^service_lowering_probe, start: 71, end: 72 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^service_lowering_probe, start: 72, end: 73 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^service_lowering_probe, start: 74, end: 77 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 78, end: 79 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 82, end: 83 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 84, end: 85 }
   ])
 }
 
 test fn repeated_input_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: repeated_input_source, file: ^service_lowering_probe, supplied: repeated_input_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: repeated_input_source, file: ^service_lowering_probe, supplied: repeated_input_stream())
 }
 
 test fn a_repeated_operation_name_refuses_located_RED() -> Bool {
   match census_of_stream(tokens: repeated_operation_stream()) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: r } => diagnostics_fatal_reason(d: r) == ^body_lowering_reason_service_operation_repeated
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.diagnostics_fatal_reason(d: r) == ^body_lowering_reason_service_operation_repeated
   }
 }
 
-fn repeated_operation_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^service_lowering_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^service_lowering_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "service", file: ^service_lowering_probe, start: 9, end: 16 },
-    Token { class: ^dag_token_ident, lexeme: "S", file: ^service_lowering_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 19, end: 20 },
-    Token { class: ^dag_token_ident, lexeme: "operation", file: ^service_lowering_probe, start: 23, end: 32 },
-    Token { class: ^dag_token_ident, lexeme: "Op", file: ^service_lowering_probe, start: 33, end: 35 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 36, end: 37 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 37, end: 38 },
-    Token { class: ^dag_token_ident, lexeme: "operation", file: ^service_lowering_probe, start: 41, end: 50 },
-    Token { class: ^dag_token_ident, lexeme: "Op", file: ^service_lowering_probe, start: 51, end: 53 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 54, end: 55 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 55, end: 56 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 57, end: 58 }
+fn repeated_operation_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^service_lowering_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^service_lowering_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "service", file: ^service_lowering_probe, start: 9, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "S", file: ^service_lowering_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 19, end: 20 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "operation", file: ^service_lowering_probe, start: 23, end: 32 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Op", file: ^service_lowering_probe, start: 33, end: 35 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 36, end: 37 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 37, end: 38 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "operation", file: ^service_lowering_probe, start: 41, end: 50 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Op", file: ^service_lowering_probe, start: 51, end: 53 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 54, end: 55 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 55, end: 56 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 57, end: 58 }
   ])
 }
 
 test fn repeated_operation_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: repeated_operation_source, file: ^service_lowering_probe, supplied: repeated_operation_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: repeated_operation_source, file: ^service_lowering_probe, supplied: repeated_operation_stream())
 }
 
 data single_input_source: String = "module m\nservice S {\n  operation Op {\n    input { x: Int }\n  }\n}\n"
 
-fn single_input_stream() -> TokenStream {
-  token_stream_new(all: [
-    Token { class: ^dag_token_kw_module, lexeme: "module", file: ^service_lowering_probe, start: 0, end: 6 },
-    Token { class: ^dag_token_ident, lexeme: "m", file: ^service_lowering_probe, start: 7, end: 8 },
-    Token { class: ^dag_token_ident, lexeme: "service", file: ^service_lowering_probe, start: 9, end: 16 },
-    Token { class: ^dag_token_ident, lexeme: "S", file: ^service_lowering_probe, start: 17, end: 18 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 19, end: 20 },
-    Token { class: ^dag_token_ident, lexeme: "operation", file: ^service_lowering_probe, start: 23, end: 32 },
-    Token { class: ^dag_token_ident, lexeme: "Op", file: ^service_lowering_probe, start: 33, end: 35 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 36, end: 37 },
-    Token { class: ^dag_token_ident, lexeme: "input", file: ^service_lowering_probe, start: 42, end: 47 },
-    Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 48, end: 49 },
-    Token { class: ^dag_token_ident, lexeme: "x", file: ^service_lowering_probe, start: 50, end: 51 },
-    Token { class: ^dag_token_colon, lexeme: ":", file: ^service_lowering_probe, start: 51, end: 52 },
-    Token { class: ^dag_token_ident, lexeme: "Int", file: ^service_lowering_probe, start: 53, end: 56 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 57, end: 58 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 61, end: 62 },
-    Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 63, end: 64 }
+fn single_input_stream() -> v2.std.compilers.lexing.TokenStream {
+  v2.std.compilers.lexing.token_stream_new(all: [
+    v2.std.compilers.lexing.Token { class: ^dag_token_kw_module, lexeme: "module", file: ^service_lowering_probe, start: 0, end: 6 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "m", file: ^service_lowering_probe, start: 7, end: 8 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "service", file: ^service_lowering_probe, start: 9, end: 16 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "S", file: ^service_lowering_probe, start: 17, end: 18 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 19, end: 20 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "operation", file: ^service_lowering_probe, start: 23, end: 32 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Op", file: ^service_lowering_probe, start: 33, end: 35 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 36, end: 37 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "input", file: ^service_lowering_probe, start: 42, end: 47 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_lbrace, lexeme: "{", file: ^service_lowering_probe, start: 48, end: 49 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "x", file: ^service_lowering_probe, start: 50, end: 51 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_colon, lexeme: ":", file: ^service_lowering_probe, start: 51, end: 52 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_ident, lexeme: "Int", file: ^service_lowering_probe, start: 53, end: 56 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 57, end: 58 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 61, end: 62 },
+    v2.std.compilers.lexing.Token { class: ^dag_token_rbrace, lexeme: "}", file: ^service_lowering_probe, start: 63, end: 64 }
   ])
 }
 
 test fn single_input_stream_is_what_tokenize_produces_holds() -> Bool {
-  supplied_stream_matches_tokenize(text: single_input_source, file: ^service_lowering_probe, supplied: single_input_stream())
+  v2.test.claim.parse.supplied_token_stream_support.supplied_stream_matches_tokenize(text: single_input_source, file: ^service_lowering_probe, supplied: single_input_stream())
 }
 
-fn indexes(index: SymbolIndex, path: FreeMonoid<Symbol>) -> Bool {
-  match symbol_index_lookup(index: index, qualified_path: path) {
-    Absent => false
-    Present { value: _ } => true
+fn indexes(index: v2.std.symbol_index.SymbolIndex, path: std.algebra.FreeMonoid<v2.std.node.Symbol>) -> Bool {
+  match v2.std.symbol_index.symbol_index_lookup(index: index, qualified_path: path) {
+    std.optional.Absent => false
+    std.optional.Present { value: _ } => true
   }
 }
 
-fn single_input_index_holds(check: fn(SymbolIndex) -> Bool) -> Bool {
+fn single_input_index_holds(check: fn(v2.std.symbol_index.SymbolIndex) -> Bool) -> Bool {
   match census_of_stream(tokens: single_input_stream()) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: t, diagnostics: _ } => check(index_of(t: t))
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } => check(index_of(t: t))
   }
 }
 
@@ -290,12 +278,12 @@ test fn a_single_input_operation_is_admitted_and_indexed_holds() -> Bool {
 
 test fn an_operation_input_field_is_indexed_under_its_parameter_holds() -> Bool {
   single_input_index_holds(check: fn(index) {
-    indexes(index: index, path: Cons { head: ^m, tail: Cons { head: symbol_intern_lexeme(lexeme: "S"), tail: Cons { head: symbol_intern_lexeme(lexeme: "Op"), tail: Cons { head: ^operation_input, tail: Cons { head: symbol_intern_lexeme(lexeme: "x"), tail: Empty } } } } })
+    indexes(index: index, path: std.algebra.Cons { head: ^m, tail: std.algebra.Cons { head: v2.std.node.symbol_intern_lexeme(lexeme: "S"), tail: std.algebra.Cons { head: v2.std.node.symbol_intern_lexeme(lexeme: "Op"), tail: std.algebra.Cons { head: ^operation_input, tail: std.algebra.Cons { head: v2.std.node.symbol_intern_lexeme(lexeme: "x"), tail: std.algebra.Empty } } } } })
   })
 }
 
 test fn an_operation_input_field_is_not_indexed_at_the_operation_holds() -> Bool {
   single_input_index_holds(check: fn(index) {
-    !indexes(index: index, path: Cons { head: ^m, tail: Cons { head: symbol_intern_lexeme(lexeme: "S"), tail: Cons { head: symbol_intern_lexeme(lexeme: "Op"), tail: Cons { head: symbol_intern_lexeme(lexeme: "x"), tail: Empty } } } })
+    !indexes(index: index, path: std.algebra.Cons { head: ^m, tail: std.algebra.Cons { head: v2.std.node.symbol_intern_lexeme(lexeme: "S"), tail: std.algebra.Cons { head: v2.std.node.symbol_intern_lexeme(lexeme: "Op"), tail: std.algebra.Cons { head: v2.std.node.symbol_intern_lexeme(lexeme: "x"), tail: std.algebra.Empty } } } })
   })
 }

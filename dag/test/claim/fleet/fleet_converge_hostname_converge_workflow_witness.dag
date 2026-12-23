@@ -1,113 +1,90 @@
 module test.claim.fleet.fleet_converge_hostname_converge_workflow_witness
 
-import std.types { Bool, List, String }
-import std.algebra { string_contains }
-import std.optional { Absent, Present }
-import v2.std.diagnostic { outcome_accepted_value, outcome_accepted_values }
-import extdeps.github.actions { DispatchInput, InputString, Job, Step }
-import gunbc.fleet.fleet_converge_workflow {
-  FleetConvergeYamlGenerated,
-  FleetConvergeYamlGenerationRefused,
-  fleet_converge_dispatch_inputs,
-  fleet_converge_hostname_converge_job,
-  fleet_converge_jobs,
-  fleet_converge_workflow_of,
-  fleet_converge_subject_host_input_name,
-  fleet_converge_yml_after_dispatch_input_capacity,
-}
-import gunbc.host.host_hostname_converge {
-  hostname_converge_act_adopt_value,
-  hostname_converge_act_converge_value,
-  hostname_converge_act_input_name,
-  hostname_converge_act_rollback_value,
-  hostname_converge_mode,
-}
-import test.claim.fleet.fleet_converge_hostname_converge_emitter_witness { hostname_converge_job_id, step_if_text }
 
-fn emitted_jobs() -> List<Job> {
-  match outcome_accepted_values(fleet_converge_jobs()) {
-    Present { value: jobs } => jobs
-    Absent => []
+fn emitted_jobs() -> std.types.List<extdeps.github.actions.Job> {
+  match v2.std.diagnostic.outcome_accepted_values(gunbc.fleet.fleet_converge_workflow.fleet_converge_jobs()) {
+    std.optional.Present { value: jobs } => jobs
+    std.optional.Absent => []
   }
 }
 
 test fn the_workflow_carries_exactly_the_constructed_job() -> Bool {
-  let carried = filter(emitted_jobs(), j => j.id == hostname_converge_job_id)
+  let carried = filter(emitted_jobs(), j => j.id == test.claim.fleet.fleet_converge_hostname_converge_emitter_witness.hostname_converge_job_id)
   length(carried) == 1
-    && all(carried, j => match outcome_accepted_value(fleet_converge_hostname_converge_job()) {
-         Present { value: built } => j == built
-         Absent => false
+    && all(carried, j => match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_hostname_converge_job()) {
+         std.optional.Present { value: built } => j == built
+         std.optional.Absent => false
        })
 }
 
-fn act_word_comparisons() -> List<String> {
+fn act_word_comparisons() -> std.types.List<String> {
   map(
     [
-      hostname_converge_act_converge_value,
-      hostname_converge_act_rollback_value,
-      hostname_converge_act_adopt_value,
+      gunbc.host.host_hostname_converge.hostname_converge_act_converge_value,
+      gunbc.host.host_hostname_converge.hostname_converge_act_rollback_value,
+      gunbc.host.host_hostname_converge.hostname_converge_act_adopt_value,
     ],
     w => join(
-      ["github.event.inputs.", hostname_converge_act_input_name as String, " == '", w as String, "'"],
+      ["github.event.inputs.", gunbc.host.host_hostname_converge.hostname_converge_act_input_name as String, " == '", w as String, "'"],
       "",
     ),
   )
 }
 
-fn step_allows_our_word_only_under_the_mode(step: Step) -> Bool {
-  let text = step_if_text(step: step)
-  let compares_our_word = any(act_word_comparisons(), c => string_contains(s: text, pattern: c))
-  !compares_our_word || string_contains(s: text, pattern: hostname_converge_mode as String)
+fn step_allows_our_word_only_under_the_mode(step: extdeps.github.actions.Step) -> Bool {
+  let text = test.claim.fleet.fleet_converge_hostname_converge_emitter_witness.step_if_text(step: step)
+  let compares_our_word = any(act_word_comparisons(), c => std.algebra.string_contains(s: text, pattern: c))
+  !compares_our_word || std.algebra.string_contains(s: text, pattern: gunbc.host.host_hostname_converge.hostname_converge_mode as String)
 }
 
-fn job_allows_our_words_only_under_the_mode(job: Job) -> Bool {
+fn job_allows_our_words_only_under_the_mode(job: extdeps.github.actions.Job) -> Bool {
   all(job.steps, st => step_allows_our_word_only_under_the_mode(step: st))
 }
 
 test fn no_word_of_ours_unlocks_a_step_where_the_mode_is_not_required() -> Bool {
-  let raw = fleet_converge_jobs()
+  let raw = gunbc.fleet.fleet_converge_workflow.fleet_converge_jobs()
   let jobs = emitted_jobs()
   length(jobs) == length(raw)
     && all(jobs, j => job_allows_our_words_only_under_the_mode(job: j))
-    && count(filter(jobs, j => j.id == hostname_converge_job_id)) == 1
+    && count(filter(jobs, j => j.id == test.claim.fleet.fleet_converge_hostname_converge_emitter_witness.hostname_converge_job_id)) == 1
 }
 
 test fn a_roster_of_twenty_six_makes_the_emitter_refuse_and_name_the_rows() -> Bool {
   let over = concat(
-    fleet_converge_dispatch_inputs,
+    gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_inputs,
     [
-      DispatchInput {
+      extdeps.github.actions.DispatchInput {
         name: "the_row_that_broke_the_file" as String,
         description: none,
         required: false,
         default: none,
-        type: InputString,
+        type: extdeps.github.actions.InputString,
       },
     ],
   )
-  match outcome_accepted_value(fleet_converge_workflow_of()) {
-    Absent => false
-    Present { value: wf } => match fleet_converge_yml_after_dispatch_input_capacity(inputs: over, wf: wf) {
-      FleetConvergeYamlGenerationRefused { reason: r } =>
-        string_contains(s: r, pattern: "the_row_that_broke_the_file")
-          && string_contains(s: r, pattern: "workflow_dispatch_max_inputs")
-          && string_contains(s: r, pattern: "EVERY mode")
-      FleetConvergeYamlGenerated { content: _ } => false
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_of()) {
+    std.optional.Absent => false
+    std.optional.Present { value: wf } => match gunbc.fleet.fleet_converge_workflow.fleet_converge_yml_after_dispatch_input_capacity(inputs: over, wf: wf) {
+      gunbc.fleet.fleet_converge_workflow.FleetConvergeYamlGenerationRefused { reason: r } =>
+        std.algebra.string_contains(s: r, pattern: "the_row_that_broke_the_file")
+          && std.algebra.string_contains(s: r, pattern: "workflow_dispatch_max_inputs")
+          && std.algebra.string_contains(s: r, pattern: "EVERY mode")
+      gunbc.fleet.fleet_converge_workflow.FleetConvergeYamlGenerated { content: _ } => false
     }
   }
 }
 
 test fn the_declared_roster_is_admitted_and_still_emits_the_mode() -> Bool {
-  match outcome_accepted_value(fleet_converge_workflow_of()) {
-    Absent => false
-    Present { value: wf } => match fleet_converge_yml_after_dispatch_input_capacity(inputs: fleet_converge_dispatch_inputs, wf: wf) {
-        FleetConvergeYamlGenerationRefused { reason: _ } => false
-        FleetConvergeYamlGenerated { content: c } =>
-          string_contains(s: c, pattern: "hostname-converge")
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_of()) {
+    std.optional.Absent => false
+    std.optional.Present { value: wf } => match gunbc.fleet.fleet_converge_workflow.fleet_converge_yml_after_dispatch_input_capacity(inputs: gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_inputs, wf: wf) {
+        gunbc.fleet.fleet_converge_workflow.FleetConvergeYamlGenerationRefused { reason: _ } => false
+        gunbc.fleet.fleet_converge_workflow.FleetConvergeYamlGenerated { content: c } =>
+          std.algebra.string_contains(s: c, pattern: "hostname-converge")
       }
   }
 }
 
 test fn the_subject_group_field_is_a_row_the_workflow_declares() -> Bool {
-  any(fleet_converge_dispatch_inputs, r => r.name == (fleet_converge_subject_host_input_name as String))
+  any(gunbc.fleet.fleet_converge_workflow.fleet_converge_dispatch_inputs, r => r.name == (gunbc.fleet.fleet_converge_workflow.fleet_converge_subject_host_input_name as String))
 }

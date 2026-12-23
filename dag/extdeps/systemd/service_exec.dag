@@ -1,52 +1,40 @@
 module extdeps.systemd.service_exec
 
-import std.types { String, NonEmptyStr, List, Bool, Int }
-import std.optional { Optional, Present, Absent }
-import std.algebra { list_find_first, list_append }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
-import extdeps.exec.command { ArgvCommand, argv_words }
-import extdeps.posix.shell_command_language { PosixShellNameAdmitted, PosixShellNameRefused, admit_posix_shell_name }
-import extdeps.posix.sh_invocation {
-  PosixShOperandPart, PosixShOperandText, PosixShOperandVariable,
-  PosixShExecWithOperandReady, PosixShExecWithOperandRefused, posix_sh_exec_with_operand_command,
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#Environment%20Variables%20Set%20or%20Propagated%20by%20the%20Service%20Manager"
   }
 }
 
-data systemd_service_command_lines_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data systemd_service_command_lines_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/latest/systemd.service.html#Command%20lines"
   }
 }
 
-data systemd_service_exec_prefixes_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data systemd_service_exec_prefixes_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/255/systemd.service.html#Command%20lines"
   }
 }
 
-data systemd_exec_process_exit_codes_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data systemd_exec_process_exit_codes_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.freedesktop.org/software/systemd/man/255/systemd.exec.html#Process%20Exit%20Codes"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.systemd.service_exec",
       decl_name: "ServiceStopVariable",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -59,12 +47,12 @@ type ServiceStopVariable
   | ExitCodeVariable
   | ExitStatusVariable
 
-fn service_stop_variable_name(variable: ServiceStopVariable) -> NonEmptyStr {
+fn service_stop_variable_name(variable: ServiceStopVariable) -> std.types.NonEmptyStr {
   match variable {
-    InvocationIdVariable => "INVOCATION_ID" as NonEmptyStr
-    ServiceResultVariable => "SERVICE_RESULT" as NonEmptyStr
-    ExitCodeVariable => "EXIT_CODE" as NonEmptyStr
-    ExitStatusVariable => "EXIT_STATUS" as NonEmptyStr
+    InvocationIdVariable => "INVOCATION_ID" as std.types.NonEmptyStr
+    ServiceResultVariable => "SERVICE_RESULT" as std.types.NonEmptyStr
+    ExitCodeVariable => "EXIT_CODE" as std.types.NonEmptyStr
+    ExitStatusVariable => "EXIT_STATUS" as std.types.NonEmptyStr
   }
 }
 
@@ -151,36 +139,36 @@ fn exec_literal_admissible(text: String) -> Bool {
 }
 
 type ExecCommandLineRendering
-  = ExecCommandLineRendered { line: NonEmptyStr }
-  | ExecCommandLineRefused { reason: NonEmptyStr }
+  = ExecCommandLineRendered { line: std.types.NonEmptyStr }
+  | ExecCommandLineRefused { reason: std.types.NonEmptyStr }
 
-fn exec_command_line(command: ArgvCommand) -> ExecCommandLineRendering {
-  let words = argv_words(command: command)
+fn exec_command_line(command: extdeps.exec.command.ArgvCommand) -> ExecCommandLineRendering {
+  let words = extdeps.exec.command.argv_words(command: command)
   let refused = words |> filter(w => !exec_literal_admissible(text: w))
   match refused.first() {
-    Present { value: bad } =>
-      ExecCommandLineRefused { reason: join(["argv word carries a character systemd would read as syntax: ", bad], "") as NonEmptyStr }
-    Absent => ExecCommandLineRendered { line: join(words, " ") as NonEmptyStr }
+    std.optional.Present { value: bad } =>
+      ExecCommandLineRefused { reason: join(["argv word carries a character systemd would read as syntax: ", bad], "") as std.types.NonEmptyStr }
+    std.optional.Absent => ExecCommandLineRendered { line: join(words, " ") as std.types.NonEmptyStr }
   }
 }
 
-fn exec_command_line_with_environment(command: ArgvCommand, environment: List<NonEmptyStr>) -> ExecCommandLineRendering {
-  exec_words_line_with_environment(words: argv_words(command: command), environment: environment)
+fn exec_command_line_with_environment(command: extdeps.exec.command.ArgvCommand, environment: std.types.List<std.types.NonEmptyStr>) -> ExecCommandLineRendering {
+  exec_words_line_with_environment(words: extdeps.exec.command.argv_words(command: command), environment: environment)
 }
 
-fn exec_words_line_with_environment(words: List<String>, environment: List<NonEmptyStr>) -> ExecCommandLineRendering {
+fn exec_words_line_with_environment(words: std.types.List<String>, environment: std.types.List<std.types.NonEmptyStr>) -> ExecCommandLineRendering {
   let refused = words |> filter(w => !exec_literal_admissible(text: w) && !exec_word_is_environment_reference(word: w, environment: environment))
   match refused.first() {
-    Present { value: bad } =>
-      ExecCommandLineRefused { reason: join(["argv word carries a character systemd would read as syntax: ", bad], "") as NonEmptyStr }
-    Absent => match words.first() {
-      Absent => ExecCommandLineRefused { reason: "an empty argv has no program" as NonEmptyStr }
-      Present { value: _ } => ExecCommandLineRendered { line: join(words, " ") as NonEmptyStr }
+    std.optional.Present { value: bad } =>
+      ExecCommandLineRefused { reason: join(["argv word carries a character systemd would read as syntax: ", bad], "") as std.types.NonEmptyStr }
+    std.optional.Absent => match words.first() {
+      std.optional.Absent => ExecCommandLineRefused { reason: "an empty argv has no program" as std.types.NonEmptyStr }
+      std.optional.Present { value: _ } => ExecCommandLineRendered { line: join(words, " ") as std.types.NonEmptyStr }
     }
   }
 }
 
-fn exec_word_is_environment_reference(word: String, environment: List<NonEmptyStr>) -> Bool {
+fn exec_word_is_environment_reference(word: String, environment: std.types.List<std.types.NonEmptyStr>) -> Bool {
   let stripped = fold(environment, init: word, f: (acc, name) => replace(acc, join(["$", "{", name as String, "}"], ""), ""))
   stripped != word && exec_literal_admissible(text: stripped)
 }
@@ -190,8 +178,8 @@ data exec_full_privileges_prefix: String = "+"
 data exec_no_substitution_prefix: String = ":"
 
 type ExecStopOperandScan
-  = ExecStopOperandScanning { parts: List<PosixShOperandPart> }
-  | ExecStopOperandScanRefused { reason: NonEmptyStr }
+  = ExecStopOperandScanning { parts: std.types.List<extdeps.posix.sh_invocation.PosixShOperandPart> }
+  | ExecStopOperandScanRefused { reason: std.types.NonEmptyStr }
 
 fn exec_stop_operand_step(acc: ExecStopOperandScan, part: ExecWordPart) -> ExecStopOperandScan {
   match acc {
@@ -200,35 +188,35 @@ fn exec_stop_operand_step(acc: ExecStopOperandScan, part: ExecWordPart) -> ExecS
       match part {
         ExecLiteral { text } =>
           if exec_literal_admissible(text: text) {
-            ExecStopOperandScanning { parts: list_append(left: parts, right: [PosixShOperandText { text: text }]) }
+            ExecStopOperandScanning { parts: std.algebra.list_append(left: parts, right: [extdeps.posix.sh_invocation.PosixShOperandText { text: text }]) }
           } else {
-            ExecStopOperandScanRefused { reason: join(["command-line literal carries a character systemd would read as syntax: ", text], "") as NonEmptyStr }
+            ExecStopOperandScanRefused { reason: join(["command-line literal carries a character systemd would read as syntax: ", text], "") as std.types.NonEmptyStr }
           }
         ExecVariable { variable } =>
-          match admit_posix_shell_name(spelling: service_stop_variable_name(variable: variable) as String) {
-            PosixShellNameAdmitted { name } => ExecStopOperandScanning { parts: list_append(left: parts, right: [PosixShOperandVariable { name: name }]) }
-            PosixShellNameRefused { spelling } => ExecStopOperandScanRefused { reason: join(["stop variable is not a shell name: ", spelling], "") as NonEmptyStr }
+          match extdeps.posix.shell_command_language.admit_posix_shell_name(spelling: service_stop_variable_name(variable: variable) as String) {
+            extdeps.posix.shell_command_language.PosixShellNameAdmitted { name } => ExecStopOperandScanning { parts: std.algebra.list_append(left: parts, right: [extdeps.posix.sh_invocation.PosixShOperandVariable { name: name }]) }
+            extdeps.posix.shell_command_language.PosixShellNameRefused { spelling } => ExecStopOperandScanRefused { reason: join(["stop variable is not a shell name: ", spelling], "") as std.types.NonEmptyStr }
           }
       }
   }
 }
 
 type ExecStopOperandCommand
-  = ExecStopOperandCommandReady { command: ArgvCommand }
-  | ExecStopOperandCommandRefused { reason: NonEmptyStr }
+  = ExecStopOperandCommandReady { command: extdeps.exec.command.ArgvCommand }
+  | ExecStopOperandCommandRefused { reason: std.types.NonEmptyStr }
 
-fn exec_stop_operand_command(command: List<String>, operand: List<ExecWordPart>) -> ExecStopOperandCommand {
+fn exec_stop_operand_command(command: std.types.List<String>, operand: std.types.List<ExecWordPart>) -> ExecStopOperandCommand {
   match fold(operand, init: ExecStopOperandScanning { parts: [] }, f: (acc, p) => exec_stop_operand_step(acc: acc, part: p)) {
     ExecStopOperandScanRefused { reason } => ExecStopOperandCommandRefused { reason: reason }
     ExecStopOperandScanning { parts } =>
-      match posix_sh_exec_with_operand_command(command: command, operand: parts) {
-        PosixShExecWithOperandRefused { reason } => ExecStopOperandCommandRefused { reason: reason }
-        PosixShExecWithOperandReady { command: sh } => ExecStopOperandCommandReady { command: sh }
+      match extdeps.posix.sh_invocation.posix_sh_exec_with_operand_command(command: command, operand: parts) {
+        extdeps.posix.sh_invocation.PosixShExecWithOperandRefused { reason } => ExecStopOperandCommandRefused { reason: reason }
+        extdeps.posix.sh_invocation.PosixShExecWithOperandReady { command: sh } => ExecStopOperandCommandReady { command: sh }
       }
   }
 }
 
-fn exec_stop_operand_command_line_full_privileges(command: List<String>, operand: List<ExecWordPart>) -> ExecCommandLineRendering {
+fn exec_stop_operand_command_line_full_privileges(command: std.types.List<String>, operand: std.types.List<ExecWordPart>) -> ExecCommandLineRendering {
   match exec_stop_operand_command(command: command, operand: operand) {
     ExecStopOperandCommandRefused { reason } => ExecCommandLineRefused { reason: reason }
     ExecStopOperandCommandReady { command: sh } => exec_command_line_unsubstituted_full_privileges(command: sh)
@@ -237,73 +225,73 @@ fn exec_stop_operand_command_line_full_privileges(command: List<String>, operand
 
 fn exec_unsubstituted_word(word: String) -> String? {
   if exec_literal_admissible(text: word) {
-    Present { value: word }
+    std.optional.Present { value: word }
   } else if string_contains(s: word, pattern: "'") || string_contains(s: word, pattern: "\\") || string_contains(s: word, pattern: "\n") || string_contains(s: word, pattern: "%") {
-    Absent
+    std.optional.Absent
   } else {
-    Present { value: join(["'", word, "'"], "") }
+    std.optional.Present { value: join(["'", word, "'"], "") }
   }
 }
 
-fn exec_command_line_unsubstituted_full_privileges(command: ArgvCommand) -> ExecCommandLineRendering {
-  let words = argv_words(command: command)
-  match words |> filter(w => match exec_unsubstituted_word(word: w) { Absent => true  Present { value: _ } => false }) |> first {
-    Present { value: bad } =>
-      ExecCommandLineRefused { reason: join(["argv word cannot be spelled to systemd even inside quotes: ", bad], "") as NonEmptyStr }
-    Absent =>
+fn exec_command_line_unsubstituted_full_privileges(command: extdeps.exec.command.ArgvCommand) -> ExecCommandLineRendering {
+  let words = extdeps.exec.command.argv_words(command: command)
+  match words |> filter(w => match exec_unsubstituted_word(word: w) { std.optional.Absent => true  std.optional.Present { value: _ } => false }) |> first {
+    std.optional.Present { value: bad } =>
+      ExecCommandLineRefused { reason: join(["argv word cannot be spelled to systemd even inside quotes: ", bad], "") as std.types.NonEmptyStr }
+    std.optional.Absent =>
       ExecCommandLineRendered {
-        line: join([exec_full_privileges_prefix, exec_no_substitution_prefix, join(words |> flat_map(w => match exec_unsubstituted_word(word: w) { Present { value: spelled } => [spelled]  Absent => [] as List<String> }), " ")], "") as NonEmptyStr,
+        line: join([exec_full_privileges_prefix, exec_no_substitution_prefix, join(words |> flat_map(w => match exec_unsubstituted_word(word: w) { std.optional.Present { value: spelled } => [spelled]  std.optional.Absent => [] as std.types.List<String> }), " ")], "") as std.types.NonEmptyStr,
       }
   }
 }
 
-type ExecSetupFailure = ExecSetupFailure { status: Int, name: NonEmptyStr }
+type ExecSetupFailure = ExecSetupFailure { status: Int, name: std.types.NonEmptyStr }
 
-data exec_setup_failures: List<ExecSetupFailure> = [
-  ExecSetupFailure { status: 200, name: "EXIT_CHDIR" as NonEmptyStr },
-  ExecSetupFailure { status: 201, name: "EXIT_NICE" as NonEmptyStr },
-  ExecSetupFailure { status: 202, name: "EXIT_FDS" as NonEmptyStr },
-  ExecSetupFailure { status: 203, name: "EXIT_EXEC" as NonEmptyStr },
-  ExecSetupFailure { status: 204, name: "EXIT_MEMORY" as NonEmptyStr },
-  ExecSetupFailure { status: 205, name: "EXIT_LIMITS" as NonEmptyStr },
-  ExecSetupFailure { status: 206, name: "EXIT_OOM_ADJUST" as NonEmptyStr },
-  ExecSetupFailure { status: 207, name: "EXIT_SIGNAL_MASK" as NonEmptyStr },
-  ExecSetupFailure { status: 208, name: "EXIT_STDIN" as NonEmptyStr },
-  ExecSetupFailure { status: 209, name: "EXIT_STDOUT" as NonEmptyStr },
-  ExecSetupFailure { status: 210, name: "EXIT_CHROOT" as NonEmptyStr },
-  ExecSetupFailure { status: 211, name: "EXIT_IOPRIO" as NonEmptyStr },
-  ExecSetupFailure { status: 212, name: "EXIT_TIMERSLACK" as NonEmptyStr },
-  ExecSetupFailure { status: 213, name: "EXIT_SECUREBITS" as NonEmptyStr },
-  ExecSetupFailure { status: 214, name: "EXIT_SETSCHEDULER" as NonEmptyStr },
-  ExecSetupFailure { status: 215, name: "EXIT_CPUAFFINITY" as NonEmptyStr },
-  ExecSetupFailure { status: 216, name: "EXIT_GROUP" as NonEmptyStr },
-  ExecSetupFailure { status: 217, name: "EXIT_USER" as NonEmptyStr },
-  ExecSetupFailure { status: 218, name: "EXIT_CAPABILITIES" as NonEmptyStr },
-  ExecSetupFailure { status: 219, name: "EXIT_CGROUP" as NonEmptyStr },
-  ExecSetupFailure { status: 220, name: "EXIT_SETSID" as NonEmptyStr },
-  ExecSetupFailure { status: 221, name: "EXIT_CONFIRM" as NonEmptyStr },
-  ExecSetupFailure { status: 222, name: "EXIT_STDERR" as NonEmptyStr },
-  ExecSetupFailure { status: 224, name: "EXIT_PAM" as NonEmptyStr },
-  ExecSetupFailure { status: 225, name: "EXIT_NETWORK" as NonEmptyStr },
-  ExecSetupFailure { status: 226, name: "EXIT_NAMESPACE" as NonEmptyStr },
-  ExecSetupFailure { status: 227, name: "EXIT_NO_NEW_PRIVILEGES" as NonEmptyStr },
-  ExecSetupFailure { status: 228, name: "EXIT_SECCOMP" as NonEmptyStr },
-  ExecSetupFailure { status: 229, name: "EXIT_SELINUX_CONTEXT" as NonEmptyStr },
-  ExecSetupFailure { status: 230, name: "EXIT_PERSONALITY" as NonEmptyStr },
-  ExecSetupFailure { status: 231, name: "EXIT_APPARMOR_PROFILE" as NonEmptyStr },
-  ExecSetupFailure { status: 232, name: "EXIT_ADDRESS_FAMILIES" as NonEmptyStr },
-  ExecSetupFailure { status: 233, name: "EXIT_RUNTIME_DIRECTORY" as NonEmptyStr },
-  ExecSetupFailure { status: 235, name: "EXIT_CHOWN" as NonEmptyStr },
-  ExecSetupFailure { status: 236, name: "EXIT_SMACK_PROCESS_LABEL" as NonEmptyStr },
-  ExecSetupFailure { status: 237, name: "EXIT_KEYRING" as NonEmptyStr },
-  ExecSetupFailure { status: 238, name: "EXIT_STATE_DIRECTORY" as NonEmptyStr },
-  ExecSetupFailure { status: 239, name: "EXIT_CACHE_DIRECTORY" as NonEmptyStr },
-  ExecSetupFailure { status: 240, name: "EXIT_LOGS_DIRECTORY" as NonEmptyStr },
-  ExecSetupFailure { status: 241, name: "EXIT_CONFIGURATION_DIRECTORY" as NonEmptyStr },
-  ExecSetupFailure { status: 242, name: "EXIT_NUMA_POLICY" as NonEmptyStr },
-  ExecSetupFailure { status: 243, name: "EXIT_CREDENTIALS" as NonEmptyStr },
+data exec_setup_failures: std.types.List<ExecSetupFailure> = [
+  ExecSetupFailure { status: 200, name: "EXIT_CHDIR" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 201, name: "EXIT_NICE" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 202, name: "EXIT_FDS" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 203, name: "EXIT_EXEC" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 204, name: "EXIT_MEMORY" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 205, name: "EXIT_LIMITS" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 206, name: "EXIT_OOM_ADJUST" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 207, name: "EXIT_SIGNAL_MASK" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 208, name: "EXIT_STDIN" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 209, name: "EXIT_STDOUT" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 210, name: "EXIT_CHROOT" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 211, name: "EXIT_IOPRIO" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 212, name: "EXIT_TIMERSLACK" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 213, name: "EXIT_SECUREBITS" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 214, name: "EXIT_SETSCHEDULER" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 215, name: "EXIT_CPUAFFINITY" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 216, name: "EXIT_GROUP" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 217, name: "EXIT_USER" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 218, name: "EXIT_CAPABILITIES" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 219, name: "EXIT_CGROUP" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 220, name: "EXIT_SETSID" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 221, name: "EXIT_CONFIRM" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 222, name: "EXIT_STDERR" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 224, name: "EXIT_PAM" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 225, name: "EXIT_NETWORK" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 226, name: "EXIT_NAMESPACE" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 227, name: "EXIT_NO_NEW_PRIVILEGES" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 228, name: "EXIT_SECCOMP" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 229, name: "EXIT_SELINUX_CONTEXT" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 230, name: "EXIT_PERSONALITY" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 231, name: "EXIT_APPARMOR_PROFILE" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 232, name: "EXIT_ADDRESS_FAMILIES" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 233, name: "EXIT_RUNTIME_DIRECTORY" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 235, name: "EXIT_CHOWN" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 236, name: "EXIT_SMACK_PROCESS_LABEL" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 237, name: "EXIT_KEYRING" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 238, name: "EXIT_STATE_DIRECTORY" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 239, name: "EXIT_CACHE_DIRECTORY" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 240, name: "EXIT_LOGS_DIRECTORY" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 241, name: "EXIT_CONFIGURATION_DIRECTORY" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 242, name: "EXIT_NUMA_POLICY" as std.types.NonEmptyStr },
+  ExecSetupFailure { status: 243, name: "EXIT_CREDENTIALS" as std.types.NonEmptyStr },
 ]
 
-fn exec_setup_failure_of_status(status: Int) -> Optional<ExecSetupFailure> {
-  list_find_first(xs: exec_setup_failures, predicate: fn(row) { row.status == status })
+fn exec_setup_failure_of_status(status: Int) -> std.optional.Optional<ExecSetupFailure> {
+  std.algebra.list_find_first(xs: exec_setup_failures, predicate: fn(row) { row.status == status })
 }

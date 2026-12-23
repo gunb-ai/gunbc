@@ -1,37 +1,28 @@
 module gunbc.local_tidy_spec
 
-import std.disposition { Disposition, Scaffold, RealizationDispatch }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import gunbc.commit_workflow {
-  LocalTidyCheck, LocalTidyWitnessCheck, LocalTidyCargoFmtCheck,
-  commit_gate_roster,
-  project_local_tidy_checks
-}
-import gunbc.instruments.rust_stage0_gates { rust_monolith_suffixes, path_is_rust_monolith }
 
-data local_tidy_checks: List<LocalTidyCheck> = project_local_tidy_checks(roster: commit_gate_roster)
+data local_tidy_checks: List<gunbc.commit_workflow.LocalTidyCheck> = gunbc.commit_workflow.project_local_tidy_checks(roster: gunbc.commit_workflow.commit_gate_roster)
 
-data githooks_pre_push_emit_scaffold: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data githooks_pre_push_emit_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.githooks.githooks_pre_push_emit",
     decl_name: "expected_githooks_pre_push_sh",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
-data generated_artifact_merge_driver_emit_scaffold: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data generated_artifact_merge_driver_emit_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.generated_artifact_merge_driver",
     decl_name: "expected_generated_artifact_merge_driver_sh",
-    field: WholeDeclaration
+    field: std.decl_ref.WholeDeclaration
   }
 }
 
 fn layer_root_glob_prefixes() -> List<String> {
-  map(witness_layer_roots, r => concat(r, "/*"))
+  map(gunbc.ci.ci_layer_roots.witness_layer_roots, r => concat(r, "/*"))
 }
 
 fn suffix_to_glob_pattern(suffix: String) -> String {
@@ -50,13 +41,13 @@ fn doc_reachability_trigger_globs() -> List<String> {
 }
 
 fn cargo_fmt_trigger_globs() -> List<String> {
-  map(rust_monolith_suffixes(), s => suffix_to_glob_pattern(suffix: s))
+  map(gunbc.instruments.rust_stage0_gates.rust_monolith_suffixes(), s => suffix_to_glob_pattern(suffix: s))
 }
 
-fn local_tidy_trigger_globs(check: LocalTidyCheck) -> List<String> {
+fn local_tidy_trigger_globs(check: gunbc.commit_workflow.LocalTidyCheck) -> List<String> {
   match check {
-    LocalTidyWitnessCheck { entry: _, check_fns: _ } => doc_reachability_trigger_globs()
-    LocalTidyCargoFmtCheck => cargo_fmt_trigger_globs()
+    gunbc.commit_workflow.LocalTidyWitnessCheck { entry: _, check_fns: _ } => doc_reachability_trigger_globs()
+    gunbc.commit_workflow.LocalTidyCargoFmtCheck => cargo_fmt_trigger_globs()
   }
 }
 
@@ -72,10 +63,10 @@ fn local_tidy_path_matches_glob(path: String, glob: String) -> Bool {
   }
 }
 
-fn local_tidy_path_matches_trigger(path: String, check: LocalTidyCheck) -> Bool {
+fn local_tidy_path_matches_trigger(path: String, check: gunbc.commit_workflow.LocalTidyCheck) -> Bool {
   match check {
-    LocalTidyCargoFmtCheck => path_is_rust_monolith(path: path)
-    LocalTidyWitnessCheck { entry: _, check_fns: _ } => any(
+    gunbc.commit_workflow.LocalTidyCargoFmtCheck => gunbc.instruments.rust_stage0_gates.path_is_rust_monolith(path: path)
+    gunbc.commit_workflow.LocalTidyWitnessCheck { entry: _, check_fns: _ } => any(
       local_tidy_trigger_globs(check: check),
       g => local_tidy_path_matches_glob(path: path, glob: g)
     )

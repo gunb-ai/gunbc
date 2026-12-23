@@ -1,8 +1,5 @@
 module gunbc.fleet.fleet_fan_tach_expectation
 
-import std.types { Bool, Int, List, NonEmptyStr }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_3598aa }
 
 type FanHeaderRole
   = ProcessorCoolerHeader
@@ -13,34 +10,34 @@ type FanHeaderTachExpectation
   | TachNotExpected
 
 type FanHeaderExpectationRow {
-  header: NonEmptyStr
+  header: std.types.NonEmptyStr
   expectation: FanHeaderTachExpectation
 }
 
 type HostFanTachExpectation {
-  host: HostIdentity
-  headers: List<FanHeaderExpectationRow>
+  host: product.host_identity.HostIdentity
+  headers: std.types.List<FanHeaderExpectationRow>
 }
 
-fn cooler_tach_expected(header: NonEmptyStr) -> FanHeaderExpectationRow {
+fn cooler_tach_expected(header: std.types.NonEmptyStr) -> FanHeaderExpectationRow {
   FanHeaderExpectationRow {
     header: header,
     expectation: TachExpected { role: ProcessorCoolerHeader },
   }
 }
 
-fn chassis_tach_expected(header: NonEmptyStr) -> FanHeaderExpectationRow {
+fn chassis_tach_expected(header: std.types.NonEmptyStr) -> FanHeaderExpectationRow {
   FanHeaderExpectationRow {
     header: header,
     expectation: TachExpected { role: ChassisBayHeader },
   }
 }
 
-fn tach_not_expected(header: NonEmptyStr) -> FanHeaderExpectationRow {
+fn tach_not_expected(header: std.types.NonEmptyStr) -> FanHeaderExpectationRow {
   FanHeaderExpectationRow { header: header, expectation: TachNotExpected }
 }
 
-fn expected_tach_headers(expectation: HostFanTachExpectation) -> List<NonEmptyStr> {
+fn expected_tach_headers(expectation: HostFanTachExpectation) -> std.types.List<std.types.NonEmptyStr> {
   map(
     filter(
       expectation.headers,
@@ -55,7 +52,7 @@ fn expected_tach_headers(expectation: HostFanTachExpectation) -> List<NonEmptySt
 }
 
 data srv14_fan_tach_expectation: HostFanTachExpectation = HostFanTachExpectation {
-  host: operator_host_3598aa,
+  host: gunbc.fleet.fleet_host_identity.operator_host_3598aa,
   headers: concat([
     cooler_tach_expected(header: "FAN1"),
     chassis_tach_expected(header: "FAN2"),
@@ -65,7 +62,7 @@ data srv14_fan_tach_expectation: HostFanTachExpectation = HostFanTachExpectation
   ], altrad8ud_secondary_tach_headers),
 }
 
-data fleet_fan_tach_expectations: List<HostFanTachExpectation> = [
+data fleet_fan_tach_expectations: std.types.List<HostFanTachExpectation> = [
   srv1_fan_tach_expectation,
   srv2_fan_tach_expectation,
   srv3_fan_tach_expectation,
@@ -77,15 +74,15 @@ type HostFanTachExpectationAdmission
   = HostFanTachExpectationEstablished { expectation: HostFanTachExpectation }
   | HostFanTachExpectationAbsent
   | HostFanTachExpectationDuplicate { count: Int }
-  | HostFanTachExpectationHeaderDuplicated { header: NonEmptyStr }
+  | HostFanTachExpectationHeaderDuplicated { header: std.types.NonEmptyStr }
 
-fn expectation_rows_for_host(host: HostIdentity) -> List<HostFanTachExpectation> {
+fn expectation_rows_for_host(host: product.host_identity.HostIdentity) -> std.types.List<HostFanTachExpectation> {
   filter(fleet_fan_tach_expectations, row => row.host == host)
 }
 
 fn tach_expectation_admission_over(
-  rows: List<HostFanTachExpectation>,
-  host: HostIdentity,
+  rows: std.types.List<HostFanTachExpectation>,
+  host: product.host_identity.HostIdentity,
 ) -> HostFanTachExpectationAdmission {
   let matching = filter(rows, row => row.host == host)
   if matching.length() == 0 {
@@ -106,7 +103,7 @@ fn tach_expectation_admission_over(
   }
 }
 
-fn first_duplicated_header(rows: List<FanHeaderExpectationRow>) -> NonEmptyStr? {
+fn first_duplicated_header(rows: std.types.List<FanHeaderExpectationRow>) -> std.types.NonEmptyStr? {
   fold(
     rows,
     init: none,
@@ -123,7 +120,7 @@ fn first_duplicated_header(rows: List<FanHeaderExpectationRow>) -> NonEmptyStr? 
   )
 }
 
-fn host_fan_tach_expectation_admission(host: HostIdentity) -> HostFanTachExpectationAdmission {
+fn host_fan_tach_expectation_admission(host: product.host_identity.HostIdentity) -> HostFanTachExpectationAdmission {
   tach_expectation_admission_over(rows: fleet_fan_tach_expectations, host: host)
 }
 
@@ -131,7 +128,7 @@ fn expected_tach_count(expectation: HostFanTachExpectation) -> Int {
   expected_tach_headers(expectation: expectation).length()
 }
 
-data altrad8ud_secondary_tach_headers: List<FanHeaderExpectationRow> = [
+data altrad8ud_secondary_tach_headers: std.types.List<FanHeaderExpectationRow> = [
   tach_not_expected(header: "FAN1_1"),
   tach_not_expected(header: "FAN2_1"),
   tach_not_expected(header: "FAN3_1"),
@@ -140,7 +137,7 @@ data altrad8ud_secondary_tach_headers: List<FanHeaderExpectationRow> = [
 ]
 
 data srv1_fan_tach_expectation: HostFanTachExpectation = HostFanTachExpectation {
-  host: operator_host_srv1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
   headers: concat([
     cooler_tach_expected(header: "FAN1"),
     chassis_tach_expected(header: "FAN2"),
@@ -151,7 +148,7 @@ data srv1_fan_tach_expectation: HostFanTachExpectation = HostFanTachExpectation 
 }
 
 data srv2_fan_tach_expectation: HostFanTachExpectation = HostFanTachExpectation {
-  host: operator_host_srv2,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
   headers: concat([
     cooler_tach_expected(header: "FAN1"),
     chassis_tach_expected(header: "FAN2"),
@@ -162,7 +159,7 @@ data srv2_fan_tach_expectation: HostFanTachExpectation = HostFanTachExpectation 
 }
 
 data srv3_fan_tach_expectation: HostFanTachExpectation = HostFanTachExpectation {
-  host: operator_host_srv3,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
   headers: concat([
     cooler_tach_expected(header: "FAN1"),
     tach_not_expected(header: "FAN2"),
@@ -173,7 +170,7 @@ data srv3_fan_tach_expectation: HostFanTachExpectation = HostFanTachExpectation 
 }
 
 data srv4_fan_tach_expectation: HostFanTachExpectation = HostFanTachExpectation {
-  host: operator_host_srv4,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
   headers: concat([
     cooler_tach_expected(header: "FAN1"),
     chassis_tach_expected(header: "FAN2"),

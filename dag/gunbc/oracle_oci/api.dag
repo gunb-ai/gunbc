@@ -1,110 +1,86 @@
 module gunbc.oracle_oci.api
 
-import std.optional { Absent, Present }
-import std.types { Bool, Int, List, NonEmptyStr, String, Secret }
-import std.algebra { trim }
-import std.resources { Network }
-import std.measure { Second, second }
-import std.encoding { base64_encode, Standard }
-import std.integer { uint8_octets_of_ints, QualifiedOctetsReady, QualifiedOctetsRefused }
-import extdeps.clock { Clock }
-import extdeps.auth.jws { JwsRs256, JwsSigningKeyRef, HostKeyFile, JwsSigned, JwsSignRefused }
-import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending }
-import extdeps.tools.curl {
-  curl_http_signature_get, curl_http_signature_post_json, curl_dumped_header_value,
-  CurlWroteHttpStatus, CurlWroteNoHttpStatus, classify_curl_http_code_after_newline, curl_body_before_http_code,
-}
-import extdeps.languages.json.emit { JsonValue, JsonString, JsonArray, JsonObject, JsonNull, JsonBool, JsonNumber }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text, json_member_presence, JsonMemberValue, JsonMemberMissing, JsonMemberNull, JsonMemberUnreadable }
-import extdeps.cloud.oracle_oci_request_signing {
-  OciApiKeyId, OciRequest, OciRequestShape, OciGetRequest, OciPostJson,
-  OciSigningReady, OciSigningRefused, oci_signing_plan, oci_http_date, oci_authorization_header,
-}
-import gunbc.jws_signer_realize { jws_sign }
-import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
-import product.supplier.oracle_oci { oci_tenancy_home_region }
-import std.content_hash { sha256_hex_of_text }
 
-data oci_api_signing_key_secret_ref: SecretRef = SecretRef {
-  project: fleet_secrets_gcp_project,
+data oci_api_signing_key_secret_ref: extdeps.cloud.gcp.secret_ref.SecretRef = extdeps.cloud.gcp.secret_ref.SecretRef {
+  project: gunbc.fleet.fleet_secrets_config.fleet_secrets_gcp_project,
   secret: "oracle-oci-api-signing-key",
   version: "1",
-  hash_state: HashPending,
+  hash_state: extdeps.cloud.gcp.secret_ref.HashPending,
 }
 
-data oci_api_signing_key: JwsSigningKeyRef = HostKeyFile {
+data oci_api_signing_key: extdeps.auth.jws.JwsSigningKeyRef = extdeps.auth.jws.HostKeyFile {
   path: "/etc/gunbc/oracle-oci/api-signing-key.pem",
 }
 
-data oci_tenancy_ocid: NonEmptyStr = "ocid1.tenancy.oc1..aaaaaaaaxarkm67vc5fiaqayhea33y2k6j3zdhnt5a4e434ddrrsxipmcf7a"
+data oci_tenancy_ocid: std.types.NonEmptyStr = "ocid1.tenancy.oc1..aaaaaaaaxarkm67vc5fiaqayhea33y2k6j3zdhnt5a4e434ddrrsxipmcf7a"
 
-data oci_api_key_id: OciApiKeyId = OciApiKeyId {
+data oci_api_key_id: extdeps.cloud.oracle_oci_request_signing.OciApiKeyId = extdeps.cloud.oracle_oci_request_signing.OciApiKeyId {
   tenancy: oci_tenancy_ocid,
   user: "ocid1.user.oc1..aaaaaaaasu4qfbdfzezarj6e6pylvhxwk7eqvfmvpkqvcrirazgrjw3ga5qa",
   fingerprint: "00:46:05:c5:42:80:08:ec:48:3a:e1:7c:34:bc:e1:03",
 }
 
-data oci_identity_host: NonEmptyStr = join(["identity.", oci_tenancy_home_region.identifier as String, ".oci.oraclecloud.com"], "") as NonEmptyStr
+data oci_identity_host: std.types.NonEmptyStr = join(["identity.", product.supplier.oracle_oci.oci_tenancy_home_region.identifier as String, ".oci.oraclecloud.com"], "") as std.types.NonEmptyStr
 
-data oci_iaas_host: NonEmptyStr = join(["iaas.", oci_tenancy_home_region.identifier as String, ".oraclecloud.com"], "") as NonEmptyStr
+data oci_iaas_host: std.types.NonEmptyStr = join(["iaas.", product.supplier.oracle_oci.oci_tenancy_home_region.identifier as String, ".oraclecloud.com"], "") as std.types.NonEmptyStr
 
-data oci_request_timeout: Second = second(count: 60)
+data oci_request_timeout: std.measure.Second = std.measure.second(count: 60)
 
 type OciExchange
   = OciAnswered { status: Int, body: String, next_page: String }
-  | OciExchangeRefused { cause: NonEmptyStr }
+  | OciExchangeRefused { cause: std.types.NonEmptyStr }
 
 fn oci_refused(cause: String) -> OciExchange {
-  OciExchangeRefused { cause: cause as NonEmptyStr }
+  OciExchangeRefused { cause: cause as std.types.NonEmptyStr }
 }
 
-fn oci_signature_base64(signature: List<Int>) -> String {
-  match uint8_octets_of_ints(values: signature) {
-    QualifiedOctetsReady { value } => base64_encode(octets: value, variant: Standard)
-    QualifiedOctetsRefused { observed } => ""
+fn oci_signature_base64(signature: std.types.List<Int>) -> String {
+  match std.integer.uint8_octets_of_ints(values: signature) {
+    std.integer.QualifiedOctetsReady { value } => std.encoding.base64_encode(octets: value, variant: std.encoding.Standard)
+    std.integer.QualifiedOctetsRefused { observed } => ""
   }
 }
 
-fn oci_retry_token(path_and_query: String, body: String) -> NonEmptyStr {
-  concat("gunbc-", substring(s: sha256_hex_of_text(text: join([path_and_query, body], "\n")), start: 0, end: 48)) as NonEmptyStr
+fn oci_retry_token(path_and_query: String, body: String) -> std.types.NonEmptyStr {
+  concat("gunbc-", substring(s: std.content_hash.sha256_hex_of_text(text: join([path_and_query, body], "\n")), start: 0, end: 48)) as std.types.NonEmptyStr
 }
 
-fn oci_send(shape: OciRequestShape, url: NonEmptyStr, path_and_query: NonEmptyStr, date: NonEmptyStr, authorization: NonEmptyStr, content_sha256: String) -> OciExchange uses net: Network {
+fn oci_send(shape: extdeps.cloud.oracle_oci_request_signing.OciRequestShape, url: std.types.NonEmptyStr, path_and_query: std.types.NonEmptyStr, date: std.types.NonEmptyStr, authorization: std.types.NonEmptyStr, content_sha256: String) -> OciExchange uses net: Network {
   let run = match shape {
-    OciGetRequest => curl_http_signature_get(url: url, date: date, authorization: authorization, max_time: oci_request_timeout)
-    OciPostJson { text } => curl_http_signature_post_json(url: url, date: date, authorization: authorization, max_time: oci_request_timeout, content_sha256: content_sha256 as NonEmptyStr, retry_token: oci_retry_token(path_and_query: path_and_query as String, body: text), body: text)
+    extdeps.cloud.oracle_oci_request_signing.OciGetRequest => extdeps.tools.curl.curl_http_signature_get(url: url, date: date, authorization: authorization, max_time: oci_request_timeout)
+    extdeps.cloud.oracle_oci_request_signing.OciPostJson { text } => extdeps.tools.curl.curl_http_signature_post_json(url: url, date: date, authorization: authorization, max_time: oci_request_timeout, content_sha256: content_sha256 as std.types.NonEmptyStr, retry_token: oci_retry_token(path_and_query: path_and_query as String, body: text), body: text)
   }
   if run.exit_code != 0 {
-    oci_refused(cause: join(["curl exit ", to_string(run.exit_code), ": ", trim(s: run.stderr)], ""))
+    oci_refused(cause: join(["curl exit ", to_string(run.exit_code), ": ", std.algebra.trim(s: run.stderr)], ""))
   } else {
-    match classify_curl_http_code_after_newline(stdout: run.stdout) {
-      CurlWroteNoHttpStatus { cause } => oci_refused(cause: cause as String)
-      CurlWroteHttpStatus { status } => OciAnswered {
+    match extdeps.tools.curl.classify_curl_http_code_after_newline(stdout: run.stdout) {
+      extdeps.tools.curl.CurlWroteNoHttpStatus { cause } => oci_refused(cause: cause as String)
+      extdeps.tools.curl.CurlWroteHttpStatus { status } => OciAnswered {
         status: status as Int,
-        body: curl_body_before_http_code(stdout: run.stdout),
-        next_page: curl_dumped_header_value(dump: run.stderr, name: "opc-next-page"),
+        body: extdeps.tools.curl.curl_body_before_http_code(stdout: run.stdout),
+        next_page: extdeps.tools.curl.curl_dumped_header_value(dump: run.stderr, name: "opc-next-page"),
       }
     }
   }
 }
 
-fn oci_signed_exchange(shape: OciRequestShape, host: NonEmptyStr, path_and_query: NonEmptyStr) -> OciExchange uses net: Network {
-  match parse_int(s: trim(s: Clock.UnixSecs().unix_secs)) {
-    Absent => oci_refused(cause: "the host clock did not print epoch seconds")
-    Present { value: now } => {
-      let date = oci_http_date(epoch_seconds: now)
-      match oci_signing_plan(req: OciRequest { shape: shape, host: host, path_and_query: path_and_query, date: date }) {
-        OciSigningRefused { cause } => OciExchangeRefused { cause: cause }
-        OciSigningReady { signing_string, headers_list, content_sha256, content_length } =>
-          match jws_sign(alg: JwsRs256, signing_input: signing_string as NonEmptyStr, key: oci_api_signing_key) {
-            JwsSignRefused { detail } => oci_refused(cause: concat("THE REQUEST WAS NOT SIGNED, NOTHING SENT: ", detail))
-            JwsSigned { signature } =>
+fn oci_signed_exchange(shape: extdeps.cloud.oracle_oci_request_signing.OciRequestShape, host: std.types.NonEmptyStr, path_and_query: std.types.NonEmptyStr) -> OciExchange uses net: Network {
+  match parse_int(s: std.algebra.trim(s: extdeps.clock.Clock.UnixSecs().unix_secs)) {
+    std.optional.Absent => oci_refused(cause: "the host clock did not print epoch seconds")
+    std.optional.Present { value: now } => {
+      let date = extdeps.cloud.oracle_oci_request_signing.oci_http_date(epoch_seconds: now)
+      match extdeps.cloud.oracle_oci_request_signing.oci_signing_plan(req: (extdeps.cloud.oracle_oci_request_signing.OciRequest { shape: shape, host: host, path_and_query: path_and_query, date: date })) {
+        extdeps.cloud.oracle_oci_request_signing.OciSigningRefused { cause } => OciExchangeRefused { cause: cause }
+        extdeps.cloud.oracle_oci_request_signing.OciSigningReady { signing_string, headers_list, content_sha256, content_length } =>
+          match gunbc.jws_signer_realize.jws_sign(alg: extdeps.auth.jws.JwsRs256, signing_input: signing_string as std.types.NonEmptyStr, key: oci_api_signing_key) {
+            extdeps.auth.jws.JwsSignRefused { detail } => oci_refused(cause: concat("THE REQUEST WAS NOT SIGNED, NOTHING SENT: ", detail))
+            extdeps.auth.jws.JwsSigned { signature } =>
               oci_send(
                 shape: shape,
-                url: join(["https://", host as String, path_and_query as String], "") as NonEmptyStr,
+                url: join(["https://", host as String, path_and_query as String], "") as std.types.NonEmptyStr,
                 path_and_query: path_and_query,
-                date: date as NonEmptyStr,
-                authorization: oci_authorization_header(key: oci_api_key_id, headers_list: headers_list, signature_base64: oci_signature_base64(signature: signature)) as NonEmptyStr,
+                date: date as std.types.NonEmptyStr,
+                authorization: extdeps.cloud.oracle_oci_request_signing.oci_authorization_header(key: oci_api_key_id, headers_list: headers_list, signature_base64: oci_signature_base64(signature: signature)) as std.types.NonEmptyStr,
                 content_sha256: content_sha256,
               )
           }
@@ -114,12 +90,12 @@ fn oci_signed_exchange(shape: OciRequestShape, host: NonEmptyStr, path_and_query
 }
 
 type OciListRead
-  = OciListed { items: List<JsonValue> }
+  = OciListed { items: std.types.List<extdeps.languages.json.emit.JsonValue> }
   | OciListInaccessible { status: Int, body: String }
-  | OciListRefused { cause: NonEmptyStr }
+  | OciListRefused { cause: std.types.NonEmptyStr }
 
 fn oci_list_refused(operation: String, what: String) -> OciListRead {
-  OciListRefused { cause: join([operation, " ", what], "") as NonEmptyStr }
+  OciListRefused { cause: join([operation, " ", what], "") as std.types.NonEmptyStr }
 }
 
 fn classify_oci_list(operation: String, exchange: OciExchange) -> OciListRead {
@@ -133,50 +109,50 @@ fn classify_oci_list(operation: String, exchange: OciExchange) -> OciListRead {
       } else if next_page != "" {
         oci_list_refused(operation: operation, what: "answered with a continuation (opc-next-page); pages are not traversed, so this answer cannot be read as the complete list")
       } else {
-        match parse_json_document(s: body) {
-          JsonDocumentUnreadable { gap } => oci_list_refused(operation: operation, what: concat("body is not JSON: ", json_document_gap_text(gap: gap)))
-          JsonDocumentParsed { value } => match value {
-            JsonArray { elements } => OciListed { items: elements }
-            JsonObject { members } => oci_list_refused(operation: operation, what: "answered 200 with an object, not an array")
-            JsonNull => oci_list_refused(operation: operation, what: "answered 200 with null, not an array")
-            JsonBool { value: b } => oci_list_refused(operation: operation, what: "answered 200 with a boolean, not an array")
-            JsonNumber { lexeme } => oci_list_refused(operation: operation, what: "answered 200 with a number, not an array")
-            JsonString { value: t } => oci_list_refused(operation: operation, what: "answered 200 with a string, not an array")
+        match extdeps.languages.json.parse.parse_json_document(s: body) {
+          extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => oci_list_refused(operation: operation, what: concat("body is not JSON: ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)))
+          extdeps.languages.json.parse.JsonDocumentParsed { value } => match value {
+            extdeps.languages.json.emit.JsonArray { elements } => OciListed { items: elements }
+            extdeps.languages.json.emit.JsonObject { members } => oci_list_refused(operation: operation, what: "answered 200 with an object, not an array")
+            extdeps.languages.json.emit.JsonNull => oci_list_refused(operation: operation, what: "answered 200 with null, not an array")
+            extdeps.languages.json.emit.JsonBool { value: b } => oci_list_refused(operation: operation, what: "answered 200 with a boolean, not an array")
+            extdeps.languages.json.emit.JsonNumber { lexeme } => oci_list_refused(operation: operation, what: "answered 200 with a number, not an array")
+            extdeps.languages.json.emit.JsonString { value: t } => oci_list_refused(operation: operation, what: "answered 200 with a string, not an array")
           }
         }
       }
   }
 }
 
-fn oci_list(operation: String, host: NonEmptyStr, path_and_query: NonEmptyStr) -> OciListRead uses net: Network {
-  classify_oci_list(operation: operation, exchange: oci_signed_exchange(shape: OciGetRequest, host: host, path_and_query: path_and_query))
+fn oci_list(operation: String, host: std.types.NonEmptyStr, path_and_query: std.types.NonEmptyStr) -> OciListRead uses net: Network {
+  classify_oci_list(operation: operation, exchange: oci_signed_exchange(shape: extdeps.cloud.oracle_oci_request_signing.OciGetRequest, host: host, path_and_query: path_and_query))
 }
 
 type OciField
-  = OciFieldText { value: NonEmptyStr }
+  = OciFieldText { value: std.types.NonEmptyStr }
   | OciFieldRefused { cause: String }
 
-fn oci_required_text(row: JsonValue, key: String) -> OciField {
+fn oci_required_text(row: extdeps.languages.json.emit.JsonValue, key: String) -> OciField {
   match row {
-    JsonObject { members } =>
-      match json_member_presence(obj: row, key: key) {
-        JsonMemberValue { value } => match value {
-          JsonString { value: s } => if s == "" { OciFieldRefused { cause: concat(key, " is empty") } } else { OciFieldText { value: s as NonEmptyStr } }
-          JsonNull => OciFieldRefused { cause: concat(key, " is null") }
-          JsonBool { value: b } => OciFieldRefused { cause: concat(key, " is a boolean, not a string") }
-          JsonNumber { lexeme } => OciFieldRefused { cause: concat(key, " is a number, not a string") }
-          JsonArray { elements } => OciFieldRefused { cause: concat(key, " is an array, not a string") }
-          JsonObject { members: m } => OciFieldRefused { cause: concat(key, " is an object, not a string") }
+    extdeps.languages.json.emit.JsonObject { members } =>
+      match extdeps.languages.json.parse.json_member_presence(obj: row, key: key) {
+        extdeps.languages.json.parse.JsonMemberValue { value } => match value {
+          extdeps.languages.json.emit.JsonString { value: s } => if s == "" { OciFieldRefused { cause: concat(key, " is empty") } } else { OciFieldText { value: s as std.types.NonEmptyStr } }
+          extdeps.languages.json.emit.JsonNull => OciFieldRefused { cause: concat(key, " is null") }
+          extdeps.languages.json.emit.JsonBool { value: b } => OciFieldRefused { cause: concat(key, " is a boolean, not a string") }
+          extdeps.languages.json.emit.JsonNumber { lexeme } => OciFieldRefused { cause: concat(key, " is a number, not a string") }
+          extdeps.languages.json.emit.JsonArray { elements } => OciFieldRefused { cause: concat(key, " is an array, not a string") }
+          extdeps.languages.json.emit.JsonObject { members: m } => OciFieldRefused { cause: concat(key, " is an object, not a string") }
         }
-        JsonMemberMissing => OciFieldRefused { cause: concat(key, " is missing") }
-        JsonMemberNull => OciFieldRefused { cause: concat(key, " is null") }
-        JsonMemberUnreadable { cause } => OciFieldRefused { cause: join([key, " is unreadable: ", cause], "") }
+        extdeps.languages.json.parse.JsonMemberMissing => OciFieldRefused { cause: concat(key, " is missing") }
+        extdeps.languages.json.parse.JsonMemberNull => OciFieldRefused { cause: concat(key, " is null") }
+        extdeps.languages.json.parse.JsonMemberUnreadable { cause } => OciFieldRefused { cause: join([key, " is unreadable: ", cause], "") }
       }
-    JsonNull => OciFieldRefused { cause: "the row is null, not an object" }
-    JsonBool { value: b } => OciFieldRefused { cause: "the row is a boolean, not an object" }
-    JsonNumber { lexeme } => OciFieldRefused { cause: "the row is a number, not an object" }
-    JsonString { value: s } => OciFieldRefused { cause: "the row is a string, not an object" }
-    JsonArray { elements } => OciFieldRefused { cause: "the row is an array, not an object" }
+    extdeps.languages.json.emit.JsonNull => OciFieldRefused { cause: "the row is null, not an object" }
+    extdeps.languages.json.emit.JsonBool { value: b } => OciFieldRefused { cause: "the row is a boolean, not an object" }
+    extdeps.languages.json.emit.JsonNumber { lexeme } => OciFieldRefused { cause: "the row is a number, not an object" }
+    extdeps.languages.json.emit.JsonString { value: s } => OciFieldRefused { cause: "the row is a string, not an object" }
+    extdeps.languages.json.emit.JsonArray { elements } => OciFieldRefused { cause: "the row is an array, not an object" }
   }
 }
 
@@ -195,20 +171,20 @@ fn oci_field_text(f: OciField) -> String {
 }
 
 type OciRowsAdmission
-  = OciRowsAdmitted { rows: List<JsonValue> }
-  | OciRowRefused { cause: NonEmptyStr }
+  = OciRowsAdmitted { rows: std.types.List<extdeps.languages.json.emit.JsonValue> }
+  | OciRowRefused { cause: std.types.NonEmptyStr }
 
-fn oci_row_defect(row: JsonValue, keys: List<String>) -> String {
+fn oci_row_defect(row: extdeps.languages.json.emit.JsonValue, keys: std.types.List<String>) -> String {
   fold(keys, init: "", f: (acc, k) => if acc != "" { acc } else { oci_field_cause(f: oci_required_text(row: row, key: k)) })
 }
 
-fn oci_admit_rows_from(operation: String, rows: List<JsonValue>, keys: List<String>, index: Int, admitted: List<JsonValue>) -> OciRowsAdmission {
+fn oci_admit_rows_from(operation: String, rows: std.types.List<extdeps.languages.json.emit.JsonValue>, keys: std.types.List<String>, index: Int, admitted: std.types.List<extdeps.languages.json.emit.JsonValue>) -> OciRowsAdmission {
   match rows.first() {
-    Absent => OciRowsAdmitted { rows: admitted }
-    Present { value: row } => {
+    std.optional.Absent => OciRowsAdmitted { rows: admitted }
+    std.optional.Present { value: row } => {
       let defect = oci_row_defect(row: row, keys: keys)
       if defect != "" {
-        OciRowRefused { cause: join([operation, " row ", to_string(index), " is not admitted (", defect, "), so the list cannot be read"], "") as NonEmptyStr }
+        OciRowRefused { cause: join([operation, " row ", to_string(index), " is not admitted (", defect, "), so the list cannot be read"], "") as std.types.NonEmptyStr }
       } else {
         oci_admit_rows_from(operation: operation, rows: rows.skip(n: 1), keys: keys, index: index + 1, admitted: concat(admitted, [row]))
       }
@@ -216,10 +192,10 @@ fn oci_admit_rows_from(operation: String, rows: List<JsonValue>, keys: List<Stri
   }
 }
 
-fn oci_admit_rows(operation: String, rows: List<JsonValue>, keys: List<String>) -> OciRowsAdmission {
+fn oci_admit_rows(operation: String, rows: std.types.List<extdeps.languages.json.emit.JsonValue>, keys: std.types.List<String>) -> OciRowsAdmission {
   oci_admit_rows_from(operation: operation, rows: rows, keys: keys, index: 0, admitted: [])
 }
 
-fn oci_admitted_text(row: JsonValue, key: String) -> String {
+fn oci_admitted_text(row: extdeps.languages.json.emit.JsonValue, key: String) -> String {
   oci_field_text(f: oci_required_text(row: row, key: key))
 }

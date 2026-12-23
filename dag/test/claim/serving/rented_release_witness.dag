@@ -1,153 +1,132 @@
 module test.claim.serving.rented_release_witness
 
-import std.integer { int_to_decimal_string }
-import std.types { String, Bool, NonEmptyStr, Int }
-import std.optional { Present, Absent }
-import std.measure { MoneyRate, money_amount_micro }
-import extdeps.ninfer.ninfer_serve { NinferModelsAdvertised }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.apply_mode { ApplyMode, Plan, Apply }
-import extdeps.currency.currency { Usd }
-import gunbc.serving.serving_artifact_placement { ServingStoreRoots, ServingProtectedPaths }
-import gunbc.serving.rented_allocation { RentedServingAllocation, RentedAllocationAcquired, rented_allocation_wire, rented_engine_served_name }
-import gunbc.serving.rented_release { RentedObservedInstance,
-  RentedDrainNotListening, RentedDrainUnreadable, RentedAnchorAbsent, RentedAnchorPresent, RentedLegOutcomeNotReached, RentedStoreNoPartials, RentedStorePartials,
-  RentedHostAnswered, RentedHostSilent, RentedHostReading, RentedVantageReached, RentedVantageNotReached, RentedVantageUnread,
-  RentedLegOutcomeNotPerformedHostSilent, RentedDrainListening,
-  RentedInstanceObserved, RentedInstanceAbsent, RentedInstanceReading, RentedDestroyDecision, RentedReleaseReadings,
-  RentedLegNothingToUndo, RentedLegRefused, RentedLegOutcomeNothingToUndo,
-  RentedDestroyPlanned, RentedDestroyAuthorized, RentedDestroyRefusedIdMismatch, RentedDestroyRefusedLabel,
-  RentedReleaseHeld, RentedLegDrain, RentedLegOutcomeToUndo, RentedReleaseDestroyRefused, RentedReleaseGone, RentedReleasePlanned, RentedReleasePending,
-  rented_destroy_decision, rented_clean_decision, rented_release_receipt, rented_bound_instance_id,
-}
-import test.claim.serving.rented_allocation_witness { a_allocation, a_tunnel }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data w_label: NonEmptyStr = "gunbc-flex"
+data w_label: std.types.NonEmptyStr = "gunbc-flex"
 
-data w_roots: ServingStoreRoots = ServingStoreRoots {
-  root: "/root/serve/store" as NonEmptyStr,
-  model_link: "/root/serve/model/model.ninfer" as NonEmptyStr,
-  serve_log: "/root/serve/serve.log" as NonEmptyStr,
+data w_roots: gunbc.serving.serving_artifact_placement.ServingStoreRoots = gunbc.serving.serving_artifact_placement.ServingStoreRoots {
+  root: "/root/serve/store" as std.types.NonEmptyStr,
+  model_link: "/root/serve/model/model.ninfer" as std.types.NonEmptyStr,
+  serve_log: "/root/serve/serve.log" as std.types.NonEmptyStr,
 }
 
-data w_protected: ServingProtectedPaths = ServingProtectedPaths {
+data w_protected: gunbc.serving.serving_artifact_placement.ServingProtectedPaths = gunbc.serving.serving_artifact_placement.ServingProtectedPaths {
   paths: ["/root/serve/store/sha256/74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"],
   model_link: "/root/serve/model/model.ninfer",
   model_link_next: "/root/serve/model/model.ninfer.next",
 }
 
-fn w_instance(id: Int, label: String?) -> RentedObservedInstance {
-  RentedObservedInstance {
-    id: int_to_decimal_string(value: id) as NonEmptyStr,
+fn w_instance(id: Int, label: String?) -> gunbc.serving.rented_release.RentedObservedInstance {
+  gunbc.serving.rented_release.RentedObservedInstance {
+    id: std.integer.int_to_decimal_string(value: id) as std.types.NonEmptyStr,
     owner_label: label,
-    status: Present { value: "running" },
+    status: std.optional.Present { value: "running" },
   }
 }
 
-fn w_imported() -> RentedServingAllocation { a_allocation(route: a_tunnel(target_port: 8000)) }
+fn w_imported() -> gunbc.serving.rented_allocation.RentedServingAllocation { test.claim.serving.rented_allocation_witness.a_allocation(route: test.claim.serving.rented_allocation_witness.a_tunnel(target_port: 8000)) }
 
-fn w_acquired() -> RentedServingAllocation {
+fn w_acquired() -> gunbc.serving.rented_allocation.RentedServingAllocation {
   let i = w_imported()
-  RentedServingAllocation {
+  gunbc.serving.rented_allocation.RentedServingAllocation {
     identity: i.identity,
-    origin: RentedAllocationAcquired {
-      owner: "gunbc-flex" as NonEmptyStr,
+    origin: gunbc.serving.rented_allocation.RentedAllocationAcquired {
+      owner: "gunbc-flex" as std.types.NonEmptyStr,
       asked_at: 1792008000000,
-      asked_rate: MoneyRate { amount: money_amount_micro(count: 450000), currency: Usd },
+      asked_rate: std.measure.MoneyRate { amount: std.measure.money_amount_micro(count: 450000), currency: extdeps.currency.currency.Usd },
     },
     contract: i.contract, card: i.card, end: i.end, engine: i.engine,
     artifact: i.artifact, host: i.host, route: i.route,
   }
 }
 
-fn w_readings(before: RentedInstanceReading, after: RentedInstanceReading) -> RentedReleaseReadings {
-  RentedReleaseReadings {
-    host: RentedHostAnswered { drain: RentedDrainNotListening, store: RentedStoreNoPartials },
-    authorizations: [], anchor: RentedAnchorAbsent, before: before, after: after,
+fn w_readings(before: gunbc.serving.rented_release.RentedInstanceReading, after: gunbc.serving.rented_release.RentedInstanceReading) -> gunbc.serving.rented_release.RentedReleaseReadings {
+  gunbc.serving.rented_release.RentedReleaseReadings {
+    host: gunbc.serving.rented_release.RentedHostAnswered { drain: gunbc.serving.rented_release.RentedDrainNotListening, store: gunbc.serving.rented_release.RentedStoreNoPartials },
+    authorizations: [], anchor: gunbc.serving.rented_release.RentedAnchorAbsent, before: before, after: after,
   }
 }
 
-fn w_decide(a: RentedServingAllocation, i: RentedObservedInstance, mode: ApplyMode) -> RentedDestroyDecision {
-  rented_destroy_decision(allocation: a, reading: RentedInstanceObserved { instance: i }, required_label: w_label, mode: mode)
+fn w_decide(a: gunbc.serving.rented_allocation.RentedServingAllocation, i: gunbc.serving.rented_release.RentedObservedInstance, mode: std.apply_mode.ApplyMode) -> gunbc.serving.rented_release.RentedDestroyDecision {
+  gunbc.serving.rented_release.rented_destroy_decision(allocation: a, reading: gunbc.serving.rented_release.RentedInstanceObserved { instance: i }, required_label: w_label, mode: mode)
 }
 
 test fn an_id_mismatch_refuses_even_in_apply() -> Bool {
-  match w_decide(a: w_imported(), i: w_instance(id: 2002, label: Present { value: "gunbc-flex" }), mode: Apply) {
-    RentedDestroyRefusedIdMismatch { bound: b, read: r } => (b as String) == "1001" && (r as String) == "2002"
+  match w_decide(a: w_imported(), i: w_instance(id: 2002, label: (std.optional.Present { value: "gunbc-flex" })), mode: std.apply_mode.Apply) {
+    gunbc.serving.rented_release.RentedDestroyRefusedIdMismatch { bound: b, read: r } => (b as String) == "1001" && (r as String) == "2002"
     _ => false
   }
 }
 
 test fn the_bound_id_is_authorized_in_apply() -> Bool {
-  match w_decide(a: w_imported(), i: w_instance(id: 1001, label: none), mode: Apply) {
-    RentedDestroyAuthorized { request: q } => (q.instance_id as String) == "1001"
+  match w_decide(a: w_imported(), i: w_instance(id: 1001, label: none), mode: std.apply_mode.Apply) {
+    gunbc.serving.rented_release.RentedDestroyAuthorized { request: q } => (q.instance_id as String) == "1001"
     _ => false
   }
 }
 
 test fn acquired_without_the_label_refuses() -> Bool {
-  match w_decide(a: w_acquired(), i: w_instance(id: 1001, label: none), mode: Apply) {
-    RentedDestroyRefusedLabel { required: _, read: _ } => true
+  match w_decide(a: w_acquired(), i: w_instance(id: 1001, label: none), mode: std.apply_mode.Apply) {
+    gunbc.serving.rented_release.RentedDestroyRefusedLabel { required: _, read: _ } => true
     _ => false
   }
 }
 
 test fn acquired_with_the_label_is_admitted() -> Bool {
-  match w_decide(a: w_acquired(), i: w_instance(id: 1001, label: Present { value: "gunbc-flex" }), mode: Apply) {
-    RentedDestroyAuthorized { request: _ } => true
+  match w_decide(a: w_acquired(), i: w_instance(id: 1001, label: (std.optional.Present { value: "gunbc-flex" })), mode: std.apply_mode.Apply) {
+    gunbc.serving.rented_release.RentedDestroyAuthorized { request: _ } => true
     _ => false
   }
 }
 
 test fn imported_without_the_label_is_admitted() -> Bool {
-  match w_decide(a: w_imported(), i: w_instance(id: 1001, label: none), mode: Apply) {
-    RentedDestroyAuthorized { request: _ } => true
+  match w_decide(a: w_imported(), i: w_instance(id: 1001, label: none), mode: std.apply_mode.Apply) {
+    gunbc.serving.rented_release.RentedDestroyAuthorized { request: _ } => true
     _ => false
   }
 }
 
 test fn plan_produces_the_request_and_authorizes_nothing() -> Bool {
-  match w_decide(a: w_imported(), i: w_instance(id: 1001, label: none), mode: Plan) {
-    RentedDestroyPlanned { request: q } => (q.instance_id as String) == "1001"
+  match w_decide(a: w_imported(), i: w_instance(id: 1001, label: none), mode: std.apply_mode.Plan) {
+    gunbc.serving.rented_release.RentedDestroyPlanned { request: q } => (q.instance_id as String) == "1001"
     _ => false
   }
 }
 
 test fn a_destroy_still_listed_afterwards_is_pending() -> Bool {
-  let listed = RentedInstanceObserved { instance: w_instance(id: 1001, label: none) }
-  match rented_release_receipt(allocation: w_imported(), roots: w_roots, protected: w_protected, required_label: w_label, mode: Apply, readings: w_readings(before: listed, after: listed)).outcome {
-    RentedReleasePending { request: _, status: _ } => true
+  let listed = gunbc.serving.rented_release.RentedInstanceObserved { instance: w_instance(id: 1001, label: none) }
+  match gunbc.serving.rented_release.rented_release_receipt(allocation: w_imported(), roots: w_roots, protected: w_protected, required_label: w_label, mode: std.apply_mode.Apply, readings: w_readings(before: listed, after: listed)).outcome {
+    gunbc.serving.rented_release.RentedReleasePending { request: _, status: _ } => true
     _ => false
   }
 }
 
 test fn a_destroy_followed_by_an_absent_read_is_gone() -> Bool {
-  let listed = RentedInstanceObserved { instance: w_instance(id: 1001, label: none) }
-  match rented_release_receipt(allocation: w_imported(), roots: w_roots, protected: w_protected, required_label: w_label, mode: Apply, readings: w_readings(before: listed, after: RentedInstanceAbsent)).outcome {
-    RentedReleaseGone => true
+  let listed = gunbc.serving.rented_release.RentedInstanceObserved { instance: w_instance(id: 1001, label: none) }
+  match gunbc.serving.rented_release.rented_release_receipt(allocation: w_imported(), roots: w_roots, protected: w_protected, required_label: w_label, mode: std.apply_mode.Apply, readings: w_readings(before: listed, after: gunbc.serving.rented_release.RentedInstanceAbsent)).outcome {
+    gunbc.serving.rented_release.RentedReleaseGone => true
     _ => false
   }
 }
 
 test fn a_plan_release_reports_planned_not_gone() -> Bool {
-  let listed = RentedInstanceObserved { instance: w_instance(id: 1001, label: none) }
-  match rented_release_receipt(allocation: w_imported(), roots: w_roots, protected: w_protected, required_label: w_label, mode: Plan, readings: w_readings(before: listed, after: listed)).outcome {
-    RentedReleasePlanned { request: _ } => true
+  let listed = gunbc.serving.rented_release.RentedInstanceObserved { instance: w_instance(id: 1001, label: none) }
+  match gunbc.serving.rented_release.rented_release_receipt(allocation: w_imported(), roots: w_roots, protected: w_protected, required_label: w_label, mode: std.apply_mode.Plan, readings: w_readings(before: listed, after: listed)).outcome {
+    gunbc.serving.rented_release.RentedReleasePlanned { request: _ } => true
     _ => false
   }
 }
 
 test fn a_never_started_allocation_releases_with_typed_no_ops() -> Bool {
-  let listed = RentedInstanceObserved { instance: w_instance(id: 1001, label: none) }
-  let r = rented_release_receipt(allocation: w_imported(), roots: w_roots, protected: w_protected, required_label: w_label, mode: Apply, readings: w_readings(before: listed, after: RentedInstanceAbsent))
+  let listed = gunbc.serving.rented_release.RentedInstanceObserved { instance: w_instance(id: 1001, label: none) }
+  let r = gunbc.serving.rented_release.rented_release_receipt(allocation: w_imported(), roots: w_roots, protected: w_protected, required_label: w_label, mode: std.apply_mode.Apply, readings: w_readings(before: listed, after: gunbc.serving.rented_release.RentedInstanceAbsent))
   match r.drain {
-    RentedLegOutcomeNothingToUndo =>
+    gunbc.serving.rented_release.RentedLegOutcomeNothingToUndo =>
       match r.anchor {
-        RentedLegOutcomeNothingToUndo =>
+        gunbc.serving.rented_release.RentedLegOutcomeNothingToUndo =>
           match r.clean {
-            RentedLegOutcomeNothingToUndo => true
+            gunbc.serving.rented_release.RentedLegOutcomeNothingToUndo => true
             _ => false
           }
         _ => false
@@ -157,49 +136,49 @@ test fn a_never_started_allocation_releases_with_typed_no_ops() -> Bool {
 }
 
 test fn clean_refuses_a_path_outside_the_partial_directory() -> Bool {
-  match rented_clean_decision(roots: w_roots, protected: w_protected, reading: RentedStorePartials { entries: ["/root/serve/model/model.ninfer"] }) {
-    RentedLegRefused { reason: _ } => true
+  match gunbc.serving.rented_release.rented_clean_decision(roots: w_roots, protected: w_protected, reading: (gunbc.serving.rented_release.RentedStorePartials { entries: ["/root/serve/model/model.ninfer"] })) {
+    gunbc.serving.rented_release.RentedLegRefused { reason: _ } => true
     _ => false
   }
 }
 
 test fn clean_refuses_a_verified_object() -> Bool {
-  match rented_clean_decision(roots: w_roots, protected: w_protected, reading: RentedStorePartials { entries: ["/root/serve/store/sha256/74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"] }) {
-    RentedLegRefused { reason: _ } => true
+  match gunbc.serving.rented_release.rented_clean_decision(roots: w_roots, protected: w_protected, reading: (gunbc.serving.rented_release.RentedStorePartials { entries: ["/root/serve/store/sha256/74d2c57145e6ff11d1d2faa79594477f9bc903a611af1fb20218189fbbb77d82"] })) {
+    gunbc.serving.rented_release.RentedLegRefused { reason: _ } => true
     _ => false
   }
 }
 
 test fn clean_removes_a_stale_partial() -> Bool {
-  match rented_clean_decision(roots: w_roots, protected: w_protected, reading: RentedStorePartials { entries: ["/root/serve/store/partial/abc.1"] }) {
-    RentedLegNothingToUndo => false
-    RentedLegRefused { reason: _ } => false
+  match gunbc.serving.rented_release.rented_clean_decision(roots: w_roots, protected: w_protected, reading: (gunbc.serving.rented_release.RentedStorePartials { entries: ["/root/serve/store/partial/abc.1"] })) {
+    gunbc.serving.rented_release.RentedLegNothingToUndo => false
+    gunbc.serving.rented_release.RentedLegRefused { reason: _ } => false
     _ => true
   }
 }
 
 test fn the_receipt_is_bound_to_the_real_carriers_identity_and_instance_id() -> Bool {
   let a = w_imported()
-  let r = rented_release_receipt(allocation: a, roots: w_roots, protected: w_protected, required_label: w_label, mode: Plan, readings: w_readings(before: RentedInstanceAbsent, after: RentedInstanceAbsent))
-  (r.allocation as String) == (rented_allocation_wire(id: a.identity) as String)
-    && (rented_bound_instance_id(allocation: a) as String) == (a.identity.contract as String)
+  let r = gunbc.serving.rented_release.rented_release_receipt(allocation: a, roots: w_roots, protected: w_protected, required_label: w_label, mode: std.apply_mode.Plan, readings: w_readings(before: gunbc.serving.rented_release.RentedInstanceAbsent, after: gunbc.serving.rented_release.RentedInstanceAbsent))
+  (r.allocation as String) == (gunbc.serving.rented_allocation.rented_allocation_wire(id: a.identity) as String)
+    && (gunbc.serving.rented_release.rented_bound_instance_id(allocation: a) as String) == (a.identity.contract as String)
 }
 
 test fn a_refused_drain_leaves_the_later_legs_not_reached() -> Bool {
-  let listed = RentedInstanceObserved { instance: w_instance(id: 1001, label: none) }
-  let readings = RentedReleaseReadings {
-    host: RentedHostAnswered { drain: RentedDrainUnreadable { cause: "ssh timed out" as NonEmptyStr }, store: RentedStorePartials { entries: ["/root/serve/store/partial/abc.1"] } },
+  let listed = gunbc.serving.rented_release.RentedInstanceObserved { instance: w_instance(id: 1001, label: none) }
+  let readings = gunbc.serving.rented_release.RentedReleaseReadings {
+    host: gunbc.serving.rented_release.RentedHostAnswered { drain: gunbc.serving.rented_release.RentedDrainUnreadable { cause: "ssh timed out" as std.types.NonEmptyStr }, store: gunbc.serving.rented_release.RentedStorePartials { entries: ["/root/serve/store/partial/abc.1"] } },
     authorizations: [],
-    anchor: RentedAnchorPresent { path: "target/fleet-ssh-attempt-1-known-hosts-x" as NonEmptyStr },
+    anchor: gunbc.serving.rented_release.RentedAnchorPresent { path: "target/fleet-ssh-attempt-1-known-hosts-x" as std.types.NonEmptyStr },
     before: listed, after: listed,
   }
-  let r = rented_release_receipt(allocation: w_imported(), roots: w_roots, protected: w_protected, required_label: w_label, mode: Apply, readings: readings)
+  let r = gunbc.serving.rented_release.rented_release_receipt(allocation: w_imported(), roots: w_roots, protected: w_protected, required_label: w_label, mode: std.apply_mode.Apply, readings: readings)
   match r.outcome {
-    RentedReleaseHeld { leg: RentedLegDrain, reason: _ } =>
+    gunbc.serving.rented_release.RentedReleaseHeld { leg: gunbc.serving.rented_release.RentedLegDrain, reason: _ } =>
       match r.anchor {
-        RentedLegOutcomeNotReached =>
+        gunbc.serving.rented_release.RentedLegOutcomeNotReached =>
           match r.clean {
-            RentedLegOutcomeNotReached => true
+            gunbc.serving.rented_release.RentedLegOutcomeNotReached => true
             _ => false
           }
         _ => false
@@ -208,25 +187,25 @@ test fn a_refused_drain_leaves_the_later_legs_not_reached() -> Bool {
   }
 }
 
-fn w_silent_readings(host: RentedHostReading, listed: RentedInstanceReading) -> RentedReleaseReadings {
-  RentedReleaseReadings {
+fn w_silent_readings(host: gunbc.serving.rented_release.RentedHostReading, listed: gunbc.serving.rented_release.RentedInstanceReading) -> gunbc.serving.rented_release.RentedReleaseReadings {
+  gunbc.serving.rented_release.RentedReleaseReadings {
     host: host, authorizations: [],
-    anchor: RentedAnchorPresent { path: "target/fleet-ssh-attempt-1-known-hosts-x" as NonEmptyStr },
-    before: listed, after: RentedInstanceAbsent,
+    anchor: gunbc.serving.rented_release.RentedAnchorPresent { path: "target/fleet-ssh-attempt-1-known-hosts-x" as std.types.NonEmptyStr },
+    before: listed, after: gunbc.serving.rented_release.RentedInstanceAbsent,
   }
 }
 
 test fn a_silent_host_with_a_reached_control_reaches_destroy_with_not_performed_legs() -> Bool {
-  let listed = RentedInstanceObserved { instance: w_instance(id: 1001, label: none) }
-  let r = rented_release_receipt(allocation: w_imported(), roots: w_roots, protected: w_protected, required_label: w_label, mode: Apply, readings: w_silent_readings(host: RentedHostSilent { control: RentedVantageReached }, listed: listed))
+  let listed = gunbc.serving.rented_release.RentedInstanceObserved { instance: w_instance(id: 1001, label: none) }
+  let r = gunbc.serving.rented_release.rented_release_receipt(allocation: w_imported(), roots: w_roots, protected: w_protected, required_label: w_label, mode: std.apply_mode.Apply, readings: w_silent_readings(host: gunbc.serving.rented_release.RentedHostSilent { control: gunbc.serving.rented_release.RentedVantageReached }, listed: listed))
   match r.drain {
-    RentedLegOutcomeNotPerformedHostSilent =>
+    gunbc.serving.rented_release.RentedLegOutcomeNotPerformedHostSilent =>
       match r.clean {
-        RentedLegOutcomeNotPerformedHostSilent =>
+        gunbc.serving.rented_release.RentedLegOutcomeNotPerformedHostSilent =>
           match r.anchor {
-            RentedLegOutcomeToUndo { actions: _ } =>
+            gunbc.serving.rented_release.RentedLegOutcomeToUndo { actions: _ } =>
               match r.outcome {
-                RentedReleaseGone => true
+                gunbc.serving.rented_release.RentedReleaseGone => true
                 _ => false
               }
             _ => false
@@ -238,41 +217,41 @@ test fn a_silent_host_with_a_reached_control_reaches_destroy_with_not_performed_
 }
 
 test fn a_silent_host_does_not_bypass_the_id_guard() -> Bool {
-  let other = RentedInstanceObserved { instance: w_instance(id: 2002, label: none) }
-  let r = rented_release_receipt(allocation: w_imported(), roots: w_roots, protected: w_protected, required_label: w_label, mode: Apply, readings: w_silent_readings(host: RentedHostSilent { control: RentedVantageReached }, listed: other))
+  let other = gunbc.serving.rented_release.RentedInstanceObserved { instance: w_instance(id: 2002, label: none) }
+  let r = gunbc.serving.rented_release.rented_release_receipt(allocation: w_imported(), roots: w_roots, protected: w_protected, required_label: w_label, mode: std.apply_mode.Apply, readings: w_silent_readings(host: gunbc.serving.rented_release.RentedHostSilent { control: gunbc.serving.rented_release.RentedVantageReached }, listed: other))
   match r.outcome {
-    RentedReleaseDestroyRefused { decision: _ } => true
+    gunbc.serving.rented_release.RentedReleaseDestroyRefused { decision: _ } => true
     _ => false
   }
 }
 
 test fn a_silent_host_with_an_unreached_control_refuses() -> Bool {
-  let listed = RentedInstanceObserved { instance: w_instance(id: 1001, label: none) }
-  let r = rented_release_receipt(allocation: w_imported(), roots: w_roots, protected: w_protected, required_label: w_label, mode: Apply, readings: w_silent_readings(host: RentedHostSilent { control: RentedVantageNotReached }, listed: listed))
+  let listed = gunbc.serving.rented_release.RentedInstanceObserved { instance: w_instance(id: 1001, label: none) }
+  let r = gunbc.serving.rented_release.rented_release_receipt(allocation: w_imported(), roots: w_roots, protected: w_protected, required_label: w_label, mode: std.apply_mode.Apply, readings: w_silent_readings(host: gunbc.serving.rented_release.RentedHostSilent { control: gunbc.serving.rented_release.RentedVantageNotReached }, listed: listed))
   match r.outcome {
-    RentedReleaseHeld { leg: RentedLegDrain, reason: _ } => true
+    gunbc.serving.rented_release.RentedReleaseHeld { leg: gunbc.serving.rented_release.RentedLegDrain, reason: _ } => true
     _ => false
   }
 }
 
 test fn a_silent_host_with_an_unread_control_refuses() -> Bool {
-  let listed = RentedInstanceObserved { instance: w_instance(id: 1001, label: none) }
-  let r = rented_release_receipt(allocation: w_imported(), roots: w_roots, protected: w_protected, required_label: w_label, mode: Apply, readings: w_silent_readings(host: RentedHostSilent { control: RentedVantageUnread { cause: "dns failed" as NonEmptyStr } }, listed: listed))
+  let listed = gunbc.serving.rented_release.RentedInstanceObserved { instance: w_instance(id: 1001, label: none) }
+  let r = gunbc.serving.rented_release.rented_release_receipt(allocation: w_imported(), roots: w_roots, protected: w_protected, required_label: w_label, mode: std.apply_mode.Apply, readings: w_silent_readings(host: gunbc.serving.rented_release.RentedHostSilent { control: gunbc.serving.rented_release.RentedVantageUnread { cause: "dns failed" as std.types.NonEmptyStr } }, listed: listed))
   match r.outcome {
-    RentedReleaseHeld { leg: RentedLegDrain, reason: _ } => true
+    gunbc.serving.rented_release.RentedReleaseHeld { leg: gunbc.serving.rented_release.RentedLegDrain, reason: _ } => true
     _ => false
   }
 }
 
 test fn a_reachable_host_still_drains() -> Bool {
-  let listed = RentedInstanceObserved { instance: w_instance(id: 1001, label: none) }
+  let listed = gunbc.serving.rented_release.RentedInstanceObserved { instance: w_instance(id: 1001, label: none) }
   let a = w_imported()
-  let readings = RentedReleaseReadings {
-    host: RentedHostAnswered { drain: RentedDrainListening { process_group: 4242, healthy: true, models: NinferModelsAdvertised { ids: [rented_engine_served_name(engine: a.engine) as String] } }, store: RentedStoreNoPartials },
-    authorizations: [], anchor: RentedAnchorAbsent, before: listed, after: RentedInstanceAbsent,
+  let readings = gunbc.serving.rented_release.RentedReleaseReadings {
+    host: gunbc.serving.rented_release.RentedHostAnswered { drain: gunbc.serving.rented_release.RentedDrainListening { process_group: 4242, healthy: true, models: extdeps.ninfer.ninfer_serve.NinferModelsAdvertised { ids: [gunbc.serving.rented_allocation.rented_engine_served_name(engine: a.engine) as String] } }, store: gunbc.serving.rented_release.RentedStoreNoPartials },
+    authorizations: [], anchor: gunbc.serving.rented_release.RentedAnchorAbsent, before: listed, after: gunbc.serving.rented_release.RentedInstanceAbsent,
   }
-  match rented_release_receipt(allocation: a, roots: w_roots, protected: w_protected, required_label: w_label, mode: Apply, readings: readings).drain {
-    RentedLegOutcomeToUndo { actions: _ } => true
+  match gunbc.serving.rented_release.rented_release_receipt(allocation: a, roots: w_roots, protected: w_protected, required_label: w_label, mode: std.apply_mode.Apply, readings: readings).drain {
+    gunbc.serving.rented_release.RentedLegOutcomeToUndo { actions: _ } => true
     _ => false
   }
 }

@@ -1,158 +1,130 @@
 module test.claim.hetzner_listing_witness
 
-import extdeps.currency.currency { CurrencyCode, Eur, Usd, currency_code_eq, currency_numeric_code, currency_minor_unit_exponent }
-import extdeps.currency.ecb_reference_rate {
-  FxConversion, FxConverted, FxPairUnavailable, convert_money,
-  ecb_eur_usd_2026_09_04, ecb_reference_rates,
-}
-import extdeps.pricing.hetzner_dedicated {
-  hetzner_listed_catalog, hetzner_listed_cheapest_per_core,
-  hetzner_listed_cheapest_per_base_gb, hetzner_admissible_as_arm64_cost_floor,
-  hetzner_listed_per_physical_core, hetzner_listed_effective_monthly,
-  hetzner_listed_monthly_micros, hetzner_listed_setup_micros,
-  ListedRateStanding, ListedRate, RateNotMeaningful,
-  hetzner_ex63_listed, hetzner_gex131_listed, hetzner_gex45_listed, hetzner_ax41_listed,
-  hetzner_dx294_listed,
-}
-import std.types { Bool, Int }
-import std.measure {
-  amortization_months, money_amount_micro, money_amount_micro_count, money_per_month_micros,
-}
-import extdeps.cloud.hetzner {
-  cax41_catalog, cax41_catalog_superseded, cax41_catalog_usd, tariff_is_current,
-  hetzner_cloud_listed_catalog, cax41_listed, cx23_listed,
-}
-import gunbc.procurement.hetzner_supply_observation {
-  HetznerSupplyObservation, hetzner_supply_observations, hetzner_orderable_observations,
-  hetzner_arm_rows_orderable, admissible_as_purchasable_floor, hetzner_supply_coverage_is_complete,
-  hetzner_cx23_scarce, hetzner_cax_line_unavailable,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn rate_is_refused(s: ListedRateStanding) -> Bool {
+fn rate_is_refused(s: extdeps.pricing.hetzner_dedicated.ListedRateStanding) -> Bool {
   match s {
-    ListedRate { rate } => false,
-    RateNotMeaningful { reason } => true,
+    extdeps.pricing.hetzner_dedicated.ListedRate { rate } => false,
+    extdeps.pricing.hetzner_dedicated.RateNotMeaningful { reason } => true,
   }
 }
 
-fn rate_micros_is(s: ListedRateStanding, expected: Int) -> Bool {
+fn rate_micros_is(s: extdeps.pricing.hetzner_dedicated.ListedRateStanding, expected: Int) -> Bool {
   match s {
-    ListedRate { rate } => money_per_month_micros(q: rate) == expected,
-    RateNotMeaningful { reason } => false,
+    extdeps.pricing.hetzner_dedicated.ListedRate { rate } => std.measure.money_per_month_micros(q: rate) == expected,
+    extdeps.pricing.hetzner_dedicated.RateNotMeaningful { reason } => false,
   }
 }
 
-fn rate_micros_eq(a: ListedRateStanding, b: ListedRateStanding) -> Bool {
+fn rate_micros_eq(a: extdeps.pricing.hetzner_dedicated.ListedRateStanding, b: extdeps.pricing.hetzner_dedicated.ListedRateStanding) -> Bool {
   match a {
-    RateNotMeaningful { reason } => false,
-    ListedRate { rate } => {
-      let a_micros = money_per_month_micros(q: rate)
+    extdeps.pricing.hetzner_dedicated.RateNotMeaningful { reason } => false,
+    extdeps.pricing.hetzner_dedicated.ListedRate { rate } => {
+      let a_micros = std.measure.money_per_month_micros(q: rate)
       match b {
-        RateNotMeaningful { reason } => false,
-        ListedRate { rate } => money_per_month_micros(q: rate) == a_micros,
+        extdeps.pricing.hetzner_dedicated.RateNotMeaningful { reason } => false,
+        extdeps.pricing.hetzner_dedicated.ListedRate { rate } => std.measure.money_per_month_micros(q: rate) == a_micros,
       }
     },
   }
 }
 
 test fn w_listing_carries_the_fourteen_observed_rows() -> Bool {
-  count(hetzner_listed_catalog()) == 14
+  count(extdeps.pricing.hetzner_dedicated.hetzner_listed_catalog()) == 14
 }
 
 test fn w_row_figures_match_the_cited_listing() -> Bool {
-  hetzner_listed_monthly_micros(row: hetzner_ax41_listed) == 59000000
-    && hetzner_listed_setup_micros(row: hetzner_ax41_listed) == 0
-    && hetzner_listed_monthly_micros(row: hetzner_ex63_listed) == 149000000
-    && hetzner_listed_setup_micros(row: hetzner_ex63_listed) == 74000000
-    && hetzner_listed_monthly_micros(row: hetzner_dx294_listed) == 919000000
-    && hetzner_listed_setup_micros(row: hetzner_dx294_listed) == 459000000
+  extdeps.pricing.hetzner_dedicated.hetzner_listed_monthly_micros(row: extdeps.pricing.hetzner_dedicated.hetzner_ax41_listed) == 59000000
+    && extdeps.pricing.hetzner_dedicated.hetzner_listed_setup_micros(row: extdeps.pricing.hetzner_dedicated.hetzner_ax41_listed) == 0
+    && extdeps.pricing.hetzner_dedicated.hetzner_listed_monthly_micros(row: extdeps.pricing.hetzner_dedicated.hetzner_ex63_listed) == 149000000
+    && extdeps.pricing.hetzner_dedicated.hetzner_listed_setup_micros(row: extdeps.pricing.hetzner_dedicated.hetzner_ex63_listed) == 74000000
+    && extdeps.pricing.hetzner_dedicated.hetzner_listed_monthly_micros(row: extdeps.pricing.hetzner_dedicated.hetzner_dx294_listed) == 919000000
+    && extdeps.pricing.hetzner_dedicated.hetzner_listed_setup_micros(row: extdeps.pricing.hetzner_dedicated.hetzner_dx294_listed) == 459000000
 }
 
 test fn w_setup_fee_amortizes_over_the_declared_horizon() -> Bool {
-  let twelve = hetzner_listed_effective_monthly(row: hetzner_ex63_listed, holding: amortization_months(12))
-  let thirtysix = hetzner_listed_effective_monthly(row: hetzner_ex63_listed, holding: amortization_months(36))
+  let twelve = extdeps.pricing.hetzner_dedicated.hetzner_listed_effective_monthly(row: extdeps.pricing.hetzner_dedicated.hetzner_ex63_listed, holding: std.measure.amortization_months(12))
+  let thirtysix = extdeps.pricing.hetzner_dedicated.hetzner_listed_effective_monthly(row: extdeps.pricing.hetzner_dedicated.hetzner_ex63_listed, holding: std.measure.amortization_months(36))
   rate_micros_is(s: twelve, expected: 149000000 + 74000000 / 12)
     && rate_micros_is(s: thirtysix, expected: 149000000 + 74000000 / 36)
     && rate_micros_eq(a: twelve, b: thirtysix) == false
-    && rate_is_refused(s: hetzner_listed_effective_monthly(row: hetzner_ex63_listed, holding: amortization_months(0)))
+    && rate_is_refused(s: extdeps.pricing.hetzner_dedicated.hetzner_listed_effective_monthly(row: extdeps.pricing.hetzner_dedicated.hetzner_ex63_listed, holding: std.measure.amortization_months(0)))
 }
 
 test fn w_cheapest_core_is_the_ex63_row() -> Bool {
   rate_micros_eq(
-    a: hetzner_listed_cheapest_per_core(holding: amortization_months(12)),
-    b: hetzner_listed_per_physical_core(row: hetzner_ex63_listed, holding: amortization_months(12)),
+    a: extdeps.pricing.hetzner_dedicated.hetzner_listed_cheapest_per_core(holding: std.measure.amortization_months(12)),
+    b: extdeps.pricing.hetzner_dedicated.hetzner_listed_per_physical_core(row: extdeps.pricing.hetzner_dedicated.hetzner_ex63_listed, holding: std.measure.amortization_months(12)),
   )
-    && rate_micros_is(s: hetzner_listed_cheapest_per_core(holding: amortization_months(12)), expected: 7758333)
+    && rate_micros_is(s: extdeps.pricing.hetzner_dedicated.hetzner_listed_cheapest_per_core(holding: std.measure.amortization_months(12)), expected: 7758333)
 }
 
 test fn w_cheapest_base_gb_is_the_ax41_row() -> Bool {
   rate_micros_is(
-    s: hetzner_listed_cheapest_per_base_gb(holding: amortization_months(12)),
+    s: extdeps.pricing.hetzner_dedicated.hetzner_listed_cheapest_per_base_gb(holding: std.measure.amortization_months(12)),
     expected: 59000000 / 64,
   )
 }
 
 test fn w_gpu_rows_refuse_a_per_core_rate() -> Bool {
-  rate_is_refused(s: hetzner_listed_per_physical_core(row: hetzner_gex45_listed, holding: amortization_months(12)))
-    && rate_is_refused(s: hetzner_listed_per_physical_core(row: hetzner_gex131_listed, holding: amortization_months(12)))
-    && rate_is_refused(s: hetzner_listed_per_physical_core(row: hetzner_ex63_listed, holding: amortization_months(12))) == false
+  rate_is_refused(s: extdeps.pricing.hetzner_dedicated.hetzner_listed_per_physical_core(row: extdeps.pricing.hetzner_dedicated.hetzner_gex45_listed, holding: std.measure.amortization_months(12)))
+    && rate_is_refused(s: extdeps.pricing.hetzner_dedicated.hetzner_listed_per_physical_core(row: extdeps.pricing.hetzner_dedicated.hetzner_gex131_listed, holding: std.measure.amortization_months(12)))
+    && rate_is_refused(s: extdeps.pricing.hetzner_dedicated.hetzner_listed_per_physical_core(row: extdeps.pricing.hetzner_dedicated.hetzner_ex63_listed, holding: std.measure.amortization_months(12))) == false
 }
 
 test fn w_hetzner_refuses_to_stand_as_an_arm64_cost_floor() -> Bool {
-  hetzner_admissible_as_arm64_cost_floor() == false
+  extdeps.pricing.hetzner_dedicated.hetzner_admissible_as_arm64_cost_floor() == false
 }
 
 test fn w_currency_identity_is_not_the_minor_unit_exponent() -> Bool {
-  currency_code_eq(a: Eur, b: Usd) == false
-    && currency_minor_unit_exponent(c: Eur) == currency_minor_unit_exponent(c: Usd)
-    && currency_code_eq(a: Eur, b: Eur)
-    && currency_numeric_code(c: Eur) == 978
-    && currency_numeric_code(c: Usd) == 840
+  extdeps.currency.currency.currency_code_eq(a: extdeps.currency.currency.Eur, b: extdeps.currency.currency.Usd) == false
+    && extdeps.currency.currency.currency_minor_unit_exponent(c: extdeps.currency.currency.Eur) == extdeps.currency.currency.currency_minor_unit_exponent(c: extdeps.currency.currency.Usd)
+    && extdeps.currency.currency.currency_code_eq(a: extdeps.currency.currency.Eur, b: extdeps.currency.currency.Eur)
+    && extdeps.currency.currency.currency_numeric_code(c: extdeps.currency.currency.Eur) == 978
+    && extdeps.currency.currency.currency_numeric_code(c: extdeps.currency.currency.Usd) == 840
 }
 
-fn converted_or(c: FxConversion) -> Int {
+fn converted_or(c: extdeps.currency.ecb_reference_rate.FxConversion) -> Int {
   match c {
-    FxConverted { amount, through } => money_amount_micro_count(m: amount),
-    FxPairUnavailable { obligation } => 0 - 1,
+    extdeps.currency.ecb_reference_rate.FxConverted { amount, through } => std.measure.money_amount_micro_count(m: amount),
+    extdeps.currency.ecb_reference_rate.FxPairUnavailable { obligation } => 0 - 1,
   }
 }
 
 test fn w_eur_converts_to_usd_at_the_cited_reference_rate() -> Bool {
-  converted_or(c: convert_money(amount: money_amount_micro(count: 1000000), from: Eur, to: Usd, rate: ecb_eur_usd_2026_09_04)) == 1162200
-    && money_amount_micro_count(m: ecb_eur_usd_2026_09_04.quote_per_base_unit) == 1162200
-    && count(ecb_reference_rates()) == 1
+  converted_or(c: extdeps.currency.ecb_reference_rate.convert_money(amount: std.measure.money_amount_micro(count: 1000000), from: extdeps.currency.currency.Eur, to: extdeps.currency.currency.Usd, rate: extdeps.currency.ecb_reference_rate.ecb_eur_usd_2026_09_04)) == 1162200
+    && std.measure.money_amount_micro_count(m: extdeps.currency.ecb_reference_rate.ecb_eur_usd_2026_09_04.quote_per_base_unit) == 1162200
+    && count(extdeps.currency.ecb_reference_rate.ecb_reference_rates()) == 1
 }
 
 test fn w_reverse_direction_refuses_and_identity_passes_through() -> Bool {
-  converted_or(c: convert_money(amount: money_amount_micro(count: 1000000), from: Usd, to: Eur, rate: ecb_eur_usd_2026_09_04)) < 0
-    && converted_or(c: convert_money(amount: money_amount_micro(count: 4242), from: Usd, to: Usd, rate: ecb_eur_usd_2026_09_04)) == 4242
+  converted_or(c: extdeps.currency.ecb_reference_rate.convert_money(amount: std.measure.money_amount_micro(count: 1000000), from: extdeps.currency.currency.Usd, to: extdeps.currency.currency.Eur, rate: extdeps.currency.ecb_reference_rate.ecb_eur_usd_2026_09_04)) < 0
+    && converted_or(c: extdeps.currency.ecb_reference_rate.convert_money(amount: std.measure.money_amount_micro(count: 4242), from: extdeps.currency.currency.Usd, to: extdeps.currency.currency.Usd, rate: extdeps.currency.ecb_reference_rate.ecb_eur_usd_2026_09_04)) == 4242
 }
 
 test fn w_cax41_current_tariff_is_the_new_price_column() -> Bool {
-  money_amount_micro_count(m: cax41_catalog.hourly) == 65700
-    && money_amount_micro_count(m: cax41_catalog.monthly_cap) == 40990000
-    && tariff_is_current(t: cax41_catalog.tariff)
-    && money_amount_micro_count(m: cax41_catalog_superseded.hourly) == 50500
-    && money_amount_micro_count(m: cax41_catalog_superseded.monthly_cap) == 31490000
-    && tariff_is_current(t: cax41_catalog_superseded.tariff) == false
+  std.measure.money_amount_micro_count(m: extdeps.cloud.hetzner.cax41_catalog.hourly) == 65700
+    && std.measure.money_amount_micro_count(m: extdeps.cloud.hetzner.cax41_catalog.monthly_cap) == 40990000
+    && extdeps.cloud.hetzner.tariff_is_current(t: extdeps.cloud.hetzner.cax41_catalog.tariff)
+    && std.measure.money_amount_micro_count(m: extdeps.cloud.hetzner.cax41_catalog_superseded.hourly) == 50500
+    && std.measure.money_amount_micro_count(m: extdeps.cloud.hetzner.cax41_catalog_superseded.monthly_cap) == 31490000
+    && extdeps.cloud.hetzner.tariff_is_current(t: extdeps.cloud.hetzner.cax41_catalog_superseded.tariff) == false
 }
 
 test fn w_published_currencies_are_fx_consistent_within_the_same_tariff() -> Bool {
-  let current = convert_money(amount: cax41_catalog.monthly_cap, from: Eur, to: Usd, rate: ecb_eur_usd_2026_09_04)
-  let superseded = convert_money(amount: cax41_catalog_superseded.monthly_cap, from: Eur, to: Usd, rate: ecb_eur_usd_2026_09_04)
-  let usd_listed = money_amount_micro_count(m: cax41_catalog_usd.monthly_cap)
+  let current = extdeps.currency.ecb_reference_rate.convert_money(amount: extdeps.cloud.hetzner.cax41_catalog.monthly_cap, from: extdeps.currency.currency.Eur, to: extdeps.currency.currency.Usd, rate: extdeps.currency.ecb_reference_rate.ecb_eur_usd_2026_09_04)
+  let superseded = extdeps.currency.ecb_reference_rate.convert_money(amount: extdeps.cloud.hetzner.cax41_catalog_superseded.monthly_cap, from: extdeps.currency.currency.Eur, to: extdeps.currency.currency.Usd, rate: extdeps.currency.ecb_reference_rate.ecb_eur_usd_2026_09_04)
+  let usd_listed = std.measure.money_amount_micro_count(m: extdeps.cloud.hetzner.cax41_catalog_usd.monthly_cap)
   match current {
-    FxPairUnavailable { obligation } => false,
-    FxConverted { amount, through } => {
-      let eur_valued = money_amount_micro_count(m: amount)
+    extdeps.currency.ecb_reference_rate.FxPairUnavailable { obligation } => false,
+    extdeps.currency.ecb_reference_rate.FxConverted { amount, through } => {
+      let eur_valued = std.measure.money_amount_micro_count(m: amount)
       let gap = if eur_valued > usd_listed { eur_valued - usd_listed } else { usd_listed - eur_valued }
       match superseded {
-        FxPairUnavailable { obligation } => false,
-        FxConverted { amount, through } => {
-          let stale_gap = usd_listed - money_amount_micro_count(m: amount)
+        extdeps.currency.ecb_reference_rate.FxPairUnavailable { obligation } => false,
+        extdeps.currency.ecb_reference_rate.FxConverted { amount, through } => {
+          let stale_gap = usd_listed - std.measure.money_amount_micro_count(m: amount)
           gap * 1000 / usd_listed < 30 && stale_gap * 1000 / usd_listed > 200
         },
       }
@@ -161,18 +133,18 @@ test fn w_published_currencies_are_fx_consistent_within_the_same_tariff() -> Boo
 }
 
 test fn w_cloud_listing_is_eight_rows_with_one_orderable() -> Bool {
-  count(hetzner_cloud_listed_catalog()) == 8
-    && count(hetzner_orderable_observations()) == 1
-    && hetzner_supply_coverage_is_complete()
-    && money_amount_micro_count(m: cax41_listed.monthly.amount) == 48490000
+  count(extdeps.cloud.hetzner.hetzner_cloud_listed_catalog()) == 8
+    && count(gunbc.procurement.hetzner_supply_observation.hetzner_orderable_observations()) == 1
+    && gunbc.procurement.hetzner_supply_observation.hetzner_supply_coverage_is_complete()
+    && std.measure.money_amount_micro_count(m: extdeps.cloud.hetzner.cax41_listed.monthly.amount) == 48490000
 }
 
 test fn w_no_arm_row_is_a_purchasable_floor() -> Bool {
-  hetzner_arm_rows_orderable() == false
-    && admissible_as_purchasable_floor(
-      o: HetznerSupplyObservation { server: cax41_listed, availability: hetzner_cax_line_unavailable },
+  gunbc.procurement.hetzner_supply_observation.hetzner_arm_rows_orderable() == false
+    && gunbc.procurement.hetzner_supply_observation.admissible_as_purchasable_floor(
+      o: gunbc.procurement.hetzner_supply_observation.HetznerSupplyObservation { server: extdeps.cloud.hetzner.cax41_listed, availability: gunbc.procurement.hetzner_supply_observation.hetzner_cax_line_unavailable },
     ) == false
-    && admissible_as_purchasable_floor(
-      o: HetznerSupplyObservation { server: cx23_listed, availability: hetzner_cx23_scarce },
+    && gunbc.procurement.hetzner_supply_observation.admissible_as_purchasable_floor(
+      o: gunbc.procurement.hetzner_supply_observation.HetznerSupplyObservation { server: extdeps.cloud.hetzner.cx23_listed, availability: gunbc.procurement.hetzner_supply_observation.hetzner_cx23_scarce },
     )
 }

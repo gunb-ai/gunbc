@@ -1,80 +1,66 @@
 module gunbc.host.boot_medium_served_readback
 
-import std.types { List, NonEmptyStr, String }
-import std.algebra { trim }
-import std.content_hash { sha256_hex_digest }
-import extdeps.crypto.hash { sha256sum_file_command }
-import extdeps.tools.gnu_coreutils { cat_command }
-import extdeps.exec.command { argv_words }
-import extdeps.ssh.known_hosts { known_hosts_host_field }
-import gunbc.fleet.fleet_ssh_locus { prepare_fleet_ssh_agent_context, prepare_ssh_agent_context, FleetSshContextReady, FleetSshContextRefused }
-import gunbc.fleet.fleet_known_hosts_anchor { ProbeLeg, known_hosts_file_rows, ssh_target_wire }
-import gunbc.host.boot_medium_reader_key { boot_medium_served_link_path, boot_medium_reader_ssh_key, boot_medium_reader_ssh_key_fingerprint }
-import gunbc.typed_argv_exec { typed_argv_exec_over_fleet_ssh }
-import gunbc.host.boot_medium { BootMedium, BootMediumReadbackHeld, BootMediumReadbackDigestDiffers, boot_medium_readback, bmc_boot_image_export }
-import gunbc.machine_intake.boot_image_fetch { boot_image_published_path }
-import gunbc.host_command_binding { HostLeg, LegAnswered, LegNotDispatched, LegUnanswered, host_leg_of_typed_argv }
 
 type BootMediumServedReadback
-  = BootMediumServedHeld { host: NonEmptyStr, image_name: NonEmptyStr, served_path: NonEmptyStr, measured_digest: NonEmptyStr }
-  | BootMediumServedUnreadable { host: NonEmptyStr, served_path: NonEmptyStr, reason: String }
-  | BootMediumServedMeasureMalformed { served_path: NonEmptyStr, content: String }
-  | BootMediumServedDiverged { served_path: NonEmptyStr, expected: NonEmptyStr, measured: NonEmptyStr }
-  | BootMediumServedRecordUnreadable { host: NonEmptyStr, record_path: NonEmptyStr, reason: String }
-  | BootMediumServedRecordMalformed { record_path: NonEmptyStr, content: String }
-  | BootMediumServedRecordDisagrees { record_path: NonEmptyStr, recorded: NonEmptyStr, selected: NonEmptyStr }
+  = BootMediumServedHeld { host: std.types.NonEmptyStr, image_name: std.types.NonEmptyStr, served_path: std.types.NonEmptyStr, measured_digest: std.types.NonEmptyStr }
+  | BootMediumServedUnreadable { host: std.types.NonEmptyStr, served_path: std.types.NonEmptyStr, reason: String }
+  | BootMediumServedMeasureMalformed { served_path: std.types.NonEmptyStr, content: String }
+  | BootMediumServedDiverged { served_path: std.types.NonEmptyStr, expected: std.types.NonEmptyStr, measured: std.types.NonEmptyStr }
+  | BootMediumServedRecordUnreadable { host: std.types.NonEmptyStr, record_path: std.types.NonEmptyStr, reason: String }
+  | BootMediumServedRecordMalformed { record_path: std.types.NonEmptyStr, content: String }
+  | BootMediumServedRecordDisagrees { record_path: std.types.NonEmptyStr, recorded: std.types.NonEmptyStr, selected: std.types.NonEmptyStr }
   | BootMediumServedNotAdmitted { cause: String }
-  | BootMediumServedHeldThroughLink { host: NonEmptyStr, link_path: NonEmptyStr, target_name_derived: NonEmptyStr, measured_digest: NonEmptyStr }
-  | BootMediumServedNoReaderForRecord { record_path: NonEmptyStr }
+  | BootMediumServedHeldThroughLink { host: std.types.NonEmptyStr, link_path: std.types.NonEmptyStr, target_name_derived: std.types.NonEmptyStr, measured_digest: std.types.NonEmptyStr }
+  | BootMediumServedNoReaderForRecord { record_path: std.types.NonEmptyStr }
 
 type BootMediumServedCheck
   = BootMediumServedMeasureOnly
-  | BootMediumServedRecordFirst { record_path: NonEmptyStr }
+  | BootMediumServedRecordFirst { record_path: std.types.NonEmptyStr }
   | BootMediumServedCheckRefused { cause: String }
 
-fn boot_medium_served_path(medium: BootMedium) -> NonEmptyStr {
-  boot_image_published_path(export_dir: medium.export.dir, image_name: medium.image_name)
+fn boot_medium_served_path(medium: gunbc.host.boot_medium.BootMedium) -> std.types.NonEmptyStr {
+  gunbc.machine_intake.boot_image_fetch.boot_image_published_path(export_dir: medium.export.dir, image_name: medium.image_name)
 }
 
-fn boot_medium_served_argv(path: NonEmptyStr) -> List<String> {
-  argv_words(command: sha256sum_file_command(path: path as String))
+fn boot_medium_served_argv(path: std.types.NonEmptyStr) -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: extdeps.crypto.hash.sha256sum_file_command(path: path as String))
 }
 
 fn sha256sum_digest(line: String) -> String? {
-  match get(xs: split(s: trim(s: line), delimiter: " "), index: 0) {
+  match get(xs: split(s: std.algebra.trim(s: line), delimiter: " "), index: 0) {
     Absent => none
     Present { value: w } =>
-      match sha256_hex_digest(hex: w) {
+      match std.content_hash.sha256_hex_digest(hex: w) {
         Absent => none
         Present { value: d } => Present { value: d.hex as String }
       }
   }
 }
 
-fn boot_medium_served_record_argv(record_path: NonEmptyStr) -> List<String> {
-  argv_words(command: cat_command(path: record_path as String))
+fn boot_medium_served_record_argv(record_path: std.types.NonEmptyStr) -> std.types.List<String> {
+  extdeps.exec.command.argv_words(command: extdeps.tools.gnu_coreutils.cat_command(path: record_path as String))
 }
 
 fn record_digest(text: String) -> String? {
-  match sha256_hex_digest(hex: trim(s: text)) {
+  match std.content_hash.sha256_hex_digest(hex: std.algebra.trim(s: text)) {
     Absent => none
     Present { value: d } => Present { value: d.hex as String }
   }
 }
 
-fn boot_medium_served_record_refusal(medium: BootMedium, host: NonEmptyStr, record_path: NonEmptyStr, record: HostLeg) -> BootMediumServedReadback? {
+fn boot_medium_served_record_refusal(medium: gunbc.host.boot_medium.BootMedium, host: std.types.NonEmptyStr, record_path: std.types.NonEmptyStr, record: gunbc.host_command_binding.HostLeg) -> BootMediumServedReadback? {
   match record {
-    LegNotDispatched { reason: r } => Present { value: BootMediumServedRecordUnreadable { host: host, record_path: record_path, reason: r } }
-    LegUnanswered { cause: c } => Present { value: BootMediumServedRecordUnreadable { host: host, record_path: record_path, reason: concat("dispatched, no answer: ", c) } }
-    LegAnswered { exit_code: c, stdout: o, stderr: e } =>
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => Present { value: BootMediumServedRecordUnreadable { host: host, record_path: record_path, reason: r } }
+    gunbc.host_command_binding.LegUnanswered { cause: c } => Present { value: BootMediumServedRecordUnreadable { host: host, record_path: record_path, reason: concat("dispatched, no answer: ", c) } }
+    gunbc.host_command_binding.LegAnswered { exit_code: c, stdout: o, stderr: e } =>
       if c != 0 {
-        Present { value: BootMediumServedRecordUnreadable { host: host, record_path: record_path, reason: concat("exit=", to_string(c), " ", trim(s: e)) } }
+        Present { value: BootMediumServedRecordUnreadable { host: host, record_path: record_path, reason: concat("exit=", to_string(c), " ", std.algebra.trim(s: e)) } }
       } else {
         match record_digest(text: o) {
-          Absent => Present { value: BootMediumServedRecordMalformed { record_path: record_path, content: trim(s: o) } }
+          Absent => Present { value: BootMediumServedRecordMalformed { record_path: record_path, content: std.algebra.trim(s: o) } }
           Present { value: recorded } =>
             if recorded != (medium.digest as String) {
-              Present { value: BootMediumServedRecordDisagrees { record_path: record_path, recorded: recorded as NonEmptyStr, selected: medium.digest } }
+              Present { value: BootMediumServedRecordDisagrees { record_path: record_path, recorded: recorded as std.types.NonEmptyStr, selected: medium.digest } }
             } else {
               none
             }
@@ -83,28 +69,28 @@ fn boot_medium_served_record_refusal(medium: BootMedium, host: NonEmptyStr, reco
   }
 }
 
-fn boot_medium_served_join(medium: BootMedium, host: NonEmptyStr, measure: HostLeg) -> BootMediumServedReadback {
+fn boot_medium_served_join(medium: gunbc.host.boot_medium.BootMedium, host: std.types.NonEmptyStr, measure: gunbc.host_command_binding.HostLeg) -> BootMediumServedReadback {
   let served_path = boot_medium_served_path(medium: medium)
   match measure {
-    LegNotDispatched { reason: r } => BootMediumServedUnreadable { host: host, served_path: served_path, reason: r }
-    LegUnanswered { cause: c } => BootMediumServedUnreadable { host: host, served_path: served_path, reason: concat("dispatched, no answer: ", c) }
-    LegAnswered { exit_code: c, stdout: o, stderr: e } =>
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => BootMediumServedUnreadable { host: host, served_path: served_path, reason: r }
+    gunbc.host_command_binding.LegUnanswered { cause: c } => BootMediumServedUnreadable { host: host, served_path: served_path, reason: concat("dispatched, no answer: ", c) }
+    gunbc.host_command_binding.LegAnswered { exit_code: c, stdout: o, stderr: e } =>
       if c != 0 {
-        BootMediumServedUnreadable { host: host, served_path: served_path, reason: concat("exit=", to_string(c), " ", trim(s: e)) }
+        BootMediumServedUnreadable { host: host, served_path: served_path, reason: concat("exit=", to_string(c), " ", std.algebra.trim(s: e)) }
       } else {
         match sha256sum_digest(line: o) {
-          Absent => BootMediumServedMeasureMalformed { served_path: served_path, content: trim(s: o) }
+          Absent => BootMediumServedMeasureMalformed { served_path: served_path, content: std.algebra.trim(s: o) }
           Present { value: measured } =>
-            match boot_medium_readback(medium: medium, observed: measured as NonEmptyStr) {
-              BootMediumReadbackHeld => BootMediumServedHeld { host: host, image_name: medium.image_name, served_path: served_path, measured_digest: measured as NonEmptyStr }
-              BootMediumReadbackDigestDiffers { image_name: _, expected: e2, observed: o2 } => BootMediumServedDiverged { served_path: served_path, expected: e2, measured: o2 }
+            match gunbc.host.boot_medium.boot_medium_readback(medium: medium, observed: measured as std.types.NonEmptyStr) {
+              gunbc.host.boot_medium.BootMediumReadbackHeld => BootMediumServedHeld { host: host, image_name: medium.image_name, served_path: served_path, measured_digest: measured as std.types.NonEmptyStr }
+              gunbc.host.boot_medium.BootMediumReadbackDigestDiffers { image_name: _, expected: e2, observed: o2 } => BootMediumServedDiverged { served_path: served_path, expected: e2, measured: o2 }
             }
         }
       }
   }
 }
 
-fn boot_medium_served_refusal(subject: NonEmptyStr, readback: BootMediumServedReadback) -> String? {
+fn boot_medium_served_refusal(subject: std.types.NonEmptyStr, readback: BootMediumServedReadback) -> String? {
   match readback {
     BootMediumServedHeld { host: _, image_name: _, served_path: _, measured_digest: _ } => none
     BootMediumServedUnreadable { host: h, served_path: p, reason: why } =>
@@ -126,21 +112,21 @@ fn boot_medium_served_refusal(subject: NonEmptyStr, readback: BootMediumServedRe
   }
 }
 
-fn boot_medium_served_refusal_before_filing(subject: NonEmptyStr, readback: BootMediumServedReadback) -> String? {
+fn boot_medium_served_refusal_before_filing(subject: std.types.NonEmptyStr, readback: BootMediumServedReadback) -> String? {
   match boot_medium_served_refusal(subject: subject, readback: readback) {
     Absent => none
     Present { value: why } => Present { value: concat(why, " -- controller untouched") }
   }
 }
 
-fn boot_medium_served_refusal_before_attach(subject: NonEmptyStr, readback: BootMediumServedReadback) -> String? {
+fn boot_medium_served_refusal_before_attach(subject: std.types.NonEmptyStr, readback: BootMediumServedReadback) -> String? {
   match boot_medium_served_refusal(subject: subject, readback: readback) {
     Absent => none
     Present { value: why } => Present { value: concat("after grant, before attach: ", why, " -- media attach, boot selection and power untouched; the SOL session had been acquired and follows the settle/release path") }
   }
 }
 
-fn boot_medium_served_after_check(medium: BootMedium, check: BootMediumServedCheck, host: NonEmptyStr, record: fn(NonEmptyStr) -> HostLeg, measure: fn() -> HostLeg) -> BootMediumServedReadback {
+fn boot_medium_served_after_check(medium: gunbc.host.boot_medium.BootMedium, check: BootMediumServedCheck, host: std.types.NonEmptyStr, record: fn(std.types.NonEmptyStr) -> gunbc.host_command_binding.HostLeg, measure: fn() -> gunbc.host_command_binding.HostLeg) -> BootMediumServedReadback {
   match check {
     BootMediumServedCheckRefused { cause: c } => BootMediumServedNotAdmitted { cause: c }
     BootMediumServedMeasureOnly => boot_medium_served_join(medium: medium, host: host, measure: measure())
@@ -152,28 +138,28 @@ fn boot_medium_served_after_check(medium: BootMedium, check: BootMediumServedChe
   }
 }
 
-fn boot_medium_served_context_refused(medium: BootMedium, check: BootMediumServedCheck, host: NonEmptyStr, cause: String) -> BootMediumServedReadback {
+fn boot_medium_served_context_refused(medium: gunbc.host.boot_medium.BootMedium, check: BootMediumServedCheck, host: std.types.NonEmptyStr, cause: String) -> BootMediumServedReadback {
   match check {
     BootMediumServedRecordFirst { record_path: rp } => BootMediumServedRecordUnreadable { host: host, record_path: rp, reason: cause }
     _ => BootMediumServedUnreadable { host: host, served_path: boot_medium_served_path(medium: medium), reason: cause }
   }
 }
 
-fn boot_medium_served_readback(medium: BootMedium, check: BootMediumServedCheck, attempt: NonEmptyStr) -> BootMediumServedReadback {
+fn boot_medium_served_readback(medium: gunbc.host.boot_medium.BootMedium, check: BootMediumServedCheck, attempt: std.types.NonEmptyStr) -> BootMediumServedReadback {
   let target = medium.export.target
-  let host = known_hosts_host_field(address: target.address) as NonEmptyStr
+  let host = extdeps.ssh.known_hosts.known_hosts_host_field(address: target.address) as std.types.NonEmptyStr
   match check {
     BootMediumServedCheckRefused { cause: c } => BootMediumServedNotAdmitted { cause: c }
     _ =>
-      match prepare_fleet_ssh_agent_context(attempt_raw: attempt) {
-        FleetSshContextRefused { cause: c } => boot_medium_served_context_refused(medium: medium, check: check, host: host, cause: c)
-        FleetSshContextReady { context: context, receipt: _ } =>
+      match gunbc.fleet.fleet_ssh_locus.prepare_fleet_ssh_agent_context(attempt_raw: attempt) {
+        gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => boot_medium_served_context_refused(medium: medium, check: check, host: host, cause: c)
+        gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } =>
           boot_medium_served_after_check(
             medium: medium,
             check: check,
             host: host,
-            record: fn(rp) { host_leg_of_typed_argv(outcome: typed_argv_exec_over_fleet_ssh(kind: ProbeLeg, target: target, context: context, argv: boot_medium_served_record_argv(record_path: rp))) },
-            measure: fn() { host_leg_of_typed_argv(outcome: typed_argv_exec_over_fleet_ssh(kind: ProbeLeg, target: target, context: context, argv: boot_medium_served_argv(path: boot_medium_served_path(medium: medium)))) },
+            record: fn(rp) { gunbc.host_command_binding.host_leg_of_typed_argv(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: target, context: context, argv: boot_medium_served_record_argv(record_path: rp))) },
+            measure: fn() { gunbc.host_command_binding.host_leg_of_typed_argv(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: target, context: context, argv: boot_medium_served_argv(path: boot_medium_served_path(medium: medium)))) },
           )
       }
   }
@@ -181,24 +167,24 @@ fn boot_medium_served_readback(medium: BootMedium, check: BootMediumServedCheck,
 
 data boot_medium_served_attempt_raw: String = "boot-medium-served-readback"
 
-fn boot_medium_served_reader_join(medium: BootMedium, host: NonEmptyStr, link_path: NonEmptyStr, measure: HostLeg) -> BootMediumServedReadback {
+fn boot_medium_served_reader_join(medium: gunbc.host.boot_medium.BootMedium, host: std.types.NonEmptyStr, link_path: std.types.NonEmptyStr, measure: gunbc.host_command_binding.HostLeg) -> BootMediumServedReadback {
   match measure {
-    LegNotDispatched { reason: r } => BootMediumServedUnreadable { host: host, served_path: link_path, reason: r }
-    LegUnanswered { cause: c } => BootMediumServedUnreadable { host: host, served_path: link_path, reason: concat("dispatched, no answer: ", c) }
-    LegAnswered { exit_code: c, stdout: o, stderr: e } =>
+    gunbc.host_command_binding.LegNotDispatched { reason: r } => BootMediumServedUnreadable { host: host, served_path: link_path, reason: r }
+    gunbc.host_command_binding.LegUnanswered { cause: c } => BootMediumServedUnreadable { host: host, served_path: link_path, reason: concat("dispatched, no answer: ", c) }
+    gunbc.host_command_binding.LegAnswered { exit_code: c, stdout: o, stderr: e } =>
       if c != 0 {
-        BootMediumServedUnreadable { host: host, served_path: link_path, reason: concat("exit=", to_string(c), " ", trim(s: e)) }
+        BootMediumServedUnreadable { host: host, served_path: link_path, reason: concat("exit=", to_string(c), " ", std.algebra.trim(s: e)) }
       } else {
-        let line = trim(s: o)
+        let line = std.algebra.trim(s: o)
         match sha256sum_digest(line: line) {
           Absent => BootMediumServedMeasureMalformed { served_path: link_path, content: line }
           Present { value: measured } =>
             if line != join([measured, "  ", link_path as String], "") {
               BootMediumServedMeasureMalformed { served_path: link_path, content: line }
             } else {
-              match boot_medium_readback(medium: medium, observed: measured as NonEmptyStr) {
-                BootMediumReadbackHeld => BootMediumServedHeldThroughLink { host: host, link_path: link_path, target_name_derived: medium.image_name, measured_digest: measured as NonEmptyStr }
-                BootMediumReadbackDigestDiffers { image_name: _, expected: e2, observed: o2 } => BootMediumServedDiverged { served_path: link_path, expected: e2, measured: o2 }
+              match gunbc.host.boot_medium.boot_medium_readback(medium: medium, observed: measured as std.types.NonEmptyStr) {
+                gunbc.host.boot_medium.BootMediumReadbackHeld => BootMediumServedHeldThroughLink { host: host, link_path: link_path, target_name_derived: medium.image_name, measured_digest: measured as std.types.NonEmptyStr }
+                gunbc.host.boot_medium.BootMediumReadbackDigestDiffers { image_name: _, expected: e2, observed: o2 } => BootMediumServedDiverged { served_path: link_path, expected: e2, measured: o2 }
               }
             }
         }
@@ -206,34 +192,34 @@ fn boot_medium_served_reader_join(medium: BootMedium, host: NonEmptyStr, link_pa
   }
 }
 
-fn boot_medium_served_reader_after_check(medium: BootMedium, check: BootMediumServedCheck, host: NonEmptyStr, measure: fn() -> HostLeg) -> BootMediumServedReadback {
+fn boot_medium_served_reader_after_check(medium: gunbc.host.boot_medium.BootMedium, check: BootMediumServedCheck, host: std.types.NonEmptyStr, measure: fn() -> gunbc.host_command_binding.HostLeg) -> BootMediumServedReadback {
   match check {
     BootMediumServedCheckRefused { cause: c } => BootMediumServedNotAdmitted { cause: c }
     BootMediumServedRecordFirst { record_path: rp } => BootMediumServedNoReaderForRecord { record_path: rp }
     BootMediumServedMeasureOnly =>
-      if (medium.export.dir as String) != (bmc_boot_image_export.dir as String) || (ssh_target_wire(target: medium.export.target) as String) != (ssh_target_wire(target: bmc_boot_image_export.target) as String) {
+      if (medium.export.dir as String) != (gunbc.host.boot_medium.bmc_boot_image_export.dir as String) || (gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: medium.export.target) as String) != (gunbc.fleet.fleet_known_hosts_anchor.ssh_target_wire(target: gunbc.host.boot_medium.bmc_boot_image_export.target) as String) {
         BootMediumServedNotAdmitted { cause: concat("the medium is served from an export the boot medium reader key is not authorized on: ", medium.export.dir as String) }
       } else {
-        boot_medium_served_reader_join(medium: medium, host: host, link_path: boot_medium_served_link_path(), measure: measure())
+        boot_medium_served_reader_join(medium: medium, host: host, link_path: gunbc.host.boot_medium_reader_key.boot_medium_served_link_path(), measure: measure())
       }
   }
 }
 
-fn boot_medium_served_readback_over_reader(medium: BootMedium, check: BootMediumServedCheck, attempt: NonEmptyStr) -> BootMediumServedReadback {
+fn boot_medium_served_readback_over_reader(medium: gunbc.host.boot_medium.BootMedium, check: BootMediumServedCheck, attempt: std.types.NonEmptyStr) -> BootMediumServedReadback {
   let target = medium.export.target
-  let host = known_hosts_host_field(address: target.address) as NonEmptyStr
-  let link = boot_medium_served_link_path()
-  match boot_medium_reader_ssh_key {
-    Absent => boot_medium_served_reader_after_check(medium: medium, check: check, host: host, measure: fn() { LegNotDispatched { reason: "the boot medium reader key is not minted (gunbc.host.boot_medium_reader_key)" } })
+  let host = extdeps.ssh.known_hosts.known_hosts_host_field(address: target.address) as std.types.NonEmptyStr
+  let link = gunbc.host.boot_medium_reader_key.boot_medium_served_link_path()
+  match gunbc.host.boot_medium_reader_key.boot_medium_reader_ssh_key {
+    Absent => boot_medium_served_reader_after_check(medium: medium, check: check, host: host, measure: fn() { gunbc.host_command_binding.LegNotDispatched { reason: "the boot medium reader key is not minted (gunbc.host.boot_medium_reader_key)" } })
     Present { value: key } =>
-      match boot_medium_reader_ssh_key_fingerprint {
-        Absent => boot_medium_served_reader_after_check(medium: medium, check: check, host: host, measure: fn() { LegNotDispatched { reason: "the boot medium reader key has no recorded fingerprint (gunbc.host.boot_medium_reader_key)" } })
+      match gunbc.host.boot_medium_reader_key.boot_medium_reader_ssh_key_fingerprint {
+        Absent => boot_medium_served_reader_after_check(medium: medium, check: check, host: host, measure: fn() { gunbc.host_command_binding.LegNotDispatched { reason: "the boot medium reader key has no recorded fingerprint (gunbc.host.boot_medium_reader_key)" } })
         Present { value: fp } =>
-          match prepare_ssh_agent_context(attempt_raw: attempt, key: key, fingerprint: fp, rows: known_hosts_file_rows()) {
-            FleetSshContextRefused { cause: c } => boot_medium_served_reader_after_check(medium: medium, check: check, host: host, measure: fn() { LegNotDispatched { reason: c } })
-            FleetSshContextReady { context: context, receipt: _ } =>
+          match gunbc.fleet.fleet_ssh_locus.prepare_ssh_agent_context(attempt_raw: attempt, key: key, fingerprint: fp, rows: gunbc.fleet.fleet_known_hosts_anchor.known_hosts_file_rows()) {
+            gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused { cause: c } => boot_medium_served_reader_after_check(medium: medium, check: check, host: host, measure: fn() { gunbc.host_command_binding.LegNotDispatched { reason: c } })
+            gunbc.fleet.fleet_ssh_locus.FleetSshContextReady { context: context, receipt: _ } =>
               boot_medium_served_reader_after_check(medium: medium, check: check, host: host,
-                measure: fn() { host_leg_of_typed_argv(outcome: typed_argv_exec_over_fleet_ssh(kind: ProbeLeg, target: target, context: context, argv: boot_medium_served_argv(path: link))) })
+                measure: fn() { gunbc.host_command_binding.host_leg_of_typed_argv(outcome: gunbc.typed_argv_exec.typed_argv_exec_over_fleet_ssh(kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: target, context: context, argv: boot_medium_served_argv(path: link))) })
           }
       }
   }

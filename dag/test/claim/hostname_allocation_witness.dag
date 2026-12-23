@@ -1,151 +1,110 @@
 module test.claim.hostname_allocation_witness
 
-import gunbc.spark.dgx_procurement { dgx_spark_host_disposed, dgx_spark_disposed_units }
-import std.types { Bool, Int, List, String }
-import std.optional { Absent, Present }
-import std.error_primitives { Err, Ok }
-import std.algebra { fold_list }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.allocation_roster { AllocationAdmitted, AllocationPrimaryKeyRepeated, AllocationSecondaryKeyRepeated }
-import product.host_identity { HostIdentity }
-import extdeps.dns.domain_name { DnsLabel, parse_dns_label_raw }
-import gunbc.fleet.fleet_host_identity {
-  operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_3598aa, operator_host_183527,
-  operator_host_6ce85c,
-}
-import gunbc.hostname_allocation {
-  HostnameAllocation,
-  registered_host_handle,
-  allocated_canonical_hostname,
-  HumanName,
-  FirstOnly,
-  FirstLast,
-  LegacyHostname,
-  DrawnHumanName,
-  HumanNameDraw,
-  HumanNameDrawn,
-  HumanNameDrawExhausted,
-  HumanNameDrawRefused,
-  HostSelectorResolved,
-  HostSelectorAmbiguous,
-  HostSelectorUnknown,
-  HostSelectorRegistryRefused,
-  human_name_canonical_hostname,
-  draw_human_name,
-  canonical_hostname_for_fleet_slot,
-  canonical_hostname_in_roster,
-  hostname_allocation_admission,
-  resolve_host_selector,
-  resolve_host_selector_in,
-  fleet_machine_registry,
-  next_name_for_fleet_slot,
-  allocation_reserved_forms,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn allocation_fixture(slot: String, hostname: String) -> HostnameAllocation {
-  HostnameAllocation {
-    fleet_slot: slot as HostIdentity,
-    name: LegacyHostname { label: hostname as DnsLabel },
-    next_name: Absent,
+fn allocation_fixture(slot: String, hostname: String) -> gunbc.hostname_allocation.HostnameAllocation {
+  gunbc.hostname_allocation.HostnameAllocation {
+    fleet_slot: slot as product.host_identity.HostIdentity,
+    name: gunbc.hostname_allocation.LegacyHostname { label: hostname as extdeps.dns.domain_name.DnsLabel },
+    next_name: std.optional.Absent,
   }
 }
 
-fn drawn_fixture(slot: String, name: HumanName, entropy: Int) -> HostnameAllocation {
-  HostnameAllocation {
-    fleet_slot: slot as HostIdentity,
-    name: DrawnHumanName { name: name, draw: HumanNameDraw { entropy: entropy } },
-    next_name: Absent,
+fn drawn_fixture(slot: String, name: gunbc.hostname_allocation.HumanName, entropy: Int) -> gunbc.hostname_allocation.HostnameAllocation {
+  gunbc.hostname_allocation.HostnameAllocation {
+    fleet_slot: slot as product.host_identity.HostIdentity,
+    name: gunbc.hostname_allocation.DrawnHumanName { name: name, draw: gunbc.hostname_allocation.HumanNameDraw { entropy: entropy } },
+    next_name: std.optional.Absent,
   }
 }
 
-fn pending_fixture(slot: String, hostname: String, next: String) -> HostnameAllocation {
-  HostnameAllocation {
-    fleet_slot: slot as HostIdentity,
-    name: LegacyHostname { label: hostname as DnsLabel },
-    next_name: Present { value: LegacyHostname { label: next as DnsLabel } },
+fn pending_fixture(slot: String, hostname: String, next: String) -> gunbc.hostname_allocation.HostnameAllocation {
+  gunbc.hostname_allocation.HostnameAllocation {
+    fleet_slot: slot as product.host_identity.HostIdentity,
+    name: gunbc.hostname_allocation.LegacyHostname { label: hostname as extdeps.dns.domain_name.DnsLabel },
+    next_name: std.optional.Present { value: gunbc.hostname_allocation.LegacyHostname { label: next as extdeps.dns.domain_name.DnsLabel } },
   }
 }
 
-fn pending_draw_reproduces(row: HostnameAllocation, rows: List<HostnameAllocation>) -> Bool {
+fn pending_draw_reproduces(row: gunbc.hostname_allocation.HostnameAllocation, rows: std.types.List<gunbc.hostname_allocation.HostnameAllocation>) -> Bool {
   match row.next_name {
-    Absent => true
-    Present { value: next } => match next {
-      LegacyHostname { label: _ } => true
-      DrawnHumanName { name: recorded, draw: d } =>
-        match draw_human_name(draw: d, existing: filter(rows, o => (o.fleet_slot as String) != (row.fleet_slot as String))) {
-          HumanNameDrawn { name: drawn } => human_name_eq(a: drawn, b: recorded)
-          HumanNameDrawExhausted { entropy: _, taken_forms: _ } => false
-          HumanNameDrawRefused { reason: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: next } => match next {
+      gunbc.hostname_allocation.LegacyHostname { label: _ } => true
+      gunbc.hostname_allocation.DrawnHumanName { name: recorded, draw: d } =>
+        match gunbc.hostname_allocation.draw_human_name(draw: d, existing: filter(rows, o => (o.fleet_slot as String) != (row.fleet_slot as String))) {
+          gunbc.hostname_allocation.HumanNameDrawn { name: drawn } => human_name_eq(a: drawn, b: recorded)
+          gunbc.hostname_allocation.HumanNameDrawExhausted { entropy: _, taken_forms: _ } => false
+          gunbc.hostname_allocation.HumanNameDrawRefused { reason: _ } => false
         }
     }
   }
 }
 
-fn human_name_eq(a: HumanName, b: HumanName) -> Bool {
-  (human_name_canonical_hostname(name: a) as String) == (human_name_canonical_hostname(name: b) as String)
+fn human_name_eq(a: gunbc.hostname_allocation.HumanName, b: gunbc.hostname_allocation.HumanName) -> Bool {
+  (gunbc.hostname_allocation.human_name_canonical_hostname(name: a) as String) == (gunbc.hostname_allocation.human_name_canonical_hostname(name: b) as String)
 }
 
 type RecordedDrawCheck {
-  prior: List<HostnameAllocation>
+  prior: std.types.List<gunbc.hostname_allocation.HostnameAllocation>
   reproduced: Bool
 }
 
-fn recorded_draw_reproduces(row: HostnameAllocation, prior: List<HostnameAllocation>) -> Bool {
+fn recorded_draw_reproduces(row: gunbc.hostname_allocation.HostnameAllocation, prior: std.types.List<gunbc.hostname_allocation.HostnameAllocation>) -> Bool {
   match row.name {
-    LegacyHostname { label: _ } => true
-    DrawnHumanName { name: recorded, draw: d } => match draw_human_name(draw: d, existing: prior) {
-      HumanNameDrawn { name: drawn } => human_name_eq(a: drawn, b: recorded)
-      HumanNameDrawExhausted { entropy: _, taken_forms: _ } => false
-      HumanNameDrawRefused { reason: _ } => false
+    gunbc.hostname_allocation.LegacyHostname { label: _ } => true
+    gunbc.hostname_allocation.DrawnHumanName { name: recorded, draw: d } => match gunbc.hostname_allocation.draw_human_name(draw: d, existing: prior) {
+      gunbc.hostname_allocation.HumanNameDrawn { name: drawn } => human_name_eq(a: drawn, b: recorded)
+      gunbc.hostname_allocation.HumanNameDrawExhausted { entropy: _, taken_forms: _ } => false
+      gunbc.hostname_allocation.HumanNameDrawRefused { reason: _ } => false
     }
   }
 }
 
 test fn witness_legacy_srv_allocations_are_byte_identical_to_slot_spelling() -> Bool {
-  match canonical_hostname_for_fleet_slot(fleet_slot: operator_host_srv1) {
-    Present { value: h1 } =>
-      match canonical_hostname_for_fleet_slot(fleet_slot: operator_host_srv2) {
-        Present { value: h2 } =>
-          match canonical_hostname_for_fleet_slot(fleet_slot: operator_host_srv3) {
-            Present { value: h3 } =>
-              match canonical_hostname_for_fleet_slot(fleet_slot: operator_host_srv4) {
-                Present { value: h4 } =>
+  match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    std.optional.Present { value: h1 } =>
+      match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+        std.optional.Present { value: h2 } =>
+          match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+            std.optional.Present { value: h3 } =>
+              match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+                std.optional.Present { value: h4 } =>
                   (h1 as String) == "srv1"
                     && (h2 as String) == "srv2"
                     && (h3 as String) == "srv3"
                     && (h4 as String) == "srv4"
-                Absent => false
+                std.optional.Absent => false
               }
-            Absent => false
+            std.optional.Absent => false
           }
-        Absent => false
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn witness_identity_that_is_not_a_dns_label_can_still_have_a_hostname() -> Bool {
   let roster = [allocation_fixture(slot: "spark_lab#1", hostname: "spark-lab-1")]
-  match parse_dns_label_raw(raw: "spark_lab#1") {
-    Ok { value: _ } => false
-    Err { value: _ } =>
-      match canonical_hostname_in_roster(
+  match extdeps.dns.domain_name.parse_dns_label_raw(raw: "spark_lab#1") {
+    std.error_primitives.Ok { value: _ } => false
+    std.error_primitives.Err { value: _ } =>
+      match gunbc.hostname_allocation.canonical_hostname_in_roster(
         allocations: roster,
-        fleet_slot: "spark_lab#1" as HostIdentity,
+        fleet_slot: "spark_lab#1" as product.host_identity.HostIdentity,
       ) {
-        Present { value: allocated } => (allocated as String) == "spark-lab-1"
-        Absent => false
+        std.optional.Present { value: allocated } => (allocated as String) == "spark-lab-1"
+        std.optional.Absent => false
       }
   }
 }
 
 test fn witness_production_fleet_roster_is_injective() -> Bool {
-  match hostname_allocation_admission(allocations: fleet_machine_registry) {
-    AllocationAdmitted { roster: _ } => true
-    AllocationPrimaryKeyRepeated { key: _ } => false
-    AllocationSecondaryKeyRepeated { key: _ } => false
+  match gunbc.hostname_allocation.hostname_allocation_admission(allocations: gunbc.hostname_allocation.fleet_machine_registry) {
+    std.allocation_roster.AllocationAdmitted { roster: _ } => true
+    std.allocation_roster.AllocationPrimaryKeyRepeated { key: _ } => false
+    std.allocation_roster.AllocationSecondaryKeyRepeated { key: _ } => false
   }
 }
 
@@ -154,10 +113,10 @@ test fn witness_two_identities_may_not_claim_one_canonical_hostname() -> Bool {
     allocation_fixture(slot: "srvA", hostname: "shared"),
     allocation_fixture(slot: "srvB", hostname: "shared"),
   ]
-  match hostname_allocation_admission(allocations: roster) {
-    AllocationSecondaryKeyRepeated { key: dup } => dup == "shared"
-    AllocationAdmitted { roster: _ } => false
-    AllocationPrimaryKeyRepeated { key: _ } => false
+  match gunbc.hostname_allocation.hostname_allocation_admission(allocations: roster) {
+    std.allocation_roster.AllocationSecondaryKeyRepeated { key: dup } => dup == "shared"
+    std.allocation_roster.AllocationAdmitted { roster: _ } => false
+    std.allocation_roster.AllocationPrimaryKeyRepeated { key: _ } => false
   }
 }
 
@@ -166,10 +125,10 @@ test fn witness_one_identity_may_not_be_allocated_two_hostnames() -> Bool {
     allocation_fixture(slot: "srvA", hostname: "first"),
     allocation_fixture(slot: "srvA", hostname: "second"),
   ]
-  match hostname_allocation_admission(allocations: roster) {
-    AllocationPrimaryKeyRepeated { key: dup } => dup == "srvA"
-    AllocationAdmitted { roster: _ } => false
-    AllocationSecondaryKeyRepeated { key: _ } => false
+  match gunbc.hostname_allocation.hostname_allocation_admission(allocations: roster) {
+    std.allocation_roster.AllocationPrimaryKeyRepeated { key: dup } => dup == "srvA"
+    std.allocation_roster.AllocationAdmitted { roster: _ } => false
+    std.allocation_roster.AllocationSecondaryKeyRepeated { key: _ } => false
   }
 }
 
@@ -178,31 +137,31 @@ test fn witness_colliding_roster_serves_no_hostname_rather_than_a_winner() -> Bo
     allocation_fixture(slot: "srvA", hostname: "shared"),
     allocation_fixture(slot: "srvB", hostname: "shared"),
   ]
-  match canonical_hostname_in_roster(allocations: roster, fleet_slot: "srvA" as HostIdentity) {
-    Absent =>
-      match canonical_hostname_in_roster(allocations: roster, fleet_slot: "srvB" as HostIdentity) {
-        Absent => true
-        Present { value: _ } => false
+  match gunbc.hostname_allocation.canonical_hostname_in_roster(allocations: roster, fleet_slot: "srvA" as product.host_identity.HostIdentity) {
+    std.optional.Absent =>
+      match gunbc.hostname_allocation.canonical_hostname_in_roster(allocations: roster, fleet_slot: "srvB" as product.host_identity.HostIdentity) {
+        std.optional.Absent => true
+        std.optional.Present { value: _ } => false
       }
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn witness_lookup_of_unallocated_slot_is_absent_not_reconstructed() -> Bool {
   let roster = [allocation_fixture(slot: "srvA", hostname: "srv-a")]
-  match canonical_hostname_in_roster(allocations: roster, fleet_slot: "srvB" as HostIdentity) {
-    Absent => true
-    Present { value: _ } => false
+  match gunbc.hostname_allocation.canonical_hostname_in_roster(allocations: roster, fleet_slot: "srvB" as product.host_identity.HostIdentity) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn witness_every_recorded_draw_is_what_the_allocator_yields() -> Bool {
-  let drawn = filter(fleet_machine_registry, r => match r.name {
-    DrawnHumanName { name: _, draw: _ } => true
-    LegacyHostname { label: _ } => false
+  let drawn = filter(gunbc.hostname_allocation.fleet_machine_registry, r => match r.name {
+    gunbc.hostname_allocation.DrawnHumanName { name: _, draw: _ } => true
+    gunbc.hostname_allocation.LegacyHostname { label: _ } => false
   })
-  let check = fold_list(
-    xs: fleet_machine_registry,
+  let check = std.algebra.fold_list(
+    xs: gunbc.hostname_allocation.fleet_machine_registry,
     empty: RecordedDrawCheck { prior: [], reproduced: true },
     cons: fn(acc, r) {
       RecordedDrawCheck {
@@ -215,23 +174,23 @@ test fn witness_every_recorded_draw_is_what_the_allocator_yields() -> Bool {
 }
 
 test fn witness_collision_lengthens_the_drawn_name() -> Bool {
-  let d = HumanNameDraw { entropy: 707054856316 }
+  let d = gunbc.hostname_allocation.HumanNameDraw { entropy: 707054856316 }
   let taken_first = [allocation_fixture(slot: "a", hostname: "damien")]
   let taken_two = append(taken_first, [allocation_fixture(slot: "b", hostname: "damien-energy")])
-  let one = match draw_human_name(draw: d, existing: []) {
-    HumanNameDrawn { name: n } => (human_name_canonical_hostname(name: n) as String) == "damien"
-    HumanNameDrawExhausted { entropy: _, taken_forms: _ } => false
-    HumanNameDrawRefused { reason: _ } => false
+  let one = match gunbc.hostname_allocation.draw_human_name(draw: d, existing: []) {
+    gunbc.hostname_allocation.HumanNameDrawn { name: n } => (gunbc.hostname_allocation.human_name_canonical_hostname(name: n) as String) == "damien"
+    gunbc.hostname_allocation.HumanNameDrawExhausted { entropy: _, taken_forms: _ } => false
+    gunbc.hostname_allocation.HumanNameDrawRefused { reason: _ } => false
   }
-  let two = match draw_human_name(draw: d, existing: taken_first) {
-    HumanNameDrawn { name: n } => (human_name_canonical_hostname(name: n) as String) == "damien-energy"
-    HumanNameDrawExhausted { entropy: _, taken_forms: _ } => false
-    HumanNameDrawRefused { reason: _ } => false
+  let two = match gunbc.hostname_allocation.draw_human_name(draw: d, existing: taken_first) {
+    gunbc.hostname_allocation.HumanNameDrawn { name: n } => (gunbc.hostname_allocation.human_name_canonical_hostname(name: n) as String) == "damien-energy"
+    gunbc.hostname_allocation.HumanNameDrawExhausted { entropy: _, taken_forms: _ } => false
+    gunbc.hostname_allocation.HumanNameDrawRefused { reason: _ } => false
   }
-  let three = match draw_human_name(draw: d, existing: taken_two) {
-    HumanNameDrawn { name: n } => (human_name_canonical_hostname(name: n) as String) == "damien-risotto-energy"
-    HumanNameDrawExhausted { entropy: _, taken_forms: _ } => false
-    HumanNameDrawRefused { reason: _ } => false
+  let three = match gunbc.hostname_allocation.draw_human_name(draw: d, existing: taken_two) {
+    gunbc.hostname_allocation.HumanNameDrawn { name: n } => (gunbc.hostname_allocation.human_name_canonical_hostname(name: n) as String) == "damien-risotto-energy"
+    gunbc.hostname_allocation.HumanNameDrawExhausted { entropy: _, taken_forms: _ } => false
+    gunbc.hostname_allocation.HumanNameDrawRefused { reason: _ } => false
   }
   one && two && three
 }
@@ -242,137 +201,137 @@ test fn witness_exhausted_draw_refuses_rather_than_suffixing() -> Bool {
     allocation_fixture(slot: "b", hostname: "damien-energy"),
     allocation_fixture(slot: "c", hostname: "damien-risotto-energy"),
   ]
-  match draw_human_name(draw: HumanNameDraw { entropy: 707054856316 }, existing: taken) {
-    HumanNameDrawExhausted { entropy: e, taken_forms: forms } => e == 707054856316 && forms.length() == 3
-    HumanNameDrawn { name: _ } => false
-    HumanNameDrawRefused { reason: _ } => false
+  match gunbc.hostname_allocation.draw_human_name(draw: (gunbc.hostname_allocation.HumanNameDraw { entropy: 707054856316 }), existing: taken) {
+    gunbc.hostname_allocation.HumanNameDrawExhausted { entropy: e, taken_forms: forms } => e == 707054856316 && forms.length() == 3
+    gunbc.hostname_allocation.HumanNameDrawn { name: _ } => false
+    gunbc.hostname_allocation.HumanNameDrawRefused { reason: _ } => false
   }
 }
 
 test fn witness_identity_and_name_resolve_to_one_host() -> Bool {
-  let by_name = match resolve_host_selector(selector: "damien") {
-    HostSelectorResolved { host: h } => (h as String) == (operator_host_183527 as String)
-    HostSelectorAmbiguous { selector: _, candidates: _ } => false
-    HostSelectorUnknown { selector: _ } => false
-    HostSelectorRegistryRefused { key: _ } => false
+  let by_name = match gunbc.hostname_allocation.resolve_host_selector(selector: "damien") {
+    gunbc.hostname_allocation.HostSelectorResolved { host: h } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_183527 as String)
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => false
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } => false
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => false
   }
-  let by_identity = match resolve_host_selector(selector: "host-183527") {
-    HostSelectorResolved { host: h } => (h as String) == (operator_host_183527 as String)
-    HostSelectorAmbiguous { selector: _, candidates: _ } => false
-    HostSelectorUnknown { selector: _ } => false
-    HostSelectorRegistryRefused { key: _ } => false
+  let by_identity = match gunbc.hostname_allocation.resolve_host_selector(selector: "host-183527") {
+    gunbc.hostname_allocation.HostSelectorResolved { host: h } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_183527 as String)
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => false
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } => false
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => false
   }
-  let legacy = match resolve_host_selector(selector: "srv3") {
-    HostSelectorResolved { host: h } => (h as String) == (operator_host_srv3 as String)
-    HostSelectorAmbiguous { selector: _, candidates: _ } => false
-    HostSelectorUnknown { selector: _ } => false
-    HostSelectorRegistryRefused { key: _ } => false
+  let legacy = match gunbc.hostname_allocation.resolve_host_selector(selector: "srv3") {
+    gunbc.hostname_allocation.HostSelectorResolved { host: h } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv3 as String)
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => false
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } => false
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => false
   }
   by_name && by_identity && legacy
 }
 
 test fn witness_ambiguous_short_name_selects_nothing() -> Bool {
   let roster = [
-    drawn_fixture(slot: "x1", name: FirstLast { first: "ada" as DnsLabel, last: "smith" as DnsLabel }, entropy: 1),
-    drawn_fixture(slot: "x2", name: FirstLast { first: "ada" as DnsLabel, last: "jones" as DnsLabel }, entropy: 2),
+    drawn_fixture(slot: "x1", name: gunbc.hostname_allocation.FirstLast { first: "ada" as extdeps.dns.domain_name.DnsLabel, last: "smith" as extdeps.dns.domain_name.DnsLabel }, entropy: 1),
+    drawn_fixture(slot: "x2", name: gunbc.hostname_allocation.FirstLast { first: "ada" as extdeps.dns.domain_name.DnsLabel, last: "jones" as extdeps.dns.domain_name.DnsLabel }, entropy: 2),
   ]
-  let short = match resolve_host_selector_in(allocations: roster, selector: "ada") {
-    HostSelectorAmbiguous { selector: _, candidates: c } =>
+  let short = match gunbc.hostname_allocation.resolve_host_selector_in(allocations: roster, selector: "ada") {
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: c } =>
       c.length() == 2 && any(c, x => (x as String) == "ada-smith") && any(c, x => (x as String) == "ada-jones")
-    HostSelectorResolved { host: _ } => false
-    HostSelectorUnknown { selector: _ } => false
-    HostSelectorRegistryRefused { key: _ } => false
+    gunbc.hostname_allocation.HostSelectorResolved { host: _ } => false
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } => false
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => false
   }
-  let full = match resolve_host_selector_in(allocations: roster, selector: "ada-jones") {
-    HostSelectorResolved { host: h } => (h as String) == "x2"
-    HostSelectorAmbiguous { selector: _, candidates: _ } => false
-    HostSelectorUnknown { selector: _ } => false
-    HostSelectorRegistryRefused { key: _ } => false
+  let full = match gunbc.hostname_allocation.resolve_host_selector_in(allocations: roster, selector: "ada-jones") {
+    gunbc.hostname_allocation.HostSelectorResolved { host: h } => (h as String) == "x2"
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => false
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } => false
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => false
   }
   short && full
 }
 
 test fn witness_unknown_selector_is_unknown() -> Bool {
-  match resolve_host_selector(selector: "nobody-here") {
-    HostSelectorUnknown { selector: s } => s == "nobody-here"
-    HostSelectorRegistryRefused { key: _ } => false
-    HostSelectorResolved { host: _ } => false
-    HostSelectorAmbiguous { selector: _, candidates: _ } => false
+  match gunbc.hostname_allocation.resolve_host_selector(selector: "nobody-here") {
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: s } => s == "nobody-here"
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => false
+    gunbc.hostname_allocation.HostSelectorResolved { host: _ } => false
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => false
   }
 }
 
 test fn witness_butch_and_its_identity_resolve_to_one_host() -> Bool {
-  let by_name = match resolve_host_selector(selector: "butch") {
-    HostSelectorResolved { host: h } => (h as String) == (operator_host_3598aa as String)
-    HostSelectorAmbiguous { selector: _, candidates: _ } => false
-    HostSelectorUnknown { selector: _ } => false
-    HostSelectorRegistryRefused { key: _ } => false
+  let by_name = match gunbc.hostname_allocation.resolve_host_selector(selector: "butch") {
+    gunbc.hostname_allocation.HostSelectorResolved { host: h } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => false
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } => false
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => false
   }
-  let by_identity = match resolve_host_selector(selector: (operator_host_3598aa as String)) {
-    HostSelectorResolved { host: h } => (h as String) == (operator_host_3598aa as String)
-    HostSelectorAmbiguous { selector: _, candidates: _ } => false
-    HostSelectorUnknown { selector: _ } => false
-    HostSelectorRegistryRefused { key: _ } => false
+  let by_identity = match gunbc.hostname_allocation.resolve_host_selector(selector: (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)) {
+    gunbc.hostname_allocation.HostSelectorResolved { host: h } => (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_3598aa as String)
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => false
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } => false
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => false
   }
   by_name && by_identity
 }
 
 test fn witness_owen_and_host_94c81d_name_no_host() -> Bool {
-  let by_name = match resolve_host_selector(selector: "owen") {
-    HostSelectorUnknown { selector: s } => s == "owen"
-    HostSelectorRegistryRefused { key: _ } => false
-    HostSelectorResolved { host: _ } => false
-    HostSelectorAmbiguous { selector: _, candidates: _ } => false
+  let by_name = match gunbc.hostname_allocation.resolve_host_selector(selector: "owen") {
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: s } => s == "owen"
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => false
+    gunbc.hostname_allocation.HostSelectorResolved { host: _ } => false
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => false
   }
-  let by_identity = match resolve_host_selector(selector: "host-94c81d") {
-    HostSelectorUnknown { selector: s } => s == "host-94c81d"
-    HostSelectorRegistryRefused { key: _ } => false
-    HostSelectorResolved { host: _ } => false
-    HostSelectorAmbiguous { selector: _, candidates: _ } => false
+  let by_identity = match gunbc.hostname_allocation.resolve_host_selector(selector: "host-94c81d") {
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: s } => s == "host-94c81d"
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => false
+    gunbc.hostname_allocation.HostSelectorResolved { host: _ } => false
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => false
   }
   by_name && by_identity
 }
 
 test fn witness_every_pending_draw_is_what_the_allocator_yields() -> Bool {
-  let pending = filter(fleet_machine_registry, r => match r.next_name {
-    Present { value: _ } => true
-    Absent => false
+  let pending = filter(gunbc.hostname_allocation.fleet_machine_registry, r => match r.next_name {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   })
-  let fox = match next_name_for_fleet_slot(fleet_slot: operator_host_srv4) {
-    Present { value: n } => match n {
-      DrawnHumanName { name: h, draw: _ } => (human_name_canonical_hostname(name: h) as String) == "fox"
-      LegacyHostname { label: _ } => false
+  let fox = match gunbc.hostname_allocation.next_name_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_srv4) {
+    std.optional.Present { value: n } => match n {
+      gunbc.hostname_allocation.DrawnHumanName { name: h, draw: _ } => (gunbc.hostname_allocation.human_name_canonical_hostname(name: h) as String) == "fox"
+      gunbc.hostname_allocation.LegacyHostname { label: _ } => false
     }
-    Absent => false
+    std.optional.Absent => false
   }
-  pending.length() >= 5 && all(pending, r => pending_draw_reproduces(row: r, rows: fleet_machine_registry)) && fox
+  pending.length() >= 5 && all(pending, r => pending_draw_reproduces(row: r, rows: gunbc.hostname_allocation.fleet_machine_registry)) && fox
 }
 
 test fn witness_pending_name_is_reserved_but_does_not_resolve() -> Bool {
-  let unresolved = match resolve_host_selector(selector: "fox") {
-    HostSelectorUnknown { selector: s } => s == "fox"
-    HostSelectorRegistryRefused { key: _ } => false
-    HostSelectorResolved { host: _ } => false
-    HostSelectorAmbiguous { selector: _, candidates: _ } => false
+  let unresolved = match gunbc.hostname_allocation.resolve_host_selector(selector: "fox") {
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: s } => s == "fox"
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: _ } => false
+    gunbc.hostname_allocation.HostSelectorResolved { host: _ } => false
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => false
   }
-  let reserved = any(allocation_reserved_forms(allocation: pending_fixture(slot: "a", hostname: "a1", next: "fox")), f => f == "fox")
+  let reserved = any(gunbc.hostname_allocation.allocation_reserved_forms(allocation: pending_fixture(slot: "a", hostname: "a1", next: "fox")), f => f == "fox")
   unresolved && reserved
 }
 
-fn refuses_naming(roster: List<HostnameAllocation>, spelling: String) -> Bool {
-  match hostname_allocation_admission(allocations: roster) {
-    AllocationSecondaryKeyRepeated { key: k } => k == spelling
-    AllocationPrimaryKeyRepeated { key: _ } => false
-    AllocationAdmitted { roster: _ } => false
+fn refuses_naming(roster: std.types.List<gunbc.hostname_allocation.HostnameAllocation>, spelling: String) -> Bool {
+  match gunbc.hostname_allocation.hostname_allocation_admission(allocations: roster) {
+    std.allocation_roster.AllocationSecondaryKeyRepeated { key: k } => k == spelling
+    std.allocation_roster.AllocationPrimaryKeyRepeated { key: _ } => false
+    std.allocation_roster.AllocationAdmitted { roster: _ } => false
   }
 }
 
 test fn witness_pending_name_colliding_with_a_current_name_refuses() -> Bool {
   let roster = [allocation_fixture(slot: "a", hostname: "fox"), pending_fixture(slot: "b", hostname: "b1", next: "fox"), allocation_fixture(slot: "c", hostname: "c1")]
   refuses_naming(roster: roster, spelling: "fox")
-    && (match canonical_hostname_in_roster(allocations: roster, fleet_slot: "c" as HostIdentity) {
-      Absent => true
-      Present { value: _ } => false
+    && (match gunbc.hostname_allocation.canonical_hostname_in_roster(allocations: roster, fleet_slot: "c" as product.host_identity.HostIdentity) {
+      std.optional.Absent => true
+      std.optional.Present { value: _ } => false
     })
 }
 
@@ -386,94 +345,94 @@ test fn witness_a_pending_name_equal_to_the_current_one_refuses() -> Bool {
 
 test fn witness_distinct_pending_names_admit() -> Bool {
   let roster = [pending_fixture(slot: "a", hostname: "a1", next: "fox"), pending_fixture(slot: "b", hostname: "b1", next: "owl")]
-  let admitted = match hostname_allocation_admission(allocations: roster) {
-    AllocationAdmitted { roster: _ } => true
-    AllocationPrimaryKeyRepeated { key: _ } => false
-    AllocationSecondaryKeyRepeated { key: _ } => false
+  let admitted = match gunbc.hostname_allocation.hostname_allocation_admission(allocations: roster) {
+    std.allocation_roster.AllocationAdmitted { roster: _ } => true
+    std.allocation_roster.AllocationPrimaryKeyRepeated { key: _ } => false
+    std.allocation_roster.AllocationSecondaryKeyRepeated { key: _ } => false
   }
-  let serves = match canonical_hostname_in_roster(allocations: roster, fleet_slot: "a" as HostIdentity) {
-    Present { value: h } => (h as String) == "a1"
-    Absent => false
+  let serves = match gunbc.hostname_allocation.canonical_hostname_in_roster(allocations: roster, fleet_slot: "a" as product.host_identity.HostIdentity) {
+    std.optional.Present { value: h } => (h as String) == "a1"
+    std.optional.Absent => false
   }
   admitted && serves
 }
 
 test fn witness_a_colliding_registry_resolves_no_selector() -> Bool {
   let roster = [allocation_fixture(slot: "a", hostname: "fox"), pending_fixture(slot: "b", hostname: "b1", next: "fox"), allocation_fixture(slot: "c", hostname: "c1")]
-  match resolve_host_selector_in(allocations: roster, selector: "c1") {
-    HostSelectorRegistryRefused { key: k } => k == "fox"
-    HostSelectorResolved { host: _ } => false
-    HostSelectorAmbiguous { selector: _, candidates: _ } => false
-    HostSelectorUnknown { selector: _ } => false
+  match gunbc.hostname_allocation.resolve_host_selector_in(allocations: roster, selector: "c1") {
+    gunbc.hostname_allocation.HostSelectorRegistryRefused { key: k } => k == "fox"
+    gunbc.hostname_allocation.HostSelectorResolved { host: _ } => false
+    gunbc.hostname_allocation.HostSelectorAmbiguous { selector: _, candidates: _ } => false
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } => false
   }
 }
 
 test fn witness_h11_name_reproduces_from_the_recorded_ticket() -> Bool {
-  let h11 = filter(fleet_machine_registry, r => (r.fleet_slot as String) == (operator_host_6ce85c as String)).first()
+  let h11 = filter(gunbc.hostname_allocation.fleet_machine_registry, r => (r.fleet_slot as String) == (gunbc.fleet.fleet_host_identity.operator_host_6ce85c as String)).first()
   match h11 {
-    Absent => false
-    Present { value: r } => match r.name {
-      LegacyHostname { label: _ } => false
-      DrawnHumanName { name: h, draw: d } =>
+    std.optional.Absent => false
+    std.optional.Present { value: r } => match r.name {
+      gunbc.hostname_allocation.LegacyHostname { label: _ } => false
+      gunbc.hostname_allocation.DrawnHumanName { name: h, draw: d } =>
         d.entropy == 630127021373 &&
-        (human_name_canonical_hostname(name: h) as String) == "dan" &&
-        match draw_human_name(draw: d, existing: filter(fleet_machine_registry, o => (o.fleet_slot as String) != (operator_host_6ce85c as String))) {
-          HumanNameDrawn { name: drawn } => human_name_eq(a: drawn, b: h)
-          HumanNameDrawExhausted { entropy: _, taken_forms: _ } => false
-          HumanNameDrawRefused { reason: _ } => false
+        (gunbc.hostname_allocation.human_name_canonical_hostname(name: h) as String) == "dan" &&
+        match gunbc.hostname_allocation.draw_human_name(draw: d, existing: filter(gunbc.hostname_allocation.fleet_machine_registry, o => (o.fleet_slot as String) != (gunbc.fleet.fleet_host_identity.operator_host_6ce85c as String))) {
+          gunbc.hostname_allocation.HumanNameDrawn { name: drawn } => human_name_eq(a: drawn, b: h)
+          gunbc.hostname_allocation.HumanNameDrawExhausted { entropy: _, taken_forms: _ } => false
+          gunbc.hostname_allocation.HumanNameDrawRefused { reason: _ } => false
         }
     }
   }
 }
 
 test fn witness_h11_flip_moves_the_name_and_retires_the_legacy_spelling() -> Bool {
-  let canonical_is_dan = match canonical_hostname_for_fleet_slot(fleet_slot: operator_host_6ce85c) {
-    Present { value: label } => (label as String) == "dan"
-    Absent => false
+  let canonical_is_dan = match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_6ce85c) {
+    std.optional.Present { value: label } => (label as String) == "dan"
+    std.optional.Absent => false
   }
-  let dan_resolves = match resolve_host_selector(selector: "dan") {
-    HostSelectorResolved { host } => host == operator_host_6ce85c
+  let dan_resolves = match gunbc.hostname_allocation.resolve_host_selector(selector: "dan") {
+    gunbc.hostname_allocation.HostSelectorResolved { host } => host == gunbc.fleet.fleet_host_identity.operator_host_6ce85c
     _ => false
   }
-  let legacy_no_longer_selects = match resolve_host_selector(selector: "h11-a16") {
-    HostSelectorUnknown { selector: s } => s == "h11-a16"
+  let legacy_no_longer_selects = match gunbc.hostname_allocation.resolve_host_selector(selector: "h11-a16") {
+    gunbc.hostname_allocation.HostSelectorUnknown { selector: s } => s == "h11-a16"
     _ => false
   }
-  let handle_still_selects = match resolve_host_selector(selector: "host-6ce85c") {
-    HostSelectorResolved { host } => host == operator_host_6ce85c
+  let handle_still_selects = match gunbc.hostname_allocation.resolve_host_selector(selector: "host-6ce85c") {
+    gunbc.hostname_allocation.HostSelectorResolved { host } => host == gunbc.fleet.fleet_host_identity.operator_host_6ce85c
     _ => false
   }
-  let next_is_absent = match next_name_for_fleet_slot(fleet_slot: operator_host_6ce85c) {
-    Absent => true
-    Present { value: _ } => false
+  let next_is_absent = match gunbc.hostname_allocation.next_name_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_6ce85c) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
   canonical_is_dan && dan_resolves && legacy_no_longer_selects && handle_still_selects && next_is_absent
 }
 
 test fn dispatch_accepts_registered_handles_and_rejects_friendly_names_and_unknown_input() -> Bool {
-  count(fleet_machine_registry) > 0
-    && all(fleet_machine_registry, machine =>
-      if dgx_spark_host_disposed(host: machine.fleet_slot) {
-        registered_host_handle(raw: machine.fleet_slot as String) == Absent
+  count(gunbc.hostname_allocation.fleet_machine_registry) > 0
+    && all(gunbc.hostname_allocation.fleet_machine_registry, machine =>
+      if gunbc.spark.dgx_procurement.dgx_spark_host_disposed(host: machine.fleet_slot) {
+        gunbc.hostname_allocation.registered_host_handle(raw: machine.fleet_slot as String) == std.optional.Absent
       } else {
-        registered_host_handle(raw: machine.fleet_slot as String) == Present { value: machine.fleet_slot }
+        gunbc.hostname_allocation.registered_host_handle(raw: machine.fleet_slot as String) == std.optional.Present { value: machine.fleet_slot }
       })
-    && registered_host_handle(raw: "") == Absent
-    && registered_host_handle(raw: "fixture-not-registered") == Absent
-    && match canonical_hostname_for_fleet_slot(fleet_slot: operator_host_183527) {
-      Absent => false
-      Present { value: name } => registered_host_handle(raw: name as String) == Absent
+    && gunbc.hostname_allocation.registered_host_handle(raw: "") == std.optional.Absent
+    && gunbc.hostname_allocation.registered_host_handle(raw: "fixture-not-registered") == std.optional.Absent
+    && match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: gunbc.fleet.fleet_host_identity.operator_host_183527) {
+      std.optional.Absent => false
+      std.optional.Present { value: name } => gunbc.hostname_allocation.registered_host_handle(raw: name as String) == std.optional.Absent
     }
 }
 
 test fn sold_rows_are_historical_only_even_when_selected_by_name() -> Bool {
-  let sold = filter(fleet_machine_registry, row => dgx_spark_host_disposed(host: row.fleet_slot))
+  let sold = filter(gunbc.hostname_allocation.fleet_machine_registry, row => gunbc.spark.dgx_procurement.dgx_spark_host_disposed(host: row.fleet_slot))
   count(sold) == 4 && all(sold, row =>
-    all([row.fleet_slot as String, allocated_canonical_hostname(allocation: row) as String], selector =>
-      match resolve_host_selector(selector: selector) {
-        HostSelectorUnknown { selector: _ } =>
-          match resolve_host_selector_in(allocations: fleet_machine_registry, selector: selector) {
-            HostSelectorResolved { host: host } => host == row.fleet_slot
+    all([row.fleet_slot as String, gunbc.hostname_allocation.allocated_canonical_hostname(allocation: row) as String], selector =>
+      match gunbc.hostname_allocation.resolve_host_selector(selector: selector) {
+        gunbc.hostname_allocation.HostSelectorUnknown { selector: _ } =>
+          match gunbc.hostname_allocation.resolve_host_selector_in(allocations: gunbc.hostname_allocation.fleet_machine_registry, selector: selector) {
+            gunbc.hostname_allocation.HostSelectorResolved { host: host } => host == row.fleet_slot
             _ => false
           }
         _ => false
@@ -481,14 +440,14 @@ test fn sold_rows_are_historical_only_even_when_selected_by_name() -> Bool {
 }
 
 test fn disposed_slots_and_router_labels_stay_reserved_after_rekey() -> Bool {
-  all(dgx_spark_disposed_units, unit =>
+  all(gunbc.spark.dgx_procurement.dgx_spark_disposed_units, unit =>
     all([unit.former_slot as String, unit.router_label as String], retired =>
       all([
         allocation_fixture(slot: retired, hostname: "fixture"),
         allocation_fixture(slot: "fixture", hostname: retired),
         pending_fixture(slot: "fixture", hostname: "fixture", next: retired),
-      ], row => match hostname_allocation_admission(allocations: [row]) {
-        AllocationSecondaryKeyRepeated { key: collision } => collision == retired
+      ], row => match gunbc.hostname_allocation.hostname_allocation_admission(allocations: [row]) {
+        std.allocation_roster.AllocationSecondaryKeyRepeated { key: collision } => collision == retired
         _ => false
       })))
 }

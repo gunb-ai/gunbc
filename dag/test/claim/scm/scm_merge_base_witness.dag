@@ -1,108 +1,54 @@
 module test.claim.scm.scm_merge_base_witness
 
-import std.types { Bool, String, List, Int, NonEmptyStr }
-import std.minted_identity { MintedId, MintedIdAllocator }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.scm.object_store {
-  ObjectStore, ObjectId, empty_store, object_id_eq,
-  CorpusManifestEntry, CorpusManifestObjectRef, CorpusManifestTarget,
-  CorpusManifestStored, CorpusManifestDuplicatePath, CorpusManifestLocatorCollision,
-  store_corpus_manifest,
-  SourceStored, SourceLocatorCollision, store_authored_source,
-  AuthoredSourceTarget,
-}
-import gunbc.scm.integration {
-  CommitIntegration, NoSquashIntegration, SquashIntegrated,
-  chain_contains,
-}
-import gunbc.scm.ancestry { RepositoryCommitRef, RootCommit, DescendsFrom, repository_commit_ref_eq }
-import gunbc.scm.repository_envelope {
-  RepositoryEnvelope,
-  RepositoryCommit,
-  RepositoryCommitMinted,
-  RepositoryCommitMintAllocatorInvalid,
-  RepositoryCommitMintRootIsAuthoredSource,
-  RepositoryCommitMintRootIsSemanticNode,
-  RepositoryCommitMintRootMissing,
-  RepositoryCommitMintParentMissing,
-  RepositoryCommitIntegrationSourceNotPreviouslyAdmitted,
-  RepositoryEncodeIntegrationSourceNotPreviouslyAdmitted,
-  encode_repository,
-  mint_repository_commit,
-  commit_at_reference,
-  encode_repository_checked,
-  RepositoryEncoded,
-  RepositoryEncodeRefused,
-  decode_repository,
-  RepositoryDecoded,
-  RepositoryDecodeRefused,
-}
-import test.fixture.scm_repository_builder {
-  MbBuild, MbBuilt, MbSetupFailed,
-  mb_start, mb_stage, mb_commit, mb_squash, mb_at, mb_head, mb_root_of,
-}
-import gunbc.scm.repository_envelope {
-  MergeBaseOutcome,
-  MergeBaseRefusal,
-  MergeBaseDerived,
-  MergeBaseNotDerived,
-  MergeBaseSourceAlreadyConsumed,
-  MergeBaseHistoryUnwalkable,
-  MergeBaseHistoriesDisjoint,
-  MergeBaseSourceIsAncestorOfTarget,
-  MergeBaseTargetSide,
-  MergeBaseSourceSide,
-  merge_base,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type MbScene
   = MbScene {
-      repository: RepositoryEnvelope,
-      c0: RepositoryCommitRef,
-      s1: RepositoryCommitRef,
-      m1: RepositoryCommitRef,
-      t1: RepositoryCommitRef,
-      s2: RepositoryCommitRef,
-      i1: RepositoryCommitRef,
+      repository: gunbc.scm.repository_envelope.RepositoryEnvelope,
+      c0: gunbc.scm.ancestry.RepositoryCommitRef,
+      s1: gunbc.scm.ancestry.RepositoryCommitRef,
+      m1: gunbc.scm.ancestry.RepositoryCommitRef,
+      t1: gunbc.scm.ancestry.RepositoryCommitRef,
+      s2: gunbc.scm.ancestry.RepositoryCommitRef,
+      i1: gunbc.scm.ancestry.RepositoryCommitRef,
     }
   | MbSceneUnavailable
 
 fn mb_scene() -> MbScene {
-  let b0 = mb_commit(build: mb_stage(build: mb_start(), path: "a", text: "X"), message: "base")
-  match mb_head(build: b0) {
+  let b0 = test.fixture.scm_repository_builder.mb_commit(build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_start(), path: "a", text: "X"), message: "base")
+  match test.fixture.scm_repository_builder.mb_head(build: b0) {
     Absent => MbSceneUnavailable
     Present { value: c0 } =>
-      let bs1 = mb_commit(build: mb_stage(build: b0, path: "a", text: "Y"), message: "source")
-      match mb_head(build: bs1) {
+      let bs1 = test.fixture.scm_repository_builder.mb_commit(build: test.fixture.scm_repository_builder.mb_stage(build: b0, path: "a", text: "Y"), message: "source")
+      match test.fixture.scm_repository_builder.mb_head(build: bs1) {
         Absent => MbSceneUnavailable
         Present { value: s1 } =>
-          let bm1 = mb_squash(build: bs1, target: c0, source: s1, message: "squash")
-          match mb_head(build: bm1) {
+          let bm1 = test.fixture.scm_repository_builder.mb_squash(build: bs1, target: c0, source: s1, message: "squash")
+          match test.fixture.scm_repository_builder.mb_head(build: bm1) {
             Absent => MbSceneUnavailable
             Present { value: m1 } =>
-              let bt1 = mb_commit(build: mb_stage(build: bm1, path: "a", text: "X"), message: "revert")
-              match mb_head(build: bt1) {
+              let bt1 = test.fixture.scm_repository_builder.mb_commit(build: test.fixture.scm_repository_builder.mb_stage(build: bm1, path: "a", text: "X"), message: "revert")
+              match test.fixture.scm_repository_builder.mb_head(build: bt1) {
                 Absent => MbSceneUnavailable
                 Present { value: t1 } =>
-                  let bs2 = mb_commit(
-                    build: mb_stage(build: mb_at(build: bt1, target: s1), path: "b", text: "Z"),
+                  let bs2 = test.fixture.scm_repository_builder.mb_commit(
+                    build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_at(build: bt1, target: s1), path: "b", text: "Z"),
                     message: "continue",
                   )
-                  match mb_head(build: bs2) {
+                  match test.fixture.scm_repository_builder.mb_head(build: bs2) {
                     Absent => MbSceneUnavailable
                     Present { value: s2 } =>
-                      let bi1 = mb_commit(
-                        build: mb_stage(build: mb_at(build: bs2, target: c0), path: "a", text: "Y"),
+                      let bi1 = test.fixture.scm_repository_builder.mb_commit(
+                        build: test.fixture.scm_repository_builder.mb_stage(build: test.fixture.scm_repository_builder.mb_at(build: bs2, target: c0), path: "a", text: "Y"),
                         message: "independent",
                       )
-                      match mb_head(build: bi1) {
+                      match test.fixture.scm_repository_builder.mb_head(build: bi1) {
                         Absent => MbSceneUnavailable
                         Present { value: i1 } =>
                           match bi1 {
-                            MbSetupFailed => MbSceneUnavailable
-                            MbBuilt { repository: r, at: _ } =>
+                            test.fixture.scm_repository_builder.MbSetupFailed => MbSceneUnavailable
+                            test.fixture.scm_repository_builder.MbBuilt { repository: r, at: _ } =>
                               MbScene { repository: r, c0: c0, s1: s1, m1: m1, t1: t1, s2: s2, i1: i1 }
                           }
                       }
@@ -117,22 +63,22 @@ test fn scm_mb_the_scene_holds_the_root_relations_the_controls_depend_on() -> Bo
   match mb_scene() {
     MbSceneUnavailable => false
     MbScene { repository: r, c0: _, s1: s1, m1: m1, t1: _, s2: s2, i1: i1 } =>
-      let build = MbBuilt { repository: r, at: none }
-      match mb_root_of(build: build, reference: s1) {
+      let build = test.fixture.scm_repository_builder.MbBuilt { repository: r, at: none }
+      match test.fixture.scm_repository_builder.mb_root_of(build: build, reference: s1) {
         Absent => false
         Present { value: root_s1 } =>
-          match mb_root_of(build: build, reference: i1) {
+          match test.fixture.scm_repository_builder.mb_root_of(build: build, reference: i1) {
             Absent => false
             Present { value: root_i1 } =>
-              match mb_root_of(build: build, reference: s2) {
+              match test.fixture.scm_repository_builder.mb_root_of(build: build, reference: s2) {
                 Absent => false
                 Present { value: root_s2 } =>
-                  match mb_root_of(build: build, reference: m1) {
+                  match test.fixture.scm_repository_builder.mb_root_of(build: build, reference: m1) {
                     Absent => false
                     Present { value: root_m1 } =>
-                      object_id_eq(left: root_i1, right: root_s1)
-                        && !object_id_eq(left: root_s2, right: root_s1)
-                        && object_id_eq(left: root_m1, right: root_s1)
+                      gunbc.scm.object_store.object_id_eq(left: root_i1, right: root_s1)
+                        && !gunbc.scm.object_store.object_id_eq(left: root_s2, right: root_s1)
+                        && gunbc.scm.object_store.object_id_eq(left: root_m1, right: root_s1)
                   }
               }
           }
@@ -144,17 +90,17 @@ test fn scm_mb_a_source_descending_from_a_consumed_source_has_no_valid_base() ->
   match mb_scene() {
     MbSceneUnavailable => false
     MbScene { repository: r, c0: _, s1: s1, m1: m1, t1: t1, s2: s2, i1: _ } =>
-      match merge_base(repository: r, target: t1, source: s2) {
-        MergeBaseDerived { anchors: _ } => false
-        MergeBaseNotDerived { refusal: refusal } =>
+      match gunbc.scm.repository_envelope.merge_base(repository: r, target: t1, source: s2) {
+        gunbc.scm.repository_envelope.MergeBaseDerived { anchors: _ } => false
+        gunbc.scm.repository_envelope.MergeBaseNotDerived { refusal: refusal } =>
           match refusal {
-            MergeBaseSourceAlreadyConsumed { recorded_at: at, consumed: c, source: s } =>
-              repository_commit_ref_eq(left: at, right: m1)
-                && repository_commit_ref_eq(left: c, right: s1)
-                && repository_commit_ref_eq(left: s, right: s2)
-            MergeBaseHistoryUnwalkable { side: _, walk: _ } => false
-            MergeBaseHistoriesDisjoint { target: _, source: _ } => false
-            MergeBaseSourceIsAncestorOfTarget { target: _, source: _ } => false
+            gunbc.scm.repository_envelope.MergeBaseSourceAlreadyConsumed { recorded_at: at, consumed: c, source: s } =>
+              gunbc.scm.ancestry.repository_commit_ref_eq(left: at, right: m1)
+                && gunbc.scm.ancestry.repository_commit_ref_eq(left: c, right: s1)
+                && gunbc.scm.ancestry.repository_commit_ref_eq(left: s, right: s2)
+            gunbc.scm.repository_envelope.MergeBaseHistoryUnwalkable { side: _, walk: _ } => false
+            gunbc.scm.repository_envelope.MergeBaseHistoriesDisjoint { target: _, source: _ } => false
+            gunbc.scm.repository_envelope.MergeBaseSourceIsAncestorOfTarget { target: _, source: _ } => false
           }
       }
   }
@@ -164,14 +110,14 @@ test fn scm_mb_an_independent_lineage_sharing_content_still_derives_its_base() -
   match mb_scene() {
     MbSceneUnavailable => false
     MbScene { repository: r, c0: c0, s1: _, m1: _, t1: t1, s2: _, i1: i1 } =>
-      match merge_base(repository: r, target: t1, source: i1) {
-        MergeBaseDerived { anchors: a } => repository_commit_ref_eq(left: a.base.commit.reference, right: c0)
-        MergeBaseNotDerived { refusal: refusal } =>
+      match gunbc.scm.repository_envelope.merge_base(repository: r, target: t1, source: i1) {
+        gunbc.scm.repository_envelope.MergeBaseDerived { anchors: a } => gunbc.scm.ancestry.repository_commit_ref_eq(left: a.base.commit.reference, right: c0)
+        gunbc.scm.repository_envelope.MergeBaseNotDerived { refusal: refusal } =>
           match refusal {
-            MergeBaseSourceAlreadyConsumed { recorded_at: _, consumed: _, source: _ } => false
-            MergeBaseHistoryUnwalkable { side: _, walk: _ } => false
-            MergeBaseHistoriesDisjoint { target: _, source: _ } => false
-            MergeBaseSourceIsAncestorOfTarget { target: _, source: _ } => false
+            gunbc.scm.repository_envelope.MergeBaseSourceAlreadyConsumed { recorded_at: _, consumed: _, source: _ } => false
+            gunbc.scm.repository_envelope.MergeBaseHistoryUnwalkable { side: _, walk: _ } => false
+            gunbc.scm.repository_envelope.MergeBaseHistoriesDisjoint { target: _, source: _ } => false
+            gunbc.scm.repository_envelope.MergeBaseSourceIsAncestorOfTarget { target: _, source: _ } => false
           }
       }
   }
@@ -181,17 +127,17 @@ test fn scm_mb_replaying_the_consumed_source_itself_has_no_valid_base() -> Bool 
   match mb_scene() {
     MbSceneUnavailable => false
     MbScene { repository: r, c0: _, s1: s1, m1: m1, t1: t1, s2: _, i1: _ } =>
-      match merge_base(repository: r, target: t1, source: s1) {
-        MergeBaseDerived { anchors: _ } => false
-        MergeBaseNotDerived { refusal: refusal } =>
+      match gunbc.scm.repository_envelope.merge_base(repository: r, target: t1, source: s1) {
+        gunbc.scm.repository_envelope.MergeBaseDerived { anchors: _ } => false
+        gunbc.scm.repository_envelope.MergeBaseNotDerived { refusal: refusal } =>
           match refusal {
-            MergeBaseSourceAlreadyConsumed { recorded_at: at, consumed: c, source: s } =>
-              repository_commit_ref_eq(left: at, right: m1)
-                && repository_commit_ref_eq(left: c, right: s1)
-                && repository_commit_ref_eq(left: s, right: s1)
-            MergeBaseHistoryUnwalkable { side: _, walk: _ } => false
-            MergeBaseHistoriesDisjoint { target: _, source: _ } => false
-            MergeBaseSourceIsAncestorOfTarget { target: _, source: _ } => false
+            gunbc.scm.repository_envelope.MergeBaseSourceAlreadyConsumed { recorded_at: at, consumed: c, source: s } =>
+              gunbc.scm.ancestry.repository_commit_ref_eq(left: at, right: m1)
+                && gunbc.scm.ancestry.repository_commit_ref_eq(left: c, right: s1)
+                && gunbc.scm.ancestry.repository_commit_ref_eq(left: s, right: s1)
+            gunbc.scm.repository_envelope.MergeBaseHistoryUnwalkable { side: _, walk: _ } => false
+            gunbc.scm.repository_envelope.MergeBaseHistoriesDisjoint { target: _, source: _ } => false
+            gunbc.scm.repository_envelope.MergeBaseSourceIsAncestorOfTarget { target: _, source: _ } => false
           }
       }
   }
@@ -201,22 +147,22 @@ test fn scm_mb_the_integration_record_survives_a_document_round_trip() -> Bool {
   match mb_scene() {
     MbSceneUnavailable => false
     MbScene { repository: r, c0: c0, s1: s1, m1: m1, t1: t1, s2: s2, i1: _ } =>
-      match encode_repository_checked(repo: r) {
-        RepositoryEncodeRefused { cause: _ } => false
-        RepositoryEncoded { value: doc } =>
-          match decode_repository(v: doc) {
-            RepositoryDecodeRefused { cause: _ } => false
-            RepositoryDecoded { envelope: back } =>
-              match merge_base(repository: back, target: t1, source: s2) {
-                MergeBaseDerived { anchors: _ } => false
-                MergeBaseNotDerived { refusal: refusal } =>
+      match gunbc.scm.repository_envelope.encode_repository_checked(repo: r) {
+        gunbc.scm.repository_envelope.RepositoryEncodeRefused { cause: _ } => false
+        gunbc.scm.repository_envelope.RepositoryEncoded { value: doc } =>
+          match gunbc.scm.repository_envelope.decode_repository(v: doc) {
+            gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => false
+            gunbc.scm.repository_envelope.RepositoryDecoded { envelope: back } =>
+              match gunbc.scm.repository_envelope.merge_base(repository: back, target: t1, source: s2) {
+                gunbc.scm.repository_envelope.MergeBaseDerived { anchors: _ } => false
+                gunbc.scm.repository_envelope.MergeBaseNotDerived { refusal: refusal } =>
                   match refusal {
-                    MergeBaseSourceAlreadyConsumed { recorded_at: at, consumed: c, source: _ } =>
-                      repository_commit_ref_eq(left: at, right: m1)
-                        && repository_commit_ref_eq(left: c, right: s1)
-                    MergeBaseHistoryUnwalkable { side: _, walk: _ } => false
-                    MergeBaseHistoriesDisjoint { target: _, source: _ } => false
-                    MergeBaseSourceIsAncestorOfTarget { target: _, source: _ } => false
+                    gunbc.scm.repository_envelope.MergeBaseSourceAlreadyConsumed { recorded_at: at, consumed: c, source: _ } =>
+                      gunbc.scm.ancestry.repository_commit_ref_eq(left: at, right: m1)
+                        && gunbc.scm.ancestry.repository_commit_ref_eq(left: c, right: s1)
+                    gunbc.scm.repository_envelope.MergeBaseHistoryUnwalkable { side: _, walk: _ } => false
+                    gunbc.scm.repository_envelope.MergeBaseHistoriesDisjoint { target: _, source: _ } => false
+                    gunbc.scm.repository_envelope.MergeBaseSourceIsAncestorOfTarget { target: _, source: _ } => false
                   }
               }
           }
@@ -224,11 +170,11 @@ test fn scm_mb_the_integration_record_survives_a_document_round_trip() -> Bool {
   }
 }
 
-fn mb_ordered(scene_repo: RepositoryEnvelope, order: List<RepositoryCommitRef>) -> RepositoryEnvelope {
-  RepositoryEnvelope {
+fn mb_ordered(scene_repo: gunbc.scm.repository_envelope.RepositoryEnvelope, order: std.types.List<gunbc.scm.ancestry.RepositoryCommitRef>) -> gunbc.scm.repository_envelope.RepositoryEnvelope {
+  gunbc.scm.repository_envelope.RepositoryEnvelope {
     store: scene_repo.store,
     commits: fold(order, init: [], f: fn(acc, reference) {
-      match commit_at_reference(commits: scene_repo.commits, reference: reference) {
+      match gunbc.scm.repository_envelope.commit_at_reference(commits: scene_repo.commits, reference: reference) {
         Absent => acc
         Present { value: c } => concat(acc, [c])
       }
@@ -243,9 +189,9 @@ test fn scm_mb_a_well_ordered_subset_still_decodes() -> Bool {
   match mb_scene() {
     MbSceneUnavailable => false
     MbScene { repository: r, c0: c0, s1: s1, m1: m1, t1: t1, s2: _, i1: _ } =>
-      match decode_repository(v: encode_repository(repo: mb_ordered(scene_repo: r, order: [c0, s1, m1, t1]))) {
-        RepositoryDecoded { envelope: back } => count(back.commits) == 4
-        RepositoryDecodeRefused { cause: _ } => false
+      match gunbc.scm.repository_envelope.decode_repository(v: gunbc.scm.repository_envelope.encode_repository(repo: mb_ordered(scene_repo: r, order: [c0, s1, m1, t1]))) {
+        gunbc.scm.repository_envelope.RepositoryDecoded { envelope: back } => count(back.commits) == 4
+        gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => false
       }
   }
 }
@@ -254,11 +200,11 @@ test fn scm_mb_a_document_whose_integration_anchor_is_absent_refuses() -> Bool {
   match mb_scene() {
     MbSceneUnavailable => false
     MbScene { repository: r, c0: c0, s1: s1, m1: m1, t1: t1, s2: _, i1: _ } =>
-      match decode_repository(v: encode_repository(repo: mb_ordered(scene_repo: r, order: [c0, m1, t1]))) {
-        RepositoryDecodeRefused { cause: RepositoryCommitIntegrationSourceNotPreviouslyAdmitted { source: x } } =>
-          repository_commit_ref_eq(left: x, right: s1)
-        RepositoryDecodeRefused { cause: _ } => false
-        RepositoryDecoded { envelope: _ } => false
+      match gunbc.scm.repository_envelope.decode_repository(v: gunbc.scm.repository_envelope.encode_repository(repo: mb_ordered(scene_repo: r, order: [c0, m1, t1]))) {
+        gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: gunbc.scm.repository_envelope.RepositoryCommitIntegrationSourceNotPreviouslyAdmitted { source: x } } =>
+          gunbc.scm.ancestry.repository_commit_ref_eq(left: x, right: s1)
+        gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => false
+        gunbc.scm.repository_envelope.RepositoryDecoded { envelope: _ } => false
       }
   }
 }
@@ -267,11 +213,11 @@ test fn scm_mb_a_document_whose_integration_anchor_comes_later_refuses() -> Bool
   match mb_scene() {
     MbSceneUnavailable => false
     MbScene { repository: r, c0: c0, s1: s1, m1: m1, t1: _, s2: _, i1: _ } =>
-      match decode_repository(v: encode_repository(repo: mb_ordered(scene_repo: r, order: [c0, m1, s1]))) {
-        RepositoryDecodeRefused { cause: RepositoryCommitIntegrationSourceNotPreviouslyAdmitted { source: x } } =>
-          repository_commit_ref_eq(left: x, right: s1)
-        RepositoryDecodeRefused { cause: _ } => false
-        RepositoryDecoded { envelope: _ } => false
+      match gunbc.scm.repository_envelope.decode_repository(v: gunbc.scm.repository_envelope.encode_repository(repo: mb_ordered(scene_repo: r, order: [c0, m1, s1]))) {
+        gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: gunbc.scm.repository_envelope.RepositoryCommitIntegrationSourceNotPreviouslyAdmitted { source: x } } =>
+          gunbc.scm.ancestry.repository_commit_ref_eq(left: x, right: s1)
+        gunbc.scm.repository_envelope.RepositoryDecodeRefused { cause: _ } => false
+        gunbc.scm.repository_envelope.RepositoryDecoded { envelope: _ } => false
       }
   }
 }
@@ -280,11 +226,11 @@ test fn scm_mb_checked_encode_refuses_an_absent_integration_anchor() -> Bool {
   match mb_scene() {
     MbSceneUnavailable => false
     MbScene { repository: r, c0: c0, s1: s1, m1: m1, t1: t1, s2: _, i1: _ } =>
-      match encode_repository_checked(repo: mb_ordered(scene_repo: r, order: [c0, m1, t1])) {
-        RepositoryEncodeRefused { cause: RepositoryEncodeIntegrationSourceNotPreviouslyAdmitted { source: x } } =>
-          repository_commit_ref_eq(left: x, right: s1)
-        RepositoryEncodeRefused { cause: _ } => false
-        RepositoryEncoded { value: _ } => false
+      match gunbc.scm.repository_envelope.encode_repository_checked(repo: mb_ordered(scene_repo: r, order: [c0, m1, t1])) {
+        gunbc.scm.repository_envelope.RepositoryEncodeRefused { cause: gunbc.scm.repository_envelope.RepositoryEncodeIntegrationSourceNotPreviouslyAdmitted { source: x } } =>
+          gunbc.scm.ancestry.repository_commit_ref_eq(left: x, right: s1)
+        gunbc.scm.repository_envelope.RepositoryEncodeRefused { cause: _ } => false
+        gunbc.scm.repository_envelope.RepositoryEncoded { value: _ } => false
       }
   }
 }
@@ -293,11 +239,11 @@ test fn scm_mb_checked_encode_refuses_an_integration_anchor_that_comes_later() -
   match mb_scene() {
     MbSceneUnavailable => false
     MbScene { repository: r, c0: c0, s1: s1, m1: m1, t1: _, s2: _, i1: _ } =>
-      match encode_repository_checked(repo: mb_ordered(scene_repo: r, order: [c0, m1, s1])) {
-        RepositoryEncodeRefused { cause: RepositoryEncodeIntegrationSourceNotPreviouslyAdmitted { source: x } } =>
-          repository_commit_ref_eq(left: x, right: s1)
-        RepositoryEncodeRefused { cause: _ } => false
-        RepositoryEncoded { value: _ } => false
+      match gunbc.scm.repository_envelope.encode_repository_checked(repo: mb_ordered(scene_repo: r, order: [c0, m1, s1])) {
+        gunbc.scm.repository_envelope.RepositoryEncodeRefused { cause: gunbc.scm.repository_envelope.RepositoryEncodeIntegrationSourceNotPreviouslyAdmitted { source: x } } =>
+          gunbc.scm.ancestry.repository_commit_ref_eq(left: x, right: s1)
+        gunbc.scm.repository_envelope.RepositoryEncodeRefused { cause: _ } => false
+        gunbc.scm.repository_envelope.RepositoryEncoded { value: _ } => false
       }
   }
 }
@@ -306,16 +252,16 @@ test fn scm_mb_merging_a_commit_into_itself_has_nothing_to_integrate() -> Bool {
   match mb_scene() {
     MbSceneUnavailable => false
     MbScene { repository: r, c0: _, s1: _, m1: _, t1: t1, s2: _, i1: _ } =>
-      match merge_base(repository: r, target: t1, source: t1) {
-        MergeBaseDerived { anchors: _ } => false
-        MergeBaseNotDerived { refusal: refusal } =>
+      match gunbc.scm.repository_envelope.merge_base(repository: r, target: t1, source: t1) {
+        gunbc.scm.repository_envelope.MergeBaseDerived { anchors: _ } => false
+        gunbc.scm.repository_envelope.MergeBaseNotDerived { refusal: refusal } =>
           match refusal {
-            MergeBaseSourceIsAncestorOfTarget { target: t, source: s } =>
-              repository_commit_ref_eq(left: t, right: t1)
-                && repository_commit_ref_eq(left: s, right: t1)
-            MergeBaseSourceAlreadyConsumed { recorded_at: _, consumed: _, source: _ } => false
-            MergeBaseHistoryUnwalkable { side: _, walk: _ } => false
-            MergeBaseHistoriesDisjoint { target: _, source: _ } => false
+            gunbc.scm.repository_envelope.MergeBaseSourceIsAncestorOfTarget { target: t, source: s } =>
+              gunbc.scm.ancestry.repository_commit_ref_eq(left: t, right: t1)
+                && gunbc.scm.ancestry.repository_commit_ref_eq(left: s, right: t1)
+            gunbc.scm.repository_envelope.MergeBaseSourceAlreadyConsumed { recorded_at: _, consumed: _, source: _ } => false
+            gunbc.scm.repository_envelope.MergeBaseHistoryUnwalkable { side: _, walk: _ } => false
+            gunbc.scm.repository_envelope.MergeBaseHistoriesDisjoint { target: _, source: _ } => false
           }
       }
   }
@@ -325,16 +271,16 @@ test fn scm_mb_squashing_an_ancestor_into_its_descendant_has_nothing_to_integrat
   match mb_scene() {
     MbSceneUnavailable => false
     MbScene { repository: r, c0: c0, s1: _, m1: _, t1: t1, s2: _, i1: _ } =>
-      match merge_base(repository: r, target: t1, source: c0) {
-        MergeBaseDerived { anchors: _ } => false
-        MergeBaseNotDerived { refusal: refusal } =>
+      match gunbc.scm.repository_envelope.merge_base(repository: r, target: t1, source: c0) {
+        gunbc.scm.repository_envelope.MergeBaseDerived { anchors: _ } => false
+        gunbc.scm.repository_envelope.MergeBaseNotDerived { refusal: refusal } =>
           match refusal {
-            MergeBaseSourceIsAncestorOfTarget { target: t, source: s } =>
-              repository_commit_ref_eq(left: t, right: t1)
-                && repository_commit_ref_eq(left: s, right: c0)
-            MergeBaseSourceAlreadyConsumed { recorded_at: _, consumed: _, source: _ } => false
-            MergeBaseHistoryUnwalkable { side: _, walk: _ } => false
-            MergeBaseHistoriesDisjoint { target: _, source: _ } => false
+            gunbc.scm.repository_envelope.MergeBaseSourceIsAncestorOfTarget { target: t, source: s } =>
+              gunbc.scm.ancestry.repository_commit_ref_eq(left: t, right: t1)
+                && gunbc.scm.ancestry.repository_commit_ref_eq(left: s, right: c0)
+            gunbc.scm.repository_envelope.MergeBaseSourceAlreadyConsumed { recorded_at: _, consumed: _, source: _ } => false
+            gunbc.scm.repository_envelope.MergeBaseHistoryUnwalkable { side: _, walk: _ } => false
+            gunbc.scm.repository_envelope.MergeBaseHistoriesDisjoint { target: _, source: _ } => false
           }
       }
   }

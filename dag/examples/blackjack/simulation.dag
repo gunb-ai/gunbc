@@ -1,60 +1,35 @@
 module examples.blackjack.simulation
 
-import examples.blackjack.cards { Card, standard_deck }
-import examples.blackjack.hand { Hand, hand_value }
-import examples.blackjack.round {
-    BlackjackRules,
-    RoundOutcome,
-    RoundRefusal,
-    RoundState,
-    RoundStep,
-    Shoe,
-    PlayerAction,
-    PlayerHits,
-    PlayerStands,
-    deal,
-    apply_player_action,
-    play_dealer_turn,
-    RoundComplete,
-    PlayerTurn,
-    DealerTurn,
-    RoundStepped,
-    RoundRefused,
-    PlayerWon,
-    DealerWon,
-    Pushed,
-}
-import examples.blackjack.shuffle { ShuffleSeed, shuffle, next_seed }
 
 type Strategy
     = HitBelow { threshold: Int }
 
 type SimulationPlan {
     rounds: Int
-    seed: ShuffleSeed
-    rules: BlackjackRules
+    seed: examples.blackjack.shuffle.ShuffleSeed
+    rules: examples.blackjack.round.BlackjackRules
     strategy: Strategy
 }
 
 type SimulatedRound {
     round_index: Int
-    seed: ShuffleSeed
-    player_actions: List<PlayerAction>
+    seed: examples.blackjack.shuffle.ShuffleSeed
+    player_actions: List<examples.blackjack.round.PlayerAction>
     player_total: Int
     dealer_total: Int
-    outcome: RoundOutcome
+    outcome: examples.blackjack.round.RoundOutcome
 }
 
 type RoundPlay
     = RoundPlayed { round: SimulatedRound }
-    | RoundPlayRefused { cause: RoundRefusal }
+    | RoundPlayRefused { cause: examples.blackjack.round.RoundRefusal }
 
 type BlackjackSimulation
     = SimulationCompleted { rounds: List<SimulatedRound> }
     | SimulationRefused {
         round_index: Int
-        seed: ShuffleSeed
-        cause: RoundRefusal
+        seed: examples.blackjack.shuffle.ShuffleSeed
+        cause: examples.blackjack.round.RoundRefusal
     }
 
 type SimulationSummary {
@@ -67,30 +42,30 @@ type SimulationSummary {
 }
 
 type SeededShoe {
-    seed: ShuffleSeed
-    shoe: Shoe
+    seed: examples.blackjack.shuffle.ShuffleSeed
+    shoe: examples.blackjack.round.Shoe
 }
 
-fn choose(strategy: Strategy, player: Hand) -> PlayerAction {
+fn choose(strategy: Strategy, player: examples.blackjack.hand.Hand) -> examples.blackjack.round.PlayerAction {
     match strategy {
         HitBelow { threshold: threshold } =>
-            if hand_value(hand: player).total < threshold {
-                PlayerHits
+            if examples.blackjack.hand.hand_value(hand: player).total < threshold {
+                examples.blackjack.round.PlayerHits
             } else {
-                PlayerStands
+                examples.blackjack.round.PlayerStands
             }
     }
 }
 
 fn play_round_from_shoe(
     index: Int,
-    seed: ShuffleSeed,
-    shoe: Shoe,
-    rules: BlackjackRules,
+    seed: examples.blackjack.shuffle.ShuffleSeed,
+    shoe: examples.blackjack.round.Shoe,
+    rules: examples.blackjack.round.BlackjackRules,
     strategy: Strategy,
 ) -> RoundPlay {
-    match deal(shoe: shoe) {
-        RoundStepped { state: state } =>
+    match examples.blackjack.round.deal(shoe: shoe) {
+        examples.blackjack.round.RoundStepped { state: state } =>
             drive_round(
                 index: index,
                 seed: seed,
@@ -99,43 +74,43 @@ fn play_round_from_shoe(
                 strategy: strategy,
                 player_actions: [],
             )
-        RoundRefused { cause: cause } =>
+        examples.blackjack.round.RoundRefused { cause: cause } =>
             RoundPlayRefused { cause: cause }
     }
 }
 
 fn drive_round(
     index: Int,
-    seed: ShuffleSeed,
-    state: RoundState,
-    rules: BlackjackRules,
+    seed: examples.blackjack.shuffle.ShuffleSeed,
+    state: examples.blackjack.round.RoundState,
+    rules: examples.blackjack.round.BlackjackRules,
     strategy: Strategy,
-    player_actions: List<PlayerAction>,
+    player_actions: List<examples.blackjack.round.PlayerAction>,
 ) -> RoundPlay {
     match state {
-        RoundComplete { player: player, dealer: dealer, outcome: outcome } =>
+        examples.blackjack.round.RoundComplete { player: player, dealer: dealer, outcome: outcome } =>
             RoundPlayed {
                 round: SimulatedRound {
                     round_index: index,
                     seed: seed,
                     player_actions: player_actions,
-                    player_total: hand_value(hand: player).total,
-                    dealer_total: hand_value(hand: dealer).total,
+                    player_total: examples.blackjack.hand.hand_value(hand: player).total,
+                    dealer_total: examples.blackjack.hand.hand_value(hand: dealer).total,
                     outcome: outcome,
                 }
             }
 
-        PlayerTurn { player: player, dealer: dealer, shoe: shoe } =>
+        examples.blackjack.round.PlayerTurn { player: player, dealer: dealer, shoe: shoe } =>
             let action = choose(strategy: strategy, player: player)
-            match apply_player_action(
-                state: PlayerTurn {
+            match examples.blackjack.round.apply_player_action(
+                state: (examples.blackjack.round.PlayerTurn {
                     player: player,
                     dealer: dealer,
                     shoe: shoe,
-                },
+                }),
                 action: action,
             ) {
-                RoundStepped { state: next_state } =>
+                examples.blackjack.round.RoundStepped { state: next_state } =>
                     drive_round(
                         index: index,
                         seed: seed,
@@ -144,20 +119,20 @@ fn drive_round(
                         strategy: strategy,
                         player_actions: concat(player_actions, [action]),
                     )
-                RoundRefused { cause: cause } =>
+                examples.blackjack.round.RoundRefused { cause: cause } =>
                     RoundPlayRefused { cause: cause }
             }
 
-        DealerTurn { player: player, dealer: dealer, shoe: shoe } =>
-            match play_dealer_turn(
-                state: DealerTurn {
+        examples.blackjack.round.DealerTurn { player: player, dealer: dealer, shoe: shoe } =>
+            match examples.blackjack.round.play_dealer_turn(
+                state: (examples.blackjack.round.DealerTurn {
                     player: player,
                     dealer: dealer,
                     shoe: shoe,
-                },
+                }),
                 rules: rules,
             ) {
-                RoundStepped { state: next_state } =>
+                examples.blackjack.round.RoundStepped { state: next_state } =>
                     drive_round(
                         index: index,
                         seed: seed,
@@ -166,7 +141,7 @@ fn drive_round(
                         strategy: strategy,
                         player_actions: player_actions,
                     )
-                RoundRefused { cause: cause } =>
+                examples.blackjack.round.RoundRefused { cause: cause } =>
                     RoundPlayRefused { cause: cause }
             }
     }
@@ -174,14 +149,14 @@ fn drive_round(
 
 fn play_round(
     index: Int,
-    seed: ShuffleSeed,
-    rules: BlackjackRules,
+    seed: examples.blackjack.shuffle.ShuffleSeed,
+    rules: examples.blackjack.round.BlackjackRules,
     strategy: Strategy,
 ) -> RoundPlay {
     play_round_from_shoe(
         index: index,
         seed: seed,
-        shoe: shuffle(deck: standard_deck, seed: seed),
+        shoe: examples.blackjack.shuffle.shuffle(deck: examples.blackjack.cards.standard_deck, seed: seed),
         rules: rules,
         strategy: strategy,
     )
@@ -196,7 +171,7 @@ fn seeded_shoes(plan: SimulationPlan) -> List<SeededShoe> {
 
 fn seeded_shoes_from(
     remaining: Int,
-    seed: ShuffleSeed,
+    seed: examples.blackjack.shuffle.ShuffleSeed,
 ) -> List<SeededShoe> {
     if remaining <= 0 {
         []
@@ -205,12 +180,12 @@ fn seeded_shoes_from(
             [
                 SeededShoe {
                     seed: seed,
-                    shoe: shuffle(deck: standard_deck, seed: seed),
+                    shoe: examples.blackjack.shuffle.shuffle(deck: examples.blackjack.cards.standard_deck, seed: seed),
                 }
             ],
             seeded_shoes_from(
                 remaining: remaining - 1,
-                seed: next_seed(seed: seed),
+                seed: examples.blackjack.shuffle.next_seed(seed: seed),
             ),
         )
     }
@@ -218,7 +193,7 @@ fn seeded_shoes_from(
 
 fn simulate_shoes(
     shoes: List<SeededShoe>,
-    rules: BlackjackRules,
+    rules: examples.blackjack.round.BlackjackRules,
     strategy: Strategy,
 ) -> BlackjackSimulation {
     simulate_shoes_from(
@@ -232,7 +207,7 @@ fn simulate_shoes(
 fn simulate_shoes_from(
     round_index: Int,
     shoes: List<SeededShoe>,
-    rules: BlackjackRules,
+    rules: examples.blackjack.round.BlackjackRules,
     strategy: Strategy,
 ) -> BlackjackSimulation {
     match shoes.first() {
@@ -305,16 +280,16 @@ fn summarize(rounds: List<SimulatedRound>) -> SimulationSummary {
                 rounds: summary.rounds + 1,
 
                 player_wins: summary.player_wins
-                    + if round.outcome == PlayerWon { 1 } else { 0 },
+                    + if round.outcome == examples.blackjack.round.PlayerWon { 1 } else { 0 },
 
                 dealer_wins: summary.dealer_wins
-                    + if round.outcome == DealerWon { 1 } else { 0 },
+                    + if round.outcome == examples.blackjack.round.DealerWon { 1 } else { 0 },
 
                 pushes: summary.pushes
-                    + if round.outcome == Pushed { 1 } else { 0 },
+                    + if round.outcome == examples.blackjack.round.Pushed { 1 } else { 0 },
 
                 player_blackjacks: summary.player_blackjacks
-                    + if round.outcome == PlayerWon
+                    + if round.outcome == examples.blackjack.round.PlayerWon
                         && round.player_total == 21
                         && round.player_actions.length() == 0 {
                         1

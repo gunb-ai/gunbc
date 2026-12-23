@@ -1,45 +1,10 @@
 module gunbc.serving.checkpoint_store
 
-import gunbc.fabric.fabric_storage_address { fabric_storage_state_suffix }
-import std.decl_ref { decl_ref }
-import std.types { String, NonEmptyStr, List, Bool }
-import std.optional { Present, Absent }
-import std.fabric_storage {
-  FabricObject, FabricHeadReading, FabricHeadAbsent, FabricHeadAt,
-  FabricHeadExpectation, FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
-  FabricClosureRead, FabricClosureRefused,
-  FabricClosureBudgetExhausted, fabric_head_admits, FabricStorageFault,
-}
-import std.durable_compare_and_set { CasGeneration, cas_generation_first, cas_generation_successor, CasSuccessorGeneration, CasSuccessorExhausted }
-import std.retained_materialization {
-  RetainedHead, RetainedOpen, RetainedClosed, RetainedOwner, RetainedRegistry,
-  retained_owner_name, retained_owner_object, retained_registry_object,
-  retained_owner_decode, retained_registry_decode, retained_expectation, retained_head_roots,
-}
-import std.fabric_blob {
-  FabricBlobAddress, FabricBlobReading, FabricBlobRead, FabricBlobReadRefused,
-  read_staged_fabric_blob, fabric_blob_reading_digest, FabricBlobFault,
-}
-import std.cache_identity { fabric_blob_artifact_kind }
-import std.materialization_provider { ArtifactRequest, FabricBlobRequest }
-import std.materialization_object { StoreCommit, StoreCommitSettled, StoreCommitRefused, StoreLookup, store_lookup_is_hit }
-import std.judgment_contract { output_fabric_blob }
-import extdeps.realization.materialization_store_local {
-  LocalStoreCapability, LocalStoreFamilyHeld, LocalStoreBracket, LocalStoreStagedPart,
-  LocalStoreRetentionRefusal, local_store_held_session, local_store_bind_retention, local_store_reclaim_unreferenced,
-  local_store_commit_under_request, local_store_lookup_parts,
-}
-import gunbc.fabric.fabric_storage_client {
-  FabricStorageBinding, FabricStorageLocalFiles, FabricStorageDoorSocket, FabricStorageServed,
-  FabricStorageBindingUnplaced, FabricStorageBindingRefused,
-  fabric_storage_closure, fabric_storage_append,
-}
-import extdeps.languages.json.emit { json_array, json_string, serialize_json }
 
 type CheckpointStore {
-  blobs: LocalStoreCapability
-  metadata: FabricStorageBinding
-  registry: NonEmptyStr
+  blobs: extdeps.realization.materialization_store_local.LocalStoreCapability
+  metadata: gunbc.fabric.fabric_storage_client.FabricStorageBinding
+  registry: std.types.NonEmptyStr
 }
 
 type CheckpointResult<T>
@@ -47,12 +12,12 @@ type CheckpointResult<T>
   | CheckpointRefused { cause: CheckpointFault }
 
 type CheckpointFault
-  = CheckpointMetadataUnavailable { fault: FabricStorageFault }
-  | CheckpointBlobUnavailable { fault: FabricBlobFault }
-  | CheckpointWriteRefused { commit: StoreCommit }
-  | CheckpointReadRefused { lookup: StoreLookup }
+  = CheckpointMetadataUnavailable { fault: std.fabric_storage.FabricStorageFault }
+  | CheckpointBlobUnavailable { fault: std.fabric_blob.FabricBlobFault }
+  | CheckpointWriteRefused { commit: std.materialization_object.StoreCommit }
+  | CheckpointReadRefused { lookup: std.materialization_object.StoreLookup }
   | CheckpointRetentionRefused { detail: String }
-  | CheckpointLocalRetentionRefused { refusal: LocalStoreRetentionRefusal }
+  | CheckpointLocalRetentionRefused { refusal: extdeps.realization.materialization_store_local.LocalStoreRetentionRefusal }
   | CheckpointOwnerClosed
   | CheckpointOwnerUnregistered
   | CheckpointOwnerMissing
@@ -65,66 +30,66 @@ fn checkpoint_refused<T>(detail: String) -> CheckpointResult<T> {
 }
 
 type CheckpointMetadata {
-  reading: FabricHeadReading
-  object: FabricObject?
+  reading: std.fabric_storage.FabricHeadReading
+  object: std.fabric_storage.FabricObject?
 }
 
 type CheckpointOwner {
-  reading: FabricHeadReading
-  record: RetainedOwner?
+  reading: std.fabric_storage.FabricHeadReading
+  record: std.retained_materialization.RetainedOwner?
 }
 
 type CheckpointRegistry {
-  reading: FabricHeadReading
-  owners: List<NonEmptyStr>
+  reading: std.fabric_storage.FabricHeadReading
+  owners: std.types.List<std.types.NonEmptyStr>
 }
 
 type CheckpointRoots {
-  requests: List<ArtifactRequest>
-  owners: List<NonEmptyStr>
+  requests: std.types.List<std.materialization_provider.ArtifactRequest>
+  owners: std.types.List<std.types.NonEmptyStr>
 }
 
-fn checkpoint_scope(store: CheckpointStore) -> CheckpointResult<NonEmptyStr> {
-  let binding: CheckpointResult<List<String>> = match store.metadata {
-    FabricStorageLocalFiles { operations: r } => CheckpointReady { value: ["files", r.objects as String, r.heads as String] }
-    FabricStorageDoorSocket { socket: s, route_prefix: r } => if (r as String).ends_with(suffix: fabric_storage_state_suffix) {
+fn checkpoint_scope(store: CheckpointStore) -> CheckpointResult<std.types.NonEmptyStr> {
+  let binding: CheckpointResult<std.types.List<String>> = match store.metadata {
+    gunbc.fabric.fabric_storage_client.FabricStorageLocalFiles { operations: r } => CheckpointReady { value: ["files", r.objects as String, r.heads as String] }
+    gunbc.fabric.fabric_storage_client.FabricStorageDoorSocket { socket: s, route_prefix: r } => if (r as String).ends_with(suffix: gunbc.fabric.fabric_storage_address.fabric_storage_state_suffix) {
       CheckpointReady { value: ["socket", s as String, r as String] }
     } else { checkpoint_refused(detail: "retention requires the authenticated state route") }
-    FabricStorageServed { endpoint: e } => if (e as String).ends_with(suffix: fabric_storage_state_suffix) {
+    gunbc.fabric.fabric_storage_client.FabricStorageServed { endpoint: e } => if (e as String).ends_with(suffix: gunbc.fabric.fabric_storage_address.fabric_storage_state_suffix) {
       CheckpointReady { value: ["served", e as String] }
     } else { checkpoint_refused(detail: "retention requires the authenticated state route") }
-    FabricStorageBindingUnplaced => checkpoint_refused(detail: "retention metadata is unplaced")
-    FabricStorageBindingRefused { detail: d } => checkpoint_refused(detail: d as String)
+    gunbc.fabric.fabric_storage_client.FabricStorageBindingUnplaced => checkpoint_refused(detail: "retention metadata is unplaced")
+    gunbc.fabric.fabric_storage_client.FabricStorageBindingRefused { detail: d } => checkpoint_refused(detail: d as String)
   }
   match binding {
     CheckpointRefused { cause: c } => CheckpointRefused { cause: c }
-    CheckpointReady { value: parts } => CheckpointReady { value: serialize_json(v: json_array(
-      elements: concat(parts, [store.registry as String]) |> map(s => json_string(s: s)))) as NonEmptyStr }
+    CheckpointReady { value: parts } => CheckpointReady { value: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_array(
+      elements: concat(parts, [store.registry as String]) |> map(s => extdeps.languages.json.emit.json_string(s: s)))) as std.types.NonEmptyStr }
   }
 }
 
-fn checkpoint_with_store<T>(store: CheckpointStore, run: fn(LocalStoreFamilyHeld) -> CheckpointResult<T>) -> LocalStoreBracket<CheckpointResult<T>> {
-  local_store_held_session(capability: store.blobs, family: fabric_blob_artifact_kind, run: held =>
+fn checkpoint_with_store<T>(store: CheckpointStore, run: fn(extdeps.realization.materialization_store_local.LocalStoreFamilyHeld) -> CheckpointResult<T>) -> extdeps.realization.materialization_store_local.LocalStoreBracket<CheckpointResult<T>> {
+  extdeps.realization.materialization_store_local.local_store_held_session(capability: store.blobs, family: std.cache_identity.fabric_blob_artifact_kind, run: held =>
     match checkpoint_scope(store: store) {
       CheckpointRefused { cause: c } => CheckpointRefused { cause: c }
-      CheckpointReady { value: scope } => match local_store_bind_retention(held: held, scope: scope) {
-        Present { value: cause } => CheckpointRefused { cause: CheckpointLocalRetentionRefused { refusal: cause } }
-        Absent => run(held)
+      CheckpointReady { value: scope } => match extdeps.realization.materialization_store_local.local_store_bind_retention(held: held, scope: scope) {
+        std.optional.Present { value: cause } => CheckpointRefused { cause: CheckpointLocalRetentionRefused { refusal: cause } }
+        std.optional.Absent => run(held)
       }
     })
 }
 
-fn checkpoint_metadata(store: CheckpointStore, name: NonEmptyStr) -> CheckpointResult<CheckpointMetadata> {
-  match fabric_storage_closure(binding: store.metadata, name: name, bound: 1) {
-    FabricClosureRefused { fault: f } => CheckpointRefused { cause: CheckpointMetadataUnavailable { fault: f } }
-    FabricClosureBudgetExhausted { at: _, bound: _ } => checkpoint_refused(detail: "retention head has unexpected history links")
-    FabricClosureRead { reading: r, newest_first: objects } => match r {
-      FabricHeadAbsent => if count(objects) == 0 { CheckpointReady { value: CheckpointMetadata { reading: r, object: none } } }
+fn checkpoint_metadata(store: CheckpointStore, name: std.types.NonEmptyStr) -> CheckpointResult<CheckpointMetadata> {
+  match gunbc.fabric.fabric_storage_client.fabric_storage_closure(binding: store.metadata, name: name, bound: 1) {
+    std.fabric_storage.FabricClosureRefused { fault: f } => CheckpointRefused { cause: CheckpointMetadataUnavailable { fault: f } }
+    std.fabric_storage.FabricClosureBudgetExhausted { at: _, bound: _ } => checkpoint_refused(detail: "retention head has unexpected history links")
+    std.fabric_storage.FabricClosureRead { reading: r, newest_first: objects } => match r {
+      std.fabric_storage.FabricHeadAbsent => if count(objects) == 0 { CheckpointReady { value: CheckpointMetadata { reading: r, object: none } } }
         else { checkpoint_refused(detail: "absent retention head returned objects") }
-      FabricHeadAt { object: _, generation: _ } => match first(objects) {
-        Present { value: o } => if count(objects) == 1 { CheckpointReady { value: CheckpointMetadata { reading: r, object: Present { value: o.content } } } }
+      std.fabric_storage.FabricHeadAt { object: _, generation: _ } => match first(objects) {
+        std.optional.Present { value: o } => if count(objects) == 1 { CheckpointReady { value: CheckpointMetadata { reading: r, object: std.optional.Present { value: o.content } } } }
           else { checkpoint_refused(detail: "retention head returned multiple objects") }
-        Absent => checkpoint_refused(detail: "retention head's object is missing")
+        std.optional.Absent => checkpoint_refused(detail: "retention head's object is missing")
       }
     }
   }
@@ -134,95 +99,95 @@ fn checkpoint_registry(store: CheckpointStore) -> CheckpointResult<CheckpointReg
   match checkpoint_metadata(store: store, name: store.registry) {
     CheckpointRefused { cause: c } => CheckpointRefused { cause: c }
     CheckpointReady { value: m } => match m.object {
-      Absent => CheckpointReady { value: CheckpointRegistry { reading: m.reading, owners: [] } }
-      Present { value: object } => match retained_registry_decode(object: object) {
-        Absent => checkpoint_refused(detail: "retention registry is malformed")
-        Present { value: r } => match m.reading {
-          FabricHeadAt { object: _, generation: g } => if g == r.revision {
+      std.optional.Absent => CheckpointReady { value: CheckpointRegistry { reading: m.reading, owners: [] } }
+      std.optional.Present { value: object } => match std.retained_materialization.retained_registry_decode(object: object) {
+        std.optional.Absent => checkpoint_refused(detail: "retention registry is malformed")
+        std.optional.Present { value: r } => match m.reading {
+          std.fabric_storage.FabricHeadAt { object: _, generation: g } => if g == r.revision {
             CheckpointReady { value: CheckpointRegistry { reading: m.reading, owners: r.owners } }
           } else { checkpoint_refused(detail: "retention registry revision differs from its head") }
-          FabricHeadAbsent => checkpoint_refused(detail: "retention registry lost its head")
+          std.fabric_storage.FabricHeadAbsent => checkpoint_refused(detail: "retention registry lost its head")
         }
       }
     }
   }
 }
 
-fn checkpoint_owner(store: CheckpointStore, owner: NonEmptyStr) -> CheckpointResult<CheckpointOwner> {
-  match checkpoint_metadata(store: store, name: retained_owner_name(registry: store.registry, owner: owner)) {
+fn checkpoint_owner(store: CheckpointStore, owner: std.types.NonEmptyStr) -> CheckpointResult<CheckpointOwner> {
+  match checkpoint_metadata(store: store, name: std.retained_materialization.retained_owner_name(registry: store.registry, owner: owner)) {
     CheckpointRefused { cause: c } => CheckpointRefused { cause: c }
     CheckpointReady { value: m } => match m.object {
-      Absent => CheckpointReady { value: CheckpointOwner { reading: m.reading, record: none } }
-      Present { value: object } => match retained_owner_decode(object: object) {
-        Absent => checkpoint_refused(detail: "retention owner is malformed")
-        Present { value: r } => match m.reading {
-          FabricHeadAt { object: _, generation: g } => if g == r.revision && r.owner == owner {
-            CheckpointReady { value: CheckpointOwner { reading: m.reading, record: Present { value: r } } }
+      std.optional.Absent => CheckpointReady { value: CheckpointOwner { reading: m.reading, record: none } }
+      std.optional.Present { value: object } => match std.retained_materialization.retained_owner_decode(object: object) {
+        std.optional.Absent => checkpoint_refused(detail: "retention owner is malformed")
+        std.optional.Present { value: r } => match m.reading {
+          std.fabric_storage.FabricHeadAt { object: _, generation: g } => if g == r.revision && r.owner == owner {
+            CheckpointReady { value: CheckpointOwner { reading: m.reading, record: std.optional.Present { value: r } } }
           } else { checkpoint_refused(detail: "retention owner identity or revision differs from its head") }
-          FabricHeadAbsent => checkpoint_refused(detail: "retention owner lost its head")
+          std.fabric_storage.FabricHeadAbsent => checkpoint_refused(detail: "retention owner lost its head")
         }
       }
     }
   }
 }
 
-fn checkpoint_next(reading: FabricHeadReading) -> CheckpointResult<CasGeneration> {
+fn checkpoint_next(reading: std.fabric_storage.FabricHeadReading) -> CheckpointResult<std.durable_compare_and_set.CasGeneration> {
   match reading {
-    FabricHeadAbsent => CheckpointReady { value: cas_generation_first() }
-    FabricHeadAt { object: _, generation: g } => match cas_generation_successor(g: g) {
-      CasSuccessorGeneration { generation: n } => CheckpointReady { value: n }
-      CasSuccessorExhausted { head: _ } => CheckpointRefused { cause: CheckpointRevisionExhausted }
+    std.fabric_storage.FabricHeadAbsent => CheckpointReady { value: std.durable_compare_and_set.cas_generation_first() }
+    std.fabric_storage.FabricHeadAt { object: _, generation: g } => match std.durable_compare_and_set.cas_generation_successor(g: g) {
+      std.durable_compare_and_set.CasSuccessorGeneration { generation: n } => CheckpointReady { value: n }
+      std.durable_compare_and_set.CasSuccessorExhausted { head: _ } => CheckpointRefused { cause: CheckpointRevisionExhausted }
     }
   }
 }
 
-fn checkpoint_advance(store: CheckpointStore, name: NonEmptyStr, prior: FabricHeadReading, object: FabricObject) -> CheckpointResult<FabricHeadReading>
+fn checkpoint_advance(store: CheckpointStore, name: std.types.NonEmptyStr, prior: std.fabric_storage.FabricHeadReading, object: std.fabric_storage.FabricObject) -> CheckpointResult<std.fabric_storage.FabricHeadReading>
   admit_callers: [
-    decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_register"),
-    decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_set_owner"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_register"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_set_owner"),
   ]
 {
-  match fabric_storage_append(binding: store.metadata, name: name, expected: retained_expectation(reading: prior), object: object) {
-    FabricHeadAdvanced { object: o, generation: g } => CheckpointReady { value: FabricHeadAt { object: o, generation: g } }
-    FabricHeadMoved { expected: _, observed: _ } => CheckpointRefused { cause: CheckpointStaleHead }
-    FabricHeadAdvanceRefused { fault: f } => CheckpointRefused { cause: CheckpointMetadataUnavailable { fault: f } }
+  match gunbc.fabric.fabric_storage_client.fabric_storage_append(binding: store.metadata, name: name, expected: std.retained_materialization.retained_expectation(reading: prior), object: object) {
+    std.fabric_storage.FabricHeadAdvanced { object: o, generation: g } => CheckpointReady { value: std.fabric_storage.FabricHeadAt { object: o, generation: g } }
+    std.fabric_storage.FabricHeadMoved { expected: _, observed: _ } => CheckpointRefused { cause: CheckpointStaleHead }
+    std.fabric_storage.FabricHeadAdvanceRefused { fault: f } => CheckpointRefused { cause: CheckpointMetadataUnavailable { fault: f } }
   }
 }
 
-fn checkpoint_register(store: CheckpointStore, registry: CheckpointRegistry, owners: List<NonEmptyStr>) -> CheckpointResult<FabricHeadReading>
+fn checkpoint_register(store: CheckpointStore, registry: CheckpointRegistry, owners: std.types.List<std.types.NonEmptyStr>) -> CheckpointResult<std.fabric_storage.FabricHeadReading>
   admit_callers: [
-    decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_collect_under"),
-    decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_begin"),
-    decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_close"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_collect_under"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_begin"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_close"),
   ]
 {
   match checkpoint_next(reading: registry.reading) {
     CheckpointRefused { cause: c } => CheckpointRefused { cause: c }
     CheckpointReady { value: revision } => checkpoint_advance(store: store, name: store.registry, prior: registry.reading,
-      object: retained_registry_object(record: RetainedRegistry { revision: revision, owners: owners }))
+      object: std.retained_materialization.retained_registry_object(record: std.retained_materialization.RetainedRegistry { revision: revision, owners: owners }))
   }
 }
 
-fn checkpoint_set_owner(store: CheckpointStore, owner: NonEmptyStr, prior: FabricHeadReading, head: RetainedHead) -> CheckpointResult<FabricHeadReading>
+fn checkpoint_set_owner(store: CheckpointStore, owner: std.types.NonEmptyStr, prior: std.fabric_storage.FabricHeadReading, head: std.retained_materialization.RetainedHead) -> CheckpointResult<std.fabric_storage.FabricHeadReading>
   admit_callers: [
-    decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_begin"),
-    decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_publish"),
-    decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_close"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_begin"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_publish"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_close"),
   ]
 {
   match checkpoint_next(reading: prior) {
     CheckpointRefused { cause: c } => CheckpointRefused { cause: c }
     CheckpointReady { value: revision } => checkpoint_advance(store: store,
-      name: retained_owner_name(registry: store.registry, owner: owner), prior: prior,
-      object: retained_owner_object(record: RetainedOwner { owner: owner, revision: revision, head: head }))
+      name: std.retained_materialization.retained_owner_name(registry: store.registry, owner: owner), prior: prior,
+      object: std.retained_materialization.retained_owner_object(record: std.retained_materialization.RetainedOwner { owner: owner, revision: revision, head: head }))
   }
 }
 
-fn checkpoint_collect_under(store: CheckpointStore, held: LocalStoreFamilyHeld) -> CheckpointResult<Bool>
+fn checkpoint_collect_under(store: CheckpointStore, held: extdeps.realization.materialization_store_local.LocalStoreFamilyHeld) -> CheckpointResult<Bool>
   admit_callers: [
-    decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_collect"),
-    decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_publish"),
-    decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_close"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_collect"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_publish"),
+    std.decl_ref.decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_close"),
   ]
 {
   match checkpoint_registry(store: store) {
@@ -234,13 +199,13 @@ fn checkpoint_collect_under(store: CheckpointStore, held: LocalStoreFamilyHeld) 
         CheckpointReady { value: collected } => match checkpoint_owner(store: store, owner: owner) {
           CheckpointRefused { cause: c } => CheckpointRefused { cause: c }
           CheckpointReady { value: observed } => {
-            let more: List<ArtifactRequest> = match observed.record {
-              Absent => []
-              Present { value: r } => retained_head_roots(head: r.head) |> map(a => FabricBlobRequest { address: a })
+            let more: std.types.List<std.materialization_provider.ArtifactRequest> = match observed.record {
+              std.optional.Absent => []
+              std.optional.Present { value: r } => std.retained_materialization.retained_head_roots(head: r.head) |> map(a => std.materialization_provider.FabricBlobRequest { address: a })
             }
             let closed = match observed.record {
-              Absent => false
-              Present { value: r } => match r.head { RetainedClosed => true RetainedOpen { blob: _ } => false }
+              std.optional.Absent => false
+              std.optional.Present { value: r } => match r.head { std.retained_materialization.RetainedClosed => true std.retained_materialization.RetainedOpen { blob: _ } => false }
             }
             CheckpointReady { value: CheckpointRoots { requests: concat(collected.requests, more),
               owners: if closed { collected.owners } else { concat(collected.owners, [owner]) } } }
@@ -254,9 +219,9 @@ fn checkpoint_collect_under(store: CheckpointStore, held: LocalStoreFamilyHeld) 
             else { checkpoint_register(store: store, registry: registry, owners: live.owners) }
           match pruned {
             CheckpointRefused { cause: c } => CheckpointRefused { cause: c }
-            CheckpointReady { value: _ } => match local_store_reclaim_unreferenced(held: held, roots: live.requests) {
-              Present { value: c } => CheckpointRefused { cause: CheckpointLocalRetentionRefused { refusal: c } }
-              Absent => CheckpointReady { value: true }
+            CheckpointReady { value: _ } => match extdeps.realization.materialization_store_local.local_store_reclaim_unreferenced(held: held, roots: live.requests) {
+              std.optional.Present { value: c } => CheckpointRefused { cause: CheckpointLocalRetentionRefused { refusal: c } }
+              std.optional.Absent => CheckpointReady { value: true }
             }
           }
         }
@@ -265,27 +230,27 @@ fn checkpoint_collect_under(store: CheckpointStore, held: LocalStoreFamilyHeld) 
   }
 }
 
-fn checkpoint_collect(store: CheckpointStore) -> LocalStoreBracket<CheckpointResult<Bool>> {
+fn checkpoint_collect(store: CheckpointStore) -> extdeps.realization.materialization_store_local.LocalStoreBracket<CheckpointResult<Bool>> {
   checkpoint_with_store(store: store, run: held => checkpoint_collect_under(store: store, held: held))
 }
 
-fn checkpoint_begin(store: CheckpointStore, owner: NonEmptyStr) -> LocalStoreBracket<CheckpointResult<FabricHeadReading>> {
+fn checkpoint_begin(store: CheckpointStore, owner: std.types.NonEmptyStr) -> extdeps.realization.materialization_store_local.LocalStoreBracket<CheckpointResult<std.fabric_storage.FabricHeadReading>> {
   checkpoint_with_store(store: store, run: held => match checkpoint_registry(store: store) {
     CheckpointRefused { cause: c } => CheckpointRefused { cause: c }
     CheckpointReady { value: registry } => match checkpoint_owner(store: store, owner: owner) {
       CheckpointRefused { cause: c } => CheckpointRefused { cause: c }
       CheckpointReady { value: observed } => match observed.record {
-        Present { value: r } => match r.head {
-          RetainedClosed => CheckpointRefused { cause: CheckpointOwnerClosed }
-          RetainedOpen { blob: _ } => if any(registry.owners, o => o == owner) { CheckpointReady { value: observed.reading } }
+        std.optional.Present { value: r } => match r.head {
+          std.retained_materialization.RetainedClosed => CheckpointRefused { cause: CheckpointOwnerClosed }
+          std.retained_materialization.RetainedOpen { blob: _ } => if any(registry.owners, o => o == owner) { CheckpointReady { value: observed.reading } }
             else { CheckpointRefused { cause: CheckpointOwnerUnregistered } }
         }
-        Absent => {
+        std.optional.Absent => {
           let registered = if any(registry.owners, o => o == owner) { CheckpointReady { value: registry.reading } }
             else { checkpoint_register(store: store, registry: registry, owners: concat(registry.owners, [owner])) }
           match registered {
             CheckpointRefused { cause: c } => CheckpointRefused { cause: c }
-            CheckpointReady { value: _ } => checkpoint_set_owner(store: store, owner: owner, prior: observed.reading, head: RetainedOpen { blob: none })
+            CheckpointReady { value: _ } => checkpoint_set_owner(store: store, owner: owner, prior: observed.reading, head: std.retained_materialization.RetainedOpen { blob: none })
           }
         }
       }
@@ -293,20 +258,20 @@ fn checkpoint_begin(store: CheckpointStore, owner: NonEmptyStr) -> LocalStoreBra
   })
 }
 
-fn checkpoint_publish(store: CheckpointStore, owner: NonEmptyStr, expected: FabricHeadExpectation, staged: NonEmptyStr) -> LocalStoreBracket<CheckpointResult<FabricHeadReading>> {
+fn checkpoint_publish(store: CheckpointStore, owner: std.types.NonEmptyStr, expected: std.fabric_storage.FabricHeadExpectation, staged: std.types.NonEmptyStr) -> extdeps.realization.materialization_store_local.LocalStoreBracket<CheckpointResult<std.fabric_storage.FabricHeadReading>> {
   checkpoint_with_store(store: store, run: held => match checkpoint_open_owner(store: store, owner: owner, expected: expected) {
     CheckpointRefused { cause: c } => CheckpointRefused { cause: c }
     CheckpointReady { value: observed } => match checkpoint_collect_under(store: store, held: held) {
       CheckpointRefused { cause: c } => CheckpointRefused { cause: c }
-      CheckpointReady { value: _ } => match read_staged_fabric_blob(path: staged) {
-        FabricBlobReadRefused { fault: f } => CheckpointRefused { cause: CheckpointBlobUnavailable { fault: f } }
-        FabricBlobRead { reading: blob } => {
-          let address = FabricBlobAddress { key: fabric_blob_reading_digest(reading: blob) }
-          let committed = local_store_commit_under_request(held: held, req: FabricBlobRequest { address: address }, payloads: [],
-            parts: [LocalStoreStagedPart { id: output_fabric_blob, staged: staged }])
+      CheckpointReady { value: _ } => match std.fabric_blob.read_staged_fabric_blob(path: staged) {
+        std.fabric_blob.FabricBlobReadRefused { fault: f } => CheckpointRefused { cause: CheckpointBlobUnavailable { fault: f } }
+        std.fabric_blob.FabricBlobRead { reading: blob } => {
+          let address = std.fabric_blob.FabricBlobAddress { key: std.fabric_blob.fabric_blob_reading_digest(reading: blob) }
+          let committed = extdeps.realization.materialization_store_local.local_store_commit_under_request(held: held, req: std.materialization_provider.FabricBlobRequest { address: address }, payloads: [],
+            parts: [extdeps.realization.materialization_store_local.LocalStoreStagedPart { id: std.judgment_contract.output_fabric_blob, staged: staged }])
           match committed.commit {
-            StoreCommitRefused { key: _, refusal: _ } => CheckpointRefused { cause: CheckpointWriteRefused { commit: committed.commit } }
-            StoreCommitSettled { receipt: _ } => checkpoint_set_owner(store: store, owner: owner, prior: observed.reading, head: RetainedOpen { blob: Present { value: address } })
+            std.materialization_object.StoreCommitRefused { key: _, refusal: _ } => CheckpointRefused { cause: CheckpointWriteRefused { commit: committed.commit } }
+            std.materialization_object.StoreCommitSettled { receipt: _ } => checkpoint_set_owner(store: store, owner: owner, prior: observed.reading, head: std.retained_materialization.RetainedOpen { blob: std.optional.Present { value: address } })
           }
         }
       }
@@ -314,37 +279,37 @@ fn checkpoint_publish(store: CheckpointStore, owner: NonEmptyStr, expected: Fabr
   })
 }
 
-fn checkpoint_open_owner(store: CheckpointStore, owner: NonEmptyStr, expected: FabricHeadExpectation) -> CheckpointResult<CheckpointOwner> {
+fn checkpoint_open_owner(store: CheckpointStore, owner: std.types.NonEmptyStr, expected: std.fabric_storage.FabricHeadExpectation) -> CheckpointResult<CheckpointOwner> {
   match checkpoint_registry(store: store) {
     CheckpointRefused { cause: c } => CheckpointRefused { cause: c }
     CheckpointReady { value: registry } => if !any(registry.owners, o => o == owner) { CheckpointRefused { cause: CheckpointOwnerUnregistered } }
       else { match checkpoint_owner(store: store, owner: owner) {
         CheckpointRefused { cause: c } => CheckpointRefused { cause: c }
-        CheckpointReady { value: observed } => if !fabric_head_admits(expected: expected, observed: observed.reading) { CheckpointRefused { cause: CheckpointStaleHead } }
+        CheckpointReady { value: observed } => if !std.fabric_storage.fabric_head_admits(expected: expected, observed: observed.reading) { CheckpointRefused { cause: CheckpointStaleHead } }
           else { match observed.record {
-            Absent => CheckpointRefused { cause: CheckpointOwnerMissing }
-            Present { value: r } => match r.head {
-              RetainedClosed => CheckpointRefused { cause: CheckpointOwnerClosed }
-              RetainedOpen { blob: _ } => CheckpointReady { value: observed }
+            std.optional.Absent => CheckpointRefused { cause: CheckpointOwnerMissing }
+            std.optional.Present { value: r } => match r.head {
+              std.retained_materialization.RetainedClosed => CheckpointRefused { cause: CheckpointOwnerClosed }
+              std.retained_materialization.RetainedOpen { blob: _ } => CheckpointReady { value: observed }
             }
           } }
       } }
   }
 }
 
-fn checkpoint_read<T>(store: CheckpointStore, owner: NonEmptyStr, expected: FabricHeadExpectation, consume: fn(FabricBlobReading) -> T) -> LocalStoreBracket<CheckpointResult<T>> {
+fn checkpoint_read<T>(store: CheckpointStore, owner: std.types.NonEmptyStr, expected: std.fabric_storage.FabricHeadExpectation, consume: fn(std.fabric_blob.FabricBlobReading) -> T) -> extdeps.realization.materialization_store_local.LocalStoreBracket<CheckpointResult<T>> {
   checkpoint_with_store(store: store, run: held => match checkpoint_open_owner(store: store, owner: owner, expected: expected) {
     CheckpointRefused { cause: c } => CheckpointRefused { cause: c }
     CheckpointReady { value: observed } => {
-      let roots = match observed.record { Absent => [] Present { value: r } => retained_head_roots(head: r.head) }
+      let roots = match observed.record { std.optional.Absent => [] std.optional.Present { value: r } => std.retained_materialization.retained_head_roots(head: r.head) }
       match first(roots) {
-        Absent => CheckpointRefused { cause: CheckpointEmpty }
-        Present { value: address } => {
-          let found = local_store_lookup_parts(capability: store.blobs, req: FabricBlobRequest { address: address })
-          if !store_lookup_is_hit(l: found.lookup) { CheckpointRefused { cause: CheckpointReadRefused { lookup: found.lookup } } }
+        std.optional.Absent => CheckpointRefused { cause: CheckpointEmpty }
+        std.optional.Present { value: address } => {
+          let found = extdeps.realization.materialization_store_local.local_store_lookup_parts(capability: store.blobs, req: std.materialization_provider.FabricBlobRequest { address: address })
+          if !std.materialization_object.store_lookup_is_hit(l: found.lookup) { CheckpointRefused { cause: CheckpointReadRefused { lookup: found.lookup } } }
           else { match first(found.parts) {
-            Absent => checkpoint_refused(detail: "checkpoint byte part is missing")
-            Present { value: bytes } => CheckpointReady { value: consume(bytes) }
+            std.optional.Absent => checkpoint_refused(detail: "checkpoint byte part is missing")
+            std.optional.Present { value: bytes } => CheckpointReady { value: consume(bytes) }
           } }
         }
       }
@@ -352,16 +317,16 @@ fn checkpoint_read<T>(store: CheckpointStore, owner: NonEmptyStr, expected: Fabr
   })
 }
 
-fn checkpoint_close(store: CheckpointStore, owner: NonEmptyStr, expected: FabricHeadExpectation) -> LocalStoreBracket<CheckpointResult<Bool>> {
+fn checkpoint_close(store: CheckpointStore, owner: std.types.NonEmptyStr, expected: std.fabric_storage.FabricHeadExpectation) -> extdeps.realization.materialization_store_local.LocalStoreBracket<CheckpointResult<Bool>> {
   checkpoint_with_store(store: store, run: held => match checkpoint_owner(store: store, owner: owner) {
     CheckpointRefused { cause: c } => CheckpointRefused { cause: c }
     CheckpointReady { value: observed } => {
       let closed = match observed.record {
-        Absent => CheckpointRefused { cause: CheckpointOwnerMissing }
-        Present { value: r } => match r.head {
-          RetainedClosed => CheckpointReady { value: observed.reading }
-          RetainedOpen { blob: _ } => if fabric_head_admits(expected: expected, observed: observed.reading) {
-            checkpoint_set_owner(store: store, owner: owner, prior: observed.reading, head: RetainedClosed)
+        std.optional.Absent => CheckpointRefused { cause: CheckpointOwnerMissing }
+        std.optional.Present { value: r } => match r.head {
+          std.retained_materialization.RetainedClosed => CheckpointReady { value: observed.reading }
+          std.retained_materialization.RetainedOpen { blob: _ } => if std.fabric_storage.fabric_head_admits(expected: expected, observed: observed.reading) {
+            checkpoint_set_owner(store: store, owner: owner, prior: observed.reading, head: std.retained_materialization.RetainedClosed)
           } else { CheckpointRefused { cause: CheckpointStaleHead } }
         }
       }

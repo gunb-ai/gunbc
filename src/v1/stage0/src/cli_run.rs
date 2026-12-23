@@ -9486,8 +9486,10 @@ fn finish_resolved_graph_assembly(
     });
     resolve_stage_slot_add(|s| s.assembly_registry += registry_started.elapsed().as_nanos());
     let services_started = std::time::Instant::now();
-    let effect_analysis =
-        v1_compiler_infer::expand_transitive_services(modules.clone(), item_registry);
+    let effect_analysis = crate::v1_compiler_infer_service::expand_transitive_services(
+        modules.clone(),
+        item_registry,
+    );
     // ONE AUTHORITY FOR THE CAUSE-TO-DIAGNOSTIC MAPPING, called rather than mirrored by hand. This
     // block used to hand-copy `typecheck`'s five-arm `EffectIncompleteness` match,
     // three of its message strings verbatim included -- two sources for one fact, which gunbc.design_argument::minimize_redundancy
@@ -11081,6 +11083,11 @@ pub fn run_dag_parse_sweep(workspace: &Path, roots: &[&str]) -> Result<DagParseS
                     }
                     stack.push(path);
                 } else if path.extension().map(|ext| ext == "dag").unwrap_or(false) {
+                    if path.strip_prefix(workspace).ok()
+                        == Some(Path::new(namespace_baseline::DUPLICATE_ARM_FIXTURE))
+                    {
+                        continue;
+                    }
                     here.push(path);
                 }
             }

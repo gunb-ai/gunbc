@@ -1,41 +1,37 @@
 module v2.test.claim.compile_door_ledger_ownership
 
-import v2.workflow.compile_door_cause_ownership {
-  cause_is_attributed, cause_ownership_lookup, known_frontier_causes, ThisLaneCalibration, SharedSelfHostCriticalPath, MigrationOwned
-}
-import std.algebra { length }
 
 fn lane_ok_this_lane(cause: Symbol) -> Bool {
-  match cause_ownership_lookup(cause: cause) {
+  match v2.workflow.compile_door_cause_ownership.cause_ownership_lookup(cause: cause) {
     Present { value: row } =>
       match row.lane {
-        ThisLaneCalibration => true
-        SharedSelfHostCriticalPath => false
-        MigrationOwned => false
+        v2.workflow.compile_door_cause_ownership.ThisLaneCalibration => true
+        v2.workflow.compile_door_cause_ownership.SharedSelfHostCriticalPath => false
+        v2.workflow.compile_door_cause_ownership.MigrationOwned => false
       }
     Absent => false
   }
 }
 
 fn lane_ok_shared(cause: Symbol) -> Bool {
-  match cause_ownership_lookup(cause: cause) {
+  match v2.workflow.compile_door_cause_ownership.cause_ownership_lookup(cause: cause) {
     Present { value: row } =>
       match row.lane {
-        ThisLaneCalibration => false
-        SharedSelfHostCriticalPath => true
-        MigrationOwned => false
+        v2.workflow.compile_door_cause_ownership.ThisLaneCalibration => false
+        v2.workflow.compile_door_cause_ownership.SharedSelfHostCriticalPath => true
+        v2.workflow.compile_door_cause_ownership.MigrationOwned => false
       }
     Absent => false
   }
 }
 
 fn lane_ok_migration(cause: Symbol) -> Bool {
-  match cause_ownership_lookup(cause: cause) {
+  match v2.workflow.compile_door_cause_ownership.cause_ownership_lookup(cause: cause) {
     Present { value: row } =>
       match row.lane {
-        ThisLaneCalibration => false
-        SharedSelfHostCriticalPath => false
-        MigrationOwned => true
+        v2.workflow.compile_door_cause_ownership.ThisLaneCalibration => false
+        v2.workflow.compile_door_cause_ownership.SharedSelfHostCriticalPath => false
+        v2.workflow.compile_door_cause_ownership.MigrationOwned => true
       }
     Absent => false
   }
@@ -49,12 +45,12 @@ test fn every_pinned_cause_is_attributed_to_its_lane() -> Bool {
 }
 
 test fn every_owned_cause_has_exactly_one_row() -> Bool {
-  !any(xs: known_frontier_causes, predicate: fn(row) {
-    length(xs: filter(xs: known_frontier_causes, predicate: fn(other) { other.cause == row.cause })) != 1
+  !any(xs: v2.workflow.compile_door_cause_ownership.known_frontier_causes, predicate: fn(row) {
+    std.algebra.length(xs: filter(xs: v2.workflow.compile_door_cause_ownership.known_frontier_causes, predicate: fn(other) { other.cause == row.cause })) != 1
   })
 }
 
 test fn unknown_cause_is_fail_closed_unattributed() -> Bool {
-  cause_is_attributed(cause: ^some_unmodeled_future_frontier_cause) == false
-    && cause_is_attributed(cause: ^fact_density_hollow_alias_locus) == true
+  v2.workflow.compile_door_cause_ownership.cause_is_attributed(cause: ^some_unmodeled_future_frontier_cause) == false
+    && v2.workflow.compile_door_cause_ownership.cause_is_attributed(cause: ^fact_density_hollow_alias_locus) == true
 }

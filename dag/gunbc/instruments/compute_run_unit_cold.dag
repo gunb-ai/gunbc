@@ -1,132 +1,70 @@
 module gunbc.instruments.compute_run_unit_cold
 
-import gunbc.compute.compute_attempt_slots_root { compute_seat_directory, ComputeFlatSeat }
-import gunbc.owned_directory { owned_directory_path }
-import std.types { String, Bool, Int, List, FilePath, GitRef, NonEmptyStr }
-import std.algebra { trim, length, list_append }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.measure {
-  ByteSize, Kibibyte, gibibyte, gibibyte_to_byte_size,
-  kibibyte_from_byte_size_floor, measure_add,
-}
-import std.optional { Optional, Present, Absent }
-import std.env_binding { EnvSet, EnvBinding }
-import gunbc.cli_wire { CliWireResponse, CliWirePrintable, CliWireUnprintable }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  fleet_compute_hermetic_dashboard_instance_at, HostDashboardInstance, IsolatedJobToolchainHomes,
-  dashboard_path_is_under, prod_role_realization, ProdRoleRealizedBy, ProdRoleRealizationRefused,
-}
-import gunbc.compute.compute_producer_lease { compute_producer_leases_reading_path }
-import extdeps.shell
-import extdeps.rust.cargo { cargo_environment_variable_name, CargoHomeEnv }
-import extdeps.cache.sccache {
-  sccache_installed_binary_path, sccache_server_default_tcp_port,
-  SccacheServerUnixSocket, SccacheServerTcpPort, SccacheRustKeyFacts, sccache_rust_key_facts,
-}
-import extdeps.tools.id { id_binary_path }
-import extdeps.iproute2.ss { ss_binary_path }
-import extdeps.tools.stat { stat_program }
-import extdeps.tools.grep { grep_program }
-import extdeps.tools.hostname { hostname_program }
-import extdeps.procps.ps { ps_program, ps_user_uid_pid_args_listing_args }
-import extdeps.systemd.systemctl { systemctl_user_manager_probe_command }
-import gunbc.build_cache.build_cache_instance { ci_cache_instance }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
-import extdeps.rust.rustup { rustup_home_env_name }
-import gunbc.compute.compute_work_records { ComputeWorkRecords, compute_work_log_path, compute_work_consumption_path }
-import gunbc.compute.work_provider_local {
-  compute_shared_os_isolation, ComputeLayout, compute_layout, compute_exec, ComputeExecOk, ComputeExecFailed,
-  compute_build_command_argv, compute_operation_env, compute_run_unit, ComputeUnitRunExecuted, ComputeUnitRunRefused,
-  ComputeUnitStopObservationRefused, ComputeUnitLeaseRefused, ComputeUnitLeaseSpentAtLaunch,
-  ComputeUnitStopObservation, NoStopObservation, SccacheStatsAtStop, NoPathVirtualization, CheckoutAndTargetAtStablePaths,
-  NoComputeDependency, compute_program, compute_summary_result_wire, compute_summary_peak_wire,
-  compute_return_outputs, OutputsReturned, OutputsMismatch, compute_observe_toolchain, ToolchainObserved, ToolchainObservationRefused,
-  compute_resolve_subject, SubjectResolved, SubjectResolutionRefused, compute_store, ComputeMaterialization, ComputeMemoized,
-  compute_store_commit, ComputeCommitted, ComputeCommitNotOwed, ComputeCommitRefused,
-  compute_provide_leaf, ProvideAttached, ProvideFresh, compute_work_identity,
-}
-import gunbc.compute.attempt_lifecycle { DirectInvocation }
-import std.materialization_store_grant { materialization_store_root_path }
-import std.materialization_provider { ComputeWorkRequest }
-import extdeps.tools.env { env_absolute_program, env_prefixed_args }
-import gunbc.compute.host_capacity { compute_root }
-import gunbc.compute.work_request { work_declared_source, work_toolchain_admit, work_toolchain_requirement, TargetIsExecutingHost, work_target_triple, ToolchainRequired, ToolchainRequirementRefused, ToolchainAdmitted, ToolchainMismatch, work_default_build, work_declared_outputs, WorkSucceeded, work_outcome_wire }
-import gunbc.roadmap.roadmap_execution_contract { GitWorkspaceCapability }
-import extdeps.git { shape_git_worktree_add_detached_argv, git_worktree_remove_force_command }
-import extdeps.tools.gnu_coreutils { mv_exact_destination_command }
-import gunbc.host.user_session_runtime { UserSessionRuntimeBound, UserSessionRuntimeAbsent, observe_user_session_runtime, user_session_unit_setenv, user_session_launcher_env }
-import extdeps.clock { clock_unix_millis_read, ClockUnixMillisObserved, ClockUnixMillisRefused }
-import extdeps.systemd.systemd_run {
-  SystemdRunWaitSummary, ServiceResultRead, ServiceResultUnrecognized, ServiceResultNotReported,
-  ServiceResultFormatNotGrounded, SummaryNoInvocation, SummarySuppressedByQuietLauncher,
-  SummaryCaptureEmpty, SummaryLineAbsent, SystemdSetenvBinding,
-}
-import extdeps.filesystem.filesystem_io { Filesystem }
 
-data build_cache_residual_manifest_dir_crates: List<String> = [
+data build_cache_residual_manifest_dir_crates: std.types.List<String> = [
   "proc_macro2", "v1_compiler", "v1_stage0_extdeps_languages", "v1_stage0_runtime",
   "v1_stage0_std_core", "v1_stage0_std_surface", "v1_stage0_v1_artifact", "v1_stage0_v1_infer",
 ]
 
-data build_cache_residual_out_dir_crates: List<String> = [
+data build_cache_residual_out_dir_crates: std.types.List<String> = [
   "serde", "serde_core", "serde_json", "im", "toml", "toml_datetime", "toml_edit", "serde_spanned", "ureq",
 ]
 
 data build_cache_residual_reuse_floor: Int = 95
 
-data compute_run_unit_cold_unit_grant_bytes: ByteSize = gibibyte_to_byte_size(g: gibibyte(count: 16))
+data compute_run_unit_cold_unit_grant_bytes: std.measure.ByteSize = std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 16))
 
-fn compute_run_unit_cold_unit_grant() -> Kibibyte {
-  kibibyte_from_byte_size_floor(b: compute_run_unit_cold_unit_grant_bytes)
+fn compute_run_unit_cold_unit_grant() -> std.measure.Kibibyte {
+  std.measure.kibibyte_from_byte_size_floor(b: compute_run_unit_cold_unit_grant_bytes)
 }
 
-data compute_run_unit_cold_launcher_headroom: ByteSize = gibibyte_to_byte_size(g: gibibyte(count: 1))
+data compute_run_unit_cold_launcher_headroom: std.measure.ByteSize = std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 1))
 
-fn compute_run_unit_cold_job_memory_demand() -> ByteSize {
-  measure_add(a: compute_run_unit_cold_unit_grant_bytes, b: compute_run_unit_cold_launcher_headroom)
+fn compute_run_unit_cold_job_memory_demand() -> std.measure.ByteSize {
+  std.measure.measure_add(a: compute_run_unit_cold_unit_grant_bytes, b: compute_run_unit_cold_launcher_headroom)
 }
 
 fn path_is_under_production_instance_root(path: String) -> Bool {
-  match prod_role_realization() {
-    ProdRoleRealizationRefused { cause: _ } => true
-    ProdRoleRealizedBy { holder } => {
+  match gunbc.roadmap.roadmap_dashboard_instance.prod_role_realization() {
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizationRefused { cause: _ } => true
+    gunbc.roadmap.roadmap_dashboard_instance.ProdRoleRealizedBy { holder } => {
       let root = holder.instance.instance_root
-      (path == root as String) || dashboard_path_is_under(path: path as FilePath, root: root)
+      (path == root as String) || gunbc.roadmap.roadmap_dashboard_instance.dashboard_path_is_under(path: path as std.types.FilePath, root: root)
     }
   }
 }
 
-fn observe_workspace(instance: HostDashboardInstance) -> String {
-  match compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: ".", args: ["rev-parse", "--show-toplevel"]) {
-    ComputeExecOk { stdout, stderr: _ } => trim(s: stdout)
-    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => ""
+fn observe_workspace(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> String {
+  match gunbc.compute.work_provider_local.compute_exec(program: gunbc.compute.work_provider_local.compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: ".", args: ["rev-parse", "--show-toplevel"]) {
+    gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => std.algebra.trim(s: stdout)
+    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => ""
   }
 }
 
 fn observe_run_frame() -> Int? {
-  match clock_unix_millis_read() {
-    ClockUnixMillisRefused { detail: _ } => none
-    ClockUnixMillisObserved { millis } => Present { value: millis }
+  match extdeps.clock.clock_unix_millis_read() {
+    extdeps.clock.ClockUnixMillisRefused { detail: _ } => none
+    extdeps.clock.ClockUnixMillisObserved { millis } => std.optional.Present { value: millis }
   }
 }
 
-fn observe_isolated_job_toolchain_homes() -> IsolatedJobToolchainHomes? {
-  match shell.Env.Get(name: cargo_environment_variable_name(variable: CargoHomeEnv)).value {
-    Absent => none
-    Present { value: cargo_home } =>
-      if trim(s: cargo_home) == "" {
+fn observe_isolated_job_toolchain_homes() -> gunbc.roadmap.roadmap_dashboard_instance.IsolatedJobToolchainHomes? {
+  match extdeps.shell.shell.Env.Get(name: extdeps.rust.cargo.cargo_environment_variable_name(variable: extdeps.rust.cargo.CargoHomeEnv)).value {
+    std.optional.Absent => none
+    std.optional.Present { value: cargo_home } =>
+      if std.algebra.trim(s: cargo_home) == "" {
         none
       } else {
-        match shell.Env.Get(name: rustup_home_env_name).value {
-          Absent => none
-          Present { value: rustup_home } =>
-            if trim(s: rustup_home) == "" {
+        match extdeps.shell.shell.Env.Get(name: extdeps.rust.rustup.rustup_home_env_name).value {
+          std.optional.Absent => none
+          std.optional.Present { value: rustup_home } =>
+            if std.algebra.trim(s: rustup_home) == "" {
               none
             } else {
-              Present {
-                value: IsolatedJobToolchainHomes {
-                  cargo_home: cargo_home as FilePath,
-                  rustup_home: rustup_home as FilePath,
+              std.optional.Present {
+                value: gunbc.roadmap.roadmap_dashboard_instance.IsolatedJobToolchainHomes {
+                  cargo_home: cargo_home as std.types.FilePath,
+                  rustup_home: rustup_home as std.types.FilePath,
                 },
               }
             }
@@ -135,103 +73,103 @@ fn observe_isolated_job_toolchain_homes() -> IsolatedJobToolchainHomes? {
   }
 }
 
-fn hermetic_toolchain_unit_setenv(homes: IsolatedJobToolchainHomes) -> List<SystemdSetenvBinding> {
+fn hermetic_toolchain_unit_setenv(homes: gunbc.roadmap.roadmap_dashboard_instance.IsolatedJobToolchainHomes) -> std.types.List<extdeps.systemd.systemd_run.SystemdSetenvBinding> {
   [
-    SystemdSetenvBinding {
-      name: cargo_environment_variable_name(variable: CargoHomeEnv),
-      value: homes.cargo_home as String as NonEmptyStr,
+    extdeps.systemd.systemd_run.SystemdSetenvBinding {
+      name: extdeps.rust.cargo.cargo_environment_variable_name(variable: extdeps.rust.cargo.CargoHomeEnv),
+      value: homes.cargo_home as String as std.types.NonEmptyStr,
     },
-    SystemdSetenvBinding {
-      name: rustup_home_env_name,
-      value: homes.rustup_home as String as NonEmptyStr,
+    extdeps.systemd.systemd_run.SystemdSetenvBinding {
+      name: extdeps.rust.rustup.rustup_home_env_name,
+      value: homes.rustup_home as String as std.types.NonEmptyStr,
     },
   ]
 }
 
-fn mkdir_ok(instance: HostDashboardInstance, path: String) -> Bool {
-  match compute_exec(program: instance.toolchain.directory_create as String, workdir: ".", args: ["-p", path]) {
-    ComputeExecOk { stdout: _, stderr: _ } => true
-    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+fn mkdir_ok(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, path: String) -> Bool {
+  match gunbc.compute.work_provider_local.compute_exec(program: instance.toolchain.directory_create as String, workdir: ".", args: ["-p", path]) {
+    gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => true
+    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
   }
 }
 
-fn observe_head(instance: HostDashboardInstance, workdir: String) -> String {
-  match compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: workdir, args: ["rev-parse", "HEAD"]) {
-    ComputeExecOk { stdout, stderr: _ } => trim(s: stdout)
-    ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => ""
+fn observe_head(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, workdir: String) -> String {
+  match gunbc.compute.work_provider_local.compute_exec(program: gunbc.compute.work_provider_local.compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: workdir, args: ["rev-parse", "HEAD"]) {
+    gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => std.algebra.trim(s: stdout)
+    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => ""
   }
 }
 
 fn target_dir_is_empty(path: String) -> Bool {
-  let listed = Filesystem.List(path: path as FilePath)
-  listed.success && (trim(s: listed.entries) == "")
+  let listed = extdeps.filesystem.filesystem_io.Filesystem.List(path: path as std.types.FilePath)
+  listed.success && (std.algebra.trim(s: listed.entries) == "")
 }
 
-fn unit_was_invoked(summary: SystemdRunWaitSummary) -> Bool {
+fn unit_was_invoked(summary: extdeps.systemd.systemd_run.SystemdRunWaitSummary) -> Bool {
   match summary.result {
-    ServiceResultRead { result: _ } => true
-    ServiceResultUnrecognized { wire: _ } => true
-    ServiceResultFormatNotGrounded { standing: _ } => true
-    ServiceResultNotReported { absence } => match absence {
-      SummaryNoInvocation => false
-      SummarySuppressedByQuietLauncher => true
-      SummaryCaptureEmpty => true
-      SummaryLineAbsent => true
+    extdeps.systemd.systemd_run.ServiceResultRead { result: _ } => true
+    extdeps.systemd.systemd_run.ServiceResultUnrecognized { wire: _ } => true
+    extdeps.systemd.systemd_run.ServiceResultFormatNotGrounded { standing: _ } => true
+    extdeps.systemd.systemd_run.ServiceResultNotReported { absence } => match absence {
+      extdeps.systemd.systemd_run.SummaryNoInvocation => false
+      extdeps.systemd.systemd_run.SummarySuppressedByQuietLauncher => true
+      extdeps.systemd.systemd_run.SummaryCaptureEmpty => true
+      extdeps.systemd.systemd_run.SummaryLineAbsent => true
     }
   }
 }
 
-fn prepare_checkout(instance: HostDashboardInstance, layout: ComputeLayout, head: String) -> String {
-  match compute_exec(
-    program: compute_program(instance: instance, cap: GitWorkspaceCapability),
+fn prepare_checkout(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, layout: gunbc.compute.work_provider_local.ComputeLayout, head: String) -> String {
+  match gunbc.compute.work_provider_local.compute_exec(
+    program: gunbc.compute.work_provider_local.compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability),
     workdir: ".",
-    args: shape_git_worktree_add_detached_argv(path: layout.checkout as FilePath, commit: head as GitRef),
+    args: extdeps.git.shape_git_worktree_add_detached_argv(path: layout.checkout as std.types.FilePath, commit: head as std.types.GitRef),
   ) {
-    ComputeExecOk { stdout: _, stderr: _ } => ""
-    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+    gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => ""
+    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } =>
       join(["git worktree add exited ", to_string(value: exit_code), ": ", stderr], "")
   }
 }
 
-fn cold_commit_and_attach(instance: HostDashboardInstance, layout: ComputeLayout, head: String, exec_log: String) -> String {
-  match compute_store(instance: instance) {
-    Absent => "the hermetic instance declares no compute store"
-    Present { value: store } =>
-      match compute_observe_toolchain(instance: instance) {
-        ToolchainObservationRefused { detail } => join(["toolchain unobserved: ", detail], "")
-        ToolchainObserved { toolchain: observed } =>
-          match compute_resolve_subject(instance: instance, commit: head, composition: work_declared_source) {
-          SubjectResolutionRefused { detail } => join(["subject unresolved: ", detail], "")
-          SubjectResolved { subject: _, build_subject: subject, toolchain_file } =>
-          match work_toolchain_requirement(toolchain_file: toolchain_file, target_triple: work_target_triple(target: TargetIsExecutingHost, observed: observed)) {
-          ToolchainRequirementRefused { cause } => cause
-          ToolchainRequired { requirement } =>
-          match work_toolchain_admit(requirement: requirement, observed: observed) {
-            ToolchainMismatch { field: _, declared: wanted, observed: seen } => join(["toolchain mismatch: declared ", wanted, ", observed ", seen], "")
-            ToolchainAdmitted { admitted: toolchain } => {
-              let op = work_default_build()
-              let identity = compute_work_identity(subject: subject, op: op, toolchain: toolchain, isolation: compute_shared_os_isolation)
-              let staged = mkdir_ok(instance: instance, path: materialization_store_root_path(root: store.root)) && mkdir_ok(instance: instance, path: layout.staging_dir) && match compute_producer_leases_reading_path(reading: layout.leases, identity: "") {
-                Absent => false
-                Present { value: lease_dir } => mkdir_ok(instance: instance, path: lease_dir)
+fn cold_commit_and_attach(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, layout: gunbc.compute.work_provider_local.ComputeLayout, head: String, exec_log: String) -> String {
+  match gunbc.compute.work_provider_local.compute_store(instance: instance) {
+    std.optional.Absent => "the hermetic instance declares no compute store"
+    std.optional.Present { value: store } =>
+      match gunbc.compute.work_provider_local.compute_observe_toolchain(instance: instance) {
+        gunbc.compute.work_provider_local.ToolchainObservationRefused { detail } => join(["toolchain unobserved: ", detail], "")
+        gunbc.compute.work_provider_local.ToolchainObserved { toolchain: observed } =>
+          match gunbc.compute.work_provider_local.compute_resolve_subject(instance: instance, commit: head, composition: gunbc.compute.work_request.work_declared_source) {
+          gunbc.compute.work_provider_local.SubjectResolutionRefused { detail } => join(["subject unresolved: ", detail], "")
+          gunbc.compute.work_provider_local.SubjectResolved { subject: _, build_subject: subject, toolchain_file } =>
+          match gunbc.compute.work_request.work_toolchain_requirement(toolchain_file: toolchain_file, target_triple: gunbc.compute.work_request.work_target_triple(target: gunbc.compute.work_request.TargetIsExecutingHost, observed: observed)) {
+          gunbc.compute.work_request.ToolchainRequirementRefused { cause } => cause
+          gunbc.compute.work_request.ToolchainRequired { requirement } =>
+          match gunbc.compute.work_request.work_toolchain_admit(requirement: requirement, observed: observed) {
+            gunbc.compute.work_request.ToolchainMismatch { field: _, declared: wanted, observed: seen } => join(["toolchain mismatch: declared ", wanted, ", observed ", seen], "")
+            gunbc.compute.work_request.ToolchainAdmitted { admitted: toolchain } => {
+              let op = gunbc.compute.work_request.work_default_build()
+              let identity = gunbc.compute.work_provider_local.compute_work_identity(subject: subject, op: op, toolchain: toolchain, isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation)
+              let staged = mkdir_ok(instance: instance, path: std.materialization_store_grant.materialization_store_root_path(root: store.root)) && mkdir_ok(instance: instance, path: layout.staging_dir) && match gunbc.compute.compute_producer_lease.compute_producer_leases_reading_path(reading: layout.leases, identity: "") {
+                std.optional.Absent => false
+                std.optional.Present { value: lease_dir } => mkdir_ok(instance: instance, path: lease_dir)
               }
-              let log = Filesystem.Write(path: compute_work_log_path(records: layout.records), content: exec_log)
+              let log = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.compute.compute_work_records.compute_work_log_path(records: layout.records), content: exec_log)
               if !(staged && log.success) { "staging, the producer leases directory or the run log could not be made (a legacy lease refuses the lease mint)" } else {
-                match compute_return_outputs(instance: instance, layout: layout, declared: work_declared_outputs(op: op)) {
-                  OutputsMismatch { detail } => join(["capture mismatched: ", detail], "")
-                  OutputsReturned { outputs } => {
-                    let outcome = WorkSucceeded { identity: identity, outputs: outputs, log_path: compute_work_log_path(records: layout.records) }
-                    match compute_store_commit(
-                      materialization: ComputeMaterialization { store: store, request: ComputeWorkRequest { subject: subject, operation: op, toolchain: toolchain, isolation: compute_shared_os_isolation }, plan: ComputeMemoized },
+                match gunbc.compute.work_provider_local.compute_return_outputs(instance: instance, layout: layout, declared: gunbc.compute.work_request.work_declared_outputs(op: op)) {
+                  gunbc.compute.work_provider_local.OutputsMismatch { detail } => join(["capture mismatched: ", detail], "")
+                  gunbc.compute.work_provider_local.OutputsReturned { outputs } => {
+                    let outcome = gunbc.compute.work_request.WorkSucceeded { identity: identity, outputs: outputs, log_path: gunbc.compute.compute_work_records.compute_work_log_path(records: layout.records) }
+                    match gunbc.compute.work_provider_local.compute_store_commit(
+                      materialization: (gunbc.compute.work_provider_local.ComputeMaterialization { store: store, request: (std.materialization_provider.ComputeWorkRequest { subject: subject, operation: op, toolchain: toolchain, isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation }), plan: gunbc.compute.work_provider_local.ComputeMemoized }),
                       layout: layout, op: op, outcome: outcome,
-                      document: work_outcome_wire(o: outcome, subject: subject, op: op),
+                      document: gunbc.compute.work_request.work_outcome_wire(o: outcome, subject: subject, op: op),
                     ) {
-                      ComputeCommitNotOwed => "the commit was not owed"
-                      ComputeCommitRefused { detail } => join(["the commit was refused: ", detail], "")
-                      ComputeCommitted =>
-                        match compute_provide_leaf(store: store, instance: instance, owner: DirectInvocation { why: "compute-run-unit-cold" }, commit: head, subject: subject, op: op, toolchain: toolchain, dependency: NoComputeDependency, isolation: compute_shared_os_isolation) {
-                          ProvideFresh { outcome: _, document: _, host_record: _ } => "the production leaf did not attach to the committed record"
-                          ProvideAttached { identity: attached, ending: _, document: _, host_record: _ } =>
+                      gunbc.compute.work_provider_local.ComputeCommitNotOwed => "the commit was not owed"
+                      gunbc.compute.work_provider_local.ComputeCommitRefused { detail } => join(["the commit was refused: ", detail], "")
+                      gunbc.compute.work_provider_local.ComputeCommitted =>
+                        match gunbc.compute.work_provider_local.compute_provide_leaf(store: store, instance: instance, owner: (gunbc.compute.attempt_lifecycle.DirectInvocation { why: "compute-run-unit-cold" }), commit: head, subject: subject, op: op, toolchain: toolchain, dependency: gunbc.compute.work_provider_local.NoComputeDependency, isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation) {
+                          gunbc.compute.work_provider_local.ProvideFresh { outcome: _, document: _, host_record: _ } => "the production leaf did not attach to the committed record"
+                          gunbc.compute.work_provider_local.ProvideAttached { identity: attached, ending: _, document: _, host_record: _ } =>
                             if attached == identity { "" } else { "the leaf attached to a different identity" }
                         }
                     }
@@ -246,82 +184,82 @@ fn cold_commit_and_attach(instance: HostDashboardInstance, layout: ComputeLayout
   }
 }
 
-fn no_observation(bytes: String, reason: String) -> CliWireResponse {
-  CliWirePrintable { bytes: bytes, exit: ExitFailure { code: 2, reason: reason } }
+fn no_observation(bytes: String, reason: String) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.CliWirePrintable { bytes: bytes, exit: std.process.ExitFailure { code: 2, reason: reason } }
 }
 
-fn compute_run_unit_cold_exit() -> CliWireResponse {
-  match observe_user_session_runtime() {
-    UserSessionRuntimeAbsent =>
+fn compute_run_unit_cold_exit() -> gunbc.cli_wire.CliWireResponse {
+  match gunbc.host.user_session_runtime.observe_user_session_runtime() {
+    gunbc.host.user_session_runtime.UserSessionRuntimeAbsent =>
       no_observation(
         bytes: "compute-run-unit-cold: no observation: user session bus absent at /run/user/<uid>/bus (systemd-run --user cannot run)",
         reason: "user session bus absent",
       )
-    UserSessionRuntimeBound { runtime_dir } =>
+    gunbc.host.user_session_runtime.UserSessionRuntimeBound { runtime_dir } =>
       match observe_isolated_job_toolchain_homes() {
-        Absent =>
-          CliWirePrintable {
+        std.optional.Absent =>
+          gunbc.cli_wire.CliWirePrintable {
             bytes: "compute-run-unit-cold: ToolchainHomesNotIsolated CARGO_HOME/RUSTUP_HOME unset or empty (job isolation did not run; refusing ambient PATH and developer-home cargo)",
-            exit: ExitFailure { code: 1, reason: "ToolchainHomesNotIsolated" },
+            exit: std.process.ExitFailure { code: 1, reason: "ToolchainHomesNotIsolated" },
           }
-        Present { value: toolchain_homes } =>
+        std.optional.Present { value: toolchain_homes } =>
           match observe_run_frame() {
-            Absent =>
+            std.optional.Absent =>
               no_observation(
                 bytes: "compute-run-unit-cold: no observation: clock unix millis unreadable, so this run has no frame",
                 reason: "run frame unreadable",
               )
-            Present { value: frame } => cold_two_identity_exit(runtime_dir: runtime_dir, toolchain_homes: toolchain_homes, first_frame: frame)
+            std.optional.Present { value: frame } => cold_two_identity_exit(runtime_dir: runtime_dir, toolchain_homes: toolchain_homes, first_frame: frame)
           }
       }
   }
 }
 
-fn observe_argv(program: String, args: List<String>) -> String {
-  match compute_exec(program: program, workdir: ".", args: args) {
-    ComputeExecOk { stdout, stderr } => join([stdout, stderr], "")
-    ComputeExecFailed { exit_code, stdout, stderr } =>
+fn observe_argv(program: String, args: std.types.List<String>) -> String {
+  match gunbc.compute.work_provider_local.compute_exec(program: program, workdir: ".", args: args) {
+    gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr } => join([stdout, stderr], "")
+    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout, stderr } =>
       join(["exit=", to_string(value: exit_code), "\n", stdout, stderr], "")
   }
 }
 
 fn lines_with_needle(text: String, needle: String) -> String {
-  join(filter(split(s: text, delimiter: "\n"), l => length(xs: split(s: l, delimiter: needle)) > 1), "\n")
+  join(filter(split(s: text, delimiter: "\n"), l => std.algebra.length(xs: split(s: l, delimiter: needle)) > 1), "\n")
 }
 
 fn ci_cache_uds_path() -> String? {
-  match ci_cache_instance(host: operator_host_srv1).endpoint {
-    SccacheServerUnixSocket { path } => Present { value: path as String }
-    SccacheServerTcpPort { port: _ } => none
+  match gunbc.build_cache.build_cache_instance.ci_cache_instance(host: gunbc.fleet.fleet_host_identity.operator_host_srv1).endpoint {
+    extdeps.cache.sccache.SccacheServerUnixSocket { path } => std.optional.Present { value: path as String }
+    extdeps.cache.sccache.SccacheServerTcpPort { port: _ } => none
   }
 }
 
 fn observe_ci_cache_uds_stat() -> String {
   match ci_cache_uds_path() {
-    Absent => "=== stat CI UDS ===\nCI endpoint is TCP; UDS stat not applicable\n"
-    Present { value: uds } =>
+    std.optional.Absent => "=== stat CI UDS ===\nCI endpoint is TCP; UDS stat not applicable\n"
+    std.optional.Present { value: uds } =>
       join([
         "=== stat CI UDS ", uds, " ===\n",
-        observe_argv(program: stat_program().invocation as String, args: ["-c", "%U %u %a %n", uds]),
+        observe_argv(program: extdeps.tools.stat.stat_program().invocation as String, args: ["-c", "%U %u %a %n", uds]),
         "\n",
       ], "")
   }
 }
 
 fn observe_sccache_host_probe() -> String {
-  let tcp_sport = join(["sport = :", to_string(value: sccache_server_default_tcp_port)], "")
-  let user_mgr = systemctl_user_manager_probe_command()
-  let id_out = observe_argv(program: id_binary_path as String, args: [])
-  let host_out = observe_argv(program: hostname_program().invocation as String, args: [])
-  let ps_out = observe_argv(program: ps_program().invocation as String, args: ps_user_uid_pid_args_listing_args())
-  let ss_out = observe_argv(program: ss_binary_path as String, args: ["-ltnp", tcp_sport])
+  let tcp_sport = join(["sport = :", to_string(value: extdeps.cache.sccache.sccache_server_default_tcp_port)], "")
+  let user_mgr = extdeps.systemd.systemctl.systemctl_user_manager_probe_command()
+  let id_out = observe_argv(program: extdeps.tools.id.id_binary_path as String, args: [])
+  let host_out = observe_argv(program: extdeps.tools.hostname.hostname_program().invocation as String, args: [])
+  let ps_out = observe_argv(program: extdeps.procps.ps.ps_program().invocation as String, args: extdeps.procps.ps.ps_user_uid_pid_args_listing_args())
+  let ss_out = observe_argv(program: extdeps.iproute2.ss.ss_binary_path as String, args: ["-ltnp", tcp_sport])
   let mgr_env = observe_argv(program: user_mgr.program.invocation as String, args: user_mgr.arguments)
-  let ss_unix = observe_argv(program: ss_binary_path as String, args: ["-xlp"])
+  let ss_unix = observe_argv(program: extdeps.iproute2.ss.ss_binary_path as String, args: ["-xlp"])
   join([
     "=== id ===\n", id_out, "\n",
     "=== hostname ===\n", host_out, "\n",
-    "=== ps ", sccache_installed_binary_path, " (user,uid,pid,args) ===\n",
-    lines_with_needle(text: ps_out, needle: sccache_installed_binary_path), "\n",
+    "=== ps ", extdeps.cache.sccache.sccache_installed_binary_path, " (user,uid,pid,args) ===\n",
+    lines_with_needle(text: ps_out, needle: extdeps.cache.sccache.sccache_installed_binary_path), "\n",
     "=== ss -ltnp ", tcp_sport, " ===\n", ss_out, "\n",
     "=== systemctl --user show-environment SCCACHE/RUSTC_WRAPPER ===\n",
     lines_with_needle(text: mgr_env, needle: "SCCACHE"), "\n",
@@ -337,21 +275,21 @@ type UnitPrintenvObservation
   = UnitPrintenvObserved { text: String }
   | UnitPrintenvRefused { reason: String, text: String }
 
-fn observe_unit_printenv(runtime_dir: FilePath, toolchain_homes: IsolatedJobToolchainHomes) -> UnitPrintenvObservation {
+fn observe_unit_printenv(runtime_dir: std.types.FilePath, toolchain_homes: gunbc.roadmap.roadmap_dashboard_instance.IsolatedJobToolchainHomes) -> UnitPrintenvObservation {
   match observe_run_frame() {
-    Absent => UnitPrintenvRefused { reason: "run frame unreadable", text: "" }
-    Present { value: frame } => {
+    std.optional.Absent => UnitPrintenvRefused { reason: "run frame unreadable", text: "" }
+    std.optional.Present { value: frame } => {
   let identity = to_string(value: frame)
   let workspace = observe_workspace(
-    instance: fleet_compute_hermetic_dashboard_instance_at(workspace: "." as FilePath, frame: frame, toolchain_homes: toolchain_homes),
+    instance: gunbc.roadmap.roadmap_dashboard_instance.fleet_compute_hermetic_dashboard_instance_at(workspace: "." as std.types.FilePath, frame: frame, toolchain_homes: toolchain_homes),
   )
   if (workspace == "") || path_is_under_production_instance_root(path: workspace) {
     UnitPrintenvRefused { reason: "workspace unusable", text: "" }
   } else {
-    let instance = fleet_compute_hermetic_dashboard_instance_at(workspace: workspace as FilePath, frame: frame, toolchain_homes: toolchain_homes)
-    match compute_layout(instance: instance, identity_hex: identity) {
-    Absent => UnitPrintenvRefused { reason: "no materialization store declared", text: "" }
-    Present { value: layout } => {
+    let instance = gunbc.roadmap.roadmap_dashboard_instance.fleet_compute_hermetic_dashboard_instance_at(workspace: workspace as std.types.FilePath, frame: frame, toolchain_homes: toolchain_homes)
+    match gunbc.compute.work_provider_local.compute_layout(instance: instance, identity_hex: identity) {
+    std.optional.Absent => UnitPrintenvRefused { reason: "no materialization store declared", text: "" }
+    std.optional.Present { value: layout } => {
     let roots_ok = mkdir_ok(instance: instance, path: instance.instance_root as String)
       && mkdir_ok(instance: instance, path: layout.work_dir)
       && mkdir_ok(instance: instance, path: layout.checkout)
@@ -359,28 +297,28 @@ fn observe_unit_printenv(runtime_dir: FilePath, toolchain_homes: IsolatedJobTool
     if !roots_ok {
       UnitPrintenvRefused { reason: "layout directories were not created", text: "" }
     } else {
-      match compute_run_unit(
+      match gunbc.compute.work_provider_local.compute_run_unit(
         instance: instance,
         layout: layout,
         identity_hex: identity,
         argv: ["/usr/bin/printenv"],
         env: concat(
-          user_session_unit_setenv(runtime_dir: runtime_dir),
+          gunbc.host.user_session_runtime.user_session_unit_setenv(runtime_dir: runtime_dir),
           hermetic_toolchain_unit_setenv(homes: toolchain_homes),
         ),
-        launcher_env: user_session_launcher_env(runtime_dir: runtime_dir),
-        granted: kibibyte_from_byte_size_floor(b: gibibyte_to_byte_size(g: gibibyte(count: 1))),
+        launcher_env: gunbc.host.user_session_runtime.user_session_launcher_env(runtime_dir: runtime_dir),
+        granted: std.measure.kibibyte_from_byte_size_floor(b: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 1))),
         user_runtime_dir: runtime_dir,
-        stop_observations: [] as List<ComputeUnitStopObservation>,
-        path_virtualization: NoPathVirtualization,
+        stop_observations: [] as std.types.List<gunbc.compute.work_provider_local.ComputeUnitStopObservation>,
+        path_virtualization: gunbc.compute.work_provider_local.NoPathVirtualization,
       ) {
-        ComputeUnitRunRefused { cause: _ } => UnitPrintenvRefused { reason: "unit launch refused", text: "" }
-        ComputeUnitStopObservationRefused { cause: _ } => UnitPrintenvRefused { reason: "unit launch refused", text: "" }
-        ComputeUnitLeaseRefused { cause: _ } => UnitPrintenvRefused { reason: "unit launch refused", text: "" }
-        ComputeUnitLeaseSpentAtLaunch { expires_at: _, now: _ } => UnitPrintenvRefused { reason: "unit launch refused", text: "" }
-        ComputeUnitRunExecuted { run: unit_run } =>
+        gunbc.compute.work_provider_local.ComputeUnitRunRefused { cause: _ } => UnitPrintenvRefused { reason: "unit launch refused", text: "" }
+        gunbc.compute.work_provider_local.ComputeUnitStopObservationRefused { cause: _ } => UnitPrintenvRefused { reason: "unit launch refused", text: "" }
+        gunbc.compute.work_provider_local.ComputeUnitLeaseRefused { cause: _ } => UnitPrintenvRefused { reason: "unit launch refused", text: "" }
+        gunbc.compute.work_provider_local.ComputeUnitLeaseSpentAtLaunch { expires_at: _, now: _ } => UnitPrintenvRefused { reason: "unit launch refused", text: "" }
+        gunbc.compute.work_provider_local.ComputeUnitRunExecuted { run: unit_run } =>
           match unit_run.exec {
-            ComputeExecOk { stdout, stderr: _ } => UnitPrintenvObserved {
+            gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => UnitPrintenvObserved {
               text: join([
                 "=== unit printenv SCCACHE/RUSTC_WRAPPER (compute_run_unit declares UDS; SCCACHE_DIR unbound) ===\n",
                 lines_with_needle(text: stdout, needle: "SCCACHE"),
@@ -389,7 +327,7 @@ fn observe_unit_printenv(runtime_dir: FilePath, toolchain_homes: IsolatedJobTool
                 "\n",
               ], ""),
             }
-            ComputeExecFailed { exit_code, stdout, stderr } => UnitPrintenvRefused {
+            gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout, stderr } => UnitPrintenvRefused {
               reason: "unit printenv exited non-zero",
               text: join(["exit=", to_string(value: exit_code), "\n", stdout, stderr], ""),
             }
@@ -403,24 +341,24 @@ fn observe_unit_printenv(runtime_dir: FilePath, toolchain_homes: IsolatedJobTool
   }
 }
 
-fn compute_run_unit_sccache_probe_exit() -> CliWireResponse {
+fn compute_run_unit_sccache_probe_exit() -> gunbc.cli_wire.CliWireResponse {
   let host = observe_sccache_host_probe()
   let head = join(["compute-run-unit-sccache-probe\n", host], "")
-  match observe_user_session_runtime() {
-    UserSessionRuntimeAbsent =>
+  match gunbc.host.user_session_runtime.observe_user_session_runtime() {
+    gunbc.host.user_session_runtime.UserSessionRuntimeAbsent =>
       no_observation(bytes: join([head, "no observation: user session bus absent\n"], ""), reason: "user session bus absent")
-    UserSessionRuntimeBound { runtime_dir } =>
+    gunbc.host.user_session_runtime.UserSessionRuntimeBound { runtime_dir } =>
       match observe_isolated_job_toolchain_homes() {
-        Absent => CliWirePrintable {
+        std.optional.Absent => gunbc.cli_wire.CliWirePrintable {
           bytes: join([head, "ToolchainHomesNotIsolated\n"], ""),
-          exit: ExitFailure { code: 1, reason: "ToolchainHomesNotIsolated" },
+          exit: std.process.ExitFailure { code: 1, reason: "ToolchainHomesNotIsolated" },
         }
-        Present { value: homes } =>
+        std.optional.Present { value: homes } =>
           match observe_unit_printenv(runtime_dir: runtime_dir, toolchain_homes: homes) {
-            UnitPrintenvObserved { text } => CliWirePrintable { bytes: join([head, text], ""), exit: ExitSuccess }
-            UnitPrintenvRefused { reason, text } => CliWirePrintable {
+            UnitPrintenvObserved { text } => gunbc.cli_wire.CliWirePrintable { bytes: join([head, text], ""), exit: std.process.ExitSuccess }
+            UnitPrintenvRefused { reason, text } => gunbc.cli_wire.CliWirePrintable {
               bytes: join([head, "unit printenv refused: ", reason, "\n", text], ""),
-              exit: ExitFailure { code: 1, reason: reason },
+              exit: std.process.ExitFailure { code: 1, reason: reason },
             }
           }
       }
@@ -428,12 +366,12 @@ fn compute_run_unit_sccache_probe_exit() -> CliWireResponse {
 }
 
 
-fn cold_unit_run(runtime_dir: FilePath, toolchain_homes: IsolatedJobToolchainHomes, frame: Int, stop_observations: List<ComputeUnitStopObservation>) -> CliWireResponse {
+fn cold_unit_run(runtime_dir: std.types.FilePath, toolchain_homes: gunbc.roadmap.roadmap_dashboard_instance.IsolatedJobToolchainHomes, frame: Int, stop_observations: std.types.List<gunbc.compute.work_provider_local.ComputeUnitStopObservation>) -> gunbc.cli_wire.CliWireResponse {
   cold_unit_run_at(runtime_dir: runtime_dir, toolchain_homes: toolchain_homes, frame: frame, identity: to_string(value: frame), checkout_at: none, target_at: none, stable_at: none, stop_observations: stop_observations)
 }
 
-fn layout_with_checkout(layout: ComputeLayout, checkout: String) -> ComputeLayout {
-  ComputeLayout {
+fn layout_with_checkout(layout: gunbc.compute.work_provider_local.ComputeLayout, checkout: String) -> gunbc.compute.work_provider_local.ComputeLayout {
+  gunbc.compute.work_provider_local.ComputeLayout {
     root: layout.root,
     work_dir: layout.work_dir,
     checkout: checkout,
@@ -447,8 +385,8 @@ fn layout_with_checkout(layout: ComputeLayout, checkout: String) -> ComputeLayou
   }
 }
 
-fn layout_with_target(layout: ComputeLayout, target: String) -> ComputeLayout {
-  ComputeLayout {
+fn layout_with_target(layout: gunbc.compute.work_provider_local.ComputeLayout, target: String) -> gunbc.compute.work_provider_local.ComputeLayout {
+  gunbc.compute.work_provider_local.ComputeLayout {
     root: layout.root,
     work_dir: layout.work_dir,
     checkout: layout.checkout,
@@ -463,157 +401,157 @@ fn layout_with_target(layout: ComputeLayout, target: String) -> ComputeLayout {
 }
 
 fn missed_crates(path: String) -> String {
-  match compute_exec(program: grep_program().invocation as String, workdir: ".", args: ["-h", "Cache miss in", path]) {
-    ComputeExecOk { stdout, stderr: _ } => stdout
-    ComputeExecFailed { exit_code, stdout: _, stderr } =>
+  match gunbc.compute.work_provider_local.compute_exec(program: extdeps.tools.grep.grep_program().invocation as String, workdir: ".", args: ["-h", "Cache miss in", path]) {
+    gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr: _ } => stdout
+    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } =>
       if exit_code == 1 { "" } else { join(["none read (grep exit ", to_string(value: exit_code), "): ", stderr], "") }
   }
 }
 
-fn arm_miss_set(text: String) -> List<String>? {
+fn arm_miss_set(text: String) -> std.types.List<String>? {
   if string_contains(s: text, pattern: "none read (grep exit") || !string_contains(s: text, pattern: "sccache missed (server log):") {
     none
   } else {
-    Present { value: fold(split(s: text, delimiter: "\n"), init: [], f: (acc, l) =>
+    std.optional.Present { value: fold(split(s: text, delimiter: "\n"), init: [], f: (acc, l) =>
       if string_contains(s: l, pattern: "]: Cache miss in") {
         let tail = fold(split(s: l, delimiter: "["), init: "", f: (_, part) => part)
-        let crate = fold(split(s: tail, delimiter: "]"), init: none, f: (found, part) => match found { Present { value: _ } => found  Absent => Present { value: part } })
-        list_append(left: acc, right: [match crate { Present { value: c } => c  Absent => "" }])
+        let crate = fold(split(s: tail, delimiter: "]"), init: none, f: (found, part) => match found { std.optional.Present { value: _ } => found  std.optional.Absent => std.optional.Present { value: part } })
+        std.algebra.list_append(left: acc, right: [match crate { std.optional.Present { value: c } => c  std.optional.Absent => "" }])
       } else { acc }) }
   }
 }
 
-fn miss_set_within(missed: List<String>, declared: List<String>) -> Bool {
+fn miss_set_within(missed: std.types.List<String>, declared: std.types.List<String>) -> Bool {
   fold(missed, init: true, f: (ok, c) => ok && contains(declared, c))
 }
 
 fn arm_rust_misses_are_zero(text: String) -> Bool {
   match rust_sccache_misses(text: text) {
-    Present { value: m } => m == 0
-    Absent => match rust_sccache_hits(text: text) { Present { value: _ } => true  Absent => false }
+    std.optional.Present { value: m } => m == 0
+    std.optional.Absent => match rust_sccache_hits(text: text) { std.optional.Present { value: _ } => true  std.optional.Absent => false }
   }
 }
 
 fn arm_rust_misses_readable(text: String) -> Bool {
   match rust_sccache_misses(text: text) {
-    Present { value: _ } => true
-    Absent => match rust_sccache_hits(text: text) { Present { value: _ } => true  Absent => false }
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => match rust_sccache_hits(text: text) { std.optional.Present { value: _ } => true  std.optional.Absent => false }
   }
 }
 
-fn cold_unit_run_at(runtime_dir: FilePath, toolchain_homes: IsolatedJobToolchainHomes, frame: Int, identity: String, checkout_at: String?, target_at: String?, stable_at: String?, stop_observations: List<ComputeUnitStopObservation>) -> CliWireResponse {
-      let probe = fleet_compute_hermetic_dashboard_instance_at(workspace: "." as FilePath, frame: frame, toolchain_homes: toolchain_homes)
+fn cold_unit_run_at(runtime_dir: std.types.FilePath, toolchain_homes: gunbc.roadmap.roadmap_dashboard_instance.IsolatedJobToolchainHomes, frame: Int, identity: String, checkout_at: String?, target_at: String?, stable_at: String?, stop_observations: std.types.List<gunbc.compute.work_provider_local.ComputeUnitStopObservation>) -> gunbc.cli_wire.CliWireResponse {
+      let probe = gunbc.roadmap.roadmap_dashboard_instance.fleet_compute_hermetic_dashboard_instance_at(workspace: "." as std.types.FilePath, frame: frame, toolchain_homes: toolchain_homes)
       let workspace = observe_workspace(instance: probe)
       if workspace == "" {
-        CliWirePrintable {
+        gunbc.cli_wire.CliWirePrintable {
           bytes: "compute-run-unit-cold: git toplevel (job workspace) could not be read",
-          exit: ExitFailure { code: 1, reason: "workspace unreadable" },
+          exit: std.process.ExitFailure { code: 1, reason: "workspace unreadable" },
         }
       } else if path_is_under_production_instance_root(path: workspace) {
-        CliWirePrintable {
+        gunbc.cli_wire.CliWirePrintable {
           bytes: join(["compute-run-unit-cold: workspace is host-shared production path ", workspace], ""),
-          exit: ExitFailure { code: 1, reason: "workspace under the production instance root" },
+          exit: std.process.ExitFailure { code: 1, reason: "workspace under the production instance root" },
         }
       } else {
-        let instance = fleet_compute_hermetic_dashboard_instance_at(workspace: workspace as FilePath, frame: frame, toolchain_homes: toolchain_homes)
+        let instance = gunbc.roadmap.roadmap_dashboard_instance.fleet_compute_hermetic_dashboard_instance_at(workspace: workspace as std.types.FilePath, frame: frame, toolchain_homes: toolchain_homes)
         let run_root = instance.instance_root as String
-        match compute_layout(instance: instance, identity_hex: identity) {
-          Absent =>
-            CliWirePrintable {
+        match gunbc.compute.work_provider_local.compute_layout(instance: instance, identity_hex: identity) {
+          std.optional.Absent =>
+            gunbc.cli_wire.CliWirePrintable {
               bytes: "compute-run-unit-cold: the hermetic instance declares no materialization store",
-              exit: ExitFailure { code: 1, reason: "no materialization store declared" },
+              exit: std.process.ExitFailure { code: 1, reason: "no materialization store declared" },
             }
-          Present { value: placed } => {
-        let checkout_placed = match checkout_at { Present { value: at } => layout_with_checkout(layout: placed, checkout: at)  Absent => placed }
-        let layout = match target_at { Present { value: at } => layout_with_target(layout: checkout_placed, target: at)  Absent => checkout_placed }
-        let root = compute_root(instance: instance) as String
+          std.optional.Present { value: placed } => {
+        let checkout_placed = match checkout_at { std.optional.Present { value: at } => layout_with_checkout(layout: placed, checkout: at)  std.optional.Absent => placed }
+        let layout = match target_at { std.optional.Present { value: at } => layout_with_target(layout: checkout_placed, target: at)  std.optional.Absent => checkout_placed }
+        let root = gunbc.compute.host_capacity.compute_root(instance: instance) as String
         if path_is_under_production_instance_root(path: instance.instance_root as String) || path_is_under_production_instance_root(path: root) {
-          CliWirePrintable {
+          gunbc.cli_wire.CliWirePrintable {
             bytes: join(["compute-run-unit-cold: compute root resolved to host-shared path ", root], ""),
-            exit: ExitFailure { code: 1, reason: "compute root under the production instance root" },
+            exit: std.process.ExitFailure { code: 1, reason: "compute root under the production instance root" },
           }
         } else {
           let roots_ok = mkdir_ok(instance: instance, path: instance.instance_root as String)
             && mkdir_ok(instance: instance, path: layout.work_dir)
             && mkdir_ok(instance: instance, path: layout.target_dir)
-            && mkdir_ok(instance: instance, path: owned_directory_path(t: compute_seat_directory(instance: instance, seat: ComputeFlatSeat)) as String)
+            && mkdir_ok(instance: instance, path: gunbc.owned_directory.owned_directory_path(t: gunbc.compute.compute_attempt_slots_root.compute_seat_directory(instance: instance, seat: gunbc.compute.compute_attempt_slots_root.ComputeFlatSeat)) as String)
           if !roots_ok {
-            CliWirePrintable {
+            gunbc.cli_wire.CliWirePrintable {
               bytes: join(["compute-run-unit-cold: could not create layout under ", layout.root], ""),
-              exit: ExitFailure { code: 1, reason: "layout directories were not created" },
+              exit: std.process.ExitFailure { code: 1, reason: "layout directories were not created" },
             }
           } else {
             let target_empty_at_start = target_dir_is_empty(path: layout.target_dir)
             if !target_empty_at_start {
-              CliWirePrintable {
+              gunbc.cli_wire.CliWirePrintable {
                 bytes: join(["compute-run-unit-cold: target_empty_at_start=false target_dir=", layout.target_dir], ""),
-                exit: ExitFailure { code: 1, reason: "target directory was not empty at start" },
+                exit: std.process.ExitFailure { code: 1, reason: "target directory was not empty at start" },
               }
             } else {
               let head = observe_head(instance: instance, workdir: workspace)
               if head == "" {
-                CliWirePrintable {
+                gunbc.cli_wire.CliWirePrintable {
                   bytes: "compute-run-unit-cold: HEAD could not be read from the invoking checkout",
-                  exit: ExitFailure { code: 1, reason: "HEAD unreadable" },
+                  exit: std.process.ExitFailure { code: 1, reason: "HEAD unreadable" },
                 }
               } else {
                 let wt = prepare_checkout(instance: instance, layout: layout, head: head)
                 if wt != "" {
-                  CliWirePrintable { bytes: wt, exit: ExitFailure { code: 1, reason: wt } }
+                  gunbc.cli_wire.CliWirePrintable { bytes: wt, exit: std.process.ExitFailure { code: 1, reason: wt } }
                 } else {
-                  let op = work_default_build()
+                  let op = gunbc.compute.work_request.work_default_build()
                   let server_log_path = join([layout.work_dir, "/sccache-server.log"], "")
-                  let stable_src = match stable_at { Present { value: s } => join([s, "/src"], "")  Absent => "" }
-                  let stable_target = match stable_at { Present { value: s } => join([s, "/target"], "")  Absent => "" }
-                  let stable_made = match stable_at { Present { value: _ } => mkdir_ok(instance: instance, path: stable_src) && mkdir_ok(instance: instance, path: stable_target)  Absent => true }
+                  let stable_src = match stable_at { std.optional.Present { value: s } => join([s, "/src"], "")  std.optional.Absent => "" }
+                  let stable_target = match stable_at { std.optional.Present { value: s } => join([s, "/target"], "")  std.optional.Absent => "" }
+                  let stable_made = match stable_at { std.optional.Present { value: _ } => mkdir_ok(instance: instance, path: stable_src) && mkdir_ok(instance: instance, path: stable_target)  std.optional.Absent => true }
                   let virtualization = match stable_at {
-                    Present { value: _ } => CheckoutAndTargetAtStablePaths { checkout_at: stable_src, target_at: stable_target }
-                    Absent => NoPathVirtualization
+                    std.optional.Present { value: _ } => gunbc.compute.work_provider_local.CheckoutAndTargetAtStablePaths { checkout_at: stable_src, target_at: stable_target }
+                    std.optional.Absent => gunbc.compute.work_provider_local.NoPathVirtualization
                   }
-                  let argv_layout = match stable_at { Present { value: _ } => layout_with_target(layout: layout_with_checkout(layout: layout, checkout: stable_src), target: stable_target)  Absent => layout }
-                  match compute_run_unit(
+                  let argv_layout = match stable_at { std.optional.Present { value: _ } => layout_with_target(layout: layout_with_checkout(layout: layout, checkout: stable_src), target: stable_target)  std.optional.Absent => layout }
+                  match gunbc.compute.work_provider_local.compute_run_unit(
                     instance: instance,
                     layout: layout,
                     identity_hex: identity,
-                    argv: compute_build_command_argv(instance: instance, layout: argv_layout, op: op, dependency: NoComputeDependency),
+                    argv: gunbc.compute.work_provider_local.compute_build_command_argv(instance: instance, layout: argv_layout, op: op, dependency: gunbc.compute.work_provider_local.NoComputeDependency),
                     env: concat(
                       concat(
-                        concat(compute_operation_env(op: op), user_session_unit_setenv(runtime_dir: runtime_dir)),
+                        concat(gunbc.compute.work_provider_local.compute_operation_env(op: op), gunbc.host.user_session_runtime.user_session_unit_setenv(runtime_dir: runtime_dir)),
                         hermetic_toolchain_unit_setenv(homes: toolchain_homes),
                       ),
-                      [SystemdSetenvBinding { name: "SCCACHE_LOG", value: "debug" as NonEmptyStr }, SystemdSetenvBinding { name: "SCCACHE_ERROR_LOG", value: server_log_path as NonEmptyStr }],
+                      [(extdeps.systemd.systemd_run.SystemdSetenvBinding { name: "SCCACHE_LOG", value: "debug" as std.types.NonEmptyStr }), (extdeps.systemd.systemd_run.SystemdSetenvBinding { name: "SCCACHE_ERROR_LOG", value: server_log_path as std.types.NonEmptyStr })],
                     ),
-                    launcher_env: user_session_launcher_env(runtime_dir: runtime_dir),
+                    launcher_env: gunbc.host.user_session_runtime.user_session_launcher_env(runtime_dir: runtime_dir),
                     granted: compute_run_unit_cold_unit_grant(),
                     user_runtime_dir: runtime_dir,
                     stop_observations: stop_observations,
                     path_virtualization: virtualization,
                   ) {
-                    ComputeUnitRunRefused { cause: _ } =>
-                      CliWirePrintable {
+                    gunbc.compute.work_provider_local.ComputeUnitRunRefused { cause: _ } =>
+                      gunbc.cli_wire.CliWirePrintable {
                         bytes: "compute-run-unit-cold: systemd-run option words refused",
-                        exit: ExitFailure { code: 1, reason: "unit launch refused" },
+                        exit: std.process.ExitFailure { code: 1, reason: "unit launch refused" },
                       }
-                    ComputeUnitStopObservationRefused { cause: cause } =>
-                      CliWirePrintable {
+                    gunbc.compute.work_provider_local.ComputeUnitStopObservationRefused { cause: cause } =>
+                      gunbc.cli_wire.CliWirePrintable {
                         bytes: join(["compute-run-unit-cold: stop observation refused: ", cause], ""),
-                        exit: ExitFailure { code: 1, reason: "stop observation refused" },
+                        exit: std.process.ExitFailure { code: 1, reason: "stop observation refused" },
                       }
-                    ComputeUnitLeaseRefused { cause: cause } =>
-                      CliWirePrintable {
+                    gunbc.compute.work_provider_local.ComputeUnitLeaseRefused { cause: cause } =>
+                      gunbc.cli_wire.CliWirePrintable {
                         bytes: join(["compute-run-unit-cold: lease refused: ", cause], ""),
-                        exit: ExitFailure { code: 1, reason: "lease refused" },
+                        exit: std.process.ExitFailure { code: 1, reason: "lease refused" },
                       }
-                    ComputeUnitLeaseSpentAtLaunch { expires_at: e, now: n } =>
-                      CliWirePrintable {
+                    gunbc.compute.work_provider_local.ComputeUnitLeaseSpentAtLaunch { expires_at: e, now: n } =>
+                      gunbc.cli_wire.CliWirePrintable {
                         bytes: join(["compute-run-unit-cold: lease spent at launch (expires ", to_string(value: e), ", now ", to_string(value: n), ")"], ""),
-                        exit: ExitFailure { code: 1, reason: "lease spent at launch" },
+                        exit: std.process.ExitFailure { code: 1, reason: "lease spent at launch" },
                       }
-                    ComputeUnitRunExecuted { run: unit_run } => {
+                    gunbc.compute.work_provider_local.ComputeUnitRunExecuted { run: unit_run } => {
                       let invoked = unit_was_invoked(summary: unit_run.summary)
                       let exec_ok = match unit_run.exec {
-                        ComputeExecOk { stdout: _, stderr: _ } => true
-                        ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+                        gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => true
+                        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
                       }
                       let bytes = join([
                         "compute-run-unit-cold identity=", identity, "\n",
@@ -625,30 +563,30 @@ fn cold_unit_run_at(runtime_dir: FilePath, toolchain_homes: IsolatedJobToolchain
                         "checkout=", layout.checkout, "\n",
                         "user_runtime_dir=", runtime_dir as String, "\n",
                         "unit_invoked=", if invoked { "true" } else { "false" }, "\n",
-                        "unit result: ", compute_summary_result_wire(summary: unit_run.summary), "\n",
-                        "unit peak: ", compute_summary_peak_wire(summary: unit_run.summary), "\n",
-                        "stable_paths_made=", if stable_made { "true" } else { "false" }, " stable_target_written_on_host=", match stable_at { Present { value: _ } => if target_dir_is_empty(path: stable_target) { "false" } else { "true" }  Absent => "n/a" }, " own_target_written=", if target_dir_is_empty(path: layout.target_dir) { "false" } else { "true" }, "\n",
+                        "unit result: ", gunbc.compute.work_provider_local.compute_summary_result_wire(summary: unit_run.summary), "\n",
+                        "unit peak: ", gunbc.compute.work_provider_local.compute_summary_peak_wire(summary: unit_run.summary), "\n",
+                        "stable_paths_made=", if stable_made { "true" } else { "false" }, " stable_target_written_on_host=", match stable_at { std.optional.Present { value: _ } => if target_dir_is_empty(path: stable_target) { "false" } else { "true" }  std.optional.Absent => "n/a" }, " own_target_written=", if target_dir_is_empty(path: layout.target_dir) { "false" } else { "true" }, "\n",
                         "sccache missed (server log):\n", missed_crates(path: server_log_path), "\n",
                         match unit_run.exec {
-                          ComputeExecOk { stdout, stderr } => join(["exec=ok\n", stdout, stderr], "")
-                          ComputeExecFailed { exit_code, stdout, stderr } =>
+                          gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr } => join(["exec=ok\n", stdout, stderr], "")
+                          gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout, stderr } =>
                             join(["exec=failed exit=", to_string(value: exit_code), "\n", stdout, stderr], "")
                         },
                         "\n",
                       ], "")
                       let exec_log = match unit_run.exec {
-                        ComputeExecOk { stdout, stderr } => join([stdout, stderr], "")
-                        ComputeExecFailed { exit_code: _, stdout, stderr } => join([stdout, stderr], "")
+                        gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr } => join([stdout, stderr], "")
+                        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout, stderr } => join([stdout, stderr], "")
                       }
                       let committed = if invoked && exec_ok { cold_commit_and_attach(instance: instance, layout: layout, head: head, exec_log: exec_log) } else { "" }
                       if invoked && exec_ok && (committed != "") {
-                        CliWirePrintable { bytes: join([bytes, "cold arm: ", committed, "\n"], ""), exit: ExitFailure { code: 1, reason: join(["the cold arm's capture, commit or attach failed: ", committed], "") } }
+                        gunbc.cli_wire.CliWirePrintable { bytes: join([bytes, "cold arm: ", committed, "\n"], ""), exit: std.process.ExitFailure { code: 1, reason: join(["the cold arm's capture, commit or attach failed: ", committed], "") } }
                       } else if invoked && exec_ok {
-                        CliWirePrintable { bytes: join([bytes, "cold arm: captured, committed and attached\n"], ""), exit: ExitSuccess }
+                        gunbc.cli_wire.CliWirePrintable { bytes: join([bytes, "cold arm: captured, committed and attached\n"], ""), exit: std.process.ExitSuccess }
                       } else {
-                        CliWirePrintable {
+                        gunbc.cli_wire.CliWirePrintable {
                           bytes: bytes,
-                          exit: ExitFailure {
+                          exit: std.process.ExitFailure {
                             code: 1,
                             reason: if !invoked {
                               "no systemd unit was invoked (SummaryNoInvocation)"
@@ -677,10 +615,10 @@ type SccacheUnitReading
 fn sccache_stat_value(text: String, label: String) -> Int? {
   fold(split(s: text, delimiter: "\n"), init: none, f: (acc, l) =>
     match acc {
-      Present { value: _ } => acc
-      Absent =>
-        if length(xs: split(s: l, delimiter: label)) > 1 {
-          parse_int(s: trim(s: join(split(s: l, delimiter: label), "")))
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
+        if std.algebra.length(xs: split(s: l, delimiter: label)) > 1 {
+          parse_int(s: std.algebra.trim(s: join(split(s: l, delimiter: label), "")))
         } else {
           none
         }
@@ -689,34 +627,34 @@ fn sccache_stat_value(text: String, label: String) -> Int? {
 
 fn sccache_reading_from(text: String) -> SccacheUnitReading {
   match sccache_stat_value(text: text, label: "Compile requests executed") {
-    Absent => SccacheUnitUnobserved { reason: "no 'Compile requests executed' line in the unit's own stats output" }
-    Present { value: executed } =>
+    std.optional.Absent => SccacheUnitUnobserved { reason: "no 'Compile requests executed' line in the unit's own stats output" }
+    std.optional.Present { value: executed } =>
       match sccache_stat_value(text: text, label: "Cache hits") {
-        Absent => SccacheUnitUnobserved { reason: "no 'Cache hits' count in the unit's own stats output" }
-        Present { value: hits } =>
+        std.optional.Absent => SccacheUnitUnobserved { reason: "no 'Cache hits' count in the unit's own stats output" }
+        std.optional.Present { value: hits } =>
           match sccache_stat_value(text: text, label: "Cache misses") {
-            Absent => SccacheUnitUnobserved { reason: "no 'Cache misses' count in the unit's own stats output" }
-            Present { value: misses } => SccacheUnitServed { executed: executed, hits: hits, misses: misses }
+            std.optional.Absent => SccacheUnitUnobserved { reason: "no 'Cache misses' count in the unit's own stats output" }
+            std.optional.Present { value: misses } => SccacheUnitServed { executed: executed, hits: hits, misses: misses }
           }
       }
   }
 }
 
-fn cold_run_succeeded(r: CliWireResponse) -> Bool {
+fn cold_run_succeeded(r: gunbc.cli_wire.CliWireResponse) -> Bool {
   match r {
-    CliWirePrintable { bytes: _, exit } =>
+    gunbc.cli_wire.CliWirePrintable { bytes: _, exit } =>
       match exit {
-        ExitSuccess => true
-        ExitFailure { code: _, reason: _ } => false
+        std.process.ExitSuccess => true
+        std.process.ExitFailure { code: _, reason: _ } => false
       }
-    CliWireUnprintable { cause: _ } => false
+    gunbc.cli_wire.CliWireUnprintable { cause: _ } => false
   }
 }
 
-fn cold_run_bytes(r: CliWireResponse) -> String {
+fn cold_run_bytes(r: gunbc.cli_wire.CliWireResponse) -> String {
   match r {
-    CliWirePrintable { bytes, exit: _ } => bytes
-    CliWireUnprintable { cause } => cause as String
+    gunbc.cli_wire.CliWirePrintable { bytes, exit: _ } => bytes
+    gunbc.cli_wire.CliWireUnprintable { cause } => cause as String
   }
 }
 
@@ -728,22 +666,22 @@ fn sccache_reading_wire(label: String, r: SccacheUnitReading) -> String {
   }
 }
 
-fn cold_two_identity_exit(runtime_dir: FilePath, toolchain_homes: IsolatedJobToolchainHomes, first_frame: Int) -> CliWireResponse {
-  let first = cold_unit_run(runtime_dir: runtime_dir, toolchain_homes: toolchain_homes, frame: first_frame, stop_observations: [NoStopObservation])
+fn cold_two_identity_exit(runtime_dir: std.types.FilePath, toolchain_homes: gunbc.roadmap.roadmap_dashboard_instance.IsolatedJobToolchainHomes, first_frame: Int) -> gunbc.cli_wire.CliWireResponse {
+  let first = cold_unit_run(runtime_dir: runtime_dir, toolchain_homes: toolchain_homes, frame: first_frame, stop_observations: [gunbc.compute.work_provider_local.NoStopObservation])
   if !cold_run_succeeded(r: first) {
     first
   } else {
     match observe_run_frame() {
-      Absent => no_observation(bytes: cold_run_bytes(r: first), reason: "second run frame unreadable")
-      Present { value: second_frame } => {
-        let second = cold_unit_run(runtime_dir: runtime_dir, toolchain_homes: toolchain_homes, frame: second_frame, stop_observations: [SccacheStatsAtStop])
+      std.optional.Absent => no_observation(bytes: cold_run_bytes(r: first), reason: "second run frame unreadable")
+      std.optional.Present { value: second_frame } => {
+        let second = cold_unit_run(runtime_dir: runtime_dir, toolchain_homes: toolchain_homes, frame: second_frame, stop_observations: [gunbc.compute.work_provider_local.SccacheStatsAtStop])
                 let reading_2 = sccache_reading_from(text: cold_run_bytes(r: second))
         let bytes = join([
           cold_run_bytes(r: first), "\n=== second identity ===\n", cold_run_bytes(r: second), "\n",
           sccache_reading_wire(label: "sccache in second identity's unit", r: reading_2),
         ], "")
         if !cold_run_succeeded(r: second) {
-          CliWirePrintable { bytes: bytes, exit: ExitFailure { code: 1, reason: "the second identity's run failed" } }
+          gunbc.cli_wire.CliWirePrintable { bytes: bytes, exit: std.process.ExitFailure { code: 1, reason: "the second identity's run failed" } }
         } else {
           match reading_2 {
             SccacheUnitUnobserved { reason } => no_observation(bytes: bytes, reason: join(["no observation: ", reason], ""))
@@ -751,9 +689,9 @@ fn cold_two_identity_exit(runtime_dir: FilePath, toolchain_homes: IsolatedJobToo
               if executed == 0 {
                 no_observation(bytes: bytes, reason: "no observation: the second unit's own sccache stats show 0 compile requests")
               } else if hits > 0 {
-                CliWirePrintable { bytes: bytes, exit: ExitSuccess }
+                gunbc.cli_wire.CliWirePrintable { bytes: bytes, exit: std.process.ExitSuccess }
               } else {
-                CliWirePrintable { bytes: bytes, exit: ExitFailure { code: 1, reason: "the second identity had 0 sccache hits" } }
+                gunbc.cli_wire.CliWirePrintable { bytes: bytes, exit: std.process.ExitFailure { code: 1, reason: "the second identity had 0 sccache hits" } }
               }
           }
         }
@@ -770,48 +708,48 @@ fn rust_sccache_misses(text: String) -> Int? {
   sccache_stat_value(text: text, label: "Cache misses (Rust)")
 }
 
-fn drop_checkout(toolchain_homes: IsolatedJobToolchainHomes, frame: Int, path: String) -> String {
-  let probe = fleet_compute_hermetic_dashboard_instance_at(workspace: "." as FilePath, frame: frame, toolchain_homes: toolchain_homes)
+fn drop_checkout(toolchain_homes: gunbc.roadmap.roadmap_dashboard_instance.IsolatedJobToolchainHomes, frame: Int, path: String) -> String {
+  let probe = gunbc.roadmap.roadmap_dashboard_instance.fleet_compute_hermetic_dashboard_instance_at(workspace: "." as std.types.FilePath, frame: frame, toolchain_homes: toolchain_homes)
   let workspace = observe_workspace(instance: probe)
-  let instance = fleet_compute_hermetic_dashboard_instance_at(workspace: workspace as FilePath, frame: frame, toolchain_homes: toolchain_homes)
-  let drop = git_worktree_remove_force_command(repository_dir: workspace, path: path)
-  match compute_exec(program: compute_program(instance: instance, cap: GitWorkspaceCapability), workdir: workspace, args: drop.arguments) {
-    ComputeExecFailed { exit_code, stdout: _, stderr } => join(["worktree remove exited ", to_string(value: exit_code), ": ", stderr], "")
-    ComputeExecOk { stdout: _, stderr: _ } => ""
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.fleet_compute_hermetic_dashboard_instance_at(workspace: workspace as std.types.FilePath, frame: frame, toolchain_homes: toolchain_homes)
+  let drop = extdeps.git.git_worktree_remove_force_command(repository_dir: workspace, path: path)
+  match gunbc.compute.work_provider_local.compute_exec(program: gunbc.compute.work_provider_local.compute_program(instance: instance, cap: gunbc.roadmap.roadmap_execution_contract.GitWorkspaceCapability), workdir: workspace, args: drop.arguments) {
+    gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => join(["worktree remove exited ", to_string(value: exit_code), ": ", stderr], "")
+    gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => ""
   }
 }
 
-fn checkout_path_of(toolchain_homes: IsolatedJobToolchainHomes, frame: Int, identity: String) -> String {
-  let probe = fleet_compute_hermetic_dashboard_instance_at(workspace: "." as FilePath, frame: frame, toolchain_homes: toolchain_homes)
+fn checkout_path_of(toolchain_homes: gunbc.roadmap.roadmap_dashboard_instance.IsolatedJobToolchainHomes, frame: Int, identity: String) -> String {
+  let probe = gunbc.roadmap.roadmap_dashboard_instance.fleet_compute_hermetic_dashboard_instance_at(workspace: "." as std.types.FilePath, frame: frame, toolchain_homes: toolchain_homes)
   let workspace = observe_workspace(instance: probe)
-  let instance = fleet_compute_hermetic_dashboard_instance_at(workspace: workspace as FilePath, frame: frame, toolchain_homes: toolchain_homes)
-  match compute_layout(instance: instance, identity_hex: identity) {
-    Absent => ""
-    Present { value: layout } => layout.checkout
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.fleet_compute_hermetic_dashboard_instance_at(workspace: workspace as std.types.FilePath, frame: frame, toolchain_homes: toolchain_homes)
+  match gunbc.compute.work_provider_local.compute_layout(instance: instance, identity_hex: identity) {
+    std.optional.Absent => ""
+    std.optional.Present { value: layout } => layout.checkout
   }
 }
 
-fn target_path_of(toolchain_homes: IsolatedJobToolchainHomes, frame: Int, identity: String) -> String {
-  let probe = fleet_compute_hermetic_dashboard_instance_at(workspace: "." as FilePath, frame: frame, toolchain_homes: toolchain_homes)
+fn target_path_of(toolchain_homes: gunbc.roadmap.roadmap_dashboard_instance.IsolatedJobToolchainHomes, frame: Int, identity: String) -> String {
+  let probe = gunbc.roadmap.roadmap_dashboard_instance.fleet_compute_hermetic_dashboard_instance_at(workspace: "." as std.types.FilePath, frame: frame, toolchain_homes: toolchain_homes)
   let workspace = observe_workspace(instance: probe)
-  let instance = fleet_compute_hermetic_dashboard_instance_at(workspace: workspace as FilePath, frame: frame, toolchain_homes: toolchain_homes)
-  match compute_layout(instance: instance, identity_hex: identity) {
-    Absent => ""
-    Present { value: layout } => layout.target_dir
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.fleet_compute_hermetic_dashboard_instance_at(workspace: workspace as std.types.FilePath, frame: frame, toolchain_homes: toolchain_homes)
+  match gunbc.compute.work_provider_local.compute_layout(instance: instance, identity_hex: identity) {
+    std.optional.Absent => ""
+    std.optional.Present { value: layout } => layout.target_dir
   }
 }
 
-fn same_path_target_aside(toolchain_homes: IsolatedJobToolchainHomes, frame: Int, suffix: String) -> String {
-  let probe = fleet_compute_hermetic_dashboard_instance_at(workspace: "." as FilePath, frame: frame, toolchain_homes: toolchain_homes)
+fn same_path_target_aside(toolchain_homes: gunbc.roadmap.roadmap_dashboard_instance.IsolatedJobToolchainHomes, frame: Int, suffix: String) -> String {
+  let probe = gunbc.roadmap.roadmap_dashboard_instance.fleet_compute_hermetic_dashboard_instance_at(workspace: "." as std.types.FilePath, frame: frame, toolchain_homes: toolchain_homes)
   let workspace = observe_workspace(instance: probe)
-  let instance = fleet_compute_hermetic_dashboard_instance_at(workspace: workspace as FilePath, frame: frame, toolchain_homes: toolchain_homes)
-  match compute_layout(instance: instance, identity_hex: to_string(value: frame)) {
-    Absent => "no materialization store declared"
-    Present { value: layout } => {
-      let aside = mv_exact_destination_command(source: layout.target_dir, destination: join([layout.target_dir, suffix], ""))
-      match compute_exec(program: aside.program.invocation as String, workdir: ".", args: aside.arguments) {
-        ComputeExecFailed { exit_code, stdout: _, stderr } => join(["target move exited ", to_string(value: exit_code), ": ", stderr], "")
-        ComputeExecOk { stdout: _, stderr: _ } => ""
+  let instance = gunbc.roadmap.roadmap_dashboard_instance.fleet_compute_hermetic_dashboard_instance_at(workspace: workspace as std.types.FilePath, frame: frame, toolchain_homes: toolchain_homes)
+  match gunbc.compute.work_provider_local.compute_layout(instance: instance, identity_hex: to_string(value: frame)) {
+    std.optional.Absent => "no materialization store declared"
+    std.optional.Present { value: layout } => {
+      let aside = extdeps.tools.gnu_coreutils.mv_exact_destination_command(source: layout.target_dir, destination: join([layout.target_dir, suffix], ""))
+      match gunbc.compute.work_provider_local.compute_exec(program: aside.program.invocation as String, workdir: ".", args: aside.arguments) {
+        gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } => join(["target move exited ", to_string(value: exit_code), ": ", stderr], "")
+        gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => ""
       }
     }
   }
@@ -819,38 +757,38 @@ fn same_path_target_aside(toolchain_homes: IsolatedJobToolchainHomes, frame: Int
 
 fn arm_rust_hits(text: String) -> Int? {
   match rust_sccache_hits(text: text) {
-    Present { value: h } => Present { value: h }
-    Absent =>
+    std.optional.Present { value: h } => std.optional.Present { value: h }
+    std.optional.Absent =>
       match rust_sccache_misses(text: text) {
-        Present { value: _ } => Present { value: 0 }
-        Absent => none
+        std.optional.Present { value: _ } => std.optional.Present { value: 0 }
+        std.optional.Absent => none
       }
   }
 }
 
 fn arm_rust_wire(label: String, text: String) -> String {
   match arm_rust_hits(text: text) {
-    Absent => join([label, ": rust hits unobserved\n"], "")
-    Present { value: hits } => join([label, ": rust hits=", to_string(value: hits), " misses=", to_string(value: match rust_sccache_misses(text: text) { Present { value: m } => m  Absent => 0 }), "\n"], "")
+    std.optional.Absent => join([label, ": rust hits unobserved\n"], "")
+    std.optional.Present { value: hits } => join([label, ": rust hits=", to_string(value: hits), " misses=", to_string(value: match rust_sccache_misses(text: text) { std.optional.Present { value: m } => m  std.optional.Absent => 0 }), "\n"], "")
   }
 }
 
-fn arm_failed(bytes: String, reason: String) -> CliWireResponse {
-  CliWirePrintable { bytes: bytes, exit: ExitFailure { code: 1, reason: reason } }
+fn arm_failed(bytes: String, reason: String) -> gunbc.cli_wire.CliWireResponse {
+  gunbc.cli_wire.CliWirePrintable { bytes: bytes, exit: std.process.ExitFailure { code: 1, reason: reason } }
 }
 
 type StableArmsReading = StableArmsRead { text: String, f2_hits: Int?, wrote_only_own: Bool } | StableArmsNoFrame { text: String }
 
-fn stable_path_arms(runtime_dir: FilePath, homes: IsolatedJobToolchainHomes, stable_root: String) -> StableArmsReading {
+fn stable_path_arms(runtime_dir: std.types.FilePath, homes: gunbc.roadmap.roadmap_dashboard_instance.IsolatedJobToolchainHomes, stable_root: String) -> StableArmsReading {
   match observe_run_frame() {
-    Absent => StableArmsNoFrame { text: "stable arms: no run frame for F1" }
-    Present { value: frame_f1 } => {
-      let f1 = cold_unit_run_at(runtime_dir: runtime_dir, toolchain_homes: homes, frame: frame_f1, identity: to_string(value: frame_f1), checkout_at: none, target_at: none, stable_at: Present { value: stable_root }, stop_observations: [SccacheStatsAtStop])
+    std.optional.Absent => StableArmsNoFrame { text: "stable arms: no run frame for F1" }
+    std.optional.Present { value: frame_f1 } => {
+      let f1 = cold_unit_run_at(runtime_dir: runtime_dir, toolchain_homes: homes, frame: frame_f1, identity: to_string(value: frame_f1), checkout_at: none, target_at: none, stable_at: std.optional.Present { value: stable_root }, stop_observations: [gunbc.compute.work_provider_local.SccacheStatsAtStop])
       let reset_f1 = drop_checkout(toolchain_homes: homes, frame: frame_f1, path: checkout_path_of(toolchain_homes: homes, frame: frame_f1, identity: to_string(value: frame_f1)))
       match observe_run_frame() {
-        Absent => StableArmsNoFrame { text: "stable arms: no run frame for F2" }
-        Present { value: frame_f2 } => {
-          let f2 = cold_unit_run_at(runtime_dir: runtime_dir, toolchain_homes: homes, frame: frame_f2, identity: to_string(value: frame_f2), checkout_at: none, target_at: none, stable_at: Present { value: stable_root }, stop_observations: [SccacheStatsAtStop])
+        std.optional.Absent => StableArmsNoFrame { text: "stable arms: no run frame for F2" }
+        std.optional.Present { value: frame_f2 } => {
+          let f2 = cold_unit_run_at(runtime_dir: runtime_dir, toolchain_homes: homes, frame: frame_f2, identity: to_string(value: frame_f2), checkout_at: none, target_at: none, stable_at: std.optional.Present { value: stable_root }, stop_observations: [gunbc.compute.work_provider_local.SccacheStatsAtStop])
           let reset_f2 = drop_checkout(toolchain_homes: homes, frame: frame_f2, path: checkout_path_of(toolchain_homes: homes, frame: frame_f2, identity: to_string(value: frame_f2)))
           let t1 = cold_run_bytes(r: f1)
           let t2 = cold_run_bytes(r: f2)
@@ -869,42 +807,42 @@ fn stable_path_arms(runtime_dir: FilePath, homes: IsolatedJobToolchainHomes, sta
   }
 }
 
-fn same_path_premise_refusal(facts: SccacheRustKeyFacts) -> Optional<String> {
-  if facts.cargo_prefixed_env_enters_key && !facts.basedirs_strips_cargo_manifest_dir { Absent }
-  else { Present { value: "premise changed: re-derive the residual (extdeps.cache.sccache sccache_rust_key_facts no longer has cargo_prefixed_env_enters_key=true and basedirs_strips_cargo_manifest_dir=false)" } }
+fn same_path_premise_refusal(facts: extdeps.cache.sccache.SccacheRustKeyFacts) -> std.optional.Optional<String> {
+  if facts.cargo_prefixed_env_enters_key && !facts.basedirs_strips_cargo_manifest_dir { std.optional.Absent }
+  else { std.optional.Present { value: "premise changed: re-derive the residual (extdeps.cache.sccache sccache_rust_key_facts no longer has cargo_prefixed_env_enters_key=true and basedirs_strips_cargo_manifest_dir=false)" } }
 }
 
-fn stable_arm_refusal(f2_hits: Int?, wrote_only_own: Bool) -> Optional<String> {
+fn stable_arm_refusal(f2_hits: Int?, wrote_only_own: Bool) -> std.optional.Optional<String> {
   match f2_hits {
-    Absent => Absent
-    Present { value: h } =>
-      if !wrote_only_own { Present { value: "stable arms built but wrote the host stable path: path virtualization is not isolating" } }
-      else { Present { value: "premise changed: stable-path arms F1/F2 built under BindPaths, so the next-rung trigger fired; re-derive the residual ceiling" } }
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: h } =>
+      if !wrote_only_own { std.optional.Present { value: "stable arms built but wrote the host stable path: path virtualization is not isolating" } }
+      else { std.optional.Present { value: "premise changed: stable-path arms F1/F2 built under BindPaths, so the next-rung trigger fired; re-derive the residual ceiling" } }
   }
 }
 
-fn first_refusal(a: Optional<String>, b: Optional<String>) -> Optional<String> {
+fn first_refusal(a: std.optional.Optional<String>, b: std.optional.Optional<String>) -> std.optional.Optional<String> {
   match a {
-    Present { value: why } => Present { value: why }
-    Absent => b
+    std.optional.Present { value: why } => std.optional.Present { value: why }
+    std.optional.Absent => b
   }
 }
 
-fn compute_run_unit_cold_same_path_exit() -> CliWireResponse {
-  match observe_user_session_runtime() {
-    UserSessionRuntimeAbsent =>
+fn compute_run_unit_cold_same_path_exit() -> gunbc.cli_wire.CliWireResponse {
+  match gunbc.host.user_session_runtime.observe_user_session_runtime() {
+    gunbc.host.user_session_runtime.UserSessionRuntimeAbsent =>
       no_observation(bytes: "compute-run-unit-cold-same-path: no observation: user session bus absent", reason: "user session bus absent")
-    UserSessionRuntimeBound { runtime_dir } =>
+    gunbc.host.user_session_runtime.UserSessionRuntimeBound { runtime_dir } =>
       match observe_isolated_job_toolchain_homes() {
-        Absent => arm_failed(bytes: "compute-run-unit-cold-same-path: ToolchainHomesNotIsolated", reason: "ToolchainHomesNotIsolated")
-        Present { value: homes } =>
+        std.optional.Absent => arm_failed(bytes: "compute-run-unit-cold-same-path: ToolchainHomesNotIsolated", reason: "ToolchainHomesNotIsolated")
+        std.optional.Present { value: homes } =>
           match observe_run_frame() {
-            Absent => no_observation(bytes: "compute-run-unit-cold-same-path: no observation: run frame unreadable", reason: "run frame unreadable")
-            Present { value: frame_a } => {
+            std.optional.Absent => no_observation(bytes: "compute-run-unit-cold-same-path: no observation: run frame unreadable", reason: "run frame unreadable")
+            std.optional.Present { value: frame_a } => {
               let id_a = to_string(value: frame_a)
               let path_a = checkout_path_of(toolchain_homes: homes, frame: frame_a, identity: id_a)
               let target_a = target_path_of(toolchain_homes: homes, frame: frame_a, identity: id_a)
-              let a1 = cold_unit_run(runtime_dir: runtime_dir, toolchain_homes: homes, frame: frame_a, stop_observations: [SccacheStatsAtStop])
+              let a1 = cold_unit_run(runtime_dir: runtime_dir, toolchain_homes: homes, frame: frame_a, stop_observations: [gunbc.compute.work_provider_local.SccacheStatsAtStop])
               if !cold_run_succeeded(r: a1) {
                 a1
               } else {
@@ -913,30 +851,30 @@ fn compute_run_unit_cold_same_path_exit() -> CliWireResponse {
                 if reset_a != "" || aside_a != "" {
                   arm_failed(bytes: join([cold_run_bytes(r: a1), "\nreset after A1 failed: ", reset_a, aside_a], ""), reason: "reset after A1 failed")
                 } else {
-                  let a2 = cold_unit_run(runtime_dir: runtime_dir, toolchain_homes: homes, frame: frame_a, stop_observations: [SccacheStatsAtStop])
+                  let a2 = cold_unit_run(runtime_dir: runtime_dir, toolchain_homes: homes, frame: frame_a, stop_observations: [gunbc.compute.work_provider_local.SccacheStatsAtStop])
                   let reset_a2 = drop_checkout(toolchain_homes: homes, frame: frame_a, path: path_a)
                   match observe_run_frame() {
-                    Absent => no_observation(bytes: cold_run_bytes(r: a2), reason: "arm B frame unreadable")
-                    Present { value: frame_b } => {
-                      let b = cold_unit_run_at(runtime_dir: runtime_dir, toolchain_homes: homes, frame: frame_b, identity: to_string(value: frame_b), checkout_at: Present { value: path_a }, target_at: none, stable_at: none, stop_observations: [SccacheStatsAtStop])
+                    std.optional.Absent => no_observation(bytes: cold_run_bytes(r: a2), reason: "arm B frame unreadable")
+                    std.optional.Present { value: frame_b } => {
+                      let b = cold_unit_run_at(runtime_dir: runtime_dir, toolchain_homes: homes, frame: frame_b, identity: to_string(value: frame_b), checkout_at: std.optional.Present { value: path_a }, target_at: none, stable_at: none, stop_observations: [gunbc.compute.work_provider_local.SccacheStatsAtStop])
                       let reset_b = drop_checkout(toolchain_homes: homes, frame: frame_b, path: path_a)
                       match observe_run_frame() {
-                        Absent => no_observation(bytes: cold_run_bytes(r: b), reason: "arm C frame unreadable")
-                        Present { value: frame_c } => {
-                          let c = cold_unit_run_at(runtime_dir: runtime_dir, toolchain_homes: homes, frame: frame_c, identity: id_a, checkout_at: none, target_at: none, stable_at: none, stop_observations: [SccacheStatsAtStop])
+                        std.optional.Absent => no_observation(bytes: cold_run_bytes(r: b), reason: "arm C frame unreadable")
+                        std.optional.Present { value: frame_c } => {
+                          let c = cold_unit_run_at(runtime_dir: runtime_dir, toolchain_homes: homes, frame: frame_c, identity: id_a, checkout_at: none, target_at: none, stable_at: none, stop_observations: [gunbc.compute.work_provider_local.SccacheStatsAtStop])
                           let aside_d = same_path_target_aside(toolchain_homes: homes, frame: frame_a, suffix: ".run2")
                           match observe_run_frame() {
-                            Absent => no_observation(bytes: cold_run_bytes(r: c), reason: "arm D frame unreadable")
-                            Present { value: frame_d } => {
-                          let d = cold_unit_run_at(runtime_dir: runtime_dir, toolchain_homes: homes, frame: frame_d, identity: to_string(value: frame_d), checkout_at: Present { value: path_a }, target_at: Present { value: target_a }, stable_at: none, stop_observations: [SccacheStatsAtStop])
+                            std.optional.Absent => no_observation(bytes: cold_run_bytes(r: c), reason: "arm D frame unreadable")
+                            std.optional.Present { value: frame_d } => {
+                          let d = cold_unit_run_at(runtime_dir: runtime_dir, toolchain_homes: homes, frame: frame_d, identity: to_string(value: frame_d), checkout_at: std.optional.Present { value: path_a }, target_at: std.optional.Present { value: target_a }, stable_at: none, stop_observations: [gunbc.compute.work_provider_local.SccacheStatsAtStop])
                           let reset_d = drop_checkout(toolchain_homes: homes, frame: frame_d, path: path_a)
                           let path_c = checkout_path_of(toolchain_homes: homes, frame: frame_c, identity: id_a)
                           let reset_c = drop_checkout(toolchain_homes: homes, frame: frame_c, path: path_c)
                           let aside_e = same_path_target_aside(toolchain_homes: homes, frame: frame_a, suffix: ".run3")
                           match observe_run_frame() {
-                            Absent => no_observation(bytes: cold_run_bytes(r: d), reason: "arm E frame unreadable")
-                            Present { value: frame_e } => {
-                          let e = cold_unit_run_at(runtime_dir: runtime_dir, toolchain_homes: homes, frame: frame_e, identity: id_a, checkout_at: Present { value: path_c }, target_at: Present { value: target_a }, stable_at: none, stop_observations: [SccacheStatsAtStop])
+                            std.optional.Absent => no_observation(bytes: cold_run_bytes(r: d), reason: "arm E frame unreadable")
+                            std.optional.Present { value: frame_e } => {
+                          let e = cold_unit_run_at(runtime_dir: runtime_dir, toolchain_homes: homes, frame: frame_e, identity: id_a, checkout_at: std.optional.Present { value: path_c }, target_at: std.optional.Present { value: target_a }, stable_at: none, stop_observations: [gunbc.compute.work_provider_local.SccacheStatsAtStop])
                           let reset_e = drop_checkout(toolchain_homes: homes, frame: frame_e, path: path_c)
                           let ta1 = cold_run_bytes(r: a1)
                           let ta2 = cold_run_bytes(r: a2)
@@ -968,32 +906,32 @@ fn compute_run_unit_cold_same_path_exit() -> CliWireResponse {
                               StableArmsRead { text: stable_text, f2_hits: f2_hits, wrote_only_own: wrote_only_own } => {
                             let bytes = join([bytes, stable_text], "")
                             match arm_rust_hits(text: ta2) {
-                              Absent => no_observation(bytes: bytes, reason: "no observation: A2 Rust stats unreadable")
-                              Present { value: h_a2 } =>
+                              std.optional.Absent => no_observation(bytes: bytes, reason: "no observation: A2 Rust stats unreadable")
+                              std.optional.Present { value: h_a2 } =>
                                 match arm_rust_hits(text: tb) {
-                                  Absent => no_observation(bytes: bytes, reason: "no observation: B Rust stats unreadable")
-                                  Present { value: h_b } =>
+                                  std.optional.Absent => no_observation(bytes: bytes, reason: "no observation: B Rust stats unreadable")
+                                  std.optional.Present { value: h_b } =>
                                     match arm_rust_hits(text: tc) {
-                                      Absent => no_observation(bytes: bytes, reason: "no observation: C Rust stats unreadable")
-                                      Present { value: h_c } =>
+                                      std.optional.Absent => no_observation(bytes: bytes, reason: "no observation: C Rust stats unreadable")
+                                      std.optional.Present { value: h_c } =>
                                         match arm_rust_hits(text: td) {
-                                          Absent => no_observation(bytes: bytes, reason: "no observation: D Rust stats unreadable")
-                                          Present { value: h_d } =>
+                                          std.optional.Absent => no_observation(bytes: bytes, reason: "no observation: D Rust stats unreadable")
+                                          std.optional.Present { value: h_d } =>
                                         match arm_rust_hits(text: te) {
-                                          Absent => no_observation(bytes: bytes, reason: "no observation: E Rust stats unreadable")
-                                          Present { value: h_e } =>
+                                          std.optional.Absent => no_observation(bytes: bytes, reason: "no observation: E Rust stats unreadable")
+                                          std.optional.Present { value: h_e } =>
                                         match arm_miss_set(text: tb) {
-                                          Absent => no_observation(bytes: bytes, reason: "no observation: B miss set unreadable")
-                                          Present { value: miss_b } =>
+                                          std.optional.Absent => no_observation(bytes: bytes, reason: "no observation: B miss set unreadable")
+                                          std.optional.Present { value: miss_b } =>
                                         match arm_miss_set(text: tc) {
-                                          Absent => no_observation(bytes: bytes, reason: "no observation: C miss set unreadable")
-                                          Present { value: miss_c } =>
+                                          std.optional.Absent => no_observation(bytes: bytes, reason: "no observation: C miss set unreadable")
+                                          std.optional.Present { value: miss_c } =>
                                         match arm_miss_set(text: te) {
-                                          Absent => no_observation(bytes: bytes, reason: "no observation: E miss set unreadable")
-                                          Present { value: miss_e } =>
-                                        match first_refusal(a: same_path_premise_refusal(facts: sccache_rust_key_facts), b: stable_arm_refusal(f2_hits: f2_hits, wrote_only_own: wrote_only_own)) {
-                                        Present { value: why } => no_observation(bytes: bytes, reason: why)
-                                        Absent =>
+                                          std.optional.Absent => no_observation(bytes: bytes, reason: "no observation: E miss set unreadable")
+                                          std.optional.Present { value: miss_e } =>
+                                        match first_refusal(a: same_path_premise_refusal(facts: extdeps.cache.sccache.sccache_rust_key_facts), b: stable_arm_refusal(f2_hits: f2_hits, wrote_only_own: wrote_only_own)) {
+                                        std.optional.Present { value: why } => no_observation(bytes: bytes, reason: why)
+                                        std.optional.Absent =>
                                         if !arm_rust_misses_readable(text: ta2) || !arm_rust_misses_readable(text: td) {
                                           no_observation(bytes: bytes, reason: "no observation: A2 or D Rust miss line unreadable")
                                         } else
@@ -1002,7 +940,7 @@ fn compute_run_unit_cold_same_path_exit() -> CliWireResponse {
                                           && miss_set_within(missed: miss_b, declared: concat(build_cache_residual_manifest_dir_crates, build_cache_residual_out_dir_crates))
                                           && miss_set_within(missed: miss_c, declared: concat(build_cache_residual_manifest_dir_crates, build_cache_residual_out_dir_crates))
                                           && miss_set_within(missed: miss_e, declared: build_cache_residual_manifest_dir_crates) {
-                                          CliWirePrintable { bytes: bytes, exit: ExitSuccess }
+                                          gunbc.cli_wire.CliWirePrintable { bytes: bytes, exit: std.process.ExitSuccess }
                                         } else {
                                           arm_failed(bytes: bytes, reason: "cross-identity Rust reuse regressed: want A2 and D with 0 Rust misses, B, C and E each reusing at least the declared floor, B and C missing only the declared residual crates, E missing only the declared manifest-dir crates (gunbc.recurring_failure_mode.build_cache_key_includes_the_absolute_checkout_path)")
                                         }

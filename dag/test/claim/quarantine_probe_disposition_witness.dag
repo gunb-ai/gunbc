@@ -1,46 +1,6 @@
 module test.claim.quarantine_probe_disposition_witness
 
-import gunbc.quarantine_probe_disposition {
-  QuarantineProbeHolder,
-  FloorExpectedRedHeld,
-  RouteGapHeldNoVerdict,
-  NeverRunDeclinedByHomePolicy,
-  NeverRunDeclinedByLiveTreeRead,
-  NeverRunPathExcluded,
-  NeverRunDeclinedOutsideGate,
-  QuarantineProbeSubject,
-  QuarantineProbeHoldingFacts,
-  QuarantineProbeDisposition,
-  HeldByExactlyOne,
-  QuarantineProbeNowPassing,
-  QuarantineProbeHeldByMoreThanOne,
-  quarantine_probe_disposition,
-  quarantine_probe_disposition_holds,
-  quarantine_probe_dispositions,
-  quarantine_probe_dispositions_all_hold,
-  quarantine_probe_admissions,
-  quarantine_probe_identity,
-  quarantine_probe_verification_standing,
-  QuarantineProbeVerificationStanding,
-  WitnessNeverRuns
-}
-import gunbc.explicit_witness_admission { ExplicitWitnessAdmission, explicit_witness_admissions }
-import v2.compiler.module_file_read { ModuleFileAbsent, ModuleFileDisagrees, ModuleFileNoDeclaration, ModuleFileRead, ModuleFileUnread, file_source_read }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.parse { PreparedGrammar }
-import v2.compiler.tokenize { PreparedLexRules }
-import v2.workflow.floor_expected_red { floor_expected_red_roster }
-import v2.workflow.floor_route_gap { floor_route_gap_roster }
-import v2.workflow.required_floor { long_home_prefixes, required_gate_admits }
-import gunbc.quarantine_outside_gate_decline { QuarantineOutsideGateDecline, quarantine_outside_gate_declines }
-import extdeps.filesystem.filesystem_io { Filesystem }
 
-import std.optional { Absent, Present }
-import v2.std.text { String }
-import std.types { NonEmptyStr, List, Map, Int, Bool }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import std.integer { int_to_decimal_string }
-import std.algebra { Cons, Empty, fold_list, empty_map, map_insert, map_lookup }
 
 fn entry_declares_reads_live_tree_for_selection(entry: String) -> Bool {
   let source = filesystem_read(path: entry).content
@@ -48,74 +8,74 @@ fn entry_declares_reads_live_tree_for_selection(entry: String) -> Bool {
 }
 
 fn subject_for_admission(
-  modules: Map<String, String>,
-  row: ExplicitWitnessAdmission
-) -> QuarantineProbeSubject {
-  QuarantineProbeSubject {
-    module: match map_lookup(m: modules, key: row.witness.entry) {
-      Present { value: m } => m
-      Absent => ""
+  modules: std.types.Map<String, String>,
+  row: gunbc.explicit_witness_admission.ExplicitWitnessAdmission
+) -> gunbc.quarantine_probe_disposition.QuarantineProbeSubject {
+  gunbc.quarantine_probe_disposition.QuarantineProbeSubject {
+    module: match std.algebra.map_lookup(m: modules, key: row.witness.entry) {
+      std.optional.Present { value: m } => m
+      std.optional.Absent => ""
     },
     entry: row.witness.entry,
     function: row.witness.function
   }
 }
 
-fn declared_module_at(path: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
-  match file_source_read(path: path, prepared: prepared, lex: lex) {
-    ModuleFileRead { path: _, declared_module: d, imports: _ } => d
-    ModuleFileAbsent { path: _, established: _, cause: _ } => ""
-    ModuleFileNoDeclaration { path: _, cause: _ } => ""
-    ModuleFileUnread { path: _, cause: _ } => ""
-    ModuleFileDisagrees { path: _, requested: _, declared: _ } => ""
+fn declared_module_at(path: String, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> String {
+  match v2.compiler.module_file_read.file_source_read(path: path, prepared: prepared, lex: lex) {
+    v2.compiler.module_file_read.ModuleFileRead { path: _, declared_module: d, imports: _ } => d
+    v2.compiler.module_file_read.ModuleFileAbsent { path: _, established: _, cause: _ } => ""
+    v2.compiler.module_file_read.ModuleFileNoDeclaration { path: _, cause: _ } => ""
+    v2.compiler.module_file_read.ModuleFileUnread { path: _, cause: _ } => ""
+    v2.compiler.module_file_read.ModuleFileDisagrees { path: _, requested: _, declared: _ } => ""
   }
 }
 
-fn entry_modules(rows: List<ExplicitWitnessAdmission>, prepared: PreparedGrammar, lex: PreparedLexRules) -> Map<String, String> {
-  fold_list(
+fn entry_modules(rows: std.types.List<gunbc.explicit_witness_admission.ExplicitWitnessAdmission>, prepared: v2.compiler.parse.PreparedGrammar, lex: v2.compiler.tokenize.PreparedLexRules) -> std.types.Map<String, String> {
+  std.algebra.fold_list(
     xs: rows,
-    empty: empty_map(),
+    empty: std.algebra.empty_map(),
     cons: fn(acc, row) {
-      match map_lookup(m: acc, key: row.witness.entry) {
-        Present { value: _ } => acc
-        Absent => map_insert(m: acc, key: row.witness.entry, value: declared_module_at(path: row.witness.entry, prepared: prepared, lex: lex))
+      match std.algebra.map_lookup(m: acc, key: row.witness.entry) {
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent => std.algebra.map_insert(m: acc, key: row.witness.entry, value: declared_module_at(path: row.witness.entry, prepared: prepared, lex: lex))
       }
     }
   )
 }
 
-fn live_quarantine_probe_subjects() -> List<QuarantineProbeSubject> {
-  let rows = quarantine_probe_admissions(rows: explicit_witness_admissions)
-  let modules = match dag_prepared_grammar() {
-    Rejected { diagnostics: _ } => empty_map()
-    Accepted { value: prepared } => entry_modules(rows: rows, prepared: prepared, lex: dag_prepared_lex())
+fn live_quarantine_probe_subjects() -> std.types.List<gunbc.quarantine_probe_disposition.QuarantineProbeSubject> {
+  let rows = gunbc.quarantine_probe_disposition.quarantine_probe_admissions(rows: gunbc.explicit_witness_admission.explicit_witness_admissions)
+  let modules = match v2.compiler.program_assembly.dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => std.algebra.empty_map()
+    Accepted { value: prepared } => entry_modules(rows: rows, prepared: prepared, lex: v2.compiler.program_assembly.dag_prepared_lex())
   }
-  fold_list(
+  std.algebra.fold_list(
     xs: rows,
-    empty: Empty {},
-    cons: fn(acc, row) { Cons { head: subject_for_admission(modules: modules, row: row), tail: acc } }
+    empty: std.algebra.Empty {},
+    cons: fn(acc, row) { std.algebra.Cons { head: subject_for_admission(modules: modules, row: row), tail: acc } }
   )
 }
 
-fn live_quarantine_probe_facts() -> QuarantineProbeHoldingFacts {
-  QuarantineProbeHoldingFacts {
-    expected_red_roster: floor_expected_red_roster(),
-    route_gap_roster: floor_route_gap_roster(),
-    home_prefixes: long_home_prefixes(),
-    live_tree_declined_entries: Empty {},
-    path_exclusion_substrings: Empty {},
-    outside_gate_declines: quarantine_outside_gate_declines,
-    gate_admits: fn(m) { required_gate_admits(module_path: m) }
+fn live_quarantine_probe_facts() -> gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+  gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+    expected_red_roster: v2.workflow.floor_expected_red.floor_expected_red_roster(),
+    route_gap_roster: v2.workflow.floor_route_gap.floor_route_gap_roster(),
+    home_prefixes: v2.workflow.required_floor.long_home_prefixes(),
+    live_tree_declined_entries: std.algebra.Empty {},
+    path_exclusion_substrings: std.algebra.Empty {},
+    outside_gate_declines: gunbc.quarantine_outside_gate_decline.quarantine_outside_gate_declines,
+    gate_admits: fn(m) { v2.workflow.required_floor.required_gate_admits(module_path: m) }
   }
 }
 
-fn uninhabited_subject_rows(subjects: List<QuarantineProbeSubject>) -> List<String> {
-  fold_list(
+fn uninhabited_subject_rows(subjects: std.types.List<gunbc.quarantine_probe_disposition.QuarantineProbeSubject>) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: subjects,
-    empty: Empty {},
+    empty: std.algebra.Empty {},
     cons: fn(acc, s) {
       if length(xs: s.module) == 0 {
-        Cons { head: concat(s.entry, concat("#", s.function)), tail: acc }
+        std.algebra.Cons { head: concat(s.entry, concat("#", s.function)), tail: acc }
       } else {
         acc
       }
@@ -123,59 +83,59 @@ fn uninhabited_subject_rows(subjects: List<QuarantineProbeSubject>) -> List<Stri
   )
 }
 
-test fn every_quarantine_probe_derives_exactly_one_disposition() -> ProcessExit {
+test fn every_quarantine_probe_derives_exactly_one_disposition() -> std.process.ProcessExit {
   let subjects = live_quarantine_probe_subjects()
-  let ds = quarantine_probe_dispositions(subjects: subjects, facts: live_quarantine_probe_facts())
+  let ds = gunbc.quarantine_probe_disposition.quarantine_probe_dispositions(subjects: subjects, facts: live_quarantine_probe_facts())
   let uninhabited = uninhabited_subject_rows(subjects: subjects)
   if length(xs: uninhabited) > 0 {
-    ExitFailure {
+    std.process.ExitFailure {
       code: 1,
       reason: concat(
         "the keyed module read produced no declared module for ",
         concat(
-          int_to_decimal_string(value: length(xs: uninhabited)),
-          concat(" of ", concat(int_to_decimal_string(value: length(xs: subjects)), " entry files; first: ", first_text(xs: uninhabited)))
+          std.integer.int_to_decimal_string(value: length(xs: uninhabited)),
+          concat(" of ", concat(std.integer.int_to_decimal_string(value: length(xs: subjects)), " entry files; first: ", first_text(xs: uninhabited)))
         )
       )
     }
-  } else if population_member_count(ds: ds, is_kind: fn(h) { match h { FloorExpectedRedHeld => true _ => false } }) == 0 {
-    ExitFailure { code: 1, reason: "FloorExpectedRedHeld: the live join holds no probe by this population; the reading that feeds it is not inhabited" }
-  } else if population_member_count(ds: ds, is_kind: fn(h) { match h { RouteGapHeldNoVerdict => true _ => false } }) == 0 {
-    ExitFailure { code: 1, reason: "RouteGapHeldNoVerdict: the live join holds no probe by this population; the reading that feeds it is not inhabited" }
-  } else if population_member_count(ds: ds, is_kind: fn(h) { match h { NeverRunDeclinedByHomePolicy { matched_prefix: _ } => true _ => false } }) == 0 {
-    ExitFailure { code: 1, reason: "NeverRunDeclinedByHomePolicy: the live join holds no probe by this population; the reading that feeds it is not inhabited" }
-  } else if population_member_count(ds: ds, is_kind: fn(h) { match h { NeverRunDeclinedOutsideGate { module: _, trigger: _ } => true _ => false } }) == 0 {
-    ExitFailure { code: 1, reason: "NeverRunDeclinedOutsideGate: the live join holds no probe by this population; the reading that feeds it is not inhabited" }
+  } else if population_member_count(ds: ds, is_kind: fn(h) { match h { gunbc.quarantine_probe_disposition.FloorExpectedRedHeld => true _ => false } }) == 0 {
+    std.process.ExitFailure { code: 1, reason: "FloorExpectedRedHeld: the live join holds no probe by this population; the reading that feeds it is not inhabited" }
+  } else if population_member_count(ds: ds, is_kind: fn(h) { match h { gunbc.quarantine_probe_disposition.RouteGapHeldNoVerdict => true _ => false } }) == 0 {
+    std.process.ExitFailure { code: 1, reason: "RouteGapHeldNoVerdict: the live join holds no probe by this population; the reading that feeds it is not inhabited" }
+  } else if population_member_count(ds: ds, is_kind: fn(h) { match h { gunbc.quarantine_probe_disposition.NeverRunDeclinedByHomePolicy { matched_prefix: _ } => true _ => false } }) == 0 {
+    std.process.ExitFailure { code: 1, reason: "NeverRunDeclinedByHomePolicy: the live join holds no probe by this population; the reading that feeds it is not inhabited" }
+  } else if population_member_count(ds: ds, is_kind: fn(h) { match h { gunbc.quarantine_probe_disposition.NeverRunDeclinedOutsideGate { module: _, trigger: _ } => true _ => false } }) == 0 {
+    std.process.ExitFailure { code: 1, reason: "NeverRunDeclinedOutsideGate: the live join holds no probe by this population; the reading that feeds it is not inhabited" }
   } else if length(xs: unheld_admitted_rows(ds: ds)) > 0 {
     let unheld = unheld_admitted_rows(ds: ds)
-    ExitFailure {
+    std.process.ExitFailure {
       code: 1,
       reason: concat(
-        concat("live quarantine probes not deriving exactly one holder: ", int_to_decimal_string(value: length(xs: unheld))),
-        concat(" of ", concat(int_to_decimal_string(value: length(xs: ds)), "; first: ", first_text(xs: unheld)))
+        concat("live quarantine probes not deriving exactly one holder: ", std.integer.int_to_decimal_string(value: length(xs: unheld))),
+        concat(" of ", concat(std.integer.int_to_decimal_string(value: length(xs: ds)), "; first: ", first_text(xs: unheld)))
       )
     }
   } else {
-    ExitSuccess
+    std.process.ExitSuccess
   }
 }
 
-fn disposition_holds_by(d: QuarantineProbeDisposition, kind: fn(QuarantineProbeHolder) -> Bool) -> Bool {
+fn disposition_holds_by(d: gunbc.quarantine_probe_disposition.QuarantineProbeDisposition, kind: fn(gunbc.quarantine_probe_disposition.QuarantineProbeHolder) -> Bool) -> Bool {
   match d {
-    HeldByExactlyOne { identity: _, holder: h } => kind(h)
+    gunbc.quarantine_probe_disposition.HeldByExactlyOne { identity: _, holder: h } => kind(h)
     _ => false
   }
 }
 
-fn some_disposition_holds_by(ds: List<QuarantineProbeDisposition>, kind: fn(QuarantineProbeHolder) -> Bool) -> Bool {
-  fold_list(xs: ds, empty: false, cons: fn(acc, d) { acc || disposition_holds_by(d: d, kind: kind) })
+fn some_disposition_holds_by(ds: std.types.List<gunbc.quarantine_probe_disposition.QuarantineProbeDisposition>, kind: fn(gunbc.quarantine_probe_disposition.QuarantineProbeHolder) -> Bool) -> Bool {
+  std.algebra.fold_list(xs: ds, empty: false, cons: fn(acc, d) { acc || disposition_holds_by(d: d, kind: kind) })
 }
 
 fn population_member_count(
-  ds: List<QuarantineProbeDisposition>,
-  is_kind: fn(QuarantineProbeHolder) -> Bool
+  ds: std.types.List<gunbc.quarantine_probe_disposition.QuarantineProbeDisposition>,
+  is_kind: fn(gunbc.quarantine_probe_disposition.QuarantineProbeHolder) -> Bool
 ) -> Int {
-  fold_list(
+  std.algebra.fold_list(
     xs: ds,
     empty: 0,
     cons: fn(acc, d) { if disposition_holds_by(d: d, kind: is_kind) { acc + 1 } else { acc } }
@@ -184,98 +144,98 @@ fn population_member_count(
 
 fn population_is_load_bearing(
   label: String,
-  ds: List<QuarantineProbeDisposition>,
-  is_kind: fn(QuarantineProbeHolder) -> Bool
-) -> ProcessExit {
+  ds: std.types.List<gunbc.quarantine_probe_disposition.QuarantineProbeDisposition>,
+  is_kind: fn(gunbc.quarantine_probe_disposition.QuarantineProbeHolder) -> Bool
+) -> std.process.ProcessExit {
   let n = population_member_count(ds: ds, is_kind: is_kind)
   if n > 0 {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    ExitFailure {
+    std.process.ExitFailure {
       code: 1,
       reason: concat(
         concat(label, ": no probe in the join is held by this population any more (n="),
-        concat(int_to_decimal_string(value: n), "); the supplied row for this arm went missing, and the live claim's own non-empty check would go red first if the reading itself failed.")
+        concat(std.integer.int_to_decimal_string(value: n), "); the supplied row for this arm went missing, and the live claim's own non-empty check would go red first if the reading itself failed.")
       )
     }
   }
 }
 
-fn supplied_live_join_fixture() -> List<QuarantineProbeDisposition> {
+fn supplied_live_join_fixture() -> std.types.List<gunbc.quarantine_probe_disposition.QuarantineProbeDisposition> {
   [
-    HeldByExactlyOne {
-      identity: quarantine_probe_identity(module: "test.claim.quarantine_supplied_enrolled_red_witness", function: "the_supplied_enrolled_row_refuses"),
-      holder: FloorExpectedRedHeld {}
+    gunbc.quarantine_probe_disposition.HeldByExactlyOne {
+      identity: gunbc.quarantine_probe_disposition.quarantine_probe_identity(module: "test.claim.quarantine_supplied_enrolled_red_witness", function: "the_supplied_enrolled_row_refuses"),
+      holder: gunbc.quarantine_probe_disposition.FloorExpectedRedHeld {}
     },
-    HeldByExactlyOne {
-      identity: quarantine_probe_identity(module: "test.claim.quarantine_supplied_route_gap_witness", function: "the_supplied_route_gap_row_waits"),
-      holder: RouteGapHeldNoVerdict {}
+    gunbc.quarantine_probe_disposition.HeldByExactlyOne {
+      identity: gunbc.quarantine_probe_disposition.quarantine_probe_identity(module: "test.claim.quarantine_supplied_route_gap_witness", function: "the_supplied_route_gap_row_waits"),
+      holder: gunbc.quarantine_probe_disposition.RouteGapHeldNoVerdict {}
     },
-    HeldByExactlyOne {
-      identity: quarantine_probe_identity(module: "test.claim.quarantine_supplied_home_policy_witness", function: "the_supplied_home_policy_row_never_runs"),
-      holder: NeverRunDeclinedByHomePolicy { matched_prefix: "test.claim.quarantine_supplied_" }
+    gunbc.quarantine_probe_disposition.HeldByExactlyOne {
+      identity: gunbc.quarantine_probe_disposition.quarantine_probe_identity(module: "test.claim.quarantine_supplied_home_policy_witness", function: "the_supplied_home_policy_row_never_runs"),
+      holder: gunbc.quarantine_probe_disposition.NeverRunDeclinedByHomePolicy { matched_prefix: "test.claim.quarantine_supplied_" }
     },
-    HeldByExactlyOne {
-      identity: quarantine_probe_identity(module: "test.claim.quarantine_supplied_outside_gate_witness", function: "the_supplied_outside_gate_row_never_runs"),
-      holder: NeverRunDeclinedOutsideGate { module: "test.claim.quarantine_supplied_outside_gate_witness", trigger: "fixture: its module refused by the required gate" as NonEmptyStr }
+    gunbc.quarantine_probe_disposition.HeldByExactlyOne {
+      identity: gunbc.quarantine_probe_disposition.quarantine_probe_identity(module: "test.claim.quarantine_supplied_outside_gate_witness", function: "the_supplied_outside_gate_row_never_runs"),
+      holder: gunbc.quarantine_probe_disposition.NeverRunDeclinedOutsideGate { module: "test.claim.quarantine_supplied_outside_gate_witness", trigger: "fixture: its module refused by the required gate" as std.types.NonEmptyStr }
     },
   ]
 }
 
-test fn the_enrolled_red_population_is_load_bearing() -> ProcessExit {
-  population_is_load_bearing(label: "FloorExpectedRedHeld", ds: supplied_live_join_fixture(), is_kind: fn(h) { match h { FloorExpectedRedHeld => true _ => false } })
+test fn the_enrolled_red_population_is_load_bearing() -> std.process.ProcessExit {
+  population_is_load_bearing(label: "FloorExpectedRedHeld", ds: supplied_live_join_fixture(), is_kind: fn(h) { match h { gunbc.quarantine_probe_disposition.FloorExpectedRedHeld => true _ => false } })
 }
 
-test fn the_route_gap_population_is_load_bearing() -> ProcessExit {
-  population_is_load_bearing(label: "RouteGapHeldNoVerdict", ds: supplied_live_join_fixture(), is_kind: fn(h) { match h { RouteGapHeldNoVerdict => true _ => false } })
+test fn the_route_gap_population_is_load_bearing() -> std.process.ProcessExit {
+  population_is_load_bearing(label: "RouteGapHeldNoVerdict", ds: supplied_live_join_fixture(), is_kind: fn(h) { match h { gunbc.quarantine_probe_disposition.RouteGapHeldNoVerdict => true _ => false } })
 }
 
-test fn the_home_policy_population_is_load_bearing() -> ProcessExit {
+test fn the_home_policy_population_is_load_bearing() -> std.process.ProcessExit {
   population_is_load_bearing(
     label: "NeverRunDeclinedByHomePolicy",
     ds: supplied_live_join_fixture(),
-    is_kind: fn(h) { match h { NeverRunDeclinedByHomePolicy { matched_prefix: _ } => true _ => false } }
+    is_kind: fn(h) { match h { gunbc.quarantine_probe_disposition.NeverRunDeclinedByHomePolicy { matched_prefix: _ } => true _ => false } }
   )
 }
 
-test fn the_outside_gate_population_is_load_bearing() -> ProcessExit {
+test fn the_outside_gate_population_is_load_bearing() -> std.process.ProcessExit {
   population_is_load_bearing(
     label: "NeverRunDeclinedOutsideGate",
     ds: supplied_live_join_fixture(),
-    is_kind: fn(h) { match h { NeverRunDeclinedOutsideGate { module: _, trigger: _ } => true _ => false } }
+    is_kind: fn(h) { match h { gunbc.quarantine_probe_disposition.NeverRunDeclinedOutsideGate { module: _, trigger: _ } => true _ => false } }
   )
 }
 
-test fn every_admitted_probe_row_has_at_least_one_holder() -> ProcessExit {
+test fn every_admitted_probe_row_has_at_least_one_holder() -> std.process.ProcessExit {
   let unheld = zero_holder_rows(ds: supplied_live_join_fixture())
   if length(xs: unheld) == 0 {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    ExitFailure {
+    std.process.ExitFailure {
       code: 1,
       reason: concat(
-        concat("admitted quarantine probe rows held by NO carrier (n=", int_to_decimal_string(value: length(xs: unheld))),
+        concat("admitted quarantine probe rows held by NO carrier (n=", std.integer.int_to_decimal_string(value: length(xs: unheld))),
         concat("): ", first_text(xs: unheld))
       )
     }
   }
 }
 
-fn is_zero_holder_disposition(d: QuarantineProbeDisposition) -> Bool {
+fn is_zero_holder_disposition(d: gunbc.quarantine_probe_disposition.QuarantineProbeDisposition) -> Bool {
   match d {
-    QuarantineProbeNowPassing { identity: _, entry: _, function: _ } => true
-    HeldByExactlyOne { identity: _, holder: _ } => false
-    QuarantineProbeHeldByMoreThanOne { identity: _, holders: _ } => false
+    gunbc.quarantine_probe_disposition.QuarantineProbeNowPassing { identity: _, entry: _, function: _ } => true
+    gunbc.quarantine_probe_disposition.HeldByExactlyOne { identity: _, holder: _ } => false
+    gunbc.quarantine_probe_disposition.QuarantineProbeHeldByMoreThanOne { identity: _, holders: _ } => false
   }
 }
 
-fn zero_holder_rows(ds: List<QuarantineProbeDisposition>) -> List<String> {
-  fold_list(
+fn zero_holder_rows(ds: std.types.List<gunbc.quarantine_probe_disposition.QuarantineProbeDisposition>) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: ds,
-    empty: Empty {},
+    empty: std.algebra.Empty {},
     cons: fn(acc, d) {
       if is_zero_holder_disposition(d: d) {
-        Cons { head: disposition_identity(d: d), tail: acc }
+        std.algebra.Cons { head: disposition_identity(d: d), tail: acc }
       } else {
         acc
       }
@@ -283,15 +243,15 @@ fn zero_holder_rows(ds: List<QuarantineProbeDisposition>) -> List<String> {
   )
 }
 
-fn unheld_admitted_rows(ds: List<QuarantineProbeDisposition>) -> List<String> {
-  fold_list(
+fn unheld_admitted_rows(ds: std.types.List<gunbc.quarantine_probe_disposition.QuarantineProbeDisposition>) -> std.types.List<String> {
+  std.algebra.fold_list(
     xs: ds,
-    empty: Empty {},
+    empty: std.algebra.Empty {},
     cons: fn(acc, d) {
-      if quarantine_probe_disposition_holds(disposition: d) {
+      if gunbc.quarantine_probe_disposition.quarantine_probe_disposition_holds(disposition: d) {
         acc
       } else {
-        Cons {
+        std.algebra.Cons {
           head: concat(unheld_disposition_arm(disposition: d), concat(": ", disposition_identity(d: d))),
           tail: acc
         }
@@ -300,55 +260,55 @@ fn unheld_admitted_rows(ds: List<QuarantineProbeDisposition>) -> List<String> {
   )
 }
 
-fn unheld_disposition_arm(disposition: QuarantineProbeDisposition) -> String {
+fn unheld_disposition_arm(disposition: gunbc.quarantine_probe_disposition.QuarantineProbeDisposition) -> String {
   match disposition {
-    QuarantineProbeNowPassing { identity: _, entry: _, function: _ } => "QuarantineProbeNowPassing"
-    QuarantineProbeHeldByMoreThanOne { identity: _, holders: _ } => "QuarantineProbeHeldByMoreThanOne"
-    HeldByExactlyOne { identity: _, holder: _ } => "HeldByExactlyOne"
+    gunbc.quarantine_probe_disposition.QuarantineProbeNowPassing { identity: _, entry: _, function: _ } => "QuarantineProbeNowPassing"
+    gunbc.quarantine_probe_disposition.QuarantineProbeHeldByMoreThanOne { identity: _, holders: _ } => "QuarantineProbeHeldByMoreThanOne"
+    gunbc.quarantine_probe_disposition.HeldByExactlyOne { identity: _, holder: _ } => "HeldByExactlyOne"
   }
 }
 
-test fn a_fixture_admission_with_no_holder_is_named_by_the_ledger_claim() -> ProcessExit {
-  let one = Cons { head: fixture_disposition(facts: probe_fixture_no_facts()), tail: Empty {} }
+test fn a_fixture_admission_with_no_holder_is_named_by_the_ledger_claim() -> std.process.ProcessExit {
+  let one = std.algebra.Cons { head: fixture_disposition(facts: probe_fixture_no_facts()), tail: std.algebra.Empty {} }
   let expected = concat(probe_fixture_identity(), concat(" @ ", probe_fixture_entry))
-  let two = Cons { head: fixture_disposition(facts: facts_with_two_holders()), tail: Empty {} }
+  let two = std.algebra.Cons { head: fixture_disposition(facts: facts_with_two_holders()), tail: std.algebra.Empty {} }
   match zero_holder_rows(ds: two) {
-    Empty {} =>
+    std.algebra.Empty {} =>
       match unheld_admitted_rows(ds: two) {
-        Cons { head: t, tail: _ } =>
+        std.algebra.Cons { head: t, tail: _ } =>
           match zero_holder_rows(ds: one) {
-            Cons { head: h, tail: z } =>
+            std.algebra.Cons { head: h, tail: z } =>
               match z {
-                Empty {} =>
+                std.algebra.Empty {} =>
                   if h != expected {
-                    ExitFailure { code: 1, reason: concat("the zero-holder row was named wrongly: ", h) }
+                    std.process.ExitFailure { code: 1, reason: concat("the zero-holder row was named wrongly: ", h) }
                   } else {
                     match unheld_admitted_rows(ds: one) {
-                      Cons { head: g, tail: u } =>
+                      std.algebra.Cons { head: g, tail: u } =>
                         match u {
-                          Empty {} =>
+                          std.algebra.Empty {} =>
                             if g == concat("QuarantineProbeNowPassing: ", expected) {
-                              ExitSuccess
+                              std.process.ExitSuccess
                             } else {
-                              ExitFailure {
+                              std.process.ExitFailure {
                                 code: 1,
                                 reason: concat("the ledger projection lost or misplaced the arm tag: ", g)
                               }
                             }
-                          _ => ExitFailure {
+                          _ => std.process.ExitFailure {
                             code: 1,
                             reason: "the ledger projection reported more than one offender for one probe",
                           }
                         }
-                      Empty {} => ExitFailure {
+                      std.algebra.Empty {} => std.process.ExitFailure {
                         code: 1,
                         reason: "the ledger projection did not report the zero-holder probe at all",
                       }
                     }
                   }
-                _ => ExitFailure { code: 1, reason: "the zero-holder fixture produced more than one offender" }
+                _ => std.process.ExitFailure { code: 1, reason: "the zero-holder fixture produced more than one offender" }
               }
-            Empty {} => ExitFailure {
+            std.algebra.Empty {} => std.process.ExitFailure {
               code: 1,
               reason: concat(
                 "an admission with every carrier emptied was NOT reported unheld: ",
@@ -356,43 +316,43 @@ test fn a_fixture_admission_with_no_holder_is_named_by_the_ledger_claim() -> Pro
               )
             }
           }
-        _ => ExitFailure {
+        _ => std.process.ExitFailure {
           code: 1,
           reason: "the ledger projection did not report the double-held probe as an offender"
         }
       }
-    Cons { head: wrong, tail: _ } => ExitFailure {
+    std.algebra.Cons { head: wrong, tail: _ } => std.process.ExitFailure {
       code: 1,
       reason: concat("the zero-holder projection claimed a DOUBLE-held probe has no holder: ", wrong)
     }
   }
 }
 
-fn first_text(xs: List<String>) -> String {
+fn first_text(xs: std.types.List<String>) -> String {
   match xs {
-    Cons { head: h, tail: _ } => h
-    Empty {} => "(none)"
+    std.algebra.Cons { head: h, tail: _ } => h
+    std.algebra.Empty {} => "(none)"
   }
 }
 
-fn disposition_identity(d: QuarantineProbeDisposition) -> String {
+fn disposition_identity(d: gunbc.quarantine_probe_disposition.QuarantineProbeDisposition) -> String {
   match d {
-    QuarantineProbeNowPassing { identity: i, entry: e, function: _ } => concat(i, concat(" @ ", e))
-    QuarantineProbeHeldByMoreThanOne { identity: i, holders: _ } => i
-    HeldByExactlyOne { identity: i, holder: _ } => i
+    gunbc.quarantine_probe_disposition.QuarantineProbeNowPassing { identity: i, entry: e, function: _ } => concat(i, concat(" @ ", e))
+    gunbc.quarantine_probe_disposition.QuarantineProbeHeldByMoreThanOne { identity: i, holders: _ } => i
+    gunbc.quarantine_probe_disposition.HeldByExactlyOne { identity: i, holder: _ } => i
   }
 }
 
-fn probe_no_declines() -> List<QuarantineOutsideGateDecline> {
-  Empty {}
+fn probe_no_declines() -> std.types.List<gunbc.quarantine_outside_gate_decline.QuarantineOutsideGateDecline> {
+  std.algebra.Empty {}
 }
 
 data probe_fixture_module: String = "test.claim.synthetic_quarantine_probe_witness"
 data probe_fixture_entry: String = "dag/test/claim/synthetic_quarantine_probe_witness_test.dag"
 data probe_fixture_function: String = "synthetic_probe_holds"
 
-fn probe_fixture_subject() -> QuarantineProbeSubject {
-  QuarantineProbeSubject {
+fn probe_fixture_subject() -> gunbc.quarantine_probe_disposition.QuarantineProbeSubject {
+  gunbc.quarantine_probe_disposition.QuarantineProbeSubject {
     module: probe_fixture_module,
     entry: probe_fixture_entry,
     function: probe_fixture_function
@@ -400,205 +360,205 @@ fn probe_fixture_subject() -> QuarantineProbeSubject {
 }
 
 fn probe_fixture_identity() -> String {
-  quarantine_probe_identity(module: probe_fixture_module, function: probe_fixture_function)
+  gunbc.quarantine_probe_disposition.quarantine_probe_identity(module: probe_fixture_module, function: probe_fixture_function)
 }
 
-fn probe_fixture_no_facts() -> QuarantineProbeHoldingFacts {
-  QuarantineProbeHoldingFacts {
-    expected_red_roster: Empty {},
-    route_gap_roster: Empty {},
-    home_prefixes: Empty {},
-    live_tree_declined_entries: Empty {},
-    path_exclusion_substrings: Empty {},
+fn probe_fixture_no_facts() -> gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+  gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+    expected_red_roster: std.algebra.Empty {},
+    route_gap_roster: std.algebra.Empty {},
+    home_prefixes: std.algebra.Empty {},
+    live_tree_declined_entries: std.algebra.Empty {},
+    path_exclusion_substrings: std.algebra.Empty {},
     outside_gate_declines: probe_no_declines(),
     gate_admits: fn(m) { false }
   }
 }
 
-fn facts_with_expected_red() -> QuarantineProbeHoldingFacts {
-  QuarantineProbeHoldingFacts {
-    expected_red_roster: Cons { head: probe_fixture_identity(), tail: Empty {} },
-    route_gap_roster: Empty {},
-    home_prefixes: Empty {},
-    live_tree_declined_entries: Empty {},
-    path_exclusion_substrings: Empty {},
+fn facts_with_expected_red() -> gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+  gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+    expected_red_roster: std.algebra.Cons { head: probe_fixture_identity(), tail: std.algebra.Empty {} },
+    route_gap_roster: std.algebra.Empty {},
+    home_prefixes: std.algebra.Empty {},
+    live_tree_declined_entries: std.algebra.Empty {},
+    path_exclusion_substrings: std.algebra.Empty {},
     outside_gate_declines: probe_no_declines(),
     gate_admits: fn(m) { false }
   }
 }
 
-fn facts_with_route_gap() -> QuarantineProbeHoldingFacts {
-  QuarantineProbeHoldingFacts {
-    expected_red_roster: Empty {},
-    route_gap_roster: Cons { head: probe_fixture_identity(), tail: Empty {} },
-    home_prefixes: Empty {},
-    live_tree_declined_entries: Empty {},
-    path_exclusion_substrings: Empty {},
+fn facts_with_route_gap() -> gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+  gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+    expected_red_roster: std.algebra.Empty {},
+    route_gap_roster: std.algebra.Cons { head: probe_fixture_identity(), tail: std.algebra.Empty {} },
+    home_prefixes: std.algebra.Empty {},
+    live_tree_declined_entries: std.algebra.Empty {},
+    path_exclusion_substrings: std.algebra.Empty {},
     outside_gate_declines: probe_no_declines(),
     gate_admits: fn(m) { false }
   }
 }
 
-fn facts_with_home_prefix() -> QuarantineProbeHoldingFacts {
-  QuarantineProbeHoldingFacts {
-    expected_red_roster: Empty {},
-    route_gap_roster: Empty {},
-    home_prefixes: Cons { head: "test.claim.synthetic_", tail: Empty {} },
-    live_tree_declined_entries: Empty {},
-    path_exclusion_substrings: Empty {},
+fn facts_with_home_prefix() -> gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+  gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+    expected_red_roster: std.algebra.Empty {},
+    route_gap_roster: std.algebra.Empty {},
+    home_prefixes: std.algebra.Cons { head: "test.claim.synthetic_", tail: std.algebra.Empty {} },
+    live_tree_declined_entries: std.algebra.Empty {},
+    path_exclusion_substrings: std.algebra.Empty {},
     outside_gate_declines: probe_no_declines(),
     gate_admits: fn(m) { false }
   }
 }
 
-fn facts_with_live_tree_decline() -> QuarantineProbeHoldingFacts {
-  QuarantineProbeHoldingFacts {
-    expected_red_roster: Empty {},
-    route_gap_roster: Empty {},
-    home_prefixes: Empty {},
-    live_tree_declined_entries: Cons { head: probe_fixture_entry, tail: Empty {} },
-    path_exclusion_substrings: Empty {},
+fn facts_with_live_tree_decline() -> gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+  gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+    expected_red_roster: std.algebra.Empty {},
+    route_gap_roster: std.algebra.Empty {},
+    home_prefixes: std.algebra.Empty {},
+    live_tree_declined_entries: std.algebra.Cons { head: probe_fixture_entry, tail: std.algebra.Empty {} },
+    path_exclusion_substrings: std.algebra.Empty {},
     outside_gate_declines: probe_no_declines(),
     gate_admits: fn(m) { false }
   }
 }
 
-fn facts_with_path_exclusion() -> QuarantineProbeHoldingFacts {
-  QuarantineProbeHoldingFacts {
-    expected_red_roster: Empty {},
-    route_gap_roster: Empty {},
-    home_prefixes: Empty {},
-    live_tree_declined_entries: Empty {},
-    path_exclusion_substrings: Cons { head: "test/claim/synthetic_", tail: Empty {} },
+fn facts_with_path_exclusion() -> gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+  gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+    expected_red_roster: std.algebra.Empty {},
+    route_gap_roster: std.algebra.Empty {},
+    home_prefixes: std.algebra.Empty {},
+    live_tree_declined_entries: std.algebra.Empty {},
+    path_exclusion_substrings: std.algebra.Cons { head: "test/claim/synthetic_", tail: std.algebra.Empty {} },
     outside_gate_declines: probe_no_declines(),
     gate_admits: fn(m) { false }
   }
 }
 
-fn facts_with_two_holders() -> QuarantineProbeHoldingFacts {
-  QuarantineProbeHoldingFacts {
-    expected_red_roster: Cons { head: probe_fixture_identity(), tail: Empty {} },
-    route_gap_roster: Cons { head: probe_fixture_identity(), tail: Empty {} },
-    home_prefixes: Empty {},
-    live_tree_declined_entries: Empty {},
-    path_exclusion_substrings: Empty {},
+fn facts_with_two_holders() -> gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+  gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+    expected_red_roster: std.algebra.Cons { head: probe_fixture_identity(), tail: std.algebra.Empty {} },
+    route_gap_roster: std.algebra.Cons { head: probe_fixture_identity(), tail: std.algebra.Empty {} },
+    home_prefixes: std.algebra.Empty {},
+    live_tree_declined_entries: std.algebra.Empty {},
+    path_exclusion_substrings: std.algebra.Empty {},
     outside_gate_declines: probe_no_declines(),
     gate_admits: fn(m) { false }
   }
 }
 
-fn disposition_is_held_by(disposition: QuarantineProbeDisposition, expected: QuarantineProbeHolder) -> Bool {
+fn disposition_is_held_by(disposition: gunbc.quarantine_probe_disposition.QuarantineProbeDisposition, expected: gunbc.quarantine_probe_disposition.QuarantineProbeHolder) -> Bool {
   match disposition {
-    HeldByExactlyOne { identity: i, holder: h } => quarantine_probe_holder_eq(a: h, b: expected)
-    QuarantineProbeNowPassing { identity: i, entry: e, function: f } => false
-    QuarantineProbeHeldByMoreThanOne { identity: i, holders: hs } => false
+    gunbc.quarantine_probe_disposition.HeldByExactlyOne { identity: i, holder: h } => quarantine_probe_holder_eq(a: h, b: expected)
+    gunbc.quarantine_probe_disposition.QuarantineProbeNowPassing { identity: i, entry: e, function: f } => false
+    gunbc.quarantine_probe_disposition.QuarantineProbeHeldByMoreThanOne { identity: i, holders: hs } => false
   }
 }
 
-fn quarantine_probe_holder_eq(a: QuarantineProbeHolder, b: QuarantineProbeHolder) -> Bool {
+fn quarantine_probe_holder_eq(a: gunbc.quarantine_probe_disposition.QuarantineProbeHolder, b: gunbc.quarantine_probe_disposition.QuarantineProbeHolder) -> Bool {
   match a {
-    FloorExpectedRedHeld => match b {
-      FloorExpectedRedHeld => true
+    gunbc.quarantine_probe_disposition.FloorExpectedRedHeld => match b {
+      gunbc.quarantine_probe_disposition.FloorExpectedRedHeld => true
       _ => false
     }
-    RouteGapHeldNoVerdict => match b {
-      RouteGapHeldNoVerdict => true
+    gunbc.quarantine_probe_disposition.RouteGapHeldNoVerdict => match b {
+      gunbc.quarantine_probe_disposition.RouteGapHeldNoVerdict => true
       _ => false
     }
-    NeverRunDeclinedByHomePolicy { matched_prefix: pa } => match b {
-      NeverRunDeclinedByHomePolicy { matched_prefix: pb } => pa == pb
+    gunbc.quarantine_probe_disposition.NeverRunDeclinedByHomePolicy { matched_prefix: pa } => match b {
+      gunbc.quarantine_probe_disposition.NeverRunDeclinedByHomePolicy { matched_prefix: pb } => pa == pb
       _ => false
     }
-    NeverRunDeclinedByLiveTreeRead { entry: ea } => match b {
-      NeverRunDeclinedByLiveTreeRead { entry: eb } => ea == eb
+    gunbc.quarantine_probe_disposition.NeverRunDeclinedByLiveTreeRead { entry: ea } => match b {
+      gunbc.quarantine_probe_disposition.NeverRunDeclinedByLiveTreeRead { entry: eb } => ea == eb
       _ => false
     }
-    NeverRunPathExcluded { matched_substring: sa } => match b {
-      NeverRunPathExcluded { matched_substring: sb } => sa == sb
+    gunbc.quarantine_probe_disposition.NeverRunPathExcluded { matched_substring: sa } => match b {
+      gunbc.quarantine_probe_disposition.NeverRunPathExcluded { matched_substring: sb } => sa == sb
       _ => false
     }
-    NeverRunDeclinedOutsideGate { module: ma, trigger: ta } => match b {
-      NeverRunDeclinedOutsideGate { module: mb, trigger: tb } => ma == mb && (ta as String) == (tb as String)
+    gunbc.quarantine_probe_disposition.NeverRunDeclinedOutsideGate { module: ma, trigger: ta } => match b {
+      gunbc.quarantine_probe_disposition.NeverRunDeclinedOutsideGate { module: mb, trigger: tb } => ma == mb && (ta as String) == (tb as String)
       _ => false
     }
   }
 }
 
-fn disposition_is_now_passing(disposition: QuarantineProbeDisposition) -> Bool {
+fn disposition_is_now_passing(disposition: gunbc.quarantine_probe_disposition.QuarantineProbeDisposition) -> Bool {
   match disposition {
-    HeldByExactlyOne { identity: i, holder: h } => false
-    QuarantineProbeNowPassing { identity: i, entry: e, function: f } => i == probe_fixture_identity()
-    QuarantineProbeHeldByMoreThanOne { identity: i, holders: hs } => false
+    gunbc.quarantine_probe_disposition.HeldByExactlyOne { identity: i, holder: h } => false
+    gunbc.quarantine_probe_disposition.QuarantineProbeNowPassing { identity: i, entry: e, function: f } => i == probe_fixture_identity()
+    gunbc.quarantine_probe_disposition.QuarantineProbeHeldByMoreThanOne { identity: i, holders: hs } => false
   }
 }
 
-fn disposition_is_held_by_more_than_one(disposition: QuarantineProbeDisposition) -> Bool {
+fn disposition_is_held_by_more_than_one(disposition: gunbc.quarantine_probe_disposition.QuarantineProbeDisposition) -> Bool {
   match disposition {
-    HeldByExactlyOne { identity: i, holder: h } => false
-    QuarantineProbeNowPassing { identity: i, entry: e, function: f } => false
-    QuarantineProbeHeldByMoreThanOne { identity: i, holders: hs } => true
+    gunbc.quarantine_probe_disposition.HeldByExactlyOne { identity: i, holder: h } => false
+    gunbc.quarantine_probe_disposition.QuarantineProbeNowPassing { identity: i, entry: e, function: f } => false
+    gunbc.quarantine_probe_disposition.QuarantineProbeHeldByMoreThanOne { identity: i, holders: hs } => true
   }
 }
 
-fn fixture_disposition(facts: QuarantineProbeHoldingFacts) -> QuarantineProbeDisposition {
-  quarantine_probe_disposition(subject: probe_fixture_subject(), facts: facts)
+fn fixture_disposition(facts: gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts) -> gunbc.quarantine_probe_disposition.QuarantineProbeDisposition {
+  gunbc.quarantine_probe_disposition.quarantine_probe_disposition(subject: probe_fixture_subject(), facts: facts)
 }
 
 test fn each_holder_alone_derives_exactly_one_disposition() -> Bool {
-  disposition_is_held_by(disposition: fixture_disposition(facts: facts_with_expected_red()), expected: FloorExpectedRedHeld {})
-    && disposition_is_held_by(disposition: fixture_disposition(facts: facts_with_route_gap()), expected: RouteGapHeldNoVerdict {})
+  disposition_is_held_by(disposition: fixture_disposition(facts: facts_with_expected_red()), expected: gunbc.quarantine_probe_disposition.FloorExpectedRedHeld {})
+    && disposition_is_held_by(disposition: fixture_disposition(facts: facts_with_route_gap()), expected: gunbc.quarantine_probe_disposition.RouteGapHeldNoVerdict {})
     && disposition_is_held_by(
       disposition: fixture_disposition(facts: facts_with_home_prefix()),
-      expected: NeverRunDeclinedByHomePolicy { matched_prefix: "test.claim.synthetic_" }
+      expected: gunbc.quarantine_probe_disposition.NeverRunDeclinedByHomePolicy { matched_prefix: "test.claim.synthetic_" }
     )
     && disposition_is_held_by(
       disposition: fixture_disposition(facts: facts_with_live_tree_decline()),
-      expected: NeverRunDeclinedByLiveTreeRead { entry: probe_fixture_entry }
+      expected: gunbc.quarantine_probe_disposition.NeverRunDeclinedByLiveTreeRead { entry: probe_fixture_entry }
     )
     && disposition_is_held_by(
       disposition: fixture_disposition(facts: facts_with_path_exclusion()),
-      expected: NeverRunPathExcluded { matched_substring: "test/claim/synthetic_" }
+      expected: gunbc.quarantine_probe_disposition.NeverRunPathExcluded { matched_substring: "test/claim/synthetic_" }
     )
 }
 
 test fn a_probe_held_by_nothing_is_an_alarm_and_does_not_hold() -> Bool {
   disposition_is_now_passing(disposition: fixture_disposition(facts: probe_fixture_no_facts()))
-    && !quarantine_probe_disposition_holds(disposition: fixture_disposition(facts: probe_fixture_no_facts()))
-    && !quarantine_probe_dispositions_all_hold(
-      subjects: Cons { head: probe_fixture_subject(), tail: Empty {} },
+    && !gunbc.quarantine_probe_disposition.quarantine_probe_disposition_holds(disposition: fixture_disposition(facts: probe_fixture_no_facts()))
+    && !gunbc.quarantine_probe_disposition.quarantine_probe_dispositions_all_hold(
+      subjects: std.algebra.Cons { head: probe_fixture_subject(), tail: std.algebra.Empty {} },
       facts: probe_fixture_no_facts()
     )
 }
 
 test fn a_probe_held_by_two_mechanisms_refuses() -> Bool {
   disposition_is_held_by_more_than_one(disposition: fixture_disposition(facts: facts_with_two_holders()))
-    && !quarantine_probe_disposition_holds(disposition: fixture_disposition(facts: facts_with_two_holders()))
+    && !gunbc.quarantine_probe_disposition.quarantine_probe_disposition_holds(disposition: fixture_disposition(facts: facts_with_two_holders()))
 }
 
 test fn a_roster_row_that_merely_contains_the_identity_does_not_hold_it() -> Bool {
-  let near_miss = QuarantineProbeHoldingFacts {
-    expected_red_roster: Cons { head: concat(probe_fixture_identity(), "_extra"), tail: Empty {} },
-    route_gap_roster: Empty {},
-    home_prefixes: Empty {},
-    live_tree_declined_entries: Empty {},
-    path_exclusion_substrings: Empty {},
+  let near_miss = gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+    expected_red_roster: std.algebra.Cons { head: concat(probe_fixture_identity(), "_extra"), tail: std.algebra.Empty {} },
+    route_gap_roster: std.algebra.Empty {},
+    home_prefixes: std.algebra.Empty {},
+    live_tree_declined_entries: std.algebra.Empty {},
+    path_exclusion_substrings: std.algebra.Empty {},
     outside_gate_declines: probe_no_declines(),
     gate_admits: fn(m) { false }
   }
   disposition_is_now_passing(disposition: fixture_disposition(facts: near_miss))
-    && disposition_is_held_by(disposition: fixture_disposition(facts: facts_with_expected_red()), expected: FloorExpectedRedHeld {})
+    && disposition_is_held_by(disposition: fixture_disposition(facts: facts_with_expected_red()), expected: gunbc.quarantine_probe_disposition.FloorExpectedRedHeld {})
 }
 
 test fn a_live_tree_specimen_is_held_by_its_expected_red_verdict() -> Bool {
   let facts = live_quarantine_probe_facts()
-  let subject = QuarantineProbeSubject {
+  let subject = gunbc.quarantine_probe_disposition.QuarantineProbeSubject {
     module: "test.claim.declared_type_inhabitance_direct_call_witness",
     entry: "dag/test/claim/declared_type_inhabitance_direct_call_witness.dag",
     function: "w_a_branded_product_refinement_at_an_unrelated_product_formal_still_refuses"
   }
   disposition_is_held_by(
-    disposition: quarantine_probe_disposition(subject: subject, facts: facts),
-    expected: FloorExpectedRedHeld {}
+    disposition: gunbc.quarantine_probe_disposition.quarantine_probe_disposition(subject: subject, facts: facts),
+    expected: gunbc.quarantine_probe_disposition.FloorExpectedRedHeld {}
   )
 }
 
@@ -607,23 +567,23 @@ test fn the_live_tree_declaration_read_discriminates() -> Bool {
     && !entry_declares_reads_live_tree_for_selection(entry: "dag/test/claim/method_arg_declared_contract_witness.dag")
 }
 
-fn probe_fixture_outside_gate_row() -> List<QuarantineOutsideGateDecline> {
+fn probe_fixture_outside_gate_row() -> std.types.List<gunbc.quarantine_outside_gate_decline.QuarantineOutsideGateDecline> {
   [
-    QuarantineOutsideGateDecline {
+    gunbc.quarantine_outside_gate_decline.QuarantineOutsideGateDecline {
       module: probe_fixture_module,
       function: probe_fixture_function,
-      trigger: "fixture: its module entering the required gate" as NonEmptyStr
+      trigger: "fixture: its module entering the required gate" as std.types.NonEmptyStr
     },
   ]
 }
 
-fn facts_with_outside_gate(gate_admits_fixture: Bool) -> QuarantineProbeHoldingFacts {
-  QuarantineProbeHoldingFacts {
-    expected_red_roster: Empty {},
-    route_gap_roster: Empty {},
-    home_prefixes: Empty {},
-    live_tree_declined_entries: Empty {},
-    path_exclusion_substrings: Empty {},
+fn facts_with_outside_gate(gate_admits_fixture: Bool) -> gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+  gunbc.quarantine_probe_disposition.QuarantineProbeHoldingFacts {
+    expected_red_roster: std.algebra.Empty {},
+    route_gap_roster: std.algebra.Empty {},
+    home_prefixes: std.algebra.Empty {},
+    live_tree_declined_entries: std.algebra.Empty {},
+    path_exclusion_substrings: std.algebra.Empty {},
     outside_gate_declines: probe_fixture_outside_gate_row(),
     gate_admits: fn(m) { gate_admits_fixture && m == probe_fixture_module }
   }
@@ -633,9 +593,9 @@ test fn an_outside_gate_row_holds_only_while_the_gate_refuses_the_module_and_onl
   let outside = fixture_disposition(facts: facts_with_outside_gate(gate_admits_fixture: false))
   let inside = fixture_disposition(facts: facts_with_outside_gate(gate_admits_fixture: true))
   (match outside {
-    HeldByExactlyOne { identity: _, holder: h } =>
-      (match h { NeverRunDeclinedOutsideGate { module: m, trigger: _ } => m == probe_fixture_module  _ => false })
-        && (match quarantine_probe_verification_standing(holder: h) { WitnessNeverRuns => true  _ => false })
+    gunbc.quarantine_probe_disposition.HeldByExactlyOne { identity: _, holder: h } =>
+      (match h { gunbc.quarantine_probe_disposition.NeverRunDeclinedOutsideGate { module: m, trigger: _ } => m == probe_fixture_module  _ => false })
+        && (match gunbc.quarantine_probe_disposition.quarantine_probe_verification_standing(holder: h) { gunbc.quarantine_probe_disposition.WitnessNeverRuns => true  _ => false })
     _ => false
   })
     && disposition_is_now_passing(disposition: inside)

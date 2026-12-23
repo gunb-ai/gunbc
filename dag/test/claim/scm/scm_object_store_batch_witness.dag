@@ -1,23 +1,11 @@
 module test.claim.scm.scm_object_store_batch_witness
 
-import std.types { Bool, String, Int, List }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.scm.worktree_inventory { worktree_changes_parse, WorktreeChange, WorktreeBind, WorktreeDelete }
-import gunbc.scm.object_store {
-  ObjectStore, ObjectId, object_id_eq, empty_store,
-  AuthoredSourceObjectRef,
-  store_authored_source, SourceStored, SourceLocatorCollision,
-  store_authored_sources_batch, SourcesBatched, SourceBatchCollision,
-  authored_source_target_of,
-  CorpusManifestEntry,
-  empty_path_unique_entries, path_unique_with_path_bound, path_unique_with_path_removed, path_unique_entry_list,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-type IdAtAcc { i: Int, found: ObjectId? }
+type IdAtAcc { i: Int, found: gunbc.scm.object_store.ObjectId? }
 
-fn id_at(sources: List<AuthoredSourceObjectRef>, index: Int) -> ObjectId? {
+fn id_at(sources: std.types.List<gunbc.scm.object_store.AuthoredSourceObjectRef>, index: Int) -> gunbc.scm.object_store.ObjectId? {
   fold(sources, init: IdAtAcc { i: 0, found: none }, f: fn(acc, s) {
     IdAtAcc {
       i: acc.i + 1,
@@ -26,25 +14,25 @@ fn id_at(sources: List<AuthoredSourceObjectRef>, index: Int) -> ObjectId? {
   }).found
 }
 
-fn stored_ref(text: String) -> AuthoredSourceObjectRef? {
-  match store_authored_source(store: empty_store(), text: text) {
-    SourceStored { store: _, source } => Present { value: source }
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } => none
+fn stored_ref(text: String) -> gunbc.scm.object_store.AuthoredSourceObjectRef? {
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: text) {
+    gunbc.scm.object_store.SourceStored { store: _, source } => Present { value: source }
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => none
   }
 }
 
 test fn the_batch_stores_duplicate_bytes_once_but_answers_every_input() -> Bool {
-  match store_authored_sources_batch(store: empty_store(), texts: ["alpha", "beta", "alpha"]) {
-    SourceBatchCollision { identity: _ } => false
-    SourcesBatched { store, sources } =>
+  match gunbc.scm.object_store.store_authored_sources_batch(store: gunbc.scm.object_store.empty_store(), texts: ["alpha", "beta", "alpha"]) {
+    gunbc.scm.object_store.SourceBatchCollision { identity: _ } => false
+    gunbc.scm.object_store.SourcesBatched { store, sources } =>
       count(sources) == 3 && count(store.objects) == 2
   }
 }
 
 test fn the_batch_aligns_each_reference_to_its_own_input() -> Bool {
-  match store_authored_sources_batch(store: empty_store(), texts: ["alpha", "beta", "alpha"]) {
-    SourceBatchCollision { identity: _ } => false
-    SourcesBatched { store: _, sources } =>
+  match gunbc.scm.object_store.store_authored_sources_batch(store: gunbc.scm.object_store.empty_store(), texts: ["alpha", "beta", "alpha"]) {
+    gunbc.scm.object_store.SourceBatchCollision { identity: _ } => false
+    gunbc.scm.object_store.SourcesBatched { store: _, sources } =>
       match id_at(sources: sources, index: 0) {
         Absent => false
         Present { value: first } =>
@@ -54,8 +42,8 @@ test fn the_batch_aligns_each_reference_to_its_own_input() -> Bool {
               match id_at(sources: sources, index: 2) {
                 Absent => false
                 Present { value: third } =>
-                  object_id_eq(left: first, right: third)
-                    && !object_id_eq(left: first, right: second)
+                  gunbc.scm.object_store.object_id_eq(left: first, right: third)
+                    && !gunbc.scm.object_store.object_id_eq(left: first, right: second)
               }
           }
       }
@@ -63,17 +51,17 @@ test fn the_batch_aligns_each_reference_to_its_own_input() -> Bool {
 }
 
 test fn content_already_in_the_store_dedupes_to_the_held_object() -> Bool {
-  match store_authored_source(store: empty_store(), text: "alpha") {
-    SourceLocatorCollision { identity: _, existing: _, incoming: _ } => false
-    SourceStored { store: seeded, source: first } =>
-      match store_authored_sources_batch(store: seeded, texts: ["alpha", "beta"]) {
-        SourceBatchCollision { identity: _ } => false
-        SourcesBatched { store, sources } =>
+  match gunbc.scm.object_store.store_authored_source(store: gunbc.scm.object_store.empty_store(), text: "alpha") {
+    gunbc.scm.object_store.SourceLocatorCollision { identity: _, existing: _, incoming: _ } => false
+    gunbc.scm.object_store.SourceStored { store: seeded, source: first } =>
+      match gunbc.scm.object_store.store_authored_sources_batch(store: seeded, texts: ["alpha", "beta"]) {
+        gunbc.scm.object_store.SourceBatchCollision { identity: _ } => false
+        gunbc.scm.object_store.SourcesBatched { store, sources } =>
           count(store.objects) == 2
             && count(sources) == 2
             && match id_at(sources: sources, index: 0) {
               Absent => false
-              Present { value: id } => object_id_eq(left: id, right: first.locator)
+              Present { value: id } => gunbc.scm.object_store.object_id_eq(left: id, right: first.locator)
             }
       }
   }
@@ -86,29 +74,29 @@ test fn a_removal_drops_exactly_the_named_path() -> Bool {
       match stored_ref(text: "B") {
         Absent => false
         Present { value: ref_b } => {
-          let unique = path_unique_with_path_bound(
-            unique: path_unique_with_path_bound(
-              unique: empty_path_unique_entries(),
+          let unique = gunbc.scm.object_store.path_unique_with_path_bound(
+            unique: gunbc.scm.object_store.path_unique_with_path_bound(
+              unique: gunbc.scm.object_store.empty_path_unique_entries(),
               path: "a.dag",
-              source: authored_source_target_of(reference: ref_a),
+              source: gunbc.scm.object_store.authored_source_target_of(reference: ref_a),
             ),
             path: "b.dag",
-            source: authored_source_target_of(reference: ref_b),
+            source: gunbc.scm.object_store.authored_source_target_of(reference: ref_b),
           )
-          let removed = path_unique_with_path_removed(unique: unique, path: "a.dag")
-          let paths = path_unique_entry_list(unique: removed) |> map(e => e.path as String)
+          let removed = gunbc.scm.object_store.path_unique_with_path_removed(unique: unique, path: "a.dag")
+          let paths = gunbc.scm.object_store.path_unique_entry_list(unique: removed) |> map(e => e.path as String)
           count(paths) == 1 && holds_path(paths: paths, path: "b.dag") && !holds_path(paths: paths, path: "a.dag")
         }
       }
   }
 }
 
-fn holds_path(paths: List<String>, path: String) -> Bool {
+fn holds_path(paths: std.types.List<String>, path: String) -> Bool {
   fold(paths, init: false, f: fn(found, p) { found || p == path })
 }
 
 test fn the_changes_parse_binds_modifies_deletes_and_decomposes_renames() -> Bool {
-  let changes = worktree_changes_parse(stdout_nul: "M\0dag/a.dag\0D\0dag/b.dag\0R100\0dag/old.dag\0dag/new.dag\0")
+  let changes = gunbc.scm.worktree_inventory.worktree_changes_parse(stdout_nul: "M\0dag/a.dag\0D\0dag/b.dag\0R100\0dag/old.dag\0dag/new.dag\0")
   count(changes) == 4
     && change_present(changes: changes, want: "bind", path: "dag/a.dag")
     && change_present(changes: changes, want: "delete", path: "dag/b.dag")
@@ -116,11 +104,11 @@ test fn the_changes_parse_binds_modifies_deletes_and_decomposes_renames() -> Boo
     && change_present(changes: changes, want: "bind", path: "dag/new.dag")
 }
 
-fn change_present(changes: List<WorktreeChange>, want: String, path: String) -> Bool {
+fn change_present(changes: std.types.List<gunbc.scm.worktree_inventory.WorktreeChange>, want: String, path: String) -> Bool {
   fold(changes, init: false, f: fn(found, c) {
     found || match c {
-      WorktreeBind { path: p } => want == "bind" && (p as String) == path
-      WorktreeDelete { path: p } => want == "delete" && (p as String) == path
+      gunbc.scm.worktree_inventory.WorktreeBind { path: p } => want == "bind" && (p as String) == path
+      gunbc.scm.worktree_inventory.WorktreeDelete { path: p } => want == "delete" && (p as String) == path
     }
   })
 }

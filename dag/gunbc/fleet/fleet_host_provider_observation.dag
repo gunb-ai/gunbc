@@ -1,20 +1,14 @@
 module gunbc.fleet.fleet_host_provider_observation
 
-import std.optional { Absent, Present }
-import std.decl_ref { DeclarationRef }
-import gunbc.machine_intake.subject { UnitIdentityInputs, ProviderResource }
-import gunbc.fleet.fleet_host_backing { ProviderResourceBinding, ProviderResourceAcquired, ProviderResourceAwaited }
-import gunbc.fleet.hetzner_cloud_acquisition { HetznerGuestBinding }
-import product.supplier.hetzner { hetzner_provider_ref }
 
-fn provider_resource_unit_identity_inputs(provider: DeclarationRef, binding: ProviderResourceBinding) -> UnitIdentityInputs {
+fn provider_resource_unit_identity_inputs(provider: std.decl_ref.DeclarationRef, binding: gunbc.fleet.fleet_host_backing.ProviderResourceBinding) -> gunbc.machine_intake.subject.UnitIdentityInputs {
   match binding {
-    ProviderResourceAcquired { acquisition: acquisition } =>
-      ProviderResource { provider: provider, acquisition: Present { value: acquisition } }
-    ProviderResourceAwaited { read_obligation: _ } =>
-      ProviderResource { provider: provider, acquisition: Absent }
+    gunbc.fleet.fleet_host_backing.ProviderResourceAcquired { acquisition: acquisition } =>
+      gunbc.machine_intake.subject.ProviderResource { provider: provider, acquisition: std.optional.Present { value: acquisition } }
+    gunbc.fleet.fleet_host_backing.ProviderResourceAwaited { read_obligation: _ } =>
+      gunbc.machine_intake.subject.ProviderResource { provider: provider, acquisition: std.optional.Absent }
   }
 }
 
-fn hetzner_guest_unit_identity_inputs(guest: HetznerGuestBinding) -> UnitIdentityInputs =
-  provider_resource_unit_identity_inputs(provider: hetzner_provider_ref(), binding: guest.binding)
+fn hetzner_guest_unit_identity_inputs(guest: gunbc.fleet.hetzner_cloud_acquisition.HetznerGuestBinding) -> gunbc.machine_intake.subject.UnitIdentityInputs =
+  provider_resource_unit_identity_inputs(provider: product.supplier.hetzner.hetzner_provider_ref(), binding: guest.binding)

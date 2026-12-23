@@ -1,28 +1,13 @@
 module test.claim.interpreted_serve_subject_binding_witness
 
-import gunbc.instruments.interpreted_serve_parity_probe {
-  subject_spec, SubjectSpec, interpreted_serve_probe_subject_of,
-  interpreted_serve_probe_subject_binding_rows,
-  interpreted_serve_probe_bound_subject_paths,
-  interpreted_serve_probe_subject_refusal,
-  interpreted_serve_probe_disposition_rows,
-  interpreted_serve_parity_roadmap_entry,
-  canned_binding_rows,
-}
-import gunbc.roadmap.roadmap_serve { roadmap_serve_route_specs, RoadmapServeHandler }
-import extdeps.http.server { ServedRouteSpec }
-import std.algebra { Cons, Empty, length, list_at_optional, string_contains }
-import std.optional { Optional, Present, Absent }
-import std.types { String, Bool, Int, List }
-
-fn probe_spec(template: String) -> Optional<SubjectSpec> {
-  subject_spec(template: template)
+fn probe_spec(template: String) -> std.optional.Optional<gunbc.instruments.interpreted_serve_parity_probe.SubjectSpec> {
+  gunbc.instruments.interpreted_serve_parity_probe.subject_spec(template: template)
 }
 
-fn first_subject_template(specs: List<ServedRouteSpec<RoadmapServeHandler>>) -> String {
+fn first_subject_template(specs: std.types.List<extdeps.http.server.ServedRouteSpec<gunbc.roadmap.roadmap_serve.RoadmapServeHandler>>) -> String {
   match specs {
-    Empty => ""
-    Cons { head: spec, tail: rest } =>
+    std.algebra.Empty => ""
+    std.algebra.Cons { head: spec, tail: rest } =>
       if optional_present(probe_spec(template: spec.raw)) {
         spec.raw
       } else {
@@ -31,15 +16,15 @@ fn first_subject_template(specs: List<ServedRouteSpec<RoadmapServeHandler>>) -> 
   }
 }
 
-fn optional_present(only: Optional<SubjectSpec>) -> Bool {
+fn optional_present(only: std.optional.Optional<gunbc.instruments.interpreted_serve_parity_probe.SubjectSpec>) -> Bool {
   match only {
-    Present { value: _ } => true
-    Absent => false
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn bound_over(template: String, body: String) -> Optional<String> {
-  interpreted_serve_probe_subject_of(template: template, body: body)
+fn bound_over(template: String, body: String) -> std.optional.Optional<String> {
+  gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_subject_of(template: template, body: body)
 }
 
 fn unmounted_request() -> String {
@@ -51,7 +36,7 @@ fn served_body(key: String, subject: String) -> String {
 }
 
 fn refusal_for(template: String) -> String {
-  interpreted_serve_probe_subject_refusal(template: template)
+  gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_subject_refusal(template: template)
 }
 
 fn row_of(template: String, path: String) -> String {
@@ -59,11 +44,11 @@ fn row_of(template: String, path: String) -> String {
 }
 
 fn rows_over(
-  templates: List<String>,
-  requests: List<String>,
-  answers: List<String>
-) -> List<String> {
-  interpreted_serve_probe_subject_binding_rows(
+  templates: std.types.List<String>,
+  requests: std.types.List<String>,
+  answers: std.types.List<String>
+) -> std.types.List<String> {
+  gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_subject_binding_rows(
     templates: templates,
     requests: requests,
     answers: answers
@@ -71,54 +56,54 @@ fn rows_over(
 }
 
 fn paths_over(
-  templates: List<String>,
-  requests: List<String>,
-  answers: List<String>
-) -> List<String> {
-  interpreted_serve_probe_bound_subject_paths(
+  templates: std.types.List<String>,
+  requests: std.types.List<String>,
+  answers: std.types.List<String>
+) -> std.types.List<String> {
+  gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_bound_subject_paths(
     templates: templates,
     requests: requests,
     answers: answers
   )
 }
 
-fn row_at(rows: List<String>, index: Int) -> String {
-  match list_at_optional(xs: rows, index: index) {
-    Present { value: row } => row
-    Absent => "(no row at this index)"
+fn row_at(rows: std.types.List<String>, index: Int) -> String {
+  match std.algebra.list_at_optional(xs: rows, index: index) {
+    std.optional.Present { value: row } => row
+    std.optional.Absent => "(no row at this index)"
   }
 }
 
-fn path_at(paths: List<String>, index: Int) -> String {
-  match list_at_optional(xs: paths, index: index) {
-    Present { value: path } => path
-    Absent => "(no path at this index)"
+fn path_at(paths: std.types.List<String>, index: Int) -> String {
+  match std.algebra.list_at_optional(xs: paths, index: index) {
+    std.optional.Present { value: path } => path
+    std.optional.Absent => "(no path at this index)"
   }
 }
 
 test fn the_mounted_table_carries_a_case_the_reader_has_a_subject_spec_for() -> Bool {
-  first_subject_template(specs: roadmap_serve_route_specs()) != ""
+  first_subject_template(specs: gunbc.roadmap.roadmap_serve.roadmap_serve_route_specs()) != ""
 }
 
 test fn one_row_earns_a_row_and_no_path_in_the_same_pass() -> Bool {
-  let template = first_subject_template(specs: roadmap_serve_route_specs())
+  let template = first_subject_template(specs: gunbc.roadmap.roadmap_serve.roadmap_serve_route_specs())
   let rows = rows_over(templates: [template], requests: [], answers: [])
   rows == [row_of(template: template, path: "")]
     && paths_over(templates: [template], requests: [], answers: []) == []
 }
 
 test fn a_subject_read_from_the_served_document_binds_one_row_and_one_path() -> Bool {
-  let template = first_subject_template(specs: roadmap_serve_route_specs())
+  let template = first_subject_template(specs: gunbc.roadmap.roadmap_serve.roadmap_serve_route_specs())
   match probe_spec(template: template) {
-    Absent => false
-    Present { value: spec } =>
+    std.optional.Absent => false
+    std.optional.Present { value: spec } =>
       let subject = "INTERPRETED-SERVE-PROBE-SUBJECT-1"
       let body = served_body(key: spec.subject_key, subject: subject)
       let requests = [spec.source_route, unmounted_request()]
       let answers = [body, "nothing served here"]
       match bound_over(template: template, body: body) {
-        Absent => false
-        Present { value: path } =>
+        std.optional.Absent => false
+        std.optional.Present { value: path } =>
           rows_over(templates: [template], requests: requests, answers: answers)
             == [row_of(template: template, path: path)]
             && paths_over(templates: [template], requests: requests, answers: answers)
@@ -128,10 +113,10 @@ test fn a_subject_read_from_the_served_document_binds_one_row_and_one_path() -> 
 }
 
 test fn a_subject_whose_source_route_was_never_requested_stays_unbound() -> Bool {
-  let template = first_subject_template(specs: roadmap_serve_route_specs())
+  let template = first_subject_template(specs: gunbc.roadmap.roadmap_serve.roadmap_serve_route_specs())
   match probe_spec(template: template) {
-    Absent => false
-    Present { value: spec } =>
+    std.optional.Absent => false
+    std.optional.Present { value: spec } =>
       let body = served_body(key: spec.subject_key, subject: "INTERPRETED-SERVE-PROBE-SUBJECT-2")
       let requests = [unmounted_request()]
       let answers = [body]
@@ -142,10 +127,10 @@ test fn a_subject_whose_source_route_was_never_requested_stays_unbound() -> Bool
 }
 
 test fn a_document_without_the_subject_member_binds_nothing_and_invents_no_path() -> Bool {
-  let template = first_subject_template(specs: roadmap_serve_route_specs())
+  let template = first_subject_template(specs: gunbc.roadmap.roadmap_serve.roadmap_serve_route_specs())
   match probe_spec(template: template) {
-    Absent => false
-    Present { value: spec } =>
+    std.optional.Absent => false
+    std.optional.Present { value: spec } =>
       let requests = [spec.source_route]
       let answers = ["{} -- the route answered and carried no subject of the right kind"]
       rows_over(templates: [template], requests: requests, answers: answers)
@@ -155,10 +140,10 @@ test fn a_document_without_the_subject_member_binds_nothing_and_invents_no_path(
 }
 
 test fn a_bound_template_and_an_unbound_one_differ_by_their_request_alone() -> Bool {
-  let template = first_subject_template(specs: roadmap_serve_route_specs())
+  let template = first_subject_template(specs: gunbc.roadmap.roadmap_serve.roadmap_serve_route_specs())
   match probe_spec(template: template) {
-    Absent => false
-    Present { value: spec } =>
+    std.optional.Absent => false
+    std.optional.Present { value: spec } =>
       let subject = "INTERPRETED-SERVE-PROBE-SUBJECT-3"
       let body = served_body(key: spec.subject_key, subject: subject)
       let stranger = unmounted_request()
@@ -167,10 +152,10 @@ test fn a_bound_template_and_an_unbound_one_differ_by_their_request_alone() -> B
       let rows = rows_over(templates: [template, stranger], requests: requests, answers: answers)
       let paths = paths_over(templates: [template, stranger], requests: requests, answers: answers)
       match bound_over(template: template, body: body) {
-        Absent => false
-        Present { value: path } =>
-          length(rows) == 2
-            && length(paths) == 1
+        std.optional.Absent => false
+        std.optional.Present { value: path } =>
+          std.algebra.length(rows) == 2
+            && std.algebra.length(paths) == 1
             && row_at(rows: rows, index: 0) == row_of(template: template, path: path)
             && row_at(rows: rows, index: 1) == row_of(template: stranger, path: "")
             && path_at(paths: paths, index: 0) == path
@@ -179,10 +164,10 @@ test fn a_bound_template_and_an_unbound_one_differ_by_their_request_alone() -> B
 }
 
 test fn the_row_and_the_bound_paths_are_one_derivation_never_two() -> Bool {
-  let template = first_subject_template(specs: roadmap_serve_route_specs())
+  let template = first_subject_template(specs: gunbc.roadmap.roadmap_serve.roadmap_serve_route_specs())
   match probe_spec(template: template) {
-    Absent => false
-    Present { value: spec } =>
+    std.optional.Absent => false
+    std.optional.Present { value: spec } =>
       let subject = "INTERPRETED-SERVE-PROBE-SUBJECT-4"
       let body = served_body(key: spec.subject_key, subject: subject)
       let stranger = unmounted_request()
@@ -192,10 +177,10 @@ test fn the_row_and_the_bound_paths_are_one_derivation_never_two() -> Bool {
       let rows = rows_over(templates: templates, requests: requests, answers: answers)
       let paths = paths_over(templates: templates, requests: requests, answers: answers)
       match bound_over(template: template, body: body) {
-        Absent => false
-        Present { value: path } =>
-          length(rows) == 3
-            && length(paths) == 1
+        std.optional.Absent => false
+        std.optional.Present { value: path } =>
+          std.algebra.length(rows) == 3
+            && std.algebra.length(paths) == 1
             && row_at(rows: rows, index: 1) == row_of(template: template, path: path)
             && row_at(rows: rows, index: 0) == row_of(template: stranger, path: "")
             && path_at(paths: paths, index: 0) == path
@@ -203,24 +188,24 @@ test fn the_row_and_the_bound_paths_are_one_derivation_never_two() -> Bool {
   }
 }
 
-fn canned_rows_for(entry: String) -> List<String> {
-  canned_binding_rows(entry: entry)
+fn canned_rows_for(entry: String) -> std.types.List<String> {
+  gunbc.instruments.interpreted_serve_parity_probe.canned_binding_rows(entry: entry)
 }
 
-fn disposition_lines(entry: String, bound: List<String>) -> String {
-  join(interpreted_serve_probe_disposition_rows(entry: entry, bound: bound), "\n")
+fn disposition_lines(entry: String, bound: std.types.List<String>) -> String {
+  join(gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_probe_disposition_rows(entry: entry, bound: bound), "\n")
 }
 
 test fn a_canned_row_is_reported_as_a_case_that_belongs_to_the_real_arm() -> Bool {
-  let entry = interpreted_serve_parity_roadmap_entry()
+  let entry = gunbc.instruments.interpreted_serve_parity_probe.interpreted_serve_parity_roadmap_entry()
   let lines = disposition_lines(entry: entry, bound: canned_rows_for(entry: entry))
-  string_contains(s: lines, pattern: "NOT RUN on a canned arm")
-    && string_contains(s: lines, pattern: "belongs to the real arm")
+  std.algebra.string_contains(s: lines, pattern: "NOT RUN on a canned arm")
+    && std.algebra.string_contains(s: lines, pattern: "belongs to the real arm")
 }
 
 test fn a_template_the_reader_has_no_subject_spec_for_refuses_in_words_naming_the_template() -> Bool {
   let template = unmounted_request()
   let refusal = refusal_for(template: template)
-  string_contains(s: refusal, pattern: template)
-    && string_contains(s: refusal, pattern: "no subject can be read for ")
+  std.algebra.string_contains(s: refusal, pattern: template)
+    && std.algebra.string_contains(s: refusal, pattern: "no subject can be read for ")
 }

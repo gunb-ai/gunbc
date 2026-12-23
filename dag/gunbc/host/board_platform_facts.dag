@@ -1,22 +1,13 @@
 module gunbc.host.board_platform_facts
 
-import std.types { List }
-import std.algebra { FreeSemigroup }
-import extdeps.bmc.access_profile { BmcAccessObservationStanding, BmcAccessObserved }
-import extdeps.board_authority { BoardAuthorityRef, board_authority_for, board_facts_authority, board_authority_ref_eq }
-import extdeps.board_soc { BoardSocEdge, BoardSocArchitectureStanding, board_soc_architecture }
-import extdeps.cpu.types { SoCFamily }
-import gunbc.board_authority_binding { board_authority_bindings }
-import extdeps.ampere.mt_collins_board { mt_collins_board_soc_edge }
-import extdeps.boards.supermicro_h11ssl { supermicro_h11ssl_board_soc_edge }
 
-data board_soc_edges: List<BoardSocEdge> = [mt_collins_board_soc_edge, supermicro_h11ssl_board_soc_edge]
+data board_soc_edges: std.types.List<extdeps.board_soc.BoardSocEdge> = [extdeps.ampere.mt_collins_board.mt_collins_board_soc_edge, extdeps.boards.supermicro_h11ssl.supermicro_h11ssl_board_soc_edge]
 
-fn host_board_soc_edge(access: BmcAccessObservationStanding) -> BoardSocEdge? {
+fn host_board_soc_edge(access: extdeps.bmc.access_profile.BmcAccessObservationStanding) -> extdeps.board_soc.BoardSocEdge? {
   match access {
-    BmcAccessObserved { observation: obs } => {
-      let lookup = board_authority_for(observation: obs.identity.board, bindings: board_authority_bindings)
-      match board_facts_authority(lookup: lookup) {
+    extdeps.bmc.access_profile.BmcAccessObserved { observation: obs } => {
+      let lookup = extdeps.board_authority.board_authority_for(observation: obs.identity.board, bindings: gunbc.board_authority_binding.board_authority_bindings)
+      match extdeps.board_authority.board_facts_authority(lookup: lookup) {
         Absent => none
         Present { value: authority } => board_soc_edges_for(authority: authority)
       }
@@ -25,20 +16,20 @@ fn host_board_soc_edge(access: BmcAccessObservationStanding) -> BoardSocEdge? {
   }
 }
 
-fn host_board_architecture(access: BmcAccessObservationStanding) -> BoardSocArchitectureStanding {
+fn host_board_architecture(access: extdeps.bmc.access_profile.BmcAccessObservationStanding) -> extdeps.board_soc.BoardSocArchitectureStanding {
   match host_board_soc_edge(access: access) {
     Absent => Unestablished
-    Present { value: edge } => board_soc_architecture(edge: edge)
+    Present { value: edge } => extdeps.board_soc.board_soc_architecture(edge: edge)
   }
 }
 
-fn host_board_soc_families(access: BmcAccessObservationStanding) -> FreeSemigroup<SoCFamily>? {
+fn host_board_soc_families(access: extdeps.bmc.access_profile.BmcAccessObservationStanding) -> std.algebra.FreeSemigroup<extdeps.cpu.types.SoCFamily>? {
   match host_board_soc_edge(access: access) {
     Absent => none
     Present { value: edge } => Present { value: edge.soc_families }
   }
 }
 
-fn board_soc_edges_for(authority: BoardAuthorityRef) -> BoardSocEdge? {
-  board_soc_edges |> filter(e => board_authority_ref_eq(a: e.board, b: authority)) |> first()
+fn board_soc_edges_for(authority: extdeps.board_authority.BoardAuthorityRef) -> extdeps.board_soc.BoardSocEdge? {
+  board_soc_edges |> filter(e => extdeps.board_authority.board_authority_ref_eq(a: e.board, b: authority)) |> first()
 }
