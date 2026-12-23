@@ -8943,7 +8943,7 @@ fn belt_run_claim_through_compute(
     }
     let ending = gunbc.compute.work_provider_local.provide_result_ending(r: result)
     let record = gunbc.compute.work_provider_local.provide_result_host_record(r: result)
-    let run_exit = match gunbc.compute.work_request.work_ending_decode(word: ending) { Present { value: e } => match e { gunbc.compute.work_request.WorkEndedSucceeded => 0  gunbc.compute.work_request.WorkEndedFailed => 1  gunbc.compute.work_request.WorkEndedRefusedByInfrastructure => 1  gunbc.compute.work_request.WorkEndedCancelled => 1  gunbc.compute.work_request.WorkEndedOutputMismatch => 1  gunbc.compute.work_request.WorkEndedLeaseExpired => 1 }  Absent => 1 }
+    let run_exit = match gunbc.compute.work_request.work_ending_decode(word: ending) { Present { value: e } => match e { gunbc.compute.work_ending.WorkEndedSucceeded => 0  gunbc.compute.work_ending.WorkEndedFailed => 1  gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure => 1  gunbc.compute.work_ending.WorkEndedCancelled => 1  gunbc.compute.work_ending.WorkEndedOutputMismatch => 1  gunbc.compute.work_ending.WorkEndedLeaseExpired => 1 }  Absent => 1 }
     let refusal = gunbc.compute.work_request.provider_refusal_observation(document: document)
     let run_output = belt_claim_run_output(document: document)
     let claim_evidence = belt_claim_run_evidence_of(
@@ -8985,7 +8985,7 @@ fn belt_run_claim_through_compute(
       match gunbc.compute.work_request.work_ending_decode(word: ending) {
         Present { value: e } =>
           match e {
-            gunbc.compute.work_request.WorkEndedSucceeded =>
+            gunbc.compute.work_ending.WorkEndedSucceeded =>
               if belt_covered_claims_all_passed_output(covered: covered, output: run_output) {
                 BeltValidationRun {
                   executed: claim_population,
@@ -9000,27 +9000,27 @@ fn belt_run_claim_through_compute(
                   verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationFailed { command: wire, exit_code: 1, detail: document },
                 }
               }
-            gunbc.compute.work_request.WorkEndedFailed =>
+            gunbc.compute.work_ending.WorkEndedFailed =>
               BeltValidationRun {
                 executed: claim_population,
                 verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationFailed { command: wire, exit_code: 1, detail: document },
               }
-            gunbc.compute.work_request.WorkEndedRefusedByInfrastructure =>
+            gunbc.compute.work_ending.WorkEndedRefusedByInfrastructure =>
               BeltValidationRun {
                 executed: claim_population,
                 verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause: gunbc.roadmap.roadmap_refused_retry.compute_refusal_cause(ending: e, document: document) },
               }
-            gunbc.compute.work_request.WorkEndedCancelled =>
+            gunbc.compute.work_ending.WorkEndedCancelled =>
               BeltValidationRun {
                 executed: claim_population,
                 verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause: gunbc.roadmap.roadmap_refused_retry.compute_refusal_cause(ending: e, document: document) },
               }
-            gunbc.compute.work_request.WorkEndedOutputMismatch =>
+            gunbc.compute.work_ending.WorkEndedOutputMismatch =>
               BeltValidationRun {
                 executed: claim_population,
                 verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause: gunbc.roadmap.roadmap_refused_retry.compute_refusal_cause(ending: e, document: document) },
               }
-            gunbc.compute.work_request.WorkEndedLeaseExpired =>
+            gunbc.compute.work_ending.WorkEndedLeaseExpired =>
               BeltValidationRun {
                 executed: claim_population,
                 verdict: gunbc.roadmap.roadmap_validation_oracle.ValidationRefused { cause: gunbc.roadmap.roadmap_refused_retry.compute_refusal_cause(ending: e, document: document) },
