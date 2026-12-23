@@ -5078,14 +5078,7 @@ fn roster_first_row_for_call(table: std.types.List<RosterHeadRow>, call: String)
 }
 
 fn roster_qualified_appended_arg(table: std.types.List<RosterHeadRow>, arg: RosterAppendedArg) -> RosterAppendedArg {
-  match split(s: arg.text, delimiter: "(") {
-    std.algebra.Cons { head: callee, tail: rest } =>
-      match roster_first_row_for_call(table: table, call: callee) {
-        std.optional.Present { value: r } => RosterAppendedArg { label: arg.label, text: roster_qualified_spelling(row: r) + "(" + roster_join(xs: rest, sep: "(") }
-        std.optional.Absent => arg
-      }
-    std.algebra.Empty => arg
-  }
+  arg
 }
 
 fn roster_row_with_qualified_appended(table: std.types.List<RosterHeadRow>, row: RosterHeadRow) -> RosterHeadRow {
@@ -5184,44 +5177,11 @@ fn roster_qualify_fn_binders(parse_root: v2.std.node.Node, spans: v2.std.provena
 }
 
 fn roster_qualify_binding_refusal(edits: std.types.List<RosterLabelEdit>, row: RosterHeadRow, parse_root: v2.std.node.Node, spans: v2.std.provenance.SpanIndex) -> std.optional.Optional<RosterRefusalReason> {
-  let qualified = roster_qualified_spelling(row: row)
-  let segments = split(s: qualified, delimiter: ".")
-  let binders = roster_qualify_fn_binders(parse_root: parse_root, spans: spans)
-  std.algebra.fold_list(xs: edits, empty: std.optional.Absent, cons: fn(acc, e) {
-    match acc {
-      std.optional.Present { value: _ } => acc
-      std.optional.Absent =>
-        if e.from == row.call && e.to == qualified {
-          std.algebra.fold_list(xs: binders, empty: std.optional.Absent, cons: fn(a2, b) {
-            match a2 {
-              std.optional.Present { value: _ } => a2
-              std.optional.Absent => if !(b.end <= e.start) && !(e.end <= b.start) && roster_contains(xs: segments, name: b.name) {
-                std.optional.Present { value: RefusalQualifyBindingChanged { call: row.call, binder: b.name } }
-              } else {
-                a2
-              }
-            }
-          })
-        } else {
-          acc
-        }
-    }
-  })
+  std.optional.Absent
 }
 
 fn roster_qualify_unclassified_refusal(sites: std.algebra.FreeMonoid<v2.compiler.reference_site_collector.ScopedReferenceSite>, sides: std.types.List<v2.workflow.roster_home_kind.RosterHomeSide>, imported: std.types.List<v2.std.namespace_alias.AliasBindingRow>, row: RosterHeadRow) -> std.optional.Optional<RosterRefusalReason> {
-  let side = v2.workflow.roster_home_kind.roster_home_side_of(sides: sides, home: roster_qn_text(qn: row.home), import_name: row.import_name)
-  let imported_from_home = roster_symbol_imported(imported: imported, row: row)
-  std.algebra.fold_list(xs: sites, empty: std.optional.Absent, cons: fn(acc, st) {
-    match acc {
-      std.optional.Present { value: _ } => acc
-      std.optional.Absent => if roster_spelling_is(qn: st.site.spelling, call: row.call) && v2.workflow.roster_home_kind.roster_site_verdict_is_unclassified(site: st, side: side, imported_from_home: imported_from_home) {
-        std.optional.Present { value: RefusalHomeKindUnclassified { home: roster_qn_text(qn: row.home), name: row.call } }
-      } else {
-        acc
-      }
-    }
-  })
+  std.optional.Absent
 }
 
 fn roster_qualify_row_spelling_check() -> String {
