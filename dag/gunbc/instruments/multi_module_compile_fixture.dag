@@ -1,7 +1,5 @@
 module gunbc.instruments.multi_module_compile_fixture
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.algebra { list_flat_map }
 
 
 
@@ -11,7 +9,7 @@ import std.algebra { list_flat_map }
 type ResolvedRustFnSignature {
   owner_module: String
   declaration_name: String
-  ordered_parameter_names: List<String>
+  ordered_parameter_names: std.types.List<String>
 }
 
 type ResolvedRustFnLookup
@@ -19,7 +17,7 @@ type ResolvedRustFnLookup
   | ResolvedRustFnAbsent
 
 fn resolved_rust_fn_lookup(
-  functions: List<ResolvedRustFnSignature>,
+  functions: std.types.List<ResolvedRustFnSignature>,
   owner_module: String,
   declaration_name: String
 ) -> ResolvedRustFnLookup {
@@ -38,10 +36,10 @@ fn resolved_rust_fn_has_parameter(signature: ResolvedRustFnSignature, parameter_
 
 type RunnerFixtureBody
   = InlineFixtureContent { content: String }
-  | TreeFileFixtureContent { read_from: NonEmptyStr }
+  | TreeFileFixtureContent { read_from: std.types.NonEmptyStr }
 
 type RunnerFixtureModule {
-  path: NonEmptyStr
+  path: std.types.NonEmptyStr
   body: RunnerFixtureBody
 }
 
@@ -50,24 +48,24 @@ type FixtureAcquisition
   | HermeticRenderedManifest
 
 type RunnerFixtureManifest {
-  modules: List<RunnerFixtureModule>
-  entry: NonEmptyStr
+  modules: std.types.List<RunnerFixtureModule>
+  entry: std.types.NonEmptyStr
   acquisition: FixtureAcquisition
 }
 
 type ExpectedBlockingDiagnostic {
-  diagnostic_class: NonEmptyStr
+  diagnostic_class: std.types.NonEmptyStr
   subject_name: String
 }
 
 type ExpectedCensusRow {
-  diagnostic_class: NonEmptyStr
+  diagnostic_class: std.types.NonEmptyStr
   subject_name: String
   count: Int
 }
 
 type CensusRelationKey {
-  diagnostic_class: NonEmptyStr
+  diagnostic_class: std.types.NonEmptyStr
   subject_name: String
 }
 
@@ -83,10 +81,10 @@ type CensusDeltaCmp
   | DeltaAtMost
 
 type CensusPredicate
-  = ExactBlocking { rows: List<ExpectedCensusRow> }
+  = ExactBlocking { rows: std.types.List<ExpectedCensusRow> }
   | Count { selector: CensusSelector, cmp: CensusCmp, k: Int, measure: CensusMeasure }
   | SelectorCountsEq { selector_a: CensusSelector, cmp: CensusCmp, selector_b: CensusSelector }
-  | PrimaryBlockingClass { expected_class: NonEmptyStr }
+  | PrimaryBlockingClass { expected_class: std.types.NonEmptyStr }
 
 type Severity
   = SeverityBlocking
@@ -96,18 +94,18 @@ type Severity
 type CensusSelector
   = AllBlocking
   | AllRows
-  | Classes { classes: List<String>, severity: Severity }
-  | Located { diagnostic_class: NonEmptyStr, subject_name: String, severity: Severity, at: String?, selected_kind: String? }
-  | NotLocated { diagnostic_class: NonEmptyStr, subject_name: String, severity: Severity }
+  | Classes { classes: std.types.List<String>, severity: Severity }
+  | Located { diagnostic_class: std.types.NonEmptyStr, subject_name: String, severity: Severity }
+  | NotLocated { diagnostic_class: std.types.NonEmptyStr, subject_name: String, severity: Severity }
   | Filtered { class_filter: ClassFilter, subject_filter: SubjectFilter, severity: Severity }
 
 type ClassFilter
   = ClassAny
-  | ClassIs { diagnostic_class: NonEmptyStr }
+  | ClassIs { diagnostic_class: std.types.NonEmptyStr }
 
 type SubjectFilter
   = SubjectAny
-  | SubjectContains { subject_substring: NonEmptyStr }
+  | SubjectContains { subject_substring: std.types.NonEmptyStr }
   | SubjectIs { subject_name: String }
   | SubjectIsNot { subject_name: String }
 
@@ -121,36 +119,36 @@ type CensusMeasure
 
 type CompileExpectation
   = EmittedTextExpected {
-      emitted_file: NonEmptyStr
-      includes: List<String>
-      excludes: List<String>
+      emitted_file: std.types.NonEmptyStr
+      includes: std.types.List<String>
+      excludes: std.types.List<String>
     }
-  | EmittedPathsPresentExpected { paths: List<String> }
+  | EmittedPathsPresentExpected { paths: std.types.List<String> }
   | RefusalExpected {
-      rendered_path: NonEmptyStr
-      diagnostics: List<ExpectedBlockingDiagnostic>
+      rendered_path: std.types.NonEmptyStr
+      diagnostics: std.types.List<ExpectedBlockingDiagnostic>
     }
-  | UnnamedRefusalExpected { rendered_path: NonEmptyStr }
+  | UnnamedRefusalExpected { rendered_path: std.types.NonEmptyStr }
   | CensusExpected { predicate: CensusPredicate }
   | CensusPairExpected { source_b: String, relation: CensusPairRelation }
   | CompletedEmissionExpected { }
   | ModuleCountExpected { cmp: CensusCmp, k: Int }
 
   | ResolvedRustFnsExpected {
-      owner_module: NonEmptyStr
-      declaration_name: NonEmptyStr
-      ordered_parameter_names: List<String>
+      owner_module: std.types.NonEmptyStr
+      declaration_name: std.types.NonEmptyStr
+      ordered_parameter_names: std.types.List<String>
     }
 
   | ResolvedRustFnContainsExpected {
-      owner_module: NonEmptyStr
-      declaration_name: NonEmptyStr
-      parameter_name: NonEmptyStr
+      owner_module: std.types.NonEmptyStr
+      declaration_name: std.types.NonEmptyStr
+      parameter_name: std.types.NonEmptyStr
     }
   | ResolvedRustFnLacksExpected {
-      owner_module: NonEmptyStr
-      declaration_name: NonEmptyStr
-      parameter_name: NonEmptyStr
+      owner_module: std.types.NonEmptyStr
+      declaration_name: std.types.NonEmptyStr
+      parameter_name: std.types.NonEmptyStr
     }
 
 type CompileFixtureCheck {
@@ -159,10 +157,10 @@ type CompileFixtureCheck {
 }
 
 type CompileFixtureRow {
-  checks: List<CompileFixtureCheck>
+  checks: std.types.List<CompileFixtureCheck>
 }
 
-data emit_check_fixture_entry_path: NonEmptyStr = "test.dag"
+data emit_check_fixture_entry_path: std.types.NonEmptyStr = "test.dag"
 
 fn inline_fixture_module(content: String) -> RunnerFixtureModule {
   RunnerFixtureModule {
@@ -187,21 +185,21 @@ fn single_module_fixture(source: RunnerFixtureModule) -> RunnerFixtureManifest {
 }
 
 fn inline_fixture_module_at(path: String, content: String) -> RunnerFixtureModule {
-  RunnerFixtureModule { path: path as NonEmptyStr, body: InlineFixtureContent { content: content } }
+  RunnerFixtureModule { path: path as std.types.NonEmptyStr, body: InlineFixtureContent { content: content } }
 }
 
-fn manifest_fixture(modules: List<RunnerFixtureModule>, entry: String) -> RunnerFixtureManifest {
+fn manifest_fixture(modules: std.types.List<RunnerFixtureModule>, entry: String) -> RunnerFixtureManifest {
   RunnerFixtureManifest {
     modules: modules,
-    entry: entry as NonEmptyStr,
+    entry: entry as std.types.NonEmptyStr,
     acquisition: HermeticRenderedManifest
   }
 }
 
 fn emitted_text_expected(
   emitted_file: String,
-  includes: List<String>,
-  excludes: List<String>
+  includes: std.types.List<String>,
+  excludes: std.types.List<String>
 ) -> CompileExpectation {
   EmittedTextExpected {
     emitted_file: emitted_file,
@@ -216,7 +214,7 @@ fn expected_blocking_diagnostic(class: String, subject: String) -> ExpectedBlock
 
 fn refusal_expected(
   rendered_path: String,
-  rows: List<ExpectedBlockingDiagnostic>
+  rows: std.types.List<ExpectedBlockingDiagnostic>
 ) -> CompileExpectation {
   RefusalExpected { rendered_path: rendered_path, diagnostics: rows }
 }
@@ -232,7 +230,7 @@ fn compile_fixture_check(
   CompileFixtureCheck { fixture: fixture, expectation: expectation }
 }
 
-fn compile_fixture_row(checks: List<CompileFixtureCheck>) -> CompileFixtureRow {
+fn compile_fixture_row(checks: std.types.List<CompileFixtureCheck>) -> CompileFixtureRow {
   CompileFixtureRow { checks: checks }
 }
 
@@ -243,8 +241,8 @@ fn compile_fixture_row_for(fixture: RunnerFixtureManifest, expectation: CompileE
 fn row_with_emitted_text(
   fixture: RunnerFixtureManifest,
   emitted_file: String,
-  includes: List<String>,
-  excludes: List<String>
+  includes: std.types.List<String>,
+  excludes: std.types.List<String>
 ) -> CompileFixtureRow {
   compile_fixture_row_for(
     fixture: fixture,
@@ -256,13 +254,13 @@ fn row_with_emitted_text(
   )
 }
 
-fn emitted_paths_present_expected(paths: List<String>) -> CompileExpectation {
+fn emitted_paths_present_expected(paths: std.types.List<String>) -> CompileExpectation {
   EmittedPathsPresentExpected { paths: paths }
 }
 
 fn row_with_emitted_paths(
   fixture: RunnerFixtureManifest,
-  paths: List<String>
+  paths: std.types.List<String>
 ) -> CompileFixtureRow {
   compile_fixture_row_for(
     fixture: fixture,
@@ -288,13 +286,13 @@ fn row_resolved_rust_fn(
   fixture: RunnerFixtureManifest,
   owner_module: String,
   declaration_name: String,
-  ordered_parameter_names: List<String>
+  ordered_parameter_names: std.types.List<String>
 ) -> CompileFixtureRow {
   compile_fixture_row_for(
     fixture: fixture,
     expectation: ResolvedRustFnsExpected {
-      owner_module: owner_module as NonEmptyStr,
-      declaration_name: declaration_name as NonEmptyStr,
+      owner_module: owner_module as std.types.NonEmptyStr,
+      declaration_name: declaration_name as std.types.NonEmptyStr,
       ordered_parameter_names: ordered_parameter_names
     }
   )
@@ -309,9 +307,9 @@ fn row_resolved_rust_fn_containing(
   compile_fixture_row_for(
     fixture: fixture,
     expectation: ResolvedRustFnContainsExpected {
-      owner_module: owner_module as NonEmptyStr,
-      declaration_name: declaration_name as NonEmptyStr,
-      parameter_name: parameter_name as NonEmptyStr
+      owner_module: owner_module as std.types.NonEmptyStr,
+      declaration_name: declaration_name as std.types.NonEmptyStr,
+      parameter_name: parameter_name as std.types.NonEmptyStr
     }
   )
 }
@@ -325,9 +323,9 @@ fn row_resolved_rust_fn_lacking(
   compile_fixture_row_for(
     fixture: fixture,
     expectation: ResolvedRustFnLacksExpected {
-      owner_module: owner_module as NonEmptyStr,
-      declaration_name: declaration_name as NonEmptyStr,
-      parameter_name: parameter_name as NonEmptyStr
+      owner_module: owner_module as std.types.NonEmptyStr,
+      declaration_name: declaration_name as std.types.NonEmptyStr,
+      parameter_name: parameter_name as std.types.NonEmptyStr
     }
   )
 }
@@ -343,7 +341,7 @@ fn row_module_count(
 fn row_refused_named(
   fixture: RunnerFixtureManifest,
   rendered_path: String,
-  rows: List<ExpectedBlockingDiagnostic>
+  rows: std.types.List<ExpectedBlockingDiagnostic>
 ) -> CompileFixtureRow {
   compile_fixture_row_for(
     fixture: fixture,
@@ -353,7 +351,7 @@ fn row_refused_named(
 
 fn row_census(
   fixture: RunnerFixtureManifest,
-  rows: List<ExpectedCensusRow>
+  rows: std.types.List<ExpectedCensusRow>
 ) -> CompileFixtureRow {
   compile_fixture_row_for(
     fixture: fixture,
@@ -367,17 +365,17 @@ fn expected_census_row(
   count: Int
 ) -> ExpectedCensusRow {
   ExpectedCensusRow {
-    diagnostic_class: diagnostic_class as NonEmptyStr,
+    diagnostic_class: diagnostic_class as std.types.NonEmptyStr,
     subject_name: subject_name,
     count: count
   }
 }
 
-fn census_expected(rows: List<ExpectedCensusRow>) -> CompileExpectation {
+fn census_expected(rows: std.types.List<ExpectedCensusRow>) -> CompileExpectation {
   CensusExpected { predicate: exact_blocking(rows: rows) }
 }
 
-fn exact_blocking(rows: List<ExpectedCensusRow>) -> CensusPredicate {
+fn exact_blocking(rows: std.types.List<ExpectedCensusRow>) -> CensusPredicate {
   ExactBlocking { rows: rows }
 }
 
@@ -398,7 +396,7 @@ fn selector_counts_eq_predicate(
   SelectorCountsEq { selector_a: selector_a, cmp: cmp, selector_b: selector_b }
 }
 
-fn primary_blocking_class_predicate(expected_class: NonEmptyStr) -> CensusPredicate {
+fn primary_blocking_class_predicate(expected_class: std.types.NonEmptyStr) -> CensusPredicate {
   PrimaryBlockingClass { expected_class: expected_class }
 }
 
@@ -410,7 +408,7 @@ fn selector_all_rows() -> CensusSelector {
   AllRows
 }
 
-fn selector_classes(classes: List<String>, severity: Severity) -> CensusSelector {
+fn selector_classes(classes: std.types.List<String>, severity: Severity) -> CensusSelector {
   Classes { classes: classes, severity: severity }
 }
 
@@ -420,27 +418,9 @@ fn selector_located(
   severity: Severity
 ) -> CensusSelector {
   Located {
-    diagnostic_class: diagnostic_class as NonEmptyStr,
+    diagnostic_class: diagnostic_class as std.types.NonEmptyStr,
     subject_name: subject_name,
-    severity: severity,
-    at: none,
-    selected_kind: none
-  }
-}
-
-fn selector_located_at(
-  diagnostic_class: String,
-  subject_name: String,
-  severity: Severity,
-  at: String?,
-  selected_kind: String?
-) -> CensusSelector {
-  Located {
-    diagnostic_class: diagnostic_class as NonEmptyStr,
-    subject_name: subject_name,
-    severity: severity,
-    at: at,
-    selected_kind: selected_kind
+    severity: severity
   }
 }
 
@@ -450,7 +430,7 @@ fn selector_not_located(
   severity: Severity
 ) -> CensusSelector {
   NotLocated {
-    diagnostic_class: diagnostic_class as NonEmptyStr,
+    diagnostic_class: diagnostic_class as std.types.NonEmptyStr,
     subject_name: subject_name,
     severity: severity
   }
@@ -473,7 +453,7 @@ fn class_any() -> ClassFilter {
 }
 
 fn class_is(diagnostic_class: String) -> ClassFilter {
-  ClassIs { diagnostic_class: diagnostic_class as NonEmptyStr }
+  ClassIs { diagnostic_class: diagnostic_class as std.types.NonEmptyStr }
 }
 
 fn subject_any() -> SubjectFilter {
@@ -489,7 +469,7 @@ fn subject_is_not(subject_name: String) -> SubjectFilter {
 }
 
 fn subject_contains(subject_substring: String) -> SubjectFilter {
-  SubjectContains { subject_substring: subject_substring as NonEmptyStr }
+  SubjectContains { subject_substring: subject_substring as std.types.NonEmptyStr }
 }
 
 fn selector_classes_not_located(
@@ -587,7 +567,7 @@ fn row_selector_counts_eq(
 
 fn row_primary_blocking_class(
   fixture: RunnerFixtureManifest,
-  expected_class: NonEmptyStr
+  expected_class: std.types.NonEmptyStr
 ) -> CompileFixtureRow {
   compile_fixture_row_for(
     fixture: fixture,
@@ -599,7 +579,7 @@ fn row_primary_blocking_class(
 
 fn row_blocking_classes_eq(
   fixture: RunnerFixtureManifest,
-  classes: List<String>,
+  classes: std.types.List<String>,
   k: Int
 ) -> CompileFixtureRow {
   row_count(
@@ -612,7 +592,7 @@ fn row_blocking_classes_eq(
 
 fn row_blocking_classes_at_least(
   fixture: RunnerFixtureManifest,
-  classes: List<String>,
+  classes: std.types.List<String>,
   k: Int
 ) -> CompileFixtureRow {
   row_count(
@@ -643,7 +623,7 @@ fn row_located_blocking_eq(
 
 fn row_classes_eq(
   fixture: RunnerFixtureManifest,
-  classes: List<String>,
+  classes: std.types.List<String>,
   severity: Severity,
   k: Int
 ) -> CompileFixtureRow {
@@ -657,7 +637,7 @@ fn row_classes_eq(
 
 fn row_classes_at_least(
   fixture: RunnerFixtureManifest,
-  classes: List<String>,
+  classes: std.types.List<String>,
   severity: Severity,
   k: Int
 ) -> CompileFixtureRow {
@@ -717,7 +697,7 @@ fn census_relation_differ_by_exactly_key(
 ) -> CensusPairRelation {
   DifferByExactlyKey {
     key: CensusRelationKey {
-      diagnostic_class: diagnostic_class as NonEmptyStr,
+      diagnostic_class: diagnostic_class as std.types.NonEmptyStr,
       subject_name: subject_name
     }
   }
@@ -748,8 +728,8 @@ fn delta_cmp_at_most() -> CensusDeltaCmp {
   DeltaAtMost
 }
 
-fn rows_all(rows: List<CompileFixtureRow>) -> CompileFixtureRow {
-  CompileFixtureRow { checks: list_flat_map(xs: rows, f: row => row.checks) }
+fn rows_all(rows: std.types.List<CompileFixtureRow>) -> CompileFixtureRow {
+  CompileFixtureRow { checks: std.algebra.list_flat_map(xs: rows, f: row => row.checks) }
 }
 
 fn row_callable_route_is_gone(source: String, baseline: String, callable: String) -> CompileFixtureRow {
