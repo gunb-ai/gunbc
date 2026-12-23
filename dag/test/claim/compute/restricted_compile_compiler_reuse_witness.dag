@@ -179,11 +179,11 @@ test fn each_answer_names_the_compiler_build_apart_from_the_submitted_tree() -> 
   let outcome = gunbc.compute.work_request.WorkSucceeded { identity: "op-identity", outputs: [], log_path: "store:compute-work-log" }
   let naming = gunbc.compute.restricted_compile_serve.CompilerBinaryNamed { identity: "compiler-identity", build_manifest: w_build_manifest_of(m: m), gunbc_sha256: std.content_hash.Sha256Digest { hex: "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd" } }
   let doc = gunbc.compute.restricted_compile_serve.restricted_compile_outcome_wire(o: outcome, subject: subject, compiler: naming, op: op)
-  string_contains(s: doc, pattern: "\"compiler_build_identity\":\"compiler-identity\"")
-    && string_contains(s: doc, pattern: concat("\"compiler_materialized_tree_identity\":\"tree:sha256:", w_build_manifest_of(m: m).hex as String))
-    && string_contains(s: doc, pattern: "\"compiler_gunbc_sha256\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"")
-    && string_contains(s: doc, pattern: concat("\"subject_tree\":\"", w_tree_a))
-    && string_contains(s: doc, pattern: "\"subject_manifest\":\"sha256:abab")
+  string_contains(s: doc, pattern: "\"compiler_build_identity\": \"compiler-identity\"")
+    && string_contains(s: doc, pattern: concat("\"compiler_materialized_tree_identity\": \"tree:sha256:", w_build_manifest_of(m: m).hex as String))
+    && string_contains(s: doc, pattern: "\"compiler_gunbc_sha256\": \"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"")
+    && string_contains(s: doc, pattern: concat("\"subject_tree\": \"", w_tree_a))
+    && string_contains(s: doc, pattern: "\"subject_manifest\": \"sha256:abab")
     && gunbc.compute.restricted_compile_serve.restricted_compile_compiler_materialized_tree_identity(build_manifest: w_build_manifest_of(m: m))
       == substring(s: gunbc.compute.restricted_compile_source.restricted_compile_identity_file_text(build_manifest_hex: w_build_hex(m: m)), start: string_length(s: gunbc.compute.restricted_compile_units.restricted_compile_tree_identity_variable as String) + 1, end: string_length(s: gunbc.compute.restricted_compile_source.restricted_compile_identity_file_text(build_manifest_hex: w_build_hex(m: m))) - 1)
 }
