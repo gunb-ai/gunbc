@@ -1,39 +1,21 @@
 module v1.compiler.infer_sigs
 
-import v1.std.core {
-  Node,
-  ExprData, ExprCall, expr_call_func_at,
-  ErrorNode, make_error_node,
-  MissingAnnotation, no_span,
-  DeclaredFuncSig,
-  ResolvedFormal,
-  DeclaredCallableIdentity,
-  NewlineIndex,
-  authored_name_at
-}
 
-import v1.compiler.infer_types { emit_map_has }
 
-import v1.compiler.infer_occurrence_binding {
-  module_path_owner_binding_decide,
-  ModulePathBindingProjection,
-}
 
-import std.induction { SubValueRelation }
-import v1.compiler.infer_env { TypeBinding }
 
 type ResolvedFuncSig {
   name: String
-  params: List<Node>
+  params: List<v1.std.core.Node>
   resolved_formals: ResolvedFormals
-  inferred: Node
-  output_provenance: List<Map<String, SubValueRelation>>
-  variant_provenance: Map<String, Map<String, Map<String, SubValueRelation>>>
+  inferred: v1.std.core.Node
+  output_provenance: List<Map<String, std.induction.SubValueRelation>>
+  variant_provenance: Map<String, Map<String, Map<String, std.induction.SubValueRelation>>>
 }
 
 type ResolvedFormals
-  = DeclarationBoundFormals { formals: List<ResolvedFormal> }
-  | KernelGroundedFormals { formals: List<ResolvedFormal> }
+  = DeclarationBoundFormals { formals: List<v1.std.core.ResolvedFormal> }
+  | KernelGroundedFormals { formals: List<v1.std.core.ResolvedFormal> }
   | LocalFormalsAwaitingModuleContext {}
 
 type ResolvedFuncEnv {
@@ -44,7 +26,7 @@ type ResolvedFuncEnv {
 
 type ResolveFuncSigsResult {
   func_env: ResolvedFuncEnv
-  diagnostics: List<ErrorNode>
+  diagnostics: List<v1.std.core.ErrorNode>
 }
 
 fn flatten_parent_envs(direct_parents: List<ResolvedFuncEnv>) -> List<ResolvedFuncEnv> {
@@ -99,7 +81,7 @@ type ParentSigScan {
 }
 
 type CallableIdentity
-  = DeclaredCallable { identity: DeclaredCallableIdentity }
+  = DeclaredCallable { identity: v1.std.core.DeclaredCallableIdentity }
   | BuiltinCallable { primitive_name: String }
 
 type CallableCandidate {
@@ -119,15 +101,15 @@ fn callable_candidate_labels(candidates: List<CallableCandidate>) -> List<String
 }
 
 type FuncSigLookup
-  = FuncSigResolved { sig: ResolvedFuncSig, declared: DeclaredCallableIdentity, selected_declaration: Node? }
+  = FuncSigResolved { sig: ResolvedFuncSig, declared: v1.std.core.DeclaredCallableIdentity, selected_declaration: v1.std.core.Node? }
   | FuncSigUnresolved
   | FuncSigAmbiguous { candidates: List<CallableCandidate> }
 
 type CallTargetOutcome
-  = DeclaredCallableResolved { sig: ResolvedFuncSig, declared: DeclaredCallableIdentity }
-  | DeclaredCallableIdentityResolved { declared: DeclaredCallableIdentity, borrowed_declaration: Node }
-  | BuiltinCallableResolved { primitive_name: String, declared: DeclaredCallableIdentity? }
-  | LocallyBoundCallee { name: String, binding: TypeBinding }
+  = DeclaredCallableResolved { sig: ResolvedFuncSig, declared: v1.std.core.DeclaredCallableIdentity }
+  | DeclaredCallableIdentityResolved { declared: v1.std.core.DeclaredCallableIdentity, borrowed_declaration: v1.std.core.Node }
+  | BuiltinCallableResolved { primitive_name: String, declared: v1.std.core.DeclaredCallableIdentity? }
+  | LocallyBoundCallee { name: String, binding: v1.compiler.infer_env.TypeBinding }
   | CallableUnresolved { name: String }
   | SelectedNonCallableData { name: String, selected_decl: Node }
   | CallableAmbiguous { candidates: List<CallableCandidate> }
@@ -146,7 +128,7 @@ fn call_target_is_locally_bound(outcome: CallTargetOutcome) -> Bool {
   }
 }
 
-fn call_target_local_binding(outcome: CallTargetOutcome) -> TypeBinding? {
+fn call_target_local_binding(outcome: CallTargetOutcome) -> v1.compiler.infer_env.TypeBinding? {
   match outcome {
     LocallyBoundCallee { name: _, binding: b } => Present { value: b }
     DeclaredCallableResolved { sig: _, declared: _ } => Absent
@@ -198,7 +180,7 @@ fn parent_closure_callable_candidates(env: ResolvedFuncEnv, name: String) -> Lis
     match map_get(p.local, name) {
       Present { value: sig } =>
         concat(acc, [CallableCandidate {
-          identity: DeclaredCallable { identity: DeclaredCallableIdentity { owner_module_path: p.name, decl_name: name } },
+          identity: DeclaredCallable { identity: v1.std.core.DeclaredCallableIdentity { owner_module_path: p.name, decl_name: name } },
           sig: sig
         }])
       Absent => acc
@@ -208,7 +190,7 @@ fn parent_closure_callable_candidates(env: ResolvedFuncEnv, name: String) -> Lis
 
 
 fn decide_callable_candidates(candidates: List<CallableCandidate>) -> FuncSigLookup {
-  match module_path_owner_binding_decide(
+  match v1.compiler.infer_occurrence_binding.module_path_owner_binding_decide(
     owners: candidates |> map(c => callable_identity_label(identity: c.identity))
   ) {
     ModulePathBindingMiss => FuncSigUnresolved
@@ -268,7 +250,7 @@ fn lookup_resolved_sig_with_telemetry(env: ResolvedFuncEnv, name: String) -> Res
 fn lookup_resolved_sig(env: ResolvedFuncEnv, name: String) -> FuncSigLookup {
   match map_get(env.local, name) {
     Present { value: sig } =>
-      FuncSigResolved { sig: sig, declared: DeclaredCallableIdentity { owner_module_path: env.name, decl_name: name }, selected_declaration: none }
+      FuncSigResolved { sig: sig, declared: v1.std.core.DeclaredCallableIdentity { owner_module_path: env.name, decl_name: name }, selected_declaration: none }
     Absent =>
       if name_resolution_policy_is_namespace_only() {
         lookup_resolved_sig_unique_across_parents(env: env, name: name)
@@ -291,7 +273,7 @@ fn lookup_resolved_sig(env: ResolvedFuncEnv, name: String) -> FuncSigLookup {
           Present { value: found } =>
             FuncSigResolved {
               sig: found.sig,
-              declared: DeclaredCallableIdentity { owner_module_path: found.owner_module_path, decl_name: name },
+              declared: v1.std.core.DeclaredCallableIdentity { owner_module_path: found.owner_module_path, decl_name: name },
               selected_declaration: none
             }
           Absent => FuncSigUnresolved
@@ -304,11 +286,11 @@ fn none_resolved_sig_with_owner() -> ResolvedSigWithOwner? {
   Absent
 }
 
-fn local_callees_in_expr(body: Node, local_func_set: Map<String, Bool>, source_indices: Map<String, NewlineIndex>) -> List<String> {
+fn local_callees_in_expr(body: v1.std.core.Node, local_func_set: Map<String, Bool>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<String> {
   let here = match body.expr_data {
-    ExprCall { call_semantics: _, descent_evidence: _ } =>
-      let name = expr_call_func_at(texpr: body, source_indices: source_indices)
-      if emit_map_has(m: local_func_set, key: name) { [name] } else { [] }
+    v1.std.core.ExprCall { call_semantics: _, descent_evidence: _ } =>
+      let name = v1.std.core.expr_call_func_at(texpr: body, source_indices: source_indices)
+      if v1.compiler.infer_types.emit_map_has(m: local_func_set, key: name) { [name] } else { [] }
     _ => []
   }
   concat(here, body.children |> flat_map(child =>
@@ -316,10 +298,10 @@ fn local_callees_in_expr(body: Node, local_func_set: Map<String, Bool>, source_i
   ))
 }
 
-fn collect_func_call_edges(functions: List<Node>, local_func_set: Map<String, Bool>, source_indices: Map<String, NewlineIndex>) -> Map<String, List<String>> {
+fn collect_func_call_edges(functions: List<v1.std.core.Node>, local_func_set: Map<String, Bool>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Map<String, List<String>> {
   let initial: Map<String, List<String>> = empty_map()
   fold(functions, init: initial, f: (acc, item) =>
-    let caller = authored_name_at(source_indices: source_indices, node: item)
+    let caller = v1.std.core.authored_name_at(source_indices: source_indices, node: item)
     let calls = local_callees_in_expr(body: item.body.value, local_func_set: local_func_set, source_indices: source_indices)
     match map_get(acc, caller) {
       Present { value: previous } => map_insert(acc, caller, concat(previous, calls))
@@ -332,25 +314,25 @@ fn build_name_set(names: List<String>) -> Map<String, Bool> {
   fold(names, init: empty_map(), f: (acc, name) => map_insert(acc, name, true))
 }
 
-fn declared_to_resolved(dsig: DeclaredFuncSig) -> ResolvedFuncSig {
+fn declared_to_resolved(dsig: v1.std.core.DeclaredFuncSig) -> ResolvedFuncSig {
   ResolvedFuncSig { name: dsig.name, params: dsig.params, resolved_formals: LocalFormalsAwaitingModuleContext {}, inferred: dsig.inferred.value, output_provenance: dsig.output_provenance, variant_provenance: dsig.variant_provenance }
 }
 
 fn topo_resolve_loop(
     remaining: List<String>,
     signatures: Map<String, ResolvedFuncSig>,
-    declared_sigs: Map<String, DeclaredFuncSig>,
+    declared_sigs: Map<String, v1.std.core.DeclaredFuncSig>,
     callees: Map<String, List<String>>,
     module_name: String,
-    diagnostics: List<ErrorNode>
-) -> List<ErrorNode> {
+    diagnostics: List<v1.std.core.ErrorNode>
+) -> List<v1.std.core.ErrorNode> {
   if remaining |> count == 0 { return diagnostics }
   let pending = build_name_set(names: remaining)
   let ready = remaining |> filter(name =>
     match map_get(callees, name) {
       Absent => true
       Present { value: calls } => calls |> all(callee =>
-        !emit_map_has(m: pending, key: callee) && map_get(signatures, callee) != none
+        !v1.compiler.infer_types.emit_map_has(m: pending, key: callee) && map_get(signatures, callee) != none
       )
     }
   )
@@ -361,8 +343,8 @@ fn topo_resolve_loop(
     match map_get(declared_sigs, name) {
       Present { value: sig } =>
         if sig.inferred == none {
-          list_push(acc, make_error_node(
-            diagnostic: MissingAnnotation { fn_name: name, what: what, span: no_span() },
+          list_push(acc, v1.std.core.make_error_node(
+            diagnostic: v1.std.core.MissingAnnotation { fn_name: name, what: what, span: v1.std.core.no_span() },
             module_name: module_name
           ))
         } else { acc }
@@ -372,18 +354,18 @@ fn topo_resolve_loop(
   if blocked { return errors }
   let ready_set = build_name_set(names: ready)
   topo_resolve_loop(
-    remaining: remaining |> filter(name => !emit_map_has(m: ready_set, key: name)),
+    remaining: remaining |> filter(name => !v1.compiler.infer_types.emit_map_has(m: ready_set, key: name)),
     signatures: signatures, declared_sigs: declared_sigs, callees: callees,
     module_name: module_name, diagnostics: errors
   )
 }
 
 fn resolve_func_sigs(
-    declared_sigs: Map<String, DeclaredFuncSig>,
+    declared_sigs: Map<String, v1.std.core.DeclaredFuncSig>,
     parent_envs: List<ResolvedFuncEnv>,
-    items: List<Node>,
+    items: List<v1.std.core.Node>,
     module_name: String,
-    source_indices: Map<String, NewlineIndex>
+    source_indices: Map<String, v1.std.core.NewlineIndex>
 ) -> ResolveFuncSigsResult {
   let initial: Map<String, ResolvedFuncSig> = empty_map()
   let declarations = map_values(declared_sigs)
@@ -395,7 +377,7 @@ fn resolve_func_sigs(
     []
   } else {
     let functions = items |> filter(item => item.params |> count > 0 && item.body != none)
-    let names = functions |> map(item => authored_name_at(source_indices: source_indices, node: item))
+    let names = functions |> map(item => v1.std.core.authored_name_at(source_indices: source_indices, node: item))
     let callees = collect_func_call_edges(functions: functions, local_func_set: build_name_set(names: names), source_indices: source_indices)
     topo_resolve_loop(
       remaining: names, signatures: signatures, declared_sigs: declared_sigs,
