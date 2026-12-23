@@ -5074,13 +5074,15 @@ fn roster_derived_kind_rank(kind: DerivedKind) -> Int {
   }
 }
 
+fn roster_derived_prefer_pair(acc: std.optional.Optional<DerivedHit>, hit: DerivedHit) -> std.optional.Optional<DerivedHit> {
+  match acc {
+    std.optional.Absent => std.optional.Present { value: hit }
+    std.optional.Present { value: best } => if roster_derived_kind_rank(kind: best.kind) <= roster_derived_kind_rank(kind: hit.kind) { acc } else { std.optional.Present { value: hit } }
+  }
+}
+
 fn roster_derived_preferred_hit(hits: std.types.List<DerivedHit>) -> std.optional.Optional<DerivedHit> {
-  std.algebra.fold_list(xs: hits, empty: std.optional.Absent, cons: fn(acc, hit) {
-    match acc {
-      std.optional.Absent => std.optional.Present { value: hit }
-      std.optional.Present { value: best } => if roster_derived_kind_rank(kind: best.kind) <= roster_derived_kind_rank(kind: hit.kind) { acc } else { std.optional.Present { value: hit } }
-    }
-  })
+  std.algebra.fold_list(xs: hits, empty: std.optional.Absent, cons: roster_derived_prefer_pair)
 }
 
 fn roster_derived_head_from_scan(head: String, scan: DerivedScan) -> DerivedHead {
@@ -5118,7 +5120,7 @@ fn roster_derived_head_for_site(site: v2.compiler.reference_site_collector.Scope
     v2.compiler.reference_site_collector.HeadBindingUndecided => DerivedRefused { head: head, cause: DerivedUndecided }
     v2.compiler.reference_site_collector.HeadLexicallyUnbound => {
       let scan = roster_derived_scan(reads: reads, head: head)
-      let admissible = std.algebra.filter(xs: scan.hits, predicate: fn(hit) { roster_derived_position_admits(kind: hit.kind, position: site.position) })
+      let admissible = scan.hits.filter(hit => roster_derived_position_admits(kind: hit.kind, position: site.position))
       roster_derived_head_from_scan(head: head, scan: DerivedScan { unread: scan.unread, hits: admissible })
     }
   }
