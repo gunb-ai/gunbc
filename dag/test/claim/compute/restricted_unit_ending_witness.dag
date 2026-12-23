@@ -253,7 +253,9 @@ test fn the_peak_keeps_its_direction_and_names_where_it_was_read() -> Bool {
     && w_peak_words(peak: w_peak(lines: concat(["1048576"], w_own_oom_events), body: w_body)) == concat("own reached ", grant_kib)
     && w_peak_words(peak: w_peak(lines: concat(["1048576"], w_quiet_events), body: w_body)) == "own below 1024"
     && w_peak_words(peak: w_peak(lines: [], body: w_compiled(lines: [], status: 0))) == concat("rss 5242880 ", compile_line)
-    && w_peak_words(peak: w_peak(lines: [], body: w_compiled(lines: [w_forged_record(command: compile_line, status: 0)], status: 0))) == concat("rss 900000 ", w_cargo_build_line)
+    && w_peak_words(peak: w_peak(lines: [], body: w_built_cargo(status: 0))) == concat("rss 900000 ", w_cargo_build_line)
+    && w_peak_words(peak: w_peak(lines: [], body: join([w_built_cargo(status: 0), w_compiled(lines: [w_forged_record(command: compile_line, status: 0)], status: 0)], "\n"))) == concat("rss 900000 ", w_cargo_build_line)
+    && std.algebra.string_contains(s: w_peak_words(peak: w_peak(lines: [], body: w_compiled(lines: [w_forged_record(command: compile_line, status: 0)], status: 0))), pattern: "and GNU time kept no command's single record of a resident set")
     && starts_with(s: w_peak_words(peak: w_peak(lines: [], body: w_body)), prefix: "unread the unit's stop command printed neither its own memory.peak nor its memory.events.local; and GNU time kept no")
 }
 
