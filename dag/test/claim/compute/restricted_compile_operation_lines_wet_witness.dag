@@ -5,7 +5,7 @@ data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.Re
 
 fn w_operation_lines() -> std.types.List<std.types.List<String>> {
   match gunbc.compute.restricted_compile_units.restricted_compile_bundle_for(approved: gunbc.compute.restricted_compile_units.restricted_compile_approved_bundles, architecture: extdeps.toolchain.types.Aarch64) {
-    gunbc.compute.restricted_compile_units.RestrictedCompileBundleSelected { bundle } => gunbc.compute.restricted_compile_units.restricted_compile_main_commands(bundle: bundle, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums()) |> skip(n: 2 + count(gunbc.compute.restricted_compile_units.restricted_compile_output_policy_commands()))
+    gunbc.compute.restricted_compile_units.RestrictedCompileBundleSelected { bundle } => gunbc.compute.restricted_compile_units.restricted_compile_main_commands(bundle: bundle, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums()) |> skip(n: 2 + count(gunbc.compute.restricted_compile_units.restricted_compile_output_policy_commands()) + count(gunbc.compute.restricted_compile_units.restricted_compile_built_binary_commands()) + count(gunbc.compute.restricted_compile_units.restricted_compile_supplied_commands()))
     _ => []
   }
 }
@@ -19,7 +19,7 @@ fn w_stubbed(line: std.types.List<String>, items_file: String, request_file: Str
 }
 
 fn w_stubbed_with(line: std.types.List<String>, items_file: String, request_file: String, program: String) -> std.types.List<String> {
-  map(line, w => if w == request_file { items_file } else if w == gunbc.compute.restricted_compile_units.restricted_compile_built_gunbc() { program } else { w })
+  map(line, w => if w == request_file { items_file } else if w == gunbc.compute.restricted_compile_units.restricted_compile_supplied_gunbc() { program } else { w })
 }
 
 type WRan {
@@ -116,4 +116,96 @@ test fn each_claim_run_records_its_own_exit_status_that_xargs_collapses() -> Boo
   }
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: stage)
   held
+}
+
+fn w_emission_lines(identity_file: String, built: String) -> std.types.List<std.types.List<String>> {
+  map(gunbc.compute.restricted_compile_units.restricted_compile_built_binary_commands(), line => map(line, w => if w == gunbc.compute.restricted_compile_units.restricted_compile_identity_file() { identity_file } else if w == gunbc.compute.restricted_compile_units.restricted_compile_built_gunbc() { built } else { w }))
+}
+
+fn w_emitted(stage: String, identity: String, built: String) -> String? {
+  let identity_file = concat(stage, "/identity")
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: identity_file, content: identity)
+  if !wrote.success { none } else {
+    fold(w_emission_lines(identity_file: identity_file, built: built), init: std.optional.Present { value: "" }, f: (acc, argv) =>
+      match acc {
+        std.optional.Absent => none
+        std.optional.Present { value: printed } =>
+          match gunbc.compute.compute_exec.compute_exec(program: match argv |> first { std.optional.Present { value: p } => p  std.optional.Absent => "" }, workdir: stage, args: argv |> skip(n: 1)) {
+            gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => std.optional.Present { value: concat(printed, stdout) }
+            gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+          }
+      })
+  }
+}
+
+data w_compiler_bytes: String = "line one of the compiler\n0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  /not/the/frame\n42 /not/the/frame\nlast line, no newline"
+data w_answer_head: String = "gunbc-compile@7-1.service\nstart-step output-policy\nstart-step run\n"
+data w_answer_tail: String = "gunbc-unit-memory\n123\nsuccess\n0\n0\n"
+
+fn w_split(stage: String, name: String, text: String, built: String) -> gunbc.compute.restricted_compile_serve.RestrictedCompilerAnswerSplit {
+  let answer = join([stage, "/", name], "")
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: answer, content: text)
+  if !wrote.success { gunbc.compute.restricted_compile_serve.RestrictedCompilerAnswerUnsplit { reason: "the fixture answer could not be written" } }
+  else { gunbc.compute.restricted_compile_serve.restricted_compile_compiler_answer_split(scratch: stage, answer: answer, answer_size: string_length(s: text), built: built) }
+}
+
+test fn the_build_connection_emits_its_compiler_framed_and_the_door_cuts_out_exactly_those_bytes() -> Bool {
+  let stage = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_rc_emission.XXXXXX").path
+  let built = concat(stage, "/gunbc")
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: built, content: w_compiler_bytes)
+  let own = std.fabric_blob.read_staged_fabric_blob(path: built as std.types.NonEmptyStr)
+  let identity = gunbc.compute.restricted_compile_source.restricted_compile_identity_file_text(build_manifest_hex: "abababababababababababababababababababababababababababababababab" as std.types.NonEmptyStr)
+  let held = match w_emitted(stage: stage, identity: identity, built: built) {
+    std.optional.Absent => false
+    std.optional.Present { value: emitted } =>
+      match w_split(stage: stage, name: "answer", text: join([w_answer_head, emitted, w_answer_tail], ""), built: built) {
+        gunbc.compute.restricted_compile_serve.RestrictedCompilerAnswerFramed { frame, text, staged } =>
+          text == concat(w_answer_head, w_answer_tail)
+            && frame.size == string_length(s: w_compiler_bytes)
+            && gunbc.compute.restricted_compile_serve.restricted_compile_compiler_staged_verdict(frame: frame, staged: std.fabric_blob.read_staged_fabric_blob(path: staged as std.types.NonEmptyStr)) == none
+            && (match own { std.fabric_blob.FabricBlobRead { reading } => (std.fabric_blob.fabric_blob_reading_digest(reading: reading).hex as String) == (frame.digest.hex as String)  _ => false })
+        _ => false
+      }
+  }
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: stage)
+  wrote.success && held
+}
+
+test fn a_garbled_or_short_read_of_the_emitted_compiler_refuses_and_stores_nothing() -> Bool {
+  let stage = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_rc_emission.XXXXXX").path
+  let built = concat(stage, "/gunbc")
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: built, content: w_compiler_bytes)
+  let identity = gunbc.compute.restricted_compile_source.restricted_compile_identity_file_text(build_manifest_hex: "abababababababababababababababababababababababababababababababab" as std.types.NonEmptyStr)
+  let held = match w_emitted(stage: stage, identity: identity, built: built) {
+    std.optional.Absent => false
+    std.optional.Present { value: emitted } => {
+      let garbled = join(split(s: emitted, delimiter: "last line"), "LAST LINE")
+      let short = substring(s: emitted, start: 0, end: string_length(s: emitted) - 5)
+      (match w_split(stage: stage, name: "garbled", text: join([w_answer_head, garbled, w_answer_tail], ""), built: built) {
+        gunbc.compute.restricted_compile_serve.RestrictedCompilerAnswerFramed { frame, text: _, staged } =>
+          match gunbc.compute.restricted_compile_serve.restricted_compile_compiler_staged_verdict(frame: frame, staged: std.fabric_blob.read_staged_fabric_blob(path: staged as std.types.NonEmptyStr)) {
+            std.optional.Present { value: why } => string_contains(s: why, pattern: "garbled")
+            std.optional.Absent => false
+          }
+        _ => false
+      })
+        && (match w_split(stage: stage, name: "short", text: concat(w_answer_head, short), built: built) {
+          gunbc.compute.restricted_compile_serve.RestrictedCompilerAnswerUnsplit { reason } => string_contains(s: reason, pattern: "cut short")
+          _ => false
+        })
+    }
+  }
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: stage)
+  wrote.success && held
+}
+
+test fn the_compile_connection_emits_no_compiler() -> Bool {
+  let stage = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_rc_emission.XXXXXX").path
+  let built = concat(stage, "/gunbc")
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: built, content: w_compiler_bytes)
+  let emitted = w_emitted(stage: stage, identity: gunbc.compute.restricted_compile_serve.restricted_compile_connection_identity_text(connection: gunbc.compute.restricted_compile_units.OperationConnection, build_manifest_hex: "abababababababababababababababababababababababababababababababab" as std.types.NonEmptyStr), built: built)
+  let cut = match emitted { std.optional.Present { value: e } => std.optional.Present { value: w_split(stage: stage, name: "answer", text: join([w_answer_head, e, w_answer_tail], ""), built: built) }  std.optional.Absent => none }
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: stage)
+  wrote.success && (match emitted { std.optional.Present { value: e } => e == ""  std.optional.Absent => false })
+    && (match cut { std.optional.Present { value: gunbc.compute.restricted_compile_serve.RestrictedCompilerAnswerText { text } } => text == concat(w_answer_head, w_answer_tail)  _ => false })
 }

@@ -1,0 +1,227 @@
+module test.claim.compute.restricted_compile_compiler_reuse_witness
+
+
+data w_cargo_lock: String = "Cargo.lock"
+data w_seed_source: String = "src/v1/stage0/src/lib.rs"
+data w_plan_file: String = "dag/gunbc/planning/piece/some_plan.dag"
+data w_claim_file: String = "dag/test/claim/some_witness.dag"
+
+data w_tree_a: String = "1111111111111111111111111111111111111111"
+data w_tree_b: String = "2222222222222222222222222222222222222222"
+
+fn w_digest(c: String) -> extdeps.crypto.hash.Digest {
+  extdeps.crypto.hash.sha256_digest(hex: join([c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c], "") as std.types.NonEmptyStr)
+}
+
+data w_paths: std.types.List<String> = [w_cargo_lock, w_seed_source, w_plan_file, w_claim_file]
+
+fn w_manifests(lock: String, seed: String, plan: String, claim: String) -> gunbc.compute.work_provider_local.SubjectManifests {
+  gunbc.compute.work_provider_local.compute_subject_manifests(composition: gunbc.compute.work_request.work_declared_source, paths: w_paths, digests: [w_digest(c: lock), w_digest(c: seed), w_digest(c: plan), w_digest(c: claim)])
+}
+
+fn w_tree(hex: String) -> extdeps.git.object_store.GitObjectId {
+  match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: hex) { std.optional.Present { value: oid } => oid  std.optional.Absent => extdeps.git.object_store.git_null_sha1_object_id }
+}
+
+fn w_subject(manifest: std.content_hash.Sha256Digest, tree: String) -> gunbc.compute.work_request.WorkSubject {
+  gunbc.compute.work_request.WorkSubject { manifest: manifest, provenance: gunbc.compute.work_request.GitTreeProvenance { tree: w_tree(hex: tree) } }
+}
+
+fn w_toolchain() -> gunbc.compute.work_request.AdmittedToolchain {
+  let observed = gunbc.compute.work_request.work_toolchain_observed(
+    rustc_verbose: "rustc fixture" as std.types.NonEmptyStr, target_triple: "fixture-triple" as std.types.NonEmptyStr, cargo_version: "cargo fixture" as std.types.NonEmptyStr,
+    cache_release: "sccache fixture" as std.types.NonEmptyStr, provider_revision: w_tree(hex: "3333333333333333333333333333333333333333"),
+  )
+  gunbc.compute.work_request.work_toolchain_admitted(requirement: gunbc.compute.work_request.WorkToolchainRequirement { target_triple: "fixture-triple" as std.types.NonEmptyStr, rustc_release_prefix: "rust" as std.types.NonEmptyStr }, observed: observed)
+}
+
+type WPair {
+  first: gunbc.compute.work_provider_local.SubjectManifests
+  second: gunbc.compute.work_provider_local.SubjectManifests
+}
+
+fn w_compiler_identity(m: gunbc.compute.work_provider_local.SubjectManifests, tree: String) -> String {
+  match m {
+    gunbc.compute.work_provider_local.SubjectManifestsIdentified { manifest, build_manifest, files: _ } => gunbc.compute.restricted_compile_serve.restricted_compile_compiler_identity(subject: w_subject(manifest: manifest, tree: tree), build_manifest: build_manifest, toolchain: w_toolchain())
+    gunbc.compute.work_provider_local.SubjectManifestsRefused { detail } => concat("refused: ", detail)
+  }
+}
+
+fn w_operation_identity(m: gunbc.compute.work_provider_local.SubjectManifests, tree: String) -> String {
+  match m {
+    gunbc.compute.work_provider_local.SubjectManifestsIdentified { manifest, build_manifest: _, files: _ } => gunbc.compute.work_provider_local.compute_work_identity(subject: w_subject(manifest: manifest, tree: tree), op: gunbc.compute.work_request.CompileEntry { entry: w_claim_file as std.types.FilePath }, toolchain: w_toolchain(), isolation: gunbc.compute.work_provider_local.compute_shared_os_isolation)
+    gunbc.compute.work_provider_local.SubjectManifestsRefused { detail } => concat("refused: ", detail)
+  }
+}
+
+fn w_build_hex(m: gunbc.compute.work_provider_local.SubjectManifests) -> std.types.NonEmptyStr {
+  match m {
+    gunbc.compute.work_provider_local.SubjectManifestsIdentified { manifest: _, build_manifest, files: _ } => build_manifest.hex as std.types.NonEmptyStr
+    gunbc.compute.work_provider_local.SubjectManifestsRefused { detail: _ } => "refused" as std.types.NonEmptyStr
+  }
+}
+
+fn w_miss_standing(m: gunbc.compute.work_provider_local.SubjectManifests) -> gunbc.compute.restricted_compile_serve.RestrictedCompilerStanding {
+  let request = gunbc.compute.restricted_compile_serve.restricted_compile_compiler_request(subject: w_subject(manifest: w_build_manifest_of(m: m), tree: w_tree_a), build_manifest: w_build_manifest_of(m: m), toolchain: w_toolchain())
+  gunbc.compute.restricted_compile_serve.restricted_compile_compiler_standing(resolution: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_resolution(
+    read: gunbc.compute.work_provider_local.compute_dependency_decide(read: extdeps.realization.materialization_store_local.LocalStorePartsLookup { lookup: std.materialization_object.StoreLookupMiss { key: std.materialization_provider.request_key(req: request) }, parts: [] }),
+    identity: w_compiler_identity(m: m, tree: w_tree_a),
+    build_manifest: w_build_manifest_of(m: m),
+  ))
+}
+
+fn w_build_manifest_of(m: gunbc.compute.work_provider_local.SubjectManifests) -> std.content_hash.Sha256Digest {
+  match m {
+    gunbc.compute.work_provider_local.SubjectManifestsIdentified { manifest: _, build_manifest, files: _ } => build_manifest
+    gunbc.compute.work_provider_local.SubjectManifestsRefused { detail: _ } => std.content_hash.Sha256Digest { hex: "0000000000000000000000000000000000000000000000000000000000000000" }
+  }
+}
+
+fn w_cargo_builds(standing: gunbc.compute.restricted_compile_serve.RestrictedCompilerStanding, m: gunbc.compute.work_provider_local.SubjectManifests) -> Int {
+  gunbc.compute.restricted_compile_serve.restricted_compile_cargo_builds_planned(plan: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_plan(runs_gunbc: true, standing: standing), build_manifest_hex: w_build_hex(m: m))
+}
+
+test fn a_plan_only_edit_keys_the_same_compiler_and_starts_no_cargo_build() -> Bool {
+  let before = w_manifests(lock: "a", seed: "b", plan: "c", claim: "d")
+  let after = w_manifests(lock: "a", seed: "b", plan: "e", claim: "d")
+  w_operation_identity(m: before, tree: w_tree_a) != w_operation_identity(m: after, tree: w_tree_b)
+    && w_compiler_identity(m: before, tree: w_tree_a) == w_compiler_identity(m: after, tree: w_tree_b)
+    && !starts_with(s: w_compiler_identity(m: before, tree: w_tree_a), prefix: "refused")
+    && w_cargo_builds(standing: gunbc.compute.restricted_compile_serve.CompilerStandingStored, m: after) == 0
+    && gunbc.compute.restricted_compile_serve.restricted_compile_plan_connections(plan: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_plan(runs_gunbc: true, standing: gunbc.compute.restricted_compile_serve.CompilerStandingStored)) == [gunbc.compute.restricted_compile_units.OperationConnection]
+}
+
+test fn a_build_slice_edit_builds_exactly_once_and_its_next_request_is_served() -> Bool {
+  let before = w_manifests(lock: "a", seed: "b", plan: "c", claim: "d")
+  let after = w_manifests(lock: "a", seed: "f", plan: "c", claim: "d")
+  let other_lock = w_manifests(lock: "9", seed: "b", plan: "c", claim: "d")
+  w_compiler_identity(m: before, tree: w_tree_a) != w_compiler_identity(m: after, tree: w_tree_a)
+    && w_compiler_identity(m: before, tree: w_tree_a) != w_compiler_identity(m: other_lock, tree: w_tree_a)
+    && w_cargo_builds(standing: w_miss_standing(m: after), m: after) == 1
+    && gunbc.compute.restricted_compile_serve.restricted_compile_plan_connections(plan: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_plan(runs_gunbc: true, standing: w_miss_standing(m: after)))
+      == [gunbc.compute.restricted_compile_units.CompilerBuildConnection, gunbc.compute.restricted_compile_units.OperationConnection]
+    && w_cargo_builds(standing: gunbc.compute.restricted_compile_serve.CompilerStandingStored, m: after) == 0
+}
+
+test fn five_claim_modules_over_one_build_slice_name_one_compiler() -> Bool {
+  let identities = map(["1", "2", "3", "4", "5"], c => w_compiler_identity(m: w_manifests(lock: "a", seed: "b", plan: "c", claim: c), tree: w_tree_a))
+  let operations = map(["1", "2", "3", "4", "5"], c => w_operation_identity(m: w_manifests(lock: "a", seed: "b", plan: "c", claim: c), tree: w_tree_a))
+  count(std.list.distinct_by_key(xs: identities, key: i => i)) == 1
+    && count(std.list.distinct_by_key(xs: operations, key: i => i)) == 5
+}
+
+test fn a_corrupt_or_unreadable_stored_compiler_refuses_typed_and_starts_no_build() -> Bool {
+  let m = w_manifests(lock: "a", seed: "b", plan: "c", claim: "d")
+  let identity = w_compiler_identity(m: m, tree: w_tree_a)
+  let k = std.materialization_provider.request_key(req: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_request(subject: w_subject(manifest: w_build_manifest_of(m: m), tree: w_tree_a), build_manifest: w_build_manifest_of(m: m), toolchain: w_toolchain()))
+  let corrupt = gunbc.compute.restricted_compile_serve.restricted_compile_compiler_resolution(
+    read: gunbc.compute.work_provider_local.compute_dependency_decide(read: extdeps.realization.materialization_store_local.LocalStorePartsLookup { lookup: std.materialization_object.StoreLookupRefused { key: k, refusal: std.materialization_object.StoreLookupObjectMalformed { cause: "tampered" } }, parts: [] }),
+    identity: identity, build_manifest: w_build_manifest_of(m: m))
+  let unreadable = gunbc.compute.restricted_compile_serve.restricted_compile_compiler_resolution(read: gunbc.compute.work_provider_local.ComputeDependencyRefused { detail: "the store could not be opened" }, identity: identity, build_manifest: w_build_manifest_of(m: m))
+  (match corrupt { gunbc.compute.restricted_compile_serve.RestrictedCompilerRefused { detail } => string_contains(s: detail, pattern: "tampered") && string_contains(s: detail, pattern: identity) && string_contains(s: detail, pattern: "not rebuilt")  _ => false })
+    && (match unreadable { gunbc.compute.restricted_compile_serve.RestrictedCompilerRefused { detail } => string_contains(s: detail, pattern: "could not be opened")  _ => false })
+    && gunbc.compute.restricted_compile_serve.restricted_compile_plan_connections(plan: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_plan(runs_gunbc: true, standing: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_standing(resolution: corrupt))) == []
+    && w_cargo_builds(standing: gunbc.compute.restricted_compile_serve.restricted_compile_compiler_standing(resolution: unreadable), m: m) == 0
+}
+
+test fn the_compiler_build_is_handed_only_build_slice_members_and_the_request_files() -> Bool {
+  let handed = gunbc.compute.restricted_compile_source.restricted_compile_archive_members(paths: w_paths, role: gunbc.compute.restricted_compile_source.CompilerBuildArchive)
+  let request_files = gunbc.compute.restricted_compile_source.restricted_compile_request_file_members()
+  let sources = handed |> filter(h => !any(request_files, r => r == h))
+  sources == [w_cargo_lock, w_seed_source]
+    && all(sources, p => gunbc.compute.work_provider_local.compute_subject_in_build_slice(path: p))
+    && !any(handed, h => h == gunbc.compute.restricted_compile_units.restricted_compile_tree_receipt_member() || h == gunbc.compute.restricted_compile_units.restricted_compile_supplied_gunbc_member())
+    && gunbc.compute.restricted_compile_source.restricted_compile_supplied_file_text(role: gunbc.compute.restricted_compile_source.CompilerBuildArchive) == ""
+    && gunbc.compute.restricted_compile_serve.restricted_compile_connection_identity_text(connection: gunbc.compute.restricted_compile_units.CompilerBuildConnection, build_manifest_hex: w_build_hex(m: w_manifests(lock: "a", seed: "b", plan: "c", claim: "d"))) != ""
+}
+
+test fn the_operation_is_handed_the_whole_composition_its_receipt_and_the_supplied_compiler() -> Bool {
+  let handed = gunbc.compute.restricted_compile_source.restricted_compile_archive_members(paths: w_paths, role: gunbc.compute.restricted_compile_source.OperationArchive { supplies_gunbc: true })
+  let bare = gunbc.compute.restricted_compile_source.restricted_compile_archive_members(paths: w_paths, role: gunbc.compute.restricted_compile_source.OperationArchive { supplies_gunbc: false })
+  all(w_paths, p => any(handed, h => h == p))
+    && any(handed, h => h == gunbc.compute.restricted_compile_units.restricted_compile_tree_receipt_member())
+    && any(handed, h => h == gunbc.compute.restricted_compile_units.restricted_compile_supplied_gunbc_member())
+    && !any(bare, h => h == gunbc.compute.restricted_compile_units.restricted_compile_supplied_gunbc_member())
+    && gunbc.compute.restricted_compile_source.restricted_compile_supplied_file_text(role: gunbc.compute.restricted_compile_source.OperationArchive { supplies_gunbc: true }) == concat(gunbc.compute.restricted_compile_units.restricted_compile_supplied_gunbc(), "\u{0}")
+    && gunbc.compute.restricted_compile_serve.restricted_compile_connection_identity_text(connection: gunbc.compute.restricted_compile_units.OperationConnection, build_manifest_hex: w_build_hex(m: w_manifests(lock: "a", seed: "b", plan: "c", claim: "d"))) == ""
+}
+
+test fn the_operation_runs_the_supplied_compiler_and_never_the_unit_built_one() -> Bool {
+  let entry = gunbc.compute.restricted_compile_units.restricted_compile_entry_command()
+  let claim = gunbc.compute.restricted_compile_units.restricted_compile_claim_command()
+  any(entry, w => w == gunbc.compute.restricted_compile_units.restricted_compile_supplied_gunbc())
+    && any(claim, w => w == gunbc.compute.restricted_compile_units.restricted_compile_supplied_gunbc())
+    && !any(entry, w => w == gunbc.compute.restricted_compile_units.restricted_compile_built_gunbc())
+    && !any(claim, w => w == gunbc.compute.restricted_compile_units.restricted_compile_built_gunbc())
+}
+
+data w_built: String = "/var/tmp/target/release/gunbc"
+data w_hex: String = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+fn w_frame(head: String, size: Int, answer_size: Int) -> gunbc.compute.restricted_compile_serve.RestrictedCompilerFrameReading {
+  let digest_line = join([w_hex, "  ", w_built], "")
+  let size_line = join([to_string(value: size), " ", w_built], "")
+  gunbc.compute.restricted_compile_serve.restricted_compile_compiler_frame_decide(digest_at: string_length(s: head), digest_line: digest_line, size_at: string_length(s: head) + string_length(s: digest_line) + 1, size_line: size_line, answer_size: answer_size)
+}
+
+test fn a_frame_whose_compiler_was_cut_short_or_misplaced_refuses() -> Bool {
+  let head = "gunbc-compile@1.service\nheader\n"
+  let binary_at = string_length(s: head) + string_length(s: join([w_hex, "  ", w_built], "")) + 1 + string_length(s: join(["100 ", w_built], "")) + 1
+  (match w_frame(head: head, size: 100, answer_size: binary_at + 100 + 40) {
+    gunbc.compute.restricted_compile_serve.RestrictedCompilerFramed { frame } => frame.binary_offset == binary_at && frame.size == 100 && (frame.digest.hex as String) == w_hex
+    _ => false
+  })
+    && (match w_frame(head: head, size: 100, answer_size: binary_at + 99) { gunbc.compute.restricted_compile_serve.RestrictedCompilerFrameUnread { reason } => string_contains(s: reason, pattern: "cut short")  _ => false })
+    && (match gunbc.compute.restricted_compile_serve.restricted_compile_compiler_frame_decide(digest_at: 10, digest_line: join([w_hex, "  ", w_built], ""), size_at: 500, size_line: join(["100 ", w_built], ""), answer_size: 10000) { gunbc.compute.restricted_compile_serve.RestrictedCompilerFrameUnread { reason: _ } => true  _ => false })
+    && (match w_frame(head: head, size: 0, answer_size: binary_at + 100) { gunbc.compute.restricted_compile_serve.RestrictedCompilerFrameUnread { reason: _ } => true  _ => false })
+}
+
+test fn each_answer_names_the_compiler_build_apart_from_the_submitted_tree() -> Bool {
+  let m = w_manifests(lock: "a", seed: "b", plan: "c", claim: "d")
+  let subject = w_subject(manifest: std.content_hash.Sha256Digest { hex: "abababababababababababababababababababababababababababababababab" }, tree: w_tree_a)
+  let op = gunbc.compute.work_request.CompileEntry { entry: w_claim_file as std.types.FilePath }
+  let outcome = gunbc.compute.work_request.WorkSucceeded { identity: "op-identity", outputs: [], log_path: "store:compute-work-log" }
+  let naming = gunbc.compute.restricted_compile_serve.CompilerBinaryNamed { identity: "compiler-identity", build_manifest: w_build_manifest_of(m: m), gunbc_sha256: std.content_hash.Sha256Digest { hex: "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd" } }
+  let doc = gunbc.compute.restricted_compile_serve.restricted_compile_outcome_wire(o: outcome, subject: subject, compiler: naming, op: op)
+  string_contains(s: doc, pattern: "\"compiler_build_identity\":\"compiler-identity\"")
+    && string_contains(s: doc, pattern: concat("\"compiler_materialized_tree_identity\":\"tree:sha256:", w_build_manifest_of(m: m).hex as String))
+    && string_contains(s: doc, pattern: "\"compiler_gunbc_sha256\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"")
+    && string_contains(s: doc, pattern: concat("\"subject_tree\":\"", w_tree_a))
+    && string_contains(s: doc, pattern: "\"subject_manifest\":\"sha256:abab")
+    && gunbc.compute.restricted_compile_serve.restricted_compile_compiler_materialized_tree_identity(build_manifest: w_build_manifest_of(m: m))
+      == substring(s: gunbc.compute.restricted_compile_source.restricted_compile_identity_file_text(build_manifest_hex: w_build_hex(m: m)), start: string_length(s: gunbc.compute.restricted_compile_units.restricted_compile_tree_identity_variable as String) + 1, end: string_length(s: gunbc.compute.restricted_compile_source.restricted_compile_identity_file_text(build_manifest_hex: w_build_hex(m: m))) - 1)
+}
+
+test fn the_compile_connection_answers_a_red_compile_with_no_build_record() -> Bool {
+  let entry = "dag/x.dag"
+  let compile_line = gunbc.compute.restricted_compile_units.restricted_compile_entry_recorded_command(entry: entry)
+  let body = join([
+    concat("\tCommand being timed: \"", concat(compile_line, "\"")),
+    "\tMaximum resident set size (kbytes): 1000",
+    "\tExit status: 1",
+    "error: x.dag: something is wrong",
+  ], "\n")
+  match gunbc.compute.restricted_compile_serve.restricted_compile_entry_failure(entry: entry, runner: extdeps.tools.findutils.XargsACommandExitedOneTo125, body: body) {
+    gunbc.compute.restricted_compile_serve.RestrictedCompileEntryRefused { cause } => !string_contains(s: gunbc.compute.work_request.work_refusal_detail(r: cause), pattern: "build of gunbc")
+    gunbc.compute.restricted_compile_serve.RestrictedCompileEntryFailed { exit_status } => exit_status == 1
+  }
+}
+
+test fn the_build_connection_bounds_its_answer_by_the_compiler_and_the_compile_connection_does_not() -> Bool {
+  let build = gunbc.compute.restricted_compile_units.restricted_compile_answer_bound(shape: gunbc.compute.restricted_compile_units.CompilerBuildAnswerShape)
+  let compile = gunbc.compute.restricted_compile_units.restricted_compile_answer_bound(shape: gunbc.compute.restricted_compile_units.CompileAnswerShape)
+  build - compile > gunbc.compute.restricted_compile_units.restricted_compile_answer_built_binary_allowance.bytes - gunbc.compute.restricted_compile_units.restricted_compile_answer_compile_run_allowance.bytes
+    && gunbc.compute.restricted_compile_units.restricted_compile_answer_built_binary_allowance.bytes >= 2 * gunbc.compute.restricted_compile_units.restricted_compile_answer_built_binary_allowance.measured_bytes
+    && compile < gunbc.compute.restricted_compile_units.restricted_compile_answer_built_binary_allowance.measured_bytes
+}
+
+test fn the_two_connections_share_the_seats_command_time() -> Bool {
+  let limits = gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums()
+  let seconds = 100
+  gunbc.compute.restricted_compile_units.restricted_compile_transfer_seconds(limits: limits, command_seconds: seconds)
+    == gunbc.compute.restricted_compile_units.restricted_compile_connection_transfer_seconds(connection: gunbc.compute.restricted_compile_units.CompilerBuildConnection, limits: limits, command_seconds: seconds)
+      + gunbc.compute.restricted_compile_units.restricted_compile_connection_transfer_seconds(connection: gunbc.compute.restricted_compile_units.OperationConnection, limits: limits, command_seconds: seconds)
+    && gunbc.compute.restricted_compile_units.restricted_compile_connection_slow_commands(connection: gunbc.compute.restricted_compile_units.CompilerBuildConnection)
+      + gunbc.compute.restricted_compile_units.restricted_compile_connection_slow_commands(connection: gunbc.compute.restricted_compile_units.OperationConnection)
+      == gunbc.compute.compute_seat_term.restricted_compile_slow_commands
+}

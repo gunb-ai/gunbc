@@ -119,7 +119,7 @@ test fn an_advisory_flood_is_suppressed_rather_than_cut() -> Bool {
 }
 
 fn w_limit_fsize_is(bound: Int) -> Bool {
-  match gunbc.compute.restricted_compile_units.restricted_compile_transfer_command(unit: "gunbc-compile-transfer-3" as std.types.NonEmptyStr, archive: "/var/tmp/a.tar" as std.types.NonEmptyStr, answer: "/var/tmp/answer" as std.types.NonEmptyStr, answer_bound: bound, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(), command_seconds: gunbc.compute.compute_seat_term.restricted_compile_command_seconds_maximum()) {
+  match gunbc.compute.restricted_compile_units.restricted_compile_transfer_command(unit: "gunbc-compile-transfer-3" as std.types.NonEmptyStr, connection: gunbc.compute.restricted_compile_units.OperationConnection, archive: "/var/tmp/a.tar" as std.types.NonEmptyStr, answer: "/var/tmp/answer" as std.types.NonEmptyStr, answer_bound: bound, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(), command_seconds: gunbc.compute.compute_seat_term.restricted_compile_command_seconds_maximum()) {
     extdeps.systemd.systemd_run.SystemdRunCommandReady { command } => any(command.arguments, a => ends_with(s: a, suffix: concat("LimitFSIZE=", to_string(value: bound))))
     extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
   }
@@ -142,7 +142,7 @@ test fn a_refusal_past_its_allowance_ends_typed_over_bound() -> Bool {
 }
 
 test fn every_declared_answer_allowance_covers_its_cited_measurement_at_least_twice() -> Bool {
-  count(gunbc.compute.restricted_compile_units.restricted_compile_answer_allowances) == 7
+  count(gunbc.compute.restricted_compile_units.restricted_compile_answer_allowances) == 8
     && all(gunbc.compute.restricted_compile_units.restricted_compile_answer_allowances, a => a.measured_bytes > 0
       && gunbc.compute.restricted_compile_units.restricted_compile_answer_allowance_margin_tenths(a: a) >= 20
       && string_length(s: a.measured_on) > 0

@@ -57,6 +57,11 @@ fn restricted_compile_claims_file() -> String { join([restricted_compile_unpack_
 fn restricted_compile_declared_member(key: gunbc.compute.declared_operation_key.DeclaredOperationKey) -> String { join([restricted_compile_request_dir_member as String, "/declared-", gunbc.compute.declared_operation_key.declared_operation_word(key: key) as String], "") }
 fn restricted_compile_declared_file(key: gunbc.compute.declared_operation_key.DeclaredOperationKey) -> String { join([restricted_compile_unpack_dir as String, "/", restricted_compile_declared_member(key: key)], "") }
 fn restricted_compile_declared_members() -> std.types.List<String> { map(gunbc.compute.declared_operation_key.declared_operation_keys, k => restricted_compile_declared_member(key: k)) }
+fn restricted_compile_supplied_member() -> String { concat(restricted_compile_request_dir_member as String, "/supplied") }
+fn restricted_compile_supplied_file() -> String { join([restricted_compile_unpack_dir as String, "/", restricted_compile_supplied_member()], "") }
+fn restricted_compile_supplied_gunbc_member() -> String { concat(restricted_compile_request_dir_member as String, "/gunbc") }
+fn restricted_compile_supplied_gunbc() -> String { join([restricted_compile_unpack_dir as String, "/", restricted_compile_supplied_gunbc_member()], "") }
+data restricted_compile_supplied_gunbc_mode: std.types.NonEmptyStr = "0500"
 
 fn restricted_compile_tree_receipt_member() -> String { gunbc.cli_run_workspace_root_scaffold.release_locus_tree_receipt_name }
 data restricted_compile_unit_temporary_roots: std.types.List<String> = ["/tmp", "/var/tmp"]
@@ -119,6 +124,9 @@ data restricted_compile_grep_program: std.types.NonEmptyStr = "/usr/bin/grep"
 data restricted_compile_nc_program: std.types.NonEmptyStr = "/usr/bin/nc"
 data restricted_compile_echo_program: std.types.NonEmptyStr = "/usr/bin/echo"
 data restricted_compile_cc_program: std.types.NonEmptyStr = "/usr/bin/gcc"
+data restricted_compile_sha256sum_program: std.types.NonEmptyStr = "/usr/bin/sha256sum"
+data restricted_compile_wc_program: std.types.NonEmptyStr = "/usr/bin/wc"
+data restricted_compile_chmod_program: std.types.NonEmptyStr = "/usr/bin/chmod"
 
 data restricted_compile_least_free_disk_floor: std.measure.ByteSize = std.measure.byte_size(count: 2600000000)
 
@@ -242,8 +250,27 @@ fn restricted_compile_slots_admitted(slots: std.nat.Nat) -> Bool {
   slots > 0
 }
 
+type RestrictedCompileConnection
+  = CompilerBuildConnection
+  | OperationConnection
+
+data restricted_compile_request_connections: std.types.List<RestrictedCompileConnection> = [CompilerBuildConnection, OperationConnection]
+
+data restricted_compile_build_connection_slow_commands: Int = 2
+
+fn restricted_compile_connection_slow_commands(connection: RestrictedCompileConnection) -> Int {
+  match connection {
+    CompilerBuildConnection => restricted_compile_build_connection_slow_commands
+    OperationConnection => gunbc.compute.compute_seat_term.restricted_compile_slow_commands - restricted_compile_build_connection_slow_commands
+  }
+}
+
+fn restricted_compile_connection_transfer_seconds(connection: RestrictedCompileConnection, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int) -> Int {
+  restricted_compile_connection_slow_commands(connection: connection) * command_seconds + limits.stop_seconds
+}
+
 fn restricted_compile_transfer_seconds(limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int) -> Int {
-  gunbc.compute.compute_seat_term.restricted_compile_slow_commands * command_seconds + limits.stop_seconds
+  fold(restricted_compile_request_connections, init: 0, f: (acc, c) => acc + restricted_compile_connection_transfer_seconds(connection: c, limits: limits, command_seconds: command_seconds))
 }
 
 data restricted_compile_command_line_special: std.types.List<String> = [" ", "\t", "\n", "$", "%", "\"", "'", "\\", ";"]
@@ -339,6 +366,49 @@ fn restricted_compile_output_policy_commands() -> std.types.List<std.types.List<
   ]
 }
 
+fn restricted_compile_identity_gated(command: std.types.List<String>) -> std.types.List<String> {
+  concat([restricted_compile_xargs_program as String], extdeps.tools.findutils.xargs_each_nul_item_replaced_arguments(
+    items_file: restricted_compile_identity_file(),
+    command: concat([restricted_compile_env_program as String, extdeps.tools.findutils.xargs_replace_token], command),
+  ))
+}
+
+fn restricted_compile_built_digest_command() -> std.types.List<String> {
+  concat([restricted_compile_sha256sum_program as String], extdeps.tools.sha256sum.sha256sum_files_arguments(paths: [restricted_compile_built_gunbc()]))
+}
+
+fn restricted_compile_built_size_command() -> std.types.List<String> {
+  concat([restricted_compile_wc_program as String], extdeps.tools.wc.wc_bytes_arguments(paths: [restricted_compile_built_gunbc()]))
+}
+
+fn restricted_compile_built_bytes_command() -> std.types.List<String> {
+  concat([restricted_compile_cat_program as String], extdeps.tools.gnu_coreutils.cat_files_arguments(paths: [restricted_compile_built_gunbc()]))
+}
+
+fn restricted_compile_supplied_commands() -> std.types.List<std.types.List<String>> {
+  [restricted_compile_supplied_mode_command()]
+}
+
+fn restricted_compile_built_binary_commands() -> std.types.List<std.types.List<String>> {
+  map([restricted_compile_built_digest_command(), restricted_compile_built_size_command(), restricted_compile_built_bytes_command()], c => restricted_compile_identity_gated(command: c))
+}
+
+fn restricted_compile_built_digest_line_pattern(built: String) -> String {
+  join(["[0-9a-f]{64}  ", extdeps.tools.grep.grep_extended_literal(text: built)], "")
+}
+
+fn restricted_compile_built_size_line_pattern(built: String) -> String {
+  join(["[0-9]+ ", extdeps.tools.grep.grep_extended_literal(text: built)], "")
+}
+
+fn restricted_compile_supplied_mode_command() -> std.types.List<String> {
+  concat([restricted_compile_xargs_program as String], extdeps.tools.findutils.xargs_nul_items_appended_unless_empty_arguments(
+    items_file: restricted_compile_supplied_file(),
+    items_per_run: 1,
+    command: [restricted_compile_chmod_program as String, restricted_compile_supplied_gunbc_mode as String],
+  ))
+}
+
 fn restricted_compile_recorded_command_after_identity(command_line: String, words: std.types.List<String>) -> Bool {
   starts_with(s: command_line, prefix: concat(restricted_compile_env_program as String, " "))
     && ends_with(s: command_line, suffix: concat(" ", join(words, " ")))
@@ -402,7 +472,7 @@ fn restricted_compile_main_commands(bundle: RestrictedCompileBundle, limits: gun
       items_file: restricted_compile_identity_file(),
       command: restricted_compile_recorded(command: concat([restricted_compile_env_program as String, extdeps.tools.findutils.xargs_replace_token], restricted_compile_bundle_cargo_build(bundle: bundle, limits: limits))),
     )),
-  ], concat(restricted_compile_output_policy_commands(), concat([
+  ], concat(restricted_compile_output_policy_commands(), concat(restricted_compile_built_binary_commands(), concat(restricted_compile_supplied_commands(), concat([
     concat([restricted_compile_xargs_program as String], extdeps.tools.findutils.xargs_nul_items_appended_unless_empty_arguments(
       items_file: restricted_compile_path_file(),
       items_per_run: 1,
@@ -412,7 +482,7 @@ fn restricted_compile_main_commands(bundle: RestrictedCompileBundle, limits: gun
       items_file: restricted_compile_claims_file(),
       command: restricted_compile_recorded(command: restricted_compile_claim_command()),
     )),
-  ], restricted_compile_declared_lines(bundle: bundle, limits: limits))))
+  ], restricted_compile_declared_lines(bundle: bundle, limits: limits))))))
 }
 
 fn restricted_compile_recorded(command: std.types.List<String>) -> std.types.List<String> {
@@ -427,7 +497,7 @@ fn restricted_compile_status_recorder_probe() -> std.types.List<String> {
 
 fn restricted_compile_entry_command() -> std.types.List<String> {
   [
-    restricted_compile_built_gunbc(), "compile",
+    restricted_compile_supplied_gunbc(), "compile",
     "--source-root", "dag", "--source-root", "src/v2",
     "--output-dir", restricted_compile_output_dir(),
     "--target", "dag",
@@ -458,7 +528,7 @@ fn restricted_compile_recorded_command_is_declared(command_line: String, bundle:
 
 fn restricted_compile_claim_command() -> std.types.List<String> {
   concat(
-    [restricted_compile_built_gunbc()],
+    [restricted_compile_supplied_gunbc()],
     concat(
       gunbc.cli_invoke.invocation_words_bare(words: gunbc.gunbc_cli_command.gunbc_test_batch_invocation_words(operands: [], mode: gunbc.gunbc_cli_command.HermeticBatch, source_roots: ["dag", "src/v2"])),
       concat(
@@ -545,6 +615,14 @@ data restricted_compile_answer_clippy_allowance: RestrictedCompileAnswerAllowanc
   derivation_owed: "the bundle's Cargo.lock package count times the widest Checking line, once cargo's progress-line grammar is modeled under extdeps.rust, as restricted_compile_answer_cargo_output_allowance owes the same for the build",
 }
 
+data restricted_compile_answer_built_binary_allowance: RestrictedCompileAnswerAllowance = RestrictedCompileAnswerAllowance {
+  bytes: 134217728,
+  covers: "the compiler build connection's built gunbc, emitted whole after its sha256sum and wc --bytes lines so the door can store it under the build request's key",
+  measured_bytes: 44428560,
+  measured_on: "target/release/gunbc as cargo build --release -p v1-compiler --bin gunbc left it on srv2 (x86_64) from origin/main 2545ced3fd9d, 2026-12-23 (128 MiB is about 3 times it)",
+  derivation_owed: "the release profile's linked size per approved bundle triple, once a build receipt records the built binary's size beside its digest",
+}
+
 fn restricted_compile_answer_declared_allowance(row: gunbc.compute.declared_operation_key.DeclaredOperationKey) -> RestrictedCompileAnswerAllowance {
   match row {
     gunbc.compute.declared_operation_key.ClippyAllTargets {} => restricted_compile_answer_clippy_allowance
@@ -559,6 +637,7 @@ data restricted_compile_answer_allowances: std.types.List<RestrictedCompileAnswe
   restricted_compile_answer_output_policy_probe_allowance,
   restricted_compile_answer_memory_reading_allowance,
   restricted_compile_answer_clippy_allowance,
+  restricted_compile_answer_built_binary_allowance,
 ]
 
 fn rc_line_bytes(line: String) -> Int { string_length(s: line) + 1 }
@@ -593,16 +672,21 @@ fn restricted_compile_answer_frame_bytes() -> Int {
   let labels = map(restricted_compile_start_step_names(), name => rc_line_bytes(line: join([restricted_compile_start_step_label as String, name], " ")))
   let invocation = extdeps.systemd.invocation_id.systemd_invocation_id_hex_length + 1
   let markers = count(restricted_compile_end_marker_variables) * (restricted_compile_attribution_field_digits + 1)
-  let probe = rc_line_bytes(line: join([restricted_compile_start_step_label as String, restricted_compile_output_policy_step_name as String], " "))
-    + restricted_compile_answer_output_policy_probe_allowance.bytes
+  let probe_labels = rc_line_bytes(line: join([restricted_compile_start_step_label as String, restricted_compile_output_policy_step_name as String], " "))
     + rc_line_bytes(line: join([restricted_compile_start_step_label as String, restricted_compile_run_step_name as String], " "))
   restricted_compile_attribution_line_bytes() + fold(labels, init: 0, f: (acc, n) => acc + n) + invocation + markers
-    + restricted_compile_answer_cargo_output_allowance.bytes + probe
+    + probe_labels
     + restricted_compile_answer_memory_reading_allowance.bytes
 }
 
+fn restricted_compile_answer_built_frame_bytes() -> Int {
+  let path = string_length(s: restricted_compile_built_gunbc())
+  (64 + 2 + path + 1) + (restricted_compile_attribution_field_digits + 1 + path + 1)
+}
+
 type RestrictedCompileAnswerShape
-  = CompileAnswerShape
+  = CompilerBuildAnswerShape
+  | CompileAnswerShape
   | ClaimsAnswerShape { modules: std.types.List<std.types.List<String>> }
   | DeclaredAnswerShape { row: gunbc.compute.declared_operation_key.DeclaredOperationKey }
 
@@ -621,6 +705,7 @@ fn restricted_compile_answer_claims_module_bytes(labels: std.types.List<String>)
 
 fn restricted_compile_answer_bound(shape: RestrictedCompileAnswerShape) -> Int {
   let consumed = match shape {
+    CompilerBuildAnswerShape => restricted_compile_answer_cargo_output_allowance.bytes + restricted_compile_answer_output_policy_probe_allowance.bytes + restricted_compile_answer_built_frame_bytes() + restricted_compile_answer_built_binary_allowance.bytes
     CompileAnswerShape => restricted_compile_answer_compile_run_allowance.bytes
     ClaimsAnswerShape { modules } => fold(modules, init: 0, f: (acc, m) => acc + restricted_compile_answer_claims_module_bytes(labels: m))
     DeclaredAnswerShape { row } => restricted_compile_answer_declared_allowance(row: row).bytes
@@ -808,7 +893,7 @@ fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, platform: Re
       std.optional.Present { value: memory_line } => {
         RestrictedCompileServiceRendered { file: extdeps.systemd.unit_file.ServiceUnitFile {
           unit: [
-            extdeps.systemd.unit_file.Description { text: "gunbc restricted compile: build gunbc from the submitted source, compile one entry" },
+            extdeps.systemd.unit_file.Description { text: "gunbc restricted compile: build gunbc from a build slice and emit it, or run one operation with a supplied gunbc" },
             extdeps.systemd.unit_file.UnitCollectMode { mode: extdeps.systemd.unit_file.CollectInactiveOrFailed },
           ],
           service: concat(concat(concat(
@@ -847,7 +932,7 @@ fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, platform: Re
 
 data restricted_compile_transfer_diagnostics_stream: std.types.NonEmptyStr = "journal"
 
-fn restricted_compile_transfer_command(unit: std.types.NonEmptyStr, archive: std.types.NonEmptyStr, answer: std.types.NonEmptyStr, answer_bound: Int, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int) -> extdeps.systemd.systemd_run.SystemdRunCommandReading {
+fn restricted_compile_transfer_command(unit: std.types.NonEmptyStr, connection: RestrictedCompileConnection, archive: std.types.NonEmptyStr, answer: std.types.NonEmptyStr, answer_bound: Int, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int) -> extdeps.systemd.systemd_run.SystemdRunCommandReading {
   extdeps.systemd.systemd_run.systemd_run_user_wait_file_streams_command(
     unit: unit,
     properties: [
@@ -855,7 +940,7 @@ fn restricted_compile_transfer_command(unit: std.types.NonEmptyStr, archive: std
       extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.StandardOutputProperty, value: concat("truncate:", answer as String) as std.types.NonEmptyStr },
       extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.StandardErrorProperty, value: restricted_compile_transfer_diagnostics_stream },
       extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.LimitFSIZEProperty, value: to_string(value: answer_bound) as std.types.NonEmptyStr },
-      extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.RuntimeMaxSecProperty, value: to_string(value: restricted_compile_transfer_seconds(limits: limits, command_seconds: command_seconds)) as std.types.NonEmptyStr },
+      extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.RuntimeMaxSecProperty, value: to_string(value: restricted_compile_connection_transfer_seconds(connection: connection, limits: limits, command_seconds: command_seconds)) as std.types.NonEmptyStr },
     ],
     command_argv: concat([restricted_compile_nc_program as String], extdeps.tools.netcat_openbsd.nc_unix_stream_half_close_arguments(socket_path: restricted_compile_socket_path)),
   )
