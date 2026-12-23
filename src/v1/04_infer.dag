@@ -3311,12 +3311,13 @@ fn map_key_retention_operand_key_generics(operand: Node, generics: List<String>)
 }
 
 fn map_key_retention_key_carrying_formal_identity(identity: String) -> Bool {
-  starts_with(s: identity, prefix: "'key' of ")
-    || starts_with(s: identity, prefix: "'m' of ")
-    || starts_with(s: identity, prefix: "'map' of ")
-    || starts_with(s: identity, prefix: "'acc' of ")
-    || starts_with(s: identity, prefix: "'base' of ")
-    || starts_with(s: identity, prefix: "'overlay' of ")
+  // One source, two shapes the checker's OWN plan builders stamp:
+  // direct-call formals carry "'<name>' of <func>" (04_infer.dag, build_call_application_plan)
+  // and builtin-callable formals carry the bare formal name (the BuiltinCallableResolved
+  // plan path). The gate reads a key-carrying formal under EITHER shape and no other.
+  let key_carrying = ["key", "m", "map", "acc", "base", "overlay"]
+  key_carrying |> any(nm =>
+    identity == nm || starts_with(s: identity, prefix: concat("'", concat(nm, "' of "))))
 }
 
 fn map_key_retention_write_call_plan(node: Node) -> List<ResolvedCallFormal> {
