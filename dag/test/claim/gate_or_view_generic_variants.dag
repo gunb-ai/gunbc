@@ -1,0 +1,163 @@
+module test.claim.gate_or_view_generic_variants
+
+
+data gp_generic_source: String = "module probe.n7\ntype Result<ok, err> = Ok { value: ok } | Err { value: err }\nfn k() -> std.types.Bool { Ok }\nfn j() -> std.types.Bool { Err }\n"
+
+data gp_plain_source: String = "module probe.n7\ntype Result = Ok { value: std.types.Bool } | Err { value: std.types.Bool }\nfn k() -> std.types.Bool { Ok }\nfn j() -> std.types.Bool { Err }\n"
+
+fn gp_root(text: String) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.tokenize.tokenize_prepared(text: text, file: ^gp_probe_file, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
+      match v2.compiler.program_assembly.dag_prepared_grammar() {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+        v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+          match v2.compiler.parse.parse_module_prepared(tokens: stream, prepared: grammar) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+              match v2.compiler.normalize.normalize_with(parse_tree: artifact.tree, source: v2.compiler.normalize.NormalizeWithIsolatedAllocator, spans: v2.compiler.parse.parse_artifact_span_index(artifact: artifact)) {
+                v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
+                v2.std.diagnostic.Accepted { value: scoped, diagnostics: _ } => std.optional.Present { value: scoped.tree.root }
+              }
+          }
+      }
+  }
+}
+
+fn gp_binding_at_root(bindings: std.types.List<v2.compiler.lexical_scope.ModuleRootBinding>, name: String, found: std.optional.Optional<v2.compiler.lexical_scope.ModuleRootBinding>) -> std.optional.Optional<v2.compiler.lexical_scope.ModuleRootBinding> {
+  match bindings {
+    std.algebra.Empty => found
+    std.algebra.Cons { head: b, tail: rest } =>
+      match found {
+        std.optional.Present { value: _ } => found
+        std.optional.Absent =>
+          if v2.std.node.symbol_lexeme(sym: b.name) == name {
+            std.optional.Present { value: b }
+          } else {
+            gp_binding_at_root(bindings: rest, name: name, found: std.optional.Absent)
+          }
+      }
+  }
+}
+
+fn gp_binding(text: String, name: String) -> std.optional.Optional<v2.compiler.lexical_scope.ModuleRootBinding> {
+  match gp_root(text: text) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: root } =>
+      gp_binding_at_root(bindings: v2.compiler.lexical_scope.module_root_bindings(root: root), name: name, found: std.optional.Absent)
+  }
+}
+
+fn gp_gate(text: String, name: String) -> Bool {
+  match gp_binding(text: text, name: name) {
+    std.optional.Absent => false
+    std.optional.Present { value: b } => v2.compiler.reference_site_collector.site_root_binding_is_type_declaration(b: b)
+  }
+}
+
+fn gp_generic_view_arm(text: String, name: String) -> Bool {
+  match gp_binding(text: text, name: name) {
+    std.optional.Absent => false
+    std.optional.Present { value: b } =>
+      match v2.std.type_binder.type_decl_view(target: b.declaration) {
+        v2.std.type_binder.GenericTypeDecl { binders: _, member: _ } => true
+        _ => false
+      }
+  }
+}
+
+fn gp_plain_view_arm(text: String, name: String) -> Bool {
+  match gp_binding(text: text, name: name) {
+    std.optional.Absent => false
+    std.optional.Present { value: b } =>
+      match v2.std.type_binder.type_decl_view(target: b.declaration) {
+        v2.std.type_binder.PlainTypeDecl { member: _ } => true
+        _ => false
+      }
+  }
+}
+
+fn gp_member(text: String, name: String) -> std.optional.Optional<v2.std.node.Node> {
+  match gp_binding(text: text, name: name) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: b } =>
+      match v2.std.type_binder.type_decl_view(target: b.declaration) {
+        v2.std.type_binder.GenericTypeDecl { binders: _, member: member } => std.optional.Present { value: member }
+        v2.std.type_binder.PlainTypeDecl { member: member } => std.optional.Present { value: member }
+        _ => std.optional.Absent
+      }
+  }
+}
+
+fn gp_member_is_disj(text: String, name: String) -> Bool {
+  match gp_member(text: text, name: name) {
+    std.optional.Absent => false
+    std.optional.Present { value: member } =>
+      match member.kind {
+        v2.std.node.TypeNode { connective: v2.std.node.Disj } => true
+        _ => false
+      }
+  }
+}
+
+fn gp_symbol_list_contains(symbs: std.types.List<v2.std.node.Symbol>, variant: String) -> Bool {
+  match symbs {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: s, tail: rest } =>
+      if v2.std.node.symbol_lexeme(sym: s) == variant {
+        true
+      } else {
+        gp_symbol_list_contains(symbs: rest, variant: variant)
+      }
+  }
+}
+
+fn gp_variants_contain(text: String, name: String, variant: String) -> Bool {
+  match gp_member(text: text, name: name) {
+    std.optional.Absent => false
+    std.optional.Present { value: member } =>
+      gp_symbol_list_contains(symbs: v2.std.type_binder.declared_variant_names(member: member), variant: variant)
+  }
+}
+
+test fn gp_generic_fixture_parses() -> Bool {
+  match gp_root(text: gp_generic_source) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+test fn gp_plain_fixture_parses() -> Bool {
+  match gp_root(text: gp_plain_source) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
+  }
+}
+
+test fn gp_gate_accepts_generic_declaration() -> Bool {
+  gp_gate(text: gp_generic_source, name: "Result")
+}
+
+test fn gp_generic_view_is_generic_type_decl() -> Bool {
+  gp_generic_view_arm(text: gp_generic_source, name: "Result")
+}
+
+test fn gp_generic_view_is_plain_type_decl() -> Bool {
+  gp_plain_view_arm(text: gp_generic_source, name: "Result")
+}
+
+test fn gp_generic_member_is_disj() -> Bool {
+  gp_member_is_disj(text: gp_generic_source, name: "Result")
+}
+
+test fn gp_generic_declared_variants_contain_ok() -> Bool {
+  gp_variants_contain(text: gp_generic_source, name: "Result", variant: "Ok")
+}
+
+test fn gp_gate_accepts_plain_declaration() -> Bool {
+  gp_gate(text: gp_plain_source, name: "Result")
+}
+
+test fn gp_plain_declared_variants_contain_ok() -> Bool {
+  gp_variants_contain(text: gp_plain_source, name: "Result", variant: "Ok")
+}
