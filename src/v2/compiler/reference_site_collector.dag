@@ -285,37 +285,16 @@ fn site_head_is_undecided(scope: SiteScope, head: v2.std.node.Symbol) -> Bool {
     || std.algebra.fold_list(xs: scope.undecided, empty: false, cons: fn(acc, layer) { acc || std.algebra.map_contains_key(m: layer, key: head) })
 }
 
-fn site_root_binding_is_type_declaration(b: v2.compiler.lexical_scope.ModuleRootBinding) -> Bool {
-  if v2.compiler.lexical_scope.declaration_names_value(declaration: b.declaration) {
-    false
-  } else {
-    std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: b.declaration), empty: true, cons: fn(acc, n) {
-      if acc {
-        match n.kind {
-          v2.std.node.ComputationNode { behavior: _ } => false
-          _ => true
-        }
-      } else {
-        false
-      }
-    })
-  }
-}
-
 fn module_root_constructor_names(root: v2.std.node.Node) -> std.types.List<v2.std.node.Symbol> {
   std.algebra.fold_list(xs: v2.compiler.lexical_scope.module_root_bindings(root: root), empty: [], cons: fn(acc, b) {
-    if site_root_binding_is_type_declaration(b: b) {
-      match v2.std.type_binder.type_decl_view(target: b.declaration) {
-        v2.std.type_binder.PlainTypeDecl { member: member } =>
-          std.algebra.list_append(left: acc, right: v2.std.type_binder.declared_variant_names(member: member))
-        v2.std.type_binder.GenericTypeDecl { binders: _, member: member } =>
-          std.algebra.list_append(left: acc, right: v2.std.type_binder.declared_variant_names(member: member))
-        v2.std.type_binder.TypeAlias { binders: _, aliased: aliased } =>
-          std.algebra.list_append(left: acc, right: v2.std.type_binder.declared_variant_names(member: aliased))
-        _ => acc
-      }
-    } else {
-      acc
+    match v2.std.type_binder.type_decl_view(target: b.declaration) {
+      v2.std.type_binder.PlainTypeDecl { member: member } =>
+        std.algebra.list_append(left: acc, right: v2.std.type_binder.declared_variant_names(member: member))
+      v2.std.type_binder.GenericTypeDecl { binders: _, member: member } =>
+        std.algebra.list_append(left: acc, right: v2.std.type_binder.declared_variant_names(member: member))
+      v2.std.type_binder.TypeAlias { binders: _, aliased: aliased } =>
+        std.algebra.list_append(left: acc, right: v2.std.type_binder.declared_variant_names(member: aliased))
+      _ => acc
     }
   })
 }
