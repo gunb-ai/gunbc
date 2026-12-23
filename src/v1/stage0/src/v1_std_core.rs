@@ -31,22 +31,60 @@ use self::TransportKind::*;
 use self::UnaryOpKind::*;
 use self::UnlocatedCause::*;
 use self::VarBindingKind::*;
-use crate::std_coercion::ReferenceIdentityUnavailableCause::*;
-use crate::std_coercion::TypeDeclarationProvenance::*;
-use crate::std_coercion::TypeReferenceIdentity::*;
+use crate::std_algebra::CollectionSizeEffect::*;
+use crate::std_algebra::CostShape::*;
+pub use crate::std_algebra::{
+    list_find_first, AlgebraFieldTemplate, CollectionSizeEffect, CostShape,
+};
+use crate::std_coercion::ReferenceIdentityUnavailableCause::{
+    DeclarationNodeCarriesNoSpan, NoResolutionBoundAtReference, ResolvedNodeIsNotADeclaration,
+};
+use crate::std_coercion::TypeDeclarationProvenance::{
+    CorpusDeclared, DeclarationIdentityAbsent, KernelMinted,
+};
+use crate::std_coercion::TypeReferenceIdentity::{
+    ReferenceIdentityUnavailable, ReferenceIsTheDeclaration, ReferenceIsTypeVariableBinder,
+    ReferenceResolvedToDeclaration,
+};
 pub use crate::std_coercion::{
     ReferenceIdentityUnavailableCause, TypeDeclarationProvenance, TypeReferenceIdentity,
 };
-pub use crate::std_dissolution::DissolutionCondition;
+pub use crate::std_decl_ref::DeclarationRef;
 use crate::std_dissolution::DissolutionCondition::*;
-use crate::std_occurrence_identity::NodeOccurrenceIdentity::*;
-use crate::std_occurrence_identity::OccurrenceTransportRefusal::*;
-pub use crate::std_occurrence_identity::{
-    AuthoredTokenOrdinalSpace, NodeOccurrenceIdentity, OccurrenceTransportRefusal,
+pub use crate::std_dissolution::{unbound_dissolution, DissolutionCondition};
+use crate::std_generated_provider::GeneratedProviderUnavailableCause::*;
+pub use crate::std_generated_provider::{
+    generated_provider_unavailable_message, GeneratedProviderUnavailableCause,
 };
-pub use crate::std_syntax::LiteralValue;
-use crate::std_syntax::LiteralValue::*;
-pub use crate::std_types::SourceSpan;
+pub use crate::std_induction::SubValueRelation;
+use crate::std_induction::SubValueRelation::*;
+pub use crate::std_literal_elaboration::LiteralElaboration;
+use crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic;
+use crate::std_occurrence_identity::OccurrenceTransportRefusal::{
+    DuplicateAuthoredOccurrenceIdentity, DuplicateSuppliedCandidateIdentity,
+    InconsistentOccurrenceContainment, MissingAuthoredOccurrenceIdentity,
+    UnknownOccurrenceIdentity, WrongOccurrenceRole,
+};
+pub use crate::std_occurrence_identity::{
+    authored_token_ordinal_space_from_allocator, authored_token_ordinal_space_initial,
+    occurrence_id_allocator_advance_to, AuthoredTokenOrdinalSpace, NodeOccurrenceIdentity,
+    OccurrenceIdAllocator, OccurrenceTransportRefusal,
+};
+pub use crate::std_operator_realization::OperandDeclaration;
+use crate::std_syntax::AlgebraFieldKind::{
+    AlgAdd, AlgCompare, AlgJoin, AlgMeet, AlgMul, AlgQuotient, AlgReciprocal, AlgRemainder,
+};
+use crate::std_syntax::BinOp::{
+    Add, And, Div, Eq, Ge, Gt, Le, Lt, Mod, Mul, Ne, NullCoalesce, Or, Sub,
+};
+use crate::std_syntax::LiteralValue::{LitBool, LitFloat, LitInt, LitNull, LitStr, LitSymbol};
+pub use crate::std_syntax::{AlgebraFieldKind, BinOp, LiteralValue};
+pub use crate::std_target_representation::VariantParentIdentity;
+use crate::std_target_representation::VariantParentIdentity::*;
+pub use crate::std_types::{
+    container_expected_arity, container_type_arity, is_container_type, is_kernel_type,
+    kernel_type_set, FilePath, NonEmptyStr, SourceSpan,
+};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -57,14 +95,14 @@ use std::rc::Rc;
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Token {
     pub text: String,
-    pub span: Rc<crate::std_types::SourceSpan>,
+    pub span: Rc<SourceSpan>,
     pub shape: TokenShape,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ModuleTokens {
     pub tokens: Rc<Vec<Rc<Token>>>,
-    pub first_comment_at: Option<Rc<crate::std_types::SourceSpan>>,
+    pub first_comment_at: Option<Rc<SourceSpan>>,
 }
 
 #[derive(
@@ -172,7 +210,7 @@ pub enum InferredNode {
     },
     CompilerError {
         message: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     TypeVariable {
         id: String,
@@ -236,7 +274,7 @@ pub enum VarBindingKind {
     FunctionValueBinding,
     VariantValueBinding {
         parent_enum: String,
-        parent_identity: Rc<crate::std_target_representation::VariantParentIdentity>,
+        parent_identity: Rc<VariantParentIdentity>,
     },
     MatchBoundBinding,
     ServiceValueBinding,
@@ -253,7 +291,7 @@ impl VarBindingKind {
             VarBindingKind::ServiceValueBinding => panic!("no parent_enum on unit variant"),
         }
     }
-    pub fn parent_identity(&self) -> Rc<crate::std_target_representation::VariantParentIdentity> {
+    pub fn parent_identity(&self) -> Rc<VariantParentIdentity> {
         match self {
             VarBindingKind::LocalValueBinding => panic!("no parent_identity on unit variant"),
             VarBindingKind::FunctionValueBinding => panic!("no parent_identity on unit variant"),
@@ -378,9 +416,9 @@ pub enum MethodSemantics {
     AlgebraMethodSemantics {
         method_def: Rc<Node>,
         fold_accumulator_type: Option<Rc<Node>>,
-        size_effect: Option<crate::std_algebra::CollectionSizeEffect>,
-        cost_shape: Option<crate::std_algebra::CostShape>,
-        algebra_template: Option<Rc<crate::std_algebra::AlgebraFieldTemplate>>,
+        size_effect: Option<CollectionSizeEffect>,
+        cost_shape: Option<CostShape>,
+        algebra_template: Option<Rc<AlgebraFieldTemplate>>,
     },
     ServiceMethodSemantics {
         service_name: String,
@@ -404,11 +442,11 @@ pub enum ExprErrorKind {
 pub enum ExprData {
     NoExprData,
     ExprLiteral {
-        value: Rc<crate::std_syntax::LiteralValue>,
+        value: Rc<LiteralValue>,
     },
     ExprElaboratedLiteral {
-        value: Rc<crate::std_syntax::LiteralValue>,
-        elaboration: Rc<crate::std_literal_elaboration::LiteralElaboration>,
+        value: Rc<LiteralValue>,
+        elaboration: Rc<LiteralElaboration>,
     },
     ExprError {
         kind: ExprErrorKind,
@@ -422,7 +460,7 @@ pub enum ExprData {
     },
     ExprCall {
         call_semantics: Option<Rc<CallSemantics>>,
-        descent_evidence: Option<Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>>,
+        descent_evidence: Option<Rc<Vec<Rc<SubValueRelation>>>>,
     },
     ExprMethodCall {
         method_semantics: Option<Rc<MethodSemantics>>,
@@ -435,9 +473,9 @@ pub enum ExprData {
     },
     ExprListLit,
     ExprBinOp {
-        op: crate::std_syntax::BinOp,
-        algebra_field: Option<crate::std_syntax::AlgebraFieldKind>,
-        operand: Option<Rc<crate::std_operator_realization::OperandDeclaration>>,
+        op: BinOp,
+        algebra_field: Option<AlgebraFieldKind>,
+        operand: Option<Rc<OperandDeclaration>>,
     },
     ExprUnaryOp {
         op: UnaryOpKind,
@@ -459,13 +497,13 @@ pub enum MatchPattern {
         declaration: Rc<Node>,
     },
     LitPattern {
-        value: Rc<crate::std_syntax::LiteralValue>,
+        value: Rc<LiteralValue>,
     },
     VariantPattern {
         name: String,
         parent_enum: Option<String>,
         field_bindings: Rc<Vec<Rc<Node>>>,
-        parent_identity: Rc<crate::std_target_representation::VariantParentIdentity>,
+        parent_identity: Rc<VariantParentIdentity>,
     },
     Wildcard,
 }
@@ -524,7 +562,7 @@ pub struct CompileResult {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TextFile {
-    pub path: crate::std_types::FilePath,
+    pub path: FilePath,
     pub content: String,
 }
 
@@ -534,209 +572,209 @@ pub enum CompilerDiagnostic {
     UnresolvedImport {
         module_path: String,
         importing_module: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     MissingExport {
         name: String,
         module_path: String,
         importing_module: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     ImportShadowedByLocalDefinition {
         name: String,
         module_path: String,
         importing_module: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     ImportCollidesWithKernelName {
         name: String,
         module_path: String,
         importing_module: String,
         kernel_declaration_module: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     KernelMintDeclarationAmbiguousAtImport {
         name: String,
         module_path: String,
         importing_module: String,
         row_count: i64,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     UnresolvedType {
         name: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     UnresolvedQualifiedReference {
         path: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     TypeRefMeasureBindingDisagreement {
         name: String,
         production_route: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     UnitVariantPhantomIdentityEvidenceUnavailable {
         name: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     TypeMismatch {
         expected: String,
         got: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     ArityMismatch {
         name: String,
         expected: i64,
         got: i64,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     VariantNotFound {
         variant: String,
         type_name: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     FieldNotFound {
         field: String,
         type_name: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     MethodNotFound {
         method: String,
         receiver_type: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     MethodExistenceUndecided {
         method: String,
         receiver_type: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     MethodExistenceFrontierAdmitted {
         method: String,
         receiver_type: String,
         trigger: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     ReceiverTypeUnestablished {
         method: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     TextRepresentationUnidentifiedAtBoundary {
         position: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     TextCrossingHasNoImplicitRoute {
         expected: String,
         got: String,
         route: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     GeneratedProviderUnavailable {
-        declaration: Rc<crate::std_decl_ref::DeclarationRef>,
-        cause: crate::std_generated_provider::GeneratedProviderUnavailableCause,
-        span: Rc<crate::std_types::SourceSpan>,
+        declaration: Rc<DeclarationRef>,
+        cause: GeneratedProviderUnavailableCause,
+        span: Rc<SourceSpan>,
     },
     AlgebraApplicationEvidenceUnavailable {
         receiver_type: String,
         argument_index: i64,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     FrontierOccurrenceBudgetExceeded {
         method: String,
         receiver_type: String,
         declared: i64,
         observed: i64,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     TestCodeReferenced {
         referrer: String,
         target: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     MissingField {
         field: String,
         type_name: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     SiblingOperandEffectOrderUndetermined {
         construct: String,
         first_operand: String,
         second_operand: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     PresentArmScrutineeTypeUnresolved {
         pattern: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     NonExhaustiveMatch {
         missing: Rc<Vec<String>>,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     CircularDependency {
         modules: Rc<Vec<String>>,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     DuplicateModule {
         name: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     TypeAliasCycle {
         members: Rc<Vec<String>>,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     DuplicateDeclaration {
         module_name: String,
         name: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     MissingAnnotation {
         fn_name: String,
         what: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     ParseError {
         message: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     InternalError {
         message: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     ComplexityUnknown {
         func_name: String,
         reason: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     WhereRefinementUnenforced {
         predicate: String,
         formal_type: String,
         reason: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     VariantCollision {
         variant: String,
         enum1: String,
         enum2: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     SoleConstructorViolation {
         type_name: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     KernelMintShapeMismatch {
         declaration_name: String,
         cause: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     OptionalCastNotEliminated {
         source_type: String,
         target_type: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     BareNoneNotAdmittedByFieldType {
         field: String,
         type_name: String,
         declared_type: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     ConstructorCallAdmissionRefused {
         constructor_module_path: String,
@@ -744,97 +782,97 @@ pub enum CompilerDiagnostic {
         caller_module_path: String,
         caller_decl_name: String,
         permitted_callers: Rc<Vec<String>>,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     AdmitCallersEntryNotDeclRef {
         constructor_decl_name: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     DeclaredTypeNotInhabited {
         position: String,
         expected: String,
         got: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     DeclaredTypeInhabitanceUndecided {
         position: String,
         reason: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     DeclaredTypeInhabitanceUnmodeled {
         position: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     ArithmeticWithoutCarrier {
         operation: String,
         operands: Rc<Vec<String>>,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     ArithmeticAmbiguousCarrier {
         operation: String,
         candidates: Rc<Vec<String>>,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     ArithmeticUndecidedCarrier {
         operation: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     UnlistedImportUse {
         name: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     ReferenceDerivedImportProviderUnknown {
         name: String,
         referencing_module: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     ReferenceDerivedImportExportUnproven {
         name: String,
         referencing_module: String,
         provider_module: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     UnlistedVariantValueUse {
         name: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     AmbiguousReference {
         name: String,
         candidates: Rc<Vec<String>>,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     SharedTypeSharingDisagreement {
         name: String,
         declarers: Rc<Vec<String>>,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     AmbiguousAnonymousRecordLiteral {
         candidates: Rc<Vec<String>>,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     EffectfulSelfRecursionUnrealized {
         name: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     ModuleFilenameCollision {
         filename: String,
         modules: Rc<Vec<String>>,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     EmittedSymbolCollision {
         symbol: String,
         identities: Rc<Vec<String>>,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     NativeEffectRealizationRefused {
         entry: String,
         refusals: Rc<Vec<String>>,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     NativeIngressProgramRefused {
         program: String,
         reasons: Rc<Vec<String>>,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     Stage0PartitionOwnerEmissionRefused {
         module_basename: String,
@@ -842,102 +880,101 @@ pub enum CompilerDiagnostic {
         span: Rc<SourceSpan>,
     },
     EffectSummaryIncompleteAtFunctionValue {
-    EffectSummaryIncompleteAtFunctionValue {
         caller: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     EffectSummaryIncompleteAtLocalBinding {
         caller: String,
         name: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     CallArgumentNameUnknown {
         callee: String,
         argument: String,
         declared: Rc<Vec<String>>,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     CallPositionalSurplus {
         callee: String,
         supplied: i64,
         capacity: i64,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     CallArgumentDuplicate {
         callee: String,
         argument: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     CallPositionalDeficit {
         callee: String,
         parameter: String,
         supplied: i64,
         required: i64,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     CallNamedArgOnFunctionValue {
         callee: String,
         argument: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     EqualityOnFunctionMember {
         type_name: String,
         member: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     EqualityMemberUnjudgeable {
         type_name: String,
         member: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     EqualityOnInadmissibleType {
         type_name: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     EqualityOptionalityMismatch {
         optional_side: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     EqualityInstantiationBlindGenericSite {
         operand_type: String,
         declaration: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     CollectionKeyReachesEqualityRoute {
         key_type: String,
         declaration: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     TypeArgumentArityMismatch {
         type_name: String,
         supplied: i64,
         declared: i64,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     TypeArgumentKindMismatch {
         type_name: String,
         param_name: String,
         kind_name: String,
         supplied: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     TypeParameterInValuePosition {
         name: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     OccurrenceTransportViolation {
-        refusal: Rc<crate::std_occurrence_identity::OccurrenceTransportRefusal>,
+        refusal: Rc<OccurrenceTransportRefusal>,
     },
     ContainerSpellingUnrecognized {
         name: String,
         container_leaf: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     ServiceConfigReferenceJudgmentDeferred {
         field: String,
         referenced_name: String,
         trigger: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     TransportEmissionNotModeled {
         transport_kind: String,
@@ -946,28 +983,28 @@ pub enum CompilerDiagnostic {
         declaring_module: String,
         target: String,
         missing_realization_fact: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     CastRealizationRefused {
         target: String,
         missing_realization_fact: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     RefinementCastRefused {
         source: String,
         target: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     TypeNameCarriesNoRecordConstructor {
         type_name: String,
         declared_variants: Rc<Vec<String>>,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     DeclarationRealizationGap {
         reader: String,
         target_module: String,
         name: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
     DeclarationRealizationProfile {
         grain: String,
@@ -977,7 +1014,7 @@ pub enum CompilerDiagnostic {
         declarations_realized: i64,
         gaps: i64,
         summary: String,
-        span: Rc<crate::std_types::SourceSpan>,
+        span: Rc<SourceSpan>,
     },
 }
 
@@ -1823,13 +1860,9 @@ pub struct DeclaredFuncSig {
     pub name: String,
     pub params: Rc<Vec<Rc<Node>>>,
     pub inferred: Option<Rc<Node>>,
-    pub output_provenance: Rc<Vec<Rc<HashMap<String, Rc<crate::std_induction::SubValueRelation>>>>>,
-    pub variant_provenance: Rc<
-        HashMap<
-            String,
-            Rc<HashMap<String, Rc<HashMap<String, Rc<crate::std_induction::SubValueRelation>>>>>,
-        >,
-    >,
+    pub output_provenance: Rc<Vec<Rc<HashMap<String, Rc<SubValueRelation>>>>>,
+    pub variant_provenance:
+        Rc<HashMap<String, Rc<HashMap<String, Rc<HashMap<String, Rc<SubValueRelation>>>>>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1862,11 +1895,11 @@ pub enum DeclarationMarker {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Node {
-    pub occurrence_identity: Rc<crate::std_occurrence_identity::NodeOccurrenceIdentity>,
+    pub occurrence_identity: Rc<NodeOccurrenceIdentity>,
     pub name: String,
     pub ident: Option<i64>,
-    pub span: Rc<crate::std_types::SourceSpan>,
-    pub ident_span: Option<Rc<crate::std_types::SourceSpan>>,
+    pub span: Rc<SourceSpan>,
+    pub ident_span: Option<Rc<SourceSpan>>,
     pub children: Rc<Vec<Rc<Node>>>,
     pub connective: Connective,
     pub params: Rc<Vec<Rc<Node>>>,
@@ -1882,7 +1915,7 @@ pub struct Node {
     pub match_pattern: Option<Rc<MatchPattern>>,
     pub module_item_kind: ParsedModuleItemKind,
     pub declaration_marker: DeclarationMarker,
-    pub declaration: Option<Rc<crate::std_decl_ref::DeclarationRef>>,
+    pub declaration: Option<Rc<DeclarationRef>>,
     pub expr_data: Rc<ExprData>,
 }
 
@@ -2967,12 +3000,8 @@ pub fn call_named_arg_string_optional(
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum AdmitCallersEntry {
-    AdmitCallersEntryCoords {
-        coords: Rc<DeclRefCoords>,
-    },
-    AdmitCallersEntryUninterpretable {
-        span: Rc<crate::std_types::SourceSpan>,
-    },
+    AdmitCallersEntryCoords { coords: Rc<DeclRefCoords> },
+    AdmitCallersEntryUninterpretable { span: Rc<SourceSpan> },
 }
 
 pub fn decl_ref_coords_from_call_expr(
@@ -3203,9 +3232,7 @@ pub fn expr_call_func_at(
     authored_name_at(source_indices, texpr)
 }
 
-pub fn expr_call_descent_evidence(
-    texpr: Rc<Node>,
-) -> Option<Rc<Vec<Rc<crate::std_induction::SubValueRelation>>>> {
+pub fn expr_call_descent_evidence(texpr: Rc<Node>) -> Option<Rc<Vec<Rc<SubValueRelation>>>> {
     match (*texpr.expr_data.clone()).clone() {
         crate::v1_std_core::ExprData::ExprCall {
             descent_evidence: de,
@@ -4848,7 +4875,7 @@ pub fn leaf_node_with_span(
 }
 
 pub fn kernel_span(name: String) -> Rc<SourceSpan> {
-    Rc::new(crate::std_types::SourceSpan {
+    Rc::new(SourceSpan {
         file: v1_rt::concat(
             v1_rt::concat("<kernel:".to_string(), name.clone()),
             ">".to_string(),
@@ -5310,7 +5337,7 @@ pub fn error_type() -> Rc<Node> {
 }
 
 pub fn make_file_span(file: String, start: i64, end: i64) -> Rc<SourceSpan> {
-    Rc::new(crate::std_types::SourceSpan {
+    Rc::new(SourceSpan {
         file: file.clone(),
         start: start.clone(),
         end: end.clone(),
@@ -5318,7 +5345,7 @@ pub fn make_file_span(file: String, start: i64, end: i64) -> Rc<SourceSpan> {
 }
 
 pub fn no_span() -> Rc<SourceSpan> {
-    Rc::new(crate::std_types::SourceSpan {
+    Rc::new(SourceSpan {
         file: "<synthetic>".to_string(),
         start: 0,
         end: 0,
@@ -5632,7 +5659,7 @@ pub struct InternTable {
     pub strings: Rc<Vec<String>>,
     pub index: Rc<HashMap<String, i64>>,
     pub next_id: i64,
-    pub authored_token_ordinals: Rc<crate::std_occurrence_identity::AuthoredTokenOrdinalSpace>,
+    pub authored_token_ordinals: Rc<AuthoredTokenOrdinalSpace>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
