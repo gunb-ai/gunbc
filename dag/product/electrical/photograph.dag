@@ -25,10 +25,42 @@ type PhotographOrigin
       atlas_revision: std.types.NonEmptyStr,
     }
 
-type StoreLocation {
-  folder_id: std.types.NonEmptyStr,
-  folder_name: std.types.NonEmptyStr,
-  file_name: std.types.NonEmptyStr,
+type StoreLocation
+  = DriveFolderEntry { folder_id: std.types.NonEmptyStr, folder_name: std.types.NonEmptyStr, file_name: std.types.NonEmptyStr }
+  | DriveFileLink { file_id: std.types.NonEmptyStr, file_name: std.types.NonEmptyStr }
+
+fn store_file_name(s: StoreLocation) -> std.types.NonEmptyStr {
+  match s {
+    DriveFolderEntry { folder_id: _, folder_name: _, file_name: f } => f
+    DriveFileLink { file_id: _, file_name: f } => f
+  }
+}
+
+fn store_link(s: StoreLocation) -> String {
+  match s {
+    DriveFolderEntry { folder_id: d, folder_name: _, file_name: _ } => join(["https://drive.google.com/drive/folders/", d as String], "")
+    DriveFileLink { file_id: f, file_name: _ } => join(["https://drive.google.com/file/d/", f as String, "/view"], "")
+  }
+}
+
+fn store_folder_is(s: StoreLocation, name: String) -> Bool {
+  match s {
+    DriveFolderEntry { folder_id: _, folder_name: n, file_name: _ } => v2.std.text.string_eq(a: n as String, b: name)
+    DriveFileLink { file_id: _, file_name: _ } => false
+  }
+}
+
+fn store_location_eq(a: StoreLocation, b: StoreLocation) -> Bool {
+  match a {
+    DriveFolderEntry { folder_id: ia, folder_name: _, file_name: fa } => match b {
+      DriveFolderEntry { folder_id: ib, folder_name: _, file_name: fb } => v2.std.text.string_eq(a: ia as String, b: ib as String) && v2.std.text.string_eq(a: fa as String, b: fb as String)
+      DriveFileLink { file_id: _, file_name: _ } => false
+    }
+    DriveFileLink { file_id: ia, file_name: _ } => match b {
+      DriveFolderEntry { folder_id: _, folder_name: _, file_name: _ } => false
+      DriveFileLink { file_id: ib, file_name: _ } => v2.std.text.string_eq(a: ia as String, b: ib as String)
+    }
+  }
 }
 
 type Photograph {

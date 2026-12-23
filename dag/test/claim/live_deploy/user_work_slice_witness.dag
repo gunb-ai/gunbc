@@ -860,7 +860,7 @@ test fn the_gunbc_test_user_work_scope_is_the_declared_wrap() -> Bool {
 }
 
 test fn host_converge_backstop_knobs_name_user_at_service_uid() -> Bool {
-  match gunbc.host.host_converge.user_manager_backstop_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.host.host_converge.user_manager_backstop_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.host.host_converge.UserManagerBackstopNotOwed => false
     gunbc.host.host_converge.UserManagerBackstopRefused { cause: _ } => false
     gunbc.host.host_converge.UserManagerBackstopDerived { knobs } =>
@@ -872,10 +872,10 @@ test fn host_converge_backstop_knobs_name_user_at_service_uid() -> Bool {
 }
 
 test fn user_manager_backstop_is_owed_only_on_the_placed_host() -> Bool {
-  match gunbc.host.host_converge.user_manager_backstop_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.host.host_converge.user_manager_backstop_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.host.host_converge.UserManagerBackstopDerived { knobs } =>
       knobs.length() == 2
-        && match gunbc.host.host_converge.user_manager_backstop_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+        && match gunbc.host.host_converge.user_manager_backstop_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
           gunbc.host.host_converge.UserManagerBackstopNotOwed => true
           gunbc.host.host_converge.UserManagerBackstopDerived { knobs: _ } => false
           gunbc.host.host_converge.UserManagerBackstopRefused { cause: _ } => false
@@ -886,13 +886,13 @@ test fn user_manager_backstop_is_owed_only_on_the_placed_host() -> Bool {
 }
 
 test fn approval_broker_runtime_caps_are_the_model_14_16_on_the_placed_host() -> Bool {
-  match gunbc.host.host_converge.approval_broker_runtime_caps_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.host.host_converge.approval_broker_runtime_caps_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.host.host_converge.ApprovalBrokerRuntimeCapsNotOwed => false
     gunbc.host.host_converge.ApprovalBrokerRuntimeCapsRefused { cause: _ } => false
     gunbc.host.host_converge.ApprovalBrokerRuntimeCapsDerived { knobs } =>
       any(knobs, k => k.name == "approval_broker_memory_max_bytes" && k.desired == to_string(std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.approval_broker_slice_memory_max)))
         && any(knobs, k => k.name == "approval_broker_memory_high_bytes" && k.desired == to_string(std.measure.byte_size_count(b: gunbc.live_deploy.slice_bounds.approval_broker_slice_memory_high)))
-        && match gunbc.host.host_converge.approval_broker_runtime_caps_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+        && match gunbc.host.host_converge.approval_broker_runtime_caps_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
           gunbc.host.host_converge.ApprovalBrokerRuntimeCapsNotOwed => true
           gunbc.host.host_converge.ApprovalBrokerRuntimeCapsDerived { knobs: _ } => false
           gunbc.host.host_converge.ApprovalBrokerRuntimeCapsRefused { cause: _ } => false
@@ -901,14 +901,14 @@ test fn approval_broker_runtime_caps_are_the_model_14_16_on_the_placed_host() ->
 }
 
 test fn slice_control_caps_include_sessions_and_broker_on_srv1_only() -> Bool {
-  match gunbc.host.host_converge.slice_control_caps_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.host.host_converge.slice_control_caps_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.host.host_converge.SliceControlNotOwed => false
     gunbc.host.host_converge.SliceControlRefused { cause: _ } => false
     gunbc.host.host_converge.SliceControlDerived { caps } =>
       std.algebra.non_empty_to_list(xs: caps).length() == 2
         && any(std.algebra.non_empty_to_list(xs: caps), c => c.unit as String == "sessions.slice" && std.measure.byte_size_count(b: c.memory_max) == 147102629888)
         && any(std.algebra.non_empty_to_list(xs: caps), c => c.unit as String == "gunbc-approval-broker.slice" && std.measure.byte_size_count(b: c.memory_max) == 17179869184 && std.measure.byte_size_count(b: c.memory_high) == 15032385536)
-        && match gunbc.host.host_converge.slice_control_caps_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+        && match gunbc.host.host_converge.slice_control_caps_for(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
           gunbc.host.host_converge.SliceControlNotOwed => true
           gunbc.host.host_converge.SliceControlDerived { caps: _ } => false
           gunbc.host.host_converge.SliceControlRefused { cause: _ } => false
@@ -922,7 +922,7 @@ test fn slice_control_refuses_when_session_reservation_is_unestablished() -> Boo
     gunbc.host.host_converge.SliceControlNotOwed => false
     gunbc.host.host_converge.SliceControlDerived { caps: _ } => false
   })
-    && (match gunbc.host.host_converge.slice_control_caps_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+    && (match gunbc.host.host_converge.slice_control_caps_for(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
       gunbc.host.host_converge.SliceControlDerived { caps: caps } =>
         any(std.algebra.non_empty_to_list(xs: caps), c => c.unit as String == "sessions.slice"
           && std.measure.byte_size_count(b: c.memory_max) == 56908316672

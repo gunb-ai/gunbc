@@ -45,7 +45,7 @@ fn srv3_nbd_boot_from_approval(approval_id: String, approval_deadline: String) -
     }
     _ => return std.process.exit_failure(reason: "the admitted boot control has no observed route")
   }
-  match gunbc.machine_intake.bmc_write_controller.select_bmc_write_controller(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, target: controller, board: (std.optional.Present { value: gunbc.fleet.fleet_intent.srv3_baseboard.catalog.model }), route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval, qualification: none) {
+  match gunbc.machine_intake.bmc_write_controller.select_bmc_write_controller(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, target: controller, board: (std.optional.Present { value: gunbc.fleet.fleet_intent.srv3_baseboard.catalog.model }), route: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval, qualification: none) {
     gunbc.machine_intake.bmc_write_controller.BmcWriteControllerSelected {} => {}
     _ => return std.process.exit_failure(reason: "this board has no current write-controller admission")
   }
@@ -74,9 +74,9 @@ fn srv3_nbd_boot_while_claimed(stage: Srv3NbdOverrideStage, escalation_id: std.t
   std.decl_ref.decl_ref(module_path: "gunbc.srv3.srv3_nbd_boot_override", decl_name: "srv3_nbd_boot_from_approval"),
 ] {
   let store = gunbc.host.network_install_store.network_install_store()
-  let slot = gunbc.host.network_install_store.network_install_hold_slot_key(subject_wire: gunbc.fleet.fleet_host_identity.operator_host_srv3 as std.types.NonEmptyStr)
+  let slot = gunbc.host.network_install_store.network_install_hold_slot_key(subject_wire: gunbc.fleet.fleet_host_identity.operator_host_74c35a as std.types.NonEmptyStr)
   let owner = concat("nbd-override/", escalation_id as String) as std.types.NonEmptyStr
-  let acquired_fence = match gunbc.host.network_install_store.network_install_store_hold_acquire(store: store, request: (gunbc.host.network_install.NetworkInstallHoldRequest { host: gunbc.fleet.fleet_host_identity.operator_host_srv3, owner: owner }), slot: slot) {
+  let acquired_fence = match gunbc.host.network_install_store.network_install_store_hold_acquire(store: store, request: (gunbc.host.network_install.NetworkInstallHoldRequest { host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, owner: owner }), slot: slot) {
     gunbc.host.network_install.HoldAcquired { fence: fence } => fence
     _ => return std.process.exit_failure(reason: "cannot acquire the shared install hold for this board")
   }

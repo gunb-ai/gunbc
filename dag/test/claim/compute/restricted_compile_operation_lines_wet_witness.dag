@@ -37,9 +37,9 @@ fn w_run_both(line: std.types.List<String>, request_file: String, items: String)
   let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: items_file, content: items)
   let argv = w_stubbed(line: line, items_file: items_file, request_file: request_file)
   let ran = if !wrote.success { none } else {
-    match gunbc.compute.work_provider_local.compute_exec(program: match argv |> first { std.optional.Present { value: p } => p  std.optional.Absent => "" }, workdir: stage, args: argv |> skip(n: 1)) {
-      gunbc.compute.work_provider_local.ComputeExecOk { stdout, stderr } => std.optional.Present { value: WRan { stdout: std.algebra.trim(s: stdout), stderr: std.algebra.trim(s: stderr) } }
-      gunbc.compute.work_provider_local.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+    match gunbc.compute.compute_exec.compute_exec(program: match argv |> first { std.optional.Present { value: p } => p  std.optional.Absent => "" }, workdir: stage, args: argv |> skip(n: 1)) {
+      gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr } => std.optional.Present { value: WRan { stdout: std.algebra.trim(s: stdout), stderr: std.algebra.trim(s: stderr) } }
+      gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
     }
   }
   let removed = extdeps.shell.shell.Remove.RecursiveForce(path: stage)
@@ -60,7 +60,7 @@ test fn an_empty_request_file_runs_neither_operation() -> Bool {
 fn w_member(entry: String, functions: std.types.List<String>, labels: std.types.List<String>) -> gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember {
   gunbc.compute.restricted_compile_serve.RestrictedClaimRunMember {
     entry: entry,
-    op: gunbc.compute.remote_build.remote_build_claim_module_operation(claim_module: gunbc.compute.remote_build.RemoteClaimModule { entry: entry as std.types.FilePath, functions: map(functions, f => f as std.types.NonEmptyStr) }),
+    op: gunbc.compute.remote_build_serve.remote_build_claim_module_operation(claim_module: gunbc.compute.remote_build.RemoteClaimModule { entry: entry as std.types.FilePath, functions: map(functions, f => f as std.types.NonEmptyStr) }),
     identity: concat("identity-", entry),
     labels: labels,
   }
@@ -107,9 +107,9 @@ test fn each_claim_run_records_its_own_exit_status_that_xargs_collapses() -> Boo
   let failing = w_stubbed_with(line: gunbc.compute.restricted_compile_units.restricted_compile_claim_command(), items_file: "", request_file: "", program: "/usr/bin/false")
   let argv = w_stubbed_with(line: w_line(i: 1), items_file: items_file, request_file: gunbc.compute.restricted_compile_units.restricted_compile_claims_file(), program: "/usr/bin/false")
   let held = if !wrote.success { false } else {
-    match gunbc.compute.work_provider_local.compute_exec(program: match argv |> first { std.optional.Present { value: p } => p  std.optional.Absent => "" }, workdir: stage, args: argv |> skip(n: 1)) {
-      gunbc.compute.work_provider_local.ComputeExecOk { stdout: _, stderr: _ } => false
-      gunbc.compute.work_provider_local.ComputeExecFailed { exit_code, stdout: _, stderr } =>
+    match gunbc.compute.compute_exec.compute_exec(program: match argv |> first { std.optional.Present { value: p } => p  std.optional.Absent => "" }, workdir: stage, args: argv |> skip(n: 1)) {
+      gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => false
+      gunbc.compute.compute_exec.ComputeExecFailed { exit_code, stdout: _, stderr } =>
         exit_code == 123
           && w_reports_words(reports: extdeps.tools.gnu_time.gnu_time_verbose_reports(text: stderr)) == [w_report_words(command: concat(failing, a), status: 1), w_report_words(command: concat(failing, b), status: 1)]
     }
