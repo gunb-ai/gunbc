@@ -156,15 +156,88 @@ fn direct_call_key(call: v1.std.core.Node, callee: String, plan: List<v1.std.cor
   } else {
     match formal_keys(plan: plan, args: call.children, walk: walk, source_indices: source_indices) {
       ArgumentUnkeyed { cause: cause } => std.demand_occurrence.KeyUndetermined { cause: cause }
-      ArgumentKeyed { text: arguments } =>
-        match call.inferred {
-          Present { value: v1.std.core.Resolved { node: result } } =>
-            std.demand_occurrence.KeyEstablished {
-              key: concat("c", demand_key_segment(s: callee), "(", arguments, ")", demand_key_segment(s: v1.compiler.infer_types.node_type_shape(n: result, source_indices: source_indices)))
-            }
-          _ => std.demand_occurrence.KeyUndetermined { cause: "the call's result type is not resolved" }
-        }
+      ArgumentKeyed { text: arguments } => std.demand_occurrence.KeyEstablished { key: concat("c", demand_key_segment(s: callee), "(", arguments, ")") }
     }
+  }
+}
+
+fn type_key_all(nodes: List<v1.std.core.Node>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ArgumentKey {
+  nodes |> fold(init: ArgumentKeyed { text: "" }, f: (acc, n) =>
+    match acc {
+      ArgumentUnkeyed { cause: _ } => acc
+      ArgumentKeyed { text: before } =>
+        match type_key(n: v1.compiler.infer_types.child_type_node(ch: n), source_indices: source_indices) {
+          ArgumentKeyed { text: text } => ArgumentKeyed { text: concat(before, demand_key_segment(s: v1.std.core.authored_name_at(source_indices: source_indices, node: n)), text) }
+          ArgumentUnkeyed { cause: cause } => ArgumentUnkeyed { cause: cause }
+        }
+    })
+}
+
+fn type_connective_key(n: v1.std.core.Node) -> String {
+  if n.connective == v1.std.core.NoConnective { "n" }
+  else if n.connective == v1.std.core.Conj { "c" }
+  else if n.connective == v1.std.core.Disj { "d" }
+  else if n.connective == v1.std.core.Arrow { "a" }
+  else { "o" }
+}
+
+fn type_key_codomain(n: v1.std.core.Node) -> List<v1.std.core.Node>? {
+  if n.connective != v1.std.core.Arrow { Present { value: [] } } else {
+    match n.inferred {
+      Present { value: v1.std.core.Resolved { node: codomain } } => Present { value: [codomain] }
+      _ => none
+    }
+  }
+}
+
+fn type_key(n: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ArgumentKey {
+  match n.inferred {
+    Present { value: v1.std.core.TypeVariable { id: _ } } => ArgumentUnkeyed { cause: "the call's result type is not resolved" }
+    Present { value: v1.std.core.CompilerError { message: _, span: _ } } => ArgumentUnkeyed { cause: "the call's result type is not resolved" }
+    _ =>
+      match type_key_codomain(n: n) {
+        Absent => ArgumentUnkeyed { cause: "the call's result type is not resolved" }
+        Present { value: codomain } =>
+          match type_key_all(nodes: concat(n.children, n.params, codomain), source_indices: source_indices) {
+            ArgumentUnkeyed { cause: cause } => ArgumentUnkeyed { cause: cause }
+            ArgumentKeyed { text: parts } => ArgumentKeyed { text: concat(
+              type_connective_key(n: n),
+              if n.return_cardinality == v1.std.core.CardOptional { "?" } else { "!" },
+              demand_key_segment(s: v1.std.core.authored_name_at(source_indices: source_indices, node: n)),
+              to_string(n.children |> count), ",", to_string(n.params |> count),
+              "<", parts, ">") }
+          }
+      }
+  }
+}
+
+fn direct_call_typed_key(call: v1.std.core.Node, key: String, source_indices: Map<String, v1.std.core.NewlineIndex>) -> std.demand_occurrence.KeyEvidence {
+  match call.inferred {
+    Present { value: v1.std.core.Resolved { node: result } } =>
+      match type_key(n: result, source_indices: source_indices) {
+        ArgumentKeyed { text: text } => std.demand_occurrence.KeyEstablished { key: concat(key, ":", text) }
+        ArgumentUnkeyed { cause: cause } => std.demand_occurrence.KeyUndetermined { cause: cause }
+      }
+    _ => std.demand_occurrence.KeyUndetermined { cause: "the call's result type is not resolved" }
+  }
+}
+
+fn direct_call_keys_seen(calls: List<DirectCall>) -> Map<String, Int> {
+  calls |> fold(init: empty_map(), f: (acc, c) =>
+    match c.key {
+      std.demand_occurrence.KeyEstablished { key: key } => map_insert(acc, key, match map_get(acc, key) { Present { value: n } => n + 1  Absent => 1 })
+      std.demand_occurrence.KeyUndetermined { cause: _ } => acc
+    })
+}
+
+fn direct_call_judged_key(c: DirectCall, seen: Map<String, Int>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> std.demand_occurrence.KeyEvidence {
+  match c.key {
+    std.demand_occurrence.KeyUndetermined { cause: _ } => c.key
+    std.demand_occurrence.KeyEstablished { key: key } =>
+      match map_get(seen, key) {
+        Present { value: n } => if n > 1 { direct_call_typed_key(call: c.call, key: key, source_indices: source_indices) } else { c.key }
+        Absent => c.key
+      }
   }
 }
 
@@ -300,11 +373,12 @@ fn purity_of_callee(callee: String, purity: Map<String, std.demand_occurrence.Pu
   }
 }
 
-fn repeated_direct_calls(calls: List<DirectCall>, purity: Map<String, std.demand_occurrence.PurityEvidence>) -> List<std.demand_occurrence.RepeatFinding<v1.std.core.Node>> {
+fn repeated_direct_calls(calls: List<DirectCall>, purity: Map<String, std.demand_occurrence.PurityEvidence>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<std.demand_occurrence.RepeatFinding<v1.std.core.Node>> {
+  let seen = direct_call_keys_seen(calls: calls)
   let judged = std.demand_occurrence.judge_demand_occurrences(in_evaluation_order: calls |> map(c => std.demand_occurrence.DemandOccurrence {
     site: c.call,
     activation: c.activation,
-    key: c.key,
+    key: direct_call_judged_key(c: c, seen: seen, source_indices: source_indices),
     purity: purity_of_callee(callee: c.callee, purity: purity),
     uses: c.uses
   }))
