@@ -1,44 +1,22 @@
 module gunbc.fleet.fleet_fan_wiring
 
-import std.types { Bool, Int, List, NonEmptyStr, range }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import product.host_identity { HostIdentity }
-import gunbc.operator_fan_declaration {
-  DeclarationCoversHeader,
-  arctic_p8_2u_chassis_declaration,
-  declaration_reach,
-}
-import gunbc.fleet.fleet_fan_tach_expectation {
-  ChassisBayHeader,
-  FanHeaderExpectationRow,
-  HostFanTachExpectation,
-  ProcessorCoolerHeader,
-  TachExpected,
-  TachNotExpected,
-  expected_tach_headers,
-  srv1_fan_tach_expectation,
-  srv2_fan_tach_expectation,
-  srv3_fan_tach_expectation,
-  srv4_fan_tach_expectation,
-}
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
 
 type DeclaredAssembly
-  = AssemblyCatalogued { catalog: DeclarationRef }
-  | AssemblyNamedNotCatalogued { model_label: NonEmptyStr }
+  = AssemblyCatalogued { catalog: std.decl_ref.DeclarationRef }
+  | AssemblyNamedNotCatalogued { model_label: std.types.NonEmptyStr }
 
 type AssemblyBundledFanSpecification {
   assembly: DeclaredAssembly
-  fan_catalog: DeclarationRef
+  fan_catalog: std.decl_ref.DeclarationRef
 }
 
 type InstalledFanModelStanding
-  = FanModelLabelObserved { catalog: DeclarationRef }
-  | FanModelOperatorDeclaredPart { catalog: DeclarationRef }
+  = FanModelLabelObserved { catalog: std.decl_ref.DeclarationRef }
+  | FanModelOperatorDeclaredPart { catalog: std.decl_ref.DeclarationRef }
   | FanModelDerivedFromAssembly { specification: AssemblyBundledFanSpecification }
   | FanModelUnobserved
 
-fn installed_fan_catalog(standing: InstalledFanModelStanding) -> DeclarationRef? {
+fn installed_fan_catalog(standing: InstalledFanModelStanding) -> std.decl_ref.DeclarationRef? {
   match standing {
     FanModelLabelObserved { catalog } => Present { value: catalog }
     FanModelOperatorDeclaredPart { catalog } => Present { value: catalog }
@@ -65,7 +43,7 @@ type DrivenFanCountStanding
 type PositiveFanCount = Int where range(min: 1)
 
 type FanHeaderWiring {
-  header: NonEmptyStr
+  header: std.types.NonEmptyStr
   driven_fan_count: DrivenFanCountStanding
   model: InstalledFanModelStanding
   tach_source: FanTachSourceStanding
@@ -81,7 +59,7 @@ type PhysicalInventoryRefusalCause
   | PhysicalModelUnobserved
 
 type PhysicalInventoryConfirmation
-  = PhysicalInventoryConfirmed { catalog: DeclarationRef }
+  = PhysicalInventoryConfirmed { catalog: std.decl_ref.DeclarationRef }
   | PhysicalInventoryRefused { cause: PhysicalInventoryRefusalCause }
 
 fn physical_inventory_confirmation(
@@ -101,7 +79,7 @@ fn physical_inventory_confirmation(
 }
 
 type FanCatalogSelection
-  = FanCatalogSelectionAdmitted { catalog: DeclarationRef }
+  = FanCatalogSelectionAdmitted { catalog: std.decl_ref.DeclarationRef }
   | FanCatalogSelectionRefusedModelUnobserved
 
 fn catalog_selection(standing: InstalledFanModelStanding) -> FanCatalogSelection {
@@ -112,16 +90,16 @@ fn catalog_selection(standing: InstalledFanModelStanding) -> FanCatalogSelection
 }
 
 type HostFanWiring {
-  host: HostIdentity
-  headers: List<FanHeaderWiring>
+  host: product.host_identity.HostIdentity
+  headers: std.types.List<FanHeaderWiring>
 }
 
 type FanHeaderIdentity {
-  host: HostIdentity
-  header: NonEmptyStr
+  host: product.host_identity.HostIdentity
+  header: std.types.NonEmptyStr
 }
 
-fn control_endpoints(wiring: HostFanWiring) -> List<FanHeaderIdentity> {
+fn control_endpoints(wiring: HostFanWiring) -> std.types.List<FanHeaderIdentity> {
   map(
     wiring.headers,
     binding => FanHeaderIdentity { host: wiring.host, header: binding.header },
@@ -145,8 +123,8 @@ fn tach_source_unobserved(standing: FanTachSourceStanding) -> Bool {
 }
 
 type TachReadbackEndpointDerivation
-  = TachReadbackEndpointsEstablished { endpoints: List<FanHeaderIdentity> }
-  | TachReadbackEndpointsRefused { unobserved_headers: List<FanHeaderIdentity> }
+  = TachReadbackEndpointsEstablished { endpoints: std.types.List<FanHeaderIdentity> }
+  | TachReadbackEndpointsRefused { unobserved_headers: std.types.List<FanHeaderIdentity> }
 
 fn tach_readback_endpoint_derivation(wiring: HostFanWiring) -> TachReadbackEndpointDerivation {
   let unobserved = map(
@@ -166,15 +144,15 @@ fn tach_readback_endpoint_derivation(wiring: HostFanWiring) -> TachReadbackEndpo
 }
 
 type RepresentedFanCountStanding
-  = RepresentedFanCountObserved { header: NonEmptyStr, count: Int }
-  | RepresentedFanCountUnobserved { header: NonEmptyStr }
-  | HeaderTachNotCarried { header: NonEmptyStr }
-  | HeaderAbsentFromWiring { header: NonEmptyStr }
-  | HeaderDuplicatedInWiring { header: NonEmptyStr, row_count: Int }
+  = RepresentedFanCountObserved { header: std.types.NonEmptyStr, count: Int }
+  | RepresentedFanCountUnobserved { header: std.types.NonEmptyStr }
+  | HeaderTachNotCarried { header: std.types.NonEmptyStr }
+  | HeaderAbsentFromWiring { header: std.types.NonEmptyStr }
+  | HeaderDuplicatedInWiring { header: std.types.NonEmptyStr, row_count: Int }
 
 fn represented_fan_count_for_header(
   wiring: HostFanWiring,
-  header: NonEmptyStr,
+  header: std.types.NonEmptyStr,
 ) -> RepresentedFanCountStanding {
   let rows = filter(wiring.headers, binding => binding.header == header)
   if rows.length() == 0 {
@@ -210,9 +188,9 @@ type InstalledFanCountStanding
       observed_count: Int
       declared_additional: Int
       assembly_expected_additional: Int
-      declared_headers: List<NonEmptyStr>
-      assembly_derived_headers: List<NonEmptyStr>
-      unobserved_headers: List<NonEmptyStr>
+      declared_headers: std.types.List<std.types.NonEmptyStr>
+      assembly_derived_headers: std.types.List<std.types.NonEmptyStr>
+      unobserved_headers: std.types.List<std.types.NonEmptyStr>
     }
 
 fn driven_fan_count_value(standing: DrivenFanCountStanding) -> Int? {
@@ -239,7 +217,7 @@ fn driven_provenance(standing: DrivenFanCountStanding) -> DrivenProvenance {
 fn headers_with_provenance(
   wiring: HostFanWiring,
   want: DrivenProvenance,
-) -> List<NonEmptyStr> {
+) -> std.types.List<std.types.NonEmptyStr> {
   map(
     filter(
       wiring.headers,
@@ -286,28 +264,28 @@ fn installed_fan_count_standing(wiring: HostFanWiring) -> InstalledFanCountStand
   }
 }
 
-fn wired_headers(wiring: HostFanWiring) -> List<NonEmptyStr> {
+fn wired_headers(wiring: HostFanWiring) -> std.types.List<std.types.NonEmptyStr> {
   map(wiring.headers, binding => binding.header)
 }
 
 type FanWiringCoverage
   = WiringCoversExpectation
-  | WiringCoverageHostMismatch { expectation_host: HostIdentity, wiring_host: HostIdentity }
-  | WiringHeaderDuplicated { header: NonEmptyStr, row_count: Int }
+  | WiringCoverageHostMismatch { expectation_host: product.host_identity.HostIdentity, wiring_host: product.host_identity.HostIdentity }
+  | WiringHeaderDuplicated { header: std.types.NonEmptyStr, row_count: Int }
   | WiringCoverageDisagrees {
-      missing: List<NonEmptyStr>,
-      unexpected: List<NonEmptyStr>,
+      missing: std.types.List<std.types.NonEmptyStr>,
+      unexpected: std.types.List<std.types.NonEmptyStr>,
     }
 
-fn list_contains_header(headers: List<NonEmptyStr>, header: NonEmptyStr) -> Bool {
+fn list_contains_header(headers: std.types.List<std.types.NonEmptyStr>, header: std.types.NonEmptyStr) -> Bool {
   fold(headers, init: false, f: (acc, candidate) => if acc { true } else { candidate == header })
 }
 
-fn header_occurrences(headers: List<NonEmptyStr>, header: NonEmptyStr) -> Int {
+fn header_occurrences(headers: std.types.List<std.types.NonEmptyStr>, header: std.types.NonEmptyStr) -> Int {
   fold(headers, init: 0, f: (acc, candidate) => if candidate == header { acc + 1 } else { acc })
 }
 
-fn first_duplicated_wiring_header(headers: List<NonEmptyStr>) -> NonEmptyStr? {
+fn first_duplicated_wiring_header(headers: std.types.List<std.types.NonEmptyStr>) -> std.types.NonEmptyStr? {
   fold(
     headers,
     init: none,
@@ -324,12 +302,12 @@ fn first_duplicated_wiring_header(headers: List<NonEmptyStr>) -> NonEmptyStr? {
   )
 }
 
-fn headers_absent_from(candidates: List<NonEmptyStr>, reference: List<NonEmptyStr>) -> List<NonEmptyStr> {
+fn headers_absent_from(candidates: std.types.List<std.types.NonEmptyStr>, reference: std.types.List<std.types.NonEmptyStr>) -> std.types.List<std.types.NonEmptyStr> {
   filter(candidates, header => !list_contains_header(headers: reference, header: header))
 }
 
 fn fan_wiring_coverage(
-  expectation: HostFanTachExpectation,
+  expectation: gunbc.fleet.fleet_fan_tach_expectation.HostFanTachExpectation,
   wiring: HostFanWiring,
 ) -> FanWiringCoverage {
   if expectation.host != wiring.host {
@@ -338,7 +316,7 @@ fn fan_wiring_coverage(
       wiring_host: wiring.host,
     }
   } else {
-    let populated = expected_tach_headers(expectation: expectation)
+    let populated = gunbc.fleet.fleet_fan_tach_expectation.expected_tach_headers(expectation: expectation)
     let wired = wired_headers(wiring: wiring)
     match first_duplicated_wiring_header(headers: wired) {
       Present { value: header } =>
@@ -359,10 +337,10 @@ fn fan_wiring_coverage(
   }
 }
 
-data dynatron_w1_ref: DeclarationRef = DeclarationRef {
+data dynatron_w1_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.cooling.dynatron",
   decl_name: "dynatron_w1_catalog",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
 data dynatron_w1_bundled_fan: AssemblyBundledFanSpecification = AssemblyBundledFanSpecification {
@@ -375,19 +353,19 @@ data noctua_nh_d9_amp_4926_bundled_fan: AssemblyBundledFanSpecification = Assemb
   fan_catalog: noctua_nf_a9_hs_pwm_ref,
 }
 
-data noctua_nf_a9_hs_pwm_ref: DeclarationRef = DeclarationRef {
+data noctua_nf_a9_hs_pwm_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.fans.noctua",
   decl_name: "noctua_nf_a9_hs_pwm_catalog",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
-data dynatron_df126025bu_pwmh_ref: DeclarationRef = DeclarationRef {
+data dynatron_df126025bu_pwmh_ref: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "extdeps.fans.dynatron",
   decl_name: "dynatron_df126025bu_pwmh_catalog",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
-fn chassis_bay_wiring(header: NonEmptyStr) -> FanHeaderWiring {
+fn chassis_bay_wiring(header: std.types.NonEmptyStr) -> FanHeaderWiring {
   FanHeaderWiring {
     header: header,
     driven_fan_count: DrivenFanCountUnobserved,
@@ -396,17 +374,17 @@ fn chassis_bay_wiring(header: NonEmptyStr) -> FanHeaderWiring {
   }
 }
 
-fn chassis_bay_wiring_2u(host: HostIdentity, header: NonEmptyStr) -> FanHeaderWiring {
+fn chassis_bay_wiring_2u(host: product.host_identity.HostIdentity, header: std.types.NonEmptyStr) -> FanHeaderWiring {
   FanHeaderWiring {
     header: header,
     driven_fan_count: DrivenFanCountUnobserved,
-    model: match declaration_reach(
-      declaration: arctic_p8_2u_chassis_declaration,
+    model: match gunbc.operator_fan_declaration.declaration_reach(
+      declaration: gunbc.operator_fan_declaration.arctic_p8_2u_chassis_declaration,
       host: host,
       header: header,
     ) {
-      DeclarationCoversHeader =>
-        FanModelOperatorDeclaredPart { catalog: arctic_p8_2u_chassis_declaration.model }
+      gunbc.operator_fan_declaration.DeclarationCoversHeader =>
+        FanModelOperatorDeclaredPart { catalog: gunbc.operator_fan_declaration.arctic_p8_2u_chassis_declaration.model }
       other => FanModelUnobserved
     },
     tach_source: TachCarriedByDrivenFan { representation: TachRepresentationUnobserved },
@@ -414,7 +392,7 @@ fn chassis_bay_wiring_2u(host: HostIdentity, header: NonEmptyStr) -> FanHeaderWi
 }
 
 data srv1_fan_wiring: HostFanWiring = HostFanWiring {
-  host: operator_host_srv1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
   headers: [
     FanHeaderWiring {
       header: "FAN1",
@@ -433,7 +411,7 @@ data srv1_fan_wiring: HostFanWiring = HostFanWiring {
 }
 
 data srv2_fan_wiring: HostFanWiring = HostFanWiring {
-  host: operator_host_srv2,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
   headers: [
     FanHeaderWiring {
       header: "FAN1",
@@ -452,7 +430,7 @@ data srv2_fan_wiring: HostFanWiring = HostFanWiring {
 }
 
 data srv3_fan_wiring: HostFanWiring = HostFanWiring {
-  host: operator_host_srv3,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
   headers: [
     FanHeaderWiring {
       header: "FAN1",
@@ -465,14 +443,14 @@ data srv3_fan_wiring: HostFanWiring = HostFanWiring {
         representation: TachRepresentationObserved { represented_fan_count: 1 },
       },
     },
-    chassis_bay_wiring_2u(host: operator_host_srv3, header: "FAN3"),
-    chassis_bay_wiring_2u(host: operator_host_srv3, header: "FAN4"),
-    chassis_bay_wiring_2u(host: operator_host_srv3, header: "FAN5"),
+    chassis_bay_wiring_2u(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, header: "FAN3"),
+    chassis_bay_wiring_2u(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, header: "FAN4"),
+    chassis_bay_wiring_2u(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, header: "FAN5"),
   ],
 }
 
 data srv4_fan_wiring: HostFanWiring = HostFanWiring {
-  host: operator_host_srv4,
+  host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
   headers: [
     FanHeaderWiring {
       header: "FAN1",
@@ -485,8 +463,8 @@ data srv4_fan_wiring: HostFanWiring = HostFanWiring {
         representation: TachRepresentationObserved { represented_fan_count: 1 },
       },
     },
-    chassis_bay_wiring_2u(host: operator_host_srv4, header: "FAN2"),
-    chassis_bay_wiring_2u(host: operator_host_srv4, header: "FAN3"),
-    chassis_bay_wiring_2u(host: operator_host_srv4, header: "FAN4"),
+    chassis_bay_wiring_2u(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, header: "FAN2"),
+    chassis_bay_wiring_2u(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, header: "FAN3"),
+    chassis_bay_wiring_2u(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, header: "FAN4"),
   ],
 }

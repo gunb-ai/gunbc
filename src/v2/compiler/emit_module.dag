@@ -1,57 +1,33 @@
 module v2.compiler.emit_module
 
-import v2.compiler.emit { emit }
-import v2.compiler.infer { InferredTree }
-import v2.compiler.target_carriers { emit_module_decl_separator, target_source_medium }
-import std.content_hash { ContentHash }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.emission_provenance {
-  EmissionAuthoredFragment,
-  EmissionContribution,
-  EmissionSourceComposition,
-  EmissionUnobservedFragment,
-  emission_contribution_source
-}
-import std.types { NonEmptyStr, List }
-import v2.std.compilers.target_model { TargetModel }
-import extdeps.communication.medium { Medium }
-import v2.std.diagnostic {
-  Accepted,
-  None,
-  Outcome,
-  bind_outcome,
-  outcome_accepted
-}
-import v2.std.text { String }
-import std.algebra { Empty, FreeMonoid, fold_list }
 
 data emit_module_emit_origins_unobserved_cause: String = "v2.compiler.emit yields Medium<String> carrying no contribution structure, so the origins of one declaration's emitted text are not observed at this seam"
 
-fn emit_module_emit_unobserved_fragment(source: String) -> EmissionContribution {
-  EmissionUnobservedFragment {
-    producer: decl_ref(module_path: "v2.compiler.emit", decl_name: "emit"),
-    cause: emit_module_emit_origins_unobserved_cause as NonEmptyStr,
+fn emit_module_emit_unobserved_fragment(source: String) -> std.emission_provenance.EmissionContribution {
+  std.emission_provenance.EmissionUnobservedFragment {
+    producer: std.decl_ref.decl_ref(module_path: "v2.compiler.emit", decl_name: "emit"),
+    cause: emit_module_emit_origins_unobserved_cause as std.types.NonEmptyStr,
     source: source
   }
 }
 
-fn emit_module_separator_fragment() -> EmissionContribution {
-  EmissionAuthoredFragment {
-    origin: decl_ref(module_path: "v2.compiler.target_carriers", decl_name: "emit_module_decl_separator"),
-    source: emit_module_decl_separator
+fn emit_module_separator_fragment() -> std.emission_provenance.EmissionContribution {
+  std.emission_provenance.EmissionAuthoredFragment {
+    origin: std.decl_ref.decl_ref(module_path: "v2.compiler.target_carriers", decl_name: "emit_module_decl_separator"),
+    source: v2.compiler.target_carriers.emit_module_decl_separator
   }
 }
 
 fn emit_module_decl_contribution(
-  tree: InferredTree,
-  target: TargetModel
-) -> Outcome<EmissionContribution> {
-  bind_outcome(
-    o: emit(tree: tree, target: target),
+  tree: v2.compiler.inferred_tree.InferredTree,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<std.emission_provenance.EmissionContribution> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.emit.emit(tree: tree, target: target),
     f: fn(medium) {
-      outcome_accepted(
-        value: EmissionSourceComposition {
-          origin: decl_ref(
+      v2.std.diagnostic.outcome_accepted(
+        value: std.emission_provenance.EmissionSourceComposition {
+          origin: std.decl_ref.decl_ref(
             module_path: "v2.compiler.emit_module",
             decl_name: "emit_module_decl_contribution"
           ),
@@ -66,17 +42,17 @@ fn emit_module_decl_contribution(
 }
 
 fn emit_contribution_parts_step<T>(
-  acc: Outcome<FreeMonoid<EmissionContribution>>,
+  acc: v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<std.emission_provenance.EmissionContribution>>,
   item: T,
-  contribution_of: fn(T) -> Outcome<EmissionContribution>
-) -> Outcome<FreeMonoid<EmissionContribution>> {
-  bind_outcome(
+  contribution_of: fn(T) -> v2.std.diagnostic.Outcome<std.emission_provenance.EmissionContribution>
+) -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<std.emission_provenance.EmissionContribution>> {
+  v2.std.diagnostic.bind_outcome(
     o: acc,
     f: fn(parts) {
-      bind_outcome(
+      v2.std.diagnostic.bind_outcome(
         o: contribution_of(item),
         f: fn(part) {
-          outcome_accepted(value: parts.append(part))
+          v2.std.diagnostic.outcome_accepted(value: parts.append(part))
         }
       )
     }
@@ -84,31 +60,31 @@ fn emit_contribution_parts_step<T>(
 }
 
 fn emit_contribution_composition<T>(
-  items: List<T>,
-  origin: DeclarationRef,
-  contribution_of: fn(T) -> Outcome<EmissionContribution>
-) -> Outcome<EmissionContribution> {
-  bind_outcome(
-    o: fold_list(
+  items: std.types.List<T>,
+  origin: std.decl_ref.DeclarationRef,
+  contribution_of: fn(T) -> v2.std.diagnostic.Outcome<std.emission_provenance.EmissionContribution>
+) -> v2.std.diagnostic.Outcome<std.emission_provenance.EmissionContribution> {
+  v2.std.diagnostic.bind_outcome(
+    o: std.algebra.fold_list(
       xs: items,
-      empty: Accepted { value: Empty, diagnostics: None },
+      empty: v2.std.diagnostic.Accepted { value: std.algebra.Empty, diagnostics: v2.std.diagnostic.None },
       cons: fn(acc, item) {
         emit_contribution_parts_step(acc: acc, item: item, contribution_of: contribution_of)
       }
     ),
     f: fn(parts) {
-      outcome_accepted(value: EmissionSourceComposition { origin: origin, parts: parts })
+      v2.std.diagnostic.outcome_accepted(value: std.emission_provenance.EmissionSourceComposition { origin: origin, parts: parts })
     }
   )
 }
 
 fn emit_module_contribution(
-  decls: List<InferredTree>,
-  target: TargetModel
-) -> Outcome<EmissionContribution> {
+  decls: std.types.List<v2.compiler.inferred_tree.InferredTree>,
+  target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<std.emission_provenance.EmissionContribution> {
   emit_contribution_composition(
     items: decls,
-    origin: decl_ref(
+    origin: std.decl_ref.decl_ref(
       module_path: "v2.compiler.emit_module",
       decl_name: "emit_module_contribution"
     ),
@@ -116,33 +92,33 @@ fn emit_module_contribution(
   )
 }
 
-fn emit_module_text(decls: List<InferredTree>, target: TargetModel) -> Outcome<String> {
-  bind_outcome(
+fn emit_module_text(decls: std.types.List<v2.compiler.inferred_tree.InferredTree>, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: emit_module_contribution(decls: decls, target: target),
     f: fn(contribution) {
-      outcome_accepted(value: emission_contribution_source(contribution: contribution))
+      v2.std.diagnostic.outcome_accepted(value: std.emission_provenance.emission_contribution_source(contribution: contribution))
     }
   )
 }
 
-fn emit_module(decls: List<InferredTree>, target: TargetModel) -> Outcome<Medium<String>> {
-  bind_outcome(
+fn emit_module(decls: std.types.List<v2.compiler.inferred_tree.InferredTree>, target: v2.std.compilers.target_model.TargetModel) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.std.diagnostic.bind_outcome(
     o: emit_module_text(decls: decls, target: target),
     f: fn(joined) {
-      target_source_medium(text: joined, target: target)
+      v2.compiler.target_carriers.target_source_medium(text: joined, target: target)
     }
   )
 }
 
 type EmitFamilyMember {
-  tree: InferredTree,
-  target: TargetModel
+  tree: v2.compiler.inferred_tree.InferredTree,
+  target: v2.std.compilers.target_model.TargetModel
 }
 
-fn emit_family_contribution(members: List<EmitFamilyMember>) -> Outcome<EmissionContribution> {
+fn emit_family_contribution(members: std.types.List<EmitFamilyMember>) -> v2.std.diagnostic.Outcome<std.emission_provenance.EmissionContribution> {
   emit_contribution_composition(
     items: members,
-    origin: decl_ref(
+    origin: std.decl_ref.decl_ref(
       module_path: "v2.compiler.emit_module",
       decl_name: "emit_family_contribution"
     ),
@@ -152,28 +128,28 @@ fn emit_family_contribution(members: List<EmitFamilyMember>) -> Outcome<Emission
   )
 }
 
-fn emit_family_text(members: List<EmitFamilyMember>) -> Outcome<String> {
-  bind_outcome(
+fn emit_family_text(members: std.types.List<EmitFamilyMember>) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
     o: emit_family_contribution(members: members),
     f: fn(contribution) {
-      outcome_accepted(value: emission_contribution_source(contribution: contribution))
+      v2.std.diagnostic.outcome_accepted(value: std.emission_provenance.emission_contribution_source(contribution: contribution))
     }
   )
 }
 
 fn emit_family(
-  members: List<EmitFamilyMember>,
-  transport_target: TargetModel
-) -> Outcome<Medium<String>> {
-  bind_outcome(
+  members: std.types.List<EmitFamilyMember>,
+  transport_target: v2.std.compilers.target_model.TargetModel
+) -> v2.std.diagnostic.Outcome<extdeps.communication.medium.Medium<String>> {
+  v2.std.diagnostic.bind_outcome(
     o: emit_family_text(members: members),
     f: fn(joined) {
-      target_source_medium(text: joined, target: transport_target)
+      v2.compiler.target_carriers.target_source_medium(text: joined, target: transport_target)
     }
   )
 }
 
 type EmittedFamilyCrate {
-  source: Medium<String>,
-  native_key: ContentHash
+  source: extdeps.communication.medium.Medium<String>,
+  native_key: std.content_hash.ContentHash
 }

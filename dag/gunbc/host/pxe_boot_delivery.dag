@@ -1,49 +1,20 @@
 module gunbc.host.pxe_boot_delivery
 
-import std.types { Bool, List, NonEmptyStr, String }
-import gunbc.guarantee_stall { NextRungTrigger, climbs_when }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import product.placement_supply { SiteIdentity }
-import gunbc.machine_intake.access { BootDeliveryTarget }
-import gunbc.host.boot_medium { BootMedium }
-import extdeps.bmc.ipmi_boot_selection { IpmiBootSelection, IpmiBootPxe, IpmiBootCdrom }
-import std.content_hash { ContentHash, content_hash_equal }
-import extdeps.network.mac { Eui48Address }
-import gunbc.fleet.site_pxe_edge_live_receipt { CitedEdgeLiveEvidence, cited_edge_live_reading_for }
 
-import gunbc.fleet.site_pxe_edge_live_evidence { SitePxeEdgeLiveBootEvidence, site_pxe_edge_live_hash_of_hex }
-import gunbc.machine_intake.mtcollins1_boot_actuation_stage { MtCollins1BootActuationStage, ActuationNotPoweredOn, ActuationPoweredOn, ActuationCensusEnded }
-import gunbc.network_boot_delivery {
-  NetworkBootDeliveryStanding,
-  NetworkBootDeliveryEstablished,
-  NetworkBootDeliveryUnestablished,
-  NetworkBootDeliveryEstablishment,
-  NetworkBootRequirement,
-  NetworkBootClientBootMode,
-  NetworkBootJoinInputs,
-  BootstrapTrustUnestablished,
-  FleetBootServiceUnestablished,
-  SitePxeEdgeUnestablished,
-  ClientBootModeUnobserved,
-  BootControlUnobserved,
-  SignedBootManifestAbsent,
-  BootBundleUnobserved,
-  join_network_boot_delivery,
-}
 
 type PxeMediumBinding
-  = PxeMediumBound { image: ContentHash }
-  | PxeMediumDigestNotSha256 { digest: NonEmptyStr }
-  | PxeMediumDigestDiffersFromEdge { medium: NonEmptyStr, served: ContentHash }
-  | PxeMediumEdgeEvidenceNotRead { reason: NonEmptyStr }
-  | PxeMediumCitedFromEdgeRun { image: ContentHash, run_id: String, head_sha: String, record_digest: String }
-  | PxeMediumNotCitedForClient { reason: NonEmptyStr }
+  = PxeMediumBound { image: std.content_hash.ContentHash }
+  | PxeMediumDigestNotSha256 { digest: std.types.NonEmptyStr }
+  | PxeMediumDigestDiffersFromEdge { medium: std.types.NonEmptyStr, served: std.content_hash.ContentHash }
+  | PxeMediumEdgeEvidenceNotRead { reason: std.types.NonEmptyStr }
+  | PxeMediumCitedFromEdgeRun { image: std.content_hash.ContentHash, run_id: String, head_sha: String, record_digest: String }
+  | PxeMediumNotCitedForClient { reason: std.types.NonEmptyStr }
 
-fn pxe_medium_digest_binding(medium: BootMedium, served_iso: ContentHash) -> PxeMediumBinding {
-  match site_pxe_edge_live_hash_of_hex(hex: medium.digest) {
+fn pxe_medium_digest_binding(medium: gunbc.host.boot_medium.BootMedium, served_iso: std.content_hash.ContentHash) -> PxeMediumBinding {
+  match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_hash_of_hex(hex: medium.digest) {
     Absent => PxeMediumDigestNotSha256 { digest: medium.digest }
     Present { value: h } =>
-      if content_hash_equal(left: h, right: served_iso) {
+      if std.content_hash.content_hash_equal(left: h, right: served_iso) {
         PxeMediumBound { image: h }
       } else {
         PxeMediumDigestDiffersFromEdge { medium: medium.digest, served: served_iso }
@@ -51,13 +22,13 @@ fn pxe_medium_digest_binding(medium: BootMedium, served_iso: ContentHash) -> Pxe
   }
 }
 
-fn pxe_medium_edge_binding(medium: BootMedium, evidence: SitePxeEdgeLiveBootEvidence) -> PxeMediumBinding {
+fn pxe_medium_edge_binding(medium: gunbc.host.boot_medium.BootMedium, evidence: gunbc.fleet.site_pxe_edge_live_evidence.SitePxeEdgeLiveBootEvidence) -> PxeMediumBinding {
   pxe_medium_digest_binding(medium: medium, served_iso: evidence.extraction.iso_digest)
 }
 
-fn pxe_medium_cited_binding(medium: BootMedium, cited: CitedEdgeLiveEvidence, client: Eui48Address) -> PxeMediumBinding {
-  match cited_edge_live_reading_for(cited: cited, client: client) {
-    Absent => PxeMediumNotCitedForClient { reason: concat("the cited edge run ", cited.run_id, " recorded no live reading for this client") as NonEmptyStr }
+fn pxe_medium_cited_binding(medium: gunbc.host.boot_medium.BootMedium, cited: gunbc.fleet.site_pxe_edge_live_receipt.CitedEdgeLiveEvidence, client: extdeps.network.mac.Eui48Address) -> PxeMediumBinding {
+  match gunbc.fleet.site_pxe_edge_live_receipt.cited_edge_live_reading_for(cited: cited, client: client) {
+    Absent => PxeMediumNotCitedForClient { reason: concat("the cited edge run ", cited.run_id, " recorded no live reading for this client") as std.types.NonEmptyStr }
     Present { value: reading } =>
       match pxe_medium_digest_binding(medium: medium, served_iso: reading.iso) {
         PxeMediumBound { image: img } => PxeMediumCitedFromEdgeRun { image: img, run_id: cited.run_id, head_sha: cited.head_sha, record_digest: cited.record_digest }
@@ -66,11 +37,11 @@ fn pxe_medium_cited_binding(medium: BootMedium, cited: CitedEdgeLiveEvidence, cl
   }
 }
 
-fn pxe_medium_binding_refusal(binding: PxeMediumBinding) -> NonEmptyStr? {
+fn pxe_medium_binding_refusal(binding: PxeMediumBinding) -> std.types.NonEmptyStr? {
   match binding {
     PxeMediumBound { image: _ } => none
-    PxeMediumDigestNotSha256 { digest: d } => Present { value: concat("the PXE medium digest ", d as String, " is not a sha256, so no edge measurement can equal it") as NonEmptyStr }
-    PxeMediumDigestDiffersFromEdge { medium: m, served: _ } => Present { value: concat("the PXE medium digest ", m as String, " is not the digest of the image the edge extracted its boot pair from") as NonEmptyStr }
+    PxeMediumDigestNotSha256 { digest: d } => Present { value: concat("the PXE medium digest ", d as String, " is not a sha256, so no edge measurement can equal it") as std.types.NonEmptyStr }
+    PxeMediumDigestDiffersFromEdge { medium: m, served: _ } => Present { value: concat("the PXE medium digest ", m as String, " is not the digest of the image the edge extracted its boot pair from") as std.types.NonEmptyStr }
     PxeMediumEdgeEvidenceNotRead { reason: r } => Present { value: r }
     PxeMediumCitedFromEdgeRun { image: _, run_id: _, head_sha: _, record_digest: _ } => none
     PxeMediumNotCitedForClient { reason: r } => Present { value: r }
@@ -78,37 +49,37 @@ fn pxe_medium_binding_refusal(binding: PxeMediumBinding) -> NonEmptyStr? {
 }
 
 type PxeDeliveryRunRecord
-  = PxeDeliveryEstablishedInRun { evidence: NetworkBootDeliveryEstablishment, image: ContentHash }
-  | PxeDeliveryEstablishedOnCitedEdge { evidence: NetworkBootDeliveryEstablishment, image: ContentHash, run_id: String, head_sha: String, record_digest: String }
-  | PxeDeliveryNotObservableBeforePowerOn { reason: NonEmptyStr }
+  = PxeDeliveryEstablishedInRun { evidence: gunbc.network_boot_delivery.NetworkBootDeliveryEstablishment, image: std.content_hash.ContentHash }
+  | PxeDeliveryEstablishedOnCitedEdge { evidence: gunbc.network_boot_delivery.NetworkBootDeliveryEstablishment, image: std.content_hash.ContentHash, run_id: String, head_sha: String, record_digest: String }
+  | PxeDeliveryNotObservableBeforePowerOn { reason: std.types.NonEmptyStr }
   | PxeDeliveryMediumUnbound { binding: PxeMediumBinding }
-  | PxeDeliveryNoOfferObserved { missing: List<NetworkBootRequirement> }
-  | PxeDeliveryEndedUnestablished { standing: NetworkBootDeliveryStanding }
-  | PxeDeliveryNotApplicable { reason: NonEmptyStr }
-  | PxeDeliveryInputsMissing { reason: NonEmptyStr }
-  | PxeDeliveryInputsContradictSelection { reason: NonEmptyStr }
+  | PxeDeliveryNoOfferObserved { missing: std.types.List<gunbc.network_boot_delivery.NetworkBootRequirement> }
+  | PxeDeliveryEndedUnestablished { standing: gunbc.network_boot_delivery.NetworkBootDeliveryStanding }
+  | PxeDeliveryNotApplicable { reason: std.types.NonEmptyStr }
+  | PxeDeliveryInputsMissing { reason: std.types.NonEmptyStr }
+  | PxeDeliveryInputsContradictSelection { reason: std.types.NonEmptyStr }
 
-fn pxe_standing_lacks_offer(missing: List<NetworkBootRequirement>) -> Bool {
-  fold(missing, init: false, f: (acc, m) => acc || m == NetworkBootClientBootMode)
+fn pxe_standing_lacks_offer(missing: std.types.List<gunbc.network_boot_delivery.NetworkBootRequirement>) -> Bool {
+  fold(missing, init: false, f: (acc, m) => acc || m == gunbc.network_boot_delivery.NetworkBootClientBootMode)
 }
 
-fn pxe_stage_powered_on(stage: MtCollins1BootActuationStage) -> NonEmptyStr? {
+fn pxe_stage_powered_on(stage: gunbc.machine_intake.mtcollins1_boot_actuation_stage.MtCollins1BootActuationStage) -> std.types.NonEmptyStr? {
   match stage {
-    ActuationNotPoweredOn { reason: r } => Present { value: r }
-    ActuationPoweredOn { selection: _, smpro_power_on: _, smpro_census: _ } => none
-    ActuationCensusEnded { selection: _, smpro_power_on: _, smpro_census: _ } => none
+    gunbc.machine_intake.mtcollins1_boot_actuation_stage.ActuationNotPoweredOn { reason: r } => Present { value: r }
+    gunbc.machine_intake.mtcollins1_boot_actuation_stage.ActuationPoweredOn { selection: _, smpro_power_on: _, smpro_census: _ } => none
+    gunbc.machine_intake.mtcollins1_boot_actuation_stage.ActuationCensusEnded { selection: _, smpro_power_on: _, smpro_census: _ } => none
   }
 }
 
-fn pxe_delivery_run_record(stage: MtCollins1BootActuationStage, binding: PxeMediumBinding, standing: NetworkBootDeliveryStanding) -> PxeDeliveryRunRecord {
+fn pxe_delivery_run_record(stage: gunbc.machine_intake.mtcollins1_boot_actuation_stage.MtCollins1BootActuationStage, binding: PxeMediumBinding, standing: gunbc.network_boot_delivery.NetworkBootDeliveryStanding) -> PxeDeliveryRunRecord {
   match pxe_stage_powered_on(stage: stage) {
     Present { value: r } => PxeDeliveryNotObservableBeforePowerOn { reason: r }
     Absent =>
       match binding {
         PxeMediumBound { image: img } =>
           match standing {
-            NetworkBootDeliveryEstablished { evidence: e } => PxeDeliveryEstablishedInRun { evidence: e, image: img }
-            NetworkBootDeliveryUnestablished { missing: m } =>
+            gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: e } => PxeDeliveryEstablishedInRun { evidence: e, image: img }
+            gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: m } =>
               if pxe_standing_lacks_offer(missing: m) {
                 PxeDeliveryNoOfferObserved { missing: m }
               } else {
@@ -118,8 +89,8 @@ fn pxe_delivery_run_record(stage: MtCollins1BootActuationStage, binding: PxeMedi
           }
         PxeMediumCitedFromEdgeRun { image: img, run_id: run, head_sha: sha, record_digest: d } =>
           match standing {
-            NetworkBootDeliveryEstablished { evidence: e } => PxeDeliveryEstablishedOnCitedEdge { evidence: e, image: img, run_id: run, head_sha: sha, record_digest: d }
-            NetworkBootDeliveryUnestablished { missing: m } =>
+            gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: e } => PxeDeliveryEstablishedOnCitedEdge { evidence: e, image: img, run_id: run, head_sha: sha, record_digest: d }
+            gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: m } =>
               if pxe_standing_lacks_offer(missing: m) {
                 PxeDeliveryNoOfferObserved { missing: m }
               } else {
@@ -133,7 +104,7 @@ fn pxe_delivery_run_record(stage: MtCollins1BootActuationStage, binding: PxeMedi
 }
 
 type PxeRunOutcome
-  = PxeRunDeliveryHeld { evidence: NetworkBootDeliveryEstablishment }
+  = PxeRunDeliveryHeld { evidence: gunbc.network_boot_delivery.NetworkBootDeliveryEstablishment }
   | PxeRunEndedTyped { reason: String }
 
 fn pxe_run_outcome(record: PxeDeliveryRunRecord) -> PxeRunOutcome {
@@ -180,64 +151,64 @@ fn pxe_delivery_run_record_text(record: PxeDeliveryRunRecord) -> String {
 
 type PxeRunInputs {
   binding: PxeMediumBinding
-  join: NetworkBootJoinInputs
+  join: gunbc.network_boot_delivery.NetworkBootJoinInputs
 }
 
-fn pxe_selection_without_inputs(selection: IpmiBootSelection) -> PxeDeliveryRunRecord {
+fn pxe_selection_without_inputs(selection: extdeps.bmc.ipmi_boot_selection.IpmiBootSelection) -> PxeDeliveryRunRecord {
   match selection.device {
-    IpmiBootPxe => PxeDeliveryInputsMissing { reason: "the actuation selected a PXE boot" }
-    IpmiBootCdrom => PxeDeliveryNotApplicable { reason: "the boot arms removable media" }
+    extdeps.bmc.ipmi_boot_selection.IpmiBootPxe => PxeDeliveryInputsMissing { reason: "the actuation selected a PXE boot" }
+    extdeps.bmc.ipmi_boot_selection.IpmiBootCdrom => PxeDeliveryNotApplicable { reason: "the boot arms removable media" }
   }
 }
 
-fn pxe_run_delivery(stage: MtCollins1BootActuationStage, pxe: PxeRunInputs?) -> PxeDeliveryRunRecord {
+fn pxe_run_delivery(stage: gunbc.machine_intake.mtcollins1_boot_actuation_stage.MtCollins1BootActuationStage, pxe: PxeRunInputs?) -> PxeDeliveryRunRecord {
   match pxe {
     Absent =>
       match stage {
-        ActuationNotPoweredOn { reason: r } => PxeDeliveryNotObservableBeforePowerOn { reason: r }
-        ActuationPoweredOn { selection: sel, smpro_power_on: _, smpro_census: _ } => pxe_selection_without_inputs(selection: sel)
-        ActuationCensusEnded { selection: sel, smpro_power_on: _, smpro_census: _ } => pxe_selection_without_inputs(selection: sel)
+        gunbc.machine_intake.mtcollins1_boot_actuation_stage.ActuationNotPoweredOn { reason: r } => PxeDeliveryNotObservableBeforePowerOn { reason: r }
+        gunbc.machine_intake.mtcollins1_boot_actuation_stage.ActuationPoweredOn { selection: sel, smpro_power_on: _, smpro_census: _ } => pxe_selection_without_inputs(selection: sel)
+        gunbc.machine_intake.mtcollins1_boot_actuation_stage.ActuationCensusEnded { selection: sel, smpro_power_on: _, smpro_census: _ } => pxe_selection_without_inputs(selection: sel)
       }
     Present { value: p } =>
       match stage {
-        ActuationNotPoweredOn { reason: _ } => pxe_delivery_run_record(stage: stage, binding: p.binding, standing: join_network_boot_delivery(inputs: p.join))
-        ActuationPoweredOn { selection: sel, smpro_power_on: _, smpro_census: _ } => pxe_inputs_over_selection(selection: sel, stage: stage, p: p)
-        ActuationCensusEnded { selection: sel, smpro_power_on: _, smpro_census: _ } => pxe_inputs_over_selection(selection: sel, stage: stage, p: p)
+        gunbc.machine_intake.mtcollins1_boot_actuation_stage.ActuationNotPoweredOn { reason: _ } => pxe_delivery_run_record(stage: stage, binding: p.binding, standing: gunbc.network_boot_delivery.join_network_boot_delivery(inputs: p.join))
+        gunbc.machine_intake.mtcollins1_boot_actuation_stage.ActuationPoweredOn { selection: sel, smpro_power_on: _, smpro_census: _ } => pxe_inputs_over_selection(selection: sel, stage: stage, p: p)
+        gunbc.machine_intake.mtcollins1_boot_actuation_stage.ActuationCensusEnded { selection: sel, smpro_power_on: _, smpro_census: _ } => pxe_inputs_over_selection(selection: sel, stage: stage, p: p)
       }
   }
 }
 
-fn pxe_inputs_over_selection(selection: IpmiBootSelection, stage: MtCollins1BootActuationStage, p: PxeRunInputs) -> PxeDeliveryRunRecord {
+fn pxe_inputs_over_selection(selection: extdeps.bmc.ipmi_boot_selection.IpmiBootSelection, stage: gunbc.machine_intake.mtcollins1_boot_actuation_stage.MtCollins1BootActuationStage, p: PxeRunInputs) -> PxeDeliveryRunRecord {
   match selection.device {
-    IpmiBootPxe => pxe_delivery_run_record(stage: stage, binding: p.binding, standing: join_network_boot_delivery(inputs: p.join))
-    IpmiBootCdrom => PxeDeliveryInputsContradictSelection { reason: "the actuation selected a CD-ROM boot" }
+    extdeps.bmc.ipmi_boot_selection.IpmiBootPxe => pxe_delivery_run_record(stage: stage, binding: p.binding, standing: gunbc.network_boot_delivery.join_network_boot_delivery(inputs: p.join))
+    extdeps.bmc.ipmi_boot_selection.IpmiBootCdrom => PxeDeliveryInputsContradictSelection { reason: "the actuation selected a CD-ROM boot" }
   }
 }
 
-fn pxe_run_inputs_without_edge_evidence(target: BootDeliveryTarget, expected_site: SiteIdentity, medium: BootMedium) -> PxeRunInputs? {
-  match site_pxe_edge_live_hash_of_hex(hex: medium.digest) {
+fn pxe_run_inputs_without_edge_evidence(target: gunbc.machine_intake.access.BootDeliveryTarget, expected_site: product.placement_supply.SiteIdentity, medium: gunbc.host.boot_medium.BootMedium) -> PxeRunInputs? {
+  match gunbc.fleet.site_pxe_edge_live_evidence.site_pxe_edge_live_hash_of_hex(hex: medium.digest) {
     Absent => none
     Present { value: artifact } =>
       Present { value: PxeRunInputs {
         binding: PxeMediumEdgeEvidenceNotRead { reason: "the edge evidence is not read inside the boot run (the run holds no route to the edge host)" },
-        join: NetworkBootJoinInputs {
+        join: gunbc.network_boot_delivery.NetworkBootJoinInputs {
           target: target,
           expected_site: expected_site,
           artifact_digest: artifact,
-          trust: BootstrapTrustUnestablished,
-          fleet: FleetBootServiceUnestablished,
-          site: SitePxeEdgeUnestablished,
-          client: ClientBootModeUnobserved,
-          boot_control: BootControlUnobserved,
-          manifest: SignedBootManifestAbsent,
-          bundle: BootBundleUnobserved,
+          trust: gunbc.network_boot_delivery.BootstrapTrustUnestablished,
+          fleet: gunbc.network_boot_delivery.FleetBootServiceUnestablished,
+          site: gunbc.network_boot_delivery.SitePxeEdgeUnestablished,
+          client: gunbc.network_boot_delivery.ClientBootModeUnobserved,
+          boot_control: gunbc.network_boot_delivery.BootControlUnobserved,
+          manifest: gunbc.network_boot_delivery.SignedBootManifestAbsent,
+          bundle: gunbc.network_boot_delivery.BootBundleUnobserved,
         },
       } }
   }
 
 }
 
-fn pxe_run_inputs_citing_edge_run(target: BootDeliveryTarget, expected_site: SiteIdentity, medium: BootMedium, cited: CitedEdgeLiveEvidence) -> PxeRunInputs? {
+fn pxe_run_inputs_citing_edge_run(target: gunbc.machine_intake.access.BootDeliveryTarget, expected_site: product.placement_supply.SiteIdentity, medium: gunbc.host.boot_medium.BootMedium, cited: gunbc.fleet.site_pxe_edge_live_receipt.CitedEdgeLiveEvidence) -> PxeRunInputs? {
   match pxe_run_inputs_without_edge_evidence(target: target, expected_site: expected_site, medium: medium) {
     Absent => none
     Present { value: base } =>
@@ -249,16 +220,16 @@ fn pxe_run_inputs_citing_edge_run(target: BootDeliveryTarget, expected_site: Sit
 }
 
 type PxeBootDispatchFrontier {
-  consumer: DeclarationRef
-  trigger: NextRungTrigger
+  consumer: std.decl_ref.DeclarationRef
+  trigger: gunbc.guarantee_stall.NextRungTrigger
 }
 
 data pxe_boot_dispatch_frontier: PxeBootDispatchFrontier = PxeBootDispatchFrontier {
-  consumer: DeclarationRef { module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_pxe_boot_wet", field: WholeDeclaration },
-  trigger: climbs_when(capability: "after pxe_effect_binding_receipt_frontier is discharged (the core sequencing is witnessed: test.claim.machine_intake.mtcollins1_boot_actuate_effect_boundary_witness runs the real mtcollins1_boot_actuate over a recording BMC effect binding and counts attach invocations through a filesystem effect log), a wet dispatch row calls mtcollins1_pxe_boot_wet once the operator has released the live sequence and site_pxe_edge_live_sources holds mtcollins1's observed client row; that row runs in the MtCollins1Boot job after the edge receipt cite step and passes mtcollins1_pxe_boot_wet the CitedEdgeLiveEvidence that gunbc.fleet.site_pxe_edge_receipt_download cite_downloaded_edge_receipt returned over that job's by-id download report, so the PXE inputs bind through pxe_medium_cited_binding instead of PxeMediumEdgeEvidenceNotRead"),
+  consumer: std.decl_ref.DeclarationRef { module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_pxe_boot_wet", field: std.decl_ref.WholeDeclaration },
+  trigger: gunbc.guarantee_stall.climbs_when(capability: "after pxe_effect_binding_receipt_frontier is discharged (the core sequencing is witnessed: test.claim.machine_intake.mtcollins1_boot_actuate_effect_boundary_witness runs the real mtcollins1_boot_actuate over a recording BMC effect binding and counts attach invocations through a filesystem effect log), a wet dispatch row calls mtcollins1_pxe_boot_wet once the operator has released the live sequence and site_pxe_edge_live_sources holds mtcollins1's observed client row; that row runs in the MtCollins1Boot job after the edge receipt cite step and passes mtcollins1_pxe_boot_wet the CitedEdgeLiveEvidence that gunbc.fleet.site_pxe_edge_receipt_download cite_downloaded_edge_receipt returned over that job's by-id download report, so the PXE inputs bind through pxe_medium_cited_binding instead of PxeMediumEdgeEvidenceNotRead"),
 }
 
 data pxe_effect_binding_receipt_frontier: PxeBootDispatchFrontier = PxeBootDispatchFrontier {
-  consumer: DeclarationRef { module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_actuate_held", field: WholeDeclaration },
-  trigger: climbs_when(capability: "the first live boot's run record names the effects binding it ran with (mtcollins1_boot_effects_real, not a recording binding) and the PXE dispatch row requires that receipt, so production's binding of the real effects is observed by execution"),
+  consumer: std.decl_ref.DeclarationRef { module_path: "gunbc.machine_intake.mtcollins1_boot_run", decl_name: "mtcollins1_boot_actuate_held", field: std.decl_ref.WholeDeclaration },
+  trigger: gunbc.guarantee_stall.climbs_when(capability: "the first live boot's run record names the effects binding it ran with (mtcollins1_boot_effects_real, not a recording binding) and the PXE dispatch row requires that receipt, so production's binding of the real effects is observed by execution"),
 }

@@ -1,22 +1,16 @@
 module test.claim.runner.runner_qualification_delivery_rewrap_witness
 
-import std.types { String, Bool, Int }
-import extdeps.filesystem.filesystem_io
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
-}
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn census_of(source: String) -> CompileDiagnosticCensus {
+fn census_of(source: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
   compile_dag_diagnostic_census(source)
 }
 
-fn blocking(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
+fn blocking(c: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, wanted: String, subject: String) -> Int {
   match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => -1
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
       rows
         |> filter(r => (r.diagnostic_class as String) == wanted && r.subject_name == subject && r.blocking)
         |> fold(init: 0, f: (acc, r) => acc + r.count)
@@ -25,17 +19,17 @@ fn blocking(c: CompileDiagnosticCensus, wanted: String, subject: String) -> Int 
 
 data control_source: String = "module probe_qualification_delivery_control\nimport std.types { Bool }\nimport gunbc.runner.runner_jit_perform { BoundJitCredential, JitCredentialDelivery, JitCredentialBoundToAttempt, jit_credential_delivered, receive_jit_mint }\nimport gunbc.github_effect_perform { jit_mint_performance_of_generate }\nimport gunbc.runner.runner_qualification_dispatch { CollectedQualificationRun }\nfn delivered(d: JitCredentialDelivery) -> Bool { jit_credential_delivered(delivery: d) }\n"
 
-fn blocking_class(c: CompileDiagnosticCensus, wanted: String) -> Int {
+fn blocking_class(c: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, wanted: String) -> Int {
   match c {
-    CensusNotRunnable { cause: _ } => -1
-    CensusObserved { rows: rows } =>
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => -1
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } =>
       rows
         |> filter(r => (r.diagnostic_class as String) == wanted && r.blocking)
         |> fold(init: 0, f: (acc, r) => acc + r.count)
   }
 }
 
-fn probe(name: String) -> CompileDiagnosticCensus {
+fn probe(name: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
   census_of(source: filesystem_read(path: concat(concat("dag/test/probe/", name), ".dag")).content)
 }
 

@@ -1,99 +1,87 @@
 module test.claim.cassette_tray_witness
-import std.types {Bool,Int,List,String}
-import std.measure {micrometer,millimeter}
-import extdeps.printing.fdm {build_envelope,Petg}
-import product.printing.print_recipe {PrintRecipe,a1_mini_petg_functional_v2,MachineGcodeOfProfile}
-import product.printed_chassis.cassette_layout {TrayPrintProcess,a1_mini_tray_process,current_layout}
-import product.printed_chassis.tray {tray_realization,tray_realization_for,tray_join_size,tray_lock_trial,TrayRealization,TrayRealized,TrayRefused,tray_report,TrayReport,MinimumWithinAxisAlignedFamily,FeasibleOnly,BestFound,MinimumAgainstProvedLowerBound}
-import product.printed_chassis.puzzle_join {Connection,RunAlongZ,JoinSmall,JoinMedium,JoinLarge,JoinSize,PlainSeat,SplitSnap,SteppedUndercut,TabSpan,engages_wrongly,connections_exclude}
-import product.printed_chassis.assembly_geometry {PrintedPuzzleTab,MechanicalInterface,Printed,Cassette,LayOnXZ,M4SocketThroughBolt,Proposed,block,part,mechanical_interface}
-import product.printed_chassis.board_seat {altra_seat}
-import product.printed_chassis.residential_review {residential_assembly_with,ResidentialAssemblyReady,ResidentialAssemblyRefused}
-import product.printed_chassis.cassette_review {rack_review_selection_with,assembly_steps}
-import product.printed_chassis.printable_assembly {PrintableAssemblyReady,PrintableAssemblyRefused}
 
-fn fixture_process(edge_mm:Int) -> TrayPrintProcess {
- TrayPrintProcess {printer:"fixture printer",envelope:build_envelope(x:millimeter(count:edge_mm),y:millimeter(count:edge_mm),z:millimeter(count:edge_mm)),recipe:a1_mini_petg_functional_v2,edge_clearance_each_side_um:micrometer(count: 500)}
+fn fixture_process(edge_mm:Int) -> product.printed_chassis.cassette_layout.TrayPrintProcess {
+ product.printed_chassis.cassette_layout.TrayPrintProcess {printer:"fixture printer",envelope:extdeps.printing.fdm.build_envelope(x:std.measure.millimeter(count:edge_mm),y:std.measure.millimeter(count:edge_mm),z:std.measure.millimeter(count:edge_mm)),recipe:product.printing.print_recipe.a1_mini_petg_functional_v2,edge_clearance_each_side_um:std.measure.micrometer(count: 500)}
 }
-fn realize(process:TrayPrintProcess) -> TrayRealization {tray_realization_for(process:process,layout:current_layout(),size:tray_join_size,trial:tray_lock_trial)}
-fn ids(r:TrayRealization) -> List<String> {match r {TrayRealized {parts:p,connections:_,interfaces:_,dock_holders:_,report:_}=>map(filter(p,q=>match q.kind {Printed=>true _=>false}),q=>q.id) TrayRefused {reason:_}=>[]}}
-fn report_of(r:TrayRealization) -> List<TrayReport> {match r {TrayRealized {parts:_,connections:_,interfaces:_,dock_holders:_,report:x}=>[x] TrayRefused {reason:_}=>[]}}
-fn connections_of(r:TrayRealization) -> List<Connection> {match r {TrayRealized {parts:_,connections:c,interfaces:_,dock_holders:_,report:_}=>c TrayRefused {reason:_}=>[]}}
-fn refused_with(r:TrayRealization,pattern:String) -> Bool {match r {TrayRefused {reason:x}=>string_contains(s:x,pattern:pattern) TrayRealized {parts:_,connections:_,interfaces:_,dock_holders:_,report:_}=>false}}
+fn realize(process:product.printed_chassis.cassette_layout.TrayPrintProcess) -> product.printed_chassis.tray.TrayRealization {product.printed_chassis.tray.tray_realization_for(process:process,layout:product.printed_chassis.cassette_layout.current_layout(),size:product.printed_chassis.tray.tray_join_size,trial:product.printed_chassis.tray.tray_lock_trial)}
+fn ids(r:product.printed_chassis.tray.TrayRealization) -> std.types.List<String> {match r {product.printed_chassis.tray.TrayRealized {parts:p,connections:_,interfaces:_,dock_holders:_,report:_}=>map(filter(p,q=>match q.kind {product.printed_chassis.assembly_geometry.Printed=>true _=>false}),q=>q.id) product.printed_chassis.tray.TrayRefused {reason:_}=>[]}}
+fn report_of(r:product.printed_chassis.tray.TrayRealization) -> std.types.List<product.printed_chassis.tray.TrayReport> {match r {product.printed_chassis.tray.TrayRealized {parts:_,connections:_,interfaces:_,dock_holders:_,report:x}=>[x] product.printed_chassis.tray.TrayRefused {reason:_}=>[]}}
+fn connections_of(r:product.printed_chassis.tray.TrayRealization) -> std.types.List<product.printed_chassis.puzzle_join.Connection> {match r {product.printed_chassis.tray.TrayRealized {parts:_,connections:c,interfaces:_,dock_holders:_,report:_}=>c product.printed_chassis.tray.TrayRefused {reason:_}=>[]}}
+fn refused_with(r:product.printed_chassis.tray.TrayRealization,pattern:String) -> Bool {match r {product.printed_chassis.tray.TrayRefused {reason:x}=>string_contains(s:x,pattern:pattern) product.printed_chassis.tray.TrayRealized {parts:_,connections:_,interfaces:_,dock_holders:_,report:_}=>false}}
 
 test fn the_a1_mini_yields_p1_to_p4_joined_without_hardware() -> Bool {
- let r=tray_realization()
- ids(r:r)==["P1","P2","P3","P4"] && all(report_of(r:r),x=>x.pieces==4 && x.connections==4 && x.tabs==8 && x.loose_pieces==0 && x.added_hardware==0 && count(x.separations)==4 && all(x.separations,s=>s.tray_span>s.single_piece_capacity) && match x.scope {MinimumWithinAxisAlignedFamily=>true FeasibleOnly=>false BestFound=>false MinimumAgainstProvedLowerBound=>false}) && count(report_of(r:r))==1
+ let r=product.printed_chassis.tray.tray_realization()
+ ids(r:r)==["P1","P2","P3","P4"] && all(report_of(r:r),x=>x.pieces==4 && x.connections==4 && x.tabs==8 && x.loose_pieces==0 && x.added_hardware==0 && count(x.separations)==4 && all(x.separations,s=>s.tray_span>s.single_piece_capacity) && match x.scope {product.printed_chassis.tray.MinimumWithinAxisAlignedFamily=>true product.printed_chassis.tray.FeasibleOnly=>false product.printed_chassis.tray.BestFound=>false product.printed_chassis.tray.MinimumAgainstProvedLowerBound=>false}) && count(report_of(r:r))==1
 }
 test fn a_larger_bed_yields_fewer_pieces_through_the_same_path() -> Bool {
  let whole=realize(process:fixture_process(edge_mm:350))
  let two=realize(process:fixture_process(edge_mm:300))
  ids(r:whole)==["P1"] && count(connections_of(r:whole))==0 && all(report_of(r:whole),x=>x.pieces==1 && count(x.separations)==0)
   && ids(r:two)==["P1","P2"] && count(connections_of(r:two))==1 && all(report_of(r:two),x=>x.pieces==2 && x.added_hardware==0)
-  && ids(r:realize(process:a1_mini_tray_process))==["P1","P2","P3","P4"]
+  && ids(r:realize(process:product.printed_chassis.cassette_layout.a1_mini_tray_process))==["P1","P2","P3","P4"]
 }
 test fn a_separate_key_raises_the_piece_count() -> Bool {
- match tray_realization() {
-  TrayRealized {parts:p,connections:_,interfaces:i,dock_holders:_,report:x}=>{
-   let key=part(id:"KEY",name:"Separate retaining key",kind:Printed,scope:Cassette,adds:[block(w:5000,h:5000,d:20000,x:0,y:0,z:0)],cuts:[],x:0,y:0,z:0,ex:0,ey:0,ez:0,plane:LayOnXZ,notes:"supplied")
-   let keyed=tray_report(printer:x.printer,cells:4,parts:concat(p,[key]),interfaces:i,separations:x.separations)
+ match product.printed_chassis.tray.tray_realization() {
+  product.printed_chassis.tray.TrayRealized {parts:p,connections:_,interfaces:i,dock_holders:_,report:x}=>{
+   let key=product.printed_chassis.assembly_geometry.part(id:"KEY",name:"Separate retaining key",kind:product.printed_chassis.assembly_geometry.Printed,scope:product.printed_chassis.assembly_geometry.Cassette,adds:[product.printed_chassis.assembly_geometry.block(w:5000,h:5000,d:20000,x:0,y:0,z:0)],cuts:[],x:0,y:0,z:0,ex:0,ey:0,ez:0,plane:product.printed_chassis.assembly_geometry.LayOnXZ,notes:"supplied")
+   let keyed=product.printed_chassis.tray.tray_report(printer:x.printer,cells:4,parts:concat(p,[key]),interfaces:i,separations:x.separations)
    keyed.pieces==x.pieces+1 && keyed.loose_pieces==1
   }
-  TrayRefused {reason:_}=>false
+  product.printed_chassis.tray.TrayRefused {reason:_}=>false
  }
 }
 test fn a_remaining_bolt_counts_as_added_hardware() -> Bool {
- match tray_realization() {
-  TrayRealized {parts:p,connections:_,interfaces:i,dock_holders:_,report:x}=>{
-   let bolted=tray_report(printer:x.printer,cells:4,parts:p,interfaces:concat(i,[mechanical_interface(id:"bolted",members:["P1","P2"],fastener:M4SocketThroughBolt,quantity:2,status:Proposed,requirement:"supplied")]),separations:x.separations)
+ match product.printed_chassis.tray.tray_realization() {
+  product.printed_chassis.tray.TrayRealized {parts:p,connections:_,interfaces:i,dock_holders:_,report:x}=>{
+   let bolted=product.printed_chassis.tray.tray_report(printer:x.printer,cells:4,parts:p,interfaces:concat(i,[product.printed_chassis.assembly_geometry.mechanical_interface(id:"bolted",members:["P1","P2"],fastener:product.printed_chassis.assembly_geometry.M4SocketThroughBolt,quantity:2,status:product.printed_chassis.assembly_geometry.Proposed,requirement:"supplied")]),separations:x.separations)
    x.added_hardware==0 && bolted.added_hardware==2
   }
-  TrayRefused {reason:_}=>false
+  product.printed_chassis.tray.TrayRefused {reason:_}=>false
  }
 }
 test fn same_size_connections_with_different_codes_cannot_swap() -> Bool {
- let a=Connection {id:"a",donor:"X",receiver:"Y",run:RunAlongZ {x:0},size:JoinMedium,lock:PlainSeat,tabs:[0,18000],openings:[]}
- let same=Connection {id:"b",donor:"X",receiver:"Y",run:RunAlongZ {x:0},size:JoinMedium,lock:PlainSeat,tabs:[100000,82000],openings:[]}
- let other=Connection {id:"c",donor:"X",receiver:"Y",run:RunAlongZ {x:0},size:JoinMedium,lock:PlainSeat,tabs:[100000,124000],openings:[]}
- let windowed=Connection {id:"d",donor:"X",receiver:"Y",run:RunAlongZ {x:0},size:JoinMedium,lock:PlainSeat,tabs:[100000,118000],openings:[TabSpan {lo:60000,hi:90000}]}
- connections_exclude(cs:connections_of(r:tray_realization())) && count(connections_of(r:tray_realization()))==4
-  && engages_wrongly(donor:same,receiver:a) && !engages_wrongly(donor:other,receiver:a) && !engages_wrongly(donor:a,receiver:a)
-  && engages_wrongly(donor:other,receiver:windowed)
-  && !engages_wrongly(donor:same,receiver:Connection {id:"a",donor:"X",receiver:"Y",run:RunAlongZ {x:0},size:JoinSmall,lock:PlainSeat,tabs:[0,18000],openings:[]})
-  && engages_wrongly(donor:Connection {id:"b",donor:"X",receiver:"Y",run:RunAlongZ {x:0},size:JoinSmall,lock:PlainSeat,tabs:[100000,82000],openings:[]},receiver:a) && engages_wrongly(donor:Connection {id:"d",donor:"X",receiver:"Y",run:RunAlongZ {x:0},size:JoinMedium,lock:PlainSeat,tabs:[0,36000],openings:[]},receiver:Connection {id:"d",donor:"X",receiver:"Y",run:RunAlongZ {x:0},size:JoinMedium,lock:PlainSeat,tabs:[100000,136000],openings:[TabSpan {lo:55000,hi:75000}]})
+ let a=product.printed_chassis.puzzle_join.Connection {id:"a",donor:"X",receiver:"Y",run:product.printed_chassis.puzzle_join.RunAlongZ {x:0},size:product.printed_chassis.puzzle_join.JoinMedium,lock:product.printed_chassis.puzzle_join.PlainSeat,tabs:[0,18000],openings:[]}
+ let same=product.printed_chassis.puzzle_join.Connection {id:"b",donor:"X",receiver:"Y",run:product.printed_chassis.puzzle_join.RunAlongZ {x:0},size:product.printed_chassis.puzzle_join.JoinMedium,lock:product.printed_chassis.puzzle_join.PlainSeat,tabs:[100000,82000],openings:[]}
+ let other=product.printed_chassis.puzzle_join.Connection {id:"c",donor:"X",receiver:"Y",run:product.printed_chassis.puzzle_join.RunAlongZ {x:0},size:product.printed_chassis.puzzle_join.JoinMedium,lock:product.printed_chassis.puzzle_join.PlainSeat,tabs:[100000,124000],openings:[]}
+ let windowed=product.printed_chassis.puzzle_join.Connection {id:"d",donor:"X",receiver:"Y",run:product.printed_chassis.puzzle_join.RunAlongZ {x:0},size:product.printed_chassis.puzzle_join.JoinMedium,lock:product.printed_chassis.puzzle_join.PlainSeat,tabs:[100000,118000],openings:[product.printed_chassis.puzzle_join.TabSpan {lo:60000,hi:90000}]}
+ product.printed_chassis.puzzle_join.connections_exclude(cs:connections_of(r:product.printed_chassis.tray.tray_realization())) && count(connections_of(r:product.printed_chassis.tray.tray_realization()))==4
+  && product.printed_chassis.puzzle_join.engages_wrongly(donor:same,receiver:a) && !product.printed_chassis.puzzle_join.engages_wrongly(donor:other,receiver:a) && !product.printed_chassis.puzzle_join.engages_wrongly(donor:a,receiver:a)
+  && product.printed_chassis.puzzle_join.engages_wrongly(donor:other,receiver:windowed)
+  && !product.printed_chassis.puzzle_join.engages_wrongly(donor:same,receiver:product.printed_chassis.puzzle_join.Connection {id:"a",donor:"X",receiver:"Y",run:product.printed_chassis.puzzle_join.RunAlongZ {x:0},size:product.printed_chassis.puzzle_join.JoinSmall,lock:product.printed_chassis.puzzle_join.PlainSeat,tabs:[0,18000],openings:[]})
+  && product.printed_chassis.puzzle_join.engages_wrongly(donor:product.printed_chassis.puzzle_join.Connection {id:"b",donor:"X",receiver:"Y",run:product.printed_chassis.puzzle_join.RunAlongZ {x:0},size:product.printed_chassis.puzzle_join.JoinSmall,lock:product.printed_chassis.puzzle_join.PlainSeat,tabs:[100000,82000],openings:[]},receiver:a) && product.printed_chassis.puzzle_join.engages_wrongly(donor:product.printed_chassis.puzzle_join.Connection {id:"d",donor:"X",receiver:"Y",run:product.printed_chassis.puzzle_join.RunAlongZ {x:0},size:product.printed_chassis.puzzle_join.JoinMedium,lock:product.printed_chassis.puzzle_join.PlainSeat,tabs:[0,36000],openings:[]},receiver:product.printed_chassis.puzzle_join.Connection {id:"d",donor:"X",receiver:"Y",run:product.printed_chassis.puzzle_join.RunAlongZ {x:0},size:product.printed_chassis.puzzle_join.JoinMedium,lock:product.printed_chassis.puzzle_join.PlainSeat,tabs:[100000,136000],openings:[product.printed_chassis.puzzle_join.TabSpan {lo:55000,hi:75000}]})
 }
-fn is_size(z:JoinSize,want:JoinSize) -> Bool {match z {JoinSmall=>match want {JoinSmall=>true _=>false} JoinMedium=>match want {JoinMedium=>true _=>false} JoinLarge=>match want {JoinLarge=>true _=>false}}}
+fn is_size(z:product.printed_chassis.puzzle_join.JoinSize,want:product.printed_chassis.puzzle_join.JoinSize) -> Bool {match z {product.printed_chassis.puzzle_join.JoinSmall=>match want {product.printed_chassis.puzzle_join.JoinSmall=>true _=>false} product.printed_chassis.puzzle_join.JoinMedium=>match want {product.printed_chassis.puzzle_join.JoinMedium=>true _=>false} product.printed_chassis.puzzle_join.JoinLarge=>match want {product.printed_chassis.puzzle_join.JoinLarge=>true _=>false}}}
 test fn a_wrong_tab_cannot_seat_through_the_backplate_window() -> Bool {
- let cs=connections_of(r:tray_realization())
+ let cs=connections_of(r:product.printed_chassis.tray.tray_realization())
  let right=filter(cs,c=>c.id=="tray-join-P2-P4")
- let p1p2=Connection {id:"tray-join-P1-P2",donor:"P1",receiver:"P2",run:RunAlongZ {x:0},size:JoinMedium,lock:PlainSeat,tabs:[0,30000],openings:[]}
- let small_donor=Connection {id:"small",donor:"P1",receiver:"P2",run:RunAlongZ {x:0},size:JoinSmall,lock:PlainSeat,tabs:[0,30000],openings:[]}
- count(right)==1 && all(right,c=>count(c.openings)>0 && is_size(z:c.size,want:JoinSmall)
-  && engages_wrongly(donor:p1p2,receiver:Connection {id:c.id,donor:c.donor,receiver:c.receiver,run:c.run,size:JoinMedium,lock:c.lock,tabs:[88930,106930],openings:c.openings})
-  && !engages_wrongly(donor:p1p2,receiver:Connection {id:c.id,donor:c.donor,receiver:c.receiver,run:c.run,size:JoinSmall,lock:c.lock,tabs:[88930,106930],openings:c.openings})
-  && engages_wrongly(donor:small_donor,receiver:Connection {id:c.id,donor:c.donor,receiver:c.receiver,run:c.run,size:JoinSmall,lock:c.lock,tabs:[88930,106930],openings:c.openings})
-  && all(cs,d=>!engages_wrongly(donor:d,receiver:c)))
-  && all(filter(cs,c=>c.id!="tray-join-P2-P4"),c=>is_size(z:c.size,want:JoinMedium))
+ let p1p2=product.printed_chassis.puzzle_join.Connection {id:"tray-join-P1-P2",donor:"P1",receiver:"P2",run:product.printed_chassis.puzzle_join.RunAlongZ {x:0},size:product.printed_chassis.puzzle_join.JoinMedium,lock:product.printed_chassis.puzzle_join.PlainSeat,tabs:[0,30000],openings:[]}
+ let small_donor=product.printed_chassis.puzzle_join.Connection {id:"small",donor:"P1",receiver:"P2",run:product.printed_chassis.puzzle_join.RunAlongZ {x:0},size:product.printed_chassis.puzzle_join.JoinSmall,lock:product.printed_chassis.puzzle_join.PlainSeat,tabs:[0,30000],openings:[]}
+ count(right)==1 && all(right,c=>count(c.openings)>0 && is_size(z:c.size,want:product.printed_chassis.puzzle_join.JoinSmall)
+  && product.printed_chassis.puzzle_join.engages_wrongly(donor:p1p2,receiver:product.printed_chassis.puzzle_join.Connection {id:c.id,donor:c.donor,receiver:c.receiver,run:c.run,size:product.printed_chassis.puzzle_join.JoinMedium,lock:c.lock,tabs:[88930,106930],openings:c.openings})
+  && !product.printed_chassis.puzzle_join.engages_wrongly(donor:p1p2,receiver:product.printed_chassis.puzzle_join.Connection {id:c.id,donor:c.donor,receiver:c.receiver,run:c.run,size:product.printed_chassis.puzzle_join.JoinSmall,lock:c.lock,tabs:[88930,106930],openings:c.openings})
+  && product.printed_chassis.puzzle_join.engages_wrongly(donor:small_donor,receiver:product.printed_chassis.puzzle_join.Connection {id:c.id,donor:c.donor,receiver:c.receiver,run:c.run,size:product.printed_chassis.puzzle_join.JoinSmall,lock:c.lock,tabs:[88930,106930],openings:c.openings})
+  && all(cs,d=>!product.printed_chassis.puzzle_join.engages_wrongly(donor:d,receiver:c)))
+  && all(filter(cs,c=>c.id!="tray-join-P2-P4"),c=>is_size(z:c.size,want:product.printed_chassis.puzzle_join.JoinMedium))
 }
-fn puzzle_joints(js:List<MechanicalInterface>) -> Int {count(filter(js,j=>match j.fastener {PrintedPuzzleTab=>true _=>false}))}
+fn puzzle_joints(js:std.types.List<product.printed_chassis.assembly_geometry.MechanicalInterface>) -> Int {count(filter(js,j=>match j.fastener {product.printed_chassis.assembly_geometry.PrintedPuzzleTab=>true _=>false}))}
 test fn the_rack_review_composes_the_supplied_tray() -> Bool {
- let whole=match rack_review_selection_with(seat:altra_seat(),tray:realize(process:fixture_process(edge_mm:350))) {
-  PrintableAssemblyReady {assembly:a}=>any(a.parts,p=>p.id=="P1") && !any(a.parts,p=>p.id=="P2") && puzzle_joints(js:a.interfaces)==0
+ let whole=match product.printed_chassis.cassette_review.rack_review_selection_with(seat:product.printed_chassis.board_seat.altra_seat(),tray:realize(process:fixture_process(edge_mm:350))) {
+  product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:a}=>any(a.parts,p=>p.id=="P1") && !any(a.parts,p=>p.id=="P2") && puzzle_joints(js:a.interfaces)==0
    && any(a.interfaces,j=>j.id=="slide-in-arms" && any(j.members,m=>m=="P1") && !any(j.members,m=>m=="P2"))
-  PrintableAssemblyRefused {reason:_}=>false
+  product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:_}=>false
  }
- let four=match rack_review_selection_with(seat:altra_seat(),tray:tray_realization()) {
-  PrintableAssemblyReady {assembly:a}=>any(a.parts,p=>p.id=="P4") && puzzle_joints(js:a.interfaces)==4
+ let four=match product.printed_chassis.cassette_review.rack_review_selection_with(seat:product.printed_chassis.board_seat.altra_seat(),tray:product.printed_chassis.tray.tray_realization()) {
+  product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:a}=>any(a.parts,p=>p.id=="P4") && puzzle_joints(js:a.interfaces)==4
    && any(a.interfaces,j=>j.id=="slide-in-arms" && any(j.members,m=>m=="P1") && any(j.members,m=>m=="P2") && !any(j.members,m=>m=="P3"))
-  PrintableAssemblyRefused {reason:_}=>false
+  product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:_}=>false
  }
  whole && four
 }
-fn step_at(steps:List<String>,pattern:String) -> Int {fold(enumerate(steps),init:0-1,f:fn(acc,e){if acc<0 && string_contains(s:e.second,pattern:pattern) {e.first} else {acc}})}
+fn step_at(steps:std.types.List<String>,pattern:String) -> Int {fold(enumerate(steps),init:0-1,f:fn(acc,e){if acc<0 && string_contains(s:e.second,pattern:pattern) {e.first} else {acc}})}
 test fn the_assembly_steps_place_each_moving_piece_once() -> Bool {
- match tray_realization() {
-  TrayRealized {parts:_,connections:cs,interfaces:i,dock_holders:_,report:_}=>{
-   let steps=assembly_steps(connections:cs,joints:i)
+ match product.printed_chassis.tray.tray_realization() {
+  product.printed_chassis.tray.TrayRealized {parts:_,connections:cs,interfaces:i,dock_holders:_,report:_}=>{
+   let steps=product.printed_chassis.cassette_review.assembly_steps(connections:cs,joints:i)
    let p4=step_at(steps:steps,pattern:"Place P4:")
    all(["P2","P3","P4"],m=>count(filter(steps,x=>string_contains(s:x,pattern:concat("Place ",m))))==1)
     && step_at(steps:steps,pattern:"Lay P1 flat")==0
@@ -101,25 +89,25 @@ test fn the_assembly_steps_place_each_moving_piece_once() -> Bool {
     && p4>step_at(steps:steps,pattern:"Place P2:") && p4>step_at(steps:steps,pattern:"Place P3:")
     && any(steps,x=>string_contains(s:x,pattern:"Place P4: in one motion, lower it over the ") && string_contains(s:x,pattern:" tabs on P2 (") && string_contains(s:x,pattern:" tabs on P3 ("))
     && !any(steps,x=>string_contains(s:x,pattern:"M3")) && count(steps)==8
-    && count(assembly_steps(connections:[],joints:[]))==4
+    && count(product.printed_chassis.cassette_review.assembly_steps(connections:[],joints:[]))==4
   }
-  TrayRefused {reason:_}=>false
+  product.printed_chassis.tray.TrayRefused {reason:_}=>false
  }
 }
 test fn every_seam_is_locked_with_the_stepped_undercut() -> Bool {
- let cs=connections_of(r:tray_realization())
- count(cs)==4 && all(cs,c=>match c.lock {SteppedUndercut=>true PlainSeat=>false SplitSnap=>false})
+ let cs=connections_of(r:product.printed_chassis.tray.tray_realization())
+ count(cs)==4 && all(cs,c=>match c.lock {product.printed_chassis.puzzle_join.SteppedUndercut=>true product.printed_chassis.puzzle_join.PlainSeat=>false product.printed_chassis.puzzle_join.SplitSnap=>false})
 }
 test fn a_brimless_recipe_and_an_unplaceable_join_refuse() -> Bool {
- let brimless=PrintRecipe {name:"brimless-fixture",material:Petg,machine:"fixture",filament:"fixture",process:"fixture",process_name:"fixture",process_overrides:[],machine_gcode:MachineGcodeOfProfile}
- let p=TrayPrintProcess {printer:"Bambu Lab A1 mini",envelope:a1_mini_tray_process.envelope,recipe:brimless,edge_clearance_each_side_um:micrometer(count: 500)}
+ let brimless=product.printing.print_recipe.PrintRecipe {name:"brimless-fixture",material:extdeps.printing.fdm.Petg,machine:"fixture",filament:"fixture",process:"fixture",process_name:"fixture",process_overrides:[],machine_gcode:product.printing.print_recipe.MachineGcodeOfProfile}
+ let p=product.printed_chassis.cassette_layout.TrayPrintProcess {printer:"Bambu Lab A1 mini",envelope:product.printed_chassis.cassette_layout.a1_mini_tray_process.envelope,recipe:brimless,edge_clearance_each_side_um:std.measure.micrometer(count: 500)}
  refused_with(r:realize(process:p),pattern:"brimless-fixture")
-  && refused_with(r:tray_realization_for(process:a1_mini_tray_process,layout:current_layout(),size:JoinLarge,trial:tray_lock_trial),pattern:"cannot hold its code")
+  && refused_with(r:product.printed_chassis.tray.tray_realization_for(process:product.printed_chassis.cassette_layout.a1_mini_tray_process,layout:product.printed_chassis.cassette_layout.current_layout(),size:product.printed_chassis.puzzle_join.JoinLarge,trial:product.printed_chassis.tray.tray_lock_trial),pattern:"cannot hold its code")
 }
 test fn a_refused_tray_refuses_both_cassette_roots() -> Bool {
- let red=TrayRefused {reason:"tray-red-control"}
- let residential=match residential_assembly_with(seat:altra_seat(),tray:red) {ResidentialAssemblyRefused {reason:r}=>string_contains(s:r,pattern:"tray-red-control") ResidentialAssemblyReady {parts:_,joints:_,connections:_,pitch:_,cooling:_}=>false}
- let rack=match rack_review_selection_with(seat:altra_seat(),tray:red) {PrintableAssemblyRefused {reason:r}=>string_contains(s:r,pattern:"tray-red-control") PrintableAssemblyReady {assembly:_}=>false}
- let real=match residential_assembly_with(seat:altra_seat(),tray:tray_realization()) {ResidentialAssemblyReady {parts:_,joints:j,connections:_,pitch:_,cooling:_}=>any(j,x=>x.id=="tray-join-P1-P2") && any(j,x=>x.id=="rear-arm-sockets" && any(x.members,m=>m=="P2")) ResidentialAssemblyRefused {reason:_}=>false}
+ let red=product.printed_chassis.tray.TrayRefused {reason:"tray-red-control"}
+ let residential=match product.printed_chassis.residential_review.residential_assembly_with(seat:product.printed_chassis.board_seat.altra_seat(),tray:red) {product.printed_chassis.residential_review.ResidentialAssemblyRefused {reason:r}=>string_contains(s:r,pattern:"tray-red-control") product.printed_chassis.residential_review.ResidentialAssemblyReady {parts:_,joints:_,connections:_,pitch:_,cooling:_}=>false}
+ let rack=match product.printed_chassis.cassette_review.rack_review_selection_with(seat:product.printed_chassis.board_seat.altra_seat(),tray:red) {product.printed_chassis.printable_assembly.PrintableAssemblyRefused {reason:r}=>string_contains(s:r,pattern:"tray-red-control") product.printed_chassis.printable_assembly.PrintableAssemblyReady {assembly:_}=>false}
+ let real=match product.printed_chassis.residential_review.residential_assembly_with(seat:product.printed_chassis.board_seat.altra_seat(),tray:product.printed_chassis.tray.tray_realization()) {product.printed_chassis.residential_review.ResidentialAssemblyReady {parts:_,joints:j,connections:_,pitch:_,cooling:_}=>any(j,x=>x.id=="tray-join-P1-P2") && any(j,x=>x.id=="rear-arm-sockets" && any(x.members,m=>m=="P2")) product.printed_chassis.residential_review.ResidentialAssemblyRefused {reason:_}=>false}
  residential && rack && real
 }

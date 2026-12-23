@@ -1,140 +1,5 @@
 module gunbc.boot_artifact_delivery
 
-import extdeps.bmc.types { BootTargetCd, BootTargetPxe, BootTargetUefiHttp, RedfishBootSourceOverrideTarget }
-import std.types { Bool, EpochMs, Int, List, NonEmptyStr, String, Port }
-import std.algebra { length }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.content_hash { ContentHash, content_hash_equal }
-import std.list { first_where }
-import extdeps.uri { Uri }
-import product.placement_supply { SiteIdentity }
-import extdeps.provisioning.dhcp_client_arch { DhcpProcessorArchitecture }
-import extdeps.toolchain.types { Architecture, X86_64, Aarch64, X86, Arm, Armv7, Mips, Mipsel, Mips64, Mips64el, Riscv64, Wasm32 }
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import extdeps.bmc.capability {
-  BmcFirmwareReleaseIdentity,
-  CapabilityBootSourceOverride,
-  CapabilityNbdProxyVirtualMedia,
-  CapabilityOemRemoteMedia,
-  CapabilityVirtualMedia,
-  release_row_has_capability,
-}
-import extdeps.bmc.virtual_media {
-  ConfigfsGadgetParams,
-  MegaRacRemoteMediaParams,
-  MegaRacRemoteShareType,
-  NbdProxyWebsocatParams,
-  RedfishVirtualMediaParams,
-}
-import extdeps.bmc.megarac { MegaRacImageRedirectionEnabled, MegaRacImageRedirectionUnset, MegaRacImageRedirectionOn }
-import extdeps.bmc.redfish_virtual_media {
-  ProbeReceiptAtFloor,
-  ProbeReceiptBelowFloor,
-  ProbeReceiptFloorWithoutProtocols,
-  ProbeReceiptProtocolsWithoutFloor,
-  RedfishVirtualMediaProbe,
-  RedfishVirtualMediaProbeReceipt,
-  RedfishVirtualMediaTransferProtocol,
-  redfish_probe_receipt_coherence,
-  redfish_transfer_protocol_in,
-}
-import extdeps.bmc.access_profile {
-  BmcAccessProfileProvenance,
-  BmcAccessRoute,
-  BmcAccessSurface,
-  BmcBootControlRouteObservation,
-  SurfaceAbsentFromLiveObservation,
-  SurfaceAbsentFromProfile,
-  SurfaceBootControl,
-  SurfaceEligible,
-  SurfaceOemNbdWebsocket,
-  SurfaceOemRestRemoteMedia,
-  SurfaceProfileObservationIdentityMismatch,
-  SurfaceRedfishVirtualMedia,
-  bmc_profile_megarac_image_redirection,
-  bmc_profile_names_route,
-  BootControlNotRealizedByRoute,
-  BootControlRealizedByRoute,
-  bmc_route_boot_control_capability,
-  bmc_profile_nbd_websocket_path,
-  bmc_surface_eligibility,
-}
-import gunbc.machine_intake.access {
-  AccessContextBound,
-  AccessContextBoardNotFactsBound,
-  AccessContextCatalogRefused,
-  AccessContextControlRouteEvidenceMismatch,
-  AccessContextObservationEvidenceMismatch,
-  AccessContextObservationForOtherAttempt,
-  AccessContextProbeEvidenceMismatch,
-  AccessContextProfileAmbiguous,
-  AccessContextProfileLookupNotRun,
-  AccessContextProfileUncatalogued,
-  AccessContextPromotedProfileUnverified,
-  AccessContextUnobserved,
-  BootDeliveryTarget,
-  BoundBmcAccessContext,
-  ControllerAddressedTarget,
-  NetworkAddressedTarget,
-  BoundBmcAccessContextStanding,
-  same_boot_delivery_target,
-}
-import gunbc.boot_artifact {
-  BootArtifact,
-  BootArtifactFormat,
-  BootPurpose,
-  EfiApplication,
-  FastMemoryDiagnostic,
-  FirmwareCapsule,
-  FirmwareUtility,
-  IntakeArtifactNoneForArchitecture,
-  IntakeArtifactSelected,
-  IntakeArtifactSelection,
-  IntakeArtifactSet,
-  IntakeLinuxEnvironment,
-  IsoImage,
-  KernelInitrdPair,
-  OperatingSystemInstaller,
-  intake_artifact_for,
-}
-import gunbc.board_authority_binding { board_authority_bindings }
-import gunbc.machine_intake.subject { MachineIntakeSubject }
-import gunbc.machine_intake.receipt { EvidenceRef, same_intake_subject }
-import gunbc.install_transport_qualification {
-  ConfigfsTransportRequirement,
-  ReinstallPathEstablished,
-  ReinstallPathRefused,
-  ReinstallPathObservationForOtherTarget,
-  ReinstallPathUnestablished,
-  TargetBoundReinstallPath,
-  TargetBoundReinstallPathStanding,
-  TransportProbeObservation,
-}
-import gunbc.network_boot_delivery {
-  NetworkBootArchitectureRefusal,
-  NetworkBootDeliveryArchitectureRefused,
-  NetworkBootDeliveryClientModeRefused,
-  NetworkBootDeliveryEstablished,
-  NetworkBootDeliveryEstablishment,
-  NetworkBootDeliveryEvidenceRefused,
-  NetworkBootDeliveryManifestRefused,
-  NetworkBootDeliverySiteMismatch,
-  NetworkBootSiteAxis,
-  NetworkBootDeliverySiteUnestablished,
-  NetworkBootDeliveryStanding,
-  NetworkBootDeliveryTargetMismatch,
-  NetworkBootDeliveryTrustUnestablished,
-  NetworkBootDeliveryTrustRefused,
-  NetworkBootDeliveryRouteMismatch,
-  NetworkBootDeliveryBundleRefused,
-  BootBundleMember,
-  BootBundleObservedRefusal,
-  NetworkBootTrustRefusal,
-  NetworkBootRouteAxis,
-  NetworkBootDeliveryUnestablished,
-  NetworkBootManifestRefusal,
-  NetworkBootRequirement,
-}
 
 type BootControlObligation
   = SetOneShotTarget
@@ -142,7 +7,7 @@ type BootControlObligation
   | ObserveOverrideConsumed
   | RestoreBootState
 
-data boot_control_obligations_all: List<BootControlObligation> = [
+data boot_control_obligations_all: std.types.List<BootControlObligation> = [
   SetOneShotTarget,
   ResetHost,
   ObserveOverrideConsumed,
@@ -155,7 +20,7 @@ type BootArtifactDeliveryObligation
   | ProveIntendedHostConsumed
   | DetachAfterUse
 
-data boot_artifact_delivery_obligations_all: List<BootArtifactDeliveryObligation> = [
+data boot_artifact_delivery_obligations_all: std.types.List<BootArtifactDeliveryObligation> = [
   MakeArtifactVisibleToFirmware,
   ProveArtifactBytes,
   ProveIntendedHostConsumed,
@@ -167,20 +32,20 @@ type UefiHttpRequirement
   | UefiHttpArtifactServiceReachable
   | UefiHttpBootArtifacts
 
-data uefi_http_requirements_all: List<UefiHttpRequirement> = [
+data uefi_http_requirements_all: std.types.List<UefiHttpRequirement> = [
   UefiHttpFirmwareSupportObserved,
   UefiHttpArtifactServiceReachable,
   UefiHttpBootArtifacts,
 ]
 
 type UefiHttpBootParams {
-  image: Uri
-  artifact_digest: ContentHash
+  image: extdeps.uri.Uri
+  artifact_digest: std.content_hash.ContentHash
 }
 
 type UefiHttpDeliveryStanding
-  = UefiHttpDeliveryEstablished { target: BootDeliveryTarget, params: UefiHttpBootParams, evidence: List<DeclarationRef> }
-  | UefiHttpDeliveryUnestablished { missing: List<UefiHttpRequirement> }
+  = UefiHttpDeliveryEstablished { target: gunbc.machine_intake.access.BootDeliveryTarget, params: UefiHttpBootParams, evidence: std.types.List<std.decl_ref.DeclarationRef> }
+  | UefiHttpDeliveryUnestablished { missing: std.types.List<UefiHttpRequirement> }
 
 type BootControlTarget
   = BootFromRemovableMedia
@@ -188,12 +53,12 @@ type BootControlTarget
   | BootFromUefiHttp
 
 type BootArtifactDelivery
-  = RedfishVirtualMediaPull { params: RedfishVirtualMediaParams }
-  | MegaRacRestRemoteMedia { params: MegaRacRemoteMediaParams }
-  | OpenBmcNbdProxyWebsocket { params: NbdProxyWebsocatParams }
-  | OpenBmcConfigfsUsbGadget { params: ConfigfsGadgetParams }
+  = RedfishVirtualMediaPull { params: extdeps.bmc.virtual_media.RedfishVirtualMediaParams }
+  | MegaRacRestRemoteMedia { params: extdeps.bmc.virtual_media.MegaRacRemoteMediaParams }
+  | OpenBmcNbdProxyWebsocket { params: extdeps.bmc.virtual_media.NbdProxyWebsocatParams }
+  | OpenBmcConfigfsUsbGadget { params: extdeps.bmc.virtual_media.ConfigfsGadgetParams }
   | UefiHttpBoot { params: UefiHttpBootParams }
-  | PxeChainBoot { evidence: NetworkBootDeliveryEstablishment }
+  | PxeChainBoot { evidence: gunbc.network_boot_delivery.NetworkBootDeliveryEstablishment }
 
 fn boot_artifact_delivery_boot_control(delivery: BootArtifactDelivery) -> BootControlTarget {
   match delivery {
@@ -206,41 +71,41 @@ fn boot_artifact_delivery_boot_control(delivery: BootArtifactDelivery) -> BootCo
   }
 }
 
-fn redfish_boot_target_of_control(control: BootControlTarget) -> RedfishBootSourceOverrideTarget {
+fn redfish_boot_target_of_control(control: BootControlTarget) -> extdeps.bmc.types.RedfishBootSourceOverrideTarget {
   match control {
-    BootFromRemovableMedia => BootTargetCd
-    BootFromNetworkPxe => BootTargetPxe
-    BootFromUefiHttp => BootTargetUefiHttp
+    BootFromRemovableMedia => extdeps.bmc.types.BootTargetCd
+    BootFromNetworkPxe => extdeps.bmc.types.BootTargetPxe
+    BootFromUefiHttp => extdeps.bmc.types.BootTargetUefiHttp
   }
 }
 
 type RedfishImageOffer {
-  artifact_digest: ContentHash
-  image: Uri
-  transfer_protocol: RedfishVirtualMediaTransferProtocol
+  artifact_digest: std.content_hash.ContentHash
+  image: extdeps.uri.Uri
+  transfer_protocol: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaTransferProtocol
 }
 
 type MegaRacShareOffer {
-  artifact_digest: ContentHash
-  share_type: MegaRacRemoteShareType
-  server_address: NonEmptyStr
-  source_path: NonEmptyStr
-  image_name: NonEmptyStr
+  artifact_digest: std.content_hash.ContentHash
+  share_type: extdeps.bmc.virtual_media.MegaRacRemoteShareType
+  server_address: std.types.NonEmptyStr
+  source_path: std.types.NonEmptyStr
+  image_name: std.types.NonEmptyStr
 }
 
 type NbdExportOffer {
-  artifact_digest: ContentHash
-  session_token: NonEmptyStr
-  local_nbd_port: Port
+  artifact_digest: std.content_hash.ContentHash
+  session_token: std.types.NonEmptyStr
+  local_nbd_port: std.types.Port
 }
 
 type ConfigfsGadgetOffer {
-  artifact_digest: ContentHash
-  nbd_server_host: NonEmptyStr
-  nbd_port: Port
-  export_name: NonEmptyStr
-  nbd_device: NonEmptyStr
-  udc: NonEmptyStr
+  artifact_digest: std.content_hash.ContentHash
+  nbd_server_host: std.types.NonEmptyStr
+  nbd_port: std.types.Port
+  export_name: std.types.NonEmptyStr
+  nbd_device: std.types.NonEmptyStr
+  udc: std.types.NonEmptyStr
 }
 
 type BootArtifactStagingBinding {
@@ -258,16 +123,16 @@ data boot_artifact_staging_unbound: BootArtifactStagingBinding = BootArtifactSta
 }
 
 type BootDeliveryRequest {
-  target: BootDeliveryTarget
-  artifact: BootArtifact
+  target: gunbc.machine_intake.access.BootDeliveryTarget
+  artifact: gunbc.boot_artifact.BootArtifact
   staging: BootArtifactStagingBinding
 }
 
 type BoundBootDeliveryEvidence {
-  access: BoundBmcAccessContextStanding
-  configfs: TargetBoundReinstallPathStanding
+  access: gunbc.machine_intake.access.BoundBmcAccessContextStanding
+  configfs: gunbc.install_transport_qualification.TargetBoundReinstallPathStanding
   uefi_http: UefiHttpDeliveryStanding
-  network_boot: NetworkBootDeliveryStanding
+  network_boot: gunbc.network_boot_delivery.NetworkBootDeliveryStanding
 }
 
 type BootDeliveryPreference
@@ -285,7 +150,7 @@ type BootDeliveryCandidate
   | CandidateUefiHttpBoot
   | CandidatePxeChainBoot
 
-fn boot_delivery_preference_order(preference: BootDeliveryPreference) -> List<BootDeliveryCandidate> {
+fn boot_delivery_preference_order(preference: BootDeliveryPreference) -> std.types.List<BootDeliveryCandidate> {
   match preference {
     PreferStandardRedfishThenOemThenNetwork => [
       CandidateRedfishVirtualMedia,
@@ -300,34 +165,34 @@ fn boot_delivery_preference_order(preference: BootDeliveryPreference) -> List<Bo
 
 type BootDeliveryCandidateIneligibility
   = CandidateCapabilityAbsent
-  | CandidateSurfaceAbsentFromProfile { surface: BmcAccessSurface }
-  | CandidateLiveSurfaceAbsent { surface: BmcAccessSurface }
-  | CandidateProfileObservationIdentityMismatch { surface: BmcAccessSurface }
+  | CandidateSurfaceAbsentFromProfile { surface: extdeps.bmc.access_profile.BmcAccessSurface }
+  | CandidateLiveSurfaceAbsent { surface: extdeps.bmc.access_profile.BmcAccessSurface }
+  | CandidateProfileObservationIdentityMismatch { surface: extdeps.bmc.access_profile.BmcAccessSurface }
   | CandidateRedfishProbeAbsent
-  | CandidateRedfishProbeBelowPlanFloor { progress: RedfishVirtualMediaProbe }
-  | CandidateRedfishProbeContradictory { progress: RedfishVirtualMediaProbe, admitted: List<RedfishVirtualMediaTransferProtocol> }
-  | CandidateRedfishProtocolNotAdmitted { offered: RedfishVirtualMediaTransferProtocol, admitted: List<RedfishVirtualMediaTransferProtocol> }
-  | CandidateRouteAbsent { surface: BmcAccessSurface }
-  | CandidateOemParameterUnset { surface: BmcAccessSurface }
+  | CandidateRedfishProbeBelowPlanFloor { progress: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaProbe }
+  | CandidateRedfishProbeContradictory { progress: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaProbe, admitted: std.types.List<extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaTransferProtocol> }
+  | CandidateRedfishProtocolNotAdmitted { offered: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaTransferProtocol, admitted: std.types.List<extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaTransferProtocol> }
+  | CandidateRouteAbsent { surface: extdeps.bmc.access_profile.BmcAccessSurface }
+  | CandidateOemParameterUnset { surface: extdeps.bmc.access_profile.BmcAccessSurface }
   | CandidateStagingAbsent
-  | CandidateStagedArtifactMismatch { offered: ContentHash, requested: ContentHash }
-  | CandidateEvidenceForOtherTarget { evidence_target: BootDeliveryTarget }
+  | CandidateStagedArtifactMismatch { offered: std.content_hash.ContentHash, requested: std.content_hash.ContentHash }
+  | CandidateEvidenceForOtherTarget { evidence_target: gunbc.machine_intake.access.BootDeliveryTarget }
   | CandidateRequiresController
-  | CandidateConfigfsUnestablished { missing: List<ConfigfsTransportRequirement> }
-  | CandidateConfigfsRefused { observed_absent: List<ConfigfsTransportRequirement> }
-  | CandidateUefiHttpUnestablished { missing: List<UefiHttpRequirement> }
-  | CandidateNetworkBootUnestablished { missing: List<NetworkBootRequirement> }
-  | CandidateNetworkBootEvidenceRefused { axis: NetworkBootRequirement, observation: DeclarationRef }
-  | CandidateNetworkBootArchitectureRefused { cause: NetworkBootArchitectureRefusal }
-  | CandidateNetworkBootClientModeRefused { arch: DhcpProcessorArchitecture }
-  | CandidateNetworkBootTargetMismatch { axis: NetworkBootRequirement }
-  | CandidateNetworkBootManifestRefused { cause: NetworkBootManifestRefusal }
+  | CandidateConfigfsUnestablished { missing: std.types.List<gunbc.install_transport_qualification.ConfigfsTransportRequirement> }
+  | CandidateConfigfsRefused { observed_absent: std.types.List<gunbc.install_transport_qualification.ConfigfsTransportRequirement> }
+  | CandidateUefiHttpUnestablished { missing: std.types.List<UefiHttpRequirement> }
+  | CandidateNetworkBootUnestablished { missing: std.types.List<gunbc.network_boot_delivery.NetworkBootRequirement> }
+  | CandidateNetworkBootEvidenceRefused { axis: gunbc.network_boot_delivery.NetworkBootRequirement, observation: std.decl_ref.DeclarationRef }
+  | CandidateNetworkBootArchitectureRefused { cause: gunbc.network_boot_delivery.NetworkBootArchitectureRefusal }
+  | CandidateNetworkBootClientModeRefused { arch: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture }
+  | CandidateNetworkBootTargetMismatch { axis: gunbc.network_boot_delivery.NetworkBootRequirement }
+  | CandidateNetworkBootManifestRefused { cause: gunbc.network_boot_delivery.NetworkBootManifestRefusal }
   | CandidateNetworkBootSiteUnestablished
-  | CandidateNetworkBootSiteMismatch { axis: NetworkBootSiteAxis, expected: SiteIdentity, observed: SiteIdentity }
+  | CandidateNetworkBootSiteMismatch { axis: gunbc.network_boot_delivery.NetworkBootSiteAxis, expected: product.placement_supply.SiteIdentity, observed: product.placement_supply.SiteIdentity }
   | CandidateNetworkBootTrustUnestablished
-  | CandidateNetworkBootTrustRefused { cause: NetworkBootTrustRefusal }
-  | CandidateNetworkBootRouteMismatch { axis: NetworkBootRouteAxis, expected: Uri, observed: Uri }
-  | CandidateNetworkBootBundleRefused { member: BootBundleMember, cause: BootBundleObservedRefusal, observation: DeclarationRef }
+  | CandidateNetworkBootTrustRefused { cause: gunbc.network_boot_delivery.NetworkBootTrustRefusal }
+  | CandidateNetworkBootRouteMismatch { axis: gunbc.network_boot_delivery.NetworkBootRouteAxis, expected: extdeps.uri.Uri, observed: extdeps.uri.Uri }
+  | CandidateNetworkBootBundleRefused { member: gunbc.network_boot_delivery.BootBundleMember, cause: gunbc.network_boot_delivery.BootBundleObservedRefusal, observation: std.decl_ref.DeclarationRef }
 
 type BootDeliveryCandidateStanding
   = CandidateEligible
@@ -373,30 +238,30 @@ fn plan_candidate_verdict(
 }
 
 fn plan_candidate_verdicts(
-  verdicts: List<BootDeliveryCandidateVerdict>,
+  verdicts: std.types.List<BootDeliveryCandidateVerdict>,
   selected: BootDeliveryCandidate,
-) -> List<BootDeliveryPlanCandidateVerdict> {
+) -> std.types.List<BootDeliveryPlanCandidateVerdict> {
   verdicts |> map(v => plan_candidate_verdict(verdict: v, selected: selected))
 }
 
 type SelectedCandidateEvidence
-  = SelectedFromProfileIntersection { surface: BmcAccessSurface }
-  | SelectedFromConfigfsQualification { qualified_by: List<TransportProbeObservation> }
-  | SelectedFromUefiHttpEvidence { evidence: List<DeclarationRef> }
-  | SelectedFromNetworkBootEstablishment { establishment: NetworkBootDeliveryEstablishment }
+  = SelectedFromProfileIntersection { surface: extdeps.bmc.access_profile.BmcAccessSurface }
+  | SelectedFromConfigfsQualification { qualified_by: std.types.List<gunbc.install_transport_qualification.TransportProbeObservation> }
+  | SelectedFromUefiHttpEvidence { evidence: std.types.List<std.decl_ref.DeclarationRef> }
+  | SelectedFromNetworkBootEstablishment { establishment: gunbc.network_boot_delivery.NetworkBootDeliveryEstablishment }
 
 type BootDeliveryEligibilityProvenance {
-  profile_provenance: BmcAccessProfileProvenance?
-  evidence_manifest: List<EvidenceRef>
+  profile_provenance: extdeps.bmc.access_profile.BmcAccessProfileProvenance?
+  evidence_manifest: std.types.List<gunbc.machine_intake.receipt.EvidenceRef>
   selected: SelectedCandidateEvidence
-  considered: List<BootDeliveryPlanCandidateVerdict>
+  considered: std.types.List<BootDeliveryPlanCandidateVerdict>
 }
 
 type BootControlRouteBasis
-  = BootControlRouteOnController { observation: BmcBootControlRouteObservation }
+  = BootControlRouteOnController { observation: extdeps.bmc.access_profile.BmcBootControlRouteObservation }
   | BootControlByFirmwareBootOrder
 
-fn plan_bmc_boot_control_observation(plan: BootDeliveryPlan) -> BmcBootControlRouteObservation? {
+fn plan_bmc_boot_control_observation(plan: BootDeliveryPlan) -> extdeps.bmc.access_profile.BmcBootControlRouteObservation? {
   match plan.boot_control_route {
     BootControlRouteOnController { observation: o } => Present { value: o }
     BootControlByFirmwareBootOrder => none
@@ -404,8 +269,8 @@ fn plan_bmc_boot_control_observation(plan: BootDeliveryPlan) -> BmcBootControlRo
 }
 
 type BootDeliveryPlan {
-  target: BootDeliveryTarget
-  artifact: BootArtifact
+  target: gunbc.machine_intake.access.BootDeliveryTarget
+  artifact: gunbc.boot_artifact.BootArtifact
   delivery: BootArtifactDelivery
   boot_control: BootControlTarget
   boot_control_route: BootControlRouteBasis
@@ -413,17 +278,17 @@ type BootDeliveryPlan {
 }
 
 type BootDeliveryRefusalCause
-  = DeliveryAccessUnbound { standing: BoundBmcAccessContextStanding }
-  | DeliveryTargetSubjectMismatch { requested: BootDeliveryTarget, bound_subject: MachineIntakeSubject }
-  | DeliveryTargetControllerMismatch { requested: BootDeliveryTarget, bound_endpoint: BmcControllerEndpoint }
-  | DeliveryNoBootSourceOverride { firmware: BmcFirmwareReleaseIdentity }
+  = DeliveryAccessUnbound { standing: gunbc.machine_intake.access.BoundBmcAccessContextStanding }
+  | DeliveryTargetSubjectMismatch { requested: gunbc.machine_intake.access.BootDeliveryTarget, bound_subject: gunbc.machine_intake.subject.MachineIntakeSubject }
+  | DeliveryTargetControllerMismatch { requested: gunbc.machine_intake.access.BootDeliveryTarget, bound_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint }
+  | DeliveryNoBootSourceOverride { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity }
   | DeliveryBootControlSurfaceUnestablished { standing: BootDeliveryCandidateStanding }
-  | DeliveryBootControlRouteUnobserved { endpoint: BmcControllerEndpoint }
-  | DeliveryBootControlRouteNotInProfile { observed: BmcAccessRoute }
-  | DeliveryBootControlRouteNotControlCapable { observed: BmcAccessRoute }
-  | DeliveryBootControlRouteAmbiguous { observed: List<BmcAccessRoute> }
-  | DeliveryNoEligibleTransport { firmware: BmcFirmwareReleaseIdentity, considered: List<BootDeliveryCandidateVerdict> }
-  | DeliveryNoEligibleNetworkTransport { considered: List<BootDeliveryCandidateVerdict> }
+  | DeliveryBootControlRouteUnobserved { endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint }
+  | DeliveryBootControlRouteNotInProfile { observed: extdeps.bmc.access_profile.BmcAccessRoute }
+  | DeliveryBootControlRouteNotControlCapable { observed: extdeps.bmc.access_profile.BmcAccessRoute }
+  | DeliveryBootControlRouteAmbiguous { observed: std.types.List<extdeps.bmc.access_profile.BmcAccessRoute> }
+  | DeliveryNoEligibleTransport { firmware: extdeps.bmc.capability.BmcFirmwareReleaseIdentity, considered: std.types.List<BootDeliveryCandidateVerdict> }
+  | DeliveryNoEligibleNetworkTransport { considered: std.types.List<BootDeliveryCandidateVerdict> }
 
 type BootDeliverySolution
   = BootDeliveryPlanned { plan: BootDeliveryPlan }
@@ -431,21 +296,21 @@ type BootDeliverySolution
 
 type BootDeliveryPlanIncoherence
   = PlanBootControlNotTheDeliverys { declared: BootControlTarget, derived: BootControlTarget }
-  | PlanControlRouteNotTheTargets { target: BootDeliveryTarget }
-  | PlanControllerDeliveryWithoutController { target: BootDeliveryTarget }
+  | PlanControlRouteNotTheTargets { target: gunbc.machine_intake.access.BootDeliveryTarget }
+  | PlanControllerDeliveryWithoutController { target: gunbc.machine_intake.access.BootDeliveryTarget }
   | PlanEligibilityNotTheDeliverys { selected: SelectedCandidateEvidence }
   | PlanEligibilityNotEstablished { delivery: BootArtifactDelivery }
-  | PlanProfileProvenanceNotTheTargets { target: BootDeliveryTarget }
-  | PlanNetworkEstablishmentForOtherTarget { plan_target: BootDeliveryTarget, establishment_target: BootDeliveryTarget }
+  | PlanProfileProvenanceNotTheTargets { target: gunbc.machine_intake.access.BootDeliveryTarget }
+  | PlanNetworkEstablishmentForOtherTarget { plan_target: gunbc.machine_intake.access.BootDeliveryTarget, establishment_target: gunbc.machine_intake.access.BootDeliveryTarget }
 
 type BootDeliveryPlanAdmission
   = BootDeliveryPlanAdmitted { plan: BootDeliveryPlan }
   | BootDeliveryPlanIncoherent { cause: BootDeliveryPlanIncoherence }
 
-fn boot_delivery_target_has_controller(target: BootDeliveryTarget) -> Bool {
+fn boot_delivery_target_has_controller(target: gunbc.machine_intake.access.BootDeliveryTarget) -> Bool {
   match target {
-    ControllerAddressedTarget { subject: _, endpoint: _ } => true
-    NetworkAddressedTarget { subject: _, mac: _ } => false
+    gunbc.machine_intake.access.ControllerAddressedTarget { subject: _, endpoint: _ } => true
+    gunbc.machine_intake.access.NetworkAddressedTarget { subject: _, mac: _ } => false
   }
 }
 
@@ -460,7 +325,7 @@ fn boot_artifact_delivery_needs_controller(delivery: BootArtifactDelivery) -> Bo
   }
 }
 
-fn boot_control_route_matches_target(route: BootControlRouteBasis, target: BootDeliveryTarget) -> Bool {
+fn boot_control_route_matches_target(route: BootControlRouteBasis, target: gunbc.machine_intake.access.BootDeliveryTarget) -> Bool {
   match route {
     BootControlRouteOnController { observation: _ } => boot_delivery_target_has_controller(target: target)
     BootControlByFirmwareBootOrder => boot_delivery_target_has_controller(target: target) == false
@@ -470,15 +335,15 @@ fn boot_control_route_matches_target(route: BootControlRouteBasis, target: BootD
 fn selected_evidence_is_the_deliverys(delivery: BootArtifactDelivery, selected: SelectedCandidateEvidence) -> Bool {
   match delivery {
     RedfishVirtualMediaPull { params: _ } => match selected {
-      SelectedFromProfileIntersection { surface: s } => s == SurfaceRedfishVirtualMedia
+      SelectedFromProfileIntersection { surface: s } => s == extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia
       _ => false
     }
     MegaRacRestRemoteMedia { params: _ } => match selected {
-      SelectedFromProfileIntersection { surface: s } => s == SurfaceOemRestRemoteMedia
+      SelectedFromProfileIntersection { surface: s } => s == extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia
       _ => false
     }
     OpenBmcNbdProxyWebsocket { params: _ } => match selected {
-      SelectedFromProfileIntersection { surface: s } => s == SurfaceOemNbdWebsocket
+      SelectedFromProfileIntersection { surface: s } => s == extdeps.bmc.access_profile.SurfaceOemNbdWebsocket
       _ => false
     }
     OpenBmcConfigfsUsbGadget { params: _ } => match selected {
@@ -536,7 +401,7 @@ fn admit_boot_delivery_plan(plan: BootDeliveryPlan) -> BootDeliveryPlanAdmission
   } else {
     match plan.delivery {
       PxeChainBoot { evidence: e } =>
-        if same_boot_delivery_target(left: e.target, right: plan.target) {
+        if gunbc.machine_intake.access.same_boot_delivery_target(left: e.target, right: plan.target) {
           BootDeliveryPlanAdmitted { plan: plan }
         } else {
           BootDeliveryPlanIncoherent { cause: PlanNetworkEstablishmentForOtherTarget { plan_target: plan.target, establishment_target: e.target } }
@@ -547,17 +412,17 @@ fn admit_boot_delivery_plan(plan: BootDeliveryPlan) -> BootDeliveryPlanAdmission
 }
 
 type BoundBootDeliveryTargetContext
-  = DeliveryTargetContextBound { target: BootDeliveryTarget, access: BoundBmcAccessContext }
-  | DeliveryTargetSubjectUnbound { requested: BootDeliveryTarget, bound_subject: MachineIntakeSubject }
-  | DeliveryTargetControllerUnbound { requested: BootDeliveryTarget, bound_endpoint: BmcControllerEndpoint }
+  = DeliveryTargetContextBound { target: gunbc.machine_intake.access.BootDeliveryTarget, access: gunbc.machine_intake.access.BoundBmcAccessContext }
+  | DeliveryTargetSubjectUnbound { requested: gunbc.machine_intake.access.BootDeliveryTarget, bound_subject: gunbc.machine_intake.subject.MachineIntakeSubject }
+  | DeliveryTargetControllerUnbound { requested: gunbc.machine_intake.access.BootDeliveryTarget, bound_endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint }
 
 fn bind_boot_delivery_target(
-  target: BootDeliveryTarget,
-  subject: MachineIntakeSubject,
-  endpoint: BmcControllerEndpoint,
-  access: BoundBmcAccessContext,
+  target: gunbc.machine_intake.access.BootDeliveryTarget,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
+  access: gunbc.machine_intake.access.BoundBmcAccessContext,
 ) -> BoundBootDeliveryTargetContext {
-  if same_intake_subject(left: subject, right: access.subject) == false {
+  if gunbc.machine_intake.receipt.same_intake_subject(left: subject, right: access.subject) == false {
     DeliveryTargetSubjectUnbound { requested: target, bound_subject: access.subject }
   } else if (endpoint == access.endpoint) == false {
     DeliveryTargetControllerUnbound { requested: target, bound_endpoint: access.endpoint }
@@ -566,33 +431,33 @@ fn bind_boot_delivery_target(
   }
 }
 
-fn surface_candidate_standing(ctx: BoundBmcAccessContext, surface: BmcAccessSurface) -> BootDeliveryCandidateStanding {
-  match bmc_surface_eligibility(profile: ctx.profile, observation: ctx.observation, surface: surface, bindings: board_authority_bindings) {
-    SurfaceEligible => CandidateEligible
-    SurfaceAbsentFromProfile => CandidateIneligible { cause: CandidateSurfaceAbsentFromProfile { surface: surface } }
-    SurfaceAbsentFromLiveObservation => CandidateIneligible { cause: CandidateLiveSurfaceAbsent { surface: surface } }
-    SurfaceProfileObservationIdentityMismatch { profile: _, observed: _ } => CandidateIneligible { cause: CandidateProfileObservationIdentityMismatch { surface: surface } }
+fn surface_candidate_standing(ctx: gunbc.machine_intake.access.BoundBmcAccessContext, surface: extdeps.bmc.access_profile.BmcAccessSurface) -> BootDeliveryCandidateStanding {
+  match extdeps.bmc.access_profile.bmc_surface_eligibility(profile: ctx.profile, observation: ctx.observation, surface: surface, bindings: gunbc.board_authority_binding.board_authority_bindings) {
+    extdeps.bmc.access_profile.SurfaceEligible => CandidateEligible
+    extdeps.bmc.access_profile.SurfaceAbsentFromProfile => CandidateIneligible { cause: CandidateSurfaceAbsentFromProfile { surface: surface } }
+    extdeps.bmc.access_profile.SurfaceAbsentFromLiveObservation => CandidateIneligible { cause: CandidateLiveSurfaceAbsent { surface: surface } }
+    extdeps.bmc.access_profile.SurfaceProfileObservationIdentityMismatch { profile: _, observed: _ } => CandidateIneligible { cause: CandidateProfileObservationIdentityMismatch { surface: surface } }
   }
 }
 
-fn staged_digest_standing(offered: ContentHash, requested: ContentHash) -> BootDeliveryCandidateStanding {
-  if content_hash_equal(left: offered, right: requested) {
+fn staged_digest_standing(offered: std.content_hash.ContentHash, requested: std.content_hash.ContentHash) -> BootDeliveryCandidateStanding {
+  if std.content_hash.content_hash_equal(left: offered, right: requested) {
     CandidateEligible
   } else {
     CandidateIneligible { cause: CandidateStagedArtifactMismatch { offered: offered, requested: requested } }
   }
 }
 
-fn redfish_probe_standing(receipt: RedfishVirtualMediaProbeReceipt, offered: RedfishVirtualMediaTransferProtocol) -> BootDeliveryCandidateStanding {
-  match redfish_probe_receipt_coherence(receipt: receipt) {
-    ProbeReceiptProtocolsWithoutFloor { progress: progress, admitted: admitted } =>
+fn redfish_probe_standing(receipt: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaProbeReceipt, offered: extdeps.bmc.redfish_virtual_media.RedfishVirtualMediaTransferProtocol) -> BootDeliveryCandidateStanding {
+  match extdeps.bmc.redfish_virtual_media.redfish_probe_receipt_coherence(receipt: receipt) {
+    extdeps.bmc.redfish_virtual_media.ProbeReceiptProtocolsWithoutFloor { progress: progress, admitted: admitted } =>
       CandidateIneligible { cause: CandidateRedfishProbeContradictory { progress: progress, admitted: admitted } }
-    ProbeReceiptFloorWithoutProtocols { progress: progress } =>
+    extdeps.bmc.redfish_virtual_media.ProbeReceiptFloorWithoutProtocols { progress: progress } =>
       CandidateIneligible { cause: CandidateRedfishProbeContradictory { progress: progress, admitted: receipt.admitted_protocols } }
-    ProbeReceiptBelowFloor { progress: progress } =>
+    extdeps.bmc.redfish_virtual_media.ProbeReceiptBelowFloor { progress: progress } =>
       CandidateIneligible { cause: CandidateRedfishProbeBelowPlanFloor { progress: progress } }
-    ProbeReceiptAtFloor { admitted: admitted } =>
-      if redfish_transfer_protocol_in(protocols: admitted, protocol: offered) {
+    extdeps.bmc.redfish_virtual_media.ProbeReceiptAtFloor { admitted: admitted } =>
+      if extdeps.bmc.redfish_virtual_media.redfish_transfer_protocol_in(protocols: admitted, protocol: offered) {
         CandidateEligible
       } else {
         CandidateIneligible { cause: CandidateRedfishProtocolNotAdmitted { offered: offered, admitted: admitted } }
@@ -600,11 +465,11 @@ fn redfish_probe_standing(receipt: RedfishVirtualMediaProbeReceipt, offered: Red
   }
 }
 
-fn redfish_virtual_media_candidate(ctx: BoundBmcAccessContext, request: BootDeliveryRequest) -> BootDeliveryCandidateStanding {
-  if release_row_has_capability(row: ctx.capability_row, cap: CapabilityVirtualMedia) == false {
+fn redfish_virtual_media_candidate(ctx: gunbc.machine_intake.access.BoundBmcAccessContext, request: BootDeliveryRequest) -> BootDeliveryCandidateStanding {
+  if extdeps.bmc.capability.release_row_has_capability(row: ctx.capability_row, cap: extdeps.bmc.capability.CapabilityVirtualMedia) == false {
     CandidateIneligible { cause: CandidateCapabilityAbsent }
   } else {
-    let standing = surface_candidate_standing(ctx: ctx, surface: SurfaceRedfishVirtualMedia)
+    let standing = surface_candidate_standing(ctx: ctx, surface: extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia)
     let surface_ok = standing == CandidateEligible
     if surface_ok == false {
       standing
@@ -629,17 +494,17 @@ fn redfish_virtual_media_candidate(ctx: BoundBmcAccessContext, request: BootDeli
   }
 }
 
-fn nbd_proxy_websocket_candidate(ctx: BoundBmcAccessContext, request: BootDeliveryRequest) -> BootDeliveryCandidateStanding {
-  if release_row_has_capability(row: ctx.capability_row, cap: CapabilityNbdProxyVirtualMedia) == false {
+fn nbd_proxy_websocket_candidate(ctx: gunbc.machine_intake.access.BoundBmcAccessContext, request: BootDeliveryRequest) -> BootDeliveryCandidateStanding {
+  if extdeps.bmc.capability.release_row_has_capability(row: ctx.capability_row, cap: extdeps.bmc.capability.CapabilityNbdProxyVirtualMedia) == false {
     CandidateIneligible { cause: CandidateCapabilityAbsent }
   } else {
-    let standing = surface_candidate_standing(ctx: ctx, surface: SurfaceOemNbdWebsocket)
+    let standing = surface_candidate_standing(ctx: ctx, surface: extdeps.bmc.access_profile.SurfaceOemNbdWebsocket)
     let surface_ok = standing == CandidateEligible
     if surface_ok == false {
       standing
     } else {
-      match bmc_profile_nbd_websocket_path(profile: ctx.profile) {
-        Absent => CandidateIneligible { cause: CandidateRouteAbsent { surface: SurfaceOemNbdWebsocket } }
+      match extdeps.bmc.access_profile.bmc_profile_nbd_websocket_path(profile: ctx.profile) {
+        Absent => CandidateIneligible { cause: CandidateRouteAbsent { surface: extdeps.bmc.access_profile.SurfaceOemNbdWebsocket } }
         Present { value: _ } =>
           match request.staging.nbd_export {
             Absent => CandidateIneligible { cause: CandidateStagingAbsent }
@@ -650,21 +515,21 @@ fn nbd_proxy_websocket_candidate(ctx: BoundBmcAccessContext, request: BootDelive
   }
 }
 
-fn megarac_rest_remote_media_candidate(ctx: BoundBmcAccessContext, request: BootDeliveryRequest) -> BootDeliveryCandidateStanding {
-  if release_row_has_capability(row: ctx.capability_row, cap: CapabilityOemRemoteMedia) == false {
+fn megarac_rest_remote_media_candidate(ctx: gunbc.machine_intake.access.BoundBmcAccessContext, request: BootDeliveryRequest) -> BootDeliveryCandidateStanding {
+  if extdeps.bmc.capability.release_row_has_capability(row: ctx.capability_row, cap: extdeps.bmc.capability.CapabilityOemRemoteMedia) == false {
     CandidateIneligible { cause: CandidateCapabilityAbsent }
   } else {
-    let standing = surface_candidate_standing(ctx: ctx, surface: SurfaceOemRestRemoteMedia)
+    let standing = surface_candidate_standing(ctx: ctx, surface: extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia)
     let surface_ok = standing == CandidateEligible
     if surface_ok == false {
       standing
     } else {
-      match bmc_profile_megarac_image_redirection(profile: ctx.profile) {
-        Absent => CandidateIneligible { cause: CandidateRouteAbsent { surface: SurfaceOemRestRemoteMedia } }
+      match extdeps.bmc.access_profile.bmc_profile_megarac_image_redirection(profile: ctx.profile) {
+        Absent => CandidateIneligible { cause: CandidateRouteAbsent { surface: extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia } }
         Present { value: redirection } =>
           match redirection {
-            MegaRacImageRedirectionUnset => CandidateIneligible { cause: CandidateOemParameterUnset { surface: SurfaceOemRestRemoteMedia } }
-            MegaRacImageRedirectionEnabled =>
+            extdeps.bmc.megarac.MegaRacImageRedirectionUnset => CandidateIneligible { cause: CandidateOemParameterUnset { surface: extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia } }
+            extdeps.bmc.megarac.MegaRacImageRedirectionEnabled =>
               match request.staging.megarac_share {
                 Absent => CandidateIneligible { cause: CandidateStagingAbsent }
                 Present { value: offer } => staged_digest_standing(offered: offer.artifact_digest, requested: request.artifact.digest)
@@ -677,19 +542,19 @@ fn megarac_rest_remote_media_candidate(ctx: BoundBmcAccessContext, request: Boot
 
 fn configfs_usb_gadget_candidate(ev: BoundBootDeliveryEvidence, request: BootDeliveryRequest) -> BootDeliveryCandidateStanding {
   match ev.configfs {
-    ReinstallPathObservationForOtherTarget { requested: _, found: f } => CandidateIneligible { cause: CandidateEvidenceForOtherTarget { evidence_target: f } }
-    TargetBoundReinstallPath { target: t, standing: s, observations: _ } =>
-      if same_boot_delivery_target(left: t, right: request.target) == false {
+    gunbc.install_transport_qualification.ReinstallPathObservationForOtherTarget { requested: _, found: f } => CandidateIneligible { cause: CandidateEvidenceForOtherTarget { evidence_target: f } }
+    gunbc.install_transport_qualification.TargetBoundReinstallPath { target: t, standing: s, observations: _ } =>
+      if gunbc.machine_intake.access.same_boot_delivery_target(left: t, right: request.target) == false {
         CandidateIneligible { cause: CandidateEvidenceForOtherTarget { evidence_target: t } }
       } else {
         match s {
-          ReinstallPathEstablished { qualified_by: _ } =>
+          gunbc.install_transport_qualification.ReinstallPathEstablished { qualified_by: _ } =>
             match request.staging.configfs_gadget {
               Absent => CandidateIneligible { cause: CandidateStagingAbsent }
               Present { value: offer } => staged_digest_standing(offered: offer.artifact_digest, requested: request.artifact.digest)
             }
-          ReinstallPathUnestablished { missing_probes: m } => CandidateIneligible { cause: CandidateConfigfsUnestablished { missing: m } }
-          ReinstallPathRefused { observed_absent: a } => CandidateIneligible { cause: CandidateConfigfsRefused { observed_absent: a } }
+          gunbc.install_transport_qualification.ReinstallPathUnestablished { missing_probes: m } => CandidateIneligible { cause: CandidateConfigfsUnestablished { missing: m } }
+          gunbc.install_transport_qualification.ReinstallPathRefused { observed_absent: a } => CandidateIneligible { cause: CandidateConfigfsRefused { observed_absent: a } }
         }
       }
   }
@@ -698,7 +563,7 @@ fn configfs_usb_gadget_candidate(ev: BoundBootDeliveryEvidence, request: BootDel
 fn uefi_http_candidate(ev: BoundBootDeliveryEvidence, request: BootDeliveryRequest) -> BootDeliveryCandidateStanding {
   match ev.uefi_http {
     UefiHttpDeliveryEstablished { target: t, params: p, evidence: _ } =>
-      if same_boot_delivery_target(left: t, right: request.target) == false {
+      if gunbc.machine_intake.access.same_boot_delivery_target(left: t, right: request.target) == false {
         CandidateIneligible { cause: CandidateEvidenceForOtherTarget { evidence_target: t } }
       } else {
         staged_digest_standing(offered: p.artifact_digest, requested: request.artifact.digest)
@@ -709,34 +574,34 @@ fn uefi_http_candidate(ev: BoundBootDeliveryEvidence, request: BootDeliveryReque
 
 fn pxe_chain_candidate(ev: BoundBootDeliveryEvidence, request: BootDeliveryRequest) -> BootDeliveryCandidateStanding {
   match ev.network_boot {
-    NetworkBootDeliveryEstablished { evidence: e } =>
-      if same_boot_delivery_target(left: e.target, right: request.target) == false {
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: e } =>
+      if gunbc.machine_intake.access.same_boot_delivery_target(left: e.target, right: request.target) == false {
         CandidateIneligible { cause: CandidateEvidenceForOtherTarget { evidence_target: e.target } }
       } else {
         staged_digest_standing(offered: e.manifest.identity.root_digest, requested: request.artifact.digest)
       }
-    NetworkBootDeliveryUnestablished { missing: m } => CandidateIneligible { cause: CandidateNetworkBootUnestablished { missing: m } }
-    NetworkBootDeliveryEvidenceRefused { axis: axis, observation: observation } =>
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: m } => CandidateIneligible { cause: CandidateNetworkBootUnestablished { missing: m } }
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: axis, observation: observation } =>
       CandidateIneligible { cause: CandidateNetworkBootEvidenceRefused { axis: axis, observation: observation } }
-    NetworkBootDeliveryArchitectureRefused { cause: cause } =>
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: cause } =>
       CandidateIneligible { cause: CandidateNetworkBootArchitectureRefused { cause: cause } }
-    NetworkBootDeliveryClientModeRefused { arch: arch } =>
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: arch } =>
       CandidateIneligible { cause: CandidateNetworkBootClientModeRefused { arch: arch } }
-    NetworkBootDeliveryTargetMismatch { axis: axis } =>
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: axis } =>
       CandidateIneligible { cause: CandidateNetworkBootTargetMismatch { axis: axis } }
-    NetworkBootDeliveryManifestRefused { cause: cause } =>
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: cause } =>
       CandidateIneligible { cause: CandidateNetworkBootManifestRefused { cause: cause } }
-    NetworkBootDeliverySiteUnestablished =>
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished =>
       CandidateIneligible { cause: CandidateNetworkBootSiteUnestablished }
-    NetworkBootDeliverySiteMismatch { axis: axis, expected: expected, observed: observed } =>
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: axis, expected: expected, observed: observed } =>
       CandidateIneligible { cause: CandidateNetworkBootSiteMismatch { axis: axis, expected: expected, observed: observed } }
-    NetworkBootDeliveryTrustUnestablished =>
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished =>
       CandidateIneligible { cause: CandidateNetworkBootTrustUnestablished }
-    NetworkBootDeliveryTrustRefused { cause: cause } =>
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: cause } =>
       CandidateIneligible { cause: CandidateNetworkBootTrustRefused { cause: cause } }
-    NetworkBootDeliveryRouteMismatch { axis: axis, expected: expected, observed: observed } =>
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: axis, expected: expected, observed: observed } =>
       CandidateIneligible { cause: CandidateNetworkBootRouteMismatch { axis: axis, expected: expected, observed: observed } }
-    NetworkBootDeliveryBundleRefused { member: member, cause: cause, observation: observation } =>
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: member, cause: cause, observation: observation } =>
       CandidateIneligible { cause: CandidateNetworkBootBundleRefused { member: member, cause: cause, observation: observation } }
   }
 }
@@ -748,10 +613,10 @@ type BuiltBootArtifactDelivery {
 }
 
 fn boot_delivery_candidate_verdicts(
-  ctx: BoundBmcAccessContext,
+  ctx: gunbc.machine_intake.access.BoundBmcAccessContext,
   ev: BoundBootDeliveryEvidence,
   request: BootDeliveryRequest,
-) -> List<BootDeliveryCandidateVerdict> {
+) -> std.types.List<BootDeliveryCandidateVerdict> {
   [
     BootDeliveryCandidateVerdict { candidate: CandidateRedfishVirtualMedia, standing: redfish_virtual_media_candidate(ctx: ctx, request: request) },
     BootDeliveryCandidateVerdict { candidate: CandidateMegaRacRestRemoteMedia, standing: megarac_rest_remote_media_candidate(ctx: ctx, request: request) },
@@ -762,7 +627,7 @@ fn boot_delivery_candidate_verdicts(
   ]
 }
 
-fn network_addressed_candidate_verdicts(ev: BoundBootDeliveryEvidence, request: BootDeliveryRequest) -> List<BootDeliveryCandidateVerdict> {
+fn network_addressed_candidate_verdicts(ev: BoundBootDeliveryEvidence, request: BootDeliveryRequest) -> std.types.List<BootDeliveryCandidateVerdict> {
   [
     BootDeliveryCandidateVerdict { candidate: CandidateRedfishVirtualMedia, standing: CandidateIneligible { cause: CandidateRequiresController } },
     BootDeliveryCandidateVerdict { candidate: CandidateMegaRacRestRemoteMedia, standing: CandidateIneligible { cause: CandidateRequiresController } },
@@ -773,12 +638,12 @@ fn network_addressed_candidate_verdicts(ev: BoundBootDeliveryEvidence, request: 
   ]
 }
 
-fn candidate_is_eligible(verdicts: List<BootDeliveryCandidateVerdict>, candidate: BootDeliveryCandidate) -> Bool {
+fn candidate_is_eligible(verdicts: std.types.List<BootDeliveryCandidateVerdict>, candidate: BootDeliveryCandidate) -> Bool {
   boot_delivery_candidate_standing_of(verdicts: verdicts, candidate: candidate) == Present { value: CandidateEligible }
 }
 
 fn build_controller_addressed_delivery(
-  ctx: BoundBmcAccessContext,
+  ctx: gunbc.machine_intake.access.BoundBmcAccessContext,
   ev: BoundBootDeliveryEvidence,
   request: BootDeliveryRequest,
   candidate: BootDeliveryCandidate,
@@ -795,9 +660,9 @@ fn build_controller_addressed_delivery(
                 value: BuiltBootArtifactDelivery {
                   candidate: candidate,
                   delivery: RedfishVirtualMediaPull {
-                    params: RedfishVirtualMediaParams { media: receipt.locator, image: offer.image, transfer_protocol: offer.transfer_protocol },
+                    params: extdeps.bmc.virtual_media.RedfishVirtualMediaParams { media: receipt.locator, image: offer.image, transfer_protocol: offer.transfer_protocol },
                   },
-                  selected: SelectedFromProfileIntersection { surface: SurfaceRedfishVirtualMedia },
+                  selected: SelectedFromProfileIntersection { surface: extdeps.bmc.access_profile.SurfaceRedfishVirtualMedia },
                 },
               }
           }
@@ -810,20 +675,20 @@ fn build_controller_addressed_delivery(
             value: BuiltBootArtifactDelivery {
               candidate: candidate,
               delivery: MegaRacRestRemoteMedia {
-                params: MegaRacRemoteMediaParams {
+                params: extdeps.bmc.virtual_media.MegaRacRemoteMediaParams {
                   share_type: offer.share_type,
                   server_address: offer.server_address,
                   source_path: offer.source_path,
                   image_name: offer.image_name,
-                  image_redirection: MegaRacImageRedirectionOn,
+                  image_redirection: extdeps.bmc.megarac.MegaRacImageRedirectionOn,
                 },
               },
-              selected: SelectedFromProfileIntersection { surface: SurfaceOemRestRemoteMedia },
+              selected: SelectedFromProfileIntersection { surface: extdeps.bmc.access_profile.SurfaceOemRestRemoteMedia },
             },
           }
       }
     CandidateOpenBmcNbdProxyWebsocket =>
-      match bmc_profile_nbd_websocket_path(profile: ctx.profile) {
+      match extdeps.bmc.access_profile.bmc_profile_nbd_websocket_path(profile: ctx.profile) {
         Absent => none
         Present { value: ws_path } =>
           match request.staging.nbd_export {
@@ -833,19 +698,19 @@ fn build_controller_addressed_delivery(
                 value: BuiltBootArtifactDelivery {
                   candidate: candidate,
                   delivery: OpenBmcNbdProxyWebsocket {
-                    params: NbdProxyWebsocatParams { session_token: offer.session_token, ws_path: ws_path, local_nbd_port: offer.local_nbd_port },
+                    params: extdeps.bmc.virtual_media.NbdProxyWebsocatParams { session_token: offer.session_token, ws_path: ws_path, local_nbd_port: offer.local_nbd_port },
                   },
-                  selected: SelectedFromProfileIntersection { surface: SurfaceOemNbdWebsocket },
+                  selected: SelectedFromProfileIntersection { surface: extdeps.bmc.access_profile.SurfaceOemNbdWebsocket },
                 },
               }
           }
       }
     CandidateOpenBmcConfigfsUsbGadget =>
       match ev.configfs {
-        ReinstallPathObservationForOtherTarget { requested: _, found: _ } => none
-        TargetBoundReinstallPath { target: _, standing: bound_standing, observations: _ } =>
+        gunbc.install_transport_qualification.ReinstallPathObservationForOtherTarget { requested: _, found: _ } => none
+        gunbc.install_transport_qualification.TargetBoundReinstallPath { target: _, standing: bound_standing, observations: _ } =>
           match bound_standing {
-            ReinstallPathEstablished { qualified_by: q } =>
+            gunbc.install_transport_qualification.ReinstallPathEstablished { qualified_by: q } =>
           match request.staging.configfs_gadget {
             Absent => none
             Present { value: offer } =>
@@ -853,7 +718,7 @@ fn build_controller_addressed_delivery(
                 value: BuiltBootArtifactDelivery {
                   candidate: candidate,
                   delivery: OpenBmcConfigfsUsbGadget {
-                    params: ConfigfsGadgetParams {
+                    params: extdeps.bmc.virtual_media.ConfigfsGadgetParams {
                       nbd_server_host: offer.nbd_server_host,
                       nbd_port: offer.nbd_port,
                       export_name: offer.export_name,
@@ -865,8 +730,8 @@ fn build_controller_addressed_delivery(
                 },
               }
           }
-            ReinstallPathUnestablished { missing_probes: _ } => none
-            ReinstallPathRefused { observed_absent: _ } => none
+            gunbc.install_transport_qualification.ReinstallPathUnestablished { missing_probes: _ } => none
+            gunbc.install_transport_qualification.ReinstallPathRefused { observed_absent: _ } => none
           }
       }
     CandidateUefiHttpBoot => build_network_addressed_delivery(ev: ev, candidate: candidate)
@@ -888,26 +753,26 @@ fn build_network_addressed_delivery(ev: BoundBootDeliveryEvidence, candidate: Bo
       }
     CandidatePxeChainBoot =>
       match ev.network_boot {
-        NetworkBootDeliveryEstablished { evidence: e } =>
+        gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: e } =>
           Present { value: BuiltBootArtifactDelivery { candidate: candidate, delivery: PxeChainBoot { evidence: e }, selected: SelectedFromNetworkBootEstablishment { establishment: e } } }
-        NetworkBootDeliveryUnestablished { missing: _ } => none
-        NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => none
-        NetworkBootDeliveryArchitectureRefused { cause: _ } => none
-        NetworkBootDeliveryClientModeRefused { arch: _ } => none
-        NetworkBootDeliveryTargetMismatch { axis: _ } => none
-        NetworkBootDeliveryManifestRefused { cause: _ } => none
-        NetworkBootDeliverySiteUnestablished => none
-        NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => none
-        NetworkBootDeliveryTrustUnestablished => none
-        NetworkBootDeliveryTrustRefused { cause: _ } => none
-        NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => none
-        NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => none
+        gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => none
+        gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => none
+        gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => none
+        gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => none
+        gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => none
+        gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => none
+        gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => none
+        gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => none
+        gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => none
+        gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => none
+        gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => none
+        gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => none
       }
   }
 }
 
 fn build_boot_artifact_delivery(
-  ctx: BoundBmcAccessContext?,
+  ctx: gunbc.machine_intake.access.BoundBmcAccessContext?,
   ev: BoundBootDeliveryEvidence,
   request: BootDeliveryRequest,
   candidate: BootDeliveryCandidate,
@@ -919,11 +784,11 @@ fn build_boot_artifact_delivery(
 }
 
 fn selected_boot_artifact_delivery(
-  ctx: BoundBmcAccessContext?,
+  ctx: gunbc.machine_intake.access.BoundBmcAccessContext?,
   ev: BoundBootDeliveryEvidence,
   request: BootDeliveryRequest,
   policy: BootDeliveryPolicy,
-  verdicts: List<BootDeliveryCandidateVerdict>,
+  verdicts: std.types.List<BootDeliveryCandidateVerdict>,
 ) -> BuiltBootArtifactDelivery? {
   fold(
     boot_delivery_preference_order(preference: policy.preference),
@@ -941,12 +806,12 @@ fn selected_boot_artifact_delivery(
 }
 
 fn select_boot_artifact_delivery(
-  ctx: BoundBmcAccessContext?,
+  ctx: gunbc.machine_intake.access.BoundBmcAccessContext?,
   ev: BoundBootDeliveryEvidence,
   request: BootDeliveryRequest,
   policy: BootDeliveryPolicy,
   control_route: BootControlRouteBasis,
-  verdicts: List<BootDeliveryCandidateVerdict>,
+  verdicts: std.types.List<BootDeliveryCandidateVerdict>,
 ) -> BootDeliverySolution {
   match selected_boot_artifact_delivery(ctx: ctx, ev: ev, request: request, policy: policy, verdicts: verdicts) {
     Present { value: built } =>
@@ -980,42 +845,42 @@ fn select_boot_artifact_delivery(
 }
 
 type ObservedBootControlRoute
-  = BootControlRouteObserved { observation: BmcBootControlRouteObservation }
+  = BootControlRouteObserved { observation: extdeps.bmc.access_profile.BmcBootControlRouteObservation }
   | BootControlRouteUnobserved
-  | BootControlRouteNotInProfile { observed: BmcAccessRoute }
-  | BootControlRouteNotControlCapable { observed: BmcAccessRoute }
-  | BootControlRouteAmbiguous { observed: List<BmcAccessRoute> }
+  | BootControlRouteNotInProfile { observed: extdeps.bmc.access_profile.BmcAccessRoute }
+  | BootControlRouteNotControlCapable { observed: extdeps.bmc.access_profile.BmcAccessRoute }
+  | BootControlRouteAmbiguous { observed: std.types.List<extdeps.bmc.access_profile.BmcAccessRoute> }
 
-fn first_route_not_control_capable(ctx: BoundBmcAccessContext) -> BmcAccessRoute? {
+fn first_route_not_control_capable(ctx: gunbc.machine_intake.access.BoundBmcAccessContext) -> extdeps.bmc.access_profile.BmcAccessRoute? {
   fold(
     ctx.observation.boot_control_routes,
     init: none,
     f: (acc, r) => match acc {
       Present { value: _ } => acc
-      Absent => match bmc_route_boot_control_capability(route: r.route) {
-        BootControlRealizedByRoute => none
-        BootControlNotRealizedByRoute => Present { value: r.route }
+      Absent => match extdeps.bmc.access_profile.bmc_route_boot_control_capability(route: r.route) {
+        extdeps.bmc.access_profile.BootControlRealizedByRoute => none
+        extdeps.bmc.access_profile.BootControlNotRealizedByRoute => Present { value: r.route }
       }
     },
   )
 }
 
-fn first_route_outside_profile(ctx: BoundBmcAccessContext) -> BmcAccessRoute? {
+fn first_route_outside_profile(ctx: gunbc.machine_intake.access.BoundBmcAccessContext) -> extdeps.bmc.access_profile.BmcAccessRoute? {
   fold(
     ctx.observation.boot_control_routes,
     init: none,
     f: (acc, r) => match acc {
       Present { value: _ } => acc
-      Absent => if bmc_profile_names_route(profile: ctx.profile, route: r.route) { none } else { Present { value: r.route } }
+      Absent => if extdeps.bmc.access_profile.bmc_profile_names_route(profile: ctx.profile, route: r.route) { none } else { Present { value: r.route } }
     },
   )
 }
 
-fn sole_observed_route(observed: List<BmcBootControlRouteObservation>) -> BmcBootControlRouteObservation? {
+fn sole_observed_route(observed: std.types.List<extdeps.bmc.access_profile.BmcBootControlRouteObservation>) -> extdeps.bmc.access_profile.BmcBootControlRouteObservation? {
   fold(observed, init: none, f: (_acc, r) => Present { value: r })
 }
 
-fn observed_boot_control_route(ctx: BoundBmcAccessContext) -> ObservedBootControlRoute {
+fn observed_boot_control_route(ctx: gunbc.machine_intake.access.BoundBmcAccessContext) -> ObservedBootControlRoute {
   let observed = ctx.observation.boot_control_routes
   match first_route_not_control_capable(ctx: ctx) {
     Present { value: nc } => BootControlRouteNotControlCapable { observed: nc }
@@ -1023,7 +888,7 @@ fn observed_boot_control_route(ctx: BoundBmcAccessContext) -> ObservedBootContro
   match first_route_outside_profile(ctx: ctx) {
     Present { value: o } => BootControlRouteNotInProfile { observed: o }
     Absent => {
-      let n = length(xs: observed)
+      let n = std.algebra.length(xs: observed)
       if n == 0 {
         BootControlRouteUnobserved
       } else if n == 1 {
@@ -1040,14 +905,14 @@ fn observed_boot_control_route(ctx: BoundBmcAccessContext) -> ObservedBootContro
 }
 
 fn solve_bound_boot_artifact_delivery(
-  ctx: BoundBmcAccessContext,
+  ctx: gunbc.machine_intake.access.BoundBmcAccessContext,
   request: BootDeliveryRequest,
   ev: BoundBootDeliveryEvidence,
   policy: BootDeliveryPolicy,
 ) -> BootDeliverySolution {
-  let control_surface = surface_candidate_standing(ctx: ctx, surface: SurfaceBootControl)
+  let control_surface = surface_candidate_standing(ctx: ctx, surface: extdeps.bmc.access_profile.SurfaceBootControl)
   let control_ok = control_surface == CandidateEligible
-  if release_row_has_capability(row: ctx.capability_row, cap: CapabilityBootSourceOverride) == false {
+  if extdeps.bmc.capability.release_row_has_capability(row: ctx.capability_row, cap: extdeps.bmc.capability.CapabilityBootSourceOverride) == false {
     BootDeliveryRefused { cause: DeliveryNoBootSourceOverride { firmware: ctx.capability_row.firmware } }
   } else if control_ok == false {
     BootDeliveryRefused { cause: DeliveryBootControlSurfaceUnestablished { standing: control_surface } }
@@ -1076,8 +941,8 @@ fn solve_boot_artifact_delivery(
   policy: BootDeliveryPolicy,
 ) -> BootDeliverySolution {
   match request.target {
-    ControllerAddressedTarget { subject: s, endpoint: e } => solve_controller_addressed_delivery(request: request, ev: ev, policy: policy, subject: s, endpoint: e)
-    NetworkAddressedTarget { subject: _, mac: _ } =>
+    gunbc.machine_intake.access.ControllerAddressedTarget { subject: s, endpoint: e } => solve_controller_addressed_delivery(request: request, ev: ev, policy: policy, subject: s, endpoint: e)
+    gunbc.machine_intake.access.NetworkAddressedTarget { subject: _, mac: _ } =>
       select_boot_artifact_delivery(
         ctx: none,
         ev: ev,
@@ -1093,35 +958,35 @@ fn solve_controller_addressed_delivery(
   request: BootDeliveryRequest,
   ev: BoundBootDeliveryEvidence,
   policy: BootDeliveryPolicy,
-  subject: MachineIntakeSubject,
-  endpoint: BmcControllerEndpoint,
+  subject: gunbc.machine_intake.subject.MachineIntakeSubject,
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint,
 ) -> BootDeliverySolution {
   match ev.access {
-    AccessContextBound { context: ctx } =>
+    gunbc.machine_intake.access.AccessContextBound { context: ctx } =>
       match bind_boot_delivery_target(target: request.target, subject: subject, endpoint: endpoint, access: ctx) {
         DeliveryTargetContextBound { target: _, access: bound } => solve_bound_boot_artifact_delivery(ctx: bound, request: request, ev: ev, policy: policy)
         DeliveryTargetSubjectUnbound { requested: r, bound_subject: s } => BootDeliveryRefused { cause: DeliveryTargetSubjectMismatch { requested: r, bound_subject: s } }
         DeliveryTargetControllerUnbound { requested: r, bound_endpoint: e } => BootDeliveryRefused { cause: DeliveryTargetControllerMismatch { requested: r, bound_endpoint: e } }
       }
-    AccessContextProfileLookupNotRun { endpoint: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
-    AccessContextUnobserved { endpoint: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
-    AccessContextObservationForOtherAttempt { expected: _, found: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
-    AccessContextObservationEvidenceMismatch { endpoint: _, manifest: _, raw_response: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
-    AccessContextProbeEvidenceMismatch { endpoint: _, manifest: _, raw_response: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
-    AccessContextControlRouteEvidenceMismatch { endpoint: _, manifest: _, raw_response: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
-    AccessContextBoardNotFactsBound { observed_identity: _, board: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
-    AccessContextProfileUncatalogued { observed_identity: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
-    AccessContextProfileAmbiguous { observed_identity: _, count: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
-    AccessContextCatalogRefused { standing: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
-    AccessContextPromotedProfileUnverified { observation_receipt: _, promotion_receipt: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
+    gunbc.machine_intake.access.AccessContextProfileLookupNotRun { endpoint: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
+    gunbc.machine_intake.access.AccessContextUnobserved { endpoint: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
+    gunbc.machine_intake.access.AccessContextObservationForOtherAttempt { expected: _, found: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
+    gunbc.machine_intake.access.AccessContextObservationEvidenceMismatch { endpoint: _, manifest: _, raw_response: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
+    gunbc.machine_intake.access.AccessContextProbeEvidenceMismatch { endpoint: _, manifest: _, raw_response: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
+    gunbc.machine_intake.access.AccessContextControlRouteEvidenceMismatch { endpoint: _, manifest: _, raw_response: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
+    gunbc.machine_intake.access.AccessContextBoardNotFactsBound { observed_identity: _, board: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
+    gunbc.machine_intake.access.AccessContextProfileUncatalogued { observed_identity: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
+    gunbc.machine_intake.access.AccessContextProfileAmbiguous { observed_identity: _, count: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
+    gunbc.machine_intake.access.AccessContextCatalogRefused { standing: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
+    gunbc.machine_intake.access.AccessContextPromotedProfileUnverified { observation_receipt: _, promotion_receipt: _ } => BootDeliveryRefused { cause: DeliveryAccessUnbound { standing: ev.access } }
   }
 }
 
 fn boot_delivery_candidate_standing_of(
-  verdicts: List<BootDeliveryCandidateVerdict>,
+  verdicts: std.types.List<BootDeliveryCandidateVerdict>,
   candidate: BootDeliveryCandidate,
 ) -> BootDeliveryCandidateStanding? {
-  match first_where(verdicts, v => v.candidate == candidate) {
+  match std.list.first_where(verdicts, v => v.candidate == candidate) {
     Present { value: v } => Present { value: v.standing }
     Absent => none
   }

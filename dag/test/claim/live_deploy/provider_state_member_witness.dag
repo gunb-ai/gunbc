@@ -1,31 +1,22 @@
 module test.claim.live_deploy.provider_state_member_witness
 
-import std.types { Bool, String, NonEmptyStr }
-import gunbc.live_deploy.spec { deployment_directory_demands }
-import gunbc.live_deploy.desired { deployment_spec_srv1, spec_owned_identities }
-import gunbc.live_deploy.member_identity { DirectoryRoot, converged_effect_plan }
-import gunbc.live_deploy.member_observe { deployment_member_roster }
-import gunbc.owned_directory { owned_directory_path }
-import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance, dashboard_instance_provider_state_root, dashboard_instance_provider_state_directory }
-import test.claim.live_deploy.apply_emission_projection { pipeline_steps_text }
-import test.claim.live_deploy.deploy_release_fixture { deploy_witness_release_target, deploy_witness_spec_with_only_directory }
 
 fn srv1_provider_state_root() -> String {
-  dashboard_instance_provider_state_root(instance: srv1_live_dashboard_instance()) as String
+  gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_state_root(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance()) as String
 }
 
 test fn the_provider_state_demand_is_the_instance_provider_state_path() -> Bool {
-  (owned_directory_path(t: dashboard_instance_provider_state_directory(instance: srv1_live_dashboard_instance())) as String) == srv1_provider_state_root()
-    && any(deployment_directory_demands(spec: deployment_spec_srv1()), t => (owned_directory_path(t: t) as String) == srv1_provider_state_root())
+  (gunbc.owned_directory.owned_directory_path(t: gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_provider_state_directory(instance: gunbc.roadmap.roadmap_dashboard_instance.srv1_live_dashboard_instance())) as String) == srv1_provider_state_root()
+    && any(gunbc.live_deploy.spec.deployment_directory_demands(spec: gunbc.live_deploy.desired.deployment_spec_srv1()), t => (gunbc.owned_directory.owned_directory_path(t: t) as String) == srv1_provider_state_root())
 }
 
 test fn the_provider_state_root_is_a_read_back_directory_member() -> Bool {
-  any(deployment_member_roster(spec: deployment_spec_srv1()), m => match m {
-    DirectoryRoot { path } => (path as String) == srv1_provider_state_root()
+  any(gunbc.live_deploy.member_observe.deployment_member_roster(spec: gunbc.live_deploy.desired.deployment_spec_srv1()), m => match m {
+    gunbc.live_deploy.member_identity.DirectoryRoot { path } => (path as String) == srv1_provider_state_root()
     _ => false
   })
 }
 
 test fn retract_never_owns_the_provider_state_root() -> Bool {
-  !any(spec_owned_identities(spec: deployment_spec_srv1()), id => string_contains(s: id, pattern: srv1_provider_state_root()))
+  !any(gunbc.live_deploy.desired.spec_owned_identities(spec: gunbc.live_deploy.desired.deployment_spec_srv1()), id => string_contains(s: id, pattern: srv1_provider_state_root()))
 }

@@ -1,20 +1,15 @@
 module extdeps.linux.proc_self_cgroup
-import std.algebra { trim }
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Https, Uri }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.types { FilePathParts, Int, List, NonEmptyStr, String }
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man7/cgroups.7.html"
   }
 }
 
-data proc_self_cgroup_proc_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data proc_self_cgroup_proc_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man5/proc.5.html#/proc/self/cgroup"
   }
 }
@@ -27,30 +22,30 @@ type ProcSelfCgroupLineRefusal
 
 type ProcSelfCgroupLineParse
   = ProcSelfCgroupLineParsed {
-      hierarchy_id: NonEmptyStr,
+      hierarchy_id: std.types.NonEmptyStr,
       controller_list: String,
-      relative_path: NonEmptyStr,
+      relative_path: std.types.NonEmptyStr,
     }
   | ProcSelfCgroupLineRefused { cause: ProcSelfCgroupLineRefusal }
 
 type ProcPidCgroupMembershipRecord
-  = CurrentCgroupObserved { relative_path: NonEmptyStr }
+  = CurrentCgroupObserved { relative_path: std.types.NonEmptyStr }
   | MembershipMissing
-  | MembershipAmbiguous { first: NonEmptyStr, second: NonEmptyStr }
+  | MembershipAmbiguous { first: std.types.NonEmptyStr, second: std.types.NonEmptyStr }
   | MembershipMalformed { cause: ProcSelfCgroupLineRefusal }
 
 type UnifiedMembershipOutcomeTag
   = OutcomeTagMissing
   | OutcomeTagAmbiguous
   | OutcomeTagMalformed
-  | OutcomeTagObserved { relative_path: NonEmptyStr }
+  | OutcomeTagObserved { relative_path: std.types.NonEmptyStr }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.linux.proc_self_cgroup",
       decl_name: "ProcPidCgroupMembershipRecord",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: proc_self_cgroup_proc_authority,
@@ -61,7 +56,7 @@ type ProcSelfCgroupMalformedScan
   = NoMalformedLine
   | MalformedFound { cause: ProcSelfCgroupLineRefusal }
 
-data proc_self_cgroup_empty_unified_paths: List<NonEmptyStr> = []
+data proc_self_cgroup_empty_unified_paths: std.types.List<std.types.NonEmptyStr> = []
 
 fn proc_self_cgroup_char_index_from(s: String, ch: String, from: Int) -> Int {
   let n = string_length(s: s)
@@ -75,7 +70,7 @@ fn proc_self_cgroup_char_index_from(s: String, ch: String, from: Int) -> Int {
 }
 
 fn proc_self_cgroup_line_from_wire(line: String) -> ProcSelfCgroupLineParse {
-  let trimmed = trim(line)
+  let trimmed = std.algebra.trim(line)
   if trimmed == "" {
     ProcSelfCgroupLineRefused { cause: ProcSelfCgroupLineEmptyHierarchy }
   } else {
@@ -96,9 +91,9 @@ fn proc_self_cgroup_line_from_wire(line: String) -> ProcSelfCgroupLineParse {
           ProcSelfCgroupLineRefused { cause: ProcSelfCgroupLineEmptyPath }
         } else {
           ProcSelfCgroupLineParsed {
-            hierarchy_id: hierarchy as NonEmptyStr,
+            hierarchy_id: hierarchy as std.types.NonEmptyStr,
             controller_list: controllers,
-            relative_path: path as NonEmptyStr,
+            relative_path: path as std.types.NonEmptyStr,
           }
         }
       }
@@ -106,20 +101,20 @@ fn proc_self_cgroup_line_from_wire(line: String) -> ProcSelfCgroupLineParse {
   }
 }
 
-fn proc_self_cgroup_is_unified_v2_line(hierarchy_id: NonEmptyStr, controller_list: String) -> Bool {
+fn proc_self_cgroup_is_unified_v2_line(hierarchy_id: std.types.NonEmptyStr, controller_list: String) -> Bool {
   (hierarchy_id as String == "0") && (controller_list == "")
 }
 
-fn proc_self_cgroup_nonempty_lines(content: String) -> List<String> {
+fn proc_self_cgroup_nonempty_lines(content: String) -> std.types.List<String> {
   split(s: content, delimiter: "\n")
-    |> filter(line => trim(line) != "")
-    |> map(line => trim(line))
+    |> filter(line => std.algebra.trim(line) != "")
+    |> map(line => std.algebra.trim(line))
 }
 
 fn proc_self_cgroup_unified_hierarchy_paths_loop(
-  lines: List<String>,
-  acc: List<NonEmptyStr>,
-) -> List<NonEmptyStr> {
+  lines: std.types.List<String>,
+  acc: std.types.List<std.types.NonEmptyStr>,
+) -> std.types.List<std.types.NonEmptyStr> {
   match lines.first() {
     Absent =>
       acc
@@ -138,14 +133,14 @@ fn proc_self_cgroup_unified_hierarchy_paths_loop(
   }
 }
 
-fn proc_self_cgroup_unified_hierarchy_paths(content: String) -> List<NonEmptyStr> {
+fn proc_self_cgroup_unified_hierarchy_paths(content: String) -> std.types.List<std.types.NonEmptyStr> {
   proc_self_cgroup_unified_hierarchy_paths_loop(
     lines: proc_self_cgroup_nonempty_lines(content: content),
     acc: proc_self_cgroup_empty_unified_paths,
   )
 }
 
-fn proc_self_cgroup_first_malformed_cause_loop(lines: List<String>) -> ProcSelfCgroupMalformedScan {
+fn proc_self_cgroup_first_malformed_cause_loop(lines: std.types.List<String>) -> ProcSelfCgroupMalformedScan {
   match lines.first() {
     Absent =>
       NoMalformedLine
@@ -196,16 +191,16 @@ fn unified_membership_outcome_tag_from_content(content: String) -> UnifiedMember
 }
 
 fn proc_self_cgroup_is_unified_v2_line_drift_sketch(
-  hierarchy_id: NonEmptyStr,
+  hierarchy_id: std.types.NonEmptyStr,
   controller_list: String,
 ) -> Bool {
   hierarchy_id as String == "0"
 }
 
 fn proc_self_cgroup_unified_hierarchy_paths_drift_sketch_loop(
-  lines: List<String>,
-  acc: List<NonEmptyStr>,
-) -> List<NonEmptyStr> {
+  lines: std.types.List<String>,
+  acc: std.types.List<std.types.NonEmptyStr>,
+) -> std.types.List<std.types.NonEmptyStr> {
   match lines.first() {
     Absent =>
       acc
@@ -230,7 +225,7 @@ fn proc_self_cgroup_unified_hierarchy_paths_drift_sketch_loop(
   }
 }
 
-fn proc_self_cgroup_unified_hierarchy_paths_drift_sketch(content: String) -> List<NonEmptyStr> {
+fn proc_self_cgroup_unified_hierarchy_paths_drift_sketch(content: String) -> std.types.List<std.types.NonEmptyStr> {
   proc_self_cgroup_unified_hierarchy_paths_drift_sketch_loop(
     lines: proc_self_cgroup_nonempty_lines(content: content),
     acc: proc_self_cgroup_empty_unified_paths,
@@ -253,7 +248,7 @@ fn read_unified_cgroup_membership_drift_sketch(content: String) -> ProcPidCgroup
   }
 }
 
-fn proc_self_cgroup_mount_root_text(mount_root: FilePathParts) -> String {
+fn proc_self_cgroup_mount_root_text(mount_root: std.types.FilePathParts) -> String {
   fold(mount_root.segments, init: "", f: fn(acc, seg) {
     let seg_text = seg as String
     if acc == "" { concat("/", seg_text) } else { concat(acc, concat("/", seg_text)) }
@@ -261,8 +256,8 @@ fn proc_self_cgroup_mount_root_text(mount_root: FilePathParts) -> String {
 }
 
 fn proc_self_cgroup_absolute_path_from_relative(
-  relative_path: NonEmptyStr,
-  mount_root: FilePathParts,
+  relative_path: std.types.NonEmptyStr,
+  mount_root: std.types.FilePathParts,
 ) -> String {
   concat(proc_self_cgroup_mount_root_text(mount_root: mount_root), relative_path as String)
 }

@@ -1,37 +1,22 @@
 module v2.test.claim.parse.d1_declaration_grammar_parse
 
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { parse_module_prepared }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.extdeps.languages.dag {
-  parse_subtree_find_production_captured,
-  ParseSubtreeAbsent,
-  ParseSubtreeFound,
-  dag_surface_edge_is,
-}
-import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Edge, Authored, Node, Positional, well_formed, symbol_lexeme, StructuralLabel }
-import std.optional { Absent, Optional, Present }
-import std.process { ExitSuccess, ProcessExit, exit_failure }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn d1_tokenize_parse(text: String, file: Symbol) -> Outcome<Node> {
-  match dag_prepared_grammar() {
-    Rejected { diagnostics: d } => Rejected { diagnostics: d }
-    Accepted { value: prepared, diagnostics: _ } =>
-      bind_outcome(
-        o: tokenize_prepared(text: text, file: file, prepared: dag_prepared_lex()),
+fn d1_tokenize_parse(text: String, file: Symbol) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.tokenize.tokenize_prepared(text: text, file: file, prepared: v2.compiler.program_assembly.dag_prepared_lex()),
         f: fn(token_stream) {
-          match parse_module_prepared(
+          match v2.compiler.parse.parse_module_prepared(
             tokens: token_stream,
             prepared: prepared
           ) {
-            Rejected { diagnostics: r } => Rejected { diagnostics: r }
-            Accepted { value: artifact, diagnostics: d } =>
-              Accepted { value: artifact.tree, diagnostics: d }
+            v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: d } =>
+              v2.std.diagnostic.Accepted { value: artifact.tree, diagnostics: d }
           }
         }
       )
@@ -40,70 +25,70 @@ fn d1_tokenize_parse(text: String, file: Symbol) -> Outcome<Node> {
 
 fn d1_parse_accepted(text: String, file: Symbol) -> Bool {
   match d1_tokenize_parse(text: text, file: file) {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn d1_tree_carries_where_clause(root: Node) -> Bool {
-  match parse_subtree_find_production_captured(
+fn d1_tree_carries_where_clause(root: v2.std.node.Node) -> Bool {
+  match v2.extdeps.languages.dag.parse_subtree_find_production_captured(
     root: root,
     emitted: ^dag_surface_where_refinement_clause
   ) {
-    ParseSubtreeFound { captured: _ } => true
-    ParseSubtreeAbsent =>
+    v2.extdeps.languages.dag.ParseSubtreeFound { captured: _ } => true
+    v2.extdeps.languages.dag.ParseSubtreeAbsent =>
       match d1_find_where_host_conj(root: root) {
-        Present { value: _ } => true
-        Absent => false
+        std.optional.Present { value: _ } => true
+        std.optional.Absent => false
       }
   }
 }
 
-fn d1_edge_names_where_clause(e: Edge) -> Bool {
-  dag_surface_edge_is(e: e, edge: ^dag_surface_where_refinement_clause)
+fn d1_edge_names_where_clause(e: v2.std.node.Edge) -> Bool {
+  v2.extdeps.languages.dag.dag_surface_edge_is(e: e, edge: ^dag_surface_where_refinement_clause)
 }
 
-fn d1_find_where_host_conj(root: Node) -> Optional<Node> {
+fn d1_find_where_host_conj(root: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
   match fold(root.children, init: false, f: fn(found, e) {
     found || d1_edge_names_where_clause(e: e)
   }) {
-    true => Present { value: root }
+    true => std.optional.Present { value: root }
     false =>
-      fold(root.children, init: Absent, f: fn(acc, e) {
+      fold(root.children, init: std.optional.Absent, f: fn(acc, e) {
         match acc {
-          Present { value: _ } => acc
-          Absent => d1_find_where_host_conj(root: e.target)
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent => d1_find_where_host_conj(root: e.target)
         }
       })
   }
 }
 
-fn d1_edge_label_text(e: Edge) -> String {
+fn d1_edge_label_text(e: v2.std.node.Edge) -> String {
   match e.label {
-    StructuralLabel { label: _ } => "structural"
-    Authored { name: n } => symbol_lexeme(sym: n)
-    Positional => "positional"
+    v2.std.node.StructuralLabel { label: _ } => "structural"
+    v2.std.node.Authored { name: n } => v2.std.node.symbol_lexeme(sym: n)
+    v2.std.node.Positional => "positional"
   }
 }
 
-fn d1_child_labels(n: Node) -> String {
+fn d1_child_labels(n: v2.std.node.Node) -> String {
   fold(n.children, init: "", f: fn(acc, e) {
     join([acc, "|", d1_edge_label_text(e: e)], "")
   })
 }
 
-fn d1_find_flag(root: Node) -> String {
+fn d1_find_flag(root: v2.std.node.Node) -> String {
   match d1_tree_carries_where_clause(root: root) {
     true => "find=true"
     false => "find=false"
   }
 }
 
-fn d1_locus_from_root(root: Node) -> String {
+fn d1_locus_from_root(root: v2.std.node.Node) -> String {
   match d1_find_where_host_conj(root: root) {
-    Present { value: host } =>
+    std.optional.Present { value: host } =>
       join(["variant_conj: [", d1_child_labels(n: host), "] ", d1_find_flag(root: root)], "")
-    Absent =>
+    std.optional.Absent =>
       join(
         [
           "host-conj-absent: root children [",
@@ -123,36 +108,36 @@ data d1_where_empty: String = "module m\ntype A = NonEmptyStr where\nfn f() -> I
 
 data d1_cache_identity_where_source: String = "module probe.cache_identity\n\ntype CacheInterfaceId = NonEmptyStr where brand(\"CacheInterfaceId\")\ntype ArtifactKindId = NonEmptyStr where brand(\"ArtifactKindId\")\n\nfn f() -> Int {\n  1\n}\n"
 
-fn d1_where_reproducer_parsed() -> Outcome<Node> {
+fn d1_where_reproducer_parsed() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   d1_tokenize_parse(text: d1_where_reproducer, file: ^d1_where_reproducer)
 }
 
-fn d1_where_bare_parsed() -> Outcome<Node> {
+fn d1_where_bare_parsed() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   d1_tokenize_parse(text: d1_where_bare, file: ^d1_where_bare)
 }
 
-fn d1_where_control_parsed() -> Outcome<Node> {
+fn d1_where_control_parsed() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   d1_tokenize_parse(text: d1_where_control, file: ^d1_where_control)
 }
 
-fn d1_cache_identity_where_parsed() -> Outcome<Node> {
+fn d1_cache_identity_where_parsed() -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
   d1_tokenize_parse(text: d1_cache_identity_where_source, file: ^d1_cache_identity_where)
 }
 
-fn d1_parsed_accepted(parsed: Outcome<Node>) -> Bool {
+fn d1_parsed_accepted(parsed: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> Bool {
   match parsed {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn d1_parsed_normalizes(parsed: Outcome<Node>) -> Bool {
+fn d1_parsed_normalizes(parsed: v2.std.diagnostic.Outcome<v2.std.node.Node>) -> Bool {
   match parsed {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
-      match normalize(parse_tree: tree) {
-        Accepted { value: _, diagnostics: _ } => true
-        Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.normalize.normalize(parse_tree: tree) {
+        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
   }
 }
@@ -165,11 +150,11 @@ test fn cause_a_where_refinement_clause_parses_holds() -> Bool {
 
 test fn cause_a_where_clause_parse_tree_carries_holds() -> Bool {
   match d1_where_reproducer_parsed() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: brand_tree, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: brand_tree, diagnostics: _ } =>
       match d1_where_bare_parsed() {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: bare_tree, diagnostics: _ } =>
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: bare_tree, diagnostics: _ } =>
           d1_tree_carries_where_clause(root: brand_tree)
             && d1_tree_carries_where_clause(root: bare_tree)
       }
@@ -184,35 +169,35 @@ test fn cause_a_where_reproducer_normalizes_holds() -> Bool {
   d1_parsed_normalizes(parsed: d1_where_reproducer_parsed())
 }
 
-fn cause_a_where_clause_survives_normalize_locus() -> ProcessExit {
+fn cause_a_where_clause_survives_normalize_locus() -> std.process.ProcessExit {
   match d1_where_reproducer_parsed() {
-    Rejected { diagnostics: r } =>
-      exit_failure(reason: join(["parse-refused: ", symbol_lexeme(sym: r.head.reason)], ""))
-    Accepted { value: brand_tree, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: r } =>
+      std.process.exit_failure(reason: join(["parse-refused: ", v2.std.node.symbol_lexeme(sym: r.head.reason)], ""))
+    v2.std.diagnostic.Accepted { value: brand_tree, diagnostics: _ } =>
       match d1_where_bare_parsed() {
-        Rejected { diagnostics: r } =>
-          exit_failure(
-            reason: join(["bare-parse-refused: ", symbol_lexeme(sym: r.head.reason)], "")
+        v2.std.diagnostic.Rejected { diagnostics: r } =>
+          std.process.exit_failure(
+            reason: join(["bare-parse-refused: ", v2.std.node.symbol_lexeme(sym: r.head.reason)], "")
           )
-        Accepted { value: bare_tree, diagnostics: _ } =>
-          match normalize(parse_tree: brand_tree) {
-            Rejected { diagnostics: r } =>
-              exit_failure(
-                reason: join(["normalize-refused: ", symbol_lexeme(sym: r.head.reason)], "")
+        v2.std.diagnostic.Accepted { value: bare_tree, diagnostics: _ } =>
+          match v2.compiler.normalize.normalize(parse_tree: brand_tree) {
+            v2.std.diagnostic.Rejected { diagnostics: r } =>
+              std.process.exit_failure(
+                reason: join(["normalize-refused: ", v2.std.node.symbol_lexeme(sym: r.head.reason)], "")
               )
-            Accepted { value: brand_normalized, diagnostics: _ } =>
-              match normalize(parse_tree: bare_tree) {
-                Rejected { diagnostics: r } =>
-                  exit_failure(
+            v2.std.diagnostic.Accepted { value: brand_normalized, diagnostics: _ } =>
+              match v2.compiler.normalize.normalize(parse_tree: bare_tree) {
+                v2.std.diagnostic.Rejected { diagnostics: r } =>
+                  std.process.exit_failure(
                     reason: join(
-                      ["bare-normalize-refused: ", symbol_lexeme(sym: r.head.reason)],
+                      ["bare-normalize-refused: ", v2.std.node.symbol_lexeme(sym: r.head.reason)],
                       ""
                     )
                   )
-                Accepted { value: bare_normalized, diagnostics: _ } =>
+                v2.std.diagnostic.Accepted { value: bare_normalized, diagnostics: _ } =>
                   match d1_tree_carries_where_clause(root: brand_normalized.root) {
                     false =>
-                      exit_failure(
+                      std.process.exit_failure(
                         reason: join(
                           ["brand ", d1_locus_from_root(root: brand_normalized.root)],
                           ""
@@ -220,9 +205,9 @@ fn cause_a_where_clause_survives_normalize_locus() -> ProcessExit {
                       )
                     true =>
                       match d1_tree_carries_where_clause(root: bare_normalized.root) {
-                        true => ExitSuccess
+                        true => std.process.ExitSuccess
                         false =>
-                          exit_failure(
+                          std.process.exit_failure(
                             reason: join(
                               ["bare ", d1_locus_from_root(root: bare_normalized.root)],
                               ""
@@ -238,17 +223,17 @@ fn cause_a_where_clause_survives_normalize_locus() -> ProcessExit {
 
 test fn cause_a_where_clause_survives_normalize_holds() -> Bool {
   match d1_where_reproducer_parsed() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: brand_tree, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: brand_tree, diagnostics: _ } =>
       match d1_where_bare_parsed() {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: bare_tree, diagnostics: _ } =>
-          match normalize(parse_tree: brand_tree) {
-            Rejected { diagnostics: _ } => false
-            Accepted { value: brand_normalized, diagnostics: _ } =>
-              match normalize(parse_tree: bare_tree) {
-                Rejected { diagnostics: _ } => false
-                Accepted { value: bare_normalized, diagnostics: _ } =>
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: bare_tree, diagnostics: _ } =>
+          match v2.compiler.normalize.normalize(parse_tree: brand_tree) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
+            v2.std.diagnostic.Accepted { value: brand_normalized, diagnostics: _ } =>
+              match v2.compiler.normalize.normalize(parse_tree: bare_tree) {
+                v2.std.diagnostic.Rejected { diagnostics: _ } => false
+                v2.std.diagnostic.Accepted { value: bare_normalized, diagnostics: _ } =>
                   d1_tree_carries_where_clause(root: brand_normalized.root)
                     && d1_tree_carries_where_clause(root: bare_normalized.root)
               }
@@ -267,12 +252,12 @@ test fn cause_a_cache_identity_where_normalizes_holds() -> Bool {
 
 test fn cause_a_cache_identity_where_normalizes_well_formed_holds() -> Bool {
   match d1_cache_identity_where_parsed() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } =>
-      match normalize(parse_tree: tree) {
-        Rejected { diagnostics: _ } => false
-        Accepted { value: normalized, diagnostics: _ } =>
-          well_formed(n: normalized.root)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+      match v2.compiler.normalize.normalize(parse_tree: tree) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: normalized, diagnostics: _ } =>
+          v2.std.node.well_formed(n: normalized.root)
             && d1_tree_carries_where_clause(root: normalized.root)
       }
   }

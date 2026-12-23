@@ -1,56 +1,30 @@
 module test.claim.fleet.fleet_revision_acceptance_merge_queue_witness
 
-import extdeps.github.workflow_runs { GitHubWorkflowRunId }
-import std.types { String, Bool, Int, List, CommitSha, NonEmptyStr }
-import std.contract_identity { ContractEpoch }
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_eq }
-import extdeps.github.workflow_runs {
-  WorkflowRun, WorkflowRunList, WorkflowRunStatus, WorkflowRunConclusion,
-  Completed, InProgress, Queued, Success, Failure, Cancelled, Neutral, TimedOut,
-}
-import extdeps.github.push_event { PushRefUpdate, push_ref_update_from_event_json, PushRefUpdateObserved, PushRefUpdateMemberAbsent }
-import gunbc.generated_artifact { WitnessFloorYamlArtifact, artifact_path }
-import gunbc.required_ci_contract_epoch { required_ci_contract_epoch_yaml_value }
-import gunbc.required_ci_epoch_observation { RequiredCiEpochObservation, RequiredCiEpochObserved }
-import gunbc.fleet.fleet_revision_acceptance {
-  RequiredCiAdmission, RequiredCiAdmitted, RequiredCiRefused,
-  RequiredCiMergeGroupRunAbsent, RequiredCiMergeGroupRunsTruncated, RequiredCiMergeGroupRunUnconcluded,
-  RequiredCiMergeGroupRunsNotSuccess, RequiredCiContradictoryRuns, CiContractEpochMismatch,
-  RequiredCiRunsNotEventScoped, RequiredCiRunAttemptHistoryUnestablished,
-  DefaultBranchAdmitted, DefaultBranchRefused, BranchRefIsNotTheDefaultBranch, BranchRepositoryNotThisRepository,
-  accept_required_ci_merge_group_runs, observe_default_branch_push, required_ci_refusal_message,
-  admit_fleet_revision, FleetRevisionAccepted, RequiredCiAndDefaultBranchRevisionMismatch,
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.transports.rest { RestResult, RestAnswered, RestRefused, RestResponseObserved, RestBodyRead }
-import v2.std.witness_evaluation { WitnessReturned, WitnessRefused, evaluate_in_witness_frame }
-import test.claim.rest_exchange_replay { replay_frame, fixture_for }
-import test.fixture.rest_exchange_replay_probe
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data sha_r: String = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
 
 data sha_other: String = "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2"
 
-fn epoch_match() -> RequiredCiEpochObservation {
-  RequiredCiEpochObserved { epoch: required_ci_contract_epoch_yaml_value() as ContractEpoch }
+fn epoch_match() -> gunbc.required_ci_epoch_observation.RequiredCiEpochObservation {
+  gunbc.required_ci_epoch_observation.RequiredCiEpochObserved { epoch: gunbc.required_ci_contract_epoch.required_ci_contract_epoch_yaml_value() as std.contract_identity.ContractEpoch }
 }
 
-fn push_to(ref: String, after: String) -> PushRefUpdate {
-  PushRefUpdate { ref: ref, after: after, repository_full_name: "gunb-ai/gunbc" }
+fn push_to(ref: String, after: String) -> extdeps.github.push_event.PushRefUpdate {
+  extdeps.github.push_event.PushRefUpdate { ref: ref, after: after, repository_full_name: "gunb-ai/gunbc" }
 }
 
-fn main_push(after: String) -> PushRefUpdate {
+fn main_push(after: String) -> extdeps.github.push_event.PushRefUpdate {
   push_to(ref: "refs/heads/main", after: after)
 }
 
-fn run(id: Int, event: String, head_sha: String, status: WorkflowRunStatus, conclusion: WorkflowRunConclusion?) -> WorkflowRun {
-  WorkflowRun { display_title: none,
+fn run(id: Int, event: String, head_sha: String, status: extdeps.github.workflow_runs.WorkflowRunStatus, conclusion: extdeps.github.workflow_runs.WorkflowRunConclusion?) -> extdeps.github.workflow_runs.WorkflowRun {
+  extdeps.github.workflow_runs.WorkflowRun { display_title: none,
     id: id,
     name: Present { value: "witnesses" },
-    path: Present { value: artifact_path(a: WitnessFloorYamlArtifact) },
-    head_sha: head_sha as CommitSha,
+    path: Present { value: gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.WitnessFloorYamlArtifact) },
+    head_sha: head_sha as std.types.CommitSha,
     head_branch: Present { value: "gh-readonly-queue/main/pr-1-deadbeef" },
     event: event,
     status: status,
@@ -60,125 +34,125 @@ fn run(id: Int, event: String, head_sha: String, status: WorkflowRunStatus, conc
     run_attempt: 1,
     actor: none,
     triggering_actor: none,
-    html_url: "https://github.com/gunb-ai/gunbc/actions/runs/1" as NonEmptyStr,
+    html_url: "https://github.com/gunb-ai/gunbc/actions/runs/1" as std.types.NonEmptyStr,
     created_at: "2026-09-13T00:00:00Z",
     updated_at: "2026-09-13T00:30:00Z",
     pull_requests: [],
   }
 }
 
-fn mg(id: Int, conclusion: WorkflowRunConclusion) -> WorkflowRun {
-  run(id: id, event: "merge_group", head_sha: sha_r, status: Completed, conclusion: Present { value: conclusion })
+fn mg(id: Int, conclusion: extdeps.github.workflow_runs.WorkflowRunConclusion) -> extdeps.github.workflow_runs.WorkflowRun {
+  run(id: id, event: "merge_group", head_sha: sha_r, status: extdeps.github.workflow_runs.Completed, conclusion: Present { value: conclusion })
 }
 
-fn runs(rs: List<WorkflowRun>) -> WorkflowRunList {
-  WorkflowRunList { total_count: length(rs), workflow_runs: rs }
+fn runs(rs: std.types.List<extdeps.github.workflow_runs.WorkflowRun>) -> extdeps.github.workflow_runs.WorkflowRunList {
+  extdeps.github.workflow_runs.WorkflowRunList { total_count: length(rs), workflow_runs: rs }
 }
 
-fn admits(push: PushRefUpdate, rs: WorkflowRunList) -> Bool {
-  match observe_default_branch_push(push: push, evidence: "e") {
-    DefaultBranchRefused { cause: _ } => false
-    DefaultBranchAdmitted { observed: db } =>
-      match git_object_id_from_untagged_hex(hex: push.after) {
+fn admits(push: extdeps.github.push_event.PushRefUpdate, rs: extdeps.github.workflow_runs.WorkflowRunList) -> Bool {
+  match gunbc.fleet.fleet_revision_acceptance.observe_default_branch_push(push: push, evidence: "e") {
+    gunbc.fleet.fleet_revision_acceptance.DefaultBranchRefused { cause: _ } => false
+    gunbc.fleet.fleet_revision_acceptance.DefaultBranchAdmitted { observed: db } =>
+      match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: push.after) {
         none => false
         Present { value: expected } =>
-          match accept_required_ci_merge_group_runs(revision: expected, runs: rs, observed_epoch: epoch_match()) {
-            RequiredCiRefused { cause: _ } => false
-            RequiredCiAdmitted { succeeded: ci } =>
-              match admit_fleet_revision(required_ci: ci, default_branch: db) {
-                FleetRevisionAccepted { accepted: a } => git_object_id_eq(left: a.revision, right: expected)
-                RequiredCiAndDefaultBranchRevisionMismatch { required_ci_revision: _, default_branch_revision: _ } => false
+          match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_merge_group_runs(revision: expected, runs: rs, observed_epoch: epoch_match()) {
+            gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: _ } => false
+            gunbc.fleet.fleet_revision_acceptance.RequiredCiAdmitted { succeeded: ci } =>
+              match gunbc.fleet.fleet_revision_acceptance.admit_fleet_revision(required_ci: ci, default_branch: db) {
+                gunbc.fleet.fleet_revision_acceptance.FleetRevisionAccepted { accepted: a } => extdeps.git.object_store.git_object_id_eq(left: a.revision, right: expected)
+                gunbc.fleet.fleet_revision_acceptance.RequiredCiAndDefaultBranchRevisionMismatch { required_ci_revision: _, default_branch_revision: _ } => false
               }
           }
       }
   }
 }
 
-fn revision_r() -> GitObjectId? { git_object_id_from_untagged_hex(hex: sha_r) }
+fn revision_r() -> extdeps.git.object_store.GitObjectId? { extdeps.git.object_store.git_object_id_from_untagged_hex(hex: sha_r) }
 
-fn ci_on_r(rs: WorkflowRunList) -> RequiredCiAdmission<NonEmptyStr>? {
+fn ci_on_r(rs: extdeps.github.workflow_runs.WorkflowRunList) -> gunbc.fleet.fleet_revision_acceptance.RequiredCiAdmission<std.types.NonEmptyStr>? {
   match revision_r() {
-    Present { value: r } => Present { value: accept_required_ci_merge_group_runs(revision: r, runs: rs, observed_epoch: epoch_match()) }
+    Present { value: r } => Present { value: gunbc.fleet.fleet_revision_acceptance.accept_required_ci_merge_group_runs(revision: r, runs: rs, observed_epoch: epoch_match()) }
     none => none
   }
 }
 
 test fn a_queue_push_whose_merge_group_run_succeeded_admits_the_pushed_revision() -> Bool {
-  admits(push: main_push(after: sha_r), rs: runs(rs: [mg(id: 11, conclusion: Success)]))
+  admits(push: main_push(after: sha_r), rs: runs(rs: [mg(id: 11, conclusion: extdeps.github.workflow_runs.Success)]))
 }
 
 test fn two_completed_successes_for_one_revision_admit() -> Bool {
-  admits(push: main_push(after: sha_r), rs: runs(rs: [mg(id: 11, conclusion: Success), mg(id: 12, conclusion: Success)]))
+  admits(push: main_push(after: sha_r), rs: runs(rs: [mg(id: 11, conclusion: extdeps.github.workflow_runs.Success), mg(id: 12, conclusion: extdeps.github.workflow_runs.Success)]))
 }
 
 test fn a_cancelled_run_beside_a_success_admits() -> Bool {
-  admits(push: main_push(after: sha_r), rs: runs(rs: [mg(id: 11, conclusion: Cancelled), mg(id: 12, conclusion: Success)]))
+  admits(push: main_push(after: sha_r), rs: runs(rs: [mg(id: 11, conclusion: extdeps.github.workflow_runs.Cancelled), mg(id: 12, conclusion: extdeps.github.workflow_runs.Success)]))
 }
 
 test fn a_floor_of_neutral_runs_refuses_as_unconcluded_not_not_success() -> Bool {
-  match ci_on_r(rs: runs(rs: [mg(id: 11, conclusion: Neutral)])) {
-    Present { value: RequiredCiRefused { cause: RequiredCiMergeGroupRunUnconcluded { revision: _, run_ids: ids } } } =>
-      ids == [GitHubWorkflowRunId { value: 11 }]
+  match ci_on_r(rs: runs(rs: [mg(id: 11, conclusion: extdeps.github.workflow_runs.Neutral)])) {
+    Present { value: gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiMergeGroupRunUnconcluded { revision: _, run_ids: ids } } } =>
+      ids == [extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 11 }]
     _ => false
   }
 }
 
 test fn a_neutral_run_beside_a_success_admits() -> Bool {
-  admits(push: main_push(after: sha_r), rs: runs(rs: [mg(id: 11, conclusion: Neutral), mg(id: 12, conclusion: Success)]))
+  admits(push: main_push(after: sha_r), rs: runs(rs: [mg(id: 11, conclusion: extdeps.github.workflow_runs.Neutral), mg(id: 12, conclusion: extdeps.github.workflow_runs.Success)]))
 }
 
 test fn a_success_and_a_failure_on_one_revision_refuse_carrying_both_run_ids() -> Bool {
-  match ci_on_r(rs: runs(rs: [mg(id: 11, conclusion: Success), mg(id: 12, conclusion: Failure)])) {
-    Present { value: RequiredCiRefused { cause: RequiredCiContradictoryRuns { revision: _, success_run_ids: ok, non_success_run_ids: bad } } } =>
-      ok == [GitHubWorkflowRunId { value: 11 }] && bad == [GitHubWorkflowRunId { value: 12 }]
+  match ci_on_r(rs: runs(rs: [mg(id: 11, conclusion: extdeps.github.workflow_runs.Success), mg(id: 12, conclusion: extdeps.github.workflow_runs.Failure)])) {
+    Present { value: gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiContradictoryRuns { revision: _, success_run_ids: ok, non_success_run_ids: bad } } } =>
+      ok == [extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 11 }] && bad == [extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 12 }]
     _ => false
   }
-    && !admits(push: main_push(after: sha_r), rs: runs(rs: [mg(id: 11, conclusion: Success), mg(id: 12, conclusion: Failure)]))
+    && !admits(push: main_push(after: sha_r), rs: runs(rs: [mg(id: 11, conclusion: extdeps.github.workflow_runs.Success), mg(id: 12, conclusion: extdeps.github.workflow_runs.Failure)]))
 }
 
 test fn a_failure_listed_before_a_success_is_still_a_contradiction() -> Bool {
-  match ci_on_r(rs: runs(rs: [mg(id: 12, conclusion: TimedOut), mg(id: 11, conclusion: Success)])) {
-    Present { value: RequiredCiRefused { cause: RequiredCiContradictoryRuns { revision: _, success_run_ids: ok, non_success_run_ids: bad } } } =>
-      ok == [GitHubWorkflowRunId { value: 11 }] && bad == [GitHubWorkflowRunId { value: 12 }]
+  match ci_on_r(rs: runs(rs: [mg(id: 12, conclusion: extdeps.github.workflow_runs.TimedOut), mg(id: 11, conclusion: extdeps.github.workflow_runs.Success)])) {
+    Present { value: gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiContradictoryRuns { revision: _, success_run_ids: ok, non_success_run_ids: bad } } } =>
+      ok == [extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 11 }] && bad == [extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 12 }]
     _ => false
   }
 }
 
 test fn only_failed_merge_group_runs_refuse_as_not_success() -> Bool {
-  match ci_on_r(rs: runs(rs: [mg(id: 12, conclusion: Failure)])) {
-    Present { value: RequiredCiRefused { cause: RequiredCiMergeGroupRunsNotSuccess { revision: _, run_ids: ids } } } => ids == [GitHubWorkflowRunId { value: 12 }]
+  match ci_on_r(rs: runs(rs: [mg(id: 12, conclusion: extdeps.github.workflow_runs.Failure)])) {
+    Present { value: gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiMergeGroupRunsNotSuccess { revision: _, run_ids: ids } } } => ids == [extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 12 }]
     _ => false
   }
 }
 
 test fn a_push_with_no_merge_group_run_refuses_as_absent() -> Bool {
   match ci_on_r(rs: runs(rs: [])) {
-    Present { value: RequiredCiRefused { cause: RequiredCiMergeGroupRunAbsent { revision: _ } } } => true
+    Present { value: gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiMergeGroupRunAbsent { revision: _ } } } => true
     _ => false
   }
     && !admits(push: main_push(after: sha_r), rs: runs(rs: []))
 }
 
 test fn a_pull_request_run_offered_for_the_revision_is_not_a_merge_group_run() -> Bool {
-  match ci_on_r(rs: runs(rs: [run(id: 13, event: "pull_request", head_sha: sha_r, status: Completed, conclusion: Present { value: Success })])) {
-    Present { value: RequiredCiRefused { cause: RequiredCiRunsNotEventScoped { run_ids: ids } } } => ids == [GitHubWorkflowRunId { value: 13 }]
+  match ci_on_r(rs: runs(rs: [run(id: 13, event: "pull_request", head_sha: sha_r, status: extdeps.github.workflow_runs.Completed, conclusion: Present { value: extdeps.github.workflow_runs.Success })])) {
+    Present { value: gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiRunsNotEventScoped { run_ids: ids } } } => ids == [extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 13 }]
     _ => false
   }
 }
 
 test fn a_qualifying_success_beside_a_push_run_refuses_as_an_unscoped_read() -> Bool {
   match ci_on_r(rs: runs(rs: [
-    mg(id: 11, conclusion: Success),
-    run(id: 21, event: "push", head_sha: sha_r, status: Completed, conclusion: Present { value: Failure }),
+    mg(id: 11, conclusion: extdeps.github.workflow_runs.Success),
+    run(id: 21, event: "push", head_sha: sha_r, status: extdeps.github.workflow_runs.Completed, conclusion: Present { value: extdeps.github.workflow_runs.Failure }),
   ])) {
-    Present { value: RequiredCiRefused { cause: RequiredCiRunsNotEventScoped { run_ids: ids } } } => ids == [GitHubWorkflowRunId { value: 21 }]
+    Present { value: gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiRunsNotEventScoped { run_ids: ids } } } => ids == [extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 21 }]
     _ => false
   }
 }
 
-fn mg_attempt(id: Int, attempt: Int, conclusion: WorkflowRunConclusion) -> WorkflowRun {
+fn mg_attempt(id: Int, attempt: Int, conclusion: extdeps.github.workflow_runs.WorkflowRunConclusion) -> extdeps.github.workflow_runs.WorkflowRun {
   let r = mg(id: id, conclusion: conclusion)
-  WorkflowRun { display_title: none,
+  extdeps.github.workflow_runs.WorkflowRun { display_title: none,
     id: r.id, name: r.name, path: r.path, head_sha: r.head_sha, head_branch: r.head_branch,
     event: r.event, status: r.status, conclusion: r.conclusion, workflow_id: r.workflow_id,
     run_number: r.run_number, run_attempt: attempt, actor: r.actor, triggering_actor: r.triggering_actor,
@@ -187,51 +161,51 @@ fn mg_attempt(id: Int, attempt: Int, conclusion: WorkflowRunConclusion) -> Workf
 }
 
 test fn a_rerun_success_whose_earlier_attempt_is_unobserved_refuses() -> Bool {
-  match ci_on_r(rs: runs(rs: [mg_attempt(id: 11, attempt: 2, conclusion: Success)])) {
-    Present { value: RequiredCiRefused { cause: RequiredCiRunAttemptHistoryUnestablished { revision: _, run_ids: ids } } } => ids == [GitHubWorkflowRunId { value: 11 }]
+  match ci_on_r(rs: runs(rs: [mg_attempt(id: 11, attempt: 2, conclusion: extdeps.github.workflow_runs.Success)])) {
+    Present { value: gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiRunAttemptHistoryUnestablished { revision: _, run_ids: ids } } } => ids == [extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 11 }]
     _ => false
   }
-    && !admits(push: main_push(after: sha_r), rs: runs(rs: [mg_attempt(id: 11, attempt: 2, conclusion: Success)]))
+    && !admits(push: main_push(after: sha_r), rs: runs(rs: [mg_attempt(id: 11, attempt: 2, conclusion: extdeps.github.workflow_runs.Success)]))
 }
 
 test fn a_later_cancelled_attempt_is_judged_before_non_verdicts_are_dropped() -> Bool {
-  match ci_on_r(rs: runs(rs: [mg(id: 12, conclusion: Success), mg_attempt(id: 11, attempt: 2, conclusion: Cancelled)])) {
-    Present { value: RequiredCiRefused { cause: RequiredCiRunAttemptHistoryUnestablished { revision: _, run_ids: ids } } } => ids == [GitHubWorkflowRunId { value: 11 }]
+  match ci_on_r(rs: runs(rs: [mg(id: 12, conclusion: extdeps.github.workflow_runs.Success), mg_attempt(id: 11, attempt: 2, conclusion: extdeps.github.workflow_runs.Cancelled)])) {
+    Present { value: gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiRunAttemptHistoryUnestablished { revision: _, run_ids: ids } } } => ids == [extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 11 }]
     _ => false
   }
 }
 
 test fn a_merge_group_success_on_another_revision_does_not_admit_this_push() -> Bool {
-  !admits(push: main_push(after: sha_r), rs: runs(rs: [run(id: 14, event: "merge_group", head_sha: sha_other, status: Completed, conclusion: Present { value: Success })]))
+  !admits(push: main_push(after: sha_r), rs: runs(rs: [run(id: 14, event: "merge_group", head_sha: sha_other, status: extdeps.github.workflow_runs.Completed, conclusion: Present { value: extdeps.github.workflow_runs.Success })]))
 }
 
 test fn a_run_of_another_workflow_is_not_the_floor() -> Bool {
-  let other = WorkflowRun { display_title: none,
+  let other = extdeps.github.workflow_runs.WorkflowRun { display_title: none,
     id: 15, name: Present { value: "fleet-converge" }, path: Present { value: ".github/workflows/fleet-converge.yml" },
-    head_sha: sha_r as CommitSha, head_branch: none, event: "merge_group", status: Completed,
-    conclusion: Present { value: Success }, workflow_id: 1, run_number: 1, run_attempt: 1, actor: none,
-    triggering_actor: none, html_url: "https://github.com/gunb-ai/gunbc/actions/runs/15" as NonEmptyStr,
+    head_sha: sha_r as std.types.CommitSha, head_branch: none, event: "merge_group", status: extdeps.github.workflow_runs.Completed,
+    conclusion: Present { value: extdeps.github.workflow_runs.Success }, workflow_id: 1, run_number: 1, run_attempt: 1, actor: none,
+    triggering_actor: none, html_url: "https://github.com/gunb-ai/gunbc/actions/runs/15" as std.types.NonEmptyStr,
     created_at: "2026-09-13T00:00:00Z", updated_at: "2026-09-13T00:00:00Z", pull_requests: [],
   }
   match ci_on_r(rs: runs(rs: [other])) {
-    Present { value: RequiredCiRefused { cause: RequiredCiMergeGroupRunAbsent { revision: _ } } } => true
+    Present { value: gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiMergeGroupRunAbsent { revision: _ } } } => true
     _ => false
   }
 }
 
 test fn merge_group_runs_with_no_verdict_refuse_as_unconcluded() -> Bool {
   match ci_on_r(rs: runs(rs: [
-    run(id: 16, event: "merge_group", head_sha: sha_r, status: InProgress, conclusion: none),
-    mg(id: 17, conclusion: Cancelled),
+    run(id: 16, event: "merge_group", head_sha: sha_r, status: extdeps.github.workflow_runs.InProgress, conclusion: none),
+    mg(id: 17, conclusion: extdeps.github.workflow_runs.Cancelled),
   ])) {
-    Present { value: RequiredCiRefused { cause: RequiredCiMergeGroupRunUnconcluded { revision: _, run_ids: ids } } } => ids == [GitHubWorkflowRunId { value: 16 }, GitHubWorkflowRunId { value: 17 }]
+    Present { value: gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiMergeGroupRunUnconcluded { revision: _, run_ids: ids } } } => ids == [extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 16 }, extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 17 }]
     _ => false
   }
 }
 
 test fn a_truncated_run_page_refuses_before_judging() -> Bool {
-  match ci_on_r(rs: WorkflowRunList { total_count: 101, workflow_runs: [mg(id: 11, conclusion: Success)] }) {
-    Present { value: RequiredCiRefused { cause: RequiredCiMergeGroupRunsTruncated { observed: o, total: t } } } => o == 1 && t == 101
+  match ci_on_r(rs: (extdeps.github.workflow_runs.WorkflowRunList { total_count: 101, workflow_runs: [mg(id: 11, conclusion: extdeps.github.workflow_runs.Success)] })) {
+    Present { value: gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiMergeGroupRunsTruncated { observed: o, total: t } } } => o == 1 && t == 101
     _ => false
   }
 }
@@ -239,12 +213,12 @@ test fn a_truncated_run_page_refuses_before_judging() -> Bool {
 test fn a_merge_group_success_under_another_contract_epoch_refuses_as_that_epoch() -> Bool {
   match revision_r() {
     Present { value: r } =>
-      match accept_required_ci_merge_group_runs(
+      match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_merge_group_runs(
         revision: r,
-        runs: runs(rs: [mg(id: 11, conclusion: Success)]),
-        observed_epoch: RequiredCiEpochObserved { epoch: "epoch-that-is-not-required" as ContractEpoch },
+        runs: runs(rs: [mg(id: 11, conclusion: extdeps.github.workflow_runs.Success)]),
+        observed_epoch: (gunbc.required_ci_epoch_observation.RequiredCiEpochObserved { epoch: "epoch-that-is-not-required" as std.contract_identity.ContractEpoch }),
       ) {
-        RequiredCiRefused { cause: CiContractEpochMismatch { observed: o, required: _ } } => o == "epoch-that-is-not-required"
+        gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: gunbc.fleet.fleet_revision_acceptance.CiContractEpochMismatch { observed: o, required: _ } } => o == "epoch-that-is-not-required"
         _ => false
       }
     none => false
@@ -252,42 +226,42 @@ test fn a_merge_group_success_under_another_contract_epoch_refuses_as_that_epoch
 }
 
 test fn a_merge_group_success_with_a_push_to_another_ref_refuses_on_the_branch_fact() -> Bool {
-  match observe_default_branch_push(push: push_to(ref: "refs/heads/gh-readonly-queue/main/pr-1-deadbeef", after: sha_r), evidence: "e") {
-    DefaultBranchRefused { cause: BranchRefIsNotTheDefaultBranch { observed: o, required: q } } =>
+  match gunbc.fleet.fleet_revision_acceptance.observe_default_branch_push(push: push_to(ref: "refs/heads/gh-readonly-queue/main/pr-1-deadbeef", after: sha_r), evidence: "e") {
+    gunbc.fleet.fleet_revision_acceptance.DefaultBranchRefused { cause: gunbc.fleet.fleet_revision_acceptance.BranchRefIsNotTheDefaultBranch { observed: o, required: q } } =>
       o == "refs/heads/gh-readonly-queue/main/pr-1-deadbeef" && q == "refs/heads/main"
     _ => false
   }
-    && !admits(push: push_to(ref: "refs/heads/gh-readonly-queue/main/pr-1-deadbeef", after: sha_r), rs: runs(rs: [mg(id: 11, conclusion: Success)]))
+    && !admits(push: push_to(ref: "refs/heads/gh-readonly-queue/main/pr-1-deadbeef", after: sha_r), rs: runs(rs: [mg(id: 11, conclusion: extdeps.github.workflow_runs.Success)]))
 }
 
 test fn a_bare_branch_name_in_ref_is_not_the_default_branch_ref() -> Bool {
-  match observe_default_branch_push(push: push_to(ref: "main", after: sha_r), evidence: "e") {
-    DefaultBranchRefused { cause: BranchRefIsNotTheDefaultBranch { observed: _, required: _ } } => true
+  match gunbc.fleet.fleet_revision_acceptance.observe_default_branch_push(push: push_to(ref: "main", after: sha_r), evidence: "e") {
+    gunbc.fleet.fleet_revision_acceptance.DefaultBranchRefused { cause: gunbc.fleet.fleet_revision_acceptance.BranchRefIsNotTheDefaultBranch { observed: _, required: _ } } => true
     _ => false
   }
 }
 
 test fn a_push_in_another_repository_refuses() -> Bool {
-  match observe_default_branch_push(
-    push: PushRefUpdate { ref: "refs/heads/main", after: sha_r, repository_full_name: "someone/fork" },
+  match gunbc.fleet.fleet_revision_acceptance.observe_default_branch_push(
+    push: (extdeps.github.push_event.PushRefUpdate { ref: "refs/heads/main", after: sha_r, repository_full_name: "someone/fork" }),
     evidence: "e",
   ) {
-    DefaultBranchRefused { cause: BranchRepositoryNotThisRepository { observed: o, required: _ } } => o == "someone/fork"
+    gunbc.fleet.fleet_revision_acceptance.DefaultBranchRefused { cause: gunbc.fleet.fleet_revision_acceptance.BranchRepositoryNotThisRepository { observed: o, required: _ } } => o == "someone/fork"
     _ => false
   }
 }
 
 test fn the_push_payload_decodes_ref_after_and_repository() -> Bool {
-  match push_ref_update_from_event_json(text: "{\"ref\":\"refs/heads/main\",\"before\":\"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"after\":\"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"repository\":{\"full_name\":\"gunb-ai/gunbc\"}}") {
-    PushRefUpdateObserved { update: u } =>
+  match extdeps.github.push_event.push_ref_update_from_event_json(text: "{\"ref\":\"refs/heads/main\",\"before\":\"b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2\",\"after\":\"a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1\",\"repository\":{\"full_name\":\"gunb-ai/gunbc\"}}") {
+    extdeps.github.push_event.PushRefUpdateObserved { update: u } =>
       u.ref == "refs/heads/main" && u.after == sha_r && u.repository_full_name == "gunb-ai/gunbc"
     _ => false
   }
 }
 
 test fn a_push_payload_without_after_refuses_naming_the_member() -> Bool {
-  match push_ref_update_from_event_json(text: "{\"ref\":\"refs/heads/main\",\"repository\":{\"full_name\":\"gunb-ai/gunbc\"}}") {
-    PushRefUpdateMemberAbsent { member: m } => m == "after"
+  match extdeps.github.push_event.push_ref_update_from_event_json(text: "{\"ref\":\"refs/heads/main\",\"repository\":{\"full_name\":\"gunb-ai/gunbc\"}}") {
+    extdeps.github.push_event.PushRefUpdateMemberAbsent { member: m } => m == "after"
     _ => false
   }
 }
@@ -295,9 +269,9 @@ test fn a_push_payload_without_after_refuses_naming_the_member() -> Bool {
 test fn the_absent_unconcluded_and_unscoped_refusals_claim_only_what_they_establish() -> Bool {
   match revision_r() {
     Present { value: r } => {
-      let absent = required_ci_refusal_message(cause: RequiredCiMergeGroupRunAbsent { revision: r })
-      let unconcluded = required_ci_refusal_message(cause: RequiredCiMergeGroupRunUnconcluded { revision: r, run_ids: [GitHubWorkflowRunId { value: 16 }] })
-      let unscoped = required_ci_refusal_message(cause: RequiredCiRunsNotEventScoped { run_ids: [GitHubWorkflowRunId { value: 21 }] })
+      let absent = gunbc.fleet.fleet_revision_acceptance.required_ci_refusal_message(cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiMergeGroupRunAbsent { revision: r })
+      let unconcluded = gunbc.fleet.fleet_revision_acceptance.required_ci_refusal_message(cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiMergeGroupRunUnconcluded { revision: r, run_ids: [extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 16 }] })
+      let unscoped = gunbc.fleet.fleet_revision_acceptance.required_ci_refusal_message(cause: gunbc.fleet.fleet_revision_acceptance.RequiredCiRunsNotEventScoped { run_ids: [extdeps.github.workflow_runs.GitHubWorkflowRunId { value: 21 }] })
       contains(absent, "in the complete queried result; this producer cannot establish the required CI proposition")
         && !contains(absent, "queue")
         && !contains(absent, "bypass")
@@ -316,28 +290,28 @@ data live_a8d4_merge_group_runs_body: String = "{\"total_count\":1,\"workflow_ru
 data live_a8d4_revision: String = "a8d4fdeb1c2c971fcf9b17614d80e75c63f07d50"
 
 test fn the_live_merge_group_run_list_decoded_from_the_wire_admits_its_revision() -> Bool {
-  match evaluate_in_witness_frame(
-    frame: replay_frame(fixtures: [fixture_for(
+  match v2.std.witness_evaluation.evaluate_in_witness_frame(
+    frame: test.claim.rest_exchange_replay.replay_frame(fixtures: [test.claim.rest_exchange_replay.fixture_for(
       operation: "WorkflowRunsPage",
-      observation: RestResponseObserved { status: 200, body: RestBodyRead { body: live_a8d4_merge_group_runs_body } }
+      observation: (extdeps.transports.rest.RestResponseObserved { status: 200, body: (extdeps.transports.rest.RestBodyRead { body: live_a8d4_merge_group_runs_body }) })
     )]),
     subject: fn(_scope) {
-      match test.RestReplay.WorkflowRunsPage() {
-        RestAnswered { answer } =>
-          match git_object_id_from_untagged_hex(hex: live_a8d4_revision) {
+      match test.fixture.rest_exchange_replay_probe.test.RestReplay.WorkflowRunsPage() {
+        extdeps.transports.rest.RestAnswered { answer } =>
+          match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: live_a8d4_revision) {
             Present { value: r } =>
-              match accept_required_ci_merge_group_runs(revision: r, runs: answer.runs, observed_epoch: epoch_match()) {
-                RequiredCiAdmitted { succeeded: _ } => true
-                RequiredCiRefused { cause: _ } => false
+              match gunbc.fleet.fleet_revision_acceptance.accept_required_ci_merge_group_runs(revision: r, runs: answer.runs, observed_epoch: epoch_match()) {
+                gunbc.fleet.fleet_revision_acceptance.RequiredCiAdmitted { succeeded: _ } => true
+                gunbc.fleet.fleet_revision_acceptance.RequiredCiRefused { cause: _ } => false
               }
             none => false
           }
-        RestRefused { refusal: _ } => false
+        extdeps.transports.rest.RestRefused { refusal: _ } => false
       }
     }
   ) {
-    WitnessReturned { value } => value
-    WitnessRefused { diagnostic: _ } => false
+    v2.std.witness_evaluation.WitnessReturned { value } => value
+    v2.std.witness_evaluation.WitnessRefused { diagnostic: _ } => false
     WitnessInterrupted { at: _, route: _, state: _ } => false
   }
 }

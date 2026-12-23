@@ -1,50 +1,41 @@
 module gunbc.build_cache.build_cache_endpoint_path
 
-import std.types { String, NonEmptyStr, Bool }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import gunbc.build_cache.build_cache_instance {
-  BuildCacheInstance, ProcessIdentity, EndpointObservationUnavailableReason,
-  unavailable_reason_detail,
-}
-import extdeps.cache.sccache { SccacheServerTcpPort, SccacheServerUnixSocket }
-import extdeps.exec.command { ArgvCommand }
-import extdeps.tools.gnu_coreutils { rm_force_command }
 
-data build_cache_endpoint_path_scope_disposition: ConstructionMechanism = SingleAuthority
+data build_cache_endpoint_path_scope_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
 type EndpointPathState
   = EndpointPathAbsent
-  | EndpointListening { owner: ProcessIdentity }
-  | EndpointStaleSocket { detail: NonEmptyStr }
-  | EndpointPathConflict { detail: NonEmptyStr }
-  | EndpointPathObservationUnavailable { reason: EndpointObservationUnavailableReason }
+  | EndpointListening { owner: gunbc.build_cache.build_cache_instance.ProcessIdentity }
+  | EndpointStaleSocket { detail: std.types.NonEmptyStr }
+  | EndpointPathConflict { detail: std.types.NonEmptyStr }
+  | EndpointPathObservationUnavailable { reason: gunbc.build_cache.build_cache_instance.EndpointObservationUnavailableReason }
 
 type ObservationCurrency
-  = ObservationCurrent { observed_at_boot: NonEmptyStr }
-  | ObservationStale { detail: NonEmptyStr }
-  | ObservationCurrencyUnknown { detail: NonEmptyStr }
+  = ObservationCurrent { observed_at_boot: std.types.NonEmptyStr }
+  | ObservationStale { detail: std.types.NonEmptyStr }
+  | ObservationCurrencyUnknown { detail: std.types.NonEmptyStr }
 
 type StaleSocketUnlinkRefusal
   = PathAlreadyAbsent
-  | PathIsNotASocket { detail: NonEmptyStr }
-  | ListenerPresent { owner: ProcessIdentity }
-  | PathStateUnavailable { detail: NonEmptyStr }
-  | ObservationNotCurrent { detail: NonEmptyStr }
-  | EndpointHasNoSocketPath { detail: NonEmptyStr }
+  | PathIsNotASocket { detail: std.types.NonEmptyStr }
+  | ListenerPresent { owner: gunbc.build_cache.build_cache_instance.ProcessIdentity }
+  | PathStateUnavailable { detail: std.types.NonEmptyStr }
+  | ObservationNotCurrent { detail: std.types.NonEmptyStr }
+  | EndpointHasNoSocketPath { detail: std.types.NonEmptyStr }
 
 type StaleSocketUnlinkAdmission
   = StaleSocketUnlinkAdmitted {
-      instance: BuildCacheInstance
-      stale_detail: NonEmptyStr
-      observed_at_boot: NonEmptyStr
+      instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance
+      stale_detail: std.types.NonEmptyStr
+      observed_at_boot: std.types.NonEmptyStr
     }
   | StaleSocketUnlinkRefused {
-      instance: BuildCacheInstance
+      instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance
       reason: StaleSocketUnlinkRefusal
     }
 
 fn admit_stale_socket_unlink(
-  instance: BuildCacheInstance,
+  instance: gunbc.build_cache.build_cache_instance.BuildCacheInstance,
   observed: EndpointPathState,
   currency: ObservationCurrency,
 ) -> StaleSocketUnlinkAdmission {
@@ -58,20 +49,20 @@ fn admit_stale_socket_unlink(
     EndpointPathObservationUnavailable { reason: r } =>
       StaleSocketUnlinkRefused {
         instance: instance,
-        reason: PathStateUnavailable { detail: unavailable_reason_detail(reason: r) },
+        reason: PathStateUnavailable { detail: gunbc.build_cache.build_cache_instance.unavailable_reason_detail(reason: r) },
       }
     EndpointStaleSocket { detail: d } =>
       match currency {
         ObservationCurrent { observed_at_boot: b } =>
           match instance.endpoint {
-            SccacheServerTcpPort { port: _ } =>
+            extdeps.cache.sccache.SccacheServerTcpPort { port: _ } =>
               StaleSocketUnlinkRefused {
                 instance: instance,
                 reason: EndpointHasNoSocketPath {
-                  detail: "this instance's endpoint is a TCP port, which names no filesystem path, so a stale unix socket is not a state it can be in" as NonEmptyStr,
+                  detail: "this instance's endpoint is a TCP port, which names no filesystem path, so a stale unix socket is not a state it can be in" as std.types.NonEmptyStr,
                 },
               }
-            SccacheServerUnixSocket { path: _ } =>
+            extdeps.cache.sccache.SccacheServerUnixSocket { path: _ } =>
               StaleSocketUnlinkAdmitted {
                 instance: instance,
                 stale_detail: d,
@@ -93,16 +84,16 @@ fn admit_stale_socket_unlink(
 }
 
 type StaleSocketUnlinkOutcome
-  = StaleSocketUnlinkCommandReady { command: ArgvCommand }
-  | StaleSocketUnlinkCommandRefused { reason: NonEmptyStr }
+  = StaleSocketUnlinkCommandReady { command: extdeps.exec.command.ArgvCommand }
+  | StaleSocketUnlinkCommandRefused { reason: std.types.NonEmptyStr }
 
-fn unlink_refusal_detail(reason: StaleSocketUnlinkRefusal) -> NonEmptyStr {
+fn unlink_refusal_detail(reason: StaleSocketUnlinkRefusal) -> std.types.NonEmptyStr {
   match reason {
     PathAlreadyAbsent =>
-      "endpoint path is already absent; there is nothing to unlink and a unit start needs no precondition here" as NonEmptyStr
+      "endpoint path is already absent; there is nothing to unlink and a unit start needs no precondition here" as std.types.NonEmptyStr
     PathIsNotASocket { detail: d } => d
     ListenerPresent { owner: _ } =>
-      "a listener holds this endpoint; unlinking would sever a live server's socket and leave it unreachable while it keeps running" as NonEmptyStr
+      "a listener holds this endpoint; unlinking would sever a live server's socket and leave it unreachable while it keeps running" as std.types.NonEmptyStr
     PathStateUnavailable { detail: d } => d
     ObservationNotCurrent { detail: d } => d
     EndpointHasNoSocketPath { detail: d } => d
@@ -115,13 +106,13 @@ fn stale_socket_unlink_command(admission: StaleSocketUnlinkAdmission) -> StaleSo
       StaleSocketUnlinkCommandRefused { reason: unlink_refusal_detail(reason: r) }
     StaleSocketUnlinkAdmitted { instance: i, stale_detail: _, observed_at_boot: _ } =>
       match i.endpoint {
-        SccacheServerUnixSocket { path: p } =>
+        extdeps.cache.sccache.SccacheServerUnixSocket { path: p } =>
           StaleSocketUnlinkCommandReady {
-            command: rm_force_command(path: p as String),
+            command: extdeps.tools.gnu_coreutils.rm_force_command(path: p as String),
           }
-        SccacheServerTcpPort { port: _ } =>
+        extdeps.cache.sccache.SccacheServerTcpPort { port: _ } =>
           StaleSocketUnlinkCommandRefused {
-            reason: "admitted unlink over a TCP endpoint, which names no path; admit_stale_socket_unlink refuses this at admission, so reaching it here means an admitted value was hand-written rather than derived" as NonEmptyStr,
+            reason: "admitted unlink over a TCP endpoint, which names no path; admit_stale_socket_unlink refuses this at admission, so reaching it here means an admitted value was hand-written rather than derived" as std.types.NonEmptyStr,
           }
       }
   }
@@ -138,8 +129,8 @@ fn unconditional_unlink_sketch(observed: EndpointPathState) -> Bool {
 }
 
 type StaleSocketUnlinkOutcomeFold<R> {
-  ready: fn(ArgvCommand) -> R
-  refused: fn(NonEmptyStr) -> R
+  ready: fn(extdeps.exec.command.ArgvCommand) -> R
+  refused: fn(std.types.NonEmptyStr) -> R
 }
 
 fn stale_socket_unlink_outcome_fold<R>(

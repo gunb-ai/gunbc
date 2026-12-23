@@ -1,71 +1,41 @@
 module gunbc.srv3.srv3_seeded_install_media_artifact
 
-import gunbc.host_command_binding { LocalCommandHost, CreationNotRequested }
 
-import extdeps.provisioning.ubuntu_install_media {
-  noble_numbat_2404_3_live_server_arm64,
-}
-import gunbc.provisioning.install_media_store {
-  InstallMediaStore, InstallMediaStoreReading, InstallMediaStoreReady, InstallMediaStoreUnready,
-  install_media_store, install_media_install_path, install_media_parent_directory,
-}
-import gunbc.host_state_root { host_state_tree }
-import extdeps.provisioning.ubuntu_seeded_install_media {
-  UbuntuSeededInstallMediaBuildInput,
-  ubuntu_seeded_install_media_default_nocloud_dir,
-  ubuntu_seeded_install_media_grub_kernel_cmdline,
-}
-import gunbc.os_install { srv3_ubuntu_autoinstall_on_iso }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
-import gunbc.os_install_emit { autoinstall_user_data, AutoinstallUserData, AutoinstallUserDataRendered, AutoinstallUserDataRefused }
-import gunbc.provisioning.seeded_install_media_policy { seeded_install_media_pinned_dates, seeded_install_media_builder_revision }
-import gunbc.provisioning.seeded_install_media_publish {
-  HostArtifactsDirectory,
-  SeededImagePublication,
-  SeededImagePublicationRefused,
-  SeededImageResolution,
-  SeededImageUnobservable,
-  SeededImageWriteBoundary,
-  publish_seeded_image,
-  resolve_seeded_image,
-}
-import std.types { List, NonEmptyStr, String }
-import extdeps.firmware.kernel_cmdline { KernelCmdlineArg }
 
-data srv3_seeded_nocloud_dir_on_iso: NonEmptyStr = ubuntu_seeded_install_media_default_nocloud_dir(
-  hostname: operator_host_srv3,
+data srv3_seeded_nocloud_dir_on_iso: std.types.NonEmptyStr = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_default_nocloud_dir(
+  hostname: gunbc.fleet.fleet_host_identity.operator_host_srv3,
 )
 
-data srv3_seeded_grub_kernel_cmdline: List<KernelCmdlineArg> = ubuntu_seeded_install_media_grub_kernel_cmdline(
+data srv3_seeded_grub_kernel_cmdline: std.types.List<extdeps.firmware.kernel_cmdline.KernelCmdlineArg> = extdeps.provisioning.ubuntu_seeded_install_media.ubuntu_seeded_install_media_grub_kernel_cmdline(
   nocloud_dir: srv3_seeded_nocloud_dir_on_iso,
 )
 
-data srv3_seeded_install_media_image_stem: NonEmptyStr = "ubuntu-24.04.3-live-server-srv3-seeded"
+data srv3_seeded_install_media_image_stem: std.types.NonEmptyStr = "ubuntu-24.04.3-live-server-srv3-seeded"
 
-fn srv3_seeded_install_media_input_for(user_data_body: NonEmptyStr) -> UbuntuSeededInstallMediaBuildInput {
-  UbuntuSeededInstallMediaBuildInput {
-    stock_artifact: noble_numbat_2404_3_live_server_arm64,
+fn srv3_seeded_install_media_input_for(user_data_body: std.types.NonEmptyStr) -> extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+  extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput {
+    stock_artifact: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64,
     nocloud_dir_on_iso: srv3_seeded_nocloud_dir_on_iso,
     user_data_body: user_data_body,
     seed_files: [],
     seed_artifacts: [],
     grub_kernel_cmdline: srv3_seeded_grub_kernel_cmdline,
     volume_id: "UBUNTU_SEEDED",
-    pinned_dates: seeded_install_media_pinned_dates,
+    pinned_dates: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_pinned_dates,
     image_stem: srv3_seeded_install_media_image_stem,
-    builder_revision: seeded_install_media_builder_revision,
+    builder_revision: gunbc.provisioning.seeded_install_media_policy.seeded_install_media_builder_revision,
   }
 }
 
 type Srv3SeededInstallMedia
-  = Srv3SeededInstallMediaDerived { input: UbuntuSeededInstallMediaBuildInput }
+  = Srv3SeededInstallMediaDerived { input: extdeps.provisioning.ubuntu_seeded_install_media.UbuntuSeededInstallMediaBuildInput }
   | Srv3SeededInstallMediaRefused { reason: String }
 
 fn srv3_seeded_install_media_derivation() -> Srv3SeededInstallMedia {
-  match autoinstall_user_data(payload: srv3_ubuntu_autoinstall_on_iso) {
-    AutoinstallUserDataRefused { reason: r } => Srv3SeededInstallMediaRefused { reason: r }
-    AutoinstallUserDataRendered { content: body } =>
-      Srv3SeededInstallMediaDerived { input: srv3_seeded_install_media_input_for(user_data_body: body as NonEmptyStr) }
+  match gunbc.os_install_emit.autoinstall_user_data(payload: gunbc.os_install.srv3_ubuntu_autoinstall_on_iso) {
+    gunbc.os_install_emit.AutoinstallUserDataRefused { reason: r } => Srv3SeededInstallMediaRefused { reason: r }
+    gunbc.os_install_emit.AutoinstallUserDataRendered { content: body } =>
+      Srv3SeededInstallMediaDerived { input: srv3_seeded_install_media_input_for(user_data_body: body as std.types.NonEmptyStr) }
   }
 }
 
@@ -75,35 +45,35 @@ fn srv3_seeded_install_media_refusal_text(reason: String) -> String {
   concat("the srv3 seeded image has no derivation: ", reason)
 }
 
-fn srv3_seeded_install_media_publish() -> SeededImagePublication {
+fn srv3_seeded_install_media_publish() -> gunbc.provisioning.seeded_install_media_publish.SeededImagePublication {
   match srv3_seeded_install_media {
     Srv3SeededInstallMediaRefused { reason: r } =>
-      SeededImagePublicationRefused { reason: srv3_seeded_install_media_refusal_text(reason: r), work: CreationNotRequested }
+      gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: srv3_seeded_install_media_refusal_text(reason: r), work: gunbc.host_command_binding.CreationNotRequested }
     Srv3SeededInstallMediaDerived { input: i } =>
-      match install_media_store(tree: host_state_tree()) {
-        InstallMediaStoreUnready { detail: d } =>
-          SeededImagePublicationRefused { reason: concat("the install media store refused to open: ", d), work: CreationNotRequested }
-        InstallMediaStoreReady { store: s } =>
-          publish_seeded_image(
-            host: LocalCommandHost,
+      match gunbc.provisioning.install_media_store.install_media_store(tree: gunbc.host_state_root.host_state_tree()) {
+        gunbc.provisioning.install_media_store.InstallMediaStoreUnready { detail: d } =>
+          gunbc.provisioning.seeded_install_media_publish.SeededImagePublicationRefused { reason: concat("the install media store refused to open: ", d), work: gunbc.host_command_binding.CreationNotRequested }
+        gunbc.provisioning.install_media_store.InstallMediaStoreReady { store: s } =>
+          gunbc.provisioning.seeded_install_media_publish.publish_seeded_image(
+            host: gunbc.host_command_binding.LocalCommandHost,
             input: i,
-            stock_path: install_media_install_path(store: s, artifact: noble_numbat_2404_3_live_server_arm64),
-            boundary: HostArtifactsDirectory { dir: install_media_parent_directory(store: s) },
+            stock_path: gunbc.provisioning.install_media_store.install_media_install_path(store: s, artifact: extdeps.provisioning.ubuntu_install_media.noble_numbat_2404_3_live_server_arm64),
+            boundary: gunbc.provisioning.seeded_install_media_publish.HostArtifactsDirectory { dir: gunbc.provisioning.install_media_store.install_media_parent_directory(store: s) },
           )
       }
   }
 }
 
-fn srv3_seeded_install_media_resolve() -> SeededImageResolution {
+fn srv3_seeded_install_media_resolve() -> gunbc.provisioning.seeded_install_media_publish.SeededImageResolution {
   match srv3_seeded_install_media {
     Srv3SeededInstallMediaRefused { reason: r } =>
-      SeededImageUnobservable { reason: srv3_seeded_install_media_refusal_text(reason: r) }
+      gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: srv3_seeded_install_media_refusal_text(reason: r) }
     Srv3SeededInstallMediaDerived { input: i } =>
-      match install_media_store(tree: host_state_tree()) {
-        InstallMediaStoreUnready { detail: d } =>
-          SeededImageUnobservable { reason: concat("the install media store refused to open: ", d) }
-        InstallMediaStoreReady { store: s } =>
-          resolve_seeded_image(host: LocalCommandHost, input: i, dir: install_media_parent_directory(store: s))
+      match gunbc.provisioning.install_media_store.install_media_store(tree: gunbc.host_state_root.host_state_tree()) {
+        gunbc.provisioning.install_media_store.InstallMediaStoreUnready { detail: d } =>
+          gunbc.provisioning.seeded_install_media_publish.SeededImageUnobservable { reason: concat("the install media store refused to open: ", d) }
+        gunbc.provisioning.install_media_store.InstallMediaStoreReady { store: s } =>
+          gunbc.provisioning.seeded_install_media_publish.resolve_seeded_image(host: gunbc.host_command_binding.LocalCommandHost, input: i, dir: gunbc.provisioning.install_media_store.install_media_parent_directory(store: s))
       }
   }
 }

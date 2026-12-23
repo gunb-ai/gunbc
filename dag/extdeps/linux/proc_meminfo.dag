@@ -1,36 +1,30 @@
 module extdeps.linux.proc_meminfo
 
-import std.types { NonEmptyStr, String, Bool, Int }
-import std.types { List }
-import std.measure { Kibibyte, kibibyte }
-import std.algebra { trim }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man7.org/linux/man-pages/man5/proc.5.html#/proc/meminfo"
   }
 }
 
 type MemoryMetric {
-  key: NonEmptyStr
-  value: Kibibyte
+  key: std.types.NonEmptyStr
+  value: std.measure.Kibibyte
 }
 
 type ProcMeminfo {
-  mem_total: Kibibyte
-  mem_free: Kibibyte
-  mem_available: Kibibyte
-  buffers: Kibibyte
-  cached: Kibibyte
-  swap_total: Kibibyte
-  swap_free: Kibibyte
-  all_metrics: List<MemoryMetric>
+  mem_total: std.measure.Kibibyte
+  mem_free: std.measure.Kibibyte
+  mem_available: std.measure.Kibibyte
+  buffers: std.measure.Kibibyte
+  cached: std.measure.Kibibyte
+  swap_total: std.measure.Kibibyte
+  swap_free: std.measure.Kibibyte
+  all_metrics: std.types.List<MemoryMetric>
 }
 
-data meminfo_field_names: List<NonEmptyStr> = [
+data meminfo_field_names: std.types.List<std.types.NonEmptyStr> = [
   "MemTotal",
   "MemFree",
   "MemAvailable",
@@ -42,12 +36,12 @@ data meminfo_field_names: List<NonEmptyStr> = [
 
 type MeminfoRead
   = MeminfoParsed { meminfo: ProcMeminfo }
-  | MeminfoFieldAbsent { field: NonEmptyStr }
+  | MeminfoFieldAbsent { field: std.types.NonEmptyStr }
 
 data meminfo_kibibyte_unit: String = "kB"
 
 fn meminfo_line_metric(line: String) -> MemoryMetric? {
-  let tokens = filter(split(s: line, delimiter: " "), t => trim(s: t) != "")
+  let tokens = filter(split(s: line, delimiter: " "), t => std.algebra.trim(s: t) != "")
   if count(tokens) != 3 {
     none
   } else {
@@ -64,13 +58,13 @@ fn meminfo_line_metric(line: String) -> MemoryMetric? {
               match first(tokens |> skip(n: 2)) {
                 Absent => none
                 Present { value: unit } =>
-                  if trim(s: unit) != meminfo_kibibyte_unit {
+                  if std.algebra.trim(s: unit) != meminfo_kibibyte_unit {
                     none
                   } else {
-                    match parse_int(s: trim(s: raw)) {
+                    match parse_int(s: std.algebra.trim(s: raw)) {
                       Absent => none
                       Present { value: n } =>
-                        if key == "" || n < 0 { none } else { Present { value: MemoryMetric { key: key as NonEmptyStr, value: kibibyte(count: n) } } }
+                        if key == "" || n < 0 { none } else { Present { value: MemoryMetric { key: key as std.types.NonEmptyStr, value: std.measure.kibibyte(count: n) } } }
                     }
                   }
               }
@@ -80,7 +74,7 @@ fn meminfo_line_metric(line: String) -> MemoryMetric? {
   }
 }
 
-fn meminfo_metrics(text: String) -> List<MemoryMetric> {
+fn meminfo_metrics(text: String) -> std.types.List<MemoryMetric> {
   fold(split(s: text, delimiter: "\n"), init: [], f: (acc, line) =>
     match meminfo_line_metric(line: line) {
       Absent => acc
@@ -88,7 +82,7 @@ fn meminfo_metrics(text: String) -> List<MemoryMetric> {
     })
 }
 
-fn meminfo_metric_named(metrics: List<MemoryMetric>, name: NonEmptyStr) -> Kibibyte? {
+fn meminfo_metric_named(metrics: std.types.List<MemoryMetric>, name: std.types.NonEmptyStr) -> std.measure.Kibibyte? {
   match first(filter(metrics, m => (m.key as String) == (name as String))) {
     Absent => none
     Present { value: m } => Present { value: m.value }
@@ -97,26 +91,26 @@ fn meminfo_metric_named(metrics: List<MemoryMetric>, name: NonEmptyStr) -> Kibib
 
 fn parse_proc_meminfo(text: String) -> MeminfoRead {
   let metrics = meminfo_metrics(text: text)
-  match meminfo_metric_named(metrics: metrics, name: "MemTotal" as NonEmptyStr) {
-    Absent => MeminfoFieldAbsent { field: "MemTotal" as NonEmptyStr }
+  match meminfo_metric_named(metrics: metrics, name: "MemTotal" as std.types.NonEmptyStr) {
+    Absent => MeminfoFieldAbsent { field: "MemTotal" as std.types.NonEmptyStr }
     Present { value: mem_total } =>
-      match meminfo_metric_named(metrics: metrics, name: "MemFree" as NonEmptyStr) {
-        Absent => MeminfoFieldAbsent { field: "MemFree" as NonEmptyStr }
+      match meminfo_metric_named(metrics: metrics, name: "MemFree" as std.types.NonEmptyStr) {
+        Absent => MeminfoFieldAbsent { field: "MemFree" as std.types.NonEmptyStr }
         Present { value: mem_free } =>
-          match meminfo_metric_named(metrics: metrics, name: "MemAvailable" as NonEmptyStr) {
-            Absent => MeminfoFieldAbsent { field: "MemAvailable" as NonEmptyStr }
+          match meminfo_metric_named(metrics: metrics, name: "MemAvailable" as std.types.NonEmptyStr) {
+            Absent => MeminfoFieldAbsent { field: "MemAvailable" as std.types.NonEmptyStr }
             Present { value: mem_available } =>
-              match meminfo_metric_named(metrics: metrics, name: "Buffers" as NonEmptyStr) {
-                Absent => MeminfoFieldAbsent { field: "Buffers" as NonEmptyStr }
+              match meminfo_metric_named(metrics: metrics, name: "Buffers" as std.types.NonEmptyStr) {
+                Absent => MeminfoFieldAbsent { field: "Buffers" as std.types.NonEmptyStr }
                 Present { value: buffers } =>
-                  match meminfo_metric_named(metrics: metrics, name: "Cached" as NonEmptyStr) {
-                    Absent => MeminfoFieldAbsent { field: "Cached" as NonEmptyStr }
+                  match meminfo_metric_named(metrics: metrics, name: "Cached" as std.types.NonEmptyStr) {
+                    Absent => MeminfoFieldAbsent { field: "Cached" as std.types.NonEmptyStr }
                     Present { value: cached } =>
-                      match meminfo_metric_named(metrics: metrics, name: "SwapTotal" as NonEmptyStr) {
-                        Absent => MeminfoFieldAbsent { field: "SwapTotal" as NonEmptyStr }
+                      match meminfo_metric_named(metrics: metrics, name: "SwapTotal" as std.types.NonEmptyStr) {
+                        Absent => MeminfoFieldAbsent { field: "SwapTotal" as std.types.NonEmptyStr }
                         Present { value: swap_total } =>
-                          match meminfo_metric_named(metrics: metrics, name: "SwapFree" as NonEmptyStr) {
-                            Absent => MeminfoFieldAbsent { field: "SwapFree" as NonEmptyStr }
+                          match meminfo_metric_named(metrics: metrics, name: "SwapFree" as std.types.NonEmptyStr) {
+                            Absent => MeminfoFieldAbsent { field: "SwapFree" as std.types.NonEmptyStr }
                             Present { value: swap_free } =>
                               MeminfoParsed {
                                 meminfo: ProcMeminfo {

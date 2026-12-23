@@ -1,46 +1,39 @@
 module extdeps.dns.domain_name
 
-import std.unicode.scalar { ascii_lowercase }
-import std.types { NonEmptyStr, String, List, Bool, Int, brand }
-import std.error_primitives { Result, Ok, Err }
 
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import std.algebra { collection_concat_shape, list_push, zip_eq }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc1035"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.dns.domain_name",
       decl_name: "DnsLabel",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-data rfc1123_host_name_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data rfc1123_host_name_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc1123#section-2.1"
   }
 }
 
-type DnsLabel = NonEmptyStr where brand("DnsLabel")
+type DnsLabel = std.types.NonEmptyStr where brand("DnsLabel")
 
-data empty_dns_labels: List<DnsLabel> = []
+data empty_dns_labels: std.types.List<DnsLabel> = []
 
 type DomainName {
-  labels: List<DnsLabel>
+  labels: std.types.List<DnsLabel>
 }
 
 type NameQualification =
@@ -84,7 +77,7 @@ fn fold_dns_case_string_at(s: String, i: Int, acc: String) -> String {
     acc
   } else {
     let ch = char_at(s, i)
-    fold_dns_case_string_at(s: s, i: i + 1, acc: concat(acc, ascii_lowercase(s: ch)))
+    fold_dns_case_string_at(s: s, i: i + 1, acc: concat(acc, std.unicode.scalar.ascii_lowercase(s: ch)))
   }
 }
 
@@ -105,29 +98,29 @@ fn label_has_invalid_ldh_at(s: String, i: Int, len: Int) -> Bool {
   }
 }
 
-fn parse_dns_label_raw(raw: String) -> Result<DnsLabel, DomainNameParseError> {
+fn parse_dns_label_raw(raw: String) -> std.error_primitives.Result<DnsLabel, DomainNameParseError> {
   let folded = fold_dns_case_string(s: raw)
   let len = string_length(s: folded)
   if len == 0 {
-    Err { value: EmptyName }
+    std.error_primitives.Err { value: EmptyName }
   } else if len > 63 {
-    Err { value: LabelTooLong }
+    std.error_primitives.Err { value: LabelTooLong }
   } else {
     let first_cp = code_point_int(ch: char_at(folded, 0))
     let last_cp = code_point_int(ch: char_at(folded, len - 1))
     if !is_ldh_leading_code_point(cp: first_cp) {
-      Err { value: BadLabelChar }
+      std.error_primitives.Err { value: BadLabelChar }
     } else if !is_ldh_trailing_code_point(cp: last_cp) {
-      Err { value: EdgeHyphen }
+      std.error_primitives.Err { value: EdgeHyphen }
     } else if label_has_invalid_ldh_at(s: folded, i: 0, len: len) {
-      Err { value: BadLabelChar }
+      std.error_primitives.Err { value: BadLabelChar }
     } else {
-      Ok { value: folded as DnsLabel }
+      std.error_primitives.Ok { value: folded as DnsLabel }
     }
   }
 }
 
-fn domain_name_wire_octet_count(labels: List<DnsLabel>) -> Int {
+fn domain_name_wire_octet_count(labels: std.types.List<DnsLabel>) -> Int {
   fold(
     labels,
     init: 1,
@@ -135,41 +128,42 @@ fn domain_name_wire_octet_count(labels: List<DnsLabel>) -> Int {
   )
 }
 
-fn parse_dns_label_list(segments: List<String>) -> Result<List<DnsLabel>, DomainNameParseError> {
+fn parse_dns_label_list(segments: std.types.List<String>) -> std.error_primitives.Result<std.types.List<DnsLabel>, DomainNameParseError> {
+  let initial: std.error_primitives.Result<std.types.List<DnsLabel>, DomainNameParseError> = std.error_primitives.Ok { value: empty_dns_labels }
   fold(
     segments,
-    init: Ok { value: empty_dns_labels },
+    init: initial,
     f: (acc, seg) =>
       match acc {
-        Err { value: e } => Err { value: e }
-        Ok { value: labels } =>
+        std.error_primitives.Err { value: e } => std.error_primitives.Err { value: e }
+        std.error_primitives.Ok { value: labels } =>
           if seg == "" {
-            Err { value: EmptyName }
+            std.error_primitives.Err { value: EmptyName }
           } else {
             match parse_dns_label_raw(raw: seg) {
-              Err { value: e } => Err { value: e }
-              Ok { value: label } => Ok { value: labels |> list_push(label) }
+              std.error_primitives.Err { value: e } => std.error_primitives.Err { value: e }
+              std.error_primitives.Ok { value: label } => std.error_primitives.Ok { value: labels |> list_push(label) }
             }
           }
       },
   )
 }
 
-fn parse_host_name(raw: String) -> Result<HostName, DomainNameParseError> {
+fn parse_host_name(raw: String) -> std.error_primitives.Result<HostName, DomainNameParseError> {
   if raw == "" {
-    Err { value: EmptyName }
+    std.error_primitives.Err { value: EmptyName }
   } else if ends_with(s: raw, suffix: ".") {
     let body = substring(s: raw, start: 0, end: string_length(s: raw) - 1)
     if body == "" {
-      Err { value: EmptyName }
+      std.error_primitives.Err { value: EmptyName }
     } else {
       match parse_dns_label_list(segments: body |> split(delimiter: ".")) {
-        Err { value: e } => Err { value: e }
-        Ok { value: labels } =>
+        std.error_primitives.Err { value: e } => std.error_primitives.Err { value: e }
+        std.error_primitives.Ok { value: labels } =>
           if domain_name_wire_octet_count(labels: labels) > 255 {
-            Err { value: NameTooLong }
+            std.error_primitives.Err { value: NameTooLong }
           } else {
-            Ok {
+            std.error_primitives.Ok {
               value: HostName {
                 name: DomainName { labels: labels },
                 qualification: FullyQualified,
@@ -180,12 +174,12 @@ fn parse_host_name(raw: String) -> Result<HostName, DomainNameParseError> {
     }
   } else {
     match parse_dns_label_list(segments: raw |> split(delimiter: ".")) {
-      Err { value: e } => Err { value: e }
-      Ok { value: labels } =>
+      std.error_primitives.Err { value: e } => std.error_primitives.Err { value: e }
+      std.error_primitives.Ok { value: labels } =>
         if domain_name_wire_octet_count(labels: labels) > 255 {
-          Err { value: NameTooLong }
+          std.error_primitives.Err { value: NameTooLong }
         } else {
-          Ok {
+          std.error_primitives.Ok {
             value: HostName {
               name: DomainName { labels: labels },
               qualification: PartiallyQualified,
@@ -245,7 +239,7 @@ fn dns_label_eq(a: DnsLabel, b: DnsLabel) -> Bool {
 }
 
 fn domain_name_eq(a: DomainName, b: DomainName) -> Bool {
-  zip_eq(a: a.labels, b: b.labels, eq: dns_label_eq)
+  std.algebra.zip_eq(a: a.labels, b: b.labels, eq: dns_label_eq)
 }
 
 fn name_qualification_eq(a: NameQualification, b: NameQualification) -> Bool {

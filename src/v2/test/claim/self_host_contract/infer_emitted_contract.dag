@@ -1,31 +1,25 @@
 module v2.test.claim.self_host_contract.infer_emitted_contract
 
-import v2.compiler.infer { inferred_facts_witness_for_node, InferredTree }
-import v2.compiler.refinement_discharge { infer_and_discharge }
-import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { Node, TypeNode, ComputationNode, Conj, Value, node_synthetic }
-import v2.std.witness { Holds, Violates }
-import v2.test.lens_common.infer_fixture { claim_resolved_tree_without_declarations }
 
-fn ifc_value_node() -> Node {
-  node_synthetic(kind: ComputationNode { behavior: Value }, children: [])
+fn ifc_value_node() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value }, children: [])
 }
 
-fn ifc_foreign_node() -> Node {
-  node_synthetic(kind: TypeNode { connective: Conj }, children: [])
+fn ifc_foreign_node() -> v2.std.node.Node {
+  v2.std.node.node_synthetic(kind: v2.std.node.TypeNode { connective: v2.std.node.Conj }, children: [])
 }
 
-fn ifc_facts_held(tree: InferredTree, node: Node) -> Bool {
-  match inferred_facts_witness_for_node(tree: tree, node: node) {
-    Holds { value: _ } => true
-    Violates { diagnostic: _ } => false
+fn ifc_facts_held(tree: v2.compiler.inferred_tree.InferredTree, node: v2.std.node.Node) -> Bool {
+  match v2.compiler.infer.inferred_facts_witness_for_node(tree: tree, node: node) {
+    v2.std.witness.Holds { value: _ } => true
+    v2.std.witness.Violates { diagnostic: _ } => false
   }
 }
 
 fn infer_emitted_contract_holds(inject_fault: Bool) -> Bool {
-  match infer_and_discharge(tree: claim_resolved_tree_without_declarations(root: ifc_value_node())) {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: tree, diagnostics: _ } => {
+  match v2.compiler.refinement_discharge.infer_and_discharge(tree: v2.test.lens_common.infer_fixture.claim_resolved_tree_without_declarations(root: ifc_value_node())) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } => {
       let foreign_held = ifc_facts_held(tree: tree, node: ifc_foreign_node())
       if inject_fault {
         foreign_held

@@ -1,31 +1,8 @@
 module gunbc.site.element.field_list
 
-import std.types { Bool, Int, List, String }
-import std.markup { Fragment, Attribute, attr }
-import gunbc.site.markup { el_attrs, txt }
-import gunbc.roadmap.roadmap_issue_status { IssueDisplayStatus, issue_display_status_label }
-import gunbc.design.material { BuildRule, StaticRule, ResponseRule, MediaRule, SelfResponse, OnHover, OnFocusVisible, respond_fast, CssDecl, decl }
-import gunbc.design.scale { scale_var, scale_pair, scale_border, height_control, space_0, space_1, space_2, space_3, space_4, space_6, space_8, radius_999, border_2 }
-import gunbc.site.element.tokens {
-  radius_element, height_button_small, height_field_row, field_label_max,
-  field_label_gap, field_avatar,
-}
-import gunbc.site.element.palette { palette_var, palette_action_ink_var, SlotTextDim, SlotAction, SlotHover }
-import gunbc.site.element.text { element_text_decls, ElementBody, ElementLabel }
-import gunbc.site.element.status_chip { status_chip }
-import gunbc.site.element.build_meter { CompactWorkSummary, build_meter }
-import gunbc.site.element.touch_target { touch_target_rule, touch_target_decls, TouchTargetBox, TouchTargetInlineLink }
-import extdeps.languages.css.media_queries { coarse_pointer }
-import extdeps.languages.css.selectors { ClassSelector, RawSelector }
-import extdeps.languages.css.properties {
-  AlignItems, Background, Border, FlexDirection, JustifyContent, BorderRadius, Color, Cursor, Display, Flex, FontFamily, FontSize,
-  Gap, GridTemplateColumns, Height, LineHeight, ListStyle, Margin, MarginLeft, MaxWidth, MinHeight, MinWidth,
-  Outline, Overflow, Padding, Position, TextAlign, TextDecoration, TextOverflow, WhiteSpace, Width,
-  RawProperty,
-}
 
 type FieldPerson {
-  face: Fragment
+  face: std.markup.Fragment
   identity: String
   full: String?
 }
@@ -42,12 +19,12 @@ type FieldDisclosureOpen
 
 type FieldValue
   = FieldText { text: String, full: String? }
-  | FieldLinks { links: List<FieldLink>, unlinked: List<String> }
-  | FieldAction { text: String, attributes: List<Attribute> }
+  | FieldLinks { links: std.types.List<FieldLink>, unlinked: std.types.List<String> }
+  | FieldAction { text: String, attributes: std.types.List<std.markup.Attribute> }
   | FieldIdentity { person: FieldPerson }
-  | FieldStatusControl { status: IssueDisplayStatus, detail: List<Fragment> }
-  | FieldIdentityControl { person: FieldPerson, action: String, editor: List<Fragment> }
-  | FieldWork { summary: CompactWorkSummary, link_attributes: List<Attribute> }
+  | FieldStatusControl { status: gunbc.roadmap.roadmap_issue_status.IssueDisplayStatus, detail: std.types.List<std.markup.Fragment> }
+  | FieldIdentityControl { person: FieldPerson, action: String, editor: std.types.List<std.markup.Fragment> }
+  | FieldWork { summary: gunbc.site.element.build_meter.CompactWorkSummary, link_attributes: std.types.List<std.markup.Attribute> }
   | FieldAbsent { reason: String }
 
 type FieldRow {
@@ -56,7 +33,7 @@ type FieldRow {
 }
 
 type FieldList {
-  rows: List<FieldRow>
+  rows: std.types.List<FieldRow>
 }
 
 data field_list_class: String = "el-field-list"
@@ -105,103 +82,103 @@ fn field_full_or(full: String?, text: String) -> String {
   }
 }
 
-fn field_assistive(text: String) -> Fragment {
-  el_attrs("span", [attr(name: "class", value: field_list_assistive_class)], [txt(text)])
+fn field_assistive(text: String) -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("span", [std.markup.attr(name: "class", value: field_list_assistive_class)], [gunbc.site.markup.txt(text)])
 }
 
-fn field_text_attributes(title: String, focusable: Bool) -> List<Attribute> {
-  concat([attr(name: "class", value: field_list_text_class), attr(name: "title", value: title)], if focusable { [attr(name: "tabindex", value: "0")] } else { [] })
+fn field_text_attributes(title: String, focusable: Bool) -> std.types.List<std.markup.Attribute> {
+  concat([std.markup.attr(name: "class", value: field_list_text_class), std.markup.attr(name: "title", value: title)], if focusable { [std.markup.attr(name: "tabindex", value: "0")] } else { [] })
 }
 
-fn field_text_line(text: String, full: String?, focusable: Bool) -> Fragment {
+fn field_text_line(text: String, full: String?, focusable: Bool) -> std.markup.Fragment {
   match full {
-    Absent => el_attrs("span", field_text_attributes(title: text, focusable: focusable), [txt(text)])
+    Absent => gunbc.site.markup.el_attrs("span", field_text_attributes(title: text, focusable: focusable), [gunbc.site.markup.txt(text)])
     Present { value: f } =>
       if f == text {
-        el_attrs("span", field_text_attributes(title: text, focusable: focusable), [txt(text)])
+        gunbc.site.markup.el_attrs("span", field_text_attributes(title: text, focusable: focusable), [gunbc.site.markup.txt(text)])
       } else {
-        el_attrs("span", field_text_attributes(title: f, focusable: focusable), [
-          el_attrs("span", [attr(name: "aria-hidden", value: "true")], [txt(text)]),
+        gunbc.site.markup.el_attrs("span", field_text_attributes(title: f, focusable: focusable), [
+          gunbc.site.markup.el_attrs("span", [std.markup.attr(name: "aria-hidden", value: "true")], [gunbc.site.markup.txt(text)]),
           field_assistive(text: f),
         ])
       }
   }
 }
 
-fn field_link_node(link: FieldLink) -> Fragment {
-  el_attrs("a", [
-    attr(name: "class", value: field_list_link_class),
-    attr(name: "href", value: link.href),
-    attr(name: "title", value: field_full_or(full: link.full, text: link.text)),
-  ], [txt(link.text)])
+fn field_link_node(link: FieldLink) -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("a", [
+    std.markup.attr(name: "class", value: field_list_link_class),
+    std.markup.attr(name: "href", value: link.href),
+    std.markup.attr(name: "title", value: field_full_or(full: link.full, text: link.text)),
+  ], [gunbc.site.markup.txt(link.text)])
 }
 
-fn field_links_title(links: List<FieldLink>, unlinked: List<String>) -> String {
+fn field_links_title(links: std.types.List<FieldLink>, unlinked: std.types.List<String>) -> String {
   join(concat(map(links, l => field_full_or(full: l.full, text: l.text)), unlinked), ", ")
 }
 
-fn field_links_nodes(links: List<FieldLink>, unlinked: List<String>) -> List<Fragment> {
-  let parts = concat(map(links, l => field_link_node(link: l)), map(unlinked, u => txt(u)))
-  fold(parts, init: [] as List<Fragment>, f: (acc, p) => if count(acc) == 0 { [p] } else { concat(acc, [txt(", "), p]) })
+fn field_links_nodes(links: std.types.List<FieldLink>, unlinked: std.types.List<String>) -> std.types.List<std.markup.Fragment> {
+  let parts = concat(map(links, l => field_link_node(link: l)), map(unlinked, u => gunbc.site.markup.txt(u)))
+  fold(parts, init: [] as std.types.List<std.markup.Fragment>, f: (acc, p) => if count(acc) == 0 { [p] } else { concat(acc, [gunbc.site.markup.txt(", "), p]) })
 }
 
-fn field_person_nodes(person: FieldPerson, focusable: Bool) -> List<Fragment> {
+fn field_person_nodes(person: FieldPerson, focusable: Bool) -> std.types.List<std.markup.Fragment> {
   [
-    el_attrs("span", [attr(name: "class", value: field_list_face_class), attr(name: "aria-hidden", value: "true")], [person.face]),
+    gunbc.site.markup.el_attrs("span", [std.markup.attr(name: "class", value: field_list_face_class), std.markup.attr(name: "aria-hidden", value: "true")], [person.face]),
     field_text_line(text: person.identity, full: person.full, focusable: focusable),
   ]
 }
 
-fn field_disclosure(opens: FieldDisclosureOpen, summary_attributes: List<Attribute>, summary: List<Fragment>, panel: List<Fragment>) -> Fragment {
-  el_attrs("details", [
-    attr(name: "class", value: field_list_disclosure_class),
-    attr(name: field_list_open_attribute, value: field_open_key(opens: opens)),
+fn field_disclosure(opens: FieldDisclosureOpen, summary_attributes: std.types.List<std.markup.Attribute>, summary: std.types.List<std.markup.Fragment>, panel: std.types.List<std.markup.Fragment>) -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("details", [
+    std.markup.attr(name: "class", value: field_list_disclosure_class),
+    std.markup.attr(name: field_list_open_attribute, value: field_open_key(opens: opens)),
   ], [
-    el_attrs("summary", concat([attr(name: "class", value: field_list_summary_class)], summary_attributes), summary),
-    el_attrs("div", [attr(name: "class", value: field_list_panel_class)], panel),
+    gunbc.site.markup.el_attrs("summary", concat([std.markup.attr(name: "class", value: field_list_summary_class)], summary_attributes), summary),
+    gunbc.site.markup.el_attrs("div", [std.markup.attr(name: "class", value: field_list_panel_class)], panel),
   ])
 }
 
-fn field_value_nodes(value: FieldValue) -> List<Fragment> {
+fn field_value_nodes(value: FieldValue) -> std.types.List<std.markup.Fragment> {
   match value {
     FieldText { text, full } => [field_text_line(text: text, full: full, focusable: true)]
     FieldLinks { links, unlinked } => [
-      el_attrs("span", [attr(name: "class", value: field_list_text_class), attr(name: "title", value: field_links_title(links: links, unlinked: unlinked))], field_links_nodes(links: links, unlinked: unlinked)),
+      gunbc.site.markup.el_attrs("span", [std.markup.attr(name: "class", value: field_list_text_class), std.markup.attr(name: "title", value: field_links_title(links: links, unlinked: unlinked))], field_links_nodes(links: links, unlinked: unlinked)),
     ]
     FieldAction { text, attributes } => [
-      el_attrs("button", concat([
-        attr(name: "class", value: field_list_action_class),
-        attr(name: "type", value: "button"),
-        attr(name: "title", value: text),
-      ], attributes), [txt(text)]),
+      gunbc.site.markup.el_attrs("button", concat([
+        std.markup.attr(name: "class", value: field_list_action_class),
+        std.markup.attr(name: "type", value: "button"),
+        std.markup.attr(name: "title", value: text),
+      ], attributes), [gunbc.site.markup.txt(text)]),
     ]
-    FieldIdentity { person } => [el_attrs("span", [attr(name: "class", value: field_list_person_class)], field_person_nodes(person: person, focusable: true))]
+    FieldIdentity { person } => [gunbc.site.markup.el_attrs("span", [std.markup.attr(name: "class", value: field_list_person_class)], field_person_nodes(person: person, focusable: true))]
     FieldStatusControl { status, detail } =>
-      [field_disclosure(opens: FieldOpensBelow, summary_attributes: [attr(name: "title", value: issue_display_status_label(status: status))], summary: [status_chip(status: status)], panel: detail)]
+      [field_disclosure(opens: FieldOpensBelow, summary_attributes: [std.markup.attr(name: "title", value: gunbc.roadmap.roadmap_issue_status.issue_display_status_label(status: status))], summary: [gunbc.site.element.status_chip.status_chip(status: status)], panel: detail)]
     FieldIdentityControl { person, action, editor } =>
-      [field_disclosure(opens: FieldOpensInPlace, summary_attributes: [attr(name: "aria-label", value: join([action, ": ", field_full_or(full: person.full, text: person.identity)], ""))], summary: field_person_nodes(person: person, focusable: false), panel: editor)]
-    FieldWork { summary, link_attributes } => [build_meter(summary: summary, link_attributes: link_attributes)]
+      [field_disclosure(opens: FieldOpensInPlace, summary_attributes: [std.markup.attr(name: "aria-label", value: join([action, ": ", field_full_or(full: person.full, text: person.identity)], ""))], summary: field_person_nodes(person: person, focusable: false), panel: editor)]
+    FieldWork { summary, link_attributes } => [gunbc.site.element.build_meter.build_meter(summary: summary, link_attributes: link_attributes)]
     FieldAbsent { reason } => [
-      el_attrs("span", [attr(name: "class", value: join([field_list_text_class, " ", field_list_absent_class], "")), attr(name: "title", value: reason)], [
-        el_attrs("span", [attr(name: "aria-hidden", value: "true")], [txt(field_list_absent_mark)]),
+      gunbc.site.markup.el_attrs("span", [std.markup.attr(name: "class", value: join([field_list_text_class, " ", field_list_absent_class], "")), std.markup.attr(name: "title", value: reason)], [
+        gunbc.site.markup.el_attrs("span", [std.markup.attr(name: "aria-hidden", value: "true")], [gunbc.site.markup.txt(field_list_absent_mark)]),
         field_assistive(text: reason),
       ]),
     ]
   }
 }
 
-fn field_row(row: FieldRow) -> Fragment {
-  el_attrs("div", [
-    attr(name: "class", value: field_list_row_class),
-    attr(name: field_list_value_attribute, value: field_value_key(value: row.value)),
+fn field_row(row: FieldRow) -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("div", [
+    std.markup.attr(name: "class", value: field_list_row_class),
+    std.markup.attr(name: field_list_value_attribute, value: field_value_key(value: row.value)),
   ], [
-    el_attrs("dt", [attr(name: "class", value: field_list_label_class)], [txt(row.label)]),
-    el_attrs("dd", [attr(name: "class", value: field_list_value_class)], field_value_nodes(value: row.value)),
+    gunbc.site.markup.el_attrs("dt", [std.markup.attr(name: "class", value: field_list_label_class)], [gunbc.site.markup.txt(row.label)]),
+    gunbc.site.markup.el_attrs("dd", [std.markup.attr(name: "class", value: field_list_value_class)], field_value_nodes(value: row.value)),
   ])
 }
 
-fn field_list(input: FieldList) -> Fragment {
-  el_attrs("dl", [attr(name: "class", value: field_list_class)], map(input.rows, r => field_row(row: r)))
+fn field_list(input: FieldList) -> std.markup.Fragment {
+  gunbc.site.markup.el_attrs("dl", [std.markup.attr(name: "class", value: field_list_class)], map(input.rows, r => field_row(row: r)))
 }
 
 fn field_selector(class_name: String) -> String {
@@ -213,153 +190,153 @@ fn field_negative(t: String) -> String {
 }
 
 fn field_label_column() -> String {
-  scale_var(t: field_label_max)
+  gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.field_label_max)
 }
 
-fn field_single_line_decls() -> List<CssDecl> {
+fn field_single_line_decls() -> std.types.List<gunbc.design.material.CssDecl> {
   [
-    decl(prop: Display, value: "block"),
-    decl(prop: Position, value: "relative"),
-    decl(prop: MinWidth, value: scale_var(t: space_0)),
-    decl(prop: Overflow, value: "hidden"),
-    decl(prop: TextOverflow, value: "ellipsis"),
-    decl(prop: WhiteSpace, value: "nowrap"),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "block"),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.Position, value: "relative"),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinWidth, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.Overflow, value: "hidden"),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.TextOverflow, value: "ellipsis"),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.WhiteSpace, value: "nowrap"),
   ]
 }
 
-fn field_focus_rule(class_name: String) -> BuildRule {
-  ResponseRule { subject: ClassSelector { name: class_name }, shape: SelfResponse, trigger: OnFocusVisible, transition_props: "outline-color", timing: respond_fast, base_decls: [], response_decls: [
-    decl(prop: Outline, value: scale_border(w: border_2, color_var: palette_var(slot: SlotAction))),
-    decl(prop: RawProperty { name: "outline-offset" }, value: scale_var(t: space_2)),
+fn field_focus_rule(class_name: String) -> gunbc.design.material.BuildRule {
+  gunbc.design.material.ResponseRule { subject: extdeps.languages.css.selectors.ClassSelector { name: class_name }, shape: gunbc.design.material.SelfResponse, trigger: gunbc.design.material.OnFocusVisible, transition_props: "outline-color", timing: gunbc.design.material.respond_fast, base_decls: [], response_decls: [
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.Outline, value: gunbc.design.scale.scale_border(w: gunbc.design.scale.border_2, color_var: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotAction))),
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.RawProperty { name: "outline-offset" }, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_2)),
   ] }
 }
 
-fn field_touch_pitch_rule(class_name: String) -> BuildRule {
-  MediaRule { condition: coarse_pointer, selector: ClassSelector { name: class_name }, decls: [
-    decl(prop: MinHeight, value: scale_var(t: height_control)),
+fn field_touch_pitch_rule(class_name: String) -> gunbc.design.material.BuildRule {
+  gunbc.design.material.MediaRule { condition: extdeps.languages.css.media_queries.coarse_pointer, selector: extdeps.languages.css.selectors.ClassSelector { name: class_name }, decls: [
+    gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinHeight, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.height_control)),
   ] }
 }
 
-fn field_list_rules() -> List<BuildRule> {
+fn field_list_rules() -> std.types.List<gunbc.design.material.BuildRule> {
   [
-    StaticRule { selector: ClassSelector { name: field_list_class }, decls: [
-      decl(prop: Display, value: "grid"),
-      decl(prop: GridTemplateColumns, value: join([field_label_column(), " minmax(0, 1fr)"], "")),
-      decl(prop: RawProperty { name: "column-gap" }, value: scale_var(t: field_label_gap)),
-      decl(prop: Margin, value: scale_var(t: space_0)),
-      decl(prop: Padding, value: scale_var(t: space_0)),
-      decl(prop: MinWidth, value: scale_var(t: space_0)),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: field_list_class }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "grid"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.GridTemplateColumns, value: join([field_label_column(), " minmax(0, 1fr)"], "")),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.RawProperty { name: "column-gap" }, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.field_label_gap)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Margin, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinWidth, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
     ] },
-    StaticRule { selector: ClassSelector { name: field_list_row_class }, decls: [
-      decl(prop: Display, value: "grid"),
-      decl(prop: RawProperty { name: "grid-column" }, value: "1 / -1"),
-      decl(prop: GridTemplateColumns, value: "subgrid"),
-      decl(prop: AlignItems, value: "start"),
-      decl(prop: MinHeight, value: scale_var(t: height_field_row)),
-      decl(prop: MinWidth, value: scale_var(t: space_0)),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: field_list_row_class }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "grid"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.RawProperty { name: "grid-column" }, value: "1 / -1"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.GridTemplateColumns, value: "subgrid"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.AlignItems, value: "start"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinHeight, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.height_field_row)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinWidth, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
     ] },
-    StaticRule { selector: ClassSelector { name: field_list_label_class }, decls: concat(element_text_decls(role: ElementLabel), [
-      decl(prop: Margin, value: scale_var(t: space_0)),
-      decl(prop: MinWidth, value: scale_var(t: space_0)),
-      decl(prop: Display, value: "flex"),
-      decl(prop: AlignItems, value: "center"),
-      decl(prop: MinHeight, value: scale_var(t: height_field_row)),
-      decl(prop: MaxWidth, value: scale_var(t: field_label_max)),
-      decl(prop: WhiteSpace, value: "nowrap"),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: field_list_label_class }, decls: concat(gunbc.site.element.text.element_text_decls(role: gunbc.site.element.text.ElementLabel), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Margin, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinWidth, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "flex"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.AlignItems, value: "center"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinHeight, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.height_field_row)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MaxWidth, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.field_label_max)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.WhiteSpace, value: "nowrap"),
     ]) },
-    StaticRule { selector: ClassSelector { name: field_list_value_class }, decls: concat(element_text_decls(role: ElementBody), [
-      decl(prop: Margin, value: scale_var(t: space_0)),
-      decl(prop: MinWidth, value: scale_var(t: space_0)),
-      decl(prop: Display, value: "flex"),
-      decl(prop: FlexDirection, value: "column"),
-      decl(prop: JustifyContent, value: "center"),
-      decl(prop: MinHeight, value: scale_var(t: height_field_row)),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: field_list_value_class }, decls: concat(gunbc.site.element.text.element_text_decls(role: gunbc.site.element.text.ElementBody), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Margin, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinWidth, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "flex"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.FlexDirection, value: "column"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.JustifyContent, value: "center"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinHeight, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.height_field_row)),
     ]) },
-    StaticRule { selector: ClassSelector { name: field_list_text_class }, decls: field_single_line_decls() },
-    StaticRule { selector: RawSelector { text: join([field_selector(class_name: field_list_text_class), ":focus-within"], "") }, decls: [
-      decl(prop: WhiteSpace, value: "normal"),
-      decl(prop: RawProperty { name: "overflow-wrap" }, value: "anywhere"),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: field_list_text_class }, decls: field_single_line_decls() },
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.RawSelector { text: join([field_selector(class_name: field_list_text_class), ":focus-within"], "") }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.WhiteSpace, value: "normal"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.RawProperty { name: "overflow-wrap" }, value: "anywhere"),
     ] },
-    StaticRule { selector: ClassSelector { name: field_list_absent_class }, decls: [
-      decl(prop: Color, value: palette_var(slot: SlotTextDim)),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: field_list_absent_class }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotTextDim)),
     ] },
-    StaticRule { selector: ClassSelector { name: field_list_assistive_class }, decls: [
-      decl(prop: Position, value: "absolute"),
-      decl(prop: Width, value: scale_var(t: space_1)),
-      decl(prop: Height, value: scale_var(t: space_1)),
-      decl(prop: Overflow, value: "hidden"),
-      decl(prop: WhiteSpace, value: "nowrap"),
-      decl(prop: RawProperty { name: "clip-path" }, value: "inset(50%)"),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: field_list_assistive_class }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Position, value: "absolute"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Width, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_1)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Height, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_1)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Overflow, value: "hidden"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.WhiteSpace, value: "nowrap"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.RawProperty { name: "clip-path" }, value: "inset(50%)"),
     ] },
-    StaticRule { selector: ClassSelector { name: field_list_link_class }, decls: [
-      decl(prop: Color, value: palette_action_ink_var()),
-      decl(prop: TextDecoration, value: "none"),
-      decl(prop: Padding, value: scale_pair(a: space_3, b: space_0)),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: field_list_link_class }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: gunbc.site.element.palette.palette_action_ink_var()),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.TextDecoration, value: "none"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: gunbc.design.scale.scale_pair(a: gunbc.design.scale.space_3, b: gunbc.design.scale.space_0)),
     ] },
-    StaticRule { selector: ClassSelector { name: field_list_action_class }, decls: concat(field_single_line_decls(), [
-      decl(prop: FontFamily, value: "inherit"),
-      decl(prop: FontSize, value: "inherit"),
-      decl(prop: LineHeight, value: "inherit"),
-      decl(prop: Color, value: palette_action_ink_var()),
-      decl(prop: Background, value: "transparent"),
-      decl(prop: Border, value: "0"),
-      decl(prop: Padding, value: scale_var(t: space_0)),
-      decl(prop: MinHeight, value: scale_var(t: height_button_small)),
-      decl(prop: MaxWidth, value: "100%"),
-      decl(prop: TextAlign, value: "left"),
-      decl(prop: Cursor, value: "pointer"),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: field_list_action_class }, decls: concat(field_single_line_decls(), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.FontFamily, value: "inherit"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.FontSize, value: "inherit"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.LineHeight, value: "inherit"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: gunbc.site.element.palette.palette_action_ink_var()),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Background, value: "transparent"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Border, value: "0"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinHeight, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.height_button_small)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MaxWidth, value: "100%"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.TextAlign, value: "left"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Cursor, value: "pointer"),
     ]) },
-    StaticRule { selector: ClassSelector { name: field_list_person_class }, decls: [
-      decl(prop: Display, value: "flex"),
-      decl(prop: AlignItems, value: "center"),
-      decl(prop: Gap, value: scale_var(t: space_8)),
-      decl(prop: MinWidth, value: scale_var(t: space_0)),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: field_list_person_class }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "flex"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.AlignItems, value: "center"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Gap, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_8)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinWidth, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
     ] },
-    StaticRule { selector: ClassSelector { name: field_list_face_class }, decls: [
-      decl(prop: Display, value: "inline-flex"),
-      decl(prop: Flex, value: "none"),
-      decl(prop: Width, value: scale_var(t: field_avatar)),
-      decl(prop: Height, value: scale_var(t: field_avatar)),
-      decl(prop: BorderRadius, value: scale_var(t: radius_999)),
-      decl(prop: Overflow, value: "hidden"),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: field_list_face_class }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "inline-flex"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Flex, value: "none"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Width, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.field_avatar)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Height, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.field_avatar)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.BorderRadius, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.radius_999)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Overflow, value: "hidden"),
     ] },
-    StaticRule { selector: RawSelector { text: join([field_selector(class_name: field_list_face_class), " > *"], "") }, decls: [
-      decl(prop: Width, value: "100%"),
-      decl(prop: Height, value: "100%"),
-      decl(prop: MinWidth, value: scale_var(t: space_0)),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.RawSelector { text: join([field_selector(class_name: field_list_face_class), " > *"], "") }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Width, value: "100%"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Height, value: "100%"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinWidth, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
     ] },
-    StaticRule { selector: ClassSelector { name: field_list_disclosure_class }, decls: [
-      decl(prop: MinWidth, value: scale_var(t: space_0)),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: field_list_disclosure_class }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinWidth, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
     ] },
-    StaticRule { selector: ClassSelector { name: field_list_summary_class }, decls: [
-      decl(prop: Display, value: "flex"),
-      decl(prop: AlignItems, value: "center"),
-      decl(prop: Gap, value: scale_var(t: space_8)),
-      decl(prop: ListStyle, value: "none"),
-      decl(prop: Cursor, value: "pointer"),
-      decl(prop: MinWidth, value: scale_var(t: space_0)),
-      decl(prop: MinHeight, value: scale_var(t: height_button_small)),
-      decl(prop: Padding, value: scale_pair(a: space_0, b: space_4)),
-      decl(prop: Margin, value: scale_pair(a: space_6, b: space_0)),
-      decl(prop: MarginLeft, value: field_negative(t: scale_var(t: space_4))),
-      decl(prop: BorderRadius, value: scale_var(t: radius_element)),
-      decl(prop: Color, value: "inherit"),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: field_list_summary_class }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "flex"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.AlignItems, value: "center"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Gap, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_8)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.ListStyle, value: "none"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Cursor, value: "pointer"),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinWidth, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinHeight, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.height_button_small)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: gunbc.design.scale.scale_pair(a: gunbc.design.scale.space_0, b: gunbc.design.scale.space_4)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Margin, value: gunbc.design.scale.scale_pair(a: gunbc.design.scale.space_6, b: gunbc.design.scale.space_0)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MarginLeft, value: field_negative(t: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_4))),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.BorderRadius, value: gunbc.design.scale.scale_var(t: gunbc.site.element.tokens.radius_element)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Color, value: "inherit"),
     ] },
-    StaticRule { selector: RawSelector { text: join([field_selector(class_name: field_list_disclosure_class), "[", field_list_open_attribute, "=\"", field_open_key(opens: FieldOpensInPlace), "\"][open] > ", field_selector(class_name: field_list_summary_class)], "") }, decls: [
-      decl(prop: Display, value: "none"),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.RawSelector { text: join([field_selector(class_name: field_list_disclosure_class), "[", field_list_open_attribute, "=\"", field_open_key(opens: FieldOpensInPlace), "\"][open] > ", field_selector(class_name: field_list_summary_class)], "") }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Display, value: "none"),
     ] },
-    StaticRule { selector: ClassSelector { name: field_list_panel_class }, decls: [
-      decl(prop: Padding, value: scale_pair(a: space_4, b: space_0)),
-      decl(prop: MinWidth, value: scale_var(t: space_0)),
+    gunbc.design.material.StaticRule { selector: extdeps.languages.css.selectors.ClassSelector { name: field_list_panel_class }, decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Padding, value: gunbc.design.scale.scale_pair(a: gunbc.design.scale.space_4, b: gunbc.design.scale.space_0)),
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.MinWidth, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
     ] },
-    ResponseRule { subject: ClassSelector { name: field_list_summary_class }, shape: SelfResponse, trigger: OnHover, transition_props: "background-color", timing: respond_fast, base_decls: [], response_decls: [
-      decl(prop: Background, value: palette_var(slot: SlotHover)),
+    gunbc.design.material.ResponseRule { subject: extdeps.languages.css.selectors.ClassSelector { name: field_list_summary_class }, shape: gunbc.design.material.SelfResponse, trigger: gunbc.design.material.OnHover, transition_props: "background-color", timing: gunbc.design.material.respond_fast, base_decls: [], response_decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.Background, value: gunbc.site.element.palette.palette_var(slot: gunbc.site.element.palette.SlotHover)),
     ] },
-    ResponseRule { subject: ClassSelector { name: field_list_link_class }, shape: SelfResponse, trigger: OnHover, transition_props: "color", timing: respond_fast, base_decls: [], response_decls: [
-      decl(prop: TextDecoration, value: "underline"),
+    gunbc.design.material.ResponseRule { subject: extdeps.languages.css.selectors.ClassSelector { name: field_list_link_class }, shape: gunbc.design.material.SelfResponse, trigger: gunbc.design.material.OnHover, transition_props: "color", timing: gunbc.design.material.respond_fast, base_decls: [], response_decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.TextDecoration, value: "underline"),
     ] },
-    ResponseRule { subject: ClassSelector { name: field_list_action_class }, shape: SelfResponse, trigger: OnHover, transition_props: "color", timing: respond_fast, base_decls: [], response_decls: [
-      decl(prop: TextDecoration, value: "underline"),
+    gunbc.design.material.ResponseRule { subject: extdeps.languages.css.selectors.ClassSelector { name: field_list_action_class }, shape: gunbc.design.material.SelfResponse, trigger: gunbc.design.material.OnHover, transition_props: "color", timing: gunbc.design.material.respond_fast, base_decls: [], response_decls: [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.TextDecoration, value: "underline"),
     ] },
     field_focus_rule(class_name: field_list_summary_class),
     field_focus_rule(class_name: field_list_text_class),
@@ -368,10 +345,10 @@ fn field_list_rules() -> List<BuildRule> {
     field_touch_pitch_rule(class_name: field_list_row_class),
     field_touch_pitch_rule(class_name: field_list_label_class),
     field_touch_pitch_rule(class_name: field_list_value_class),
-    MediaRule { condition: coarse_pointer, selector: ClassSelector { name: field_list_summary_class }, decls: concat(touch_target_decls(shape: TouchTargetBox), [
-      decl(prop: RawProperty { name: "margin-block" }, value: scale_var(t: space_0)),
+    gunbc.design.material.MediaRule { condition: extdeps.languages.css.media_queries.coarse_pointer, selector: extdeps.languages.css.selectors.ClassSelector { name: field_list_summary_class }, decls: concat(gunbc.site.element.touch_target.touch_target_decls(shape: gunbc.site.element.touch_target.TouchTargetBox), [
+      gunbc.design.material.decl(prop: extdeps.languages.css.properties.RawProperty { name: "margin-block" }, value: gunbc.design.scale.scale_var(t: gunbc.design.scale.space_0)),
     ]) },
-    touch_target_rule(selector: ClassSelector { name: field_list_action_class }, shape: TouchTargetBox),
-    touch_target_rule(selector: ClassSelector { name: field_list_link_class }, shape: TouchTargetInlineLink),
+    gunbc.site.element.touch_target.touch_target_rule(selector: extdeps.languages.css.selectors.ClassSelector { name: field_list_action_class }, shape: gunbc.site.element.touch_target.TouchTargetBox),
+    gunbc.site.element.touch_target.touch_target_rule(selector: extdeps.languages.css.selectors.ClassSelector { name: field_list_link_class }, shape: gunbc.site.element.touch_target.TouchTargetInlineLink),
   ]
 }

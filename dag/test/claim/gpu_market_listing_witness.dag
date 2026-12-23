@@ -1,36 +1,17 @@
 module test.claim.gpu_market_listing_witness
 
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import std.measure { MoneyAmountMicro, money_amount_micro, money_amount_micro_count }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.currency.currency { Usd }
-import extdeps.units.iso8601_calendar { Iso8601CivilDate }
-import extdeps.ebay.ebay { EbayUs }
-import extdeps.ebay.browse { BrowseItemSummary, BrowseConvertedAmount, BrowseShippingOption, BrowseItemLocation }
-import extdeps.gpu.nvidia_p100 { nvidia_tesla_p100_pcie_16gb_board_catalog }
-import extdeps.gpu.nvidia_t4 { nvidia_t4_board_catalog }
-import extdeps.gpu.nvidia_rtx_pro_laptop { nvidia_rtx_5000_ada_laptop_board_catalog }
-import gunbc.gpu_market.availability { CloudOnly, DataCenterCompute }
-import gunbc.gpu_market.listing_observation {
-  GpuListingObservation, ListingKind, SoldListing, ActiveListing, ListingAcquisitionForm,
-  BarePcieBoard, CompleteLaptop, ListingUsed, ListedCatalogBoard, ListedMarketProduct, ListingUnidentified,
-  ListingHardware, GpuListingJoined, GpuListingRefused, ListingHardwareUnidentified, ListingFormContradictsBoard,
-  ListingAgainstAvailabilityReading, BrowseListingObserved, BrowseListingUnread, GpuListingWindow,
-  listing_decimal_micros, gpu_listing_from_browse, gpu_listing_join, gpu_listing_price_ranges,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn usd(dollars: Nat, cents: Nat) -> MoneyAmountMicro { money_amount_micro(count: dollars * 1000000 + cents * 10000) }
-fn day(d: Int) -> Iso8601CivilDate { Iso8601CivilDate { year: 2026, month: 10, day: d } }
+fn usd(dollars: Nat, cents: Nat) -> std.measure.MoneyAmountMicro { std.measure.money_amount_micro(count: dollars * 1000000 + cents * 10000) }
+fn day(d: Int) -> extdeps.units.iso8601_calendar.Iso8601CivilDate { extdeps.units.iso8601_calendar.Iso8601CivilDate { year: 2026, month: 10, day: d } }
 
 fn micros_of(t: String) -> Nat {
-  match listing_decimal_micros(text: t) { Present { value: m } => money_amount_micro_count(m: m)  Absent => 0 }
+  match gunbc.gpu_market.listing_observation.listing_decimal_micros(text: t) { std.optional.Present { value: m } => std.measure.money_amount_micro_count(m: m)  std.optional.Absent => 0 }
 }
 
 fn unread(t: String) -> Bool {
-  match listing_decimal_micros(text: t) { Present { value: _ } => false  Absent => true }
+  match gunbc.gpu_market.listing_observation.listing_decimal_micros(text: t) { std.optional.Present { value: _ } => false  std.optional.Absent => true }
 }
 
 test fn w_a_listing_price_reads_as_exact_micros() -> Bool {
@@ -38,86 +19,86 @@ test fn w_a_listing_price_reads_as_exact_micros() -> Bool {
     && unread(t: "1.2.3") && unread(t: "abc") && unread(t: "0.1234567") && unread(t: "") && unread(t: "-3.00")
 }
 
-fn observation(kind: ListingKind, id: NonEmptyStr, hardware: ListingHardware, form: ListingAcquisitionForm, price: MoneyAmountMicro, shipping: MoneyAmountMicro?) -> GpuListingObservation {
-  GpuListingObservation {
-    observed_on: day(d: 28), kind: kind, marketplace: EbayUs, listing_id: id, title_as_stated: "",
-    hardware: hardware, acquisition: form, condition: ListingUsed, quantity: 1,
-    price: price, shipping: shipping, currency: Usd, location: Present { value: "US" },
+fn observation(kind: gunbc.gpu_market.listing_observation.ListingKind, id: std.types.NonEmptyStr, hardware: gunbc.gpu_market.listing_observation.ListingHardware, form: gunbc.gpu_market.listing_observation.ListingAcquisitionForm, price: std.measure.MoneyAmountMicro, shipping: std.measure.MoneyAmountMicro?) -> gunbc.gpu_market.listing_observation.GpuListingObservation {
+  gunbc.gpu_market.listing_observation.GpuListingObservation {
+    observed_on: day(d: 28), kind: kind, marketplace: extdeps.ebay.ebay.EbayUs, listing_id: id, title_as_stated: "",
+    hardware: hardware, acquisition: form, condition: gunbc.gpu_market.listing_observation.ListingUsed, quantity: 1,
+    price: price, shipping: shipping, currency: extdeps.currency.currency.Usd, location: std.optional.Present { value: "US" },
   }
 }
 
-fn p100() -> ListingHardware { ListedCatalogBoard { board: nvidia_tesla_p100_pcie_16gb_board_catalog } }
+fn p100() -> gunbc.gpu_market.listing_observation.ListingHardware { gunbc.gpu_market.listing_observation.ListedCatalogBoard { board: extdeps.gpu.nvidia_p100.nvidia_tesla_p100_pcie_16gb_board_catalog } }
 
 test fn w_a_browse_item_maps_to_an_active_listing() -> Bool {
-  let item = BrowseItemSummary {
-    itemId: "v1|000000000000|0", legacyItemId: none, title: Present { value: "NVIDIA Tesla P100 16GB PCIe" }, itemWebUrl: none,
-    price: Present { value: BrowseConvertedAmount { value: "127.63", currency: Usd, convertedFromValue: none, convertedFromCurrency: none } },
-    condition: Present { value: "Used" }, conditionId: Present { value: "3000" }, buyingOptions: none, seller: none,
-    shippingOptions: Present { value: [BrowseShippingOption {
-      shippingCost: Present { value: BrowseConvertedAmount { value: "0.00", currency: Usd, convertedFromValue: none, convertedFromCurrency: none } },
-      shippingCostType: Present { value: "FIXED" }, additionalShippingCostPerUnit: none, quantityUsedForEstimate: none,
+  let item = extdeps.ebay.browse.BrowseItemSummary {
+    itemId: "v1|000000000000|0", legacyItemId: none, title: std.optional.Present { value: "NVIDIA Tesla P100 16GB PCIe" }, itemWebUrl: none,
+    price: std.optional.Present { value: extdeps.ebay.browse.BrowseConvertedAmount { value: "127.63", currency: extdeps.currency.currency.Usd, convertedFromValue: none, convertedFromCurrency: none } },
+    condition: std.optional.Present { value: "Used" }, conditionId: std.optional.Present { value: "3000" }, buyingOptions: none, seller: none,
+    shippingOptions: std.optional.Present { value: [extdeps.ebay.browse.BrowseShippingOption {
+      shippingCost: std.optional.Present { value: extdeps.ebay.browse.BrowseConvertedAmount { value: "0.00", currency: extdeps.currency.currency.Usd, convertedFromValue: none, convertedFromCurrency: none } },
+      shippingCostType: std.optional.Present { value: "FIXED" }, additionalShippingCostPerUnit: none, quantityUsedForEstimate: none,
       minEstimatedDeliveryDate: none, maxEstimatedDeliveryDate: none, guaranteedDelivery: none,
     }] },
-    itemLocation: Present { value: BrowseItemLocation { country: Present { value: "US" }, stateOrProvince: none, postalCode: none } },
+    itemLocation: std.optional.Present { value: extdeps.ebay.browse.BrowseItemLocation { country: std.optional.Present { value: "US" }, stateOrProvince: none, postalCode: none } },
     image: none,
   }
-  let unpriced = BrowseItemSummary {
+  let unpriced = extdeps.ebay.browse.BrowseItemSummary {
     itemId: item.itemId, legacyItemId: none, title: item.title, itemWebUrl: none, price: none, condition: item.condition,
     conditionId: item.conditionId, buyingOptions: none, seller: none, shippingOptions: none, itemLocation: none, image: none,
   }
-  (match gpu_listing_from_browse(item: item, observed_on: day(d: 28), marketplace: EbayUs, hardware: p100(), acquisition: BarePcieBoard) {
-    BrowseListingObserved { observation: o } => money_amount_micro_count(m: o.price) == 127630000
-      && (match o.shipping { Present { value: s } => money_amount_micro_count(m: s) == 0  Absent => false })
-      && (match o.kind { ActiveListing => true  _ => false })
-      && (match gpu_listing_join(o: o) { GpuListingJoined { observation: _, identity_name: n, unit_landed: Present { value: u }, role: _, notes: ns } =>
-            (n as String) == "Tesla P100-PCIE-16GB" && money_amount_micro_count(m: u) == 127630000 && count(ns) == 0
+  (match gunbc.gpu_market.listing_observation.gpu_listing_from_browse(item: item, observed_on: day(d: 28), marketplace: extdeps.ebay.ebay.EbayUs, hardware: p100(), acquisition: gunbc.gpu_market.listing_observation.BarePcieBoard) {
+    gunbc.gpu_market.listing_observation.BrowseListingObserved { observation: o } => std.measure.money_amount_micro_count(m: o.price) == 127630000
+      && (match o.shipping { std.optional.Present { value: s } => std.measure.money_amount_micro_count(m: s) == 0  std.optional.Absent => false })
+      && (match o.kind { gunbc.gpu_market.listing_observation.ActiveListing => true  _ => false })
+      && (match gunbc.gpu_market.listing_observation.gpu_listing_join(o: o) { gunbc.gpu_market.listing_observation.GpuListingJoined { observation: _, identity_name: n, unit_landed: std.optional.Present { value: u }, role: _, notes: ns } =>
+            (n as String) == "Tesla P100-PCIE-16GB" && std.measure.money_amount_micro_count(m: u) == 127630000 && count(ns) == 0
           _ => false })
-    BrowseListingUnread { field: _ } => false
+    gunbc.gpu_market.listing_observation.BrowseListingUnread { field: _ } => false
   })
-    && (match gpu_listing_from_browse(item: unpriced, observed_on: day(d: 28), marketplace: EbayUs, hardware: p100(), acquisition: BarePcieBoard) {
-      BrowseListingUnread { field: f } => (f as String) == "price"
+    && (match gunbc.gpu_market.listing_observation.gpu_listing_from_browse(item: unpriced, observed_on: day(d: 28), marketplace: extdeps.ebay.ebay.EbayUs, hardware: p100(), acquisition: gunbc.gpu_market.listing_observation.BarePcieBoard) {
+      gunbc.gpu_market.listing_observation.BrowseListingUnread { field: f } => (f as String) == "price"
       _ => false
     })
 }
 
 test fn w_a_listing_joins_only_at_a_form_its_hardware_is_sold_in() -> Bool {
-  (match gpu_listing_join(o: observation(kind: ActiveListing, id: "t4-laptop", hardware: ListedCatalogBoard { board: nvidia_t4_board_catalog }, form: CompleteLaptop, price: usd(dollars: 900, cents: 0), shipping: Absent)) {
-    GpuListingRefused { observation: _, refusal: ListingFormContradictsBoard { acquisition: _ } } => true
+  (match gunbc.gpu_market.listing_observation.gpu_listing_join(o: observation(kind: gunbc.gpu_market.listing_observation.ActiveListing, id: "t4-laptop", hardware: (gunbc.gpu_market.listing_observation.ListedCatalogBoard { board: extdeps.gpu.nvidia_t4.nvidia_t4_board_catalog }), form: gunbc.gpu_market.listing_observation.CompleteLaptop, price: usd(dollars: 900, cents: 0), shipping: std.optional.Absent)) {
+    gunbc.gpu_market.listing_observation.GpuListingRefused { observation: _, refusal: gunbc.gpu_market.listing_observation.ListingFormContradictsBoard { acquisition: _ } } => true
     _ => false
   })
-    && (match gpu_listing_join(o: observation(kind: ActiveListing, id: "ada-bare", hardware: ListedCatalogBoard { board: nvidia_rtx_5000_ada_laptop_board_catalog }, form: BarePcieBoard, price: usd(dollars: 900, cents: 0), shipping: Absent)) {
-      GpuListingRefused { observation: _, refusal: ListingFormContradictsBoard { acquisition: _ } } => true
+    && (match gunbc.gpu_market.listing_observation.gpu_listing_join(o: observation(kind: gunbc.gpu_market.listing_observation.ActiveListing, id: "ada-bare", hardware: (gunbc.gpu_market.listing_observation.ListedCatalogBoard { board: extdeps.gpu.nvidia_rtx_pro_laptop.nvidia_rtx_5000_ada_laptop_board_catalog }), form: gunbc.gpu_market.listing_observation.BarePcieBoard, price: usd(dollars: 900, cents: 0), shipping: std.optional.Absent)) {
+      gunbc.gpu_market.listing_observation.GpuListingRefused { observation: _, refusal: gunbc.gpu_market.listing_observation.ListingFormContradictsBoard { acquisition: _ } } => true
       _ => false
     })
-    && (match gpu_listing_join(o: observation(kind: ActiveListing, id: "ada-laptop", hardware: ListedCatalogBoard { board: nvidia_rtx_5000_ada_laptop_board_catalog }, form: CompleteLaptop, price: usd(dollars: 1900, cents: 0), shipping: Absent)) {
-      GpuListingJoined { observation: _, identity_name: _, unit_landed: _, role: _, notes: _ } => true
+    && (match gunbc.gpu_market.listing_observation.gpu_listing_join(o: observation(kind: gunbc.gpu_market.listing_observation.ActiveListing, id: "ada-laptop", hardware: (gunbc.gpu_market.listing_observation.ListedCatalogBoard { board: extdeps.gpu.nvidia_rtx_pro_laptop.nvidia_rtx_5000_ada_laptop_board_catalog }), form: gunbc.gpu_market.listing_observation.CompleteLaptop, price: usd(dollars: 1900, cents: 0), shipping: std.optional.Absent)) {
+      gunbc.gpu_market.listing_observation.GpuListingJoined { observation: _, identity_name: _, unit_landed: _, role: _, notes: _ } => true
       _ => false
     })
-    && (match gpu_listing_join(o: observation(kind: ActiveListing, id: "mystery", hardware: ListingUnidentified, form: BarePcieBoard, price: usd(dollars: 50, cents: 0), shipping: Absent)) {
-      GpuListingRefused { observation: _, refusal: ListingHardwareUnidentified } => true
+    && (match gunbc.gpu_market.listing_observation.gpu_listing_join(o: observation(kind: gunbc.gpu_market.listing_observation.ActiveListing, id: "mystery", hardware: gunbc.gpu_market.listing_observation.ListingUnidentified, form: gunbc.gpu_market.listing_observation.BarePcieBoard, price: usd(dollars: 50, cents: 0), shipping: std.optional.Absent)) {
+      gunbc.gpu_market.listing_observation.GpuListingRefused { observation: _, refusal: gunbc.gpu_market.listing_observation.ListingHardwareUnidentified } => true
       _ => false
     })
 }
 
 test fn w_a_bare_board_of_a_cloud_only_product_carries_the_contradiction() -> Bool {
-  match gpu_listing_join(o: observation(kind: SoldListing { sold_on: day(d: 20) }, id: "a10g", hardware: ListedMarketProduct { name: "NVIDIA A10G" }, form: BarePcieBoard, price: usd(dollars: 700, cents: 0), shipping: Present { value: usd(dollars: 20, cents: 0) })) {
-    GpuListingJoined { observation: _, identity_name: _, unit_landed: _, role: Present { value: DataCenterCompute }, notes: ns } =>
-      count(ns) == 1 && ns |> all(n => match n { ListingAgainstAvailabilityReading { availability: CloudOnly { provider: _ } } => true  _ => false })
+  match gunbc.gpu_market.listing_observation.gpu_listing_join(o: observation(kind: (gunbc.gpu_market.listing_observation.SoldListing { sold_on: day(d: 20) }), id: "a10g", hardware: (gunbc.gpu_market.listing_observation.ListedMarketProduct { name: "NVIDIA A10G" }), form: gunbc.gpu_market.listing_observation.BarePcieBoard, price: usd(dollars: 700, cents: 0), shipping: (std.optional.Present { value: usd(dollars: 20, cents: 0) }))) {
+    gunbc.gpu_market.listing_observation.GpuListingJoined { observation: _, identity_name: _, unit_landed: _, role: std.optional.Present { value: gunbc.gpu_market.availability.DataCenterCompute }, notes: ns } =>
+      count(ns) == 1 && ns |> all(n => match n { gunbc.gpu_market.listing_observation.ListingAgainstAvailabilityReading { availability: gunbc.gpu_market.availability.CloudOnly { provider: _ } } => true  _ => false })
     _ => false
   }
 }
 
 test fn w_a_price_range_is_over_dated_sold_listings_only() -> Bool {
-  let w = GpuListingWindow { from: day(d: 1), to: day(d: 27) }
+  let w = gunbc.gpu_market.listing_observation.GpuListingWindow { from: day(d: 1), to: day(d: 27) }
   let obs = [
-    observation(kind: SoldListing { sold_on: day(d: 10) }, id: "s1", hardware: p100(), form: BarePcieBoard, price: usd(dollars: 120, cents: 0), shipping: Present { value: usd(dollars: 15, cents: 0) }),
-    observation(kind: SoldListing { sold_on: day(d: 12) }, id: "s2", hardware: p100(), form: BarePcieBoard, price: usd(dollars: 140, cents: 0), shipping: Present { value: usd(dollars: 0, cents: 0) }),
-    observation(kind: SoldListing { sold_on: day(d: 28) }, id: "late", hardware: p100(), form: BarePcieBoard, price: usd(dollars: 60, cents: 0), shipping: Present { value: usd(dollars: 0, cents: 0) }),
-    observation(kind: SoldListing { sold_on: day(d: 11) }, id: "noship", hardware: p100(), form: BarePcieBoard, price: usd(dollars: 50, cents: 0), shipping: Absent),
-    observation(kind: ActiveListing, id: "ask", hardware: p100(), form: BarePcieBoard, price: usd(dollars: 99, cents: 0), shipping: Present { value: usd(dollars: 0, cents: 0) }),
+    observation(kind: gunbc.gpu_market.listing_observation.SoldListing { sold_on: day(d: 10) }, id: "s1", hardware: p100(), form: gunbc.gpu_market.listing_observation.BarePcieBoard, price: usd(dollars: 120, cents: 0), shipping: std.optional.Present { value: usd(dollars: 15, cents: 0) }),
+    observation(kind: gunbc.gpu_market.listing_observation.SoldListing { sold_on: day(d: 12) }, id: "s2", hardware: p100(), form: gunbc.gpu_market.listing_observation.BarePcieBoard, price: usd(dollars: 140, cents: 0), shipping: std.optional.Present { value: usd(dollars: 0, cents: 0) }),
+    observation(kind: gunbc.gpu_market.listing_observation.SoldListing { sold_on: day(d: 28) }, id: "late", hardware: p100(), form: gunbc.gpu_market.listing_observation.BarePcieBoard, price: usd(dollars: 60, cents: 0), shipping: std.optional.Present { value: usd(dollars: 0, cents: 0) }),
+    observation(kind: gunbc.gpu_market.listing_observation.SoldListing { sold_on: day(d: 11) }, id: "noship", hardware: p100(), form: gunbc.gpu_market.listing_observation.BarePcieBoard, price: usd(dollars: 50, cents: 0), shipping: std.optional.Absent),
+    observation(kind: gunbc.gpu_market.listing_observation.ActiveListing, id: "ask", hardware: p100(), form: gunbc.gpu_market.listing_observation.BarePcieBoard, price: usd(dollars: 99, cents: 0), shipping: std.optional.Present { value: usd(dollars: 0, cents: 0) }),
   ]
-  let ranges = gpu_listing_price_ranges(observations: obs, window: w)
+  let ranges = gunbc.gpu_market.listing_observation.gpu_listing_price_ranges(observations: obs, window: w)
   count(ranges) == 1 && ranges |> all(r => r.sold_count == 2
-    && money_amount_micro_count(m: r.minimum) == money_amount_micro_count(m: usd(dollars: 135, cents: 0))
-    && money_amount_micro_count(m: r.maximum) == money_amount_micro_count(m: usd(dollars: 140, cents: 0)))
+    && std.measure.money_amount_micro_count(m: r.minimum) == std.measure.money_amount_micro_count(m: usd(dollars: 135, cents: 0))
+    && std.measure.money_amount_micro_count(m: r.maximum) == std.measure.money_amount_micro_count(m: usd(dollars: 140, cents: 0)))
 }

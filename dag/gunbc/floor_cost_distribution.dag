@@ -1,21 +1,19 @@
 module gunbc.floor_cost_distribution
 
-import std.types { Bool, Int, String, NonEmptyStr }
-import std.measure { Millisecond, millisecond, millisecond_count, EvalStepCount, eval_step_count, eval_step_count_value }
 
 type ClaimCostReading
-  = ObservedCpuReading { cpu_ms: Millisecond, eval_steps: EvalStepCount }
+  = ObservedCpuReading { cpu_ms: std.measure.Millisecond, eval_steps: std.measure.EvalStepCount }
   | RightCensoredCpuReading {
-      cpu_lower_bound_ms: Millisecond
-      censoring_ceiling_ms: Millisecond
-      eval_steps_before_censor: EvalStepCount
+      cpu_lower_bound_ms: std.measure.Millisecond
+      censoring_ceiling_ms: std.measure.Millisecond
+      eval_steps_before_censor: std.measure.EvalStepCount
     }
   | CpuLowerBoundWithoutCeiling {
-      cpu_lower_bound_ms: Millisecond
-      eval_steps_before_censor: EvalStepCount
+      cpu_lower_bound_ms: std.measure.Millisecond
+      eval_steps_before_censor: std.measure.EvalStepCount
     }
 
-fn observed_cpu_ms(reading: ClaimCostReading) -> Millisecond? {
+fn observed_cpu_ms(reading: ClaimCostReading) -> std.measure.Millisecond? {
   match reading {
     ObservedCpuReading { cpu_ms: c, eval_steps: _ } => Present { value: c }
     RightCensoredCpuReading { cpu_lower_bound_ms: _, censoring_ceiling_ms: _, eval_steps_before_censor: _ } => none
@@ -23,7 +21,7 @@ fn observed_cpu_ms(reading: ClaimCostReading) -> Millisecond? {
   }
 }
 
-fn observed_eval_steps(reading: ClaimCostReading) -> EvalStepCount? {
+fn observed_eval_steps(reading: ClaimCostReading) -> std.measure.EvalStepCount? {
   match reading {
     ObservedCpuReading { cpu_ms: _, eval_steps: s } => Present { value: s }
     RightCensoredCpuReading { cpu_lower_bound_ms: _, censoring_ceiling_ms: _, eval_steps_before_censor: _ } => none
@@ -31,7 +29,7 @@ fn observed_eval_steps(reading: ClaimCostReading) -> EvalStepCount? {
   }
 }
 
-fn eval_steps_at_least(reading: ClaimCostReading) -> EvalStepCount {
+fn eval_steps_at_least(reading: ClaimCostReading) -> std.measure.EvalStepCount {
   match reading {
     ObservedCpuReading { cpu_ms: _, eval_steps: s } => s
     RightCensoredCpuReading { cpu_lower_bound_ms: _, censoring_ceiling_ms: _, eval_steps_before_censor: b } => b
@@ -39,7 +37,7 @@ fn eval_steps_at_least(reading: ClaimCostReading) -> EvalStepCount {
   }
 }
 
-fn cpu_at_least_ms(reading: ClaimCostReading) -> Millisecond {
+fn cpu_at_least_ms(reading: ClaimCostReading) -> std.measure.Millisecond {
   match reading {
     ObservedCpuReading { cpu_ms: c, eval_steps: _ } => c
     RightCensoredCpuReading { cpu_lower_bound_ms: b, censoring_ceiling_ms: _, eval_steps_before_censor: _ } => b
@@ -85,7 +83,7 @@ type FloorCostRow {
 }
 
 type RunCost {
-  run: NonEmptyStr
+  run: std.types.NonEmptyStr
   rows: List<FloorCostRow>
 }
 
@@ -176,8 +174,8 @@ fn observed_cost_reading(fields: List<String>, columns: ClaimCostColumns) -> Cla
       Absent => none
       Present { value: steps } => Present {
         value: ObservedCpuReading {
-          cpu_ms: millisecond(count: cpu),
-          eval_steps: eval_step_count(count: steps)
+          cpu_ms: std.measure.millisecond(count: cpu),
+          eval_steps: std.measure.eval_step_count(count: steps)
         }
       }
     }
@@ -192,17 +190,17 @@ fn right_censored_cost_reading(fields: List<String>, columns: ClaimCostColumns) 
       Present { value: steps } => match columns.censoring_cpu_limit_ms {
         Absent => Present {
           value: CpuLowerBoundWithoutCeiling {
-            cpu_lower_bound_ms: millisecond(count: bound),
-            eval_steps_before_censor: eval_step_count(count: steps)
+            cpu_lower_bound_ms: std.measure.millisecond(count: bound),
+            eval_steps_before_censor: std.measure.eval_step_count(count: steps)
           }
         }
         Present { value: ceiling_ix } => match field_int(fields: fields, ix: ceiling_ix) {
           Absent => none
           Present { value: ceiling } => Present {
             value: RightCensoredCpuReading {
-              cpu_lower_bound_ms: millisecond(count: bound),
-              censoring_ceiling_ms: millisecond(count: ceiling),
-              eval_steps_before_censor: eval_step_count(count: steps)
+              cpu_lower_bound_ms: std.measure.millisecond(count: bound),
+              censoring_ceiling_ms: std.measure.millisecond(count: ceiling),
+              eval_steps_before_censor: std.measure.eval_step_count(count: steps)
             }
           }
         }
@@ -391,17 +389,17 @@ fn parse_claim_cost_tsv(text: String) -> ClaimCostArtifact {
 
 
 type CostBand {
-  lower_ms: Millisecond
-  upper_ms: Millisecond
+  lower_ms: std.measure.Millisecond
+  upper_ms: std.measure.Millisecond
   rows: Int
 }
 
-fn rows_in_band(rows: List<FloorCostRow>, lower_ms: Millisecond, upper_ms: Millisecond) -> Int {
+fn rows_in_band(rows: List<FloorCostRow>, lower_ms: std.measure.Millisecond, upper_ms: std.measure.Millisecond) -> Int {
   count(rows |> flat_map(r => match observed_cpu_ms(reading: r.cost) {
     Absent => []
     Present { value: c } =>
-      if millisecond_count(m: c) >= millisecond_count(m: lower_ms)
-        && millisecond_count(m: c) < millisecond_count(m: upper_ms) { [r] } else { [] }
+      if std.measure.millisecond_count(m: c) >= std.measure.millisecond_count(m: lower_ms)
+        && std.measure.millisecond_count(m: c) < std.measure.millisecond_count(m: upper_ms) { [r] } else { [] }
   }))
 }
 
@@ -409,11 +407,11 @@ fn censored_rows(rows: List<FloorCostRow>) -> Int {
   count(rows |> filter(r => reading_is_censored(reading: r.cost)))
 }
 
-fn rows_at_or_above(rows: List<FloorCostRow>, ms: Millisecond) -> Int {
-  count(rows |> filter(r => millisecond_count(m: cpu_at_least_ms(reading: r.cost)) >= millisecond_count(m: ms)))
+fn rows_at_or_above(rows: List<FloorCostRow>, ms: std.measure.Millisecond) -> Int {
+  count(rows |> filter(r => std.measure.millisecond_count(m: cpu_at_least_ms(reading: r.cost)) >= std.measure.millisecond_count(m: ms)))
 }
 
-fn cost_bands(rows: List<FloorCostRow>, edges: List<Millisecond>) -> List<CostBand> {
+fn cost_bands(rows: List<FloorCostRow>, edges: List<std.measure.Millisecond>) -> List<CostBand> {
   enumerate(edges)
     |> flat_map(e =>
          match edges.skip(n: e.first + 1).first() {
@@ -436,18 +434,18 @@ type RowCrossing
   | RowBelowLine
   | RowCrossingUndecidable
 
-fn row_crossing(row: FloorCostRow, ceiling_ms: Millisecond) -> RowCrossing {
+fn row_crossing(row: FloorCostRow, ceiling_ms: std.measure.Millisecond) -> RowCrossing {
   match row.cost {
     ObservedCpuReading { cpu_ms: c, eval_steps: _ } =>
-      if millisecond_count(m: c) >= millisecond_count(m: ceiling_ms) { RowCrossed } else { RowBelowLine }
+      if std.measure.millisecond_count(m: c) >= std.measure.millisecond_count(m: ceiling_ms) { RowCrossed } else { RowBelowLine }
     CpuLowerBoundWithoutCeiling { cpu_lower_bound_ms: b, eval_steps_before_censor: _ } =>
-      if millisecond_count(m: b) >= millisecond_count(m: ceiling_ms) {
+      if std.measure.millisecond_count(m: b) >= std.measure.millisecond_count(m: ceiling_ms) {
         RowCrossed
       } else {
         RowCrossingUndecidable
       }
     RightCensoredCpuReading { cpu_lower_bound_ms: b, censoring_ceiling_ms: _, eval_steps_before_censor: _ } =>
-      if millisecond_count(m: b) >= millisecond_count(m: ceiling_ms) {
+      if std.measure.millisecond_count(m: b) >= std.measure.millisecond_count(m: ceiling_ms) {
         RowCrossed
       } else {
         RowCrossingUndecidable
@@ -460,7 +458,7 @@ type RunCrossingCensus {
   undecidable: List<String>
 }
 
-fn run_crossing_census(run: RunCost, ceiling_ms: Millisecond, excluded_modules: List<String>) -> RunCrossingCensus {
+fn run_crossing_census(run: RunCost, ceiling_ms: std.measure.Millisecond, excluded_modules: List<String>) -> RunCrossingCensus {
   let kept = run.rows |> filter(r => !row_is_excluded(row: r, excluded_modules: excluded_modules))
   RunCrossingCensus {
     crossed: kept |> flat_map(r => match row_crossing(row: r, ceiling_ms: ceiling_ms) {
@@ -476,19 +474,19 @@ fn run_crossing_census(run: RunCost, ceiling_ms: Millisecond, excluded_modules: 
   }
 }
 
-fn run_crossings(run: RunCost, ceiling_ms: Millisecond, excluded_modules: List<String>) -> List<String> {
+fn run_crossings(run: RunCost, ceiling_ms: std.measure.Millisecond, excluded_modules: List<String>) -> List<String> {
   run_crossing_census(run: run, ceiling_ms: ceiling_ms, excluded_modules: excluded_modules).crossed
 }
 
-fn runs_crossing_undecidable(runs: List<RunCost>, ceiling_ms: Millisecond, excluded_modules: List<String>) -> List<String> {
+fn runs_crossing_undecidable(runs: List<RunCost>, ceiling_ms: std.measure.Millisecond, excluded_modules: List<String>) -> List<String> {
   runs |> flat_map(run => run_crossing_census(run: run, ceiling_ms: ceiling_ms, excluded_modules: excluded_modules).undecidable)
 }
 
 type WorstCost
-  = WorstObserved { cpu_ms: Millisecond }
-  | WorstIsLowerBound { at_least_ms: Millisecond, censored_rows: Int }
+  = WorstObserved { cpu_ms: std.measure.Millisecond }
+  | WorstIsLowerBound { at_least_ms: std.measure.Millisecond, censored_rows: Int }
 
-fn worst_cost_at_least_ms(w: WorstCost) -> Millisecond {
+fn worst_cost_at_least_ms(w: WorstCost) -> std.measure.Millisecond {
   match w {
     WorstObserved { cpu_ms: c } => c
     WorstIsLowerBound { at_least_ms: b, censored_rows: _ } => b
@@ -500,9 +498,9 @@ fn run_worst_cpu(run: RunCost, excluded_modules: List<String>) -> WorstCost {
   let censored = censored_rows(rows: kept)
   let bound = fold(
     kept,
-    init: millisecond(count: 0),
+    init: std.measure.millisecond(count: 0),
     f: (worst, r) =>
-      if millisecond_count(m: cpu_at_least_ms(reading: r.cost)) > millisecond_count(m: worst) {
+      if std.measure.millisecond_count(m: cpu_at_least_ms(reading: r.cost)) > std.measure.millisecond_count(m: worst) {
         cpu_at_least_ms(reading: r.cost)
       } else { worst }
   )
@@ -513,7 +511,7 @@ fn run_worst_cpu(run: RunCost, excluded_modules: List<String>) -> WorstCost {
   }
 }
 
-fn runs_refused(runs: List<RunCost>, ceiling_ms: Millisecond, excluded_modules: List<String>) -> Int {
+fn runs_refused(runs: List<RunCost>, ceiling_ms: std.measure.Millisecond, excluded_modules: List<String>) -> Int {
   count(runs |> filter(run => count(run_crossings(run: run, ceiling_ms: ceiling_ms, excluded_modules: excluded_modules)) > 0))
 }
 
@@ -523,9 +521,9 @@ fn worst_over_runs(runs: List<RunCost>, excluded_modules: List<String>) -> Worst
     WorstObserved { cpu_ms: _ } => n
     WorstIsLowerBound { at_least_ms: _, censored_rows: c } => n + c
   })
-  let bound = fold(per_run, init: millisecond(count: 0), f: (worst, w) => {
+  let bound = fold(per_run, init: std.measure.millisecond(count: 0), f: (worst, w) => {
     let v = worst_cost_at_least_ms(w: w)
-    if millisecond_count(m: v) > millisecond_count(m: worst) { v } else { worst }
+    if std.measure.millisecond_count(m: v) > std.measure.millisecond_count(m: worst) { v } else { worst }
   })
   if censored > 0 {
     WorstIsLowerBound { at_least_ms: bound, censored_rows: censored }
@@ -536,8 +534,8 @@ fn worst_over_runs(runs: List<RunCost>, excluded_modules: List<String>) -> Worst
 
 fn rows_max_cost(rows: List<FloorCostRow>) -> WorstCost {
   let censored = censored_rows(rows: rows)
-  let bound = fold(rows, init: millisecond(count: 0), f: (w, r) =>
-    if millisecond_count(m: cpu_at_least_ms(reading: r.cost)) > millisecond_count(m: w) {
+  let bound = fold(rows, init: std.measure.millisecond(count: 0), f: (w, r) =>
+    if std.measure.millisecond_count(m: cpu_at_least_ms(reading: r.cost)) > std.measure.millisecond_count(m: w) {
       cpu_at_least_ms(reading: r.cost)
     } else { w })
   if censored > 0 {
@@ -563,7 +561,7 @@ type LadderStep {
 
 fn repair_ladder(
   runs: List<RunCost>,
-  ceiling_ms: Millisecond,
+  ceiling_ms: std.measure.Millisecond,
   already_excluded: List<String>,
   order: List<String>
 ) -> List<LadderStep> {
@@ -595,18 +593,18 @@ fn inflation_pair_permille(b: FloorCostRow, o: FloorCostRow) -> Int? {
     Present { value: base_ms } => match observed_cpu_ms(reading: o.cost) {
       Absent => none
       Present { value: other_ms } =>
-        Present { value: (millisecond_count(m: other_ms) * 1000) / millisecond_count(m: base_ms) }
+        Present { value: (std.measure.millisecond_count(m: other_ms) * 1000) / std.measure.millisecond_count(m: base_ms) }
     }
   }
 }
 
-fn identity_inflation(base: RunCost, other: RunCost, min_base_ms: Millisecond) -> InflationObservations {
+fn identity_inflation(base: RunCost, other: RunCost, min_base_ms: std.measure.Millisecond) -> InflationObservations {
   let candidates = base.rows
     |> flat_map(b => match other.rows |> filter(o => o.identity == b.identity) |> first {
          Absent => []
          Present { value: o } => [InflationPair { base_row: b, other_row: o }]
        })
-    |> filter(p => millisecond_count(m: cpu_at_least_ms(reading: p.base_row.cost)) >= millisecond_count(m: min_base_ms))
+    |> filter(p => std.measure.millisecond_count(m: cpu_at_least_ms(reading: p.base_row.cost)) >= std.measure.millisecond_count(m: min_base_ms))
   let permille = candidates |> flat_map(p => match inflation_pair_permille(b: p.base_row, o: p.other_row) {
     Absent => []
     Present { value: v } => [v]
@@ -618,7 +616,7 @@ fn identity_inflation(base: RunCost, other: RunCost, min_base_ms: Millisecond) -
   }
 }
 
-fn identity_inflation_permille(base: RunCost, other: RunCost, min_base_ms: Millisecond) -> List<Int> {
+fn identity_inflation_permille(base: RunCost, other: RunCost, min_base_ms: std.measure.Millisecond) -> List<Int> {
   identity_inflation(base: base, other: other, min_base_ms: min_base_ms).permille
 }
 
@@ -629,11 +627,11 @@ fn permille_percentile(values: List<Int>, percent: Int) -> Int? {
   if idx >= n { sorted[n - 1] } else { sorted[idx] }
 }
 
-fn implied_clean_run_budget(ceiling_ms: Millisecond, inflation_permille: Int) -> Millisecond {
+fn implied_clean_run_budget(ceiling_ms: std.measure.Millisecond, inflation_permille: Int) -> std.measure.Millisecond {
   if inflation_permille <= 0 {
     ceiling_ms
   } else {
-    millisecond(count: (millisecond_count(m: ceiling_ms) * 1000) / inflation_permille)
+    std.measure.millisecond(count: (std.measure.millisecond_count(m: ceiling_ms) * 1000) / inflation_permille)
   }
 }
 
@@ -642,7 +640,7 @@ fn performed_steps_agree(a: ClaimCostReading, b: ClaimCostReading) -> Bool {
     Absent => false
     Present { value: sa } => match observed_eval_steps(reading: b) {
       Absent => false
-      Present { value: sb } => eval_step_count_value(s: sa) == eval_step_count_value(s: sb)
+      Present { value: sb } => std.measure.eval_step_count_value(s: sa) == std.measure.eval_step_count_value(s: sb)
     }
   }
 }
@@ -650,14 +648,14 @@ fn performed_steps_agree(a: ClaimCostReading, b: ClaimCostReading) -> Bool {
 fn identity_inflation_permille_at_equal_work(
   base: RunCost,
   other: RunCost,
-  min_base_ms: Millisecond
+  min_base_ms: std.measure.Millisecond
 ) -> List<Int> {
   base.rows
     |> flat_map(b => match other.rows |> filter(o => o.identity == b.identity && performed_steps_agree(a: o.cost, b: b.cost)) |> first {
          Absent => []
          Present { value: o } => [InflationPair { base_row: b, other_row: o }]
        })
-    |> filter(p => millisecond_count(m: cpu_at_least_ms(reading: p.base_row.cost)) >= millisecond_count(m: min_base_ms))
+    |> filter(p => std.measure.millisecond_count(m: cpu_at_least_ms(reading: p.base_row.cost)) >= std.measure.millisecond_count(m: min_base_ms))
     |> flat_map(p => match inflation_pair_permille(b: p.base_row, o: p.other_row) {
          Absent => []
          Present { value: v } => [v]
@@ -678,7 +676,7 @@ type RecurrenceScan {
 
 fn crossing_recurrence(
   runs: List<RunCost>,
-  ceiling_ms: Millisecond,
+  ceiling_ms: std.measure.Millisecond,
   excluded_modules: List<String>
 ) -> List<CrossingRecurrence> {
   let crossers = runs
@@ -713,45 +711,45 @@ fn recurring_crossers(recurrence: List<CrossingRecurrence>) -> List<CrossingRecu
 }
 
 type SameHeadAttemptPair {
-  left_head: NonEmptyStr
-  left_attempt: NonEmptyStr
+  left_head: std.types.NonEmptyStr
+  left_attempt: std.types.NonEmptyStr
   left_rows: List<FloorCostRow>
-  right_head: NonEmptyStr
-  right_attempt: NonEmptyStr
+  right_head: std.types.NonEmptyStr
+  right_attempt: std.types.NonEmptyStr
   right_rows: List<FloorCostRow>
 }
 
 type EvalStepDeterminismViolation
   = AttemptHeadsDiffer {
-      left_head: NonEmptyStr
-      left_attempt: NonEmptyStr
-      right_head: NonEmptyStr
-      right_attempt: NonEmptyStr
+      left_head: std.types.NonEmptyStr
+      left_attempt: std.types.NonEmptyStr
+      right_head: std.types.NonEmptyStr
+      right_attempt: std.types.NonEmptyStr
     }
   | CompletedIdentityAbsent {
       identity: String
       module: String
-      completed_attempt: NonEmptyStr
-      absent_attempt: NonEmptyStr
+      completed_attempt: std.types.NonEmptyStr
+      absent_attempt: std.types.NonEmptyStr
     }
   | CompletedIdentityUnavailable {
       identity: String
       module: String
-      completed_attempt: NonEmptyStr
-      unavailable_attempt: NonEmptyStr
+      completed_attempt: std.types.NonEmptyStr
+      unavailable_attempt: std.types.NonEmptyStr
     }
   | CompletedIdentityStepsDiffer {
       identity: String
       module: String
-      left_attempt: NonEmptyStr
+      left_attempt: std.types.NonEmptyStr
       left_steps: Int
-      right_attempt: NonEmptyStr
+      right_attempt: std.types.NonEmptyStr
       right_steps: Int
     }
   | CompletedIdentityStepsNotPerformed {
       identity: String
       module: String
-      attempt: NonEmptyStr
+      attempt: std.types.NonEmptyStr
     }
 
 fn completed_left_violations(pair: SameHeadAttemptPair) -> List<EvalStepDeterminismViolation> {
@@ -786,14 +784,14 @@ fn completed_left_violations(pair: SameHeadAttemptPair) -> List<EvalStepDetermin
                    attempt: pair.right_attempt
                  }]
                  Present { value: rs } =>
-                   if eval_step_count_value(s: ls) != eval_step_count_value(s: rs) {
+                   if std.measure.eval_step_count_value(s: ls) != std.measure.eval_step_count_value(s: rs) {
                      [CompletedIdentityStepsDiffer {
                        identity: left.identity,
                        module: left.module,
                        left_attempt: pair.left_attempt,
-                       left_steps: eval_step_count_value(s: ls),
+                       left_steps: std.measure.eval_step_count_value(s: ls),
                        right_attempt: pair.right_attempt,
-                       right_steps: eval_step_count_value(s: rs)
+                       right_steps: std.measure.eval_step_count_value(s: rs)
                      }]
                    } else { [] }
                }
@@ -843,18 +841,18 @@ fn same_head_eval_steps_are_deterministic(pair: SameHeadAttemptPair) -> Bool {
 type IdentityEnvelope {
   identity: String
   runs_observed: Int
-  min_ms: Millisecond
-  max_ms: Millisecond
-  hottest_run: NonEmptyStr
-  coolest_run: NonEmptyStr
+  min_ms: std.measure.Millisecond
+  max_ms: std.measure.Millisecond
+  hottest_run: std.types.NonEmptyStr
+  coolest_run: std.types.NonEmptyStr
   work_invariant: Bool
 }
 
 type RunTaggedRow {
-  run: NonEmptyStr
+  run: std.types.NonEmptyStr
   row: FloorCostRow
-  cpu: Millisecond
-  steps: EvalStepCount
+  cpu: std.measure.Millisecond
+  steps: std.measure.EvalStepCount
 }
 
 type EnvelopeScan
@@ -862,16 +860,16 @@ type EnvelopeScan
   | EnvelopeScanOpen {
       current: String
       seen: Int
-      lo: Millisecond
-      hi: Millisecond
-      lo_run: NonEmptyStr
-      hi_run: NonEmptyStr
+      lo: std.measure.Millisecond
+      hi: std.measure.Millisecond
+      lo_run: std.types.NonEmptyStr
+      hi_run: std.types.NonEmptyStr
       steps: Int
       steps_equal: Bool
       done: List<IdentityEnvelope>
     }
 
-fn envelope_scan_close(current: String, seen: Int, lo: Millisecond, hi: Millisecond, lo_run: NonEmptyStr, hi_run: NonEmptyStr, steps_equal: Bool) -> IdentityEnvelope {
+fn envelope_scan_close(current: String, seen: Int, lo: std.measure.Millisecond, hi: std.measure.Millisecond, lo_run: std.types.NonEmptyStr, hi_run: std.types.NonEmptyStr, steps_equal: Bool) -> IdentityEnvelope {
   IdentityEnvelope {
     identity: current,
     runs_observed: seen,
@@ -891,7 +889,7 @@ fn envelope_scan_open(t: RunTaggedRow, carry: List<IdentityEnvelope>) -> Envelop
     hi: t.cpu,
     lo_run: t.run,
     hi_run: t.run,
-    steps: eval_step_count_value(s: t.steps),
+    steps: std.measure.eval_step_count_value(s: t.steps),
     steps_equal: true,
     done: carry
   }
@@ -916,9 +914,9 @@ fn identity_envelopes(runs: List<RunCost>) -> List<IdentityEnvelope> {
       EnvelopeScanEmpty => envelope_scan_open(t: t, carry: [])
       EnvelopeScanOpen { current: cur, seen: n, lo: lo, hi: hi, lo_run: cool, hi_run: hot, steps: st, steps_equal: same_work, done: prior } =>
         if cur == t.row.identity {
-          let cpu = millisecond_count(m: t.cpu)
-          let colder = cpu < millisecond_count(m: lo)
-          let hotter = cpu > millisecond_count(m: hi)
+          let cpu = std.measure.millisecond_count(m: t.cpu)
+          let colder = cpu < std.measure.millisecond_count(m: lo)
+          let hotter = cpu > std.measure.millisecond_count(m: hi)
           EnvelopeScanOpen {
             current: cur,
             seen: n + 1,
@@ -927,7 +925,7 @@ fn identity_envelopes(runs: List<RunCost>) -> List<IdentityEnvelope> {
             lo_run: if colder { t.run } else { cool },
             hi_run: if hotter { t.run } else { hot },
             steps: st,
-            steps_equal: same_work && st == eval_step_count_value(s: t.steps),
+            steps_equal: same_work && st == std.measure.eval_step_count_value(s: t.steps),
             done: prior
           }
         } else {
@@ -948,11 +946,11 @@ fn identity_envelopes(runs: List<RunCost>) -> List<IdentityEnvelope> {
 fn complete_envelopes(
   envelopes: List<IdentityEnvelope>,
   runs_expected: Int,
-  min_ms: Millisecond
+  min_ms: std.measure.Millisecond
 ) -> List<IdentityEnvelope> {
   envelopes |> filter(e =>
     e.runs_observed == runs_expected
-      && millisecond_count(m: e.min_ms) >= millisecond_count(m: min_ms))
+      && std.measure.millisecond_count(m: e.min_ms) >= std.measure.millisecond_count(m: min_ms))
 }
 
 fn work_invariant_envelopes(envelopes: List<IdentityEnvelope>) -> List<IdentityEnvelope> {
@@ -960,10 +958,10 @@ fn work_invariant_envelopes(envelopes: List<IdentityEnvelope>) -> List<IdentityE
 }
 
 fn envelope_permille(e: IdentityEnvelope) -> Int? {
-  if millisecond_count(m: e.min_ms) <= 0 {
+  if std.measure.millisecond_count(m: e.min_ms) <= 0 {
     none
   } else {
-    Present { value: (millisecond_count(m: e.max_ms) * 1000) / millisecond_count(m: e.min_ms) }
+    Present { value: (std.measure.millisecond_count(m: e.max_ms) * 1000) / std.measure.millisecond_count(m: e.min_ms) }
   }
 }
 
@@ -975,7 +973,7 @@ fn envelope_permilles(envelopes: List<IdentityEnvelope>) -> List<Int> {
 }
 
 type RunExtremeCount {
-  run: NonEmptyStr
+  run: std.types.NonEmptyStr
   hottest_for: Int
   coolest_for: Int
 }
@@ -999,10 +997,10 @@ type CrossingPopulation
   | CrossingReachabilityUnrecorded
 
 type CrossingPopulationRow {
-  run: NonEmptyStr
+  run: std.types.NonEmptyStr
   identity: String
   module: String
-  cpu_ms: Millisecond
+  cpu_ms: std.measure.Millisecond
   population: CrossingPopulation
 }
 
@@ -1019,7 +1017,7 @@ fn completed_crossing_population(row: FloorCostRow) -> CrossingPopulation {
 
 fn completed_crossing_rows(
   runs: List<RunCost>,
-  ceiling_ms: Millisecond,
+  ceiling_ms: std.measure.Millisecond,
   excluded_modules: List<String>
 ) -> List<CrossingPopulationRow> {
   runs |> flat_map(run => run.rows
@@ -1028,7 +1026,7 @@ fn completed_crossing_rows(
     |> flat_map(r => match observed_cpu_ms(reading: r.cost) {
          Absent => []
          Present { value: c } =>
-           if millisecond_count(m: c) >= millisecond_count(m: ceiling_ms) {
+           if std.measure.millisecond_count(m: c) >= std.measure.millisecond_count(m: ceiling_ms) {
              [CrossingPopulationRow {
                run: run.run,
                identity: r.identity,
@@ -1104,7 +1102,7 @@ fn split_crossing_rows(rows: List<CrossingPopulationRow>) -> CrossingPopulationS
   }
 }
 
-fn censored_crossing_count(runs: List<RunCost>, ceiling_ms: Millisecond, excluded_modules: List<String>) -> Int {
+fn censored_crossing_count(runs: List<RunCost>, ceiling_ms: std.measure.Millisecond, excluded_modules: List<String>) -> Int {
   count(runs |> flat_map(run => run.rows
     |> filter(r => !row_is_excluded(row: r, excluded_modules: excluded_modules))
     |> filter(r => reading_is_censored(reading: r.cost))
@@ -1117,7 +1115,7 @@ fn censored_crossing_count(runs: List<RunCost>, ceiling_ms: Millisecond, exclude
 
 fn crossing_population_census(
   runs: List<RunCost>,
-  ceiling_ms: Millisecond,
+  ceiling_ms: std.measure.Millisecond,
   excluded_modules: List<String>
 ) -> CrossingPopulationCensus {
   let rows = completed_crossing_rows(runs: runs, ceiling_ms: ceiling_ms, excluded_modules: excluded_modules)

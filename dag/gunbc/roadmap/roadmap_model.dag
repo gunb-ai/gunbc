@@ -1,31 +1,9 @@
 module gunbc.roadmap.roadmap_model
 
-import gunbc.planning.closed_criteria { closed_criteria_digest }
-import gunbc.planning.piece { MintedIdentity }
-import std.types { NonEmptyStr, brand, Map }
-import std.nat { Nat }
-import std.algebra { list_snoc_item }
-import std.content_hash { Fnv1a64Structural }
-import std.content_hash { content_hash_atom, content_hash_combine_structural, content_hash_tagged_structural, content_hash_eq_structural }
-import gunbc.roadmap.roadmap_status { ticket_check, ticket_output,
-  RoadmapItem,
-  node_title, item_description, item_exit_criterion,
-  TicketFields, line_ticket,
-  DerivableLine, AuthoredLine, PlainLine, TicketLine,
-  RedControlEvidence, HandbackEvidence,
-  RedControlNotRun, RedControlExecuted, RedControlTreeUnrecorded, RedObservation, RedObservedOnMain, RedProbe,
-  HandbackNotDelivered, HandbackDelivered,
-  red_control_evidence_satisfied, handback_evidence_satisfied,
-}
-import gunbc.roadmap.roadmap_execution_contract { WorkItemExecutionContract }
-import std.algebra { empty_map, map_insert, map_lookup }
-import gunbc.roadmap.roadmap_sizing {
-  SizingSubject, SizingSubjectId, NodeSizingDerivation, derive_task_sizing,
-}
 
-type RoadmapNodeId = NonEmptyStr where brand("RoadmapNodeId")
+type RoadmapNodeId = std.types.NonEmptyStr where brand("RoadmapNodeId")
 
-type LeafPath { identity: MintedIdentity, stage: Nat, piece: Nat, member: Nat }
+type LeafPath { identity: gunbc.planning.piece.MintedIdentity, stage: std.nat.Nat, piece: std.nat.Nat, member: std.nat.Nat }
 
 type ClaimGrain
   = Pathless
@@ -42,36 +20,35 @@ type WorkItemDispatch
   | Dispatchable { repo: String, acceptance: Acceptance }
 
 type NodeParent
-  = MemberOf { project: String, contribution: NonEmptyStr }
-  | AdmittedRoot
+  = AdmittedRoot
   | Closes { target: String }
 
 type RoadmapNode {
-  identity: MintedIdentity
+  identity: gunbc.planning.piece.MintedIdentity
   node: RoadmapNodeId
-  line: RoadmapItem
+  line: gunbc.roadmap.roadmap_status.RoadmapItem
   carriers: List<Pointer>
   dispatch: WorkItemDispatch
-  execution: WorkItemExecutionContract
+  execution: gunbc.roadmap.roadmap_execution_contract.WorkItemExecutionContract
   owner: String
   parent: NodeParent?
 }
 
-fn node_sizing_subject_id(rn: RoadmapNode) -> SizingSubjectId {
-  rn.identity as String as SizingSubjectId
+fn node_sizing_subject_id(rn: RoadmapNode) -> gunbc.roadmap.roadmap_sizing.SizingSubjectId {
+  rn.identity as String as gunbc.roadmap.roadmap_sizing.SizingSubjectId
 }
 
-fn node_sizing_subject(rn: RoadmapNode) -> SizingSubject {
-  SizingSubject {
+fn node_sizing_subject(rn: RoadmapNode) -> gunbc.roadmap.roadmap_sizing.SizingSubject {
+  gunbc.roadmap.roadmap_sizing.SizingSubject {
     subject: node_sizing_subject_id(rn: rn),
-    title: node_title(item: rn.line),
-    description: item_description(item: rn.line),
-    exit_criterion: item_exit_criterion(item: rn.line),
+    title: gunbc.roadmap.roadmap_status.node_title(item: rn.line),
+    description: gunbc.roadmap.roadmap_status.item_description(item: rn.line),
+    exit_criterion: gunbc.roadmap.roadmap_status.item_exit_criterion(item: rn.line),
   }
 }
 
-fn node_sizing_derivation(rn: RoadmapNode) -> NodeSizingDerivation {
-  derive_task_sizing(subject: node_sizing_subject(rn: rn))
+fn node_sizing_derivation(rn: RoadmapNode) -> gunbc.roadmap.roadmap_sizing.NodeSizingDerivation {
+  gunbc.roadmap.roadmap_sizing.derive_task_sizing(subject: node_sizing_subject(rn: rn))
 }
 
 type RoadmapEdge {
@@ -102,44 +79,44 @@ fn roadmap_parent_ids(edges: List<RoadmapEdge>, node: RoadmapNodeId) -> List<Roa
   edges |> filter(e => e.child == node) |> map(e => e.parent)
 }
 
-fn roadmap_parent_index(edges: List<RoadmapEdge>) -> Map<String, List<RoadmapNodeId>> {
-  let empty: Map<String, List<RoadmapNodeId>> = empty_map()
+fn roadmap_parent_index(edges: List<RoadmapEdge>) -> std.types.Map<String, List<RoadmapNodeId>> {
+  let empty: std.types.Map<String, List<RoadmapNodeId>> = std.algebra.empty_map()
   fold(edges, init: empty, f: fn(acc, e) {
     match roadmap_parents_of(parents: acc, id: e.child as String) {
-      Present { value: ps } => map_insert(m: acc, key: e.child as String, value: list_snoc_item(xs: ps, item: e.parent))
-      Absent => map_insert(m: acc, key: e.child as String, value: [e.parent])
+      Present { value: ps } => std.algebra.map_insert(m: acc, key: e.child as String, value: std.algebra.list_snoc_item(xs: ps, item: e.parent))
+      Absent => std.algebra.map_insert(m: acc, key: e.child as String, value: [e.parent])
     }
   })
 }
 
-fn roadmap_parents_of(parents: Map<String, List<RoadmapNodeId>>, id: String) -> List<RoadmapNodeId>? {
-  map_lookup(m: parents, key: id)
+fn roadmap_parents_of(parents: std.types.Map<String, List<RoadmapNodeId>>, id: String) -> List<RoadmapNodeId>? {
+  std.algebra.map_lookup(m: parents, key: id)
 }
 
-fn roadmap_parent_ids_in(parents: Map<String, List<RoadmapNodeId>>, node: RoadmapNodeId) -> List<RoadmapNodeId> {
+fn roadmap_parent_ids_in(parents: std.types.Map<String, List<RoadmapNodeId>>, node: RoadmapNodeId) -> List<RoadmapNodeId> {
   match roadmap_parents_of(parents: parents, id: node as String) {
     Absent => []
     Present { value: ps } => ps
   }
 }
 
-fn roadmap_primary_children_index(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>) -> Map<String, List<RoadmapNode>> {
+fn roadmap_primary_children_index(nodes: List<RoadmapNode>, edges: List<RoadmapEdge>) -> std.types.Map<String, List<RoadmapNode>> {
   let parents = roadmap_parent_index(edges: edges)
-  let empty: Map<String, List<RoadmapNode>> = empty_map()
+  let empty: std.types.Map<String, List<RoadmapNode>> = std.algebra.empty_map()
   fold(nodes, init: empty, f: fn(acc, n) {
     match first(roadmap_parent_ids_in(parents: parents, node: n.node)) {
       Absent => acc
       Present { value: p } =>
-        match map_lookup(m: acc, key: p as String) {
-          Present { value: kids } => map_insert(m: acc, key: p as String, value: list_snoc_item(xs: kids, item: n))
-          Absent => map_insert(m: acc, key: p as String, value: [n])
+        match std.algebra.map_lookup(m: acc, key: p as String) {
+          Present { value: kids } => std.algebra.map_insert(m: acc, key: p as String, value: std.algebra.list_snoc_item(xs: kids, item: n))
+          Absent => std.algebra.map_insert(m: acc, key: p as String, value: [n])
         }
     }
   })
 }
 
-fn roadmap_primary_children_in(index: Map<String, List<RoadmapNode>>, parent: RoadmapNodeId) -> List<RoadmapNode> {
-  match map_lookup(m: index, key: parent as String) {
+fn roadmap_primary_children_in(index: std.types.Map<String, List<RoadmapNode>>, parent: RoadmapNodeId) -> List<RoadmapNode> {
+  match std.algebra.map_lookup(m: index, key: parent as String) {
     Absent => []
     Present { value: kids } => kids
   }
@@ -160,66 +137,66 @@ fn is_top_level(edges: List<RoadmapEdge>, node: RoadmapNodeId) -> Bool {
   }
 }
 
-fn roadmap_node_minted_identity(rn: RoadmapNode) -> MintedIdentity {
-  (rn.identity as String) as MintedIdentity
+fn roadmap_node_minted_identity(rn: RoadmapNode) -> gunbc.planning.piece.MintedIdentity {
+  (rn.identity as String) as gunbc.planning.piece.MintedIdentity
 }
 
 type RoadmapAcceptanceReceipt {
-  identity: MintedIdentity
-  criteria_digest: Fnv1a64Structural
-  red_control: RedControlEvidence
-  handback: HandbackEvidence
-  accepted_by: NonEmptyStr
-  accepted_on: NonEmptyStr
+  identity: gunbc.planning.piece.MintedIdentity
+  criteria_digest: std.content_hash.Fnv1a64Structural
+  red_control: gunbc.roadmap.roadmap_status.RedControlEvidence
+  handback: gunbc.roadmap.roadmap_status.HandbackEvidence
+  accepted_by: std.types.NonEmptyStr
+  accepted_on: std.types.NonEmptyStr
 }
 
-fn roadmap_criteria_digest(t: TicketFields) -> Fnv1a64Structural {
-  let outputs = fold(t.produces, init: content_hash_atom(value: "produces"), f: (acc, o) =>
-    content_hash_combine_structural(left: acc, right: content_hash_atom(value: ticket_output(produced: o) as NonEmptyStr)))
-  let needs = fold(t.needs, init: content_hash_atom(value: "needs"), f: (acc, n) =>
-    content_hash_combine_structural(left: acc, right: content_hash_atom(value: n as NonEmptyStr)))
-  let checks = fold(t.checks, init: content_hash_atom(value: "checks"), f: (acc, c) =>
-    content_hash_combine_structural(left: acc, right: content_hash_atom(value: ticket_check(check: c) as NonEmptyStr)))
-  content_hash_tagged_structural(
+fn roadmap_criteria_digest(t: gunbc.roadmap.roadmap_status.TicketFields) -> std.content_hash.Fnv1a64Structural {
+  let outputs = fold(t.produces, init: std.content_hash.content_hash_atom(value: "produces"), f: (acc, o) =>
+    std.content_hash.content_hash_combine_structural(left: acc, right: std.content_hash.content_hash_atom(value: gunbc.roadmap.roadmap_status.ticket_output(produced: o) as std.types.NonEmptyStr)))
+  let needs = fold(t.needs, init: std.content_hash.content_hash_atom(value: "needs"), f: (acc, n) =>
+    std.content_hash.content_hash_combine_structural(left: acc, right: std.content_hash.content_hash_atom(value: n as std.types.NonEmptyStr)))
+  let checks = fold(t.checks, init: std.content_hash.content_hash_atom(value: "checks"), f: (acc, c) =>
+    std.content_hash.content_hash_combine_structural(left: acc, right: std.content_hash.content_hash_atom(value: gunbc.roadmap.roadmap_status.ticket_check(check: c) as std.types.NonEmptyStr)))
+  std.content_hash.content_hash_tagged_structural(
     tag: "roadmap-acceptance-criteria-v2",
-    payload: content_hash_combine_structural(
-      left: content_hash_combine_structural(left: outputs, right: needs),
+    payload: std.content_hash.content_hash_combine_structural(
+      left: std.content_hash.content_hash_combine_structural(left: outputs, right: needs),
       right: checks,
     ),
   )
 }
 
-fn node_criteria_digest(rn: RoadmapNode) -> Fnv1a64Structural? {
-  match line_ticket(item: rn.line) {
+fn node_criteria_digest(rn: RoadmapNode) -> std.content_hash.Fnv1a64Structural? {
+  match gunbc.roadmap.roadmap_status.line_ticket(item: rn.line) {
     Present { value } => Present { value: roadmap_criteria_digest(t: value) }
     Absent => match rn.line {
-      PlainLine { content } => if content == (rn.node as String) { closed_criteria_digest(id: rn.node as String, identity: rn.identity as String) } else { none }
+      gunbc.roadmap.roadmap_status.PlainLine { content } => if content == (rn.node as String) { gunbc.planning.closed_criteria.closed_criteria_digest(id: rn.node as String, identity: rn.identity as String) } else { none }
       _ => none
     }
   }
 }
 
 fn receipt_evidence_complete(r: RoadmapAcceptanceReceipt) -> Bool {
-  red_control_evidence_satisfied(e: r.red_control)
-    && handback_evidence_satisfied(e: r.handback)
+  gunbc.roadmap.roadmap_status.red_control_evidence_satisfied(e: r.red_control)
+    && gunbc.roadmap.roadmap_status.handback_evidence_satisfied(e: r.handback)
 }
 
 fn receipt_matches_node(r: RoadmapAcceptanceReceipt, rn: RoadmapNode) -> Bool {
   r.identity == roadmap_node_minted_identity(rn: rn)
     && receipt_evidence_complete(r: r)
     && match node_criteria_digest(rn: rn) {
-      Present { value } => content_hash_eq_structural(left: value, right: r.criteria_digest)
+      Present { value } => std.content_hash.content_hash_eq_structural(left: value, right: r.criteria_digest)
       Absent => false
     }
 }
 
 type ReceiptNodeMatchVerdict
   = ReceiptMatchesNode
-  | LiveReceiptOnRetiredNode { identity: MintedIdentity }
+  | LiveReceiptOnRetiredNode { identity: gunbc.planning.piece.MintedIdentity }
   | ReceiptDoesNotMatchNode
 
 
-fn receipt_node_match_verdict(r: RoadmapAcceptanceReceipt, rn: RoadmapNode, retired: List<MintedIdentity>) -> ReceiptNodeMatchVerdict {
+fn receipt_node_match_verdict(r: RoadmapAcceptanceReceipt, rn: RoadmapNode, retired: List<gunbc.planning.piece.MintedIdentity>) -> ReceiptNodeMatchVerdict {
   if !(r.identity == roadmap_node_minted_identity(rn: rn)) {
     ReceiptDoesNotMatchNode
   } else {
@@ -231,7 +208,7 @@ fn receipt_node_match_verdict(r: RoadmapAcceptanceReceipt, rn: RoadmapNode, reti
   }
 }
 
-fn receipts_for_identity(receipts: List<RoadmapAcceptanceReceipt>, identity: MintedIdentity) -> List<RoadmapAcceptanceReceipt> {
+fn receipts_for_identity(receipts: List<RoadmapAcceptanceReceipt>, identity: gunbc.planning.piece.MintedIdentity) -> List<RoadmapAcceptanceReceipt> {
   receipts |> filter(r => r.identity == identity)
 }
 
@@ -243,18 +220,18 @@ fn node_receipts_accept(rs: List<RoadmapAcceptanceReceipt>, rn: RoadmapNode) -> 
   count(rs) == 1 && all(rs, r => receipt_matches_node(r: r, rn: rn))
 }
 
-fn receipts_by_identity(receipts: List<RoadmapAcceptanceReceipt>) -> Map<MintedIdentity, List<RoadmapAcceptanceReceipt>> {
-  let empty: Map<MintedIdentity, List<RoadmapAcceptanceReceipt>> = empty_map()
+fn receipts_by_identity(receipts: List<RoadmapAcceptanceReceipt>) -> std.types.Map<gunbc.planning.piece.MintedIdentity, List<RoadmapAcceptanceReceipt>> {
+  let empty: std.types.Map<gunbc.planning.piece.MintedIdentity, List<RoadmapAcceptanceReceipt>> = std.algebra.empty_map()
   fold(receipts, init: empty, f: fn(acc, r) {
-    match map_lookup(m: acc, key: r.identity) {
-      Present { value: rs } => map_insert(m: acc, key: r.identity, value: list_snoc_item(xs: rs, item: r))
-      Absent => map_insert(m: acc, key: r.identity, value: [r])
+    match std.algebra.map_lookup(m: acc, key: r.identity) {
+      Present { value: rs } => std.algebra.map_insert(m: acc, key: r.identity, value: std.algebra.list_snoc_item(xs: rs, item: r))
+      Absent => std.algebra.map_insert(m: acc, key: r.identity, value: [r])
     }
   })
 }
 
-fn node_accepted_in(index: Map<MintedIdentity, List<RoadmapAcceptanceReceipt>>, rn: RoadmapNode) -> Bool {
-  match map_lookup(m: index, key: roadmap_node_minted_identity(rn: rn)) {
+fn node_accepted_in(index: std.types.Map<gunbc.planning.piece.MintedIdentity, List<RoadmapAcceptanceReceipt>>, rn: RoadmapNode) -> Bool {
+  match std.algebra.map_lookup(m: index, key: roadmap_node_minted_identity(rn: rn)) {
     Absent => false
     Present { value: rs } => node_receipts_accept(rs: rs, rn: rn)
   }
@@ -294,17 +271,17 @@ type RoadmapAcceptanceEvent
   | AcceptanceRevoked {
       exact_prior_receipt: RoadmapAcceptanceReceipt,
       disposition: AcceptanceRevocationDisposition,
-      reason: NonEmptyStr,
-      revoked_by: NonEmptyStr,
-      revoked_on: NonEmptyStr,
+      reason: std.types.NonEmptyStr,
+      revoked_by: std.types.NonEmptyStr,
+      revoked_on: std.types.NonEmptyStr,
     }
 
 type RoadmapAcceptanceRevocationFacts {
   receipt: RoadmapAcceptanceReceipt
   disposition: AcceptanceRevocationDisposition
-  reason: NonEmptyStr
-  revoked_by: NonEmptyStr
-  revoked_on: NonEmptyStr
+  reason: std.types.NonEmptyStr
+  revoked_by: std.types.NonEmptyStr
+  revoked_on: std.types.NonEmptyStr
 }
 
 fn roadmap_acceptance_line_of_receipt(receipt: RoadmapAcceptanceReceipt) -> RoadmapAcceptanceEvent {
@@ -357,87 +334,87 @@ type AcceptanceHistoryIntegrityVerdict
   | AcceptanceHistoryIntegrityRefusedPriorPrefix { index: Int }
   | AcceptanceHistoryIntegrityRefusedPriorHistoryObservation { detail: String }
 
-fn red_observation_eq(a: RedObservation, b: RedObservation) -> Bool {
+fn red_observation_eq(a: gunbc.roadmap.roadmap_status.RedObservation, b: gunbc.roadmap.roadmap_status.RedObservation) -> Bool {
   match a {
-    RedObservedOnMain { red_at: ar, green_at: ag } =>
+    gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: ar, green_at: ag } =>
       match b {
-        RedObservedOnMain { red_at: br, green_at: bg } => ar == br && ag == bg
-        RedProbe { red_at: _, red_base: _, green_at: _, probe_ref: _ } => false
+        gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: br, green_at: bg } => ar == br && ag == bg
+        gunbc.roadmap.roadmap_status.RedProbe { red_at: _, red_base: _, green_at: _, probe_ref: _ } => false
       }
-    RedProbe { red_at: ar, red_base: ab, green_at: ag, probe_ref: ap } =>
+    gunbc.roadmap.roadmap_status.RedProbe { red_at: ar, red_base: ab, green_at: ag, probe_ref: ap } =>
       match b {
-        RedObservedOnMain { red_at: _, green_at: _ } => false
-        RedProbe { red_at: br, red_base: bb, green_at: bg, probe_ref: bp } => ar == br && ab == bb && ag == bg && (ap as String) == (bp as String)
+        gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at: _, green_at: _ } => false
+        gunbc.roadmap.roadmap_status.RedProbe { red_at: br, red_base: bb, green_at: bg, probe_ref: bp } => ar == br && ab == bb && ag == bg && (ap as String) == (bp as String)
       }
   }
 }
 
-fn red_observation_digest(o: RedObservation) -> Fnv1a64Structural {
+fn red_observation_digest(o: gunbc.roadmap.roadmap_status.RedObservation) -> std.content_hash.Fnv1a64Structural {
   match o {
-    RedObservedOnMain { red_at, green_at } =>
-      content_hash_combine_structural(
-        left: content_hash_atom(value: red_at as NonEmptyStr),
-        right: content_hash_atom(value: green_at as NonEmptyStr),
+    gunbc.roadmap.roadmap_status.RedObservedOnMain { red_at, green_at } =>
+      std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_atom(value: red_at as std.types.NonEmptyStr),
+        right: std.content_hash.content_hash_atom(value: green_at as std.types.NonEmptyStr),
       )
-    RedProbe { red_at, red_base, green_at, probe_ref } =>
-      content_hash_tagged_structural(
+    gunbc.roadmap.roadmap_status.RedProbe { red_at, red_base, green_at, probe_ref } =>
+      std.content_hash.content_hash_tagged_structural(
         tag: "roadmap-red-probe-v1",
-        payload: content_hash_combine_structural(
-          left: content_hash_combine_structural(
-            left: content_hash_atom(value: red_at as NonEmptyStr),
-            right: content_hash_atom(value: red_base as NonEmptyStr),
+        payload: std.content_hash.content_hash_combine_structural(
+          left: std.content_hash.content_hash_combine_structural(
+            left: std.content_hash.content_hash_atom(value: red_at as std.types.NonEmptyStr),
+            right: std.content_hash.content_hash_atom(value: red_base as std.types.NonEmptyStr),
           ),
-          right: content_hash_combine_structural(
-            left: content_hash_atom(value: green_at as NonEmptyStr),
-            right: content_hash_atom(value: probe_ref),
+          right: std.content_hash.content_hash_combine_structural(
+            left: std.content_hash.content_hash_atom(value: green_at as std.types.NonEmptyStr),
+            right: std.content_hash.content_hash_atom(value: probe_ref),
           ),
         ),
       )
   }
 }
 
-fn red_control_evidence_eq(a: RedControlEvidence, b: RedControlEvidence) -> Bool {
+fn red_control_evidence_eq(a: gunbc.roadmap.roadmap_status.RedControlEvidence, b: gunbc.roadmap.roadmap_status.RedControlEvidence) -> Bool {
   match a {
-    RedControlNotRun =>
+    gunbc.roadmap.roadmap_status.RedControlNotRun =>
       match b {
-        RedControlNotRun => true
-        RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ } => false
-        RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } => false
+        gunbc.roadmap.roadmap_status.RedControlNotRun => true
+        gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ } => false
+        gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } => false
       }
-    RedControlExecuted { witness_module: am, witness_fn: af, executed_on: ao, observation: aobs } =>
+    gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: am, witness_fn: af, executed_on: ao, observation: aobs } =>
       match b {
-        RedControlNotRun => false
-        RedControlExecuted { witness_module: bm, witness_fn: bf, executed_on: bo, observation: bobs } =>
+        gunbc.roadmap.roadmap_status.RedControlNotRun => false
+        gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: bm, witness_fn: bf, executed_on: bo, observation: bobs } =>
           am == bm && af == bf && ao == bo && red_observation_eq(a: aobs, b: bobs)
-        RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } => false
+        gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } => false
       }
-    RedControlTreeUnrecorded { witness_module: am, witness_fn: af, executed_on: ao } =>
+    gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded { witness_module: am, witness_fn: af, executed_on: ao } =>
       match b {
-        RedControlNotRun => false
-        RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ } => false
-        RedControlTreeUnrecorded { witness_module: bm, witness_fn: bf, executed_on: bo } =>
+        gunbc.roadmap.roadmap_status.RedControlNotRun => false
+        gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: _ } => false
+        gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded { witness_module: bm, witness_fn: bf, executed_on: bo } =>
           am == bm && af == bf && ao == bo
       }
   }
 }
 
-fn handback_evidence_eq(a: HandbackEvidence, b: HandbackEvidence) -> Bool {
+fn handback_evidence_eq(a: gunbc.roadmap.roadmap_status.HandbackEvidence, b: gunbc.roadmap.roadmap_status.HandbackEvidence) -> Bool {
   match a {
-    HandbackNotDelivered =>
+    gunbc.roadmap.roadmap_status.HandbackNotDelivered =>
       match b {
-        HandbackNotDelivered => true
-        HandbackDelivered { first_artifact: _, further_artifacts: _ } => false
+        gunbc.roadmap.roadmap_status.HandbackNotDelivered => true
+        gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: _, further_artifacts: _ } => false
       }
-    HandbackDelivered { first_artifact: af, further_artifacts: afs } =>
+    gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: af, further_artifacts: afs } =>
       match b {
-        HandbackNotDelivered => false
-        HandbackDelivered { first_artifact: bf, further_artifacts: bfs } =>
+        gunbc.roadmap.roadmap_status.HandbackNotDelivered => false
+        gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: bf, further_artifacts: bfs } =>
           af == bf && non_empty_str_list_eq_ordered(a: afs, b: bfs)
       }
   }
 }
 
-fn non_empty_str_list_eq_ordered(a: List<NonEmptyStr>, b: List<NonEmptyStr>) -> Bool {
+fn non_empty_str_list_eq_ordered(a: List<std.types.NonEmptyStr>, b: List<std.types.NonEmptyStr>) -> Bool {
   if count(a) != count(b) {
     false
   } else if count(a) == 0 {
@@ -453,7 +430,7 @@ fn non_empty_str_list_eq_ordered(a: List<NonEmptyStr>, b: List<NonEmptyStr>) -> 
 
 type DropFirstStrState {
   skipped: Bool
-  rest: List<NonEmptyStr>
+  rest: List<std.types.NonEmptyStr>
 }
 
 type DropFirstEventState {
@@ -461,7 +438,7 @@ type DropFirstEventState {
   rest: List<RoadmapAcceptanceEvent>
 }
 
-fn drop_first_non_empty_str(items: List<NonEmptyStr>) -> List<NonEmptyStr> {
+fn drop_first_non_empty_str(items: List<std.types.NonEmptyStr>) -> List<std.types.NonEmptyStr> {
   fold(
     items,
     init: DropFirstStrState { skipped: false, rest: [] },
@@ -477,7 +454,7 @@ fn drop_first_non_empty_str(items: List<NonEmptyStr>) -> List<NonEmptyStr> {
 
 fn acceptance_receipt_eq(a: RoadmapAcceptanceReceipt, b: RoadmapAcceptanceReceipt) -> Bool {
   a.identity == b.identity
-    && content_hash_eq_structural(left: a.criteria_digest, right: b.criteria_digest)
+    && std.content_hash.content_hash_eq_structural(left: a.criteria_digest, right: b.criteria_digest)
     && red_control_evidence_eq(a: a.red_control, b: b.red_control)
     && handback_evidence_eq(a: a.handback, b: b.handback)
     && a.accepted_by == b.accepted_by
@@ -513,7 +490,7 @@ fn receipt_present_exact(
 
 fn receipt_live_for_identity(
   live: List<RoadmapAcceptanceReceipt>,
-  identity: MintedIdentity,
+  identity: gunbc.planning.piece.MintedIdentity,
 ) -> Bool {
   live |> any(r => r.identity == identity)
 }
@@ -525,88 +502,88 @@ fn remove_exact_receipt(
   receipts |> filter(r => !acceptance_receipt_eq(a: r, b: receipt))
 }
 
-fn non_empty_str_list_digest(items: List<NonEmptyStr>) -> Fnv1a64Structural {
+fn non_empty_str_list_digest(items: List<std.types.NonEmptyStr>) -> std.content_hash.Fnv1a64Structural {
   fold(
     items,
-    init: content_hash_atom(value: "non-empty-str-list-v1" as NonEmptyStr),
+    init: std.content_hash.content_hash_atom(value: "non-empty-str-list-v1" as std.types.NonEmptyStr),
     f: fn(acc, item) {
-      content_hash_combine_structural(
+      std.content_hash.content_hash_combine_structural(
         left: acc,
-        right: content_hash_atom(value: item),
+        right: std.content_hash.content_hash_atom(value: item),
       )
     },
   )
 }
 
-fn red_control_evidence_digest(e: RedControlEvidence) -> Fnv1a64Structural {
+fn red_control_evidence_digest(e: gunbc.roadmap.roadmap_status.RedControlEvidence) -> std.content_hash.Fnv1a64Structural {
   match e {
-    RedControlNotRun =>
-      content_hash_tagged_structural(
+    gunbc.roadmap.roadmap_status.RedControlNotRun =>
+      std.content_hash.content_hash_tagged_structural(
         tag: "roadmap-red-control-not-run-v1",
-        payload: content_hash_atom(value: "RedControlNotRun" as NonEmptyStr),
+        payload: std.content_hash.content_hash_atom(value: "RedControlNotRun" as std.types.NonEmptyStr),
       )
-    RedControlExecuted { witness_module, witness_fn, executed_on, observation } =>
-      content_hash_tagged_structural(
+    gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module, witness_fn, executed_on, observation } =>
+      std.content_hash.content_hash_tagged_structural(
         tag: "roadmap-red-control-executed-v2",
-        payload: content_hash_combine_structural(
-          left: content_hash_combine_structural(
-            left: content_hash_combine_structural(
-              left: content_hash_atom(value: witness_module),
-              right: content_hash_atom(value: witness_fn),
+        payload: std.content_hash.content_hash_combine_structural(
+          left: std.content_hash.content_hash_combine_structural(
+            left: std.content_hash.content_hash_combine_structural(
+              left: std.content_hash.content_hash_atom(value: witness_module),
+              right: std.content_hash.content_hash_atom(value: witness_fn),
             ),
-            right: content_hash_atom(value: executed_on),
+            right: std.content_hash.content_hash_atom(value: executed_on),
           ),
           right: red_observation_digest(o: observation),
         ),
       )
-    RedControlTreeUnrecorded { witness_module, witness_fn, executed_on } =>
-      content_hash_tagged_structural(
+    gunbc.roadmap.roadmap_status.RedControlTreeUnrecorded { witness_module, witness_fn, executed_on } =>
+      std.content_hash.content_hash_tagged_structural(
         tag: "roadmap-red-control-executed-v1",
-        payload: content_hash_combine_structural(
-          left: content_hash_combine_structural(
-            left: content_hash_atom(value: witness_module),
-            right: content_hash_atom(value: witness_fn),
+        payload: std.content_hash.content_hash_combine_structural(
+          left: std.content_hash.content_hash_combine_structural(
+            left: std.content_hash.content_hash_atom(value: witness_module),
+            right: std.content_hash.content_hash_atom(value: witness_fn),
           ),
-          right: content_hash_atom(value: executed_on),
+          right: std.content_hash.content_hash_atom(value: executed_on),
         ),
       )
   }
 }
 
-fn handback_evidence_digest(e: HandbackEvidence) -> Fnv1a64Structural {
+fn handback_evidence_digest(e: gunbc.roadmap.roadmap_status.HandbackEvidence) -> std.content_hash.Fnv1a64Structural {
   match e {
-    HandbackNotDelivered =>
-      content_hash_tagged_structural(
+    gunbc.roadmap.roadmap_status.HandbackNotDelivered =>
+      std.content_hash.content_hash_tagged_structural(
         tag: "roadmap-handback-not-delivered-v1",
-        payload: content_hash_atom(value: "HandbackNotDelivered" as NonEmptyStr),
+        payload: std.content_hash.content_hash_atom(value: "HandbackNotDelivered" as std.types.NonEmptyStr),
       )
-    HandbackDelivered { first_artifact, further_artifacts } =>
-      content_hash_tagged_structural(
+    gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact, further_artifacts } =>
+      std.content_hash.content_hash_tagged_structural(
         tag: "roadmap-handback-delivered-v1",
-        payload: content_hash_combine_structural(
-          left: content_hash_atom(value: first_artifact),
+        payload: std.content_hash.content_hash_combine_structural(
+          left: std.content_hash.content_hash_atom(value: first_artifact),
           right: non_empty_str_list_digest(items: further_artifacts),
         ),
       )
   }
 }
 
-fn acceptance_receipt_digest(receipt: RoadmapAcceptanceReceipt) -> Fnv1a64Structural {
-  content_hash_tagged_structural(
+fn acceptance_receipt_digest(receipt: RoadmapAcceptanceReceipt) -> std.content_hash.Fnv1a64Structural {
+  std.content_hash.content_hash_tagged_structural(
     tag: "roadmap-acceptance-receipt-v1",
-    payload: content_hash_combine_structural(
-      left: content_hash_combine_structural(
-        left: content_hash_atom(value: receipt.identity as NonEmptyStr),
-        right: content_hash_combine_structural(
+    payload: std.content_hash.content_hash_combine_structural(
+      left: std.content_hash.content_hash_combine_structural(
+        left: std.content_hash.content_hash_atom(value: receipt.identity as std.types.NonEmptyStr),
+        right: std.content_hash.content_hash_combine_structural(
           left: receipt.criteria_digest,
           right: red_control_evidence_digest(e: receipt.red_control),
         ),
       ),
-      right: content_hash_combine_structural(
+      right: std.content_hash.content_hash_combine_structural(
         left: handback_evidence_digest(e: receipt.handback),
-        right: content_hash_combine_structural(
-          left: content_hash_atom(value: receipt.accepted_by),
-          right: content_hash_atom(value: receipt.accepted_on),
+        right: std.content_hash.content_hash_combine_structural(
+          left: std.content_hash.content_hash_atom(value: receipt.accepted_by),
+          right: std.content_hash.content_hash_atom(value: receipt.accepted_on),
         ),
       ),
     ),
@@ -615,40 +592,40 @@ fn acceptance_receipt_digest(receipt: RoadmapAcceptanceReceipt) -> Fnv1a64Struct
 
 fn acceptance_revocation_disposition_digest(
   disposition: AcceptanceRevocationDisposition,
-) -> Fnv1a64Structural {
+) -> std.content_hash.Fnv1a64Structural {
   match disposition {
     AcceptanceNodeReopensActiveFrontier {} =>
-      content_hash_tagged_structural(
+      std.content_hash.content_hash_tagged_structural(
         tag: "roadmap-acceptance-reopens-active-frontier-v1",
-        payload: content_hash_atom(value: "AcceptanceNodeReopensActiveFrontier" as NonEmptyStr),
+        payload: std.content_hash.content_hash_atom(value: "AcceptanceNodeReopensActiveFrontier" as std.types.NonEmptyStr),
       )
     AcceptanceNodeRemainsSuperseded {} =>
-      content_hash_tagged_structural(
+      std.content_hash.content_hash_tagged_structural(
         tag: "roadmap-acceptance-remains-superseded-v1",
-        payload: content_hash_atom(value: "AcceptanceNodeRemainsSuperseded" as NonEmptyStr),
+        payload: std.content_hash.content_hash_atom(value: "AcceptanceNodeRemainsSuperseded" as std.types.NonEmptyStr),
       )
   }
 }
 
-fn acceptance_event_digest(event: RoadmapAcceptanceEvent) -> Fnv1a64Structural {
+fn acceptance_event_digest(event: RoadmapAcceptanceEvent) -> std.content_hash.Fnv1a64Structural {
   match event {
     AcceptanceRecorded { receipt } =>
-      content_hash_tagged_structural(
+      std.content_hash.content_hash_tagged_structural(
         tag: "roadmap-acceptance-recorded-v2",
         payload: acceptance_receipt_digest(receipt: receipt),
       )
     AcceptanceRevoked { exact_prior_receipt, disposition, reason, revoked_by, revoked_on } =>
-      content_hash_tagged_structural(
+      std.content_hash.content_hash_tagged_structural(
         tag: "roadmap-acceptance-revoked-v2",
-        payload: content_hash_combine_structural(
+        payload: std.content_hash.content_hash_combine_structural(
           left: acceptance_receipt_digest(receipt: exact_prior_receipt),
-          right: content_hash_combine_structural(
+          right: std.content_hash.content_hash_combine_structural(
             left: acceptance_revocation_disposition_digest(disposition: disposition),
-            right: content_hash_combine_structural(
-              left: content_hash_atom(value: reason),
-              right: content_hash_combine_structural(
-                left: content_hash_atom(value: revoked_by),
-                right: content_hash_atom(value: revoked_on),
+            right: std.content_hash.content_hash_combine_structural(
+              left: std.content_hash.content_hash_atom(value: reason),
+              right: std.content_hash.content_hash_combine_structural(
+                left: std.content_hash.content_hash_atom(value: revoked_by),
+                right: std.content_hash.content_hash_atom(value: revoked_on),
               ),
             ),
           ),
@@ -657,12 +634,12 @@ fn acceptance_event_digest(event: RoadmapAcceptanceEvent) -> Fnv1a64Structural {
   }
 }
 
-fn acceptance_history_chain_digest(events: List<RoadmapAcceptanceEvent>) -> Fnv1a64Structural {
+fn acceptance_history_chain_digest(events: List<RoadmapAcceptanceEvent>) -> std.content_hash.Fnv1a64Structural {
   fold(
     events,
-    init: content_hash_atom(value: "roadmap-acceptance-history-v1" as NonEmptyStr),
+    init: std.content_hash.content_hash_atom(value: "roadmap-acceptance-history-v1" as std.types.NonEmptyStr),
     f: fn(acc, event) {
-      content_hash_combine_structural(
+      std.content_hash.content_hash_combine_structural(
         left: acc,
         right: acceptance_event_digest(event: event),
       )
@@ -797,56 +774,56 @@ fn ever_recorded_receipt_accounted_for(
 }
 
 type LiveReceiptDeclarationJoin
-  = LiveReceiptsJoinDeclared { mismatched: List<MintedIdentity> }
-  | LiveReceiptJoinsRetiredNode { identity: MintedIdentity }
-  | LiveReceiptJoinsUndeclaredNode { identity: MintedIdentity }
-  | LiveReceiptJoinsAmbiguousDeclaredNode { identity: MintedIdentity }
+  = LiveReceiptsJoinDeclared { mismatched: List<gunbc.planning.piece.MintedIdentity> }
+  | LiveReceiptJoinsRetiredNode { identity: gunbc.planning.piece.MintedIdentity }
+  | LiveReceiptJoinsUndeclaredNode { identity: gunbc.planning.piece.MintedIdentity }
+  | LiveReceiptJoinsAmbiguousDeclaredNode { identity: gunbc.planning.piece.MintedIdentity }
 
 fn roadmap_node_ids_contain(ids: List<RoadmapNodeId>, node: RoadmapNodeId) -> Bool {
   any(ids, id => (id as String) == (node as String))
 }
 
-fn minted_identities_contain(identities: List<MintedIdentity>, identity: MintedIdentity) -> Bool {
+fn minted_identities_contain(identities: List<gunbc.planning.piece.MintedIdentity>, identity: gunbc.planning.piece.MintedIdentity) -> Bool {
   any(identities, held => held == identity)
 }
 
-fn roadmap_nodes_by_identity(nodes: List<RoadmapNode>) -> Map<MintedIdentity, List<RoadmapNode>> {
-  let empty: Map<MintedIdentity, List<RoadmapNode>> = empty_map()
+fn roadmap_nodes_by_identity(nodes: List<RoadmapNode>) -> std.types.Map<gunbc.planning.piece.MintedIdentity, List<RoadmapNode>> {
+  let empty: std.types.Map<gunbc.planning.piece.MintedIdentity, List<RoadmapNode>> = std.algebra.empty_map()
   fold(nodes, init: empty, f: fn(acc, n) {
     let identity = roadmap_node_minted_identity(rn: n)
-    match map_lookup(m: acc, key: identity) {
-      Present { value: ns } => map_insert(m: acc, key: identity, value: list_snoc_item(xs: ns, item: n))
-      Absent => map_insert(m: acc, key: identity, value: [n])
+    match std.algebra.map_lookup(m: acc, key: identity) {
+      Present { value: ns } => std.algebra.map_insert(m: acc, key: identity, value: std.algebra.list_snoc_item(xs: ns, item: n))
+      Absent => std.algebra.map_insert(m: acc, key: identity, value: [n])
     }
   })
 }
 
-fn roadmap_nodes_with_identity(index: Map<MintedIdentity, List<RoadmapNode>>, identity: MintedIdentity) -> List<RoadmapNode> {
-  match map_lookup(m: index, key: identity) {
+fn roadmap_nodes_with_identity(index: std.types.Map<gunbc.planning.piece.MintedIdentity, List<RoadmapNode>>, identity: gunbc.planning.piece.MintedIdentity) -> List<RoadmapNode> {
+  match std.algebra.map_lookup(m: index, key: identity) {
     Absent => []
     Present { value: ns } => ns
   }
 }
 
-fn roadmap_node_ids_of_identities(nodes: List<RoadmapNode>, identities: List<MintedIdentity>) -> List<RoadmapNodeId> {
+fn roadmap_node_ids_of_identities(nodes: List<RoadmapNode>, identities: List<gunbc.planning.piece.MintedIdentity>) -> List<RoadmapNodeId> {
   let index = roadmap_nodes_by_identity(nodes: nodes)
   fold(identities, init: [] as List<RoadmapNodeId>, f: fn(acc, identity) {
     concat(acc, roadmap_nodes_with_identity(index: index, identity: identity) |> map(n => n.node))
   })
 }
 
-fn roadmap_nodes_by_id(nodes: List<RoadmapNode>) -> Map<String, List<RoadmapNode>> {
-  let empty: Map<String, List<RoadmapNode>> = empty_map()
+fn roadmap_nodes_by_id(nodes: List<RoadmapNode>) -> std.types.Map<String, List<RoadmapNode>> {
+  let empty: std.types.Map<String, List<RoadmapNode>> = std.algebra.empty_map()
   fold(nodes, init: empty, f: fn(acc, n) {
-    match map_lookup(m: acc, key: n.node as String) {
-      Present { value: ns } => map_insert(m: acc, key: n.node as String, value: list_snoc_item(xs: ns, item: n))
-      Absent => map_insert(m: acc, key: n.node as String, value: [n])
+    match std.algebra.map_lookup(m: acc, key: n.node as String) {
+      Present { value: ns } => std.algebra.map_insert(m: acc, key: n.node as String, value: std.algebra.list_snoc_item(xs: ns, item: n))
+      Absent => std.algebra.map_insert(m: acc, key: n.node as String, value: [n])
     }
   })
 }
 
-fn roadmap_nodes_with_id(index: Map<String, List<RoadmapNode>>, id: RoadmapNodeId) -> List<RoadmapNode> {
-  match map_lookup(m: index, key: id as String) {
+fn roadmap_nodes_with_id(index: std.types.Map<String, List<RoadmapNode>>, id: RoadmapNodeId) -> List<RoadmapNode> {
+  match std.algebra.map_lookup(m: index, key: id as String) {
     Absent => []
     Present { value: ns } => ns
   }
@@ -855,7 +832,7 @@ fn roadmap_nodes_with_id(index: Map<String, List<RoadmapNode>>, id: RoadmapNodeI
 fn live_receipt_join_found(
   r: RoadmapAcceptanceReceipt,
   found: List<RoadmapNode>,
-  retired: List<MintedIdentity>,
+  retired: List<gunbc.planning.piece.MintedIdentity>,
 ) -> LiveReceiptDeclarationJoin {
   if count(found) == 0 {
     LiveReceiptJoinsUndeclaredNode { identity: r.identity }
@@ -881,7 +858,7 @@ fn live_receipt_join_found(
 fn live_receipts_join_declared_nodes(
   receipts: List<RoadmapAcceptanceReceipt>,
   nodes: List<RoadmapNode>,
-  retired: List<MintedIdentity>,
+  retired: List<gunbc.planning.piece.MintedIdentity>,
 ) -> LiveReceiptDeclarationJoin {
   let index = roadmap_nodes_by_identity(nodes: nodes)
   fold(
@@ -924,14 +901,14 @@ fn project_live_acceptance_receipts(history: List<RoadmapAcceptanceEvent>) -> Li
 
 type RemainsSupersededRevocationJoin
   = RemainsSupersededRevocationsJoined
-  | RemainsSupersededRevocationOnUnretiredNode { identity: MintedIdentity }
-  | RemainsSupersededRevocationOnUndeclaredNode { identity: MintedIdentity }
-  | RemainsSupersededRevocationOnAmbiguousDeclaredNode { identity: MintedIdentity }
+  | RemainsSupersededRevocationOnUnretiredNode { identity: gunbc.planning.piece.MintedIdentity }
+  | RemainsSupersededRevocationOnUndeclaredNode { identity: gunbc.planning.piece.MintedIdentity }
+  | RemainsSupersededRevocationOnAmbiguousDeclaredNode { identity: gunbc.planning.piece.MintedIdentity }
 
 fn join_remains_superseded_to_declared_node(
-  identity: MintedIdentity,
+  identity: gunbc.planning.piece.MintedIdentity,
   nodes: List<RoadmapNode>,
-  retired: List<MintedIdentity>,
+  retired: List<gunbc.planning.piece.MintedIdentity>,
 ) -> RemainsSupersededRevocationJoin {
   let found = nodes |> filter(n => roadmap_node_minted_identity(rn: n) == identity)
   if count(found) == 0 {
@@ -956,7 +933,7 @@ fn join_remains_superseded_to_declared_node(
 fn remains_superseded_revocation_event_join(
   event: RoadmapAcceptanceEvent,
   nodes: List<RoadmapNode>,
-  retired: List<MintedIdentity>,
+  retired: List<gunbc.planning.piece.MintedIdentity>,
 ) -> RemainsSupersededRevocationJoin {
   match event {
     AcceptanceRecorded { receipt: _ } => RemainsSupersededRevocationsJoined
@@ -972,7 +949,7 @@ fn remains_superseded_revocation_event_join(
 fn remains_superseded_revocations_join(
   history: List<RoadmapAcceptanceEvent>,
   nodes: List<RoadmapNode>,
-  retired: List<MintedIdentity>,
+  retired: List<gunbc.planning.piece.MintedIdentity>,
 ) -> RemainsSupersededRevocationJoin {
   fold(
     history,
@@ -992,10 +969,10 @@ fn remains_superseded_revocations_join(
   )
 }
 
-fn identities_held_off_active_frontier(history: List<RoadmapAcceptanceEvent>, retired: List<MintedIdentity>) -> List<MintedIdentity> {
+fn identities_held_off_active_frontier(history: List<RoadmapAcceptanceEvent>, retired: List<gunbc.planning.piece.MintedIdentity>) -> List<gunbc.planning.piece.MintedIdentity> {
   let withheld_by_replay = fold(
     history,
-    init: [] as List<MintedIdentity>,
+    init: [] as List<gunbc.planning.piece.MintedIdentity>,
     f: fn(acc, event) {
       match event {
         AcceptanceRecorded { receipt } =>

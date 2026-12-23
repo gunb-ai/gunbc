@@ -1,26 +1,5 @@
 module gunbc.rust_item_scan
 
-import extdeps.languages.rust.syntax { rust_item_forms }
-import extdeps.rust.std_thread_local { thread_local_declared_item_keyword, thread_local_macro_name }
-import std.syntax { ExprBody }
-import std.decimal { decimal_digit_char }
-import gunbc.rust_item_identity {
-  RustConst,
-  RustEnum,
-  RustFunction,
-  RustImplBlock,
-  RustImplMethod,
-  RustItemIdentity,
-  RustItemKind,
-  RustModule,
-  RustStatic,
-  RustStruct,
-  RustTrait,
-  RustTypeAlias,
-  rust_item_identity_key
-}
-import std.algebra { trim, list_snoc_item, freemonoid_empty, fold_list, length, list_map }
-import std.types { Bool, Int, List, NonEmptyStr, String }
 
 type RawLiteral
   = NoRawLiteral
@@ -38,7 +17,7 @@ type RustScanScope
   | ThreadLocalScope { start_line: Int }
   | ImplScope { impl_subject: String, start_line: Int }
   | ItemScope {
-      kind: RustItemKind,
+      kind: gunbc.rust_item_identity.RustItemKind,
       item_name: String,
       impl_subject: String,
       enclosing_module: String,
@@ -62,8 +41,8 @@ type RustLineAttribution
 type RustFileScan
   = RustFileScanned {
       repo_path: String,
-      items: List<RustItemIdentity>,
-      macro_regions: List<RustMacroRegion>,
+      items: std.types.List<gunbc.rust_item_identity.RustItemIdentity>,
+      macro_regions: std.types.List<RustMacroRegion>,
       line_count: Int
     }
   | RustFileScanRefused {
@@ -76,9 +55,9 @@ type RustFileScan
 type RustScanState {
   repo_path: String
   line_number: Int
-  items: List<RustItemIdentity>
-  macro_regions: List<RustMacroRegion>
-  scopes: List<RustScanScope>
+  items: std.types.List<gunbc.rust_item_identity.RustItemIdentity>
+  macro_regions: std.types.List<RustMacroRegion>
+  scopes: std.types.List<RustScanScope>
   attach_start: Int
   refusal_line: Int
   refusal_text: String
@@ -86,32 +65,32 @@ type RustScanState {
   continues_string: Bool
 }
 
-fn rust_item_keywords() -> List<String> {
-  list_map(xs: rust_item_forms, f: fn(form) { form.keyword })
+fn rust_item_keywords() -> std.types.List<String> {
+  std.algebra.list_map(xs: extdeps.languages.rust.syntax.rust_item_forms, f: fn(form) { form.keyword })
 }
 
 fn rust_keyword_is_item_form(word: String) -> Bool {
   any(xs: rust_item_keywords(), predicate: fn(k) { k == word })
 }
 
-fn rust_item_kind_for_keyword(word: String) -> RustItemKind {
-  if word == "fn" { RustFunction }
-  else if word == "struct" { RustStruct }
-  else if word == "enum" { RustEnum }
-  else if word == "type" { RustTypeAlias }
-  else if word == "trait" { RustTrait }
-  else if word == "impl" { RustImplBlock }
-  else if word == "mod" { RustModule }
-  else if word == "static" { RustStatic }
-  else { RustConst }
+fn rust_item_kind_for_keyword(word: String) -> gunbc.rust_item_identity.RustItemKind {
+  if word == "fn" { gunbc.rust_item_identity.RustFunction }
+  else if word == "struct" { gunbc.rust_item_identity.RustStruct }
+  else if word == "enum" { gunbc.rust_item_identity.RustEnum }
+  else if word == "type" { gunbc.rust_item_identity.RustTypeAlias }
+  else if word == "trait" { gunbc.rust_item_identity.RustTrait }
+  else if word == "impl" { gunbc.rust_item_identity.RustImplBlock }
+  else if word == "mod" { gunbc.rust_item_identity.RustModule }
+  else if word == "static" { gunbc.rust_item_identity.RustStatic }
+  else { gunbc.rust_item_identity.RustConst }
 }
 
-fn rust_item_kind_mapping_named_keywords() -> List<String> {
+fn rust_item_kind_mapping_named_keywords() -> std.types.List<String> {
   ["fn", "struct", "enum", "type", "trait", "impl", "mod", "static", "const"]
 }
 
 fn rust_item_kind_keyword_mapping_is_total() -> Bool {
-  fold_list(
+  std.algebra.fold_list(
     xs: rust_item_keywords(),
     empty: true,
     cons: fn(ok, k) {
@@ -123,7 +102,7 @@ fn rust_item_kind_keyword_mapping_is_total() -> Bool {
 fn char_is_ident(c: String) -> Bool {
   (c >= "a" && c <= "z")
     || (c >= "A" && c <= "Z")
-    || decimal_digit_char(ch: c)
+    || std.decimal.decimal_digit_char(ch: c)
     || c == "_"
 }
 
@@ -172,7 +151,7 @@ fn scan_past_char_from(s: String, at: Int, target: String) -> Int {
   }
 }
 
-data rust_item_modifier_words: List<String> = ["pub", "async", "unsafe", "extern", "default"]
+data rust_item_modifier_words: std.types.List<String> = ["pub", "async", "unsafe", "extern", "default"]
 
 fn word_is_item_modifier(word: String) -> Bool {
   any(xs: rust_item_modifier_words, predicate: fn(m) { m == word })
@@ -182,7 +161,7 @@ fn peel_item_modifiers(s: String, fuel: Int) -> String {
   if fuel <= 0 {
     s
   } else {
-    let t = trim(s: s)
+    let t = std.algebra.trim(s: s)
     if starts_with(s: t, prefix: "pub(") {
       peel_item_modifiers(
         s: drop_prefix_length(s: t, n: scan_past_char_from(s: t, at: 0, target: ")")),
@@ -196,7 +175,7 @@ fn peel_item_modifiers(s: String, fuel: Int) -> String {
     } else {
       let w = leading_ident(s: t)
       if w == "const" {
-        let rest = trim(s: drop_prefix_length(s: t, n: string_length(s: w)))
+        let rest = std.algebra.trim(s: drop_prefix_length(s: t, n: string_length(s: w)))
         if leading_ident(s: rest) == "fn" { peel_item_modifiers(s: rest, fuel: fuel - 1) } else { t }
       } else if word_is_item_modifier(word: w) {
         peel_item_modifiers(s: drop_prefix_length(s: t, n: string_length(s: w)), fuel: fuel - 1)
@@ -212,20 +191,20 @@ fn peeled_item_head(text: String) -> String {
 }
 
 fn strip_impl_generics(s: String) -> String {
-  let t = trim(s: s)
+  let t = std.algebra.trim(s: s)
   if starts_with(s: t, prefix: "<") {
-    trim(s: drop_prefix_length(s: t, n: scan_past_char_from(s: t, at: 0, target: ">")))
+    std.algebra.trim(s: drop_prefix_length(s: t, n: scan_past_char_from(s: t, at: 0, target: ">")))
   } else {
     t
   }
 }
 
 fn trim_trailing_marker(s: String, marker: String) -> String {
-  let t = trim(s: s)
+  let t = std.algebra.trim(s: s)
   let n = string_length(s: t)
   let m = string_length(s: marker)
   if n >= m && substring(s: t, start: n - m, end: n) == marker {
-    trim(s: substring(s: t, start: 0, end: n - m))
+    std.algebra.trim(s: substring(s: t, start: 0, end: n - m))
   } else {
     t
   }
@@ -241,11 +220,11 @@ fn impl_subject_from_head(rest: String) -> String {
 }
 
 fn line_is_blank(text: String) -> Bool {
-  trim(s: text) == ""
+  std.algebra.trim(s: text) == ""
 }
 
 fn line_is_attribute_or_comment(text: String) -> Bool {
-  let t = trim(s: text)
+  let t = std.algebra.trim(s: text)
   starts_with(s: t, prefix: "#[")
     || starts_with(s: t, prefix: "#![")
     || starts_with(s: t, prefix: "//")
@@ -282,7 +261,7 @@ fn code_before_line_comment(text: String) -> String {
 }
 
 fn head_closes_on_its_own_line(text: String) -> Bool {
-  let t = trim(s: code_before_line_comment(text: text))
+  let t = std.algebra.trim(s: code_before_line_comment(text: text))
   let n = string_length(s: t)
   if n == 0 {
     true
@@ -351,7 +330,7 @@ fn raw_string_unclosed_from(s: String, at: Int) -> String {
 }
 
 fn raw_string_terminator(text: String) -> String {
-  if starts_with(s: trim(s: text), prefix: "//") { "" } else { raw_string_unclosed_from(s: text, at: 0) }
+  if starts_with(s: std.algebra.trim(s: text), prefix: "//") { "" } else { raw_string_unclosed_from(s: text, at: 0) }
 }
 
 fn raw_string_terminator_after_close(text: String, raw: String) -> String {
@@ -359,8 +338,8 @@ fn raw_string_terminator_after_close(text: String, raw: String) -> String {
   if close < 0 { raw } else { raw_string_unclosed_from(s: text, at: close + string_length(s: raw)) }
 }
 
-fn scan_top_raw_terminator(scopes: List<RustScanScope>) -> String {
-  fold_list(
+fn scan_top_raw_terminator(scopes: std.types.List<RustScanScope>) -> String {
+  std.algebra.fold_list(
     xs: list_last_scope(xs: scopes),
     empty: "",
     cons: fn(_acc, scope) {
@@ -389,8 +368,8 @@ fn scan_top_raw_terminator(scopes: List<RustScanScope>) -> String {
   )
 }
 
-fn scan_top_raw_opened_on_header(scopes: List<RustScanScope>) -> Bool {
-  fold_list(
+fn scan_top_raw_opened_on_header(scopes: std.types.List<RustScanScope>) -> Bool {
+  std.algebra.fold_list(
     xs: list_last_scope(xs: scopes),
     empty: false,
     cons: fn(_acc, scope) {
@@ -419,8 +398,8 @@ fn scan_top_raw_opened_on_header(scopes: List<RustScanScope>) -> Bool {
   )
 }
 
-fn scan_top_initializer_continued(scopes: List<RustScanScope>) -> Bool {
-  fold_list(
+fn scan_top_initializer_continued(scopes: std.types.List<RustScanScope>) -> Bool {
+  std.algebra.fold_list(
     xs: list_last_scope(xs: scopes),
     empty: false,
     cons: fn(_acc, scope) {
@@ -449,14 +428,14 @@ fn scan_line_closes_top_item(state: RustScanState, text: String) -> Bool {
   let indent = indent_width(s: text)
   let expected = scan_expected_indent(state: state)
   if scan_top_initializer_continued(scopes: state.scopes) {
-    indent == expected && ends_with(s: trim(s: text), suffix: ";")
+    indent == expected && ends_with(s: std.algebra.trim(s: text), suffix: ";")
   } else {
     indent == expected - 4 && line_closes_item(text: text)
   }
 }
 
 fn scan_state_with_raw(state: RustScanState, raw: String) -> RustScanState {
-  fold_list(
+  std.algebra.fold_list(
     xs: list_last_scope(xs: state.scopes),
     empty: state,
     cons: fn(_acc, scope) {
@@ -473,7 +452,7 @@ fn scan_state_with_raw(state: RustScanState, raw: String) -> RustScanState {
           scan_state_of(
             state: state,
             items: state.items,
-            scopes: list_snoc_item(
+            scopes: std.algebra.list_snoc_item(
               xs: list_drop_last(xs: state.scopes),
               item: ItemScope {
                 kind: kind,
@@ -499,7 +478,7 @@ fn scan_state_with_raw(state: RustScanState, raw: String) -> RustScanState {
 }
 
 fn line_closes_item(text: String) -> Bool {
-  let t = trim(s: text)
+  let t = std.algebra.trim(s: text)
   starts_with(s: t, prefix: "}") || starts_with(s: t, prefix: "]") || ends_with(s: t, suffix: ";")
 }
 
@@ -523,29 +502,29 @@ fn scope_start_line(scope: RustScanScope) -> Int {
   }
 }
 
-fn list_drop_last<T>(xs: List<T>) -> List<T> {
-  let n = length(xs: xs)
-  fold_list(
+fn list_drop_last<T>(xs: std.types.List<T>) -> std.types.List<T> {
+  let n = std.algebra.length(xs: xs)
+  std.algebra.fold_list(
     xs: xs,
-    empty: freemonoid_empty(),
-    cons: fn(acc, x) { if length(xs: acc) + 1 >= n { acc } else { list_snoc_item(xs: acc, item: x) } }
+    empty: std.algebra.freemonoid_empty(),
+    cons: fn(acc, x) { if std.algebra.length(xs: acc) + 1 >= n { acc } else { std.algebra.list_snoc_item(xs: acc, item: x) } }
   )
 }
 
-fn list_last_scope(xs: List<RustScanScope>) -> List<RustScanScope> {
-  fold_list(xs: xs, empty: freemonoid_empty(), cons: fn(_acc, x) { [x] })
+fn list_last_scope(xs: std.types.List<RustScanScope>) -> std.types.List<RustScanScope> {
+  std.algebra.fold_list(xs: xs, empty: std.algebra.freemonoid_empty(), cons: fn(_acc, x) { [x] })
 }
 
 fn scan_scope_depth(state: RustScanState) -> Int {
-  length(xs: state.scopes)
+  std.algebra.length(xs: state.scopes)
 }
 
 fn scan_expected_indent(state: RustScanState) -> Int {
   4 * scan_scope_depth(state: state)
 }
 
-fn scan_enclosing_module_path(scopes: List<RustScanScope>) -> String {
-  fold_list(
+fn scan_enclosing_module_path(scopes: std.types.List<RustScanScope>) -> String {
+  std.algebra.fold_list(
     xs: scopes,
     empty: "",
     cons: fn(acc, scope) {
@@ -571,8 +550,8 @@ fn scan_enclosing_module_path(scopes: List<RustScanScope>) -> String {
   )
 }
 
-fn scan_enclosing_impl_subject(scopes: List<RustScanScope>) -> String {
-  fold_list(
+fn scan_enclosing_impl_subject(scopes: std.types.List<RustScanScope>) -> String {
+  std.algebra.fold_list(
     xs: scopes,
     empty: "",
     cons: fn(acc, scope) {
@@ -603,8 +582,8 @@ fn scan_state_refused(state: RustScanState) -> Bool {
 
 fn scan_state_of(
   state: RustScanState,
-  items: List<RustItemIdentity>,
-  scopes: List<RustScanScope>,
+  items: std.types.List<gunbc.rust_item_identity.RustItemIdentity>,
+  scopes: std.types.List<RustScanScope>,
   attach_start: Int
 ) -> RustScanState {
   RustScanState {
@@ -659,19 +638,19 @@ fn scan_item_of_scope(
   state: RustScanState,
   scope: RustScanScope,
   end_line: Int
-) -> List<RustItemIdentity> {
+) -> std.types.List<gunbc.rust_item_identity.RustItemIdentity> {
   match scope {
     UseScope { start_line: _ } => state.items
     AttributeScope { start_line: _ } => state.items
     MacroScope { macro_name: _, start_line: _ } => state.items
     ThreadLocalScope { start_line: _ } => state.items
     ModuleScope { module_name: name, start_line: start } =>
-      list_snoc_item(
+      std.algebra.list_snoc_item(
         xs: state.items,
-        item: RustItemIdentity {
+        item: gunbc.rust_item_identity.RustItemIdentity {
           repo_path: state.repo_path,
-          kind: RustModule,
-          name: name as NonEmptyStr,
+          kind: gunbc.rust_item_identity.RustModule,
+          name: name as std.types.NonEmptyStr,
           impl_subject: "",
           enclosing_module: scan_enclosing_module_path(scopes: list_drop_last(xs: state.scopes)),
           start_line: start,
@@ -679,12 +658,12 @@ fn scan_item_of_scope(
         }
       )
     ImplScope { impl_subject: subject, start_line: start } =>
-      list_snoc_item(
+      std.algebra.list_snoc_item(
         xs: state.items,
-        item: RustItemIdentity {
+        item: gunbc.rust_item_identity.RustItemIdentity {
           repo_path: state.repo_path,
-          kind: RustImplBlock,
-          name: subject as NonEmptyStr,
+          kind: gunbc.rust_item_identity.RustImplBlock,
+          name: subject as std.types.NonEmptyStr,
           impl_subject: "",
           enclosing_module: scan_enclosing_module_path(scopes: list_drop_last(xs: state.scopes)),
           start_line: start,
@@ -700,12 +679,12 @@ fn scan_item_of_scope(
       raw_literal: _,
       initializer_continued: _
     } =>
-      list_snoc_item(
+      std.algebra.list_snoc_item(
         xs: state.items,
-        item: RustItemIdentity {
+        item: gunbc.rust_item_identity.RustItemIdentity {
           repo_path: state.repo_path,
           kind: kind,
-          name: name as NonEmptyStr,
+          name: name as std.types.NonEmptyStr,
           impl_subject: subject,
           enclosing_module: enclosing,
           start_line: start,
@@ -722,7 +701,7 @@ fn scan_state_with_macro_region(state: RustScanState, scope: RustScanScope) -> R
         repo_path: state.repo_path,
         line_number: state.line_number,
         items: state.items,
-        macro_regions: list_snoc_item(
+        macro_regions: std.algebra.list_snoc_item(
           xs: state.macro_regions,
           item: RustMacroRegion {
             macro_name: name,
@@ -755,7 +734,7 @@ fn scan_state_with_macro_region(state: RustScanState, scope: RustScanScope) -> R
 }
 
 fn scan_close_scope(state: RustScanState) -> RustScanState {
-  fold_list(
+  std.algebra.fold_list(
     xs: list_last_scope(xs: state.scopes),
     empty: scan_state_refuse(
       state: state,
@@ -776,7 +755,7 @@ fn scan_close_scope(state: RustScanState) -> RustScanState {
 fn scan_open_header(state: RustScanState, text: String) -> RustScanState {
   let head = peeled_item_head(text: text)
   let keyword = leading_ident(s: head)
-  let rest = trim(s: drop_prefix_length(s: head, n: string_length(s: keyword)))
+  let rest = std.algebra.trim(s: drop_prefix_length(s: head, n: string_length(s: keyword)))
   let start = scan_item_start_line(state: state)
   let enclosing = scan_enclosing_module_path(scopes: state.scopes)
   let self_closing = head_closes_on_its_own_line(text: text)
@@ -797,7 +776,7 @@ fn scan_open_header(state: RustScanState, text: String) -> RustScanState {
         scan_state_of(
           state: state,
           items: state.items,
-          scopes: list_snoc_item(xs: state.scopes, item: scope),
+          scopes: std.algebra.list_snoc_item(xs: state.scopes, item: scope),
           attach_start: 0
         )
       }
@@ -814,7 +793,7 @@ fn scan_open_header(state: RustScanState, text: String) -> RustScanState {
       scan_state_of(
         state: state,
         items: state.items,
-        scopes: list_snoc_item(
+        scopes: std.algebra.list_snoc_item(
           xs: state.scopes,
           item: ModuleScope { module_name: name, start_line: start }
         ),
@@ -823,17 +802,17 @@ fn scan_open_header(state: RustScanState, text: String) -> RustScanState {
     } else {
       let impl_subject = scan_enclosing_impl_subject(scopes: state.scopes)
       let kind =
-        if keyword == "fn" && impl_subject != "" { RustImplMethod }
+        if keyword == "fn" && impl_subject != "" { gunbc.rust_item_identity.RustImplMethod }
         else { rust_item_kind_for_keyword(word: keyword) }
       let header_raw = if self_closing { "" } else { raw_string_terminator(text: text) }
       let scope = ItemScope {
         kind: kind,
         item_name: name,
-        impl_subject: if kind == RustImplMethod { impl_subject } else { "" },
+        impl_subject: if kind == gunbc.rust_item_identity.RustImplMethod { impl_subject } else { "" },
         enclosing_module: enclosing,
         start_line: start,
         raw_literal: raw_literal_of(terminator: header_raw, opened_on_header: true),
-        initializer_continued: !self_closing && ends_with(s: trim(s: text), suffix: "=")
+        initializer_continued: !self_closing && ends_with(s: std.algebra.trim(s: text), suffix: "=")
       }
       if self_closing {
         scan_state_of(
@@ -846,7 +825,7 @@ fn scan_open_header(state: RustScanState, text: String) -> RustScanState {
         scan_state_of(
           state: state,
           items: state.items,
-          scopes: list_snoc_item(xs: state.scopes, item: scope),
+          scopes: std.algebra.list_snoc_item(xs: state.scopes, item: scope),
           attach_start: 0
         )
       }
@@ -854,8 +833,8 @@ fn scan_open_header(state: RustScanState, text: String) -> RustScanState {
   }
 }
 
-fn scan_scope_is_item(scopes: List<RustScanScope>) -> Bool {
-  fold_list(
+fn scan_scope_is_item(scopes: std.types.List<RustScanScope>) -> Bool {
+  std.algebra.fold_list(
     xs: list_last_scope(xs: scopes),
     empty: false,
     cons: fn(_acc, scope) {
@@ -881,7 +860,7 @@ fn scan_scope_is_item(scopes: List<RustScanScope>) -> Bool {
 }
 
 fn scan_close_attribute_scope(state: RustScanState) -> RustScanState {
-  fold_list(
+  std.algebra.fold_list(
     xs: list_last_scope(xs: state.scopes),
     empty: state,
     cons: fn(_acc, scope) {
@@ -895,8 +874,8 @@ fn scan_close_attribute_scope(state: RustScanState) -> RustScanState {
   )
 }
 
-fn scan_top_scope_kind(scopes: List<RustScanScope>) -> String {
-  fold_list(
+fn scan_top_scope_kind(scopes: std.types.List<RustScanScope>) -> String {
+  std.algebra.fold_list(
     xs: list_last_scope(xs: scopes),
     empty: "",
     cons: fn(_acc, scope) {
@@ -922,16 +901,16 @@ fn scan_top_scope_kind(scopes: List<RustScanScope>) -> String {
 }
 
 fn line_opens_macro_invocation(text: String) -> Bool {
-  let t = trim(s: text)
+  let t = std.algebra.trim(s: text)
   let name = leading_ident(s: t)
   name != ""
-    && starts_with(s: trim(s: drop_prefix_length(s: t, n: string_length(s: name))), prefix: "!")
+    && starts_with(s: std.algebra.trim(s: drop_prefix_length(s: t, n: string_length(s: name))), prefix: "!")
 }
 
 fn scan_state_mark_continuation(state: RustScanState, text: String) -> RustScanState {
   let continues =
     scan_top_raw_terminator(scopes: state.scopes) == ""
-      && !starts_with(s: trim(s: text), prefix: "//")
+      && !starts_with(s: std.algebra.trim(s: text), prefix: "//")
       && ends_with(s: text, suffix: "\\")
   RustScanState {
     repo_path: state.repo_path,
@@ -947,8 +926,8 @@ fn scan_state_mark_continuation(state: RustScanState, text: String) -> RustScanS
   }
 }
 
-fn scan_top_item_is_expression_bodied(scopes: List<RustScanScope>) -> Bool {
-  fold_list(
+fn scan_top_item_is_expression_bodied(scopes: std.types.List<RustScanScope>) -> Bool {
+  std.algebra.fold_list(
     xs: list_last_scope(xs: scopes),
     empty: false,
     cons: fn(_acc, scope) {
@@ -963,8 +942,8 @@ fn scan_top_item_is_expression_bodied(scopes: List<RustScanScope>) -> Bool {
           initializer_continued: _
         } =>
           any(
-            xs: rust_item_forms,
-            predicate: fn(form) { form.body_kind == ExprBody && rust_item_kind_for_keyword(word: form.keyword) == kind }
+            xs: extdeps.languages.rust.syntax.rust_item_forms,
+            predicate: fn(form) { form.body_kind == std.syntax.ExprBody && rust_item_kind_for_keyword(word: form.keyword) == kind }
           )
         ModuleScope { module_name: _, start_line: _ } => false
         ImplScope { impl_subject: _, start_line: _ } => false
@@ -983,13 +962,13 @@ fn scan_step(state: RustScanState, text: String) -> RustScanState {
   } else if line_is_blank(text: text) {
     scan_state_advance(state: scan_state_of(state: state, items: state.items, scopes: state.scopes, attach_start: 0))
   } else if scan_top_scope_kind(scopes: state.scopes) == "use" {
-    if ends_with(s: trim(s: text), suffix: ";") {
+    if ends_with(s: std.algebra.trim(s: text), suffix: ";") {
       scan_state_advance(state: scan_close_scope(state: state))
     } else {
       scan_state_advance(state: state)
     }
   } else if scan_top_scope_kind(scopes: state.scopes) == "attribute" {
-    if ends_with(s: trim(s: text), suffix: "]") {
+    if ends_with(s: std.algebra.trim(s: text), suffix: "]") {
       scan_state_advance(state: scan_close_attribute_scope(state: state))
     } else {
       scan_state_advance(state: state)
@@ -1016,7 +995,7 @@ fn scan_step(state: RustScanState, text: String) -> RustScanState {
           scan_state_advance(state: scan_close_scope(state: state))
         } else if scan_top_initializer_continued(scopes: state.scopes)
           && raw_string_terminator_after_close(text: text, raw: raw) == ""
-          && ends_with(s: trim(s: text), suffix: ";") {
+          && ends_with(s: std.algebra.trim(s: text), suffix: ";") {
           scan_state_advance(state: scan_close_scope(state: state))
         } else {
           scan_state_advance(
@@ -1026,7 +1005,7 @@ fn scan_step(state: RustScanState, text: String) -> RustScanState {
       } else if state.continues_string {
         if scan_top_item_is_expression_bodied(scopes: state.scopes)
           && !ends_with(s: text, suffix: "\\")
-          && ends_with(s: trim(s: text), suffix: ";") {
+          && ends_with(s: std.algebra.trim(s: text), suffix: ";") {
           scan_state_advance(state: scan_close_scope(state: state))
         } else {
           scan_state_advance(state: state)
@@ -1059,7 +1038,7 @@ fn scan_step(state: RustScanState, text: String) -> RustScanState {
         )
       )
     } else if indent < expected {
-      if trim(s: text) == "}" && indent == expected - 4 {
+      if std.algebra.trim(s: text) == "}" && indent == expected - 4 {
         scan_state_advance(state: scan_close_scope(state: state))
       } else {
         scan_state_advance(
@@ -1072,7 +1051,7 @@ fn scan_step(state: RustScanState, text: String) -> RustScanState {
       }
     } else if scan_top_scope_kind(scopes: state.scopes) == "thread_local"
       && !line_is_attribute_or_comment(text: text)
-      && leading_ident(s: peeled_item_head(text: text)) != thread_local_declared_item_keyword {
+      && leading_ident(s: peeled_item_head(text: text)) != extdeps.rust.std_thread_local.thread_local_declared_item_keyword {
       scan_state_advance(
         state: scan_state_refuse(
           state: state,
@@ -1087,14 +1066,14 @@ fn scan_step(state: RustScanState, text: String) -> RustScanState {
         scopes: state.scopes,
         attach_start: if state.attach_start > 0 { state.attach_start } else { state.line_number }
       )
-      if starts_with(s: trim(s: text), prefix: "//") || ends_with(s: trim(s: text), suffix: "]") {
+      if starts_with(s: std.algebra.trim(s: text), prefix: "//") || ends_with(s: std.algebra.trim(s: text), suffix: "]") {
         scan_state_advance(state: attaching)
       } else {
         scan_state_advance(
           state: scan_state_of(
             state: attaching,
             items: attaching.items,
-            scopes: list_snoc_item(
+            scopes: std.algebra.list_snoc_item(
               xs: attaching.scopes,
               item: AttributeScope { start_line: state.line_number }
             ),
@@ -1103,20 +1082,20 @@ fn scan_step(state: RustScanState, text: String) -> RustScanState {
         )
       }
     } else if line_is_file_level_declaration(text: text) {
-      if ends_with(s: trim(s: text), suffix: ";") {
+      if ends_with(s: std.algebra.trim(s: text), suffix: ";") {
         scan_state_advance(state: scan_state_of(state: state, items: state.items, scopes: state.scopes, attach_start: 0))
       } else {
         scan_state_advance(
           state: scan_state_of(
             state: state,
             items: state.items,
-            scopes: list_snoc_item(xs: state.scopes, item: UseScope { start_line: state.line_number }),
+            scopes: std.algebra.list_snoc_item(xs: state.scopes, item: UseScope { start_line: state.line_number }),
             attach_start: 0
           )
         )
       }
     } else if line_opens_macro_invocation(text: text)
-      && leading_ident(s: trim(s: text)) == thread_local_macro_name {
+      && leading_ident(s: std.algebra.trim(s: text)) == extdeps.rust.std_thread_local.thread_local_macro_name {
       if head_closes_on_its_own_line(text: text) {
         scan_state_advance(
           state: scan_state_refuse(
@@ -1125,7 +1104,7 @@ fn scan_step(state: RustScanState, text: String) -> RustScanState {
             detail: "a one-line thread_local! invocation is not split into its static declarations"
           )
         )
-      } else if !rust_keyword_is_item_form(word: thread_local_declared_item_keyword) {
+      } else if !rust_keyword_is_item_form(word: extdeps.rust.std_thread_local.thread_local_declared_item_keyword) {
         scan_state_advance(
           state: scan_state_refuse(
             state: state,
@@ -1138,7 +1117,7 @@ fn scan_step(state: RustScanState, text: String) -> RustScanState {
           state: scan_state_of(
             state: state,
             items: state.items,
-            scopes: list_snoc_item(
+            scopes: std.algebra.list_snoc_item(
               xs: state.scopes,
               item: ThreadLocalScope {
                 start_line: if state.attach_start > 0 { state.attach_start } else { state.line_number }
@@ -1156,10 +1135,10 @@ fn scan_step(state: RustScanState, text: String) -> RustScanState {
           state: scan_state_of(
             state: state,
             items: state.items,
-            scopes: list_snoc_item(
+            scopes: std.algebra.list_snoc_item(
               xs: state.scopes,
               item: MacroScope {
-                macro_name: leading_ident(s: trim(s: text)),
+                macro_name: leading_ident(s: std.algebra.trim(s: text)),
                 start_line: if state.attach_start > 0 { state.attach_start } else { state.line_number }
               }
             ),
@@ -1183,7 +1162,7 @@ fn scan_step(state: RustScanState, text: String) -> RustScanState {
 
 fn scan_rust_source(repo_path: String, content: String) -> RustFileScan {
   let lines = split(s: content, delimiter: "\n")
-  let final = fold_list(
+  let final = std.algebra.fold_list(
     xs: lines,
     empty: RustScanState {
       repo_path: repo_path,
@@ -1206,8 +1185,8 @@ fn scan_rust_source(repo_path: String, content: String) -> RustFileScan {
       line_text: final.refusal_text,
       detail: final.refusal_detail
     }
-  } else if length(xs: final.scopes) > 0 {
-    fold_list(
+  } else if std.algebra.length(xs: final.scopes) > 0 {
+    std.algebra.fold_list(
       xs: list_last_scope(xs: final.scopes),
       empty: RustFileScanRefused {
         repo_path: repo_path,
@@ -1229,16 +1208,16 @@ fn scan_rust_source(repo_path: String, content: String) -> RustFileScan {
       repo_path: repo_path,
       items: final.items,
       macro_regions: final.macro_regions,
-      line_count: length(xs: lines)
+      line_count: std.algebra.length(xs: lines)
     }
   }
 }
 
-fn scan_item_keys(items: List<RustItemIdentity>) -> List<String> {
-  list_map(xs: items, f: fn(item) { rust_item_identity_key(item: item) })
+fn scan_item_keys(items: std.types.List<gunbc.rust_item_identity.RustItemIdentity>) -> std.types.List<String> {
+  std.algebra.list_map(xs: items, f: fn(item) { gunbc.rust_item_identity.rust_item_identity_key(item: item) })
 }
 
-fn item_contains_line(item: RustItemIdentity, line: Int) -> Bool {
+fn item_contains_line(item: gunbc.rust_item_identity.RustItemIdentity, line: Int) -> Bool {
   line >= item.start_line && line <= item.start_line + item.loc - 1
 }
 
@@ -1247,8 +1226,8 @@ fn macro_region_contains_line(region: RustMacroRegion, line: Int) -> Bool {
 }
 
 fn attribute_scanned_line(
-  items: List<RustItemIdentity>,
-  macro_regions: List<RustMacroRegion>,
+  items: std.types.List<gunbc.rust_item_identity.RustItemIdentity>,
+  macro_regions: std.types.List<RustMacroRegion>,
   line_count: Int,
   line: Int
 ) -> RustLineAttribution {
@@ -1256,14 +1235,14 @@ fn attribute_scanned_line(
     AttributionOutOfRange { line: line, line_count: line_count }
   } else {
     let hits = filter(xs: items, predicate: fn(item) { item_contains_line(item: item, line: line) })
-    let innermost = fold_list(
+    let innermost = std.algebra.fold_list(
       xs: hits,
       empty: 0,
       cons: fn(best, item) { if item.start_line > best { item.start_line } else { best } }
     )
-    fold_list(
+    std.algebra.fold_list(
       xs: filter(xs: hits, predicate: fn(item) { item.start_line == innermost }),
-      empty: fold_list(
+      empty: std.algebra.fold_list(
         xs: filter(
           xs: macro_regions,
           predicate: fn(region) { macro_region_contains_line(region: region, line: line) }
@@ -1273,7 +1252,7 @@ fn attribute_scanned_line(
           AttributedToUnnamedMacroBlock { macro_name: region.macro_name, line: line }
         }
       ),
-      cons: fn(_acc, item) { AttributedToItem { item_key: rust_item_identity_key(item: item) } }
+      cons: fn(_acc, item) { AttributedToItem { item_key: gunbc.rust_item_identity.rust_item_identity_key(item: item) } }
     )
   }
 }

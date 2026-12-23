@@ -1,62 +1,57 @@
 module gunbc.approve_ios_app
 
-import std.types { NonEmptyStr, Timestamp, Int, List }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.roster_frontier { FrontierRow, frontier_row_path }
-import std.optional { Optional, Present, Absent }
-import extdeps.apple.xcode { XcodeRelease }
 
-data approve_ios_vector_check_unenrolled_frontier: DissolutionCondition = unbound_dissolution(
+data approve_ios_vector_check_unenrolled_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "ApproveTests (apps/approve-ios/ApproveTests/ProtocolVectorTests.swift) checks the app's byte builders and wire envelopes against dag/test/fixture/approval_device_redemption/vectors.json but is executed by no lane: the witness_floor_workflow job roster is closed to growth and has no macOS runner, so the check runs only when an operator presses run on a MacBook. DISSOLVES WHEN either (a) an operator-admitted lane on a macOS runner compiles apps/approve-ios and runs ApproveTests on every pull request, SUFFICIENT FOR a drifted builder or envelope to red the merge path, or (b) the Swift target's emit transforms land and the emitter's own equivalence evidence covers the protocol layer, retiring approve_ios_retained_swift_rows and this row together",
 )
 
-data approve_ios_views_retained: FrontierRow = frontier_row_path(
+data approve_ios_views_retained: std.roster_frontier.FrontierRow = std.roster_frontier.frontier_row_path(
   path: "apps/approve-ios/Approve/Views.swift",
   reason: "SwiftUI view composition: layout, navigation and bindings of the approval screens are expressed in SwiftUI's own view builder, which no model in this repository describes",
-  dissolution: unbound_dissolution(description: "DISSOLVES WHEN extdeps.apple holds a SwiftUI view model (view, modifier and binding shapes with their builder semantics) and the Swift target prints views from it, SUFFICIENT FOR a drifted view declaration to be refused by the drift gate"),
+  dissolution: std.dissolution.unbound_dissolution(description: "DISSOLVES WHEN extdeps.apple holds a SwiftUI view model (view, modifier and binding shapes with their builder semantics) and the Swift target prints views from it, SUFFICIENT FOR a drifted view declaration to be refused by the drift gate"),
 )
 
-data approve_ios_app_entry_retained: FrontierRow = frontier_row_path(
+data approve_ios_app_entry_retained: std.roster_frontier.FrontierRow = std.roster_frontier.frontier_row_path(
   path: "apps/approve-ios/Approve/ApproveApp.swift",
   reason: "process entry glue: the SwiftUI App, the UIApplicationDelegate APNs registration callbacks and the UNUserNotificationCenter delegate are platform lifecycle entry points whose call shapes are Apple's",
-  dissolution: unbound_dissolution(description: "DISSOLVES WHEN extdeps.apple models the App, UIApplicationDelegate and UNUserNotificationCenter call shapes (extdeps.apple.apns is the server side only) and the Swift target prints the entry point from them, SUFFICIENT FOR a drifted lifecycle callback to be refused by the drift gate"),
+  dissolution: std.dissolution.unbound_dissolution(description: "DISSOLVES WHEN extdeps.apple models the App, UIApplicationDelegate and UNUserNotificationCenter call shapes (extdeps.apple.apns is the server side only) and the Swift target prints the entry point from them, SUFFICIENT FOR a drifted lifecycle callback to be refused by the drift gate"),
 )
 
-data approve_ios_device_keys_retained: FrontierRow = frontier_row_path(
+data approve_ios_device_keys_retained: std.roster_frontier.FrontierRow = std.roster_frontier.frontier_row_path(
   path: "apps/approve-ios/Approve/DeviceKeys.swift",
   reason: "device key custody glue: CryptoKit Secure Enclave key generation and signing, DCAppAttestService attestation and assertion, and Keychain storage are Apple call shapes executed on the phone",
-  dissolution: unbound_dissolution(description: "DISSOLVES WHEN extdeps.apple binds the CryptoKit Secure Enclave, DCAppAttestService and Keychain call shapes (extdeps.apple.secure_enclave and app_attest model the verified artifacts, not the calling API) and the Swift target prints the custody calls from them, SUFFICIENT FOR a drifted call shape to be refused by the drift gate"),
+  dissolution: std.dissolution.unbound_dissolution(description: "DISSOLVES WHEN extdeps.apple binds the CryptoKit Secure Enclave, DCAppAttestService and Keychain call shapes (extdeps.apple.secure_enclave and app_attest model the verified artifacts, not the calling API) and the Swift target prints the custody calls from them, SUFFICIENT FOR a drifted call shape to be refused by the drift gate"),
 )
 
-data approve_ios_enrolment_state_frontier: List<FrontierRow> = [
-  frontier_row_path(
+data approve_ios_enrolment_state_frontier: std.types.List<std.roster_frontier.FrontierRow> = [
+  std.roster_frontier.frontier_row_path(
     path: "apps/approve-ios/Approve/EnrolmentState.swift",
     reason: "enrolment payload persistence is hand-written because the enrolment payload is not yet a model the Swift target can print",
-    dissolution: unbound_dissolution(description: "DISSOLVES WHEN the enrolment payload model of Charter 5 L4 (session smart-lark-63) lands and this file is printed from it, SUFFICIENT FOR a drifted payload field to be refused by the drift gate"),
+    dissolution: std.dissolution.unbound_dissolution(description: "DISSOLVES WHEN the enrolment payload model of Charter 5 L4 (session smart-lark-63) lands and this file is printed from it, SUFFICIENT FOR a drifted payload field to be refused by the drift gate"),
   ),
-  frontier_row_path(
+  std.roster_frontier.frontier_row_path(
     path: "apps/approve-ios/Approve/AppState.swift",
     reason: "app state glues the printed enrolment machine to the UI and payload persistence, and its payload half is the same unmodeled enrolment payload",
-    dissolution: unbound_dissolution(description: "DISSOLVES WHEN the enrolment payload model of Charter 5 L4 (session smart-lark-63) lands and this file is printed from it, SUFFICIENT FOR a drifted payload field to be refused by the drift gate"),
+    dissolution: std.dissolution.unbound_dissolution(description: "DISSOLVES WHEN the enrolment payload model of Charter 5 L4 (session smart-lark-63) lands and this file is printed from it, SUFFICIENT FOR a drifted payload field to be refused by the drift gate"),
   ),
 ]
 
-data approve_ios_garden_retained: FrontierRow = frontier_row_path(
+data approve_ios_garden_retained: std.roster_frontier.FrontierRow = std.roster_frontier.frontier_row_path(
   path: "apps/approve-ios/Approve/Garden.swift",
   reason: "SwiftUI Canvas drawing of the garden strip and the inbox's checkpoint scene; its worker is TRANSCRIBED box by box from gunbc.site.element.build_meter (body insets, antenna, shade, feet, eyes, mouth; the light rows are replaced by a two-pixel glint, a stated divergence) and its palette from the workspace's --meter-worker slots, and its wardrobe (costume x mood per request) is a pixel-grain transcription of gunbc.design.brand_mark_studio's costume and expression axes, because the Swift target cannot print either model",
-  dissolution: unbound_dissolution(description: "DISSOLVES WHEN the Swift target prints gunbc.site.element.build_meter's worker boxes and palette slots and the brand mark studio's costume and expression parts (the same rows the workspace's SVG is rendered from), SUFFICIENT FOR a change to the worker's geometry, palette or a costume part to be refused by the drift gate until Garden.swift is re-printed"),
+  dissolution: std.dissolution.unbound_dissolution(description: "DISSOLVES WHEN the Swift target prints gunbc.site.element.build_meter's worker boxes and palette slots and the brand mark studio's costume and expression parts (the same rows the workspace's SVG is rendered from), SUFFICIENT FOR a change to the worker's geometry, palette or a costume part to be refused by the drift gate until Garden.swift is re-printed"),
 )
 
-data approve_ios_retained_swift_rows: List<FrontierRow> = concat(
+data approve_ios_retained_swift_rows: std.types.List<std.roster_frontier.FrontierRow> = concat(
   [approve_ios_views_retained, approve_ios_app_entry_retained, approve_ios_device_keys_retained, approve_ios_garden_retained],
   approve_ios_enrolment_state_frontier
 )
 
-data approve_ios_transcribed_swift_frontier: DissolutionCondition = unbound_dissolution(
+data approve_ios_transcribed_swift_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "the Swift syntax trees for apps/approve-ios (gunbc.approve_ios_swift_protocol, gunbc.approve_ios_swift_wire, gunbc.approve_ios_swift_protocol_vector_tests) are transcribed: their wire member names, sum arms, routes and record fields restate gunbc.auth.approval_device_wire rather than being derived from it (the protocol strings and the suite/encoding spellings of gunbc.approve_ios_swift_protocol are READ from it), so a wire change is caught only by the XCTest vectors on an operator's Mac. DISSOLVES WHEN the v2 emit route renders a module's records, coproducts and folds into Swift (the swift_decl rows through the closure-emit door, gunbc#12218) SUFFICIENT FOR the protocol layer's constants, record shapes and byte builders to be emitted from approval_device_wire, so that no approve-ios tree names a wire fact the .dag does not supply",
 )
 
-data approve_ios_bodied_member_frontier: DissolutionCondition = unbound_dissolution(
+data approve_ios_bodied_member_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "gunbc.approve_ios_swift_protocol prints the byte builders (Protocol.framedField, Protocol.framed, the transcript and client-data functions, Base64Url.encode) from AUTHORED SwiftDecl/SwiftExpr trees through the Swift rows, not through the decl door, because the decl door has no bodied member kind and so no member-gap rule (a blank line between members when either has a body, swl_gap_items in v2.extdeps.languages.swift.rows). DISSOLVES WHEN (a) the SwiftExpr/SwiftStmt families that Protocol.swift uses (string interpolation, map/joined, member access, .utf8, replacingOccurrences, array literals) are printed through swift.dag productions (migration steps 3-4 under ruling A, after the swift_expr_door of gunbc#14458 lands), and (b) the shared decl surface gains a bodied-member kind with a typed member-gap column in v2.std.compilers.semantic_decl_emission, SUFFICIENT FOR Protocol.swift's enum and struct bodies to print byte-identically through the door with the gap rule as rows and a RED that drops the gap row and reds the drift gate. Not blocked on Charter 6",
 )
 
@@ -66,40 +61,40 @@ type IosTestOutcome
   | IosTestsNotRun
 
 type IosDeviceInstallOutcome
-  = InstalledOnDevice { device_model: NonEmptyStr }
-  | DeviceInstallFailed { reason: NonEmptyStr }
+  = InstalledOnDevice { device_model: std.types.NonEmptyStr }
+  | DeviceInstallFailed { reason: std.types.NonEmptyStr }
   | DeviceInstallNotAttempted
 
 type IosBuildObservationProvenance {
-  observer: NonEmptyStr
-  built_commit: NonEmptyStr
-  result_bundle_sha256: NonEmptyStr
+  observer: std.types.NonEmptyStr
+  built_commit: std.types.NonEmptyStr
+  result_bundle_sha256: std.types.NonEmptyStr
 }
 
 type ApproveIosBuildReceipt {
-  xcode: XcodeRelease
-  xcode_build_number: NonEmptyStr
-  sdk: NonEmptyStr
-  configuration: NonEmptyStr
+  xcode: extdeps.apple.xcode.XcodeRelease
+  xcode_build_number: std.types.NonEmptyStr
+  sdk: std.types.NonEmptyStr
+  configuration: std.types.NonEmptyStr
   warnings: Int
   tests: IosTestOutcome
   device_install: IosDeviceInstallOutcome
-  observed_at: Timestamp
+  observed_at: std.types.Timestamp
   provenance: IosBuildObservationProvenance
 }
 
-data approve_ios_build_receipts: List<ApproveIosBuildReceipt> = []
+data approve_ios_build_receipts: std.types.List<ApproveIosBuildReceipt> = []
 
 type ApproveIosBuildStanding
-  = NotExecutedByAnyRequiredLane { latest_receipt: Optional<ApproveIosBuildReceipt>, trigger: DissolutionCondition }
+  = NotExecutedByAnyRequiredLane { latest_receipt: std.optional.Optional<ApproveIosBuildReceipt>, trigger: std.dissolution.DissolutionCondition }
 
 fn approve_ios_build_standing() -> ApproveIosBuildStanding {
   NotExecutedByAnyRequiredLane {
-    latest_receipt: fold(approve_ios_build_receipts, init: Absent, f: (acc, r) => Present { value: r }),
+    latest_receipt: fold(approve_ios_build_receipts, init: std.optional.Absent, f: (acc, r) => std.optional.Present { value: r }),
     trigger: approve_ios_build_unexecuted_frontier,
   }
 }
 
-data approve_ios_build_unexecuted_frontier: DissolutionCondition = unbound_dissolution(
+data approve_ios_build_unexecuted_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
   description: "the iOS build is not executed by any required lane: apps/approve-ios builds only on an operator's Mac, so a Swift or project change can land without ever compiling, and approve_ios_build_receipts evidences only the commits it names. DISSOLVES WHEN a macOS runner executes the derived project build (xcodegen generate over gunbc.approve_ios_project, then xcodebuild build and test with the derived warnings-as-errors settings) on the required gate, SUFFICIENT FOR a warning, a compile error or a failing ApproveTests case to red the merge path; this also discharges arm (a) of approve_ios_vector_check_unenrolled_frontier",
 )

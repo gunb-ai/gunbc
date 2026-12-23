@@ -1,108 +1,84 @@
 module test.claim.host.host_disk_reclaim_witness
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import std.measure { byte_size, second_count }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.build_cache.build_cache_instance { RunnerSlotIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv4 }
-import gunbc.host.host_disk_reclaim {
-  SlotJobState,
-  SlotIdle,
-  SlotRunningJob,
-  SlotJobStateUnobservable,
-  CheckoutObservation,
-  SlotDiskObservation,
-  RepackDecision,
-  RepackWarranted,
-  RepackBelowFragmentationGate,
-  RepackRefusedSlotBusy,
-  RepackRefusedJobStateUnobservable,
-  repack_decision_for,
-  slot_repack_decisions,
-  slot_has_interrupted_fetch_residue,
-  reclaim_fragmentation_gate_packs,
-  reclaim_diag_max_age,
-  reclaim_tmp_pack_min_age,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn probe_checkout(packs: Int, tmp_packs: Int) -> CheckoutObservation {
-  CheckoutObservation {
-    git_dir: "/opt/actions-runner/srv4-01/_work/gunbc/gunbc/.git" as NonEmptyStr,
-    owner: "ghrunner" as NonEmptyStr,
+fn probe_checkout(packs: Int, tmp_packs: Int) -> gunbc.host.host_disk_reclaim.CheckoutObservation {
+  gunbc.host.host_disk_reclaim.CheckoutObservation {
+    git_dir: "/opt/actions-runner/srv4-01/_work/gunbc/gunbc/.git" as std.types.NonEmptyStr,
+    owner: "ghrunner" as std.types.NonEmptyStr,
     pack_count: packs,
     tmp_pack_count: tmp_packs,
-    git_dir_bytes: byte_size(count: 8000000000),
+    git_dir_bytes: std.measure.byte_size(count: 8000000000),
   }
 }
 
-fn decision_label(d: RepackDecision) -> String {
+fn decision_label(d: gunbc.host.host_disk_reclaim.RepackDecision) -> String {
   match d {
-    RepackWarranted { git_dir: _, owner: _, pack_count: _ } => "warranted"
-    RepackBelowFragmentationGate { git_dir: _, pack_count: _ } => "below-gate"
-    RepackRefusedSlotBusy { git_dir: _, worker_cgroup_unit: _ } => "refused-busy"
-    RepackRefusedJobStateUnobservable { git_dir: _, reason: _ } => "refused-unobservable"
+    gunbc.host.host_disk_reclaim.RepackWarranted { git_dir: _, owner: _, pack_count: _ } => "warranted"
+    gunbc.host.host_disk_reclaim.RepackBelowFragmentationGate { git_dir: _, pack_count: _ } => "below-gate"
+    gunbc.host.host_disk_reclaim.RepackRefusedSlotBusy { git_dir: _, worker_cgroup_unit: _ } => "refused-busy"
+    gunbc.host.host_disk_reclaim.RepackRefusedJobStateUnobservable { git_dir: _, reason: _ } => "refused-unobservable"
   }
 }
 
-fn label_for(job_state: SlotJobState, packs: Int) -> String {
-  decision_label(d: repack_decision_for(job_state: job_state, checkout: probe_checkout(packs: packs, tmp_packs: 0)))
+fn label_for(job_state: gunbc.host.host_disk_reclaim.SlotJobState, packs: Int) -> String {
+  decision_label(d: gunbc.host.host_disk_reclaim.repack_decision_for(job_state: job_state, checkout: probe_checkout(packs: packs, tmp_packs: 0)))
 }
 
 test fn an_idle_fragmented_checkout_is_warranted() -> Bool {
-  label_for(job_state: SlotIdle, packs: 46) == "warranted"
+  label_for(job_state: gunbc.host.host_disk_reclaim.SlotIdle, packs: 46) == "warranted"
 }
 
 test fn an_idle_but_unfragmented_checkout_is_skipped_not_warranted() -> Bool {
-  label_for(job_state: SlotIdle, packs: reclaim_fragmentation_gate_packs) == "below-gate"
+  label_for(job_state: gunbc.host.host_disk_reclaim.SlotIdle, packs: gunbc.host.host_disk_reclaim.reclaim_fragmentation_gate_packs) == "below-gate"
 }
 
 test fn the_fragmentation_gate_is_exclusive_at_both_sides() -> Bool {
-  label_for(job_state: SlotIdle, packs: reclaim_fragmentation_gate_packs + 1) == "warranted"
-    && label_for(job_state: SlotIdle, packs: reclaim_fragmentation_gate_packs - 1) == "below-gate"
+  label_for(job_state: gunbc.host.host_disk_reclaim.SlotIdle, packs: gunbc.host.host_disk_reclaim.reclaim_fragmentation_gate_packs + 1) == "warranted"
+    && label_for(job_state: gunbc.host.host_disk_reclaim.SlotIdle, packs: gunbc.host.host_disk_reclaim.reclaim_fragmentation_gate_packs - 1) == "below-gate"
 }
 
 test fn a_busy_slot_refuses_git_work_however_fragmented() -> Bool {
   label_for(
-    job_state: SlotRunningJob { worker_cgroup_unit: "actions-runner@srv4-01.service" as NonEmptyStr },
+    job_state: gunbc.host.host_disk_reclaim.SlotRunningJob { worker_cgroup_unit: "actions-runner@srv4-01.service" as std.types.NonEmptyStr },
     packs: 370,
   ) == "refused-busy"
 }
 
 test fn the_two_refusals_do_not_share_one_answer() -> Bool {
   let busy = label_for(
-    job_state: SlotRunningJob { worker_cgroup_unit: "actions-runner@srv4-01.service" as NonEmptyStr },
+    job_state: gunbc.host.host_disk_reclaim.SlotRunningJob { worker_cgroup_unit: "actions-runner@srv4-01.service" as std.types.NonEmptyStr },
     packs: 370,
   )
   let unknown = label_for(
-    job_state: SlotJobStateUnobservable { reason: "cgroup read failed" as NonEmptyStr },
+    job_state: gunbc.host.host_disk_reclaim.SlotJobStateUnobservable { reason: "cgroup read failed" as std.types.NonEmptyStr },
     packs: 370,
   )
   busy != unknown && unknown == "refused-unobservable"
 }
 
-fn probe_slot(job_state: SlotJobState, tmp_packs: Int) -> SlotDiskObservation {
-  SlotDiskObservation {
-    slot: RunnerSlotIdentity { host: operator_host_srv4, slot_index: 1 },
+fn probe_slot(job_state: gunbc.host.host_disk_reclaim.SlotJobState, tmp_packs: Int) -> gunbc.host.host_disk_reclaim.SlotDiskObservation {
+  gunbc.host.host_disk_reclaim.SlotDiskObservation {
+    slot: gunbc.build_cache.build_cache_instance.RunnerSlotIdentity { host: gunbc.fleet.fleet_host_identity.operator_host_srv4, slot_index: 1 },
     job_state: job_state,
-    diag_log_bytes: byte_size(count: 500000000),
+    diag_log_bytes: std.measure.byte_size(count: 500000000),
     checkouts: [probe_checkout(packs: 46, tmp_packs: tmp_packs)],
   }
 }
 
 test fn every_checkout_under_a_busy_slot_is_refused() -> Bool {
-  let ds = slot_repack_decisions(obs: probe_slot(job_state: SlotRunningJob { worker_cgroup_unit: "actions-runner@srv4-01.service" as NonEmptyStr }, tmp_packs: 0))
+  let ds = gunbc.host.host_disk_reclaim.slot_repack_decisions(obs: probe_slot(job_state: gunbc.host.host_disk_reclaim.SlotRunningJob { worker_cgroup_unit: "actions-runner@srv4-01.service" as std.types.NonEmptyStr }, tmp_packs: 0))
   map(ds, d => decision_label(d: d)) == ["refused-busy"]
 }
 
 test fn interrupted_fetch_residue_is_reported_regardless_of_job_state() -> Bool {
-  slot_has_interrupted_fetch_residue(obs: probe_slot(job_state: SlotRunningJob { worker_cgroup_unit: "actions-runner@srv4-01.service" as NonEmptyStr }, tmp_packs: 3))
-    && slot_has_interrupted_fetch_residue(obs: probe_slot(job_state: SlotIdle, tmp_packs: 3))
-    && slot_has_interrupted_fetch_residue(obs: probe_slot(job_state: SlotIdle, tmp_packs: 0)) == false
+  gunbc.host.host_disk_reclaim.slot_has_interrupted_fetch_residue(obs: probe_slot(job_state: gunbc.host.host_disk_reclaim.SlotRunningJob { worker_cgroup_unit: "actions-runner@srv4-01.service" as std.types.NonEmptyStr }, tmp_packs: 3))
+    && gunbc.host.host_disk_reclaim.slot_has_interrupted_fetch_residue(obs: probe_slot(job_state: gunbc.host.host_disk_reclaim.SlotIdle, tmp_packs: 3))
+    && gunbc.host.host_disk_reclaim.slot_has_interrupted_fetch_residue(obs: probe_slot(job_state: gunbc.host.host_disk_reclaim.SlotIdle, tmp_packs: 0)) == false
 }
 
 test fn the_age_floors_keep_their_authored_ratio() -> Bool {
-  second_count(s: reclaim_diag_max_age) == 3 * second_count(s: reclaim_tmp_pack_min_age)
-    && second_count(s: reclaim_tmp_pack_min_age) > 0
+  std.measure.second_count(s: gunbc.host.host_disk_reclaim.reclaim_diag_max_age) == 3 * std.measure.second_count(s: gunbc.host.host_disk_reclaim.reclaim_tmp_pack_min_age)
+    && std.measure.second_count(s: gunbc.host.host_disk_reclaim.reclaim_tmp_pack_min_age) > 0
 }

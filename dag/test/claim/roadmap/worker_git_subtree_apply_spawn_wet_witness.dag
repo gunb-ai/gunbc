@@ -1,158 +1,81 @@
 module test.claim.roadmap.worker_git_subtree_apply_spawn_wet_witness
 
-import std.types { Bool, Int, List, NonEmptyStr, String, FilePath, CommitSha }
-import std.algebra { trim, string_contains, is_empty }
-import std.optional { Optional, Present }
-import extdeps.access.posix { PosixUser, LoginShellUnobserved }
-import extdeps.crypto.hash { sha256_digest }
-import std.content_hash { content_hash_atom }
-import gunbc.live_deploy.member_identity {
-  ConvergedMember, RepositorySharedPosture, MemberIdentity,
-  RepositorySharedPostureAt, RepositorySharedPostureIdentity,
-  ObservedMember, MemberAbsentOnHost, MemberUnobservable,
-  ReleaseTarget, derive_member_plan, EffectDerivation, EffectsDerived, EffectsRefused,
-  effect_labels, converged_member_eq,
-}
-import gunbc.live_deploy.member_observe {
-  ObservationArm, OnTheHostItself, observe_repository_shared_posture, posture_document_from_legs,
-  PostureReadUnobservable, PostureConfigLeg, PostureConfigPair, PostureConfigUnobservable,
-  Leg, LegOut, LegRefused, unit_document_leg, UnitDocumentAbsence,
-  AbsentIsTheStanding, AbsentContradictsListing, posture_missing_sentinel,
-}
-import extdeps.exec.command { ArgvCommand, LocalExec }
-import extdeps.shell.exec { ProcessNotSpawned, ProcessRan, ProcessObservation, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import gunbc.command_runner { run_shell_command_observe, run_shell_command_observe_outcome, classify_process_observation, ExitZeroSucceeds }
-import extdeps.git {
-  git_init_quiet_command, git_add_all_force_command, git_commit_snapshot_command,
-  git_worktree_add_detached_command, git_branch_command, git_rev_parse_head_command, git_checkout_revision_command,
-  git_local_config_get_command, git_core_shared_repository_config_key,
-  git_core_shared_repository_group_value, git_gc_auto_config_key, git_maintenance_auto_config_key,
-  git_disabled_config_value, git_disabled_maintenance_config_value,
-  git_absolute_git_dir_premise_argv,
-}
-import extdeps.tools.gnu_coreutils {
-  mktemp_directory_command, rm_recursive_force_command, mkdir_parents_command, install_empty_file_command,
-  install_directory_owned_argv_command,
-}
-import gunbc.managed_directory { declared_directory_mode }
-import extdeps.tools.chmod { chmod_set_mode_command, chmod_recursive_set_mode_command, chmod_binary_path }
-import extdeps.tools.findutils { find_subtree_mode_readback_command, find_path_probe_command, find_subtree_ungranted_entry_refusal_command }
-import extdeps.tools.id { id_uid_command, id_gid_command, id_group_name_command }
-import gunbc.roadmap.roadmap_deployment_stage {
-  WorkerDedicatedAccount, DeclaredWorkerAccount,
-}
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance,
-  DashboardEnsureGitSharedRepositoryPosture,
-  DashboardMigrateGitWorkerSubtree,
-  dashboard_git_worker_subtree_walk_depth,
-  dashboard_git_subtree_readback_is_granted,
-  dashboard_git_worker_subtree_confined_children,
-  dashboard_git_worker_objects_child,
-  dashboard_git_worker_refs_child,
-  dashboard_git_worker_logs_child,
-  dashboard_git_worker_subtree_declared_directory_mode,
-  dashboard_git_worker_granted_directory_mode,
-  dashboard_git_worker_subtree_path,
-  dashboard_git_worker_directory_mode_octal,
-  dashboard_git_worker_subtree_granted_directory_mode_octal,
-}
-import gunbc.roadmap.roadmap_dashboard_instance_apply {
-  dashboard_apply_provision_op, dashboard_git_worker_subtree_is_granted,
-}
-import gunbc.roadmap.roadmap_dispatch_actuator {
-  dispatch_attempt_worker_worktree_grant,
-  DispatchSpawnCommands, DispatchSessionContainer, SystemdUnitContainer,
-  HostExecArgv, DispatchWorkerGitEntryGrant,
-  dispatch_attempt_worker_git_entry_migration, dispatch_attempt_worker_git_entry_readback_command,
-  dispatch_git_owned_host_step_argv,
-}
-import gunbc.roadmap.dispatch_worker_unit_confinement { DispatchWorkerUnitPlan, dispatch_attempt_private_git_dir }
-import test.claim.roadmap.witness_supplied_instance {
-  WitnessSuppliedPrincipal, witness_supplied_instance, witness_principal_from_texts,
-  witness_uid_command, witness_gid_command, witness_group_name_command,
-  witness_effective_user_command, witness_supplied_root_is_refused,
-  witness_supplied_roots_are_off_the_live_host, witness_refused_instance,
-  witness_unnameable_principal,
-}
-import gunbc.roadmap.roadmap_belt_actuate { BeltExecStepsOutcome, ExecStepsOk, ExecStepFailed,
-  belt_worker_git_entry_grant_readback }
 
-fn wet_ok(command: ArgvCommand) -> Bool {
-  match run_shell_command_observe_outcome(command: command, transport: LocalExec) {
-    ProcessRan { observation: observation } => observation.exit_code == 0
-    ProcessNotSpawned { program: _, cause: _ } => false
+fn wet_ok(command: extdeps.exec.command.ArgvCommand) -> Bool {
+  match gunbc.command_runner.run_shell_command_observe_outcome(command: command, transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRan { observation: observation } => observation.exit_code == 0
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => false
   }
 }
 
-fn wet_out(command: ArgvCommand) -> String {
-  match run_shell_command_observe_outcome(command: command, transport: LocalExec) {
-    ProcessRan { observation: observation } =>
-      match classify_process_observation(policy: ExitZeroSucceeds, observation: observation) {
-        ProcessOutputPresent { text: text } => trim(s: text)
-        ProcessOutputAbsent => ""
-        ProcessRefused { exit_code: _, stderr: _ } => ""
+fn wet_out(command: extdeps.exec.command.ArgvCommand) -> String {
+  match gunbc.command_runner.run_shell_command_observe_outcome(command: command, transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRan { observation: observation } =>
+      match extdeps.shell.exec.classify_process_observation(policy: extdeps.shell.exec.ExitZeroSucceeds, observation: observation) {
+        extdeps.shell.exec.ProcessOutputPresent { text: text } => std.algebra.trim(s: text)
+        extdeps.shell.exec.ProcessOutputAbsent => ""
+        extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => ""
       }
-    ProcessNotSpawned { program: _, cause: _ } => ""
+    extdeps.shell.exec.ProcessNotSpawned { program: _, cause: _ } => ""
   }
 }
 
-fn wet_all(steps: List<ArgvCommand>) -> Bool {
+fn wet_all(steps: std.types.List<extdeps.exec.command.ArgvCommand>) -> Bool {
   all(xs: steps, predicate: step => wet_ok(command: step))
 }
 
 fn wet_self_uid() -> Int {
-  match parse_int(s: wet_out(command: id_uid_command())) {
+  match parse_int(s: wet_out(command: extdeps.tools.id.id_uid_command())) {
     Absent => -1
-    Present { value: uid } => uid
+    std.optional.Present { value: uid } => uid
   }
 }
 
 fn wet_self_gid() -> Int {
-  match parse_int(s: wet_out(command: id_gid_command())) {
+  match parse_int(s: wet_out(command: extdeps.tools.id.id_gid_command())) {
     Absent => -1
-    Present { value: gid } => gid
+    std.optional.Present { value: gid } => gid
   }
 }
 
 fn wet_group_token() -> String {
-  trim(s: wet_out(command: id_group_name_command()))
+  std.algebra.trim(s: wet_out(command: extdeps.tools.id.id_group_name_command()))
 }
 
-fn wet_lab_local_instance(scratch_parent: String, repo: String) -> HostDashboardInstance {
-  let candidate = witness_supplied_instance(
-    scratch_parent: scratch_parent as FilePath,
-    repo: repo as FilePath,
+fn wet_lab_local_instance(scratch_parent: String, repo: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  let candidate = test.claim.roadmap.witness_supplied_instance.witness_supplied_instance(
+    scratch_parent: scratch_parent as std.types.FilePath,
+    repo: repo as std.types.FilePath,
     principal: wet_principal(),
   )
-  if witness_supplied_root_is_refused(scratch_parent)
-    || witness_supplied_root_is_refused(repo)
-    || !witness_supplied_roots_are_off_the_live_host(instance: candidate) {
-    witness_refused_instance(repo: repo as FilePath)
+  if test.claim.roadmap.witness_supplied_instance.witness_supplied_root_is_refused(scratch_parent)
+    || test.claim.roadmap.witness_supplied_instance.witness_supplied_root_is_refused(repo)
+    || !test.claim.roadmap.witness_supplied_instance.witness_supplied_roots_are_off_the_live_host(instance: candidate) {
+    test.claim.roadmap.witness_supplied_instance.witness_refused_instance(repo: repo as std.types.FilePath)
   } else {
     candidate
   }
 }
 
-fn wet_principal() -> WitnessSuppliedPrincipal {
-  match witness_principal_from_texts(
-    uid_text: wet_out(command: witness_uid_command()),
-    gid_text: wet_out(command: witness_gid_command()),
-    user_text: wet_out(command: witness_effective_user_command()),
-    group_text: wet_out(command: witness_group_name_command()),
+fn wet_principal() -> test.claim.roadmap.witness_supplied_instance.WitnessSuppliedPrincipal {
+  match test.claim.roadmap.witness_supplied_instance.witness_principal_from_texts(
+    uid_text: wet_out(command: test.claim.roadmap.witness_supplied_instance.witness_uid_command()),
+    gid_text: wet_out(command: test.claim.roadmap.witness_supplied_instance.witness_gid_command()),
+    user_text: wet_out(command: test.claim.roadmap.witness_supplied_instance.witness_effective_user_command()),
+    group_text: wet_out(command: test.claim.roadmap.witness_supplied_instance.witness_group_name_command()),
   ) {
-    Present { value: principal } => principal
+    std.optional.Present { value: principal } => principal
     Absent => wet_unnameable_principal()
   }
 }
 
-fn wet_reader() -> Optional<PosixUser> {
+fn wet_reader() -> std.optional.Optional<extdeps.access.posix.PosixUser> {
   let p = wet_principal()
-  Present { value: PosixUser { name: p.user, uid: p.uid, gid: p.gid, shell: LoginShellUnobserved } }
+  std.optional.Present { value: extdeps.access.posix.PosixUser { name: p.user, uid: p.uid, gid: p.gid, shell: extdeps.access.posix.LoginShellUnobserved } }
 }
 
-fn wet_unnameable_principal() -> WitnessSuppliedPrincipal {
-  witness_unnameable_principal()
+fn wet_unnameable_principal() -> test.claim.roadmap.witness_supplied_instance.WitnessSuppliedPrincipal {
+  test.claim.roadmap.witness_supplied_instance.witness_unnameable_principal()
 }
 
 test fn the_supplied_principal_is_the_hosts_own() -> Bool {
@@ -167,73 +90,73 @@ test fn the_supplied_principal_is_the_hosts_own() -> Bool {
     && (principal.group as String) != "?"
 }
 
-fn wet_plant_repository(git: String, uid: Int, gid: Int, instance: HostDashboardInstance) -> Bool {
+fn wet_plant_repository(git: String, uid: Int, gid: Int, instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance) -> Bool {
   let directories = [
     git, join([git, "/objects"], ""), join([git, "/objects/f9"], ""), join([git, "/objects/pack"], ""),
     join([git, "/objects/info"], ""), join([git, "/refs"], ""), join([git, "/refs/heads"], ""),
     join([git, "/logs"], ""), join([git, "/logs/refs"], ""), join([git, "/logs/refs/heads"], ""),
     join([git, "/hooks"], ""), join([git, "/info"], ""),
   ]
-  wet_all(map(xs: directories, f: d => mkdir_parents_command(path: d)))
+  wet_all(map(xs: directories, f: d => extdeps.tools.gnu_coreutils.mkdir_parents_command(path: d)))
     && wet_all([
-      install_empty_file_command(
+      extdeps.tools.gnu_coreutils.install_empty_file_command(
         path: join([git, "/objects/f9/0123456789abcdef0123456789abcdef01234567"], ""),
-        octal_mode: "0644" as NonEmptyStr, uid: uid, gid: gid,
+        octal_mode: "0644" as std.types.NonEmptyStr, uid: uid, gid: gid,
       ),
-      install_empty_file_command(
-        path: join([git, "/refs/heads/main"], ""), octal_mode: "0644" as NonEmptyStr, uid: uid, gid: gid,
+      extdeps.tools.gnu_coreutils.install_empty_file_command(
+        path: join([git, "/refs/heads/main"], ""), octal_mode: "0644" as std.types.NonEmptyStr, uid: uid, gid: gid,
       ),
-      install_empty_file_command(
-        path: join([git, "/logs/refs/heads/main"], ""), octal_mode: "0644" as NonEmptyStr, uid: uid, gid: gid,
+      extdeps.tools.gnu_coreutils.install_empty_file_command(
+        path: join([git, "/logs/refs/heads/main"], ""), octal_mode: "0644" as std.types.NonEmptyStr, uid: uid, gid: gid,
       ),
-      install_empty_file_command(
-        path: join([git, "/objects/pack/pack.pack"], ""), octal_mode: "0644" as NonEmptyStr, uid: uid, gid: gid,
+      extdeps.tools.gnu_coreutils.install_empty_file_command(
+        path: join([git, "/objects/pack/pack.pack"], ""), octal_mode: "0644" as std.types.NonEmptyStr, uid: uid, gid: gid,
       ),
-      install_empty_file_command(
-        path: join([git, "/objects/info/commit-graph"], ""), octal_mode: "0644" as NonEmptyStr, uid: uid, gid: gid,
+      extdeps.tools.gnu_coreutils.install_empty_file_command(
+        path: join([git, "/objects/info/commit-graph"], ""), octal_mode: "0644" as std.types.NonEmptyStr, uid: uid, gid: gid,
       ),
-      install_empty_file_command(
-        path: join([git, "/hooks/pre-commit"], ""), octal_mode: "0644" as NonEmptyStr, uid: uid, gid: gid,
+      extdeps.tools.gnu_coreutils.install_empty_file_command(
+        path: join([git, "/hooks/pre-commit"], ""), octal_mode: "0644" as std.types.NonEmptyStr, uid: uid, gid: gid,
       ),
-      install_empty_file_command(
-        path: join([git, "/info/exclude"], ""), octal_mode: "0644" as NonEmptyStr, uid: uid, gid: gid,
+      extdeps.tools.gnu_coreutils.install_empty_file_command(
+        path: join([git, "/info/exclude"], ""), octal_mode: "0644" as std.types.NonEmptyStr, uid: uid, gid: gid,
       ),
-      install_empty_file_command(
-        path: join([git, "/config"], ""), octal_mode: "0644" as NonEmptyStr, uid: uid, gid: gid,
+      extdeps.tools.gnu_coreutils.install_empty_file_command(
+        path: join([git, "/config"], ""), octal_mode: "0644" as std.types.NonEmptyStr, uid: uid, gid: gid,
       ),
-      install_empty_file_command(
-        path: join([git, "/packed-refs"], ""), octal_mode: "0644" as NonEmptyStr, uid: uid, gid: gid,
+      extdeps.tools.gnu_coreutils.install_empty_file_command(
+        path: join([git, "/packed-refs"], ""), octal_mode: "0644" as std.types.NonEmptyStr, uid: uid, gid: gid,
       ),
     ])
     && wet_all(
       map(
         xs: directories,
-        f: d => chmod_set_mode_command(chmod_program: chmod_binary_path, mode: "0755" as NonEmptyStr, path: d),
+        f: d => extdeps.tools.chmod.chmod_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_binary_path, mode: "0755" as std.types.NonEmptyStr, path: d),
       ),
     )
     && wet_all(
       map(
         xs: dashboard_git_worker_directory_children,
-        f: child => install_directory_owned_argv_command(
-          mode: declared_directory_mode(m: dashboard_git_worker_subtree_declared_directory_mode(child: child)),
-          owner: to_string(uid) as NonEmptyStr,
-          group: to_string(gid) as NonEmptyStr,
-          path: dashboard_git_worker_subtree_path(instance: instance, child: child),
+        f: child => extdeps.tools.gnu_coreutils.install_directory_owned_argv_command(
+          mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_declared_directory_mode(child: child)),
+          owner: to_string(uid) as std.types.NonEmptyStr,
+          group: to_string(gid) as std.types.NonEmptyStr,
+          path: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_path(instance: instance, child: child),
         ),
       ),
     )
 }
 
 fn wet_repo_with_a_commit(repo: String) -> Bool {
-  wet_ok(command: git_init_quiet_command(repository_dir: repo))
+  wet_ok(command: extdeps.git.git_init_quiet_command(repository_dir: repo))
     && wet_ok(
-      command: install_empty_file_command(
-        path: join([repo, "/tracked"], ""), octal_mode: "0644" as NonEmptyStr, uid: wet_self_uid(), gid: wet_self_gid(),
+      command: extdeps.tools.gnu_coreutils.install_empty_file_command(
+        path: join([repo, "/tracked"], ""), octal_mode: "0644" as std.types.NonEmptyStr, uid: wet_self_uid(), gid: wet_self_gid(),
       ),
     )
-    && wet_ok(command: git_add_all_force_command(repository_dir: repo))
+    && wet_ok(command: extdeps.git.git_add_all_force_command(repository_dir: repo))
     && wet_ok(
-      command: git_commit_snapshot_command(
+      command: extdeps.git.git_commit_snapshot_command(
         repository_dir: repo,
         identity_name: "wre3-witness",
         identity_email: "wre3-witness@lab.invalid",
@@ -247,7 +170,7 @@ fn wet_receipt_line(receipt: String, path: String) -> String {
   let hits = filter(xs: split(s: receipt, delimiter: "\n"), predicate: line => ends_with(s: line, suffix: wanted))
   match hits.first() {
     Absent => ""
-    Present { value: line } => line
+    std.optional.Present { value: line } => line
   }
 }
 
@@ -274,30 +197,30 @@ fn wet_receipt_line_is_or_absent(
     || found == join([kind, " ", mode, " ", group, " ", path], "")
 }
 
-fn wet_receipt_has_none(out: String, forbidden_lines: List<String>) -> Bool {
+fn wet_receipt_has_none(out: String, forbidden_lines: std.types.List<String>) -> Bool {
   let lines = filter(xs: split(s: out, delimiter: "\n"), predicate: l => l != "")
   all(xs: forbidden_lines, predicate: f => !any(xs: lines, predicate: l => l == f))
 }
 
-fn wet_receipt(target: String, pruned: List<String>) -> String {
+fn wet_receipt(target: String, pruned: std.types.List<String>) -> String {
   wet_out(
-    command: find_subtree_mode_readback_command(
-      target: target, pruned: pruned, depth: dashboard_git_worker_subtree_walk_depth,
+    command: extdeps.tools.findutils.find_subtree_mode_readback_command(
+      target: target, pruned: pruned, depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth,
     ),
   )
 }
 
-fn wet_spawn_bundle(readback: HostExecArgv) -> DispatchSpawnCommands {
-  DispatchSpawnCommands {
-    worktree_add: HostExecArgv { program: "", args: [] },
-    worker_git_entry_grant: Present { value: DispatchWorkerGitEntryGrant { commands: [], readback: readback } },
+fn wet_spawn_bundle(readback: gunbc.roadmap.roadmap_dispatch_actuator.HostExecArgv) -> gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnCommands {
+  gunbc.roadmap.roadmap_dispatch_actuator.DispatchSpawnCommands {
+    worktree_add: gunbc.roadmap.roadmap_dispatch_actuator.HostExecArgv { program: "", args: [] },
+    worker_git_entry_grant: std.optional.Present { value: gunbc.roadmap.roadmap_dispatch_actuator.DispatchWorkerGitEntryGrant { commands: [], readback: readback } },
     worker_worktree_grant: [],
     attempt_state_prepare: [],
-    attempt_current_pointer: HostExecArgv { program: "", args: [] },
-    session_container: SystemdUnitContainer {
-      plan: DispatchWorkerUnitPlan {
-        systemd_run_program: "/usr/bin/systemd-run" as FilePath,
-        unit: "gunbc-attempt-wre3.service" as NonEmptyStr,
+    attempt_current_pointer: gunbc.roadmap.roadmap_dispatch_actuator.HostExecArgv { program: "", args: [] },
+    session_container: gunbc.roadmap.roadmap_dispatch_actuator.SystemdUnitContainer {
+      plan: gunbc.roadmap.dispatch_worker_unit_confinement.DispatchWorkerUnitPlan {
+        systemd_run_program: "/usr/bin/systemd-run" as std.types.FilePath,
+        unit: "gunbc-attempt-wre3.service" as std.types.NonEmptyStr,
         node_id: "wre3",
         attempt_key: "wre3wre3wre3wre3",
         working_directory: "/tmp",
@@ -305,28 +228,28 @@ fn wet_spawn_bundle(readback: HostExecArgv) -> DispatchSpawnCommands {
         stdout_path: "/tmp/wre3.stdout",
         stderr_path: "/tmp/wre3.stderr",
         inner_argv: ["/bin/true"],
-        exit_hook: "/bin/true" as NonEmptyStr,
+        exit_hook: "/bin/true" as std.types.NonEmptyStr,
       },
     },
   }
 }
 
-fn wet_gate_refused(outcome: BeltExecStepsOutcome, step: String) -> Bool {
+fn wet_gate_refused(outcome: gunbc.roadmap.roadmap_belt_actuate.BeltExecStepsOutcome, step: String) -> Bool {
   match outcome {
-    ExecStepsOk => false
-    ExecStepFailed { step: failed, detail: _ } => failed == step
+    gunbc.roadmap.roadmap_belt_actuate.ExecStepsOk => false
+    gunbc.roadmap.roadmap_belt_actuate.ExecStepFailed { step: failed, detail: _ } => failed == step
   }
 }
 
-fn wet_gate_passed(outcome: BeltExecStepsOutcome) -> Bool {
+fn wet_gate_passed(outcome: gunbc.roadmap.roadmap_belt_actuate.BeltExecStepsOutcome) -> Bool {
   match outcome {
-    ExecStepsOk => true
-    ExecStepFailed { step: _, detail: _ } => false
+    gunbc.roadmap.roadmap_belt_actuate.ExecStepsOk => true
+    gunbc.roadmap.roadmap_belt_actuate.ExecStepFailed { step: _, detail: _ } => false
   }
 }
 
 test fn the_apply_posture_step_reaches_the_repository_and_refuses_a_partial_posture() -> Bool {
-  let root = wet_out(command: mktemp_directory_command(template: "/tmp/wre3-posture-XXXXXX" as NonEmptyStr))
+  let root = wet_out(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "/tmp/wre3-posture-XXXXXX" as std.types.NonEmptyStr))
   let uid = wet_self_uid()
   let gid = wet_self_gid()
   let group = wet_group_token()
@@ -336,42 +259,42 @@ test fn the_apply_posture_step_reaches_the_repository_and_refuses_a_partial_post
     let repo = join([root, "/source"], "")
     let config = join([repo, "/.git/config"], "")
     let instance = wet_lab_local_instance(scratch_parent: root, repo: repo)
-    let planted = wet_ok(command: mkdir_parents_command(path: repo))
+    let planted = wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: repo))
       && wet_plant_repository(git: join([repo, "/.git"], ""), uid: uid, gid: gid, instance: instance)
-      && wet_ok(command: git_init_quiet_command(repository_dir: repo))
-    let before_shared = wet_out(command: git_local_config_get_command(repo: repo as FilePath, key: git_core_shared_repository_config_key))
-    let before_gc = wet_out(command: git_local_config_get_command(repo: repo as FilePath, key: git_gc_auto_config_key))
-    let before_maintenance = wet_out(command: git_local_config_get_command(repo: repo as FilePath, key: git_maintenance_auto_config_key))
-    let applied = dashboard_apply_provision_op(
+      && wet_ok(command: extdeps.git.git_init_quiet_command(repository_dir: repo))
+    let before_shared = wet_out(command: extdeps.git.git_local_config_get_command(repo: repo as std.types.FilePath, key: extdeps.git.git_core_shared_repository_config_key))
+    let before_gc = wet_out(command: extdeps.git.git_local_config_get_command(repo: repo as std.types.FilePath, key: extdeps.git.git_gc_auto_config_key))
+    let before_maintenance = wet_out(command: extdeps.git.git_local_config_get_command(repo: repo as std.types.FilePath, key: extdeps.git.git_maintenance_auto_config_key))
+    let applied = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_apply_provision_op(
       instance: instance,
-      op: DashboardEnsureGitSharedRepositoryPosture { repo: repo as FilePath },
-      temp_bundle: join([root, "/bundle.zip"], "") as FilePath,
-      temp_verify_repo: join([root, "/verify"], "") as FilePath,
+      op: gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureGitSharedRepositoryPosture { repo: repo as std.types.FilePath },
+      temp_bundle: join([root, "/bundle.zip"], "") as std.types.FilePath,
+      temp_verify_repo: join([root, "/verify"], "") as std.types.FilePath,
     )
-    let shared = wet_out(command: git_local_config_get_command(repo: repo as FilePath, key: git_core_shared_repository_config_key))
-    let gc_auto = wet_out(command: git_local_config_get_command(repo: repo as FilePath, key: git_gc_auto_config_key))
-    let maintenance = wet_out(command: git_local_config_get_command(repo: repo as FilePath, key: git_maintenance_auto_config_key))
-    let wrecked = wet_ok(command: rm_recursive_force_command(path: config))
-      && wet_ok(command: mkdir_parents_command(path: config))
-    let refused = dashboard_apply_provision_op(
+    let shared = wet_out(command: extdeps.git.git_local_config_get_command(repo: repo as std.types.FilePath, key: extdeps.git.git_core_shared_repository_config_key))
+    let gc_auto = wet_out(command: extdeps.git.git_local_config_get_command(repo: repo as std.types.FilePath, key: extdeps.git.git_gc_auto_config_key))
+    let maintenance = wet_out(command: extdeps.git.git_local_config_get_command(repo: repo as std.types.FilePath, key: extdeps.git.git_maintenance_auto_config_key))
+    let wrecked = wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: config))
+      && wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: config))
+    let refused = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_apply_provision_op(
       instance: instance,
-      op: DashboardEnsureGitSharedRepositoryPosture { repo: repo as FilePath },
-      temp_bundle: join([root, "/bundle.zip"], "") as FilePath,
-      temp_verify_repo: join([root, "/verify"], "") as FilePath,
+      op: gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureGitSharedRepositoryPosture { repo: repo as std.types.FilePath },
+      temp_bundle: join([root, "/bundle.zip"], "") as std.types.FilePath,
+      temp_verify_repo: join([root, "/verify"], "") as std.types.FilePath,
     )
-    let clean = wet_ok(command: rm_recursive_force_command(path: root))
+    let clean = wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     planted
       && before_shared == "" && before_gc == "" && before_maintenance == ""
       && applied.success
-      && shared == git_core_shared_repository_group_value
-      && gc_auto == git_disabled_config_value
-      && maintenance == git_disabled_maintenance_config_value
+      && shared == extdeps.git.git_core_shared_repository_group_value
+      && gc_auto == extdeps.git.git_disabled_config_value
+      && maintenance == extdeps.git.git_disabled_maintenance_config_value
       && wrecked && !refused.success && refused.stderr != "" && clean
   }
 }
 
 test fn the_apply_migration_step_grants_a_tree_and_refuses_one_it_has_not() -> Bool {
-  let root = wet_out(command: mktemp_directory_command(template: "/tmp/wre3-migrate-XXXXXX" as NonEmptyStr))
+  let root = wet_out(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "/tmp/wre3-migrate-XXXXXX" as std.types.NonEmptyStr))
   let uid = wet_self_uid()
   let gid = wet_self_gid()
   let group = wet_group_token()
@@ -384,74 +307,74 @@ test fn the_apply_migration_step_grants_a_tree_and_refuses_one_it_has_not() -> B
     let refs = join([git, "/refs"], "")
     let logs = join([git, "/logs"], "")
     let instance = wet_lab_local_instance(scratch_parent: root, repo: repo)
-    let planted = wet_ok(command: mkdir_parents_command(path: repo))
+    let planted = wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: repo))
       && wet_plant_repository(git: git, uid: uid, gid: gid, instance: instance)
     let sticky_probe = join([objects, "/f9/sticky-probe"], "")
     let planted_unrepairable = planted
       && wet_ok(
-        command: install_empty_file_command(
-          path: sticky_probe, octal_mode: "1755" as NonEmptyStr, uid: uid, gid: gid,
+        command: extdeps.tools.gnu_coreutils.install_empty_file_command(
+          path: sticky_probe, octal_mode: "1755" as std.types.NonEmptyStr, uid: uid, gid: gid,
         ),
       )
-    let refused = dashboard_apply_provision_op(
+    let refused = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_apply_provision_op(
       instance: instance,
-      op: DashboardMigrateGitWorkerSubtree {
-        repo: repo as FilePath,
-        group: group as NonEmptyStr,
+      op: gunbc.roadmap.roadmap_dashboard_instance.DashboardMigrateGitWorkerSubtree {
+        repo: repo as std.types.FilePath,
+        group: group as std.types.NonEmptyStr,
         reader: wet_reader(),
       },
-      temp_bundle: join([root, "/bundle.zip"], "") as FilePath,
-      temp_verify_repo: join([root, "/verify"], "") as FilePath,
+      temp_bundle: join([root, "/bundle.zip"], "") as std.types.FilePath,
+      temp_verify_repo: join([root, "/verify"], "") as std.types.FilePath,
     )
     let refused_said_why = !refused.success
-      && string_contains(s: refused.stderr, pattern: "did not take")
-      && !dashboard_git_worker_subtree_is_granted(
+      && std.algebra.string_contains(s: refused.stderr, pattern: "did not take")
+      && !gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_git_worker_subtree_is_granted(
         instance: instance,
-        child: dashboard_git_worker_objects_child,
-        group: group as NonEmptyStr,
+        child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_objects_child,
+        group: group as std.types.NonEmptyStr,
         reader: wet_reader(),
       )
-      && string_contains(
+      && std.algebra.string_contains(
         s: wet_receipt(
           target: objects,
-          pruned: dashboard_git_worker_subtree_confined_children(child: dashboard_git_worker_objects_child),
+          pruned: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_confined_children(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_objects_child),
         ),
         pattern: "1755",
       )
-    let unrepairable_removed = wet_ok(command: rm_recursive_force_command(path: sticky_probe))
-    let applied = dashboard_apply_provision_op(
+    let unrepairable_removed = wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: sticky_probe))
+    let applied = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_apply_provision_op(
       instance: instance,
-      op: DashboardMigrateGitWorkerSubtree {
-        repo: repo as FilePath,
-        group: group as NonEmptyStr,
+      op: gunbc.roadmap.roadmap_dashboard_instance.DashboardMigrateGitWorkerSubtree {
+        repo: repo as std.types.FilePath,
+        group: group as std.types.NonEmptyStr,
         reader: wet_reader(),
       },
-      temp_bundle: join([root, "/bundle.zip"], "") as FilePath,
-      temp_verify_repo: join([root, "/verify"], "") as FilePath,
+      temp_bundle: join([root, "/bundle.zip"], "") as std.types.FilePath,
+      temp_verify_repo: join([root, "/verify"], "") as std.types.FilePath,
     )
-    let objects_after = wet_receipt(target: objects, pruned: dashboard_git_worker_subtree_confined_children(child: dashboard_git_worker_objects_child))
+    let objects_after = wet_receipt(target: objects, pruned: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_confined_children(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_objects_child))
     let refs_after = wet_receipt(target: refs, pruned: [])
     let logs_after = wet_receipt(target: logs, pruned: [])
-    let later_fanout = wet_ok(command: mkdir_parents_command(path: join([objects, "/ab"], "")))
+    let later_fanout = wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: join([objects, "/ab"], "")))
       && wet_ok(
-        command: chmod_set_mode_command(
-          chmod_program: chmod_binary_path, mode: "2775" as NonEmptyStr, path: join([objects, "/ab"], ""),
+        command: extdeps.tools.chmod.chmod_set_mode_command(
+          chmod_program: extdeps.tools.chmod.chmod_binary_path, mode: "2775" as std.types.NonEmptyStr, path: join([objects, "/ab"], ""),
         ),
       )
       && wet_ok(
-        command: install_empty_file_command(
-          path: join([objects, "/ab/cdef"], ""), octal_mode: "0444" as NonEmptyStr, uid: uid, gid: gid,
+        command: extdeps.tools.gnu_coreutils.install_empty_file_command(
+          path: join([objects, "/ab/cdef"], ""), octal_mode: "0444" as std.types.NonEmptyStr, uid: uid, gid: gid,
         ),
       )
-    let later_read = wet_receipt(target: objects, pruned: dashboard_git_worker_subtree_confined_children(child: dashboard_git_worker_objects_child))
-    let clean = wet_ok(command: rm_recursive_force_command(path: root))
+    let later_read = wet_receipt(target: objects, pruned: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_confined_children(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_objects_child))
+    let clean = wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     planted_unrepairable && refused_said_why && unrepairable_removed && applied.success
-      && dashboard_git_subtree_readback_is_granted(child: dashboard_git_worker_objects_child, group: group as NonEmptyStr, receipt: objects_after)
-      && dashboard_git_subtree_readback_is_granted(child: dashboard_git_worker_refs_child, group: group as NonEmptyStr, receipt: refs_after)
-      && dashboard_git_subtree_readback_is_granted(child: dashboard_git_worker_logs_child, group: group as NonEmptyStr, receipt: logs_after)
+      && gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_subtree_readback_is_granted(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_objects_child, group: group as std.types.NonEmptyStr, receipt: objects_after)
+      && gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_subtree_readback_is_granted(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_refs_child, group: group as std.types.NonEmptyStr, receipt: refs_after)
+      && gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_subtree_readback_is_granted(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_logs_child, group: group as std.types.NonEmptyStr, receipt: logs_after)
       && wet_receipt_line_is(
         receipt: objects_after, kind: "d",
-        mode: dashboard_git_worker_subtree_granted_directory_mode_octal(child: dashboard_git_worker_objects_child),
+        mode: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_granted_directory_mode_octal(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_objects_child),
         group: group, path: "",
       )
       && wet_receipt_line_is(receipt: objects_after, kind: "d", mode: "3775", group: group, path: "f9")
@@ -464,7 +387,7 @@ test fn the_apply_migration_step_grants_a_tree_and_refuses_one_it_has_not() -> B
 }
 
 test fn the_grant_reaches_the_file_git_appends_to_and_stops_at_the_files_git_only_replaces() -> Bool {
-  let root = wet_out(command: mktemp_directory_command(template: "/tmp/wre3-narrow-XXXXXX" as NonEmptyStr))
+  let root = wet_out(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "/tmp/wre3-narrow-XXXXXX" as std.types.NonEmptyStr))
   let uid = wet_self_uid()
   let gid = wet_self_gid()
   let group = wet_group_token()
@@ -477,34 +400,34 @@ test fn the_grant_reaches_the_file_git_appends_to_and_stops_at_the_files_git_onl
     let logs = join([git, "/logs"], "")
     let object_path = "f9/0123456789abcdef0123456789abcdef01234567"
     let instance = wet_lab_local_instance(scratch_parent: root, repo: repo)
-    let planted = wet_ok(command: mkdir_parents_command(path: repo))
+    let planted = wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: repo))
       && wet_plant_repository(git: git, uid: uid, gid: gid, instance: instance)
       && wet_ok(
-        command: chmod_set_mode_command(
-          chmod_program: chmod_binary_path, mode: "0444" as NonEmptyStr, path: join([objects, "/", object_path], ""),
+        command: extdeps.tools.chmod.chmod_set_mode_command(
+          chmod_program: extdeps.tools.chmod.chmod_binary_path, mode: "0444" as std.types.NonEmptyStr, path: join([objects, "/", object_path], ""),
         ),
       )
-    let applied = dashboard_apply_provision_op(
+    let applied = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_apply_provision_op(
       instance: instance,
-      op: DashboardMigrateGitWorkerSubtree {
-        repo: repo as FilePath,
-        group: group as NonEmptyStr,
+      op: gunbc.roadmap.roadmap_dashboard_instance.DashboardMigrateGitWorkerSubtree {
+        repo: repo as std.types.FilePath,
+        group: group as std.types.NonEmptyStr,
         reader: wet_reader(),
       },
-      temp_bundle: join([root, "/bundle.zip"], "") as FilePath,
-      temp_verify_repo: join([root, "/verify"], "") as FilePath,
+      temp_bundle: join([root, "/bundle.zip"], "") as std.types.FilePath,
+      temp_verify_repo: join([root, "/verify"], "") as std.types.FilePath,
     )
-    let objects_after = wet_receipt(target: objects, pruned: dashboard_git_worker_subtree_confined_children(child: dashboard_git_worker_objects_child))
+    let objects_after = wet_receipt(target: objects, pruned: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_confined_children(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_objects_child))
     let logs_after = wet_receipt(target: logs, pruned: [])
-    let no_group_writable_object = !string_contains(s: objects_after, pattern: "f 664 ")
-      && !string_contains(s: objects_after, pattern: "f 666 ")
-    let reflog_readonly_refused = !dashboard_git_subtree_readback_is_granted(
-      child: dashboard_git_worker_logs_child,
-      group: group as NonEmptyStr,
+    let no_group_writable_object = !std.algebra.string_contains(s: objects_after, pattern: "f 664 ")
+      && !std.algebra.string_contains(s: objects_after, pattern: "f 666 ")
+    let reflog_readonly_refused = !gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_subtree_readback_is_granted(
+      child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_logs_child,
+      group: group as std.types.NonEmptyStr,
       receipt: join(
         [
           join([
-            "d ", dashboard_git_worker_subtree_granted_directory_mode_octal(child: dashboard_git_worker_logs_child),
+            "d ", gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_granted_directory_mode_octal(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_logs_child),
             " ", group, " ",
           ], ""),
           join(["d 2775 ", group, " refs"], ""),
@@ -514,11 +437,11 @@ test fn the_grant_reaches_the_file_git_appends_to_and_stops_at_the_files_git_onl
         "\n",
       ),
     )
-    let clean = wet_ok(command: rm_recursive_force_command(path: root))
+    let clean = wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     planted && applied.success
       && wet_receipt_line_is(receipt: objects_after, kind: "f", mode: "444", group: group, path: object_path)
-      && dashboard_git_subtree_readback_is_granted(child: dashboard_git_worker_objects_child, group: group as NonEmptyStr, receipt: objects_after)
-      && dashboard_git_subtree_readback_is_granted(child: dashboard_git_worker_logs_child, group: group as NonEmptyStr, receipt: logs_after)
+      && gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_subtree_readback_is_granted(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_objects_child, group: group as std.types.NonEmptyStr, receipt: objects_after)
+      && gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_subtree_readback_is_granted(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_logs_child, group: group as std.types.NonEmptyStr, receipt: logs_after)
       && wet_receipt_line_is(receipt: logs_after, kind: "f", mode: "664", group: group, path: "refs/heads/main")
       && no_group_writable_object && reflog_readonly_refused && clean
   }
@@ -528,7 +451,7 @@ fn wet_basename(path: String) -> String {
   fold(split(s: path, delimiter: "/"), init: "", f: fn(_, seg) { seg })
 }
 
-fn confined_pruned(child: String, git_dir: String, granted: List<String>) -> List<String> {
+fn confined_pruned(child: String, git_dir: String, granted: std.types.List<String>) -> std.types.List<String> {
   if child == git_dir {
     granted
   } else {
@@ -537,7 +460,7 @@ fn confined_pruned(child: String, git_dir: String, granted: List<String>) -> Lis
 }
 
 test fn the_migration_step_leaves_the_confined_interior_exactly_as_it_found_it() -> Bool {
-  let root = wet_out(command: mktemp_directory_command(template: "/tmp/wre3-confine-XXXXXX" as NonEmptyStr))
+  let root = wet_out(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "/tmp/wre3-confine-XXXXXX" as std.types.NonEmptyStr))
   let uid = wet_self_uid()
   let gid = wet_self_gid()
   let group = wet_group_token()
@@ -557,39 +480,39 @@ test fn the_migration_step_leaves_the_confined_interior_exactly_as_it_found_it()
       join([git, "/packed-refs"], ""),
     ]
     let instance = wet_lab_local_instance(scratch_parent: root, repo: repo)
-    let planted = wet_ok(command: mkdir_parents_command(path: repo))
+    let planted = wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: repo))
       && wet_plant_repository(git: git, uid: uid, gid: gid, instance: instance)
     let granted_basenames = map(xs: dashboard_git_worker_directory_children, f: child => wet_basename(path: child))
     let before_directories = map(xs: confined, f: d => wet_receipt(target: d, pruned: confined_pruned(child: d, git_dir: git, granted: granted_basenames)))
     let before_files = map(xs: confined_files, f: p => wet_receipt(target: p, pruned: []))
-    let applied = dashboard_apply_provision_op(
+    let applied = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_apply_provision_op(
       instance: instance,
-      op: DashboardMigrateGitWorkerSubtree {
-        repo: repo as FilePath,
-        group: group as NonEmptyStr,
+      op: gunbc.roadmap.roadmap_dashboard_instance.DashboardMigrateGitWorkerSubtree {
+        repo: repo as std.types.FilePath,
+        group: group as std.types.NonEmptyStr,
         reader: wet_reader(),
       },
-      temp_bundle: join([root, "/bundle.zip"], "") as FilePath,
-      temp_verify_repo: join([root, "/verify"], "") as FilePath,
+      temp_bundle: join([root, "/bundle.zip"], "") as std.types.FilePath,
+      temp_verify_repo: join([root, "/verify"], "") as std.types.FilePath,
     )
     let after_directories = map(xs: confined, f: d => wet_receipt(target: d, pruned: confined_pruned(child: d, git_dir: git, granted: granted_basenames)))
     let after_files = map(xs: confined_files, f: p => wet_receipt(target: p, pruned: []))
     let unmoved = wet_receipts_unchanged(before: before_directories, after: after_directories)
       && wet_receipts_unchanged(before: before_files, after: after_files)
     let saw_something = all(xs: concat(before_directories, before_files), predicate: r => length(xs: r) > 0)
-      && any(xs: before_directories, predicate: r => string_contains(s: r, pattern: "hooks/pre-commit"))
-      && !any(xs: before_directories, predicate: r => string_contains(s: r, pattern: "logs/"))
-    let clean = wet_ok(command: rm_recursive_force_command(path: root))
+      && any(xs: before_directories, predicate: r => std.algebra.string_contains(s: r, pattern: "hooks/pre-commit"))
+      && !any(xs: before_directories, predicate: r => std.algebra.string_contains(s: r, pattern: "logs/"))
+    let clean = wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     planted && applied.success && unmoved && saw_something && clean
   }
 }
 
-fn wet_receipts_unchanged(before: List<String>, after: List<String>) -> Bool {
+fn wet_receipts_unchanged(before: std.types.List<String>, after: std.types.List<String>) -> Bool {
   join(before, "\n") == join(after, "\n")
 }
 
 test fn the_worktree_grant_makes_the_checkout_editable_and_its_proof_refuses_without_it() -> Bool {
-  let root = wet_out(command: mktemp_directory_command(template: "/tmp/wre3-worktree-XXXXXX" as NonEmptyStr))
+  let root = wet_out(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "/tmp/wre3-worktree-XXXXXX" as std.types.NonEmptyStr))
   let group = wet_group_token()
   if root == "" || group == "" {
     false
@@ -597,22 +520,22 @@ test fn the_worktree_grant_makes_the_checkout_editable_and_its_proof_refuses_wit
     let repo = join([root, "/source"], "")
     let worktree = join([root, "/attempt"], "")
     let instance = wet_lab_local_instance(scratch_parent: root, repo: repo)
-    let seeded = wet_ok(command: mkdir_parents_command(path: repo))
+    let seeded = wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: repo))
       && wet_repo_with_a_commit(repo: repo)
-      && wet_ok(command: git_worktree_add_detached_command(repository_dir: repo, path: worktree, revision: "HEAD"))
-      && wet_ok(command: chmod_recursive_set_mode_command(chmod_program: chmod_binary_path, mode: "g-w" as NonEmptyStr, path: worktree))
-    let proof = find_subtree_ungranted_entry_refusal_command(target: worktree, pruned: [".git"], group: group, depth: dashboard_git_worker_subtree_walk_depth)
+      && wet_ok(command: extdeps.git.git_worktree_add_detached_command(repository_dir: repo, path: worktree, revision: "HEAD"))
+      && wet_ok(command: extdeps.tools.chmod.chmod_recursive_set_mode_command(chmod_program: extdeps.tools.chmod.chmod_binary_path, mode: "g-w" as std.types.NonEmptyStr, path: worktree))
+    let proof = extdeps.tools.findutils.find_subtree_ungranted_entry_refusal_command(target: worktree, pruned: [".git"], group: group, depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth)
     let refused_before = !wet_ok(command: proof)
-    let grant = dispatch_attempt_worker_worktree_grant(instance: instance, attempt_worktree: worktree, group: group as NonEmptyStr)
+    let grant = gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_worker_worktree_grant(instance: instance, attempt_worktree: worktree, group: group as std.types.NonEmptyStr)
     let granted = count(grant) == 2 && wet_all(steps: grant) && wet_ok(command: proof)
-    let pointer_still_closed = !wet_ok(command: find_subtree_ungranted_entry_refusal_command(target: join([worktree, "/.git"], ""), pruned: [], group: group, depth: dashboard_git_worker_subtree_walk_depth))
-    let cleaned = wet_ok(command: rm_recursive_force_command(path: root))
+    let pointer_still_closed = !wet_ok(command: extdeps.tools.findutils.find_subtree_ungranted_entry_refusal_command(target: join([worktree, "/.git"], ""), pruned: [], group: group, depth: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_walk_depth))
+    let cleaned = wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     seeded && refused_before && granted && pointer_still_closed && cleaned
   }
 }
 
 test fn the_spawn_grants_the_attempt_entry_and_refuses_to_start_the_unit_without_it() -> Bool {
-  let root = wet_out(command: mktemp_directory_command(template: "/tmp/wre3-entry-XXXXXX" as NonEmptyStr))
+  let root = wet_out(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "/tmp/wre3-entry-XXXXXX" as std.types.NonEmptyStr))
   let uid = wet_self_uid()
   let gid = wet_self_gid()
   let group = wet_group_token()
@@ -622,42 +545,42 @@ test fn the_spawn_grants_the_attempt_entry_and_refuses_to_start_the_unit_without
     let repo = join([root, "/source"], "")
     let worktree = join([root, "/attempt"], "")
     let instance = wet_lab_local_instance(scratch_parent: root, repo: repo)
-    let entry = dispatch_attempt_private_git_dir(instance: instance, attempt_worktree: worktree)
-    let seeded = wet_ok(command: mkdir_parents_command(path: repo))
+    let entry = gunbc.roadmap.dispatch_worker_unit_confinement.dispatch_attempt_private_git_dir(instance: instance, attempt_worktree: worktree)
+    let seeded = wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: repo))
       && wet_repo_with_a_commit(repo: repo)
-      && wet_ok(command: git_worktree_add_detached_command(repository_dir: repo, path: worktree, revision: "HEAD"))
+      && wet_ok(command: extdeps.git.git_worktree_add_detached_command(repository_dir: repo, path: worktree, revision: "HEAD"))
     let bundle = wet_spawn_bundle(
-      readback: dispatch_git_owned_host_step_argv(
-        command: dispatch_attempt_worker_git_entry_readback_command(
+      readback: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_git_owned_host_step_argv(
+        command: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_worker_git_entry_readback_command(
           instance: instance, attempt_worktree: worktree,
         ),
       ),
     )
-    let before = belt_worker_git_entry_grant_readback(cmds: bundle, workdir: repo, group: group as NonEmptyStr)
+    let before = gunbc.roadmap.roadmap_belt_actuate.belt_worker_git_entry_grant_readback(cmds: bundle, workdir: repo, group: group as std.types.NonEmptyStr)
     let before_refused = wet_gate_refused(outcome: before, step: "worker-git-entry-readback")
     let elsewhere = wet_spawn_bundle(
-      readback: dispatch_git_owned_host_step_argv(
-        command: dispatch_attempt_worker_git_entry_readback_command(
+      readback: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_git_owned_host_step_argv(
+        command: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_worker_git_entry_readback_command(
           instance: instance, attempt_worktree: join([root, "/no-such-attempt"], ""),
         ),
       ),
     )
     let absent_refused = wet_gate_refused(
-      outcome: belt_worker_git_entry_grant_readback(cmds: elsewhere, workdir: repo, group: group as NonEmptyStr),
+      outcome: gunbc.roadmap.roadmap_belt_actuate.belt_worker_git_entry_grant_readback(cmds: elsewhere, workdir: repo, group: group as std.types.NonEmptyStr),
       step: "worker-git-entry-readback",
     )
-    let granted = wet_all(steps: dispatch_attempt_worker_git_entry_migration(
+    let granted = wet_all(steps: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_worker_git_entry_migration(
         instance: instance,
         attempt_worktree: worktree,
-        group: group as NonEmptyStr,
+        group: group as std.types.NonEmptyStr,
       ))
-      && wet_gate_passed(outcome: belt_worker_git_entry_grant_readback(cmds: bundle, workdir: repo, group: group as NonEmptyStr))
+      && wet_gate_passed(outcome: gunbc.roadmap.roadmap_belt_actuate.belt_worker_git_entry_grant_readback(cmds: bundle, workdir: repo, group: group as std.types.NonEmptyStr))
     let entry_receipt = wet_receipt(target: entry, pruned: [])
-    let clean = wet_ok(command: rm_recursive_force_command(path: root))
+    let clean = wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     seeded && before_refused && absent_refused && granted
       && wet_receipt_line_is(
         receipt: entry_receipt, kind: "d",
-        mode: dashboard_git_worker_directory_mode_octal(mode: dashboard_git_worker_granted_directory_mode),
+        mode: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_directory_mode_octal(mode: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_granted_directory_mode),
         group: group, path: "",
       )
       && wet_receipt_line_is(receipt: entry_receipt, kind: "f", mode: "664", group: group, path: "logs/HEAD")
@@ -666,7 +589,7 @@ test fn the_spawn_grants_the_attempt_entry_and_refuses_to_start_the_unit_without
 }
 
 test fn a_linked_worktree_commit_writes_the_derived_write_set_and_nothing_confined() -> Bool {
-  let root = wet_out(command: mktemp_directory_command(template: "/tmp/wre3-commit-XXXXXX" as NonEmptyStr))
+  let root = wet_out(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "/tmp/wre3-commit-XXXXXX" as std.types.NonEmptyStr))
   let uid = wet_self_uid()
   let gid = wet_self_gid()
   let group = wet_group_token()
@@ -677,61 +600,61 @@ test fn a_linked_worktree_commit_writes_the_derived_write_set_and_nothing_confin
     let git = join([repo, "/.git"], "")
     let worktree = join([root, "/attempt"], "")
     let instance = wet_lab_local_instance(scratch_parent: root, repo: repo)
-    let seeded = wet_ok(command: mkdir_parents_command(path: repo))
+    let seeded = wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: repo))
       && wet_plant_repository(git: git, uid: uid, gid: gid, instance: instance)
       && wet_repo_with_a_commit(repo: repo)
-    let posture = dashboard_apply_provision_op(
+    let posture = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_apply_provision_op(
       instance: instance,
-      op: DashboardEnsureGitSharedRepositoryPosture { repo: repo as FilePath },
-      temp_bundle: join([root, "/bundle.zip"], "") as FilePath,
-      temp_verify_repo: join([root, "/verify"], "") as FilePath,
+      op: gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureGitSharedRepositoryPosture { repo: repo as std.types.FilePath },
+      temp_bundle: join([root, "/bundle.zip"], "") as std.types.FilePath,
+      temp_verify_repo: join([root, "/verify"], "") as std.types.FilePath,
     )
-    let migrated = dashboard_apply_provision_op(
+    let migrated = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_apply_provision_op(
       instance: instance,
-      op: DashboardMigrateGitWorkerSubtree {
-        repo: repo as FilePath,
-        group: group as NonEmptyStr,
+      op: gunbc.roadmap.roadmap_dashboard_instance.DashboardMigrateGitWorkerSubtree {
+        repo: repo as std.types.FilePath,
+        group: group as std.types.NonEmptyStr,
         reader: wet_reader(),
       },
-      temp_bundle: join([root, "/bundle.zip"], "") as FilePath,
-      temp_verify_repo: join([root, "/verify"], "") as FilePath,
+      temp_bundle: join([root, "/bundle.zip"], "") as std.types.FilePath,
+      temp_verify_repo: join([root, "/verify"], "") as std.types.FilePath,
     )
     let add = wet_ok(
-      command: git_worktree_add_detached_command(repository_dir: repo, path: worktree, revision: "HEAD"),
+      command: extdeps.git.git_worktree_add_detached_command(repository_dir: repo, path: worktree, revision: "HEAD"),
     )
     let entry_granted = wet_all(
-      steps: dispatch_attempt_worker_git_entry_migration(
+      steps: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_worker_git_entry_migration(
         instance: instance,
         attempt_worktree: worktree,
-        group: group as NonEmptyStr,
+        group: group as std.types.NonEmptyStr,
       ),
     )
     let committed = wet_ok(
-      command: install_empty_file_command(
-        path: join([worktree, "/worker-wrote-this"], ""), octal_mode: "0644" as NonEmptyStr, uid: uid, gid: gid,
+      command: extdeps.tools.gnu_coreutils.install_empty_file_command(
+        path: join([worktree, "/worker-wrote-this"], ""), octal_mode: "0644" as std.types.NonEmptyStr, uid: uid, gid: gid,
       ),
     )
-      && wet_ok(command: git_add_all_force_command(repository_dir: worktree))
-      && wet_ok(command: git_branch_command(repository_dir: worktree, branch: "wre3-worker-branch" as NonEmptyStr))
+      && wet_ok(command: extdeps.git.git_add_all_force_command(repository_dir: worktree))
+      && wet_ok(command: extdeps.git.git_branch_command(repository_dir: worktree, branch: "wre3-worker-branch" as std.types.NonEmptyStr))
       && wet_ok(
-        command: git_commit_snapshot_command(
+        command: extdeps.git.git_commit_snapshot_command(
           repository_dir: worktree,
           identity_name: "wre3-worker",
           identity_email: "wre3-worker@lab.invalid",
           message: "wre3: a commit from a linked worktree",
         ),
       )
-    let head = wet_out(command: git_rev_parse_head_command(repository_dir: worktree))
-    let objects_after = wet_receipt(target: join([git, "/objects"], ""), pruned: dashboard_git_worker_subtree_confined_children(child: dashboard_git_worker_objects_child))
+    let head = wet_out(command: extdeps.git.git_rev_parse_head_command(repository_dir: worktree))
+    let objects_after = wet_receipt(target: join([git, "/objects"], ""), pruned: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_subtree_confined_children(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_objects_child))
     let refs_after = wet_receipt(target: join([git, "/refs"], ""), pruned: [])
     let logs_after = wet_receipt(target: join([git, "/logs"], ""), pruned: [])
     let git_itself = wet_receipt(target: git, pruned: ["objects", "refs", "logs", "hooks", "info"])
-    let clean = wet_ok(command: rm_recursive_force_command(path: root))
+    let clean = wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     seeded && posture.success && migrated.success && add && entry_granted && committed
       && length(xs: head) == 40
-      && dashboard_git_subtree_readback_is_granted(child: dashboard_git_worker_objects_child, group: group as NonEmptyStr, receipt: objects_after)
-      && dashboard_git_subtree_readback_is_granted(child: dashboard_git_worker_refs_child, group: group as NonEmptyStr, receipt: refs_after)
-      && dashboard_git_subtree_readback_is_granted(child: dashboard_git_worker_logs_child, group: group as NonEmptyStr, receipt: logs_after)
+      && gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_subtree_readback_is_granted(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_objects_child, group: group as std.types.NonEmptyStr, receipt: objects_after)
+      && gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_subtree_readback_is_granted(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_refs_child, group: group as std.types.NonEmptyStr, receipt: refs_after)
+      && gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_subtree_readback_is_granted(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_logs_child, group: group as std.types.NonEmptyStr, receipt: logs_after)
       && wet_receipt_line_is(receipt: refs_after, kind: "f", mode: "664", group: group, path: "heads/wre3-worker-branch")
       && wet_receipt_line_is(receipt: logs_after, kind: "f", mode: "664", group: group, path: "refs/heads/wre3-worker-branch")
       && wet_receipt_line_is_or_absent(
@@ -747,7 +670,7 @@ test fn a_linked_worktree_commit_writes_the_derived_write_set_and_nothing_confin
 }
 
 test fn the_grant_is_what_changes_the_tree_and_the_tree_can_carry_a_commit() -> Bool {
-  let root = wet_out(command: mktemp_directory_command(template: "/tmp/wre3-control-XXXXXX" as NonEmptyStr))
+  let root = wet_out(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "/tmp/wre3-control-XXXXXX" as std.types.NonEmptyStr))
   let uid = wet_self_uid()
   let gid = wet_self_gid()
   let group = wet_group_token()
@@ -759,26 +682,26 @@ test fn the_grant_is_what_changes_the_tree_and_the_tree_can_carry_a_commit() -> 
     let ungranted_worktree = join([root, "/attempt-ungranted"], "")
     let granted_worktree = join([root, "/attempt-granted"], "")
     let instance = wet_lab_local_instance(scratch_parent: root, repo: repo)
-    let seeded = wet_ok(command: mkdir_parents_command(path: repo))
+    let seeded = wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: repo))
       && wet_plant_repository(git: git, uid: uid, gid: gid, instance: instance)
       && wet_repo_with_a_commit(repo: repo)
-    let refused_objects = !dashboard_git_worker_subtree_is_granted(
-      instance: instance, child: dashboard_git_worker_objects_child, group: group as NonEmptyStr, reader: wet_reader(),
+    let refused_objects = !gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_git_worker_subtree_is_granted(
+      instance: instance, child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_objects_child, group: group as std.types.NonEmptyStr, reader: wet_reader(),
     )
-    let refused_logs = !dashboard_git_worker_subtree_is_granted(
-      instance: instance, child: dashboard_git_worker_logs_child, group: group as NonEmptyStr, reader: wet_reader(),
+    let refused_logs = !gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_git_worker_subtree_is_granted(
+      instance: instance, child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_logs_child, group: group as std.types.NonEmptyStr, reader: wet_reader(),
     )
     let ungranted_added = wet_ok(
-      command: git_branch_command(repository_dir: repo, branch: "wre3-ungranted" as NonEmptyStr),
+      command: extdeps.git.git_branch_command(repository_dir: repo, branch: "wre3-ungranted" as std.types.NonEmptyStr),
     )
       && wet_ok(
-        command: git_worktree_add_detached_command(
+        command: extdeps.git.git_worktree_add_detached_command(
           repository_dir: repo, path: ungranted_worktree, revision: "HEAD",
         ),
       )
-    let ungranted_entry_refused = !dashboard_git_subtree_readback_is_granted(
-      child: dashboard_git_worker_logs_child,
-      group: group as NonEmptyStr,
+    let ungranted_entry_refused = !gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_subtree_readback_is_granted(
+      child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_logs_child,
+      group: group as std.types.NonEmptyStr,
       receipt: join(
         [
           join(["d 755 ", group, " "], ""),
@@ -792,186 +715,186 @@ test fn the_grant_is_what_changes_the_tree_and_the_tree_can_carry_a_commit() -> 
         "\n",
       ),
     )
-    let posture = dashboard_apply_provision_op(
+    let posture = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_apply_provision_op(
       instance: instance,
-      op: DashboardEnsureGitSharedRepositoryPosture { repo: repo as FilePath },
-      temp_bundle: join([root, "/bundle.zip"], "") as FilePath,
-      temp_verify_repo: join([root, "/verify"], "") as FilePath,
+      op: gunbc.roadmap.roadmap_dashboard_instance.DashboardEnsureGitSharedRepositoryPosture { repo: repo as std.types.FilePath },
+      temp_bundle: join([root, "/bundle.zip"], "") as std.types.FilePath,
+      temp_verify_repo: join([root, "/verify"], "") as std.types.FilePath,
     )
-    let migrated = dashboard_apply_provision_op(
+    let migrated = gunbc.roadmap.roadmap_dashboard_instance_apply.dashboard_apply_provision_op(
       instance: instance,
-      op: DashboardMigrateGitWorkerSubtree {
-        repo: repo as FilePath,
-        group: group as NonEmptyStr,
+      op: gunbc.roadmap.roadmap_dashboard_instance.DashboardMigrateGitWorkerSubtree {
+        repo: repo as std.types.FilePath,
+        group: group as std.types.NonEmptyStr,
         reader: wet_reader(),
       },
-      temp_bundle: join([root, "/bundle.zip"], "") as FilePath,
-      temp_verify_repo: join([root, "/verify"], "") as FilePath,
+      temp_bundle: join([root, "/bundle.zip"], "") as std.types.FilePath,
+      temp_verify_repo: join([root, "/verify"], "") as std.types.FilePath,
     )
     let granted_added = wet_ok(
-      command: git_branch_command(repository_dir: repo, branch: "wre3-granted" as NonEmptyStr),
+      command: extdeps.git.git_branch_command(repository_dir: repo, branch: "wre3-granted" as std.types.NonEmptyStr),
     )
       && wet_ok(
-        command: git_worktree_add_detached_command(
+        command: extdeps.git.git_worktree_add_detached_command(
           repository_dir: repo, path: granted_worktree, revision: "HEAD",
         ),
       )
       && wet_all(
-        steps: dispatch_attempt_worker_git_entry_migration(
+        steps: gunbc.roadmap.roadmap_dispatch_actuator.dispatch_attempt_worker_git_entry_migration(
           instance: instance,
           attempt_worktree: granted_worktree,
-          group: group as NonEmptyStr,
+          group: group as std.types.NonEmptyStr,
         ),
       )
     let granted_commit = wet_ok(
-      command: install_empty_file_command(
-        path: join([granted_worktree, "/y"], ""), octal_mode: "0644" as NonEmptyStr, uid: uid, gid: gid,
+      command: extdeps.tools.gnu_coreutils.install_empty_file_command(
+        path: join([granted_worktree, "/y"], ""), octal_mode: "0644" as std.types.NonEmptyStr, uid: uid, gid: gid,
       ),
     )
-      && wet_ok(command: git_add_all_force_command(repository_dir: granted_worktree))
+      && wet_ok(command: extdeps.git.git_add_all_force_command(repository_dir: granted_worktree))
       && wet_ok(
-        command: git_commit_snapshot_command(
+        command: extdeps.git.git_commit_snapshot_command(
           repository_dir: granted_worktree,
           identity_name: "wre3-worker",
           identity_email: "wre3-worker@lab.invalid",
           message: "wre3: the commit the grant exists to allow",
         ),
       )
-    let head = wet_out(command: git_rev_parse_head_command(repository_dir: granted_worktree))
+    let head = wet_out(command: extdeps.git.git_rev_parse_head_command(repository_dir: granted_worktree))
     let objects_after = wet_receipt(target: join([git, "/objects"], ""), pruned: ["pack", "info"])
-    let clean = wet_ok(command: rm_recursive_force_command(path: root))
+    let clean = wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     seeded && ungranted_added && refused_objects && refused_logs
       && ungranted_entry_refused
       && posture.success && migrated.success && granted_added && granted_commit
       && length(xs: head) == 40
-      && dashboard_git_subtree_readback_is_granted(child: dashboard_git_worker_objects_child, group: group as NonEmptyStr, receipt: objects_after)
+      && gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_subtree_readback_is_granted(child: gunbc.roadmap.roadmap_dashboard_instance.dashboard_git_worker_objects_child, group: group as std.types.NonEmptyStr, receipt: objects_after)
       && clean
   }
 }
 
-fn wre3_posture_member(root: String) -> ConvergedMember {
-  RepositorySharedPosture { path: root as NonEmptyStr }
+fn wre3_posture_member(root: String) -> gunbc.live_deploy.member_identity.ConvergedMember {
+  gunbc.live_deploy.member_identity.RepositorySharedPosture { path: root as std.types.NonEmptyStr }
 }
 
-fn wre3_posture_desired(root: String) -> MemberIdentity {
-  RepositorySharedPostureAt { posture: RepositorySharedPostureIdentity {
-    path: root as NonEmptyStr,
-    document: content_hash_atom(value: "wre3-desired-posture-document" as NonEmptyStr),
+fn wre3_posture_desired(root: String) -> gunbc.live_deploy.member_identity.MemberIdentity {
+  gunbc.live_deploy.member_identity.RepositorySharedPostureAt { posture: gunbc.live_deploy.member_identity.RepositorySharedPostureIdentity {
+    path: root as std.types.NonEmptyStr,
+    document: std.content_hash.content_hash_atom(value: "wre3-desired-posture-document" as std.types.NonEmptyStr),
   } }
 }
 
-fn wre3_release_target() -> ReleaseTarget {
-  ReleaseTarget {
-    revision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as CommitSha,
-    executable: sha256_digest(hex: "1111111111111111111111111111111111111111111111111111111111111111" as NonEmptyStr),
-    unit: "gunbc-srv1-lab-codex-feedback-v0.service" as NonEmptyStr,
+fn wre3_release_target() -> gunbc.live_deploy.member_identity.ReleaseTarget {
+  gunbc.live_deploy.member_identity.ReleaseTarget {
+    revision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as std.types.CommitSha,
+    executable: extdeps.crypto.hash.sha256_digest(hex: "1111111111111111111111111111111111111111111111111111111111111111" as std.types.NonEmptyStr),
+    unit: "gunbc-srv1-lab-codex-feedback-v0.service" as std.types.NonEmptyStr,
   }
 }
 
-fn wre3_posture_plan(root: String, obs: ObservedMember) -> EffectDerivation {
-  derive_member_plan(
+fn wre3_posture_plan(root: String, obs: gunbc.live_deploy.member_identity.ObservedMember) -> gunbc.live_deploy.member_identity.EffectDerivation {
+  gunbc.live_deploy.member_identity.derive_member_plan(
     roster: [wre3_posture_member(root: root)],
-    desired: _ => Present { value: wre3_posture_desired(root: root) },
+    desired: _ => std.optional.Present { value: wre3_posture_desired(root: root) },
     observed: _ => obs,
     target: wre3_release_target(),
   )
 }
 
-fn wre3_plan_labels(d: EffectDerivation) -> List<String> {
-  match d { EffectsDerived { plan } => effect_labels(plan: plan)  EffectsRefused { refusals: _ } => ["REFUSED"] }
+fn wre3_plan_labels(d: gunbc.live_deploy.member_identity.EffectDerivation) -> std.types.List<String> {
+  match d { gunbc.live_deploy.member_identity.EffectsDerived { plan } => gunbc.live_deploy.member_identity.effect_labels(plan: plan)  gunbc.live_deploy.member_identity.EffectsRefused { refusals: _ } => ["REFUSED"] }
 }
 
 test fn the_posture_observer_reads_an_absent_source_as_absence_and_the_plan_carries_the_assert() -> Bool {
-  let root = wet_out(command: mktemp_directory_command(template: "/tmp/wre3-posture-absent-XXXXXX" as NonEmptyStr))
+  let root = wet_out(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "/tmp/wre3-posture-absent-XXXXXX" as std.types.NonEmptyStr))
   let source = join([root, "/source"], "")
   if root == "" || wet_self_uid() < 0 {
     false
   } else {
     let inst = wet_lab_local_instance(scratch_parent: root, repo: source)
-    let obs = observe_repository_shared_posture(arm: OnTheHostItself, instance: inst)
+    let obs = gunbc.live_deploy.member_observe.observe_repository_shared_posture(arm: gunbc.live_deploy.member_observe.OnTheHostItself, instance: inst)
     let is_absence = match obs {
-      MemberAbsentOnHost { member } => converged_member_eq(a: member, b: wre3_posture_member(root: source))
+      gunbc.live_deploy.member_identity.MemberAbsentOnHost { member } => gunbc.live_deploy.member_identity.converged_member_eq(a: member, b: wre3_posture_member(root: source))
       _ => false
     }
     let labels = wre3_plan_labels(d: wre3_posture_plan(root: source, obs: obs))
-    let carries = any(xs: labels, predicate: l => string_contains(s: l, pattern: "assert-repository-shared-posture"))
-      && !string_contains(s: join(labels, ","), pattern: "REFUSED")
-    let untouched = wet_ok(command: rm_recursive_force_command(path: root))
+    let carries = any(xs: labels, predicate: l => std.algebra.string_contains(s: l, pattern: "assert-repository-shared-posture"))
+      && !std.algebra.string_contains(s: join(labels, ","), pattern: "REFUSED")
+    let untouched = wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     is_absence && carries && untouched
   }
 }
 
 test fn the_posture_observer_refuses_a_present_but_unreadable_repository_naming_the_read() -> Bool {
-  let root = wet_out(command: mktemp_directory_command(template: "/tmp/wre3-posture-unreadable-XXXXXX" as NonEmptyStr))
+  let root = wet_out(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "/tmp/wre3-posture-unreadable-XXXXXX" as std.types.NonEmptyStr))
   let source = join([root, "/source"], "")
   if root == "" || wet_self_uid() < 0 {
     false
   } else {
-    let planted = wet_ok(command: mkdir_parents_command(path: source))
+    let planted = wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: source))
     let inst = wet_lab_local_instance(scratch_parent: root, repo: source)
-    let obs = observe_repository_shared_posture(arm: OnTheHostItself, instance: inst)
+    let obs = gunbc.live_deploy.member_observe.observe_repository_shared_posture(arm: gunbc.live_deploy.member_observe.OnTheHostItself, instance: inst)
     let named = match obs {
-      MemberUnobservable { member, cause } =>
-        converged_member_eq(a: member, b: wre3_posture_member(root: source))
-          && string_contains(s: cause, pattern: "git config --get")
-          && string_contains(s: cause, pattern: "git exited 128")
-          && string_contains(s: cause, pattern: source)
-          && !string_contains(s: cause, pattern: "service unit:")
-          && !string_contains(s: cause, pattern: "timer unit:")
+      gunbc.live_deploy.member_identity.MemberUnobservable { member, cause } =>
+        gunbc.live_deploy.member_identity.converged_member_eq(a: member, b: wre3_posture_member(root: source))
+          && std.algebra.string_contains(s: cause, pattern: "git config --get")
+          && std.algebra.string_contains(s: cause, pattern: "git exited 128")
+          && std.algebra.string_contains(s: cause, pattern: source)
+          && !std.algebra.string_contains(s: cause, pattern: "service unit:")
+          && !std.algebra.string_contains(s: cause, pattern: "timer unit:")
       _ => false
     }
     let labels2 = wre3_plan_labels(d: wre3_posture_plan(root: source, obs: obs))
-    let refused = length(xs: labels2) == 1 && string_contains(s: join(labels2, ","), pattern: "REFUSED")
-    let untouched = wet_ok(command: rm_recursive_force_command(path: root))
+    let refused = length(xs: labels2) == 1 && std.algebra.string_contains(s: join(labels2, ","), pattern: "REFUSED")
+    let untouched = wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     planted && named && refused && untouched
   }
 }
 
 test fn the_posture_fold_passes_each_leg_cause_through_verbatim() -> Bool {
   let keys = [
-    PostureConfigPair { key: "core.sharedRepository" as NonEmptyStr, value: "group" },
-    PostureConfigPair { key: "gc.auto" as NonEmptyStr, value: "0" },
-    PostureConfigPair { key: "maintenance.auto" as NonEmptyStr, value: "false" },
+    gunbc.live_deploy.member_observe.PostureConfigPair { key: "core.sharedRepository" as std.types.NonEmptyStr, value: "group" },
+    gunbc.live_deploy.member_observe.PostureConfigPair { key: "gc.auto" as std.types.NonEmptyStr, value: "0" },
+    gunbc.live_deploy.member_observe.PostureConfigPair { key: "maintenance.auto" as std.types.NonEmptyStr, value: "false" },
   ]
   let marker = "the read of /somewhere/x failed: EACCES"
-  let service_refused = match posture_document_from_legs(key_legs: keys, service_leg: LegRefused { cause: marker }, timer_leg: LegOut { stdout: "t" }) {
-    PostureReadUnobservable { cause } => cause == marker
+  let service_refused = match gunbc.live_deploy.member_observe.posture_document_from_legs(key_legs: keys, service_leg: (gunbc.live_deploy.member_observe.LegRefused { cause: marker }), timer_leg: (gunbc.live_deploy.member_observe.LegOut { stdout: "t" })) {
+    gunbc.live_deploy.member_observe.PostureReadUnobservable { cause } => cause == marker
     _ => false
   }
-  let timer_refused = match posture_document_from_legs(key_legs: keys, service_leg: LegOut { stdout: "s" }, timer_leg: LegRefused { cause: marker }) {
-    PostureReadUnobservable { cause } => cause == marker
+  let timer_refused = match gunbc.live_deploy.member_observe.posture_document_from_legs(key_legs: keys, service_leg: (gunbc.live_deploy.member_observe.LegOut { stdout: "s" }), timer_leg: (gunbc.live_deploy.member_observe.LegRefused { cause: marker })) {
+    gunbc.live_deploy.member_observe.PostureReadUnobservable { cause } => cause == marker
     _ => false
   }
-  let key_refused = match posture_document_from_legs(key_legs: [PostureConfigUnobservable { cause: marker }, PostureConfigPair { key: "gc.auto" as NonEmptyStr, value: "0" }, PostureConfigPair { key: "maintenance.auto" as NonEmptyStr, value: "false" }], service_leg: LegOut { stdout: "s" }, timer_leg: LegOut { stdout: "t" }) {
-    PostureReadUnobservable { cause } => cause == marker
+  let key_refused = match gunbc.live_deploy.member_observe.posture_document_from_legs(key_legs: [(gunbc.live_deploy.member_observe.PostureConfigUnobservable { cause: marker }), (gunbc.live_deploy.member_observe.PostureConfigPair { key: "gc.auto" as std.types.NonEmptyStr, value: "0" }), (gunbc.live_deploy.member_observe.PostureConfigPair { key: "maintenance.auto" as std.types.NonEmptyStr, value: "false" })], service_leg: (gunbc.live_deploy.member_observe.LegOut { stdout: "s" }), timer_leg: (gunbc.live_deploy.member_observe.LegOut { stdout: "t" })) {
+    gunbc.live_deploy.member_observe.PostureReadUnobservable { cause } => cause == marker
     _ => false
   }
   service_refused && timer_refused && key_refused
 }
 
 test fn the_unit_document_leg_reads_absence_by_what_its_caller_established() -> Bool {
-  let root = wet_out(command: mktemp_directory_command(template: "/tmp/wre3-posture-leg-XXXXXX" as NonEmptyStr))
+  let root = wet_out(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "/tmp/wre3-posture-leg-XXXXXX" as std.types.NonEmptyStr))
   let unit_path = join([root, "/gunbc-git-maintenance.service"], "")
   if root == "" || wet_self_uid() < 0 {
     false
   } else {
-    let standing_ok = match unit_document_leg(arm: OnTheHostItself, path: unit_path, absent: AbsentIsTheStanding) {
-      LegOut { stdout } => stdout == posture_missing_sentinel
+    let standing_ok = match gunbc.live_deploy.member_observe.unit_document_leg(arm: gunbc.live_deploy.member_observe.OnTheHostItself, path: unit_path, absent: gunbc.live_deploy.member_observe.AbsentIsTheStanding) {
+      gunbc.live_deploy.member_observe.LegOut { stdout } => stdout == gunbc.live_deploy.member_observe.posture_missing_sentinel
       _ => false
     }
-    let contradiction_ok = match unit_document_leg(arm: OnTheHostItself, path: unit_path, absent: AbsentContradictsListing) {
-      LegRefused { cause } => string_contains(s: cause, pattern: "vanished between listing and read")
+    let contradiction_ok = match gunbc.live_deploy.member_observe.unit_document_leg(arm: gunbc.live_deploy.member_observe.OnTheHostItself, path: unit_path, absent: gunbc.live_deploy.member_observe.AbsentContradictsListing) {
+      gunbc.live_deploy.member_observe.LegRefused { cause } => std.algebra.string_contains(s: cause, pattern: "vanished between listing and read")
       _ => false
     }
-    let untouched = wet_ok(command: rm_recursive_force_command(path: root))
+    let untouched = wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     standing_ok && contradiction_ok && untouched
   }
 }
 
-fn wre3_gate_observation(repo: String) -> ProcessObservation {
-  run_shell_command_observe(
-    command: git_absolute_git_dir_premise_argv(repo: repo as NonEmptyStr),
-    transport: LocalExec,
+fn wre3_gate_observation(repo: String) -> extdeps.shell.exec.ProcessObservation {
+  gunbc.command_runner.run_shell_command_observe(
+    command: extdeps.git.git_absolute_git_dir_premise_argv(repo: repo as std.types.NonEmptyStr),
+    transport: extdeps.exec.command.LocalExec,
   )
 }
 
@@ -981,11 +904,11 @@ fn wre3_gate_passes(repo: String) -> Bool {
 
 fn wre3_gate_refused(repo: String) -> Bool {
   let o = wre3_gate_observation(repo: repo)
-  o.exit_code != 0 && string_contains(s: o.stderr, pattern: "not a git repository")
+  o.exit_code != 0 && std.algebra.string_contains(s: o.stderr, pattern: "not a git repository")
 }
 
 fn wre3_scratch_root() -> String {
-  wet_out(command: mktemp_directory_command(template: "/tmp/wre3-gate-XXXXXX" as NonEmptyStr))
+  wet_out(command: extdeps.tools.gnu_coreutils.mktemp_directory_command(template: "/tmp/wre3-gate-XXXXXX" as std.types.NonEmptyStr))
 }
 
 test fn the_premise_gate_admits_a_committed_repository() -> Bool {
@@ -994,9 +917,9 @@ test fn the_premise_gate_admits_a_committed_repository() -> Bool {
     false
   } else {
     let repo = join([root, "/real"], "")
-    let planted = wet_ok(command: mkdir_parents_command(path: repo)) && wet_repo_with_a_commit(repo: repo)
+    let planted = wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: repo)) && wet_repo_with_a_commit(repo: repo)
     let admitted = wre3_gate_passes(repo: repo)
-    let cleaned = wet_ok(command: rm_recursive_force_command(path: root))
+    let cleaned = wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     planted && admitted && cleaned
   }
 }
@@ -1007,9 +930,9 @@ test fn the_premise_gate_admits_an_unborn_repository() -> Bool {
     false
   } else {
     let repo = join([root, "/unborn"], "")
-    let planted = wet_ok(command: mkdir_parents_command(path: repo)) && wet_ok(command: git_init_quiet_command(repository_dir: repo))
+    let planted = wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: repo)) && wet_ok(command: extdeps.git.git_init_quiet_command(repository_dir: repo))
     let admitted = wre3_gate_passes(repo: repo)
-    let cleaned = wet_ok(command: rm_recursive_force_command(path: root))
+    let cleaned = wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     planted && admitted && cleaned
   }
 }
@@ -1020,11 +943,11 @@ test fn the_premise_gate_admits_a_detached_head_repository() -> Bool {
     false
   } else {
     let repo = join([root, "/detached"], "")
-    let planted = wet_ok(command: mkdir_parents_command(path: repo))
+    let planted = wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: repo))
       && wet_repo_with_a_commit(repo: repo)
-      && wet_ok(command: git_checkout_revision_command(repository_dir: repo, revision: "HEAD"))
+      && wet_ok(command: extdeps.git.git_checkout_revision_command(repository_dir: repo, revision: "HEAD"))
     let admitted = wre3_gate_passes(repo: repo)
-    let cleaned = wet_ok(command: rm_recursive_force_command(path: root))
+    let cleaned = wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     planted && admitted && cleaned
   }
 }
@@ -1035,12 +958,12 @@ test fn the_premise_gate_refuses_a_headless_dot_git_skeleton() -> Bool {
     false
   } else {
     let skel = join([root, "/skel"], "")
-    let planted = wet_ok(command: mkdir_parents_command(path: join([skel, "/.git/objects/f9"], "")))
-      && wet_ok(command: mkdir_parents_command(path: join([skel, "/.git/refs/heads"], "")))
-      && wet_ok(command: mkdir_parents_command(path: join([skel, "/.git/logs/refs/heads"], "")))
-    let headless = !wet_ok(command: find_path_probe_command(path: join([skel, "/.git/HEAD"], ""), kind: "f", clause: []))
+    let planted = wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: join([skel, "/.git/objects/f9"], "")))
+      && wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: join([skel, "/.git/refs/heads"], "")))
+      && wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: join([skel, "/.git/logs/refs/heads"], "")))
+    let headless = !wet_ok(command: extdeps.tools.findutils.find_path_probe_command(path: join([skel, "/.git/HEAD"], ""), kind: "f", clause: []))
     let refused = wre3_gate_refused(repo: skel)
-    let cleaned = wet_ok(command: rm_recursive_force_command(path: root))
+    let cleaned = wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     planted && headless && refused && cleaned
   }
 }
@@ -1051,9 +974,9 @@ test fn the_premise_gate_refuses_a_plain_directory() -> Bool {
     false
   } else {
     let plain = join([root, "/plain"], "")
-    let planted = wet_ok(command: mkdir_parents_command(path: plain))
+    let planted = wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: plain))
     let refused = wre3_gate_refused(repo: plain)
-    let cleaned = wet_ok(command: rm_recursive_force_command(path: root))
+    let cleaned = wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     planted && refused && cleaned
   }
 }
@@ -1065,11 +988,11 @@ test fn the_premise_gate_refuses_a_directory_nested_in_a_repository() -> Bool {
   } else {
     let outer = join([root, "/outer"], "")
     let nested = join([outer, "/wtless"], "")
-    let planted = wet_ok(command: mkdir_parents_command(path: outer))
-      && wet_ok(command: git_init_quiet_command(repository_dir: outer))
-      && wet_ok(command: mkdir_parents_command(path: nested))
+    let planted = wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: outer))
+      && wet_ok(command: extdeps.git.git_init_quiet_command(repository_dir: outer))
+      && wet_ok(command: extdeps.tools.gnu_coreutils.mkdir_parents_command(path: nested))
     let refused = wre3_gate_refused(repo: nested)
-    let cleaned = wet_ok(command: rm_recursive_force_command(path: root))
+    let cleaned = wet_ok(command: extdeps.tools.gnu_coreutils.rm_recursive_force_command(path: root))
     planted && refused && cleaned
   }
 }

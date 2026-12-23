@@ -1,94 +1,83 @@
 module test.claim.harness_validate_worktree_witness
 
-import std.types { Bool, String, FilePath }
-import extdeps.languages.json.emit { json_kv, json_string, json_object }
-import gunbc.harness.harness_wire { WireToolUseBlock, HarnessWireShape, AnthropicMessagesShape, OpenAiChatCompletionsShape }
-import gunbc.harness.harness_tool {
-  HarnessToolEnvironment, harness_tool_environment, HarnessValidationRoute, ValidationNotOffered, ValidationRoutedRemote,
-  HarnessToolOutcome, ToolCompleted, ToolJob, ToolReport, ToolRefused, ToolEffectRefused, ToolInputMemberMissing,
-  harness_execute_tool_use, harness_validate_worktree_call,
-}
-import gunbc.harness.harness_turn { harness_tool_contract_wire }
-import gunbc.harness.harness_cli { harness_worker_system_prompt_at }
-import gunbc.cli_dispatch_surface { gunbc_cli_test_command }
 
-fn env_with(validation: HarnessValidationRoute) -> HarnessToolEnvironment {
-  harness_tool_environment(
-    working_directory: "/nonexistent/worktree" as FilePath,
-    timeout_program: "/nonexistent/timeout" as FilePath,
-    job_output_directory: "/nonexistent/jobs" as FilePath,
+fn env_with(validation: gunbc.harness.harness_tool.HarnessValidationRoute) -> gunbc.harness.harness_tool.HarnessToolEnvironment {
+  gunbc.harness.harness_tool.harness_tool_environment(
+    working_directory: "/nonexistent/worktree" as std.types.FilePath,
+    timeout_program: "/nonexistent/timeout" as std.types.FilePath,
+    job_output_directory: "/nonexistent/jobs" as std.types.FilePath,
     validation: validation,
   )
 }
 
-fn call(kind: String, target: String) -> WireToolUseBlock {
-  WireToolUseBlock { id: "t1", name: "validate_worktree", input: json_object(members: [
-    json_kv(key: "kind", value: json_string(s: kind)),
-    json_kv(key: "target", value: json_string(s: target)),
+fn call(kind: String, target: String) -> gunbc.harness.harness_wire.WireToolUseBlock {
+  gunbc.harness.harness_wire.WireToolUseBlock { id: "t1", name: "validate_worktree", input: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: kind)),
+    extdeps.languages.json.emit.json_kv(key: "target", value: extdeps.languages.json.emit.json_string(s: target)),
   ]) }
 }
 
 test fn an_unrouted_role_is_refused_and_never_runs_the_work_itself() -> Bool {
-  match harness_execute_tool_use(environment: env_with(validation: ValidationNotOffered), block: call(kind: "test", target: "//test/claim/x/...")).outcome {
-    ToolRefused { disposition: ToolEffectRefused { detail: _ } } => true
-    ToolRefused { disposition: _ } => false
-    ToolCompleted { text: _, exit_code: _, standing: _ } => false
-    ToolJob { id: _, text: _ } => false
-    ToolReport { text: _, standing: _ } => false
+  match gunbc.harness.harness_tool.harness_execute_tool_use(environment: env_with(validation: gunbc.harness.harness_tool.ValidationNotOffered), block: call(kind: "test", target: "//test/claim/x/...")).outcome {
+    gunbc.harness.harness_tool.ToolRefused { disposition: gunbc.harness.harness_tool.ToolEffectRefused { detail: _ } } => true
+    gunbc.harness.harness_tool.ToolRefused { disposition: _ } => false
+    gunbc.harness.harness_tool.ToolCompleted { text: _, exit_code: _, standing: _ } => false
+    gunbc.harness.harness_tool.ToolJob { id: _, text: _ } => false
+    gunbc.harness.harness_tool.ToolReport { text: _, standing: _ } => false
   }
 }
 
 test fn a_routed_test_call_runs_on_the_remote_build_route() -> Bool {
-  match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedRemote), block: call(kind: "test", target: "not-a-claim-pattern")).outcome {
-    ToolCompleted { text, exit_code, standing: _ } => exit_code == 2 && text.contains(concat(gunbc_cli_test_command(), ":")) && !text.contains("gunbc remote test:")
-    ToolJob { id: _, text: _ } => false
-    ToolReport { text: _, standing: _ } => false
-    ToolRefused { disposition: _ } => false
+  match gunbc.harness.harness_tool.harness_execute_tool_use(environment: env_with(validation: gunbc.harness.harness_tool.ValidationRoutedRemote), block: call(kind: "test", target: "not-a-claim-pattern")).outcome {
+    gunbc.harness.harness_tool.ToolCompleted { text, exit_code, standing: _ } => exit_code == 2 && text.contains(concat(gunbc.cli_dispatch_surface.gunbc_cli_test_command(), ":")) && !text.contains("gunbc remote test:")
+    gunbc.harness.harness_tool.ToolJob { id: _, text: _ } => false
+    gunbc.harness.harness_tool.ToolReport { text: _, standing: _ } => false
+    gunbc.harness.harness_tool.ToolRefused { disposition: _ } => false
   }
 }
 
 test fn a_routed_compile_call_runs_on_the_remote_build_route() -> Bool {
-  match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedRemote), block: call(kind: "compile", target: "README.md")).outcome {
-    ToolCompleted { text, exit_code, standing: _ } => exit_code == 2 && text.contains("gunbc remote compile:")
-    ToolJob { id: _, text: _ } => false
-    ToolReport { text: _, standing: _ } => false
-    ToolRefused { disposition: _ } => false
+  match gunbc.harness.harness_tool.harness_execute_tool_use(environment: env_with(validation: gunbc.harness.harness_tool.ValidationRoutedRemote), block: call(kind: "compile", target: "README.md")).outcome {
+    gunbc.harness.harness_tool.ToolCompleted { text, exit_code, standing: _ } => exit_code == 2 && text.contains("gunbc compile:")
+    gunbc.harness.harness_tool.ToolJob { id: _, text: _ } => false
+    gunbc.harness.harness_tool.ToolReport { text: _, standing: _ } => false
+    gunbc.harness.harness_tool.ToolRefused { disposition: _ } => false
   }
 }
 
 test fn an_unknown_validation_kind_is_refused_by_name() -> Bool {
-  match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedRemote), block: call(kind: "bench", target: "x")).outcome {
-    ToolRefused { disposition: ToolEffectRefused { detail } } => detail.contains("kind must be")
-    ToolRefused { disposition: _ } => false
-    ToolCompleted { text: _, exit_code: _, standing: _ } => false
-    ToolJob { id: _, text: _ } => false
-    ToolReport { text: _, standing: _ } => false
+  match gunbc.harness.harness_tool.harness_execute_tool_use(environment: env_with(validation: gunbc.harness.harness_tool.ValidationRoutedRemote), block: call(kind: "bench", target: "x")).outcome {
+    gunbc.harness.harness_tool.ToolRefused { disposition: gunbc.harness.harness_tool.ToolEffectRefused { detail } } => detail.contains("kind must be")
+    gunbc.harness.harness_tool.ToolRefused { disposition: _ } => false
+    gunbc.harness.harness_tool.ToolCompleted { text: _, exit_code: _, standing: _ } => false
+    gunbc.harness.harness_tool.ToolJob { id: _, text: _ } => false
+    gunbc.harness.harness_tool.ToolReport { text: _, standing: _ } => false
   }
 }
 
 test fn a_missing_target_member_is_refused_by_name() -> Bool {
-  let block = WireToolUseBlock { id: "t2", name: "validate_worktree", input: json_object(members: [json_kv(key: "kind", value: json_string(s: "test"))]) }
-  match harness_execute_tool_use(environment: env_with(validation: ValidationRoutedRemote), block: block).outcome {
-    ToolRefused { disposition: ToolInputMemberMissing { tool: _, member } } => member == "target"
-    ToolRefused { disposition: _ } => false
-    ToolCompleted { text: _, exit_code: _, standing: _ } => false
-    ToolJob { id: _, text: _ } => false
-    ToolReport { text: _, standing: _ } => false
+  let block = gunbc.harness.harness_wire.WireToolUseBlock { id: "t2", name: "validate_worktree", input: extdeps.languages.json.emit.json_object(members: [extdeps.languages.json.emit.json_kv(key: "kind", value: extdeps.languages.json.emit.json_string(s: "test"))]) }
+  match gunbc.harness.harness_tool.harness_execute_tool_use(environment: env_with(validation: gunbc.harness.harness_tool.ValidationRoutedRemote), block: block).outcome {
+    gunbc.harness.harness_tool.ToolRefused { disposition: gunbc.harness.harness_tool.ToolInputMemberMissing { tool: _, member } } => member == "target"
+    gunbc.harness.harness_tool.ToolRefused { disposition: _ } => false
+    gunbc.harness.harness_tool.ToolCompleted { text: _, exit_code: _, standing: _ } => false
+    gunbc.harness.harness_tool.ToolJob { id: _, text: _ } => false
+    gunbc.harness.harness_tool.ToolReport { text: _, standing: _ } => false
   }
 }
 
 test fn the_contract_offers_validate_worktree_only_when_routed() -> Bool {
-  let routed = ValidationRoutedRemote
-  harness_tool_contract_wire(shape: AnthropicMessagesShape, validation: routed).contains("validate_worktree")
-    && harness_tool_contract_wire(shape: OpenAiChatCompletionsShape, validation: routed).contains("validate_worktree")
-    && !harness_tool_contract_wire(shape: AnthropicMessagesShape, validation: ValidationNotOffered).contains("validate_worktree")
-    && !harness_tool_contract_wire(shape: OpenAiChatCompletionsShape, validation: ValidationNotOffered).contains("validate_worktree")
-    && harness_tool_contract_wire(shape: AnthropicMessagesShape, validation: ValidationNotOffered).contains("run_command")
+  let routed = gunbc.harness.harness_tool.ValidationRoutedRemote
+  gunbc.harness.harness_turn.harness_tool_contract_wire(shape: gunbc.harness.harness_wire.AnthropicMessagesShape, validation: routed).contains("validate_worktree")
+    && gunbc.harness.harness_turn.harness_tool_contract_wire(shape: gunbc.harness.harness_wire.OpenAiChatCompletionsShape, validation: routed).contains("validate_worktree")
+    && !gunbc.harness.harness_turn.harness_tool_contract_wire(shape: gunbc.harness.harness_wire.AnthropicMessagesShape, validation: gunbc.harness.harness_tool.ValidationNotOffered).contains("validate_worktree")
+    && !gunbc.harness.harness_turn.harness_tool_contract_wire(shape: gunbc.harness.harness_wire.OpenAiChatCompletionsShape, validation: gunbc.harness.harness_tool.ValidationNotOffered).contains("validate_worktree")
+    && gunbc.harness.harness_turn.harness_tool_contract_wire(shape: gunbc.harness.harness_wire.AnthropicMessagesShape, validation: gunbc.harness.harness_tool.ValidationNotOffered).contains("run_command")
 }
 
 test fn the_worker_prompt_names_the_tool_and_no_longer_a_gunbc_run_command() -> Bool {
-  let prose = harness_worker_system_prompt_at(worktree: "/w")
+  let prose = gunbc.harness.harness_cli.harness_worker_system_prompt_at(worktree: "/w")
   prose.contains("validate_worktree")
-    && prose.contains(harness_validate_worktree_call(kind: "test", target: "//test/claim/<package>/..."))
+    && prose.contains(gunbc.harness.harness_tool.harness_validate_worktree_call(kind: "test", target: "//test/claim/<package>/..."))
     && !prose.contains("gunbc run")
 }

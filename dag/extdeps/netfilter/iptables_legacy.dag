@@ -1,45 +1,38 @@
 module extdeps.netfilter.iptables_legacy
 
-import extdeps.exec.program { ProgramIdentity, cataloged_program }
 
-import std.types { String, NonEmptyStr, List, FilePath }
-import extdeps.tools { CliTool, SourceApt }
-import extdeps.package_managers.apt { apt_sbin_dir, apt_installed_bin_path, package_iptables }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "git.netfilter.org/iptables/tree/iptables/iptables-save.c"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.netfilter.iptables_legacy",
       decl_name: "iptables_legacy_save_program",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: []
 }
 
-fn iptables_legacy_save_program() -> ProgramIdentity = cataloged_program(invocation: "iptables-legacy-save")
+fn iptables_legacy_save_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "iptables-legacy-save")
 
-data iptables_legacy_save_arguments: List<NonEmptyStr> = []
+data iptables_legacy_save_arguments: std.types.List<std.types.NonEmptyStr> = []
 
-data iptables_legacy_save_bin_dir: FilePath = apt_sbin_dir
+data iptables_legacy_save_bin_dir: std.types.FilePath = extdeps.package_managers.apt.apt_sbin_dir
 
-fn iptables_legacy_save_installed_path() -> FilePath {
-  apt_installed_bin_path(bin_dir: iptables_legacy_save_bin_dir, binary: iptables_legacy_save_program().invocation)
+fn iptables_legacy_save_installed_path() -> std.types.FilePath {
+  extdeps.package_managers.apt.apt_installed_bin_path(bin_dir: iptables_legacy_save_bin_dir, binary: iptables_legacy_save_program().invocation)
 }
 
-data iptables_legacy_save_cli_tool: CliTool = CliTool {
+data iptables_legacy_save_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: iptables_legacy_save_program(),
   min_version: none,
-  installable_via: [SourceApt { package: package_iptables, bin_dir: iptables_legacy_save_bin_dir }],
+  installable_via: [extdeps.tools.SourceApt { package: extdeps.package_managers.apt.package_iptables, bin_dir: iptables_legacy_save_bin_dir }],
 }

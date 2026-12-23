@@ -1,75 +1,51 @@
 module extdeps.github.actions_token
 
-import std.types { NonEmptyStr }
-import extdeps.github.repository { RepositoryVisibility, PublicRepository, PrivateRepository }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
-import extdeps.github.actions { WorkflowPermissions, PermissionLevel, PermRead, PermWrite, PermNone }
-import extdeps.github.app {
-  GitHubPermissionAxis,
-  ActionsAxis, ArtifactMetadataAxis, AttestationsAxis, ChecksAxis, CodeQualityAxis,
-  ContentsAxis, DeploymentsAxis, DiscussionsAxis, IdTokenAxis, IssuesAxis,
-  MetadataAxis, ModelsAxis, PackagesAxis, PagesAxis, PullRequestsAxis,
-  RepositoryProjectsAxis, SecurityEventsAxis, StatusesAxis, VulnerabilityAlertsAxis,
-  WorkflowsAxis, AdministrationAxis, OrganizationSelfHostedRunnersAxis,
-  GitHubAppPermissionAccess,
-  AppAccessRead,
-  AppAccessWrite,
-  permission_access_at_least,
-  GitHubAccessSet,
-  GitHubAccessReadOrWrite,
-  GitHubAccessWriteOnly,
-  GitHubAccessReadOnly,
-  GitHubAccessNeither,
-  github_access_set_admits
-}
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions"
   }
 }
 
-data automatic_token_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data automatic_token_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/actions/concepts/security/github_token"
   }
 }
 
-data app_permissions_citation: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data app_permissions_citation: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.github.com/en/rest/authentication/permissions-required-for-github-apps"
   }
 }
 
-fn axis_actions_permissions_key(axis: GitHubPermissionAxis) -> NonEmptyStr? {
+fn axis_actions_permissions_key(axis: extdeps.github.app.GitHubPermissionAxis) -> std.types.NonEmptyStr? {
   match axis {
-    ActionsAxis => Present { value: "actions" }
-    ArtifactMetadataAxis => Present { value: "artifact-metadata" }
-    AttestationsAxis => Present { value: "attestations" }
-    ChecksAxis => Present { value: "checks" }
-    CodeQualityAxis => Present { value: "code-quality" }
-    ContentsAxis => Present { value: "contents" }
-    DeploymentsAxis => Present { value: "deployments" }
-    DiscussionsAxis => Present { value: "discussions" }
-    IdTokenAxis => Present { value: "id-token" }
-    IssuesAxis => Present { value: "issues" }
-    MetadataAxis => none
-    ModelsAxis => Present { value: "models" }
-    PackagesAxis => Present { value: "packages" }
-    PagesAxis => Present { value: "pages" }
-    PullRequestsAxis => Present { value: "pull-requests" }
-    RepositoryProjectsAxis => none
-    SecurityEventsAxis => Present { value: "security-events" }
-    StatusesAxis => Present { value: "statuses" }
-    VulnerabilityAlertsAxis => Present { value: "vulnerability-alerts" }
-    WorkflowsAxis => none
-    AdministrationAxis => none
-    OrganizationSelfHostedRunnersAxis => none
+    extdeps.github.app.ActionsAxis => Present { value: "actions" }
+    extdeps.github.app.ArtifactMetadataAxis => Present { value: "artifact-metadata" }
+    extdeps.github.app.AttestationsAxis => Present { value: "attestations" }
+    extdeps.github.app.ChecksAxis => Present { value: "checks" }
+    extdeps.github.app.CodeQualityAxis => Present { value: "code-quality" }
+    extdeps.github.app.ContentsAxis => Present { value: "contents" }
+    extdeps.github.app.DeploymentsAxis => Present { value: "deployments" }
+    extdeps.github.app.DiscussionsAxis => Present { value: "discussions" }
+    extdeps.github.app.IdTokenAxis => Present { value: "id-token" }
+    extdeps.github.app.IssuesAxis => Present { value: "issues" }
+    extdeps.github.app.MetadataAxis => none
+    extdeps.github.app.ModelsAxis => Present { value: "models" }
+    extdeps.github.app.PackagesAxis => Present { value: "packages" }
+    extdeps.github.app.PagesAxis => Present { value: "pages" }
+    extdeps.github.app.PullRequestsAxis => Present { value: "pull-requests" }
+    extdeps.github.app.RepositoryProjectsAxis => none
+    extdeps.github.app.SecurityEventsAxis => Present { value: "security-events" }
+    extdeps.github.app.StatusesAxis => Present { value: "statuses" }
+    extdeps.github.app.VulnerabilityAlertsAxis => Present { value: "vulnerability-alerts" }
+    extdeps.github.app.WorkflowsAxis => none
+    extdeps.github.app.AdministrationAxis => none
+    extdeps.github.app.OrganizationSelfHostedRunnersAxis => none
   }
 }
 
@@ -77,73 +53,73 @@ type IntrinsicTokenGrant
   = IntrinsicTokenGrantAbsent
   | IntrinsicTokenGrantRead
 
-fn axis_intrinsic_token_grant(axis: GitHubPermissionAxis) -> IntrinsicTokenGrant {
+fn axis_intrinsic_token_grant(axis: extdeps.github.app.GitHubPermissionAxis) -> IntrinsicTokenGrant {
   match axis {
-    MetadataAxis => IntrinsicTokenGrantRead
-    ActionsAxis => IntrinsicTokenGrantAbsent
-    ArtifactMetadataAxis => IntrinsicTokenGrantAbsent
-    AttestationsAxis => IntrinsicTokenGrantAbsent
-    ChecksAxis => IntrinsicTokenGrantAbsent
-    CodeQualityAxis => IntrinsicTokenGrantAbsent
-    ContentsAxis => IntrinsicTokenGrantAbsent
-    DeploymentsAxis => IntrinsicTokenGrantAbsent
-    DiscussionsAxis => IntrinsicTokenGrantAbsent
-    IdTokenAxis => IntrinsicTokenGrantAbsent
-    IssuesAxis => IntrinsicTokenGrantAbsent
-    ModelsAxis => IntrinsicTokenGrantAbsent
-    PackagesAxis => IntrinsicTokenGrantAbsent
-    PagesAxis => IntrinsicTokenGrantAbsent
-    PullRequestsAxis => IntrinsicTokenGrantAbsent
-    RepositoryProjectsAxis => IntrinsicTokenGrantAbsent
-    SecurityEventsAxis => IntrinsicTokenGrantAbsent
-    StatusesAxis => IntrinsicTokenGrantAbsent
-    VulnerabilityAlertsAxis => IntrinsicTokenGrantAbsent
-    WorkflowsAxis => IntrinsicTokenGrantAbsent
-    AdministrationAxis => IntrinsicTokenGrantAbsent
-    OrganizationSelfHostedRunnersAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.MetadataAxis => IntrinsicTokenGrantRead
+    extdeps.github.app.ActionsAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.ArtifactMetadataAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.AttestationsAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.ChecksAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.CodeQualityAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.ContentsAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.DeploymentsAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.DiscussionsAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.IdTokenAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.IssuesAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.ModelsAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.PackagesAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.PagesAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.PullRequestsAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.RepositoryProjectsAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.SecurityEventsAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.StatusesAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.VulnerabilityAlertsAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.WorkflowsAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.AdministrationAxis => IntrinsicTokenGrantAbsent
+    extdeps.github.app.OrganizationSelfHostedRunnersAxis => IntrinsicTokenGrantAbsent
   }
 }
 
-fn axis_allowed_actions_access(axis: GitHubPermissionAxis) -> GitHubAccessSet {
+fn axis_allowed_actions_access(axis: extdeps.github.app.GitHubPermissionAxis) -> extdeps.github.app.GitHubAccessSet {
   match axis {
-    ActionsAxis => GitHubAccessReadOrWrite
-    ArtifactMetadataAxis => GitHubAccessReadOrWrite
-    AttestationsAxis => GitHubAccessReadOrWrite
-    ChecksAxis => GitHubAccessReadOrWrite
-    CodeQualityAxis => GitHubAccessReadOrWrite
-    ContentsAxis => GitHubAccessReadOrWrite
-    DeploymentsAxis => GitHubAccessReadOrWrite
-    DiscussionsAxis => GitHubAccessReadOrWrite
-    IdTokenAxis => GitHubAccessWriteOnly
-    IssuesAxis => GitHubAccessReadOrWrite
-    MetadataAxis => GitHubAccessNeither
-    ModelsAxis => GitHubAccessReadOnly
-    PackagesAxis => GitHubAccessReadOrWrite
-    PagesAxis => GitHubAccessReadOrWrite
-    PullRequestsAxis => GitHubAccessReadOrWrite
-    RepositoryProjectsAxis => GitHubAccessNeither
-    SecurityEventsAxis => GitHubAccessReadOrWrite
-    StatusesAxis => GitHubAccessReadOrWrite
-    VulnerabilityAlertsAxis => GitHubAccessReadOnly
-    WorkflowsAxis => GitHubAccessNeither
-    AdministrationAxis => GitHubAccessNeither
-    OrganizationSelfHostedRunnersAxis => GitHubAccessNeither
+    extdeps.github.app.ActionsAxis => extdeps.github.app.GitHubAccessReadOrWrite
+    extdeps.github.app.ArtifactMetadataAxis => extdeps.github.app.GitHubAccessReadOrWrite
+    extdeps.github.app.AttestationsAxis => extdeps.github.app.GitHubAccessReadOrWrite
+    extdeps.github.app.ChecksAxis => extdeps.github.app.GitHubAccessReadOrWrite
+    extdeps.github.app.CodeQualityAxis => extdeps.github.app.GitHubAccessReadOrWrite
+    extdeps.github.app.ContentsAxis => extdeps.github.app.GitHubAccessReadOrWrite
+    extdeps.github.app.DeploymentsAxis => extdeps.github.app.GitHubAccessReadOrWrite
+    extdeps.github.app.DiscussionsAxis => extdeps.github.app.GitHubAccessReadOrWrite
+    extdeps.github.app.IdTokenAxis => extdeps.github.app.GitHubAccessWriteOnly
+    extdeps.github.app.IssuesAxis => extdeps.github.app.GitHubAccessReadOrWrite
+    extdeps.github.app.MetadataAxis => extdeps.github.app.GitHubAccessNeither
+    extdeps.github.app.ModelsAxis => extdeps.github.app.GitHubAccessReadOnly
+    extdeps.github.app.PackagesAxis => extdeps.github.app.GitHubAccessReadOrWrite
+    extdeps.github.app.PagesAxis => extdeps.github.app.GitHubAccessReadOrWrite
+    extdeps.github.app.PullRequestsAxis => extdeps.github.app.GitHubAccessReadOrWrite
+    extdeps.github.app.RepositoryProjectsAxis => extdeps.github.app.GitHubAccessNeither
+    extdeps.github.app.SecurityEventsAxis => extdeps.github.app.GitHubAccessReadOrWrite
+    extdeps.github.app.StatusesAxis => extdeps.github.app.GitHubAccessReadOrWrite
+    extdeps.github.app.VulnerabilityAlertsAxis => extdeps.github.app.GitHubAccessReadOnly
+    extdeps.github.app.WorkflowsAxis => extdeps.github.app.GitHubAccessNeither
+    extdeps.github.app.AdministrationAxis => extdeps.github.app.GitHubAccessNeither
+    extdeps.github.app.OrganizationSelfHostedRunnersAxis => extdeps.github.app.GitHubAccessNeither
   }
 }
 
-fn actions_token_may_declare_permission(name: GitHubPermissionAxis) -> Bool {
+fn actions_token_may_declare_permission(name: extdeps.github.app.GitHubPermissionAxis) -> Bool {
   match axis_actions_permissions_key(axis: name) {
     Absent => false
     Present { value: _ } => match axis_allowed_actions_access(axis: name) {
-      GitHubAccessNeither => false
-      GitHubAccessReadOrWrite => true
-      GitHubAccessWriteOnly => true
-      GitHubAccessReadOnly => true
+      extdeps.github.app.GitHubAccessNeither => false
+      extdeps.github.app.GitHubAccessReadOrWrite => true
+      extdeps.github.app.GitHubAccessWriteOnly => true
+      extdeps.github.app.GitHubAccessReadOnly => true
     }
   }
 }
 
-data workflows_permission_name: GitHubPermissionAxis = WorkflowsAxis
+data workflows_permission_name: extdeps.github.app.GitHubPermissionAxis = extdeps.github.app.WorkflowsAxis
 
 fn actions_token_may_write_workflow_files() -> Bool {
   actions_token_may_declare_permission(name: workflows_permission_name)
@@ -164,7 +140,7 @@ type PullRequestOrigin
 type ActionsRepositoryPolicyObservation
   = ActionsRepositoryPolicyUnobserved
   | ActionsRepositoryPolicyObserved {
-      visibility: RepositoryVisibility
+      visibility: extdeps.github.repository.RepositoryVisibility
       send_write_tokens_to_fork_pull_requests: Bool
     }
 
@@ -173,92 +149,92 @@ fn fork_write_tokens_reachable(policy: ActionsRepositoryPolicyObservation) -> Bo
     ActionsRepositoryPolicyUnobserved => false
     ActionsRepositoryPolicyObserved { visibility, send_write_tokens_to_fork_pull_requests: allowed } =>
       match visibility {
-        PublicRepository => false
-        PrivateRepository => allowed
+        extdeps.github.repository.PublicRepository => false
+        extdeps.github.repository.PrivateRepository => allowed
       }
   }
 }
 
 type EffectiveActionsJobGrant {
-  workflow: DeclarationRef
-  job: DeclarationRef
+  workflow: std.decl_ref.DeclarationRef
+  job: std.decl_ref.DeclarationRef
   event: GitHubWorkflowEvent
   origin: PullRequestOrigin
   repository_policy: ActionsRepositoryPolicyObservation
-  permissions: WorkflowPermissions
+  permissions: extdeps.github.actions.WorkflowPermissions
 }
 
-fn permission_level_access(level: PermissionLevel) -> GitHubAppPermissionAccess? {
+fn permission_level_access(level: extdeps.github.actions.PermissionLevel) -> extdeps.github.app.GitHubAppPermissionAccess? {
   match level {
-    PermRead => Present { value: AppAccessRead }
-    PermWrite => Present { value: AppAccessWrite }
-    PermNone => none
+    extdeps.github.actions.PermRead => Present { value: extdeps.github.app.AppAccessRead }
+    extdeps.github.actions.PermWrite => Present { value: extdeps.github.app.AppAccessWrite }
+    extdeps.github.actions.PermNone => none
   }
 }
 
-fn axis_modeled_by_workflow_permissions(axis: GitHubPermissionAxis) -> Bool {
+fn axis_modeled_by_workflow_permissions(axis: extdeps.github.app.GitHubPermissionAxis) -> Bool {
   match axis {
-    ActionsAxis => true
-    ContentsAxis => true
-    IdTokenAxis => true
-    IssuesAxis => true
-    PullRequestsAxis => true
-    PagesAxis => true
-    ArtifactMetadataAxis => false
-    AttestationsAxis => false
-    ChecksAxis => false
-    CodeQualityAxis => false
-    DeploymentsAxis => false
-    DiscussionsAxis => false
-    MetadataAxis => false
-    ModelsAxis => false
-    PackagesAxis => false
-    RepositoryProjectsAxis => false
-    SecurityEventsAxis => false
-    StatusesAxis => false
-    VulnerabilityAlertsAxis => false
-    WorkflowsAxis => false
-    AdministrationAxis => false
-    OrganizationSelfHostedRunnersAxis => false
+    extdeps.github.app.ActionsAxis => true
+    extdeps.github.app.ContentsAxis => true
+    extdeps.github.app.IdTokenAxis => true
+    extdeps.github.app.IssuesAxis => true
+    extdeps.github.app.PullRequestsAxis => true
+    extdeps.github.app.PagesAxis => true
+    extdeps.github.app.ArtifactMetadataAxis => false
+    extdeps.github.app.AttestationsAxis => false
+    extdeps.github.app.ChecksAxis => false
+    extdeps.github.app.CodeQualityAxis => false
+    extdeps.github.app.DeploymentsAxis => false
+    extdeps.github.app.DiscussionsAxis => false
+    extdeps.github.app.MetadataAxis => false
+    extdeps.github.app.ModelsAxis => false
+    extdeps.github.app.PackagesAxis => false
+    extdeps.github.app.RepositoryProjectsAxis => false
+    extdeps.github.app.SecurityEventsAxis => false
+    extdeps.github.app.StatusesAxis => false
+    extdeps.github.app.VulnerabilityAlertsAxis => false
+    extdeps.github.app.WorkflowsAxis => false
+    extdeps.github.app.AdministrationAxis => false
+    extdeps.github.app.OrganizationSelfHostedRunnersAxis => false
   }
 }
 
-fn declared_level_for_axis(perms: WorkflowPermissions, axis: GitHubPermissionAxis) -> PermissionLevel? {
+fn declared_level_for_axis(perms: extdeps.github.actions.WorkflowPermissions, axis: extdeps.github.app.GitHubPermissionAxis) -> extdeps.github.actions.PermissionLevel? {
   match axis {
-    ActionsAxis => perms.actions
-    ContentsAxis => perms.contents
-    IdTokenAxis => perms.id_token
-    IssuesAxis => perms.issues
-    PullRequestsAxis => perms.pull_requests
-    PagesAxis => perms.pages
-    ArtifactMetadataAxis => none
-    AttestationsAxis => none
-    ChecksAxis => none
-    CodeQualityAxis => none
-    DeploymentsAxis => none
-    DiscussionsAxis => none
-    MetadataAxis => none
-    ModelsAxis => none
-    PackagesAxis => none
-    RepositoryProjectsAxis => none
-    SecurityEventsAxis => none
-    StatusesAxis => none
-    VulnerabilityAlertsAxis => none
-    WorkflowsAxis => none
-    AdministrationAxis => none
-    OrganizationSelfHostedRunnersAxis => none
+    extdeps.github.app.ActionsAxis => perms.actions
+    extdeps.github.app.ContentsAxis => perms.contents
+    extdeps.github.app.IdTokenAxis => perms.id_token
+    extdeps.github.app.IssuesAxis => perms.issues
+    extdeps.github.app.PullRequestsAxis => perms.pull_requests
+    extdeps.github.app.PagesAxis => perms.pages
+    extdeps.github.app.ArtifactMetadataAxis => none
+    extdeps.github.app.AttestationsAxis => none
+    extdeps.github.app.ChecksAxis => none
+    extdeps.github.app.CodeQualityAxis => none
+    extdeps.github.app.DeploymentsAxis => none
+    extdeps.github.app.DiscussionsAxis => none
+    extdeps.github.app.MetadataAxis => none
+    extdeps.github.app.ModelsAxis => none
+    extdeps.github.app.PackagesAxis => none
+    extdeps.github.app.RepositoryProjectsAxis => none
+    extdeps.github.app.SecurityEventsAxis => none
+    extdeps.github.app.StatusesAxis => none
+    extdeps.github.app.VulnerabilityAlertsAxis => none
+    extdeps.github.app.WorkflowsAxis => none
+    extdeps.github.app.AdministrationAxis => none
+    extdeps.github.app.OrganizationSelfHostedRunnersAxis => none
   }
 }
 
 type ActionsGrantResolution
-  = ActionsGrantResolved { access: GitHubAppPermissionAccess }
+  = ActionsGrantResolved { access: extdeps.github.app.GitHubAppPermissionAccess }
   | ActionsGrantNone
   | ActionsGrantScopeUnavailable
   | ActionsGrantAxisNotModeled
   | ActionsGrantDeclaredAccessInvalid {
-      axis: GitHubPermissionAxis
-      declared: GitHubAppPermissionAccess
-      allowed: GitHubAccessSet
+      axis: extdeps.github.app.GitHubPermissionAxis
+      declared: extdeps.github.app.GitHubAppPermissionAccess
+      allowed: extdeps.github.app.GitHubAccessSet
     }
   | ActionsGrantForkPolicyUnobserved
 
@@ -286,19 +262,19 @@ fn fork_write_verdict(grant: EffectiveActionsJobGrant) -> ForkWriteVerdict {
 
 fn resolve_declared_write(grant: EffectiveActionsJobGrant) -> ActionsGrantResolution {
   match fork_write_verdict(grant: grant) {
-    ForkWriteNotApplicable => ActionsGrantResolved { access: AppAccessWrite }
-    ForkWriteAllowed => ActionsGrantResolved { access: AppAccessWrite }
-    ForkWriteDowngradedToRead => ActionsGrantResolved { access: AppAccessRead }
+    ForkWriteNotApplicable => ActionsGrantResolved { access: extdeps.github.app.AppAccessWrite }
+    ForkWriteAllowed => ActionsGrantResolved { access: extdeps.github.app.AppAccessWrite }
+    ForkWriteDowngradedToRead => ActionsGrantResolved { access: extdeps.github.app.AppAccessRead }
     ForkWritePolicyUnobserved => ActionsGrantForkPolicyUnobserved
   }
 }
 
 fn resolve_declared_access(
   grant: EffectiveActionsJobGrant,
-  axis: GitHubPermissionAxis,
-  declared: GitHubAppPermissionAccess
+  axis: extdeps.github.app.GitHubPermissionAxis,
+  declared: extdeps.github.app.GitHubAppPermissionAccess
 ) -> ActionsGrantResolution {
-  if !github_access_set_admits(set: axis_allowed_actions_access(axis: axis), access: declared) {
+  if !extdeps.github.app.github_access_set_admits(set: axis_allowed_actions_access(axis: axis), access: declared) {
     ActionsGrantDeclaredAccessInvalid {
       axis: axis,
       declared: declared,
@@ -306,20 +282,20 @@ fn resolve_declared_access(
     }
   } else {
     match declared {
-      AppAccessRead => ActionsGrantResolved { access: AppAccessRead }
-      AppAccessWrite => resolve_declared_write(grant: grant)
+      extdeps.github.app.AppAccessRead => ActionsGrantResolved { access: extdeps.github.app.AppAccessRead }
+      extdeps.github.app.AppAccessWrite => resolve_declared_write(grant: grant)
     }
   }
 }
 
 fn effective_actions_grant(
   grant: EffectiveActionsJobGrant,
-  name: GitHubPermissionAxis
+  name: extdeps.github.app.GitHubPermissionAxis
 ) -> ActionsGrantResolution {
   match axis_actions_permissions_key(axis: name) {
     Absent => match axis_intrinsic_token_grant(axis: name) {
       IntrinsicTokenGrantAbsent => ActionsGrantScopeUnavailable
-      IntrinsicTokenGrantRead => ActionsGrantResolved { access: AppAccessRead }
+      IntrinsicTokenGrantRead => ActionsGrantResolved { access: extdeps.github.app.AppAccessRead }
     }
     Present { value: _ } =>
       if !axis_modeled_by_workflow_permissions(axis: name) {
@@ -337,12 +313,12 @@ fn effective_actions_grant(
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.github.actions_token",
       decl_name: "EffectiveActionsJobGrant",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps.github.actions_token.extdeps_external_authority_anchor,

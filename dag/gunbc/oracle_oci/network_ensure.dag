@@ -1,20 +1,5 @@
 module gunbc.oracle_oci.network_ensure
 
-import std.optional { Absent, Present }
-import std.algebra { length }
-import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.resources { Network }
-import extdeps.network.ipv4 { Ipv4Prefix, ipv4_prefix, render_ipv4_prefix }
-import extdeps.languages.json.emit { JsonValue, JsonArray, JsonObject, JsonNull, JsonBool, JsonNumber, JsonString, json_object, json_kv, json_string, json_bool, json_array, serialize_json }
-import extdeps.languages.json.parse { json_member_presence, JsonMemberValue, JsonMemberMissing, JsonMemberNull, JsonMemberUnreadable }
-import extdeps.cloud.oracle_oci_request_signing { OciPostJson }
-import gunbc.oracle_oci.tenancy_usage { OciWhole, OciWholeValue, OciWholeRefused, oci_whole_member }
-import gunbc.oracle_oci.api {
-  OciExchange, OciAnswered, OciExchangeRefused,
-  OciListRead, OciListed, OciListInaccessible, OciListRefused,
-  OciRowsAdmitted, OciRowRefused, oci_admit_rows, oci_admitted_text, oci_required_text, oci_field_text, oci_field_cause,
-  oci_list, oci_signed_exchange, oci_iaas_host,
-}
 
 type OciNetworkState
   = NetworkProvisioning
@@ -48,22 +33,22 @@ type OciNamedResource {
   id: String
   display_name: String
   state: OciNetworkState
-  raw: JsonValue
+  raw: extdeps.languages.json.emit.JsonValue
 }
 
-data oci_named_resource_required_fields: List<String> = ["id", "displayName", "lifecycleState"]
+data oci_named_resource_required_fields: std.types.List<String> = ["id", "displayName", "lifecycleState"]
 
-fn oci_named_resource_of(v: JsonValue) -> OciNamedResource {
+fn oci_named_resource_of(v: extdeps.languages.json.emit.JsonValue) -> OciNamedResource {
   OciNamedResource {
-    id: oci_admitted_text(row: v, key: "id"),
-    display_name: oci_admitted_text(row: v, key: "displayName"),
-    state: oci_network_state(raw: oci_admitted_text(row: v, key: "lifecycleState")),
+    id: gunbc.oracle_oci.api.oci_admitted_text(row: v, key: "id"),
+    display_name: gunbc.oracle_oci.api.oci_admitted_text(row: v, key: "displayName"),
+    state: oci_network_state(raw: gunbc.oracle_oci.api.oci_admitted_text(row: v, key: "lifecycleState")),
     raw: v,
   }
 }
 
 type OciStep
-  = OciStepReady { id: NonEmptyStr, line: String, raw: JsonValue }
+  = OciStepReady { id: std.types.NonEmptyStr, line: String, raw: extdeps.languages.json.emit.JsonValue }
   | OciStepStopped { line: String }
 
 type OciNamedDecision
@@ -71,18 +56,18 @@ type OciNamedDecision
   | NamedCreate
   | NamedStop { line: String }
 
-fn oci_named_decision(kind: String, display_name: String, read: OciListRead) -> OciNamedDecision {
+fn oci_named_decision(kind: String, display_name: String, read: gunbc.oracle_oci.api.OciListRead) -> OciNamedDecision {
   match read {
-    OciListRefused { cause } => NamedStop { line: join(["oci ", kind, " ", display_name, " read refused, NOTHING CREATED: ", cause as String], "") }
-    OciListInaccessible { status, body } => NamedStop { line: join(["oci ", kind, " ", display_name, " read refused by OCI (", to_string(status), "), NOTHING CREATED: ", body], "") }
-    OciListed { items } => match oci_admit_rows(operation: join(["List ", kind], ""), rows: items, keys: oci_named_resource_required_fields) {
-      OciRowRefused { cause } => NamedStop { line: join(["oci ", kind, " ", display_name, " read refused, NOTHING CREATED: ", cause as String], "") }
-      OciRowsAdmitted { rows } => oci_named_decision_over(kind: kind, display_name: display_name, resources: map(rows, r => oci_named_resource_of(v: r)))
+    gunbc.oracle_oci.api.OciListRefused { cause } => NamedStop { line: join(["oci ", kind, " ", display_name, " read refused, NOTHING CREATED: ", cause as String], "") }
+    gunbc.oracle_oci.api.OciListInaccessible { status, body } => NamedStop { line: join(["oci ", kind, " ", display_name, " read refused by OCI (", to_string(status), "), NOTHING CREATED: ", body], "") }
+    gunbc.oracle_oci.api.OciListed { items } => match gunbc.oracle_oci.api.oci_admit_rows(operation: join(["List ", kind], ""), rows: items, keys: oci_named_resource_required_fields) {
+      gunbc.oracle_oci.api.OciRowRefused { cause } => NamedStop { line: join(["oci ", kind, " ", display_name, " read refused, NOTHING CREATED: ", cause as String], "") }
+      gunbc.oracle_oci.api.OciRowsAdmitted { rows } => oci_named_decision_over(kind: kind, display_name: display_name, resources: map(rows, r => oci_named_resource_of(v: r)))
     }
   }
 }
 
-fn oci_named_decision_over(kind: String, display_name: String, resources: List<OciNamedResource>) -> OciNamedDecision {
+fn oci_named_decision_over(kind: String, display_name: String, resources: std.types.List<OciNamedResource>) -> OciNamedDecision {
   let live = filter(resources, r => r.display_name == display_name && oci_network_state_live(s: r.state))
   if live.length() == 0 {
     NamedCreate
@@ -90,8 +75,8 @@ fn oci_named_decision_over(kind: String, display_name: String, resources: List<O
     NamedStop { line: join(["oci ", kind, " ", display_name, ": more than one live resource has this name; this converge does not choose between them"], "") }
   } else {
     match live.first() {
-      Absent => NamedStop { line: join(["oci ", kind, " ", display_name, ": a nonempty list had no first element"], "") }
-      Present { value: r } => match r.state {
+      std.optional.Absent => NamedStop { line: join(["oci ", kind, " ", display_name, ": a nonempty list had no first element"], "") }
+      std.optional.Present { value: r } => match r.state {
         NetworkAvailable => NamedReady { resource: r }
         NetworkProvisioning => NamedStop { line: join(["oci ", kind, " ", display_name, " ", r.id, " is PROVISIONING; run again"], "") }
         NetworkUpdating => NamedStop { line: join(["oci ", kind, " ", display_name, " ", r.id, " is UPDATING; run again"], "") }
@@ -105,7 +90,7 @@ fn oci_named_decision_over(kind: String, display_name: String, resources: List<O
 
 fn oci_admit_wired(kind: String, display_name: String, resource: OciNamedResource, disagreement: String, how: String) -> OciStep {
   if disagreement == "" {
-    OciStepReady { id: resource.id as NonEmptyStr, line: join(["oci ", kind, " ", display_name, " ", resource.id, " ", how], ""), raw: resource.raw }
+    OciStepReady { id: resource.id as std.types.NonEmptyStr, line: join(["oci ", kind, " ", display_name, " ", resource.id, " ", how], ""), raw: resource.raw }
   } else {
     OciStepStopped { line: join(["oci ", kind, " ", display_name, " ", resource.id, " is wired differently, which this converge does not edit or admit: ", disagreement], "") }
   }
@@ -115,21 +100,21 @@ fn oci_ensure_named(
   kind: String,
   display_name: String,
   list_path: String,
-  create_path: NonEmptyStr,
+  create_path: std.types.NonEmptyStr,
   create_body: String,
   wired: fn(OciNamedResource) -> String,
 ) -> OciStep uses net: Network {
-  match oci_named_decision(kind: kind, display_name: display_name, read: oci_list(operation: join(["List ", kind], ""), host: oci_iaas_host, path_and_query: list_path as NonEmptyStr)) {
+  match oci_named_decision(kind: kind, display_name: display_name, read: gunbc.oracle_oci.api.oci_list(operation: join(["List ", kind], ""), host: gunbc.oracle_oci.api.oci_iaas_host, path_and_query: list_path as std.types.NonEmptyStr)) {
     NamedStop { line } => OciStepStopped { line: line }
     NamedReady { resource } => oci_admit_wired(kind: kind, display_name: display_name, resource: resource, disagreement: wired(resource), how: "converged")
     NamedCreate =>
-      match oci_signed_exchange(shape: OciPostJson { text: create_body }, host: oci_iaas_host, path_and_query: create_path) {
-        OciExchangeRefused { cause } => OciStepStopped { line: join(["oci ", kind, " ", display_name, " create refused before an answer: ", cause as String], "") }
-        OciAnswered { status, body, next_page } =>
+      match gunbc.oracle_oci.api.oci_signed_exchange(shape: (extdeps.cloud.oracle_oci_request_signing.OciPostJson { text: create_body }), host: gunbc.oracle_oci.api.oci_iaas_host, path_and_query: create_path) {
+        gunbc.oracle_oci.api.OciExchangeRefused { cause } => OciStepStopped { line: join(["oci ", kind, " ", display_name, " create refused before an answer: ", cause as String], "") }
+        gunbc.oracle_oci.api.OciAnswered { status, body, next_page } =>
           if status != 200 {
             OciStepStopped { line: join(["oci ", kind, " ", display_name, " create answered ", to_string(status), ": ", body], "") }
           } else {
-            match oci_named_decision(kind: kind, display_name: display_name, read: oci_list(operation: join(["List ", kind], ""), host: oci_iaas_host, path_and_query: list_path as NonEmptyStr)) {
+            match oci_named_decision(kind: kind, display_name: display_name, read: gunbc.oracle_oci.api.oci_list(operation: join(["List ", kind], ""), host: gunbc.oracle_oci.api.oci_iaas_host, path_and_query: list_path as std.types.NonEmptyStr)) {
               NamedReady { resource } => oci_admit_wired(kind: kind, display_name: display_name, resource: resource, disagreement: wired(resource), how: "created and AVAILABLE on read-back")
               NamedCreate => OciStepStopped { line: join(["oci ", kind, " ", display_name, " create answered 200 and the read-back does not list it yet; run again"], "") }
               NamedStop { line } => OciStepStopped { line: concat("(read-back after create) ", line) }
@@ -143,56 +128,56 @@ type OciFlag
   = OciFlagValue { value: Bool }
   | OciFlagRefused { cause: String }
 
-fn oci_required_flag(row: JsonValue, key: String) -> OciFlag {
-  match json_member_presence(obj: row, key: key) {
-    JsonMemberValue { value } => match value {
-      JsonBool { value: b } => OciFlagValue { value: b }
-      JsonNull => OciFlagRefused { cause: concat(key, " is null") }
-      JsonNumber { lexeme } => OciFlagRefused { cause: concat(key, " is a number, not a boolean") }
-      JsonString { value: t } => OciFlagRefused { cause: concat(key, " is a string, not a boolean") }
-      JsonArray { elements } => OciFlagRefused { cause: concat(key, " is an array, not a boolean") }
-      JsonObject { members } => OciFlagRefused { cause: concat(key, " is an object, not a boolean") }
+fn oci_required_flag(row: extdeps.languages.json.emit.JsonValue, key: String) -> OciFlag {
+  match extdeps.languages.json.parse.json_member_presence(obj: row, key: key) {
+    extdeps.languages.json.parse.JsonMemberValue { value } => match value {
+      extdeps.languages.json.emit.JsonBool { value: b } => OciFlagValue { value: b }
+      extdeps.languages.json.emit.JsonNull => OciFlagRefused { cause: concat(key, " is null") }
+      extdeps.languages.json.emit.JsonNumber { lexeme } => OciFlagRefused { cause: concat(key, " is a number, not a boolean") }
+      extdeps.languages.json.emit.JsonString { value: t } => OciFlagRefused { cause: concat(key, " is a string, not a boolean") }
+      extdeps.languages.json.emit.JsonArray { elements } => OciFlagRefused { cause: concat(key, " is an array, not a boolean") }
+      extdeps.languages.json.emit.JsonObject { members } => OciFlagRefused { cause: concat(key, " is an object, not a boolean") }
     }
-    JsonMemberMissing => OciFlagRefused { cause: concat(key, " is missing") }
-    JsonMemberNull => OciFlagRefused { cause: concat(key, " is null") }
-    JsonMemberUnreadable { cause } => OciFlagRefused { cause: join([key, " is unreadable: ", cause], "") }
+    extdeps.languages.json.parse.JsonMemberMissing => OciFlagRefused { cause: concat(key, " is missing") }
+    extdeps.languages.json.parse.JsonMemberNull => OciFlagRefused { cause: concat(key, " is null") }
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause } => OciFlagRefused { cause: join([key, " is unreadable: ", cause], "") }
   }
 }
 
-fn oci_flag_must_be(row: JsonValue, key: String, wanted: Bool) -> String {
+fn oci_flag_must_be(row: extdeps.languages.json.emit.JsonValue, key: String, wanted: Bool) -> String {
   match oci_required_flag(row: row, key: key) {
     OciFlagRefused { cause } => cause
     OciFlagValue { value } => if value == wanted { "" } else { join([key, " is ", to_string(value), ", not ", to_string(wanted)], "") }
   }
 }
 
-fn oci_text_must_be(row: JsonValue, key: String, wanted: String) -> String {
-  let field = oci_required_text(row: row, key: key)
-  let defect = oci_field_cause(f: field)
-  if defect != "" { defect } else if oci_field_text(f: field) == wanted { "" } else { join([key, " is ", oci_field_text(f: field), ", not ", wanted], "") }
+fn oci_text_must_be(row: extdeps.languages.json.emit.JsonValue, key: String, wanted: String) -> String {
+  let field = gunbc.oracle_oci.api.oci_required_text(row: row, key: key)
+  let defect = gunbc.oracle_oci.api.oci_field_cause(f: field)
+  if defect != "" { defect } else if gunbc.oracle_oci.api.oci_field_text(f: field) == wanted { "" } else { join([key, " is ", gunbc.oracle_oci.api.oci_field_text(f: field), ", not ", wanted], "") }
 }
 
-fn oci_first_disagreement(defects: List<String>) -> String {
+fn oci_first_disagreement(defects: std.types.List<String>) -> String {
   fold(defects, init: "", f: (acc, d) => if acc != "" { acc } else { d })
 }
 
 fn oci_vcn_wiring(r: OciNamedResource) -> String {
-  match json_member_presence(obj: r.raw, key: "cidrBlocks") {
-    JsonMemberValue { value } => match value {
-      JsonArray { elements } => if any(elements, e => match e { JsonString { value: c } => c == (render_ipv4_prefix(p: oci_free_vcn_cidr) as String)  JsonNull => false  JsonBool { value: b } => false  JsonNumber { lexeme } => false  JsonArray { elements: x } => false  JsonObject { members } => false }) { "" } else { concat("cidrBlocks does not include ", render_ipv4_prefix(p: oci_free_vcn_cidr) as String) }
-      JsonNull => "cidrBlocks is null"
-      JsonBool { value: b } => "cidrBlocks is not an array"
-      JsonNumber { lexeme } => "cidrBlocks is not an array"
-      JsonString { value: t } => "cidrBlocks is not an array"
-      JsonObject { members } => "cidrBlocks is not an array"
+  match extdeps.languages.json.parse.json_member_presence(obj: r.raw, key: "cidrBlocks") {
+    extdeps.languages.json.parse.JsonMemberValue { value } => match value {
+      extdeps.languages.json.emit.JsonArray { elements } => if any(elements, e => match e { extdeps.languages.json.emit.JsonString { value: c } => c == (extdeps.network.ipv4.render_ipv4_prefix(p: oci_free_vcn_cidr) as String)  extdeps.languages.json.emit.JsonNull => false  extdeps.languages.json.emit.JsonBool { value: b } => false  extdeps.languages.json.emit.JsonNumber { lexeme } => false  extdeps.languages.json.emit.JsonArray { elements: x } => false  extdeps.languages.json.emit.JsonObject { members } => false }) { "" } else { concat("cidrBlocks does not include ", extdeps.network.ipv4.render_ipv4_prefix(p: oci_free_vcn_cidr) as String) }
+      extdeps.languages.json.emit.JsonNull => "cidrBlocks is null"
+      extdeps.languages.json.emit.JsonBool { value: b } => "cidrBlocks is not an array"
+      extdeps.languages.json.emit.JsonNumber { lexeme } => "cidrBlocks is not an array"
+      extdeps.languages.json.emit.JsonString { value: t } => "cidrBlocks is not an array"
+      extdeps.languages.json.emit.JsonObject { members } => "cidrBlocks is not an array"
     }
-    JsonMemberMissing => "cidrBlocks is missing"
-    JsonMemberNull => "cidrBlocks is null"
-    JsonMemberUnreadable { cause } => concat("cidrBlocks is unreadable: ", cause)
+    extdeps.languages.json.parse.JsonMemberMissing => "cidrBlocks is missing"
+    extdeps.languages.json.parse.JsonMemberNull => "cidrBlocks is null"
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause } => concat("cidrBlocks is unreadable: ", cause)
   }
 }
 
-fn oci_igw_wiring(r: OciNamedResource, vcn: NonEmptyStr) -> String {
+fn oci_igw_wiring(r: OciNamedResource, vcn: std.types.NonEmptyStr) -> String {
   oci_first_disagreement(defects: [
     oci_text_must_be(row: r.raw, key: "vcnId", wanted: vcn as String),
     oci_flag_must_be(row: r.raw, key: "isEnabled", wanted: true),
@@ -200,13 +185,13 @@ fn oci_igw_wiring(r: OciNamedResource, vcn: NonEmptyStr) -> String {
 }
 
 data oci_free_vcn_name: String = "gunbc-always-free"
-data oci_free_vcn_cidr: Ipv4Prefix = ipv4_prefix(o1: 10, o2: 0, o3: 0, o4: 0, length: 16)
+data oci_free_vcn_cidr: extdeps.network.ipv4.Ipv4Prefix = extdeps.network.ipv4.ipv4_prefix(o1: 10, o2: 0, o3: 0, o4: 0, length: 16)
 data oci_free_igw_name: String = "gunbc-always-free-igw"
 data oci_free_route_table_name: String = "gunbc-always-free-public"
 data oci_free_subnet_name: String = "gunbc-always-free-public"
-data oci_free_subnet_cidr: Ipv4Prefix = ipv4_prefix(o1: 10, o2: 0, o3: 0, o4: 0, length: 24)
+data oci_free_subnet_cidr: extdeps.network.ipv4.Ipv4Prefix = extdeps.network.ipv4.ipv4_prefix(o1: 10, o2: 0, o3: 0, o4: 0, length: 24)
 
-fn oci_scoped_list_path(collection: String, compartment: NonEmptyStr, vcn: String) -> String {
+fn oci_scoped_list_path(collection: String, compartment: std.types.NonEmptyStr, vcn: String) -> String {
   if vcn == "" {
     join(["/20160918/", collection, "?compartmentId=", compartment as String], "")
   } else {
@@ -214,95 +199,95 @@ fn oci_scoped_list_path(collection: String, compartment: NonEmptyStr, vcn: Strin
   }
 }
 
-fn oci_vcn_create_body(compartment: NonEmptyStr) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "compartmentId", value: json_string(s: compartment as String)),
-    json_kv(key: "cidrBlocks", value: json_array(elements: [json_string(s: render_ipv4_prefix(p: oci_free_vcn_cidr) as String)])),
-    json_kv(key: "displayName", value: json_string(s: oci_free_vcn_name)),
-    json_kv(key: "dnsLabel", value: json_string(s: "gunbcfree")),
+fn oci_vcn_create_body(compartment: std.types.NonEmptyStr) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "compartmentId", value: extdeps.languages.json.emit.json_string(s: compartment as String)),
+    extdeps.languages.json.emit.json_kv(key: "cidrBlocks", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_string(s: extdeps.network.ipv4.render_ipv4_prefix(p: oci_free_vcn_cidr) as String)])),
+    extdeps.languages.json.emit.json_kv(key: "displayName", value: extdeps.languages.json.emit.json_string(s: oci_free_vcn_name)),
+    extdeps.languages.json.emit.json_kv(key: "dnsLabel", value: extdeps.languages.json.emit.json_string(s: "gunbcfree")),
   ]))
 }
 
-fn oci_igw_create_body(compartment: NonEmptyStr, vcn: NonEmptyStr) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "compartmentId", value: json_string(s: compartment as String)),
-    json_kv(key: "vcnId", value: json_string(s: vcn as String)),
-    json_kv(key: "isEnabled", value: json_bool(b: true)),
-    json_kv(key: "displayName", value: json_string(s: oci_free_igw_name)),
+fn oci_igw_create_body(compartment: std.types.NonEmptyStr, vcn: std.types.NonEmptyStr) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "compartmentId", value: extdeps.languages.json.emit.json_string(s: compartment as String)),
+    extdeps.languages.json.emit.json_kv(key: "vcnId", value: extdeps.languages.json.emit.json_string(s: vcn as String)),
+    extdeps.languages.json.emit.json_kv(key: "isEnabled", value: extdeps.languages.json.emit.json_bool(b: true)),
+    extdeps.languages.json.emit.json_kv(key: "displayName", value: extdeps.languages.json.emit.json_string(s: oci_free_igw_name)),
   ]))
 }
 
-fn oci_route_table_create_body(compartment: NonEmptyStr, vcn: NonEmptyStr, igw: NonEmptyStr) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "compartmentId", value: json_string(s: compartment as String)),
-    json_kv(key: "vcnId", value: json_string(s: vcn as String)),
-    json_kv(key: "displayName", value: json_string(s: oci_free_route_table_name)),
-    json_kv(key: "routeRules", value: json_array(elements: [json_object(members: [
-      json_kv(key: "destination", value: json_string(s: "0.0.0.0/0")),
-      json_kv(key: "destinationType", value: json_string(s: "CIDR_BLOCK")),
-      json_kv(key: "networkEntityId", value: json_string(s: igw as String)),
+fn oci_route_table_create_body(compartment: std.types.NonEmptyStr, vcn: std.types.NonEmptyStr, igw: std.types.NonEmptyStr) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "compartmentId", value: extdeps.languages.json.emit.json_string(s: compartment as String)),
+    extdeps.languages.json.emit.json_kv(key: "vcnId", value: extdeps.languages.json.emit.json_string(s: vcn as String)),
+    extdeps.languages.json.emit.json_kv(key: "displayName", value: extdeps.languages.json.emit.json_string(s: oci_free_route_table_name)),
+    extdeps.languages.json.emit.json_kv(key: "routeRules", value: extdeps.languages.json.emit.json_array(elements: [extdeps.languages.json.emit.json_object(members: [
+      extdeps.languages.json.emit.json_kv(key: "destination", value: extdeps.languages.json.emit.json_string(s: "0.0.0.0/0")),
+      extdeps.languages.json.emit.json_kv(key: "destinationType", value: extdeps.languages.json.emit.json_string(s: "CIDR_BLOCK")),
+      extdeps.languages.json.emit.json_kv(key: "networkEntityId", value: extdeps.languages.json.emit.json_string(s: igw as String)),
     ])])),
   ]))
 }
 
-fn oci_subnet_create_body(compartment: NonEmptyStr, vcn: NonEmptyStr, route_table: NonEmptyStr) -> String {
-  serialize_json(v: json_object(members: [
-    json_kv(key: "compartmentId", value: json_string(s: compartment as String)),
-    json_kv(key: "vcnId", value: json_string(s: vcn as String)),
-    json_kv(key: "cidrBlock", value: json_string(s: render_ipv4_prefix(p: oci_free_subnet_cidr) as String)),
-    json_kv(key: "displayName", value: json_string(s: oci_free_subnet_name)),
-    json_kv(key: "dnsLabel", value: json_string(s: "public")),
-    json_kv(key: "routeTableId", value: json_string(s: route_table as String)),
+fn oci_subnet_create_body(compartment: std.types.NonEmptyStr, vcn: std.types.NonEmptyStr, route_table: std.types.NonEmptyStr) -> String {
+  extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+    extdeps.languages.json.emit.json_kv(key: "compartmentId", value: extdeps.languages.json.emit.json_string(s: compartment as String)),
+    extdeps.languages.json.emit.json_kv(key: "vcnId", value: extdeps.languages.json.emit.json_string(s: vcn as String)),
+    extdeps.languages.json.emit.json_kv(key: "cidrBlock", value: extdeps.languages.json.emit.json_string(s: extdeps.network.ipv4.render_ipv4_prefix(p: oci_free_subnet_cidr) as String)),
+    extdeps.languages.json.emit.json_kv(key: "displayName", value: extdeps.languages.json.emit.json_string(s: oci_free_subnet_name)),
+    extdeps.languages.json.emit.json_kv(key: "dnsLabel", value: extdeps.languages.json.emit.json_string(s: "public")),
+    extdeps.languages.json.emit.json_kv(key: "routeTableId", value: extdeps.languages.json.emit.json_string(s: route_table as String)),
   ]))
 }
 
-fn oci_route_table_wiring(r: OciNamedResource, igw: NonEmptyStr) -> String {
-  match json_member_presence(obj: r.raw, key: "routeRules") {
-    JsonMemberValue { value } =>
+fn oci_route_table_wiring(r: OciNamedResource, igw: std.types.NonEmptyStr) -> String {
+  match extdeps.languages.json.parse.json_member_presence(obj: r.raw, key: "routeRules") {
+    extdeps.languages.json.parse.JsonMemberValue { value } =>
       if oci_route_rules_reach(rules: value, igw: igw) { "" } else { join(["route table has no rule sending 0.0.0.0/0 to ", igw as String], "") }
-    JsonMemberMissing => "route table answer carries no routeRules"
-    JsonMemberNull => "route table answer carries null routeRules"
-    JsonMemberUnreadable { cause } => concat("route table routeRules unreadable: ", cause)
+    extdeps.languages.json.parse.JsonMemberMissing => "route table answer carries no routeRules"
+    extdeps.languages.json.parse.JsonMemberNull => "route table answer carries null routeRules"
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause } => concat("route table routeRules unreadable: ", cause)
   }
 }
 
-fn oci_route_rules_reach(rules: JsonValue, igw: NonEmptyStr) -> Bool {
+fn oci_route_rules_reach(rules: extdeps.languages.json.emit.JsonValue, igw: std.types.NonEmptyStr) -> Bool {
   match rules {
-    JsonArray { elements } => any(elements, e => oci_field_text(f: oci_required_text(row: e, key: "destination")) == "0.0.0.0/0" && oci_field_text(f: oci_required_text(row: e, key: "networkEntityId")) == (igw as String))
-    JsonObject { members } => false
-    JsonNull => false
-    JsonBool { value: b } => false
-    JsonNumber { lexeme } => false
-    JsonString { value: t } => false
+    extdeps.languages.json.emit.JsonArray { elements } => any(elements, e => gunbc.oracle_oci.api.oci_field_text(f: gunbc.oracle_oci.api.oci_required_text(row: e, key: "destination")) == "0.0.0.0/0" && gunbc.oracle_oci.api.oci_field_text(f: gunbc.oracle_oci.api.oci_required_text(row: e, key: "networkEntityId")) == (igw as String))
+    extdeps.languages.json.emit.JsonObject { members } => false
+    extdeps.languages.json.emit.JsonNull => false
+    extdeps.languages.json.emit.JsonBool { value: b } => false
+    extdeps.languages.json.emit.JsonNumber { lexeme } => false
+    extdeps.languages.json.emit.JsonString { value: t } => false
   }
 }
 
-fn oci_subnet_wiring(r: OciNamedResource, vcn: NonEmptyStr, route_table: NonEmptyStr) -> String {
+fn oci_subnet_wiring(r: OciNamedResource, vcn: std.types.NonEmptyStr, route_table: std.types.NonEmptyStr) -> String {
   oci_first_disagreement(defects: [
     oci_text_must_be(row: r.raw, key: "vcnId", wanted: vcn as String),
     oci_subnet_route_wiring(r: r, route_table: route_table),
-    oci_text_must_be(row: r.raw, key: "cidrBlock", wanted: render_ipv4_prefix(p: oci_free_subnet_cidr) as String),
+    oci_text_must_be(row: r.raw, key: "cidrBlock", wanted: extdeps.network.ipv4.render_ipv4_prefix(p: oci_free_subnet_cidr) as String),
     oci_flag_must_be(row: r.raw, key: "prohibitPublicIpOnVnic", wanted: false),
   ])
 }
 
-fn oci_subnet_route_wiring(r: OciNamedResource, route_table: NonEmptyStr) -> String {
-  let field = oci_required_text(row: r.raw, key: "routeTableId")
-  let defect = oci_field_cause(f: field)
+fn oci_subnet_route_wiring(r: OciNamedResource, route_table: std.types.NonEmptyStr) -> String {
+  let field = gunbc.oracle_oci.api.oci_required_text(row: r.raw, key: "routeTableId")
+  let defect = gunbc.oracle_oci.api.oci_field_cause(f: field)
   if defect != "" {
     concat("subnet answer's ", defect)
-  } else if oci_field_text(f: field) == (route_table as String) {
+  } else if gunbc.oracle_oci.api.oci_field_text(f: field) == (route_table as String) {
     ""
   } else {
-    join(["subnet uses route table ", oci_field_text(f: field), ", not ", route_table as String], "")
+    join(["subnet uses route table ", gunbc.oracle_oci.api.oci_field_text(f: field), ", not ", route_table as String], "")
   }
 }
 
 type OciNetworkStanding
-  = NetworkReady { subnet: NonEmptyStr, lines: List<String> }
-  | NetworkNotReady { lines: List<String> }
+  = NetworkReady { subnet: std.types.NonEmptyStr, lines: std.types.List<String> }
+  | NetworkNotReady { lines: std.types.List<String> }
 
-fn oci_free_network(compartment: NonEmptyStr) -> OciNetworkStanding uses net: Network {
+fn oci_free_network(compartment: std.types.NonEmptyStr) -> OciNetworkStanding uses net: Network {
   match oci_ensure_named(kind: "vcn", display_name: oci_free_vcn_name, list_path: oci_scoped_list_path(collection: "vcns", compartment: compartment, vcn: ""), create_path: "/20160918/vcns", create_body: oci_vcn_create_body(compartment: compartment), wired: r => oci_vcn_wiring(r: r)) {
     OciStepStopped { line } => NetworkNotReady { lines: [line] }
     OciStepReady { id: vcn, line: vcn_line, raw: vcn_row } =>
@@ -328,90 +313,90 @@ fn oci_free_network(compartment: NonEmptyStr) -> OciNetworkStanding uses net: Ne
   }
 }
 
-fn oci_rule_text(rule: JsonValue, key: String) -> String {
-  oci_field_text(f: oci_required_text(row: rule, key: key))
+fn oci_rule_text(rule: extdeps.languages.json.emit.JsonValue, key: String) -> String {
+  gunbc.oracle_oci.api.oci_field_text(f: gunbc.oracle_oci.api.oci_required_text(row: rule, key: key))
 }
 
-fn oci_tcp_rule_admits_ssh(rule: JsonValue) -> Bool {
-  match json_member_presence(obj: rule, key: "tcpOptions") {
-    JsonMemberMissing => true
-    JsonMemberNull => true
-    JsonMemberUnreadable { cause } => false
-    JsonMemberValue { value: options } =>
+fn oci_tcp_rule_admits_ssh(rule: extdeps.languages.json.emit.JsonValue) -> Bool {
+  match extdeps.languages.json.parse.json_member_presence(obj: rule, key: "tcpOptions") {
+    extdeps.languages.json.parse.JsonMemberMissing => true
+    extdeps.languages.json.parse.JsonMemberNull => true
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause } => false
+    extdeps.languages.json.parse.JsonMemberValue { value: options } =>
       oci_source_ports_unrestricted(options: options) && oci_destination_admits_ssh(options: options)
   }
 }
 
-fn oci_source_ports_unrestricted(options: JsonValue) -> Bool {
-  match json_member_presence(obj: options, key: "sourcePortRange") {
-    JsonMemberMissing => true
-    JsonMemberNull => true
-    JsonMemberUnreadable { cause } => false
-    JsonMemberValue { value: range } =>
-      match oci_whole_member(obj: range, key: "min") {
-        OciWholeRefused { cause } => false
-        OciWholeValue { value: low } => match oci_whole_member(obj: range, key: "max") {
-          OciWholeRefused { cause } => false
-          OciWholeValue { value: high } => low <= 1 && high >= 65535
+fn oci_source_ports_unrestricted(options: extdeps.languages.json.emit.JsonValue) -> Bool {
+  match extdeps.languages.json.parse.json_member_presence(obj: options, key: "sourcePortRange") {
+    extdeps.languages.json.parse.JsonMemberMissing => true
+    extdeps.languages.json.parse.JsonMemberNull => true
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause } => false
+    extdeps.languages.json.parse.JsonMemberValue { value: range } =>
+      match gunbc.oracle_oci.tenancy_usage.oci_whole_member(obj: range, key: "min") {
+        gunbc.oracle_oci.tenancy_usage.OciWholeRefused { cause } => false
+        gunbc.oracle_oci.tenancy_usage.OciWholeValue { value: low } => match gunbc.oracle_oci.tenancy_usage.oci_whole_member(obj: range, key: "max") {
+          gunbc.oracle_oci.tenancy_usage.OciWholeRefused { cause } => false
+          gunbc.oracle_oci.tenancy_usage.OciWholeValue { value: high } => low <= 1 && high >= 65535
         }
       }
   }
 }
 
-fn oci_destination_admits_ssh(options: JsonValue) -> Bool {
-  match json_member_presence(obj: options, key: "destinationPortRange") {
-    JsonMemberMissing => true
-    JsonMemberNull => true
-    JsonMemberUnreadable { cause } => false
-    JsonMemberValue { value: range } =>
-      match oci_whole_member(obj: range, key: "min") {
-        OciWholeRefused { cause } => false
-        OciWholeValue { value: low } => match oci_whole_member(obj: range, key: "max") {
-          OciWholeRefused { cause } => false
-          OciWholeValue { value: high } => low <= 22 && 22 <= high
+fn oci_destination_admits_ssh(options: extdeps.languages.json.emit.JsonValue) -> Bool {
+  match extdeps.languages.json.parse.json_member_presence(obj: options, key: "destinationPortRange") {
+    extdeps.languages.json.parse.JsonMemberMissing => true
+    extdeps.languages.json.parse.JsonMemberNull => true
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause } => false
+    extdeps.languages.json.parse.JsonMemberValue { value: range } =>
+      match gunbc.oracle_oci.tenancy_usage.oci_whole_member(obj: range, key: "min") {
+        gunbc.oracle_oci.tenancy_usage.OciWholeRefused { cause } => false
+        gunbc.oracle_oci.tenancy_usage.OciWholeValue { value: low } => match gunbc.oracle_oci.tenancy_usage.oci_whole_member(obj: range, key: "max") {
+          gunbc.oracle_oci.tenancy_usage.OciWholeRefused { cause } => false
+          gunbc.oracle_oci.tenancy_usage.OciWholeValue { value: high } => low <= 22 && 22 <= high
         }
       }
   }
 }
 
-fn oci_rules_of(list: JsonValue, key: String) -> List<JsonValue> {
-  match json_member_presence(obj: list, key: key) {
-    JsonMemberValue { value } => match value {
-      JsonArray { elements } => elements
-      JsonObject { members } => []
-      JsonNull => []
-      JsonBool { value: b } => []
-      JsonNumber { lexeme } => []
-      JsonString { value: t } => []
+fn oci_rules_of(list: extdeps.languages.json.emit.JsonValue, key: String) -> std.types.List<extdeps.languages.json.emit.JsonValue> {
+  match extdeps.languages.json.parse.json_member_presence(obj: list, key: key) {
+    extdeps.languages.json.parse.JsonMemberValue { value } => match value {
+      extdeps.languages.json.emit.JsonArray { elements } => elements
+      extdeps.languages.json.emit.JsonObject { members } => []
+      extdeps.languages.json.emit.JsonNull => []
+      extdeps.languages.json.emit.JsonBool { value: b } => []
+      extdeps.languages.json.emit.JsonNumber { lexeme } => []
+      extdeps.languages.json.emit.JsonString { value: t } => []
     }
-    JsonMemberMissing => []
-    JsonMemberNull => []
-    JsonMemberUnreadable { cause } => []
+    extdeps.languages.json.parse.JsonMemberMissing => []
+    extdeps.languages.json.parse.JsonMemberNull => []
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause } => []
   }
 }
 
-fn oci_admits_ssh_ingress(list: JsonValue) -> Bool {
+fn oci_admits_ssh_ingress(list: extdeps.languages.json.emit.JsonValue) -> Bool {
   any(oci_rules_of(list: list, key: "ingressSecurityRules"), r => oci_rule_text(rule: r, key: "protocol") == "6" && oci_rule_text(rule: r, key: "source") == "0.0.0.0/0" && oci_tcp_rule_admits_ssh(rule: r))
 }
 
-fn oci_admits_all_egress(list: JsonValue) -> Bool {
+fn oci_admits_all_egress(list: extdeps.languages.json.emit.JsonValue) -> Bool {
   any(oci_rules_of(list: list, key: "egressSecurityRules"), r => oci_rule_text(rule: r, key: "protocol") == "all" && oci_rule_text(rule: r, key: "destination") == "0.0.0.0/0")
 }
 
-fn oci_string_elements(v: JsonValue) -> List<String> {
+fn oci_string_elements(v: extdeps.languages.json.emit.JsonValue) -> std.types.List<String> {
   match v {
-    JsonArray { elements } => map(elements, e => match e { JsonString { value: t } => t  JsonNull => ""  JsonBool { value: b } => ""  JsonNumber { lexeme } => ""  JsonArray { elements: x } => ""  JsonObject { members } => "" })
-    JsonObject { members } => []
-    JsonNull => []
-    JsonBool { value: b } => []
-    JsonNumber { lexeme } => []
-    JsonString { value: t } => []
+    extdeps.languages.json.emit.JsonArray { elements } => map(elements, e => match e { extdeps.languages.json.emit.JsonString { value: t } => t  extdeps.languages.json.emit.JsonNull => ""  extdeps.languages.json.emit.JsonBool { value: b } => ""  extdeps.languages.json.emit.JsonNumber { lexeme } => ""  extdeps.languages.json.emit.JsonArray { elements: x } => ""  extdeps.languages.json.emit.JsonObject { members } => "" })
+    extdeps.languages.json.emit.JsonObject { members } => []
+    extdeps.languages.json.emit.JsonNull => []
+    extdeps.languages.json.emit.JsonBool { value: b } => []
+    extdeps.languages.json.emit.JsonNumber { lexeme } => []
+    extdeps.languages.json.emit.JsonString { value: t } => []
   }
 }
 
-fn oci_access_disagreement(subnet_row: JsonValue, lists: List<JsonValue>) -> String {
-  match json_member_presence(obj: subnet_row, key: "securityListIds") {
-    JsonMemberValue { value } => {
+fn oci_access_disagreement(subnet_row: extdeps.languages.json.emit.JsonValue, lists: std.types.List<extdeps.languages.json.emit.JsonValue>) -> String {
+  match extdeps.languages.json.parse.json_member_presence(obj: subnet_row, key: "securityListIds") {
+    extdeps.languages.json.parse.JsonMemberValue { value } => {
       let ids = oci_string_elements(v: value)
       let named = filter(lists, l => any(ids, i => i != "" && oci_rule_text(rule: l, key: "id") == i))
       if ids.length() == 0 || any(ids, i => i == "") {
@@ -426,19 +411,19 @@ fn oci_access_disagreement(subnet_row: JsonValue, lists: List<JsonValue>) -> Str
         ""
       }
     }
-    JsonMemberMissing => "securityListIds is missing"
-    JsonMemberNull => "securityListIds is null"
-    JsonMemberUnreadable { cause } => concat("securityListIds is unreadable: ", cause)
+    extdeps.languages.json.parse.JsonMemberMissing => "securityListIds is missing"
+    extdeps.languages.json.parse.JsonMemberNull => "securityListIds is null"
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause } => concat("securityListIds is unreadable: ", cause)
   }
 }
 
-fn oci_subnet_access(compartment: NonEmptyStr, vcn: NonEmptyStr, subnet_row: JsonValue) -> String uses net: Network {
-  match oci_list(operation: "List security lists", host: oci_iaas_host, path_and_query: oci_scoped_list_path(collection: "securityLists", compartment: compartment, vcn: vcn as String) as NonEmptyStr) {
-    OciListRefused { cause } => concat("security lists could not be read: ", cause as String)
-    OciListInaccessible { status, body } => join(["security lists were refused by OCI (", to_string(status), "): ", body], "")
-    OciListed { items } => match oci_admit_rows(operation: "List security lists", rows: items, keys: ["id"]) {
-      OciRowRefused { cause } => cause as String
-      OciRowsAdmitted { rows } => oci_access_disagreement(subnet_row: subnet_row, lists: rows)
+fn oci_subnet_access(compartment: std.types.NonEmptyStr, vcn: std.types.NonEmptyStr, subnet_row: extdeps.languages.json.emit.JsonValue) -> String uses net: Network {
+  match gunbc.oracle_oci.api.oci_list(operation: "List security lists", host: gunbc.oracle_oci.api.oci_iaas_host, path_and_query: oci_scoped_list_path(collection: "securityLists", compartment: compartment, vcn: vcn as String) as std.types.NonEmptyStr) {
+    gunbc.oracle_oci.api.OciListRefused { cause } => concat("security lists could not be read: ", cause as String)
+    gunbc.oracle_oci.api.OciListInaccessible { status, body } => join(["security lists were refused by OCI (", to_string(status), "): ", body], "")
+    gunbc.oracle_oci.api.OciListed { items } => match gunbc.oracle_oci.api.oci_admit_rows(operation: "List security lists", rows: items, keys: ["id"]) {
+      gunbc.oracle_oci.api.OciRowRefused { cause } => cause as String
+      gunbc.oracle_oci.api.OciRowsAdmitted { rows } => oci_access_disagreement(subnet_row: subnet_row, lists: rows)
     }
   }
 }

@@ -12,12 +12,10 @@ use self::CliOptionArity::*;
 use self::CliOptionValue::*;
 use self::CliSurfaceEmission::*;
 use self::CliVersionIdentity::*;
-use crate::std_decl_ref::DeclField::WholeDeclaration;
+use crate::std_decl_ref::DeclField::*;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
+pub use crate::std_dissolution::DissolutionCondition;
 use crate::std_dissolution::DissolutionCondition::*;
-pub use crate::std_dissolution::{unbound_dissolution, DissolutionCondition};
-pub use crate::std_measure::{millisecond_count, Millisecond};
-pub use crate::std_types::{Bool, CommitSha, List, Port};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -42,7 +40,7 @@ pub struct CliDispatchRungClass {
     pub harm: String,
     pub found_at: String,
     pub ceiling: String,
-    pub dissolution: Rc<DissolutionCondition>,
+    pub dissolution: Rc<crate::std_dissolution::DissolutionCondition>,
 }
 
 pub fn cli_dispatch_rung_classes() -> Rc<Vec<Rc<CliDispatchRungClass>>> {
@@ -83,10 +81,10 @@ pub enum CliOptionValue {
     },
     CliToggleValue,
     CliPortValue {
-        port_default: Option<Port>,
+        port_default: Option<crate::std_types::Port>,
     },
     CliMillisecondValue {
-        millisecond_default: Option<Millisecond>,
+        millisecond_default: Option<crate::std_measure::Millisecond>,
     },
 }
 
@@ -102,11 +100,11 @@ pub enum CliSurfaceEmission {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum CliVersionIdentity {
-    CliCleanSourceCommit { commit: CommitSha },
-    CliDirtySourceCommit { commit: CommitSha },
+    CliCleanSourceCommit { commit: crate::std_types::CommitSha },
+    CliDirtySourceCommit { commit: crate::std_types::CommitSha },
 }
 impl CliVersionIdentity {
-    pub fn commit(&self) -> CommitSha {
+    pub fn commit(&self) -> crate::std_types::CommitSha {
         match self {
             CliVersionIdentity::CliCleanSourceCommit { commit: __val, .. } => __val.clone(),
             CliVersionIdentity::CliDirtySourceCommit { commit: __val, .. } => __val.clone(),
@@ -129,7 +127,7 @@ pub enum CliArmRealization {
         binding: Rc<CliBootstrapDagOperationBinding>,
     },
     CliKnownOperationNoRealization {
-        operation: Rc<DeclarationRef>,
+        operation: Rc<crate::std_decl_ref::DeclarationRef>,
     },
 }
 
@@ -148,7 +146,6 @@ pub enum CliBootstrapExecutionClass {
 pub enum AdmittedBootstrapOperationIdentity {
     GunbcProductBuildBootstrapOperation,
     GunbcFleetConvergeOperation,
-    GunbcRemoteBuildOperation,
 }
 
 pub fn admitted_bootstrap_operation_declaration(
@@ -157,7 +154,6 @@ pub fn admitted_bootstrap_operation_declaration(
     match identity.clone() {
     crate::gunbc_cli_dispatch_surface::AdmittedBootstrapOperationIdentity::GunbcProductBuildBootstrapOperation => gunbc_build_operation_ref(),
     crate::gunbc_cli_dispatch_surface::AdmittedBootstrapOperationIdentity::GunbcFleetConvergeOperation => gunbc_fleet_converge_operation_ref(),
-    crate::gunbc_cli_dispatch_surface::AdmittedBootstrapOperationIdentity::GunbcRemoteBuildOperation => gunbc_remote_build_operation_ref(),
 }
 }
 
@@ -307,10 +303,6 @@ pub fn gunbc_cli_about() -> String {
     "A causal compiler: write .dag, get Rust/Python/Go.".to_string()
 }
 
-pub fn gunbc_cli_test_command() -> String {
-    "gunbc test".to_string()
-}
-
 pub fn gunbc_cli_version_identity(
     source_commit: String,
     source_dirty: bool,
@@ -349,7 +341,7 @@ pub fn gunbc_cli_build_identity_seed_dissolve_trigger() -> Rc<DissolutionConditi
 }
 
 pub fn gunbc_build_operation_ref() -> Rc<DeclarationRef> {
-    Rc::new(DeclarationRef {
+    Rc::new(crate::std_decl_ref::DeclarationRef {
         module_path: "gunbc.devboot.build".to_string(),
         decl_name: "gunbc_build_cli_entry".to_string(),
         field: Rc::new(DeclField::WholeDeclaration),
@@ -357,7 +349,7 @@ pub fn gunbc_build_operation_ref() -> Rc<DeclarationRef> {
 }
 
 pub fn gunbc_fleet_converge_operation_ref() -> Rc<DeclarationRef> {
-    Rc::new(DeclarationRef {
+    Rc::new(crate::std_decl_ref::DeclarationRef {
         module_path: "gunbc.fleet.fleet_converge_plan_cli".to_string(),
         decl_name: "fleet_converge_operator_cli_entry".to_string(),
         field: Rc::new(DeclField::WholeDeclaration),
@@ -408,67 +400,12 @@ pub fn gunbc_fleet_converge_operation_binding() -> Rc<CliBootstrapDagOperationBi
     })
 }
 
-pub fn gunbc_remote_build_operation_ref() -> Rc<DeclarationRef> {
-    Rc::new(DeclarationRef {
-        module_path: "gunbc.compute.remote_build_client".to_string(),
-        decl_name: "remote_build_operator_cli_entry".to_string(),
-        field: Rc::new(DeclField::WholeDeclaration),
-    })
-}
-
-pub fn gunbc_remote_build_operation_binding() -> Rc<CliBootstrapDagOperationBinding> {
-    Rc::new(CliBootstrapDagOperationBinding {
-        operation: AdmittedBootstrapOperationIdentity::GunbcRemoteBuildOperation {},
-        source_origin: CliBootstrapSourceOrigin::RunningBinarySources {},
-        source_roots: Rc::new(vec!["dag".to_string(), "src/v2".to_string()]),
-        public_operands: Rc::new(vec![
-            Rc::new(CliBootstrapOperandBinding {
-                parameter: "operation".to_string(),
-                operand_field: "operation".to_string(),
-            }),
-            Rc::new(CliBootstrapOperandBinding {
-                parameter: "target".to_string(),
-                operand_field: "target".to_string(),
-            }),
-        ]),
-        public_options: Rc::new(vec![
-            Rc::new(CliBootstrapOptionBinding {
-                parameter: "identity_file".to_string(),
-                option_field: "identity_file".to_string(),
-            }),
-            Rc::new(CliBootstrapOptionBinding {
-                parameter: "host".to_string(),
-                option_field: cli_remote_build_host_option_field(),
-            }),
-            Rc::new(CliBootstrapOptionBinding {
-                parameter: "isolation".to_string(),
-                option_field: "isolation".to_string(),
-            }),
-            Rc::new(CliBootstrapOptionBinding {
-                parameter: "wait_bound".to_string(),
-                option_field: "wait_bound".to_string(),
-            }),
-        ]),
-        receipt: Rc::new(CliBootstrapReceiptChannel {
-            parameter: "receipt_path".to_string(),
-            path: ".gunbc-remote-receipts".to_string(),
-        }),
-        execution_class: CliBootstrapExecutionClass::BootstrapSuccessorOperation {},
-    })
-}
-
 pub fn cli_remote_build_host_option_field() -> String {
     "host".to_string()
 }
 
 pub fn cli_remote_build_host_pin_doc() -> Rc<Vec<String>> {
-    Rc::new(vec![
-        "Pin a //test/claim request to one remote-build host. The remote client reads".to_string(),
-        "the pin (gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster".to_string(),
-        "host is pinned, an admitted measuring host is pinned as measuring, and any".to_string(),
-        "other name refuses with the roster. Without it the client walks the roster.".to_string(),
-        "Refused with --local, --wet, --record or --fixture-store, which run here.".to_string(),
-    ])
+    Rc::new(vec!["Pin a remote request -- a //test/claim pattern, or a declared-operation label".to_string(), "such as //gunbc/instruments:clippy -- to one remote-build host. The remote".to_string(), "client reads the pin (gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster".to_string(), "host is pinned, an admitted measuring host is pinned as measuring, and any".to_string(), "other name refuses with the roster. Without it the client walks the roster.".to_string(), "Refused with --local, --wet, --record or --fixture-store, which run here.".to_string()])
 }
 
 pub fn gunbc_build_operation_binding() -> Rc<CliBootstrapDagOperationBinding> {
@@ -956,7 +893,7 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
     long: "local".to_string(),
     value: Rc::new(CliOptionValue::CliToggleValue {}),
     arity: CliOptionArity::CliRequired {},
-    doc: Rc::new(vec!["Run here instead of on a remote-build serving host. Without it, //test/claim".to_string(), "targets run remotely by default and refuse when remote does not serve them;".to_string(), "nothing runs here in their place. Also local: --wet, --record, a run under".to_string(), "GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),".to_string(), "or GUNBC_TEST_ROUTE=local.".to_string()]),
+    doc: Rc::new(vec!["Run here instead of on a remote-build serving host. Without it, //test/claim".to_string(), "targets and declared-operation labels (//gunbc/instruments:clippy) run".to_string(), "remotely by default and refuse when remote does not serve them; nothing".to_string(), "runs here in their place. Also local: --wet, --record, a run under".to_string(), "GITHUB_ACTIONS=true, under GUNBC_WORKSPACE_ROOT (a served or deployed unit),".to_string(), "or GUNBC_TEST_ROUTE=local. A declared-operation label refuses here: no".to_string(), "local-provider entry admits a declared row yet.".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliOptionRow {
     field: cli_remote_build_host_option_field(),
@@ -1092,8 +1029,6 @@ pub struct BootstrapSuccessorOperation;
 pub struct GunbcProductBuildBootstrapOperation;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GunbcFleetConvergeOperation;
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct GunbcRemoteBuildOperation;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CallerWorktreeSources;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
