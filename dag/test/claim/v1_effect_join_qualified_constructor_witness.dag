@@ -1,0 +1,188 @@
+module test.claim.v1_effect_join_qualified_constructor_witness
+
+data vepc_specimen: String = join([
+  "module zz.specimen",
+  "",
+  "type ZzBox { n: Int }",
+  "",
+  "type ZzSum = ZzPos(ZzBox) | ZzNamed { b: ZzBox }",
+  "",
+  "fn bare_positional(b: ZzBox) -> ZzSum {",
+  "  ZzPos(b)",
+  "}",
+  ""
+], "\n")
+
+data vepc_consumer_clean: String = join([
+  "module zz.specimen.consumer",
+  "",
+  "fn named_form(b: zz.specimen.ZzBox) -> zz.specimen.ZzSum {",
+  "  zz.specimen.ZzNamed { b: b }",
+  "}",
+  "",
+  "fn positional_form(b: zz.specimen.ZzBox) -> zz.specimen.ZzSum {",
+  "  zz.specimen.ZzPos(b)",
+  "}",
+  "",
+  "fn uses_positional(b: zz.specimen.ZzBox) -> Int {",
+  "  let s: zz.specimen.ZzSum = zz.specimen.ZzPos(b)",
+  "  1",
+  "}"
+], "\n")
+
+data vepc_consumer_undeclared: String = join([
+  "module zz.specimen.consumer",
+  "",
+  "fn undeclared_form(b: zz.specimen.ZzBox) -> zz.specimen.ZzSum {",
+  "  zz.specimen.ZzNope(b)",
+  "}"
+], "\n")
+
+data vepc_pair_a: String = join([
+  "module zz.specimen.a",
+  "",
+  "type ZzBoxA { n: Int }",
+  "",
+  "type ZzSumA = ZzPos(ZzBoxA) | OnlyA { k: ZzBoxA }",
+  ""
+], "\n")
+
+data vepc_pair_b: String = join([
+  "module zz.specimen.b",
+  "",
+  "type ZzBoxB { m: Int }",
+  "",
+  "type ZzSumB = ZzPos(ZzBoxB) | OnlyB { k: ZzBoxB }",
+  ""
+], "\n")
+
+data vepc_consumer_shadow: String = join([
+  "module zz.specimen.consumer",
+  "",
+  "type LocalSum = ZzPos(Int) | Other(Int)",
+  "",
+  "fn both_qualified(a: zz.specimen.a.ZzBoxA, b: zz.specimen.b.ZzBoxB) -> Int {",
+  "  let x: zz.specimen.a.ZzSumA = zz.specimen.a.ZzPos(a)",
+  "  let y: zz.specimen.b.ZzSumB = zz.specimen.b.ZzPos(b)",
+  "  let z: LocalSum = ZzPos(7)",
+  "  1",
+  "}"
+], "\n")
+
+data vepc_consumer_cross_payload: String = join([
+  "module zz.specimen.crosser",
+  "",
+  "fn cross_payload_is_refused(b: zz.specimen.b.ZzBoxB) -> zz.specimen.a.ZzSumA {",
+  "  zz.specimen.a.ZzPos(b)",
+  "}"
+], "\n")
+
+data vepc_sealed: String = join([
+  "module zz.specimen.sealed",
+  "",
+  "type Sealed sole_constructor =",
+  "    Open(Int)",
+  "  | Named { k: Int }",
+  "",
+  "fn make_open(v: Int) -> Sealed {",
+  "  Open(v)",
+  "}"
+], "\n")
+
+data vepc_consumer_sealed: String = join([
+  "module zz.specimen.consumer",
+  "",
+  "fn sealed_positional(v: Int) -> zz.specimen.sealed.Sealed {",
+  "  zz.specimen.sealed.Open(v)",
+  "}"
+], "\n")
+
+data vepc_consumer_named_argument: String = join([
+  "module zz.specimen.consumer",
+  "",
+  "fn named_argument_form(b: zz.specimen.ZzBox) -> zz.specimen.ZzSum {",
+  "  zz.specimen.ZzPos(b: b)",
+  "}"
+], "\n")
+
+data vepc_consumer_wrong_arity: String = join([
+  "module zz.specimen.consumer",
+  "",
+  "fn wrong_arity_form(b: zz.specimen.ZzBox) -> zz.specimen.ZzSum {",
+  "  zz.specimen.ZzPos(b, b)",
+  "}"
+], "\n")
+
+data vepc_fns: String = join([
+  "module zz.specimen.fns",
+  "",
+  "fn twice(x: Int) -> Int {",
+  "  x * 2",
+  "}"
+], "\n")
+
+data vepc_consumer_fns: String = join([
+  "module zz.specimen.consumer",
+  "",
+  "fn stays_a_call(x: Int) -> Int {",
+  "  zz.specimen.fns.twice(x)",
+  "}"
+], "\n")
+
+fn vepc_file(path: String, content: String) -> v1.compiler.compile.SourceFile {
+  v1.compiler.compile.SourceFile { path: path, content: content }
+}
+
+fn vepc_blocking_messages(sources: std.types.List<v1.compiler.compile.SourceFile>) -> std.types.List<String> {
+  let result = v1.compiler.compile.compile_to_resolved(sources: sources)
+  v1.compiler.compile.interpreter_blocking_diagnostic_messages_with_source_indices(
+    diagnostics: result.diagnostics,
+    source_indices: result.source_indices
+  )
+}
+
+fn vepc_has(sources: std.types.List<v1.compiler.compile.SourceFile>, needle: String) -> Bool {
+  vepc_blocking_messages(sources: sources) |> any(m => m.contains(needle))
+}
+
+fn vepc_clean(sources: std.types.List<v1.compiler.compile.SourceFile>) -> Bool {
+  (vepc_blocking_messages(sources: sources) |> count) == 0
+}
+
+test fn self_calibration_names_the_unresolved_callee_refusal() -> Bool {
+  vepc_has([vepc_file(path: "zz/specimen.dag", content: vepc_specimen), vepc_file(path: "zz/specimen/consumer.dag", content: vepc_consumer_undeclared)], "no established callee identity")
+    && vepc_has([vepc_file(path: "zz/specimen.dag", content: vepc_specimen), vepc_file(path: "zz/specimen/consumer.dag", content: vepc_consumer_undeclared)], "zz.specimen.ZzNope")
+}
+
+test fn qualified_positional_constructor_joins_without_an_unresolved_callee() -> Bool {
+  vepc_clean([vepc_file(path: "zz/specimen.dag", content: vepc_specimen), vepc_file(path: "zz/specimen/consumer.dag", content: vepc_consumer_clean)])
+}
+
+test fn qualified_positional_constructor_under_shadowing_resolves_per_module() -> Bool {
+  vepc_clean([vepc_file(path: "zz/specimen/a.dag", content: vepc_pair_a), vepc_file(path: "zz/specimen/b.dag", content: vepc_pair_b), vepc_file(path: "zz/specimen/consumer.dag", content: vepc_consumer_shadow)])
+}
+
+test fn qualified_positional_constructor_with_cross_module_payload_is_refused() -> Bool {
+  vepc_has([vepc_file(path: "zz/specimen/a.dag", content: vepc_pair_a), vepc_file(path: "zz/specimen/b.dag", content: vepc_pair_b), vepc_file(path: "zz/specimen/crosser.dag", content: vepc_consumer_cross_payload)], "zz.specimen.a.ZzBoxA")
+}
+
+test fn bare_positional_constructor_shape_is_unchanged() -> Bool {
+  vepc_clean([vepc_file(path: "zz/specimen.dag", content: vepc_specimen)]) && vepc_clean([vepc_file(path: "zz/specimen/a.dag", content: vepc_pair_a), vepc_file(path: "zz/specimen/b.dag", content: vepc_pair_b), vepc_file(path: "zz/specimen/consumer.dag", content: vepc_consumer_shadow)])
+}
+
+test fn sole_constructor_qualified_positional_is_refused_outside_its_module() -> Bool {
+  vepc_clean([vepc_file(path: "zz/specimen/sealed.dag", content: vepc_sealed)])
+    && vepc_has([vepc_file(path: "zz/specimen/sealed.dag", content: vepc_sealed), vepc_file(path: "zz/specimen/consumer.dag", content: vepc_consumer_sealed)], "cannot be constructed outside its defining module")
+}
+
+test fn qualified_positional_named_argument_is_refused() -> Bool {
+  vepc_has([vepc_file(path: "zz/specimen.dag", content: vepc_specimen), vepc_file(path: "zz/specimen/consumer.dag", content: vepc_consumer_named_argument)], "does not accept named arguments")
+}
+
+test fn qualified_positional_wrong_arity_is_refused() -> Bool {
+  vepc_has([vepc_file(path: "zz/specimen.dag", content: vepc_specimen), vepc_file(path: "zz/specimen/consumer.dag", content: vepc_consumer_wrong_arity)], "expects exactly one argument")
+}
+
+test fn qualified_function_call_stays_a_call() -> Bool {
+  vepc_clean([vepc_file(path: "zz/specimen/fns.dag", content: vepc_fns), vepc_file(path: "zz/specimen/consumer.dag", content: vepc_consumer_fns)])
+}
