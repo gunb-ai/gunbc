@@ -949,7 +949,12 @@ fn key_label(key: ReferenceOccurrenceKey) -> String {
     FullPathAnnotationDirectReadOccurrence => "full_path_annotation_direct_read"
     AmbiguousReferenceOccurrence => "ambiguous_reference"
   }
-  concat(kind_word, concat("#", concat(key.name, concat("@", concat(key.span.file, concat(":", concat(to_string(value: key.span.start), concat(":", to_string(value: key.span.end))))))))))
+  let head = concat(kind_word, "#")
+  let with_name = concat(head, key.name)
+  let with_at = concat(with_name, "@")
+  let with_file = concat(with_at, key.span.file)
+  let with_start = concat(with_file, concat(":", to_string(value: key.span.start)))
+  concat(with_start, concat(":", to_string(value: key.span.end)))
 }
 
 fn reference_refusal_empty() -> ReferenceRefusalEmission {
