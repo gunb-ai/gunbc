@@ -3,21 +3,14 @@
 
 pub use crate::std_content_hash::Fnv1a64StructuralDigestHex;
 pub use crate::std_syntax::LiteralValue;
-use crate::std_syntax::LiteralValue::{LitBool, LitFloat, LitInt, LitNull, LitStr, LitSymbol};
-pub use crate::std_types::bool_text;
-pub use crate::std_types::SourceSpan;
-pub use crate::v1_compiler_emit_core_support::escape_json_string;
+use crate::std_syntax::LiteralValue::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::CompilerDiagnostic::InternalError;
-use crate::v1_std_core::Connective::{Arrow, NoConnective};
-use crate::v1_std_core::ExprData::ExprElaboratedLiteral;
-use crate::v1_std_core::InferredNode::{CompilerError, Resolved, TypeVariable};
-use crate::v1_std_core::MatchPattern::{Bind, LitPattern, VariantPattern, Wildcard};
-pub use crate::v1_std_core::{
-    make_error_node, CompilerDiagnostic, Connective, ErrorNode, ExprData, InferredNode,
-    MatchPattern, Node,
-};
+use crate::v1_std_core::Connective::*;
+use crate::v1_std_core::ExprData::*;
+use crate::v1_std_core::InferredNode::*;
+use crate::v1_std_core::MatchPattern::*;
+pub use crate::v1_std_core::{Connective, ErrorNode, ExprData, InferredNode, MatchPattern, Node};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -27,15 +20,15 @@ use std::rc::Rc;
 pub struct DagCollectSlot {
     pub key: String,
     pub fp: String,
-    pub node: Rc<Node>,
+    pub node: Rc<crate::v1_std_core::Node>,
     pub seq: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DagCollectAcc {
     pub seen: Rc<HashMap<String, String>>,
-    pub order: Rc<Vec<Rc<Node>>>,
-    pub collision_errors: Rc<Vec<Rc<ErrorNode>>>,
+    pub order: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
+    pub collision_errors: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
 }
 
 pub fn dag_collect_slot_seq(slots: Rc<HashMap<String, Rc<DagCollectSlot>>>) -> i64 {
