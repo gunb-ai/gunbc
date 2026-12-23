@@ -191,11 +191,11 @@ fn direct_call_walk_all(nodes: List<v1.std.core.Node>, walk: DirectCallWalk, sou
   nodes |> fold(init: walk, f: (acc, n) => direct_call_walk(node: n, uses: uses_not_read(), walk: acc, source_indices: source_indices))
 }
 
-fn direct_call_walk_arm(node: v1.std.core.Node, choice: Int, arm: Int, arms: Int, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DirectCallWalk {
+fn direct_call_walk_arm(node: v1.std.core.Node, choice: Int, arm: Int, arms: List<Int>, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DirectCallWalk {
   let step = std.demand_occurrence.TakesArm {
     choice: to_string(choice),
     arm: to_string(arm),
-    other_arms: range(0, arms) |> filter(i => i != arm) |> map(i => to_string(i))
+    other_arms: arms |> filter(i => i != arm) |> map(i => to_string(i))
   }
   direct_call_walk_leave(
     inner: direct_call_walk(node: node, uses: uses_not_read(), walk: direct_call_walk_enter(walk: walk, step: step), source_indices: source_indices),
@@ -209,10 +209,10 @@ fn direct_call_walk_repeated(node: v1.std.core.Node, names: List<String>, walk: 
     outer: walk)
 }
 
-fn direct_call_walk_match_arm(arm: v1.std.core.Node, choice: Int, at: Int, arms: Int, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DirectCallWalk {
+fn direct_call_walk_match_arm(arm: v1.std.core.Node, choice: Int, at: Int, arms: List<Int>, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DirectCallWalk {
   let bound = direct_call_walk_bind(walk: walk, names: v1.std.core.pattern_bound_names(pattern: v1.std.core.arm_pattern(n: arm)))
   let guarded = match v1.std.core.arm_guard(n: arm) {
-    Present { value: guard } => direct_call_walk_arm(node: guard, choice: bound.fresh, arm: 0, arms: 2, walk: bound, source_indices: source_indices)
+    Present { value: guard } => direct_call_walk_arm(node: guard, choice: bound.fresh, arm: 0, arms: [0, 1], walk: bound, source_indices: source_indices)
     Absent => bound
   }
   direct_call_walk_leave(
@@ -222,19 +222,20 @@ fn direct_call_walk_match_arm(arm: v1.std.core.Node, choice: Int, at: Int, arms:
 
 fn direct_call_walk_match(node: v1.std.core.Node, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DirectCallWalk {
   let scrutinized = direct_call_walk(node: v1.std.core.match_scrutinee(texpr: node), uses: uses_not_read(), walk: walk, source_indices: source_indices)
-  let arms = v1.std.core.match_arm_nodes(texpr: node)
+  let entries = v1.std.core.match_arm_nodes(texpr: node) |> enumerate
+  let arms = entries |> map(entry => entry.first)
   let choice = scrutinized.fresh
   let opened = DirectCallWalk { scope: scrutinized.scope, fresh: choice + 1, activation: scrutinized.activation, calls: scrutinized.calls }
-  arms |> enumerate |> fold(init: opened, f: (acc, entry) =>
-    direct_call_walk_match_arm(arm: entry.second, choice: choice, at: entry.first, arms: arms |> count, walk: acc, source_indices: source_indices))
+  entries |> fold(init: opened, f: (acc, entry) =>
+    direct_call_walk_match_arm(arm: entry.second, choice: choice, at: entry.first, arms: arms, walk: acc, source_indices: source_indices))
 }
 
 fn direct_call_walk_if(node: v1.std.core.Node, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DirectCallWalk {
   let conditioned = direct_call_walk(node: v1.std.core.if_condition(texpr: node), uses: uses_not_read(), walk: walk, source_indices: source_indices)
   let choice = conditioned.fresh
-  let thened = direct_call_walk_arm(node: v1.std.core.if_then_branch(texpr: node), choice: choice, arm: 0, arms: 2, walk: conditioned, source_indices: source_indices)
+  let thened = direct_call_walk_arm(node: v1.std.core.if_then_branch(texpr: node), choice: choice, arm: 0, arms: [0, 1], walk: conditioned, source_indices: source_indices)
   match v1.std.core.if_else_branch(texpr: node) {
-    Present { value: otherwise } => direct_call_walk_arm(node: otherwise, choice: choice, arm: 1, arms: 2, walk: thened, source_indices: source_indices)
+    Present { value: otherwise } => direct_call_walk_arm(node: otherwise, choice: choice, arm: 1, arms: [0, 1], walk: thened, source_indices: source_indices)
     Absent => thened
   }
 }
@@ -246,7 +247,7 @@ fn binop_right_may_not_run(op: std.syntax.BinOp) -> Bool {
 fn direct_call_walk_binop(node: v1.std.core.Node, op: std.syntax.BinOp, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> DirectCallWalk {
   if binop_right_may_not_run(op: op) {
     let left = direct_call_walk(node: v1.std.core.binop_left(texpr: node), uses: uses_not_read(), walk: walk, source_indices: source_indices)
-    direct_call_walk_arm(node: v1.std.core.binop_right(texpr: node), choice: left.fresh, arm: 0, arms: 2, walk: left, source_indices: source_indices)
+    direct_call_walk_arm(node: v1.std.core.binop_right(texpr: node), choice: left.fresh, arm: 0, arms: [0, 1], walk: left, source_indices: source_indices)
   } else {
     direct_call_walk_all(nodes: node.children, walk: walk, source_indices: source_indices)
   }
