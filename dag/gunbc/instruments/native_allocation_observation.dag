@@ -195,8 +195,52 @@ fn case_line(c: AllocationCase) -> String {
   concat("case ", c.identity, if c.held { " held" } else { " not_held" }, " observed=", c.observed, "\n")
 }
 
+fn peak_block_target_elements() -> Int {
+  2000000
+}
+
+fn peak_block_bytes_per_element() -> Int {
+  8
+}
+
+fn peak_block_growth_floor_bytes(elements: Int) -> Int {
+  elements * peak_block_bytes_per_element() * 3 / 4
+}
+
+fn peak_ceiling_bytes() -> Int {
+  1099511627776
+}
+
+fn grow_block(current: std.types.List<Int>, target: Int) -> std.types.List<Int> {
+  if count(current) >= target { current } else { grow_block(current: concat(current, current), target: target) }
+}
+
+fn peak_resident_cases() -> std.types.List<AllocationCase> {
+  let before = observed_peak_resident_bytes()
+  let block = grow_block(current: [0], target: peak_block_target_elements()) |> map(x => x + 1)
+  let after = observed_peak_resident_bytes()
+  let touched = count(block)
+  let block_sum = block |> fold(init: 0, f: (a, e) => a + e)
+  let again = observed_peak_resident_bytes()
+  let growth = after - before
+  let growth_floor = peak_block_growth_floor_bytes(elements: peak_block_target_elements())
+  let ceiling = peak_ceiling_bytes()
+  [
+    AllocationCase {
+      identity: "peak_resident_grows_with_the_block_just_touched",
+      held: touched >= peak_block_target_elements() && block_sum == touched && growth >= growth_floor && after > 0 && after <= ceiling,
+      observed: concat(concat(concat(concat(concat(concat(concat("before_bytes=", to_string(value: before)), " after_bytes=", to_string(value: after)), " growth_bytes=", to_string(value: growth)), " growth_floor_bytes=", to_string(value: growth_floor)), " block_elements=", to_string(value: touched)), " block_sum=", to_string(value: block_sum)), " ceiling_bytes=", to_string(value: ceiling))
+    },
+    AllocationCase {
+      identity: "peak_resident_high_water_never_recedes",
+      held: again >= after && again <= ceiling,
+      observed: concat(concat("after_bytes=", to_string(value: after)), " later_bytes=", to_string(value: again))
+    }
+  ]
+}
+
 fn native_claim_report() -> std.compiler_entry.NativeClaimReport uses counter: AllocationCounter {
-  let cases = concat(allocation_cases(), dying_base_cases())
+  let cases = concat(concat(peak_resident_cases(), allocation_cases()), dying_base_cases())
   let failed = cases |> filter(c => !c.held) |> map(c => c.identity)
   let terminal = if (failed |> count) == 0 { std.compiler_entry.NativeClaimHeld } else { std.compiler_entry.NativeClaimNotHeld { reason: concat("not held: ", failed |> join(separator: ",")) } }
   let roster = concat("roster ", cases |> map(c => c.identity) |> join(separator: ","), "\n")

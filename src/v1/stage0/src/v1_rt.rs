@@ -2560,15 +2560,9 @@ pub fn observed_thread_cpu_nanos(_label: String) -> i64 {
         .saturating_add(ts.tv_nsec as i64)
 }
 
-/// THE ONE PEAK RESIDENT READER: this process's own high-water mark, in bytes; `None` is
-/// UNOBSERVABLE, never a count of zero.
-///
-/// Linux reads `/proc/self/status` VmHWM, NOT `getrusage(RUSAGE_SELF).ru_maxrss`: Linux seeds
-/// `ru_maxrss` at exec from the address space the exec replaced, so a child of a large parent
-/// reads the PARENT's peak (`gunbc.recurring_failure_mode
-/// a_child_peak_resident_inherits_the_predecessor_address_space`). VmHWM belongs to the new mm.
-/// macOS keeps `getrusage`, bytes there (extdeps.darwin.rusage); Linux reports kibibytes
-/// (extdeps.linux.rusage). Any other host is unmodeled and answers `None`: no unit is guessed.
+/// This process's own peak resident bytes; `None` is unobserved, never zero. Linux reads
+/// /proc/self/status VmHWM: ru_maxrss is seeded at exec from the replaced address space, so a
+/// child of a large parent would read the parent's peak. macOS keeps getrusage, bytes there.
 pub fn peak_resident_bytes_reading() -> Option<u64> {
     #[cfg(target_os = "linux")]
     {
@@ -2609,15 +2603,13 @@ fn peak_resident_getrusage_bytes() -> Option<u64> {
     Some(ru.ru_maxrss as u64)
 }
 
-/// THE EMITTED REALIZATION OF std.realization_measurement ObservePeakResidentAtSubject, reached
-/// by the bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes. An unreadable peak
-/// is a loud refusal, never a number: a fabricated reading would put a Measured space fact in
-/// the ledger that no host reported (gunbc.design_argument::fail_closed).
+/// Realization of std.realization_measurement observed_peak_resident_bytes. An unreadable peak is
+/// a refusal, never a number.
 pub fn observed_peak_resident_bytes() -> i64 {
     match peak_resident_bytes_reading() {
         Some(bytes) => match i64::try_from(bytes) {
             Ok(b) => b,
-            Err(_) => panic!("REFUSED: peak_resident_bytes_reading reported {bytes} bytes, above i64::MAX; a clamped figure would be a fabricated measurement"),
+            Err(_) => panic!("REFUSED: peak_resident_bytes_reading reported {} bytes, above i64::MAX; a clamped figure would be a fabricated measurement", bytes),
         },
         None => panic!("REFUSED: observed_peak_resident_bytes has no own-process peak reader on this host (Linux /proc/self/status VmHWM, macOS getrusage(RUSAGE_SELF).ru_maxrss); refusing to fabricate a resident-set reading"),
     }
