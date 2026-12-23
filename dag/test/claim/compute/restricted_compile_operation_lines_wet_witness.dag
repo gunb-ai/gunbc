@@ -122,20 +122,44 @@ fn w_emission_lines(identity_file: String, built: String) -> std.types.List<std.
   map(gunbc.compute.restricted_compile_units.restricted_compile_built_binary_commands(), line => map(line, w => if w == gunbc.compute.restricted_compile_units.restricted_compile_identity_file() { identity_file } else if w == gunbc.compute.restricted_compile_units.restricted_compile_built_gunbc() { built } else { w }))
 }
 
+type WEmitting {
+  ok: Bool
+  index: Int
+}
+
+fn w_emission_unit(stage: String, index: Int) -> std.types.NonEmptyStr {
+  join(["gunbc-rc-emission-wet-", match std.algebra.list_last(xs: split(s: stage, delimiter: "/")) { std.optional.Present { value: b } => b  std.optional.Absent => "unnamed" }, "-", to_string(value: index)], "") as std.types.NonEmptyStr
+}
+
+fn w_emit_line(stage: String, index: Int, argv: std.types.List<String>, emitted: String) -> Bool {
+  match extdeps.systemd.systemd_run.systemd_run_user_wait_file_streams_command(
+    unit: w_emission_unit(stage: stage, index: index),
+    properties: [
+      extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.StandardOutputProperty, value: concat("append:", emitted) as std.types.NonEmptyStr },
+      extdeps.systemd.systemd_run.NamedUnitSetting { property: extdeps.systemd.StandardErrorProperty, value: "journal" as std.types.NonEmptyStr },
+    ],
+    command_argv: argv,
+  ) {
+    extdeps.systemd.systemd_run.SystemdRunCommandRefused { cause: _ } => false
+    extdeps.systemd.systemd_run.SystemdRunCommandReady { command } => {
+      let words = extdeps.exec.command.argv_words(command: command)
+      match gunbc.compute.compute_exec.compute_exec(program: match words |> first { std.optional.Present { value: p } => p  std.optional.Absent => "" }, workdir: stage, args: words |> skip(n: 1)) {
+        gunbc.compute.compute_exec.ComputeExecOk { stdout: _, stderr: _ } => true
+        gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => false
+      }
+    }
+  }
+}
+
 fn w_emitted(stage: String, identity: String, built: String) -> String? {
   let identity_file = concat(stage, "/identity")
+  let emitted = concat(stage, "/emitted")
   let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: identity_file, content: identity)
-  if !wrote.success { none } else {
-    fold(w_emission_lines(identity_file: identity_file, built: built), init: std.optional.Present { value: "" }, f: (acc, argv) =>
-      match acc {
-        std.optional.Absent => none
-        std.optional.Present { value: printed } =>
-          match gunbc.compute.compute_exec.compute_exec(program: match argv |> first { std.optional.Present { value: p } => p  std.optional.Absent => "" }, workdir: stage, args: argv |> skip(n: 1)) {
-            gunbc.compute.compute_exec.ComputeExecOk { stdout, stderr: _ } => std.optional.Present { value: concat(printed, stdout) }
-            gunbc.compute.compute_exec.ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
-          }
-      })
-  }
+  let started = extdeps.filesystem.filesystem_io.Filesystem.Write(path: emitted, content: "")
+  let lines = w_emission_lines(identity_file: identity_file, built: built)
+  let ran = fold(lines, init: WEmitting { ok: wrote.success && started.success, index: 0 }, f: (acc, argv) => WEmitting { ok: acc.ok && w_emit_line(stage: stage, index: acc.index, argv: argv, emitted: emitted), index: acc.index + 1 })
+  let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: emitted)
+  if ran.ok && read.success { std.optional.Present { value: read.content } } else { none }
 }
 
 data w_compiler_bytes: String = "line one of the compiler\n0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  /not/the/frame\n42 /not/the/frame\nlast line, no newline"
