@@ -12,9 +12,9 @@ data qsd_param_spelling: String = "v2.test.qsd_provider.QsdParamType"
 fn qsd_read() -> v2.compiler.source_authority.DagSourceReadWitness {
   v2.compiler.source_authority.DagSourceReadWitness {
     source: extdeps.communication.medium.Medium { carried: qsd_source, fidelity: extdeps.communication.medium.Lossless },
-    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^qsd_subject_read, file_path: "src/v2/test/fixture/namespace_xl0/qsd_subject.dag" },
+    artifact: v2.std.artifact.Artifact { kind: v2.std.artifact.SourceFile, id: ^qsd_subject_read, file_path: "src/v2/test/qsd_subject.dag" },
     compilation_unit: ^qsd_subject_cu,
-    source_root: v2.std.cross_tree.import_model.DagTree
+    source_root: v2.std.cross_tree.import_model.V2Tree
   }
 }
 
@@ -24,57 +24,65 @@ fn qsd_normalized() -> v2.std.diagnostic.Outcome<std.algebra.FreeMonoid<v2.compi
   v2.compiler.program_assembly.module_roots_from_source_root_ingest(ingest: qsd_ingest, lm: v2.extdeps.languages.dag.dag_language_model())
 }
 
-fn qsd_spellings() -> std.algebra.FreeMonoid<String> {
+// ONE helper for all six cells. It never folds Rejected into an empty spelling
+// list: a rejected program answers exit_failure with the diagnostic reason lexemes,
+// an accepted program whose spellings miss the condition answers exit_failure with
+// the spellings the collector actually found. No dump function beside the cells.
+fn qsd_verdict(predicate: std.algebra.FreeMonoid<String> -> std.types.Bool) -> std.process.ProcessExit {
   match qsd_normalized() {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.Empty
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      std.process.exit_failure(reason: concat("rejected: ", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)))
     v2.std.diagnostic.Accepted { value: roots, diagnostics: _ } =>
       match v2.compiler.normalized_tree.normalized_tree_roots_to_nodes(roots: roots) {
-        std.algebra.Cons { head: root, tail: _ } =>
-          std.algebra.list_map(xs: v2.compiler.reference_site_collector.collect_module_reference_sites(root: root).sites, f: fn(s) { v2.std.qualified_name.qualified_name_to_dotted_string(qn: s.spelling) })
-        std.algebra.Empty => std.algebra.Empty
+        std.algebra.Cons { head: root, tail: _ } => {
+          let spellings = std.algebra.list_map(xs: v2.compiler.reference_site_collector.collect_module_reference_sites(root: root).sites, f: fn(s) { v2.std.qualified_name.qualified_name_to_dotted_string(qn: s.spelling) })
+          if predicate(spellings) {
+            std.process.ExitSuccess
+          } else {
+            std.process.exit_failure(reason: concat("sites: ", v2.std.text.string_join(fields: spellings, separator: ", ")))
+          }
+        }
+        std.algebra.Empty =>
+          if predicate(std.algebra.Empty) {
+            std.process.ExitSuccess
+          } else {
+            std.process.exit_failure(reason: "sites: ")
+          }
       }
   }
-}
-
-fn collector_sees(spelling: String) -> std.types.Bool {
-  std.algebra.count_where(xs: qsd_spellings(), predicate: fn(sp) { sp == spelling }) >= 1
 }
 
 data qsd_callee_spelling: String = "v2.test.qsd_provider.qsd_callee"
 
 data qsd_argument_spelling: String = "v2.test.qsd_provider.qsd_argument"
 
-fn qsd_has_exactly_one(needle: String) -> std.types.Bool {
-  std.algebra.count_where(xs: qsd_spellings(), predicate: fn(sp) { sp == needle }) == 1
-}
-
-test fn collector_sees_a_qualified_parameter_type_holds() -> std.types.Bool {
-  collector_sees(spelling: qsd_param_spelling)
-}
-
-test fn collector_sees_a_qualified_field_type_holds() -> std.types.Bool {
-  collector_sees(spelling: qsd_field_spelling)
-}
-
-test fn collector_sees_exactly_the_dotted_callee_site_holds() -> std.types.Bool {
-  qsd_has_exactly_one(needle: qsd_callee_spelling)
-}
-
-test fn collector_sees_exactly_the_call_argument_site_holds() -> std.types.Bool {
-  qsd_has_exactly_one(needle: qsd_argument_spelling)
-}
-
 data qsd_marked_spelling: String = "v2.test.qsd_provider.qsd_marked"
-
-test fn collector_sees_the_qualified_record_field_initializer_holds() -> std.types.Bool {
-  collector_sees(spelling: qsd_marked_spelling)
-}
 
 data qsd_token_spelling_fragment: String = "dag_token_"
 
-test fn collector_emits_no_token_spelling_sites_holds() -> std.types.Bool {
-  std.algebra.count_where(xs: qsd_spellings(), predicate: fn(sp) { std.algebra.string_contains(s: sp, pattern: qsd_token_spelling_fragment) }) == 0
-    && std.algebra.count_where(xs: qsd_spellings(), predicate: fn(sp) { !std.algebra.string_contains(s: sp, pattern: qsd_token_spelling_fragment) }) >= 1
+test fn collector_sees_a_qualified_parameter_type_holds() -> std.process.ProcessExit {
+  qsd_verdict(predicate: fn(xs) { std.algebra.count_where(xs: xs, predicate: fn(sp) { sp == qsd_param_spelling }) >= 1 })
 }
 
+test fn collector_sees_a_qualified_field_type_holds() -> std.process.ProcessExit {
+  qsd_verdict(predicate: fn(xs) { std.algebra.count_where(xs: xs, predicate: fn(sp) { sp == qsd_field_spelling }) >= 1 })
+}
 
+test fn collector_sees_exactly_the_dotted_callee_site_holds() -> std.process.ProcessExit {
+  qsd_verdict(predicate: fn(xs) { std.algebra.count_where(xs: xs, predicate: fn(sp) { sp == qsd_callee_spelling }) == 1 })
+}
+
+test fn collector_sees_exactly_the_call_argument_site_holds() -> std.process.ProcessExit {
+  qsd_verdict(predicate: fn(xs) { std.algebra.count_where(xs: xs, predicate: fn(sp) { sp == qsd_argument_spelling }) == 1 })
+}
+
+test fn collector_sees_the_qualified_record_field_initializer_holds() -> std.process.ProcessExit {
+  qsd_verdict(predicate: fn(xs) { std.algebra.count_where(xs: xs, predicate: fn(sp) { sp == qsd_marked_spelling }) >= 1 })
+}
+
+test fn collector_emits_no_token_spelling_sites_holds() -> std.process.ProcessExit {
+  qsd_verdict(predicate: fn(xs) {
+    std.algebra.count_where(xs: xs, predicate: fn(sp) { std.algebra.string_contains(s: sp, pattern: qsd_token_spelling_fragment) }) == 0
+      && std.algebra.count_where(xs: xs, predicate: fn(sp) { !std.algebra.string_contains(s: sp, pattern: qsd_token_spelling_fragment) }) >= 1
+  })
+}
