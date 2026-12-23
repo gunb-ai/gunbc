@@ -2288,7 +2288,7 @@ fn goals_counted(n: Int, one: String, many: String) -> String {
 
 fn goal_num(n: Int, title: String) -> std.markup.Fragment {
   gunbc.site.markup.el_attrs("span", [
-    std.markup.attr(name: "class", value: if n == 0 { join([goal_num_class, " ", gunbc.roadmap.roadmap_component.goal_zero_class], "") } else { goal_num_class }),
+    std.markup.attr(name: "class", value: if n == 0 { join([gunbc.roadmap.roadmap_component.goal_num_class, " ", gunbc.roadmap.roadmap_component.goal_zero_class], "") } else { gunbc.roadmap.roadmap_component.goal_num_class }),
     std.markup.attr(name: "title", value: title),
   ], [gunbc.site.markup.txt(to_string(value: n))])
 }
@@ -2328,14 +2328,14 @@ fn goal_day_text(day: Int) -> String {
 
 fn goal_pace_cells(row: gunbc.planning.ledger.GoalStanding, today: Int?) -> List<std.markup.Fragment> {
   match today {
-    Absent => [gunbc.site.markup.el_class("span", goal_num_class, []), gunbc.site.markup.el_class("span", gunbc.roadmap.roadmap_component.goal_weeks_class, [])]
+    Absent => [gunbc.site.markup.el_class("span", gunbc.roadmap.roadmap_component.goal_num_class, []), gunbc.site.markup.el_class("span", gunbc.roadmap.roadmap_component.goal_weeks_class, [])]
     Present { value: t } => {
       let pace = gunbc.planning.ledger.goal_pace(days: row.accepted_days, today: t)
       let peak = fold(pace.weeks, init: 1, f: (m, n) => if n > m { n } else { m })
       let last = match pace.last { Present { value: d } => join(["; last accepted ", goal_day_text(day: d)], "")  Absent => "" }
       [
         gunbc.site.markup.el_attrs("span", [
-          std.markup.attr(name: "class", value: if pace.last_30 == 0 { join([goal_num_class, " ", gunbc.roadmap.roadmap_component.goal_zero_class], "") } else { goal_num_class }),
+          std.markup.attr(name: "class", value: if pace.last_30 == 0 { join([gunbc.roadmap.roadmap_component.goal_num_class, " ", gunbc.roadmap.roadmap_component.goal_zero_class], "") } else { gunbc.roadmap.roadmap_component.goal_num_class }),
           std.markup.attr(name: "title", value: join(["accepted in the last 30 days", last], "")),
         ], [gunbc.site.markup.txt(if pace.last_30 == 0 { "0" } else { join(["+", to_string(value: pace.last_30)], "") })]),
         gunbc.site.markup.el_attrs("span", [std.markup.attr(name: "class", value: gunbc.roadmap.roadmap_component.goal_weeks_class), std.markup.attr(name: "title", value: join(["accepted per week, oldest first: ", join(map(pace.weeks, n => to_string(value: n)), " ")], ""))],
