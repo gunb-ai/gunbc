@@ -659,15 +659,14 @@ fn release_pair_deliver_under_lease(
             gunbc.live_deploy.desired.DesiredDeploymentFound { row: row } =>
               match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_self_image() {
                 gunbc.live_deploy.deployment_execution_lease.SelfImageUnobservable { cause: cause } =>
-                  std.process.exit_failure(reason: concat("pair-deliver: the outer's own process image could not be observed, so no mint token exists to name a private stage — no wrap is built, the continuation never runs unlocked (fail-closed): ", cause))
-                gunbc.live_deploy.deployment_execution_lease.SelfImageObserved { pid: pid, path: _, digest: _ } =>
+                  std.process.exit_failure(reason: concat("pair-deliver: the outer's own process image could not be observed — no wrap is built, the continuation never runs unlocked (fail-closed): ", cause))
+                gunbc.live_deploy.deployment_execution_lease.SelfImageObserved { pid: _, path: _, digest: _ } =>
                   match gunbc.live_deploy.deployment_execution_lease.deployment_execution_lease_bind(
                     lock_path: lock_path,
                     host_identity: instance.host_identity,
                     deployment_name: instance.deployment.name,
                     instance_id: instance.instance_id,
                     base_root: base_root,
-                    mint_token: pid,
                     allowed_base_root_owners: gunbc.live_deploy.spec.deployment_allowed_base_root_owners(spec: gunbc.live_deploy.desired.selected_deployment_spec(row: row)),
                   ) {
                     gunbc.live_deploy.deployment_execution_lease.BindRefused { cause: cause } =>
