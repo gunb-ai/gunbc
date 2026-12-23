@@ -16,6 +16,12 @@ data ndk_home_b_text: String = "module probe.n7dqb\n\ntype Twin { b: Int }\n"
 
 data ndk_home_unread_text: String = "module probe.n7dkbad\n\nfn broken( {\n"
 
+data ndk_opaque_site_referrer: String = "module probe.n7dk\n\nfn f(x: HostText) -> Int {\n  0\n}\n"
+
+data ndk_home_host_text: String = "module probe.n7dkhost\n\ntype HostText\n"
+
+data ndk_home_alias_text: String = "module probe.n7dkal\n\ntype A = B\n"
+
 fn ndk_last_segment_matches(qn: v2.std.qualified_name.QualifiedName, name: String) -> Bool {
   match qn {
     std.algebra.Empty => false
@@ -210,6 +216,48 @@ test fn ndk_list_alias_holds() -> Bool {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
       ndk_row_qualifies_to(head_result: v2.workflow.roster_import_sweep.roster_derived_head_row(head: "List", homes: ["std.types"], prepared: grammar, lex: v2.compiler.program_assembly.dag_prepared_lex()), want: "std.types.List")
+  }
+}
+
+test fn ndk_opaque_type_position_derives_holds() -> Bool {
+  match ndk_type_site_by_name(text: ndk_opaque_site_referrer, name: "HostText") {
+    std.optional.Absent => false
+    std.optional.Present { value: st } =>
+      match v2.compiler.program_assembly.dag_prepared_grammar() {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+          match v2.workflow.roster_import_sweep.roster_derived_head_for_site(site: st, head: "HostText", reads: [ndk_home_text_read(home: "probe.n7dkhost", file: "probe/n7dkhost.dag", text: ndk_home_host_text, prepared: grammar)]) {
+            v2.workflow.roster_import_sweep.DerivedRow { row: row } => ndk_row_to(row: row) == "probe.n7dkhost.HostText"
+            _ => false
+          }
+      }
+  }
+}
+
+test fn ndk_alias_target_not_derived_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+      match v2.workflow.roster_import_sweep.roster_derived_head_from_reads(head: "B", reads: [ndk_home_text_read(home: "probe.n7dkal", file: "probe/n7dkal.dag", text: ndk_home_alias_text, prepared: grammar)]) {
+        v2.workflow.roster_import_sweep.DerivedRefused { head: h, cause: c } =>
+          h == "B" &&
+            match c {
+              v2.workflow.roster_import_sweep.DerivedUnknown => true
+              _ => false
+            }
+        _ => false
+      }
+  }
+}
+
+test fn ndk_alias_name_derives_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+      match v2.workflow.roster_import_sweep.roster_derived_head_from_reads(head: "A", reads: [ndk_home_text_read(home: "probe.n7dkal", file: "probe/n7dkal.dag", text: ndk_home_alias_text, prepared: grammar)]) {
+        v2.workflow.roster_import_sweep.DerivedRow { row: row } => ndk_row_to(row: row) == "probe.n7dkal.A"
+        _ => false
+      }
   }
 }
 

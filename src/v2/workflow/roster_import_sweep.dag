@@ -4971,7 +4971,6 @@ fn roster_discriminant_head_row() -> RosterHeadRow {
 
 type DerivedKind
   = HitFn
-  | HitConstant
   | HitType
   | HitConstructor
 
@@ -5006,22 +5005,32 @@ fn roster_derived_type_member(b: v2.compiler.lexical_scope.ModuleRootBinding) ->
 }
 
 fn roster_derived_binding_hits(b: v2.compiler.lexical_scope.ModuleRootBinding, home: String, head: String) -> std.types.List<DerivedHit> {
+  let view = v2.std.type_binder.type_decl_view(target: b.declaration)
   if v2.std.node.symbol_lexeme(sym: b.name) == head {
     if v2.compiler.lexical_scope.declaration_names_value(declaration: b.declaration) {
       [DerivedHit { home: home, declaration: b.declaration, kind: HitFn }]
     } else {
-      match roster_derived_type_member(b: b) {
-        std.optional.Present { value: _ } => [DerivedHit { home: home, declaration: b.declaration, kind: HitType }]
-        std.optional.Absent => [DerivedHit { home: home, declaration: b.declaration, kind: HitConstant }]
+      match view {
+        v2.std.type_binder.OpaqueTypeDecl { binders: _ } => [DerivedHit { home: home, declaration: b.declaration, kind: HitType }]
+        _ => match roster_derived_type_member(b: b) {
+          std.optional.Present { value: _ } => [DerivedHit { home: home, declaration: b.declaration, kind: HitType }]
+          std.optional.Absent => []
+        }
       }
     }
   } else {
-    match roster_derived_type_member(b: b) {
-      std.optional.Absent => []
-      std.optional.Present { value: member } =>
+    match view {
+      v2.std.type_binder.PlainTypeDecl { member: member } =>
         std.algebra.fold_list(xs: v2.std.type_binder.declared_variant_names(member: member), empty: [], cons: fn(acc, id) {
           if v2.std.node.symbol_lexeme(sym: id) == head { std.algebra.list_snoc_item(xs: acc, item: DerivedHit { home: home, declaration: b.declaration, kind: HitConstructor }) } else { acc }
         })
+      v2.std.type_binder.GenericTypeDecl { binders: _, member: member } =>
+        std.algebra.fold_list(xs: v2.std.type_binder.declared_variant_names(member: member), empty: [], cons: fn(acc, id) {
+          if v2.std.node.symbol_lexeme(sym: id) == head { std.algebra.list_snoc_item(xs: acc, item: DerivedHit { home: home, declaration: b.declaration, kind: HitConstructor }) } else { acc }
+        })
+      v2.std.type_binder.TypeAlias { binders: _, aliased: _ } => []
+      v2.std.type_binder.OpaqueTypeDecl { binders: _ } => []
+      v2.std.type_binder.NotATypeDecl => []
     }
   }
 }
@@ -5040,8 +5049,8 @@ fn roster_derived_scan(reads: std.types.List<v2.compiler.module_file_read.HomeMo
 
 fn roster_derived_position_admits(kind: DerivedKind, position: std.occurrence_identity.ReferencePosition) -> Bool {
   match position {
-    std.occurrence_identity.TypeAnnotationPosition => match kind { HitType => true  HitConstructor => true  HitFn => false  HitConstant => false }
-    _ => match kind { HitFn => true  HitConstant => true  HitConstructor => true  HitType => false }
+    std.occurrence_identity.TypeAnnotationPosition => match kind { HitType => true  HitConstructor => false  HitFn => false }
+    _ => match kind { HitFn => true  HitConstructor => true  HitType => false }
   }
 }
 
@@ -5060,7 +5069,6 @@ fn roster_derived_kind_rank(kind: DerivedKind) -> Int {
     HitFn => 0
     HitType => 1
     HitConstructor => 2
-    HitConstant => 3
   }
 }
 
@@ -5086,7 +5094,6 @@ fn roster_derived_head_from_scan(head: String, scan: DerivedScan) -> DerivedHead
       std.optional.Present { value: hit } =>
         match hit.kind {
           HitFn => DerivedRow { row: RosterHeadRow { call: head, key: head, import_name: head, home: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: hit.home), labels: [], head: QualifyHead { to: concat(hit.home, ".", head), positional: std.algebra.list_map(xs: v2.compiler.lexical_scope.arrow_domain_binder_names(n: hit.declaration), f: fn(sym) { v2.std.node.symbol_lexeme(sym: sym) }), appended: [] } } }
-          HitConstant => DerivedRow { row: RosterHeadRow { call: head, key: head, import_name: head, home: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: hit.home), labels: [], head: QualifyHead { to: concat(hit.home, ".", head), positional: [], appended: [] } } }
           HitType => DerivedRow { row: RosterHeadRow { call: head, key: head, import_name: head, home: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: hit.home), labels: [], head: QualifyHead { to: concat(hit.home, ".", head), positional: [], appended: [] } } }
           HitConstructor => DerivedRow { row: RosterHeadRow { call: head, key: head, import_name: head, home: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: hit.home), labels: [], head: QualifyHead { to: concat(hit.home, ".", head), positional: [], appended: [] } } }
         }
