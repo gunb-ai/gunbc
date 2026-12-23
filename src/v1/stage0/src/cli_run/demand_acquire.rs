@@ -4383,33 +4383,51 @@ mod tests {
         );
     }
 
+    #[derive(Clone, Copy)]
     enum CensusAdmission {
         AdmittedUnder(&'static str, &'static str),
         RefusalNaming(&'static str, &'static str, &'static str, &'static str),
     }
 
-    fn census_walk_admission_rows() -> Vec<(CustomRootDuplicate, [&'static str; 3], CensusAdmission)>
-    {
+    fn census_walk_admission_rows() -> Vec<(
+        CustomRootDuplicate,
+        &'static [&'static str],
+        CensusAdmission,
+    )> {
         use CensusAdmission::{AdmittedUnder, RefusalNaming};
         use CustomRootDuplicate::{FirstRootWins, Refuse};
-        let orders: [&[&str; 3]; 6] = [
-            &["A", "B", "B"],
-            &["B", "A", "B"],
-            &["A", "B", "outside"],
-            &["B", "A", "outside"],
-            &["outside", "A", "B"],
-            &["outside", "B", "A"],
+        let refuse: [(&'static [&'static str], CensusAdmission); 6] = [
+            (&["A", "B"], AdmittedUnder("B", "p.dag")),
+            (&["B", "A"], AdmittedUnder("B", "p.dag")),
+            (
+                &["A", "B", "outside"],
+                RefusalNaming("B", "p.dag", "outside", "MODULE"),
+            ),
+            (
+                &["B", "A", "outside"],
+                RefusalNaming("B", "p.dag", "outside", "MODULE"),
+            ),
+            (
+                &["outside", "A", "B"],
+                RefusalNaming("B", "p.dag", "outside", "MODULE"),
+            ),
+            (
+                &["outside", "B", "A"],
+                RefusalNaming("B", "p.dag", "outside", "MODULE"),
+            ),
+        ];
+        let first_wins: [(&'static [&'static str], CensusAdmission); 6] = [
+            (&["A", "B"], AdmittedUnder("B", "p.dag")),
+            (&["B", "A"], AdmittedUnder("B", "p.dag")),
+            (&["A", "B", "outside"], AdmittedUnder("B", "p.dag")),
+            (&["B", "A", "outside"], AdmittedUnder("B", "p.dag")),
+            (&["outside", "A", "B"], AdmittedUnder("outside", "MODULE")),
+            (&["outside", "B", "A"], AdmittedUnder("outside", "MODULE")),
         ];
         let mut rows = Vec::new();
-        for policy in [Refuse, FirstRootWins] {
-            for order in orders {
-                let expectation = match (policy, order[0], order[1], order[2]) {
-                    (_, _, _, "B") => AdmittedUnder("B", "p.dag"),
-                    (Refuse, _, _, _) => RefusalNaming("B", "p.dag", "outside", "MODULE"),
-                    (FirstRootWins, "outside", _, _) => AdmittedUnder("outside", "MODULE"),
-                    (FirstRootWins, _, _, _) => AdmittedUnder("B", "p.dag"),
-                };
-                rows.push((policy, *order, expectation));
+        for (policy, table) in [(Refuse, &refuse[..]), (FirstRootWins, &first_wins[..])] {
+            for (order, expectation) in table {
+                rows.push((policy, *order, *expectation));
             }
         }
         rows
