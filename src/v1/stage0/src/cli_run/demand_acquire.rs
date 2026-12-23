@@ -343,6 +343,31 @@ pub(super) struct ResolvedEntry {
     pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 }
 
+/// `DemandAcquisition::resolve_together`'s answer. `blocked` is keyed by module name.
+pub(super) struct ResolvedTogether {
+    pub graph: Rc<v1_compiler_compile::ResolvedGraph>,
+    pub source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    pub blocked: std::collections::HashMap<String, String>,
+}
+
+fn extend_with_closures(
+    sources: &mut Vec<Rc<SourceFile>>,
+    names: &[String],
+    index: &MultiEntryIndex,
+) -> Result<(), String> {
+    let mut held: HashSet<String> = sources.iter().map(|s| s.path.clone()).collect();
+    for name in names {
+        let closure = super::entry_resolve::provider_closure_of(index, name)
+            .map_err(|e| format!("acquired provider {name}: {e:?}"))?;
+        for file in closure {
+            if held.insert(file.path.clone()) {
+                sources.push(file);
+            }
+        }
+    }
+    Ok(())
+}
+
 fn resolved_entry(
     sources: Vec<Rc<SourceFile>>,
     resolved: Rc<ResolvedPipelineResult>,
@@ -832,13 +857,111 @@ impl DemandAcquisition {
         source: &Rc<SourceFile>,
         options: Rc<CompilePipelineOptions>,
     ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
+        self.settle_together(module, source, &[], options)
+    }
+
+    /// `settle` with the closures of the layout modules `together` in the same compile.
+    fn settle_together(
+        &self,
+        module: &str,
+        source: &Rc<SourceFile>,
+        together: &[String],
+        options: Rc<CompilePipelineOptions>,
+    ) -> Result<(Vec<Rc<SourceFile>>, Rc<ResolvedPipelineResult>), ResolveFailure> {
         self.settle_with(
             module,
             source,
+            together,
             &options,
             |_| {},
             |sources, options| self.frontend.borrow_mut().compile(sources, options),
         )
+    }
+
+    /// One compile of every closure in `entries`, with each module whose own closure carries a
+    /// blocking diagnostic named beside the first such diagnostic. `Err` is a failure before any
+    /// module was typed, so it says nothing about which entry caused it.
+    pub(super) fn resolve_together(
+        &self,
+        entries: &[String],
+    ) -> Result<ResolvedTogether, EntryResolveRefusal> {
+        let mut read = Vec::new();
+        for entry in entries {
+            read.push(read_entry(entry)?);
+        }
+        let (module, source) = read.first().ok_or(EntryResolveRefusal::EntryMissing {
+            message: "no entry was named".to_string(),
+        })?;
+        let together: Vec<String> = read.iter().skip(1).map(|(name, _)| name.clone()).collect();
+        let (_, resolved) = self
+            .settle_together(
+                module,
+                source,
+                &together,
+                v1_compiler_compile::run_settle_compile_options(Rc::new(
+                    v1_compiler_infer::DeclarationScope::EveryDeclaration,
+                )),
+            )
+            .map_err(EntryResolveRefusal::from)?;
+        let Some(graph) = resolved.graph.clone() else {
+            return Err(EntryResolveRefusal::ClosureDiagnostics {
+                message: super::format_error_nodes(&resolved.diagnostics, &Rc::new(HashMap::new())),
+            });
+        };
+        let source_indices: Rc<HashMap<String, Rc<NewlineIndex>>> = Rc::new(
+            resolved
+                .source_indices
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+        );
+        let mut blocked: std::collections::HashMap<String, String> = Default::default();
+        let typed = graph
+            .diagnostics
+            .iter()
+            .filter(|d| is_interpreter_blocking_diagnostic(d.diagnostic.clone()));
+        for diagnostic in pre_typecheck_errors(&resolved, &graph).chain(typed) {
+            blocked
+                .entry(diagnostic.module_name.clone())
+                .or_insert_with(|| format_error_node(diagnostic, &source_indices));
+        }
+        let module_at: std::collections::HashMap<String, String> = self
+            .layout_admitted
+            .borrow()
+            .iter()
+            .map(|(name, path)| (path.clone(), name.clone()))
+            .collect();
+        let mut users: std::collections::HashMap<String, Vec<String>> = Default::default();
+        for edges in [&self.layout_edges, &self.layout_reference_edges] {
+            for (user, used) in edges.borrow().iter() {
+                if let Some(user) = module_at.get(user) {
+                    users.entry(used.clone()).or_default().push(user.clone());
+                }
+            }
+        }
+        for name in module_at.values() {
+            if let Some((ancestor, _)) = name.rsplit_once('.') {
+                users
+                    .entry(ancestor.to_string())
+                    .or_default()
+                    .push(name.clone());
+            }
+        }
+        let mut queue: VecDeque<String> = blocked.keys().cloned().collect();
+        while let Some(used) = queue.pop_front() {
+            let cause = blocked[&used].clone();
+            for user in users.get(&used).into_iter().flatten() {
+                if !blocked.contains_key(user) {
+                    blocked.insert(user.clone(), cause.clone());
+                    queue.push_back(user.clone());
+                }
+            }
+        }
+        Ok(ResolvedTogether {
+            graph,
+            source_indices,
+            blocked,
+        })
     }
 
     /// THE RUNNING-PROGRAM CLOSURE, AS THE COMPILER SUPPLIES IT
@@ -902,6 +1025,7 @@ impl DemandAcquisition {
         &self,
         module: &str,
         source: &Rc<SourceFile>,
+        together: &[String],
         options: &Rc<CompilePipelineOptions>,
         observe_authored: impl FnOnce(&[Rc<SourceFile>]),
         resolve: impl FnMut(&[Rc<SourceFile>], Rc<CompilePipelineOptions>) -> Rc<ResolvedPipelineResult>,
@@ -937,11 +1061,12 @@ impl DemandAcquisition {
             };
             resolve(files, options)
         };
-        let index = RefCell::new(self.build_demand_acquired_index(module, source, &[])?);
-        let sources = provider_closure_of(&index.borrow(), module)
+        let index = RefCell::new(self.build_demand_acquired_index(module, source, together)?);
+        let mut sources = provider_closure_of(&index.borrow(), module)
             .map_err(|e| format!("entry {module}: {e:?}"))?;
+        extend_with_closures(&mut sources, together, &index.borrow())?;
         observe_authored(&sources);
-        let providers = RefCell::new(Vec::new());
+        let providers = RefCell::new(together.to_vec());
         let pool = |name: &str| {
             if index.borrow().source_files.contains_key(name) {
                 return PoolAnswer::Holds;
@@ -966,15 +1091,7 @@ impl DemandAcquisition {
             let fresh = self.build_demand_acquired_index(module, source, &providers)?;
             let mut sources = provider_closure_of(&fresh, module)
                 .map_err(|e| format!("entry {module}: {e:?}"))?;
-            for name in providers.iter() {
-                let closure = provider_closure_of(&fresh, name)
-                    .map_err(|e| format!("acquired provider {name}: {e:?}"))?;
-                for file in closure {
-                    if !sources.iter().any(|s| s.path == file.path) {
-                        sources.push(file);
-                    }
-                }
-            }
+            extend_with_closures(&mut sources, &providers, &fresh)?;
             // In-index provider steps can precede a later layout extension.
             for file in previous {
                 if !sources.iter().any(|s| s.path == file.path) {
@@ -1917,6 +2034,46 @@ mod tests {
     /// still bind `import test.scoped_identity.imported` to `imported.dag` in the
     /// same temp tree (`scoped_declaration_identity_follows_the_selected_function_node`).
     #[test]
+    fn a_group_blocks_only_the_modules_that_reach_the_broken_one() {
+        let dir = fixture_dir();
+        let write = |name: &str, body: &str| {
+            let path = dir.join(format!("{name}.dag"));
+            std::fs::write(&path, body).unwrap();
+            path.to_string_lossy().into_owned()
+        };
+        let entries = [
+            write(
+                "together_sound",
+                "module fx.together.sound\n\nfn one() -> Int { 1 }\n",
+            ),
+            write(
+                "together_broken",
+                "module fx.together.broken\n\nfn two() -> Int { no_such_function() }\n",
+            ),
+            write(
+                "together_user",
+                "module fx.together.user\n\nfn three() -> Int { fx.together.broken.two() }\n",
+            ),
+        ];
+        let roots = vec![dir.to_string_lossy().into_owned()];
+        let acquisition =
+            DemandAcquisition::for_entry(&roots, CustomRootDuplicate::Refuse).unwrap();
+        let resolved = acquisition
+            .resolve_together(&entries)
+            .unwrap_or_else(|e| panic!("{}", e.message()));
+        let mut blocked: Vec<&str> = resolved.blocked.keys().map(String::as_str).collect();
+        blocked.sort();
+        assert_eq!(
+            blocked,
+            ["fx.together.broken", "fx.together.user"],
+            "{:?}",
+            acquisition.layout_reference_edges.borrow()
+        );
+        assert_eq!(resolved.graph.modules.len(), 3);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn custom_source_root_acquires_an_imported_sibling() {
         let dir = fixture_dir();
         let (root, entry) = write_identity_fixture(&dir);
@@ -2436,6 +2593,7 @@ mod tests {
             .settle_with(
                 "probe",
                 &source,
+                &[],
                 &options,
                 |_| {},
                 |files, options| {

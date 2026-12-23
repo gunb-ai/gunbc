@@ -2218,8 +2218,12 @@ pub fn repeated_direct_call_subject(roots: &[String]) -> Result<Vec<String>, Str
     Ok(files)
 }
 
-/// Resolve each of `subject` that no earlier closure already covered, and hand `judge` the context
-/// with the modules it has not seen.
+/// How many files one compile starts from. A group that fails before typing is halved, so the size
+/// moves cost and never the answer.
+const MODULES_JUDGED_TOGETHER: usize = 256;
+
+/// Compile `subject` in groups and hand `judge` each group's context with the modules no earlier
+/// group judged. Shared dependencies are typed once per group.
 pub fn judge_each_module_once(
     roots: &[String],
     subject: &[String],
@@ -2231,46 +2235,75 @@ pub fn judge_each_module_once(
     )?;
     let wanted: HashSet<&str> = subject.iter().map(String::as_str).collect();
     let mut judged: HashSet<String> = HashSet::new();
-    let mut blocked = Vec::new();
-    for file in subject {
-        if judged.contains(file) {
+    let mut blocked: BTreeMap<String, String> = BTreeMap::new();
+    let mut groups: Vec<Vec<String>> = subject
+        .chunks(MODULES_JUDGED_TOGETHER)
+        .rev()
+        .map(<[String]>::to_vec)
+        .collect();
+    while let Some(mut group) = groups.pop() {
+        group.retain(|f| !judged.contains(f) && !blocked.contains_key(f));
+        if group.is_empty() {
             continue;
         }
-        let entry = match acquisition.resolve_path(file, &[] as &[String]) {
-            Ok(entry) => entry,
-            Err(refusal) => {
+        let entries: Vec<String> = group
+            .iter()
+            .map(|f| workspace_root().join(f).to_string_lossy().into_owned())
+            .collect();
+        let resolved = match acquisition.resolve_together(&entries) {
+            Ok(resolved) => resolved,
+            Err(refusal) if group.len() == 1 => {
                 let cause = refusal.message().lines().next().unwrap_or_default();
-                blocked.push((file.clone(), cause.to_string()));
+                blocked.insert(group.remove(0), cause.to_string());
+                continue;
+            }
+            Err(_) => {
+                let rest = group.split_off(group.len() / 2);
+                groups.push(rest);
+                groups.push(group);
                 continue;
             }
         };
-        let graph = entry.graph;
-        let source_indices = entry.source_indices;
-        let fresh: HashSet<String> = graph
-            .modules
-            .iter()
-            .map(|m| workspace_relative_repo_path(&m.module.span.file))
-            .filter(|f| wanted.contains(f.as_str()) && !judged.contains(f))
-            .collect();
+        let mut fresh: HashSet<String> = HashSet::new();
+        for module in resolved.graph.modules.iter() {
+            let file = workspace_relative_repo_path(&module.module.span.file);
+            if !wanted.contains(file.as_str()) || judged.contains(&file) {
+                continue;
+            }
+            match resolved.blocked.get(&module.module.name) {
+                Some(cause) => {
+                    let cause = cause.lines().next().unwrap_or_default();
+                    blocked.insert(file, cause.to_string());
+                }
+                None => {
+                    fresh.insert(file);
+                }
+            }
+        }
         let ctx = v1_interpreter::InterpContext::new(
-            &graph,
-            source_indices,
+            &resolved.graph,
+            resolved.source_indices,
             v1_interpreter::ExecutionMode::Hermetic,
         );
         judge(&ctx, &|f| fresh.contains(&workspace_relative_repo_path(f)));
         judged.extend(fresh);
         eprintln!(
-            "[judge-each-module-once] judged={} blocked={} of={}",
+            "[judge-each-module-once] judged={} blocked={} of={} typed_here={}",
             judged.len(),
             blocked.len(),
-            subject.len()
+            subject.len(),
+            resolved.graph.modules.len()
         );
     }
-    blocked.retain(|(file, _)| !judged.contains(file));
+    let unattempted = subject
+        .iter()
+        .filter(|f| !judged.contains(*f) && !blocked.contains_key(*f))
+        .cloned()
+        .collect();
     Ok(ModuleCoverage {
         judged: judged.len(),
-        blocked,
-        unattempted: Vec::new(),
+        blocked: blocked.into_iter().collect(),
+        unattempted,
     })
 }
 
