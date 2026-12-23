@@ -4,41 +4,22 @@
 use self::ConstructorRoster::*;
 use self::NodeLookupStatus::*;
 use self::PatternSubject::*;
-pub use crate::std_decl_ref::declaration_ref_eq;
 pub use crate::std_occurrence_identity::NodeOccurrenceIdentity;
-use crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic;
-pub use crate::std_primitive_projection::{never_type_declaration, never_type_qualified_path};
-pub use crate::std_syntax::LiteralValue;
-use crate::std_syntax::LiteralValue::{LitBool, LitNull};
+use crate::std_occurrence_identity::NodeOccurrenceIdentity::*;
 pub use crate::std_types::SourceSpan;
-pub use crate::v1_compiler_infer_env::{
-    declaration_node_of_ref, declaration_ref_of_declaration_node, declaration_ref_of_type_node,
-    lookup_type_by_name, lookup_type_for, node_with_children, settled_type,
-    substitute_type_slots_scoped, symbol_index_lookup, TypeEnv,
-};
-pub use crate::v1_compiler_infer_resolve::{is_user_generic_use_site, resolve_generic_use_decl};
-pub use crate::v1_compiler_infer_types::{
-    child_type_node, declaration_is_std_optional, extract_optional_inner_node,
-    kernel_container_carrier,
-};
+pub use crate::v1_compiler_infer_env::TypeEnv;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::Cardinality::{CardOptional, Required};
-use crate::v1_std_core::CompilerDiagnostic::{FieldNotFound, NonExhaustiveMatch, VariantNotFound};
-use crate::v1_std_core::Connective::{Disj, NoConnective};
-use crate::v1_std_core::DeclarationMarker::Unmarked;
-use crate::v1_std_core::ExprData::NoExprData;
-use crate::v1_std_core::InferredNode::{CompilerError, Resolved, TypeVariable};
-use crate::v1_std_core::MatchPattern::{Bind, LitPattern, VariantPattern, Wildcard};
-pub use crate::v1_std_core::ParsedModuleItemKind;
+use crate::v1_std_core::CompilerDiagnostic::*;
+use crate::v1_std_core::Connective::*;
+use crate::v1_std_core::DeclarationMarker::*;
+use crate::v1_std_core::ExprData::*;
+use crate::v1_std_core::InferredNode::*;
+use crate::v1_std_core::MatchPattern::*;
 use crate::v1_std_core::ParsedModuleItemKind::*;
 pub use crate::v1_std_core::{
-    arm_pattern, authored_name_at, error_type, field_binding_name_at, field_binding_pattern,
-    find_child_named, generic_param_name_at, is_compiler_error, kernel_span, make_error_node,
-    match_pattern_is_irrefutable, no_span, none_type, qualified_last_segment,
-    resolved_node_is_kernel_identity_for_name, with_optional_cardinality, Cardinality,
     CompilerDiagnostic, Connective, DeclarationMarker, ErrorNode, ExprData, InferredNode,
-    MatchPattern, NewlineIndex, Node,
+    MatchPattern, NewlineIndex, Node, ParsedModuleItemKind,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -397,7 +378,8 @@ pub fn expand_scrut_type_for_variant_lookup(
             );
             let is_disj = (scrut_node.connective.clone() == Connective::Disj);
             let is_witness = is_witness_type_name(name);
-            let is_optional = (scrut_node.return_cardinality.clone() == Cardinality::CardOptional);
+            let is_optional = (scrut_node.return_cardinality.clone()
+                == crate::v1_std_core::Cardinality::CardOptional);
             if ((is_optional.clone() || is_disj.clone()) || is_witness.clone()) {
                 break scrut_node.clone();
             } else {
@@ -425,17 +407,17 @@ pub fn is_witness_type_name(name: String) -> bool {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NodeLookupResult {
     pub status: Rc<NodeLookupStatus>,
-    pub diagnostics: Rc<Vec<Rc<ErrorNode>>>,
+    pub diagnostics: Rc<Vec<Rc<crate::v1_std_core::ErrorNode>>>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum NodeLookupStatus {
-    LookupResolved { node: Rc<Node> },
+    LookupResolved { node: Rc<crate::v1_std_core::Node> },
     LookupFailed,
 }
 impl NodeLookupStatus {
-    pub fn node(&self) -> Rc<Node> {
+    pub fn node(&self) -> Rc<crate::v1_std_core::Node> {
         match self {
             NodeLookupStatus::LookupResolved { node: __val, .. } => __val.clone(),
             NodeLookupStatus::LookupFailed => panic!("no node on unit variant"),
@@ -446,8 +428,12 @@ impl NodeLookupStatus {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum PatternSubject {
-    PatternResolved { node: Rc<Node> },
-    PatternDynamic { span: Rc<SourceSpan> },
+    PatternResolved {
+        node: Rc<crate::v1_std_core::Node>,
+    },
+    PatternDynamic {
+        span: Rc<crate::std_types::SourceSpan>,
+    },
     PatternLookupBlocked,
 }
 
@@ -461,7 +447,7 @@ pub fn is_type_variable(inferred: Rc<InferredNode>) -> bool {
 pub fn synthesize_optional_present_variant(scrut: Rc<Node>) -> Rc<Node> {
     {
         let inner = crate::v1_compiler_infer_types::extract_optional_inner_node(scrut.clone());
-        let value_field = Rc::new(Node {
+        let value_field = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: "value".to_string(),
@@ -473,7 +459,7 @@ pub fn synthesize_optional_present_variant(scrut: Rc<Node>) -> Rc<Node> {
             inferred: Some(Rc::new(InferredNode::Resolved {
                 node: inner.clone(),
             })),
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             transport: std::option::Option::None,
@@ -487,7 +473,7 @@ pub fn synthesize_optional_present_variant(scrut: Rc<Node>) -> Rc<Node> {
             declaration: std::option::Option::None,
             expr_data: Rc::new(ExprData::NoExprData),
         });
-        let present_node = Rc::new(Node {
+        let present_node = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: "Present".to_string(),
@@ -497,7 +483,7 @@ pub fn synthesize_optional_present_variant(scrut: Rc<Node>) -> Rc<Node> {
             connective: Connective::NoConnective,
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             transport: std::option::Option::None,
@@ -519,9 +505,9 @@ pub fn synthesize_witness_holds_variant(scrut: Rc<Node>) -> Rc<Node> {
     {
         let inner = match scrut.children.clone().first().cloned() {
             Some(child) => crate::v1_compiler_infer_types::child_type_node(child.clone()),
-            std::option::Option::None => error_type(),
+            std::option::Option::None => crate::v1_std_core::error_type(),
         };
-        let value_field = Rc::new(Node {
+        let value_field = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: "value".to_string(),
@@ -533,7 +519,7 @@ pub fn synthesize_witness_holds_variant(scrut: Rc<Node>) -> Rc<Node> {
             inferred: Some(Rc::new(InferredNode::Resolved {
                 node: inner.clone(),
             })),
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             transport: std::option::Option::None,
@@ -547,7 +533,7 @@ pub fn synthesize_witness_holds_variant(scrut: Rc<Node>) -> Rc<Node> {
             declaration: std::option::Option::None,
             expr_data: Rc::new(ExprData::NoExprData),
         });
-        Rc::new(Node {
+        Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: "Holds".to_string(),
@@ -557,7 +543,7 @@ pub fn synthesize_witness_holds_variant(scrut: Rc<Node>) -> Rc<Node> {
             connective: Connective::NoConnective,
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             transport: std::option::Option::None,
@@ -576,7 +562,7 @@ pub fn synthesize_witness_holds_variant(scrut: Rc<Node>) -> Rc<Node> {
 
 pub fn synthesize_witness_violates_variant(scrut: Rc<Node>) -> Rc<Node> {
     {
-        let diagnostic_type = Rc::new(Node {
+        let diagnostic_type = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: "Diagnostic".to_string(),
@@ -586,7 +572,7 @@ pub fn synthesize_witness_violates_variant(scrut: Rc<Node>) -> Rc<Node> {
             connective: Connective::NoConnective,
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             transport: std::option::Option::None,
@@ -600,7 +586,7 @@ pub fn synthesize_witness_violates_variant(scrut: Rc<Node>) -> Rc<Node> {
             declaration: std::option::Option::None,
             expr_data: Rc::new(ExprData::NoExprData),
         });
-        let diagnostic_field = Rc::new(Node {
+        let diagnostic_field = Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: "diagnostic".to_string(),
@@ -612,7 +598,7 @@ pub fn synthesize_witness_violates_variant(scrut: Rc<Node>) -> Rc<Node> {
             inferred: Some(Rc::new(InferredNode::Resolved {
                 node: diagnostic_type.clone(),
             })),
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             transport: std::option::Option::None,
@@ -626,7 +612,7 @@ pub fn synthesize_witness_violates_variant(scrut: Rc<Node>) -> Rc<Node> {
             declaration: std::option::Option::None,
             expr_data: Rc::new(ExprData::NoExprData),
         });
-        Rc::new(Node {
+        Rc::new(crate::v1_std_core::Node {
             ident: std::option::Option::None,
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: "Violates".to_string(),
@@ -636,7 +622,7 @@ pub fn synthesize_witness_violates_variant(scrut: Rc<Node>) -> Rc<Node> {
             connective: Connective::NoConnective,
             params: Rc::new(vec![]),
             inferred: std::option::Option::None,
-            return_cardinality: Cardinality::Required,
+            return_cardinality: crate::v1_std_core::Cardinality::Required,
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
             transport: std::option::Option::None,
@@ -726,9 +712,11 @@ pub fn pattern_binding_type(subject: Rc<PatternSubject>) -> Rc<Node> {
             ..
         } => resolved.clone(),
         crate::v1_compiler_infer_patterns::PatternSubject::PatternDynamic { span: _, .. } => {
-            error_type()
+            crate::v1_std_core::error_type()
         }
-        crate::v1_compiler_infer_patterns::PatternSubject::PatternLookupBlocked => error_type(),
+        crate::v1_compiler_infer_patterns::PatternSubject::PatternLookupBlocked => {
+            crate::v1_std_core::error_type()
+        }
     }
 }
 
@@ -784,7 +772,9 @@ pub fn variant_not_found_result(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<NodeLookupResult> {
     {
-        let scrut_label = if (scrut.return_cardinality.clone() == Cardinality::CardOptional) {
+        let scrut_label = if (scrut.return_cardinality.clone()
+            == crate::v1_std_core::Cardinality::CardOptional)
+        {
             v1_rt::concat(
                 crate::v1_std_core::authored_name_at(source_indices.clone(), scrut.clone()),
                 "?".to_string(),
@@ -813,7 +803,7 @@ pub fn qualified_head_identity_agrees(
         let expanded = expand_scrut_type_for_variant_lookup(scrut_node.clone(), env.clone());
         let leaf = crate::v1_std_core::qualified_last_segment(variant_name);
         let optional_sugar_repair = (((expanded.return_cardinality.clone()
-            == Cardinality::CardOptional)
+            == crate::v1_std_core::Cardinality::CardOptional)
             && constructor_owner_is_std_optional(resolved.clone(), env.clone()))
             && ((leaf.clone() == "Present".to_string()) || (leaf.clone() == "Absent".to_string())));
         if optional_sugar_repair.clone() {
@@ -845,7 +835,8 @@ pub fn qualified_head_identity_agrees(
                         }
                     };
                     if (direct.clone()
-                        || (scrut_node.return_cardinality.clone() == Cardinality::CardOptional))
+                        || (scrut_node.return_cardinality.clone()
+                            == crate::v1_std_core::Cardinality::CardOptional))
                     {
                         direct.clone()
                     } else {
@@ -950,7 +941,7 @@ pub fn lookup_variant_in_type(
                                             env.clone(),
                                         );
                                         if ((expanded_scrut.return_cardinality.clone()
-                                            == Cardinality::CardOptional)
+                                            == crate::v1_std_core::Cardinality::CardOptional)
                                             && !scrutinee_is_std_optional_identity(
                                                 expanded_scrut.clone(),
                                                 env.clone(),
@@ -977,7 +968,9 @@ pub fn lookup_variant_in_type(
                                                 )
                                                     == "Absent".to_string()))
                                                 {
-                                                    node_lookup_resolved(none_type())
+                                                    node_lookup_resolved(
+                                                        crate::v1_std_core::none_type(),
+                                                    )
                                                 } else {
                                                     variant_not_found_result(
                                                         expanded_scrut.clone(),
@@ -1053,8 +1046,8 @@ pub fn lookup_variant_in_type(
                 {
                     let scrut_node =
                         expand_scrut_type_for_variant_lookup(scrut_node.clone(), env.clone());
-                    let scrut_opt =
-                        (scrut_node.return_cardinality.clone() == Cardinality::CardOptional);
+                    let scrut_opt = (scrut_node.return_cardinality.clone()
+                        == crate::v1_std_core::Cardinality::CardOptional);
                     if (((scrut_node.connective.clone() == Connective::NoConnective)
                         && ((scrut_node.children.clone().len() as i64) == 0))
                         && (scrut_opt.clone() == false))
@@ -1083,7 +1076,7 @@ pub fn lookup_variant_in_type(
                                 if (optional_cardinality_subject.clone()
                                     && (variant_name.clone() == "Absent".to_string()))
                                 {
-                                    node_lookup_resolved(none_type())
+                                    node_lookup_resolved(crate::v1_std_core::none_type())
                                 } else {
                                     if (witness_subject.clone()
                                         && (variant_name.clone() == "Holds".to_string()))
@@ -1144,7 +1137,9 @@ pub fn lookup_variant_in_type(
                                                             && (variant_name.clone()
                                                                 == "Absent".to_string()))
                                                         {
-                                                            node_lookup_resolved(none_type())
+                                                            node_lookup_resolved(
+                                                                crate::v1_std_core::none_type(),
+                                                            )
                                                         } else {
                                                             variant_not_found_result(
                                                                 scrut_node.clone(),
@@ -1290,7 +1285,7 @@ impl ConstructorRoster {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ConstructorField {
     pub name: String,
-    pub type_node: Rc<Node>,
+    pub type_node: Rc<crate::v1_std_core::Node>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1300,7 +1295,8 @@ pub struct PatternWitnessRow {
 
 pub fn resolve_scrutinee_type(type_node: Rc<Node>, env: Rc<TypeEnv>) -> Rc<Node> {
     {
-        let scrut_is_optional = (type_node.return_cardinality.clone() == Cardinality::CardOptional);
+        let scrut_is_optional =
+            (type_node.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional);
         let has_structure = (type_node.connective.clone() != Connective::NoConnective);
         let resolved_raw = if has_structure.clone() {
             type_node.clone()
@@ -1323,7 +1319,7 @@ pub fn constructor_roster_for(type_node: Rc<Node>, env: Rc<TypeEnv>) -> Rc<Const
         let resolved = resolve_scrutinee_type(type_node, env.clone());
         let is_coproduct = (resolved.connective.clone() == Connective::Disj);
         let resolved_is_optional =
-            (resolved.return_cardinality.clone() == Cardinality::CardOptional);
+            (resolved.return_cardinality.clone() == crate::v1_std_core::Cardinality::CardOptional);
         let resolved_is_witness = (is_witness_type_name(crate::v1_std_core::authored_name_at(
             env.source_indices.clone(),
             resolved.clone(),
@@ -1395,16 +1391,20 @@ pub fn node_names_never_declaration(n: Rc<Node>, env: Rc<TypeEnv>) -> bool {
         env.source_indices.clone(),
         env.clone(),
     ) {
-        Some(d) => crate::std_decl_ref::declaration_ref_eq(d.clone(), never_type_declaration()),
+        Some(d) => crate::std_decl_ref::declaration_ref_eq(
+            d.clone(),
+            crate::std_primitive_projection::never_type_declaration(),
+        ),
         std::option::Option::None => {
             match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
                 n.clone(),
                 env.source_indices.clone(),
                 env.clone(),
             ) {
-                Some(d) => {
-                    crate::std_decl_ref::declaration_ref_eq(d.clone(), never_type_declaration())
-                }
+                Some(d) => crate::std_decl_ref::declaration_ref_eq(
+                    d.clone(),
+                    crate::std_primitive_projection::never_type_declaration(),
+                ),
                 std::option::Option::None => false,
             }
         }
@@ -1480,14 +1480,14 @@ pub fn constructor_fields(
     }
 }
 
-pub fn pattern_row_head(row: Rc<Vec<Rc<MatchPattern>>>) -> Rc<MatchPattern> {
+pub fn pattern_row_head(row: Rc<Vec<Rc<crate::v1_std_core::MatchPattern>>>) -> Rc<MatchPattern> {
     match row.clone().first().cloned() {
         Some(p) => p.clone(),
         std::option::Option::None => Rc::new(MatchPattern::Wildcard),
     }
 }
 
-pub fn pattern_row_is_irrefutable(row: Rc<Vec<Rc<MatchPattern>>>) -> bool {
+pub fn pattern_row_is_irrefutable(row: Rc<Vec<Rc<crate::v1_std_core::MatchPattern>>>) -> bool {
     crate::v1_std_core::match_pattern_is_irrefutable(pattern_row_head(row))
 }
 
@@ -1538,11 +1538,11 @@ pub fn field_binding_pattern_for(
 }
 
 pub fn specialize_pattern_row(
-    row: Rc<Vec<Rc<MatchPattern>>>,
+    row: Rc<Vec<Rc<crate::v1_std_core::MatchPattern>>>,
     ctor: String,
     fields: Rc<Vec<Rc<ConstructorField>>>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> Rc<Vec<Rc<Vec<Rc<MatchPattern>>>>> {
+) -> Rc<Vec<Rc<Vec<Rc<crate::v1_std_core::MatchPattern>>>>> {
     {
         let head = pattern_row_head(row.clone());
         let rest = Rc::new(v1_rt::list_skip(&row.clone(), 1));
@@ -1650,7 +1650,7 @@ pub fn render_constructor_witness(
 }
 
 pub fn constructor_appears_at_row_head(
-    rows: Rc<Vec<Rc<Vec<Rc<MatchPattern>>>>>,
+    rows: Rc<Vec<Rc<Vec<Rc<crate::v1_std_core::MatchPattern>>>>>,
     ctor: String,
 ) -> bool {
     {
@@ -1666,8 +1666,8 @@ pub fn constructor_appears_at_row_head(
 }
 
 pub fn default_pattern_rows(
-    rows: Rc<Vec<Rc<Vec<Rc<MatchPattern>>>>>,
-) -> Rc<Vec<Rc<Vec<Rc<MatchPattern>>>>> {
+    rows: Rc<Vec<Rc<Vec<Rc<crate::v1_std_core::MatchPattern>>>>>,
+) -> Rc<Vec<Rc<Vec<Rc<crate::v1_std_core::MatchPattern>>>>> {
     Rc::new({
         let mut __result = Vec::new();
         for r in Rc::new({
@@ -1689,7 +1689,7 @@ pub fn default_pattern_rows(
 }
 
 pub fn exhaustiveness_witnesses(
-    rows: Rc<Vec<Rc<Vec<Rc<MatchPattern>>>>>,
+    rows: Rc<Vec<Rc<Vec<Rc<crate::v1_std_core::MatchPattern>>>>>,
     columns: Rc<Vec<Rc<Node>>>,
     env: Rc<TypeEnv>,
     module_name: String,
