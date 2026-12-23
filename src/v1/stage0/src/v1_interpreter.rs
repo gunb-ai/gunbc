@@ -13730,8 +13730,7 @@ fn eval_pure_named_call(
 ) -> InterpResult<Value> {
     // A derived producer is admitted at its admitted call sites only; from any other site the
     // call neither serves nor stores, exactly as if the producer were not admitted at all.
-    let share_site =
-        cross_claim_site_admitted(fn_node, call_node) && func_name == "prepare_grammar";
+    let share_site = cross_claim_site_admitted(fn_node, call_node);
     let net_only = share_site && cross_claim_site_is_net_only(call_node);
     if share_site && !net_only {
         if let Some(v) = try_cross_claim_pure_memo(ctx, fn_node, args) {
