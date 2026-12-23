@@ -1,5 +1,7 @@
 # Resolve/reconcile orchestration de-fork
 
+**Superseded 2026-12-22** by `gunbc.design_ruling::seed_code_is_deleted_before_it_is_ported_2026_12_22`: this orchestration is deleted with the seed by the piece `seed-loader-and-caches-deleted`, not moved into `.dag`. No phase below is to be started. The document remains only because the workspace-root and repo-grant scaffolds cite its interim receipt; the piece `seed-scaffolds-with-a-model-deleted` deletes it with them.
+
 **Goal:** move hand-authored `cli_run.rs` orchestration onto existing `.dag` authorities. **Method:** shared closure computation, one cache interface with distinct localities, and measured batch de-duplication. **Validation:** identical admitted closure, no recursive bootstrap dependency/extra full-corpus resolve, correct cache hits/misses and no reconciliation cost regression. This is scoped design, not implementation evidence; cutover requires operator sign-off.
 
 ## Scope

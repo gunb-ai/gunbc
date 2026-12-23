@@ -182,7 +182,7 @@ fn type_declaration_rows(
   kinds: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeKind>,
   modifiers: std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeModifiers>
 ) -> std.algebra.FreeMonoid<TypeDeclRow> {
-  let members = fold(v2.compiler.emit_produced.module_bodies_in_tree(node: root, acc: []), init: [], f: fn(acc, b) {
+  let members: std.types.List<v2.std.node.Edge> = fold(v2.compiler.emit_produced.module_bodies_in_tree(node: root, acc: []), init: [], f: fn(acc, b) {
     concat(acc, v2.compiler.emit_produced.module_body_member_edges(body: b))
   })
   std.algebra.fold_list(xs: members, empty: std.algebra.Empty, cons: fn(acc, edge) {
@@ -354,7 +354,7 @@ fn as_walk(
 }
 
 fn as_site_rows(module: String, root: v2.std.node.Node, typing: AsTyping, index: v2.std.symbol_index.SymbolIndex) -> std.algebra.FreeMonoid<AsSiteRow> {
-  let members = fold(v2.compiler.emit_produced.module_bodies_in_tree(node: root, acc: []), init: [], f: fn(acc, b) {
+  let members: std.types.List<v2.std.node.Edge> = fold(v2.compiler.emit_produced.module_bodies_in_tree(node: root, acc: []), init: [], f: fn(acc, b) {
     concat(acc, v2.compiler.emit_produced.module_body_member_edges(body: b))
   })
   std.algebra.fold_list(xs: members, empty: std.algebra.Empty, cons: fn(acc, edge) {
@@ -387,7 +387,8 @@ fn as_arrow_return(arrow: v2.std.node.Node) -> TypeRefText {
 }
 
 fn module_referenced_paths(root: v2.std.node.Node) -> Map<String, Bool> {
-  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: root), empty: empty_map(), cons: fn(acc, n) {
+  let initial_bool: Map<String, Bool> = empty_map()
+  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: root), empty: initial_bool, cons: fn(acc, n) {
     match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
       std.optional.Present { value: qn } => map_insert(acc, v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn), true)
       std.optional.Absent => acc
@@ -661,7 +662,8 @@ type TypeCensusReceipt {
 }
 
 fn declaration_index(vs: std.algebra.FreeMonoid<DeclarationVerdict>) -> Map<String, DeclarationVerdict> {
-  std.algebra.fold_list(xs: vs, empty: empty_map(), cons: fn(acc, v) { map_insert(acc, v.row.module + "." + v.row.symbol, v) })
+  let initial_declarationverdict: Map<String, DeclarationVerdict> = empty_map()
+  std.algebra.fold_list(xs: vs, empty: initial_declarationverdict, cons: fn(acc, v) { map_insert(acc, v.row.module + "." + v.row.symbol, v) })
 }
 
 fn referenced_anywhere(run: TypeCensusRun, path: String) -> Bool {
@@ -727,7 +729,8 @@ fn tally_lines(kind: String, m: Map<String, Int>) -> std.types.List<String> {
 }
 
 fn affected_modules(decls: std.algebra.FreeMonoid<DeclarationVerdict>, casts: std.algebra.FreeMonoid<CastVerdict>) -> std.types.List<String> {
-  let affected = std.algebra.fold_list(xs: casts, empty: std.algebra.fold_list(xs: decls, empty: empty_map(), cons: fn(acc, v) {
+  let initial_bool: Map<String, Bool> = empty_map()
+  let affected = std.algebra.fold_list(xs: casts, empty: std.algebra.fold_list(xs: decls, empty: initial_bool, cons: fn(acc, v) {
     match v.class {
       UnconstrainedNominal => map_insert(acc, v.row.module, true)
       CheckedConstructionStage => map_insert(acc, v.row.module, true)
@@ -773,8 +776,9 @@ fn type_census_receipt(run: TypeCensusRun) -> TypeCensusReceipt {
     std.algebra.list_snoc_item(xs: acc, item: "cast " + v.row.module + " " + v.row.enclosing + "@" + to_string(v.row.occurrence) + " target=" + ref_text(t: v.row.target) + " class=" + cast_class_text(c: v.class) + " witness=" + v.row.module + "." + v.row.enclosing + "@" + to_string(v.row.occurrence) + " evidence=" + v.evidence)
   })
   let with_affected: std.algebra.FreeMonoid<String> = fold(affected_modules(decls: decls, casts: casts), init: with_casts, f: fn(acc, m) { std.algebra.list_snoc_item(xs: acc, item: "affected " + m) })
-  let decl_tally: Map<String, Int> = std.algebra.fold_list(xs: decls, empty: empty_map(), cons: fn(acc, v) { tally(acc: acc, key: decl_class_text(c: v.class)) })
-  let cast_tally: Map<String, Int> = std.algebra.fold_list(xs: casts, empty: empty_map(), cons: fn(acc, v) { tally(acc: acc, key: cast_class_text(c: v.class)) })
+  let initial_int: Map<String, Int> = empty_map()
+  let decl_tally: Map<String, Int> = std.algebra.fold_list(xs: decls, empty: initial_int, cons: fn(acc, v) { tally(acc: acc, key: decl_class_text(c: v.class)) })
+  let cast_tally: Map<String, Int> = std.algebra.fold_list(xs: casts, empty: initial_int, cons: fn(acc, v) { tally(acc: acc, key: cast_class_text(c: v.class)) })
   let with_tallies: std.algebra.FreeMonoid<String> = fold(concat(tally_lines(kind: "decl", m: decl_tally), tally_lines(kind: "cast", m: cast_tally)), init: with_affected, f: fn(acc, l) { std.algebra.list_snoc_item(xs: acc, item: l) })
   let lines: std.algebra.FreeMonoid<String> = std.algebra.list_snoc_item(xs: with_tallies, item: "summary modules " + to_string(std.algebra.length(xs: run.modules)) + " unreached " + to_string(std.algebra.length(xs: run.unreached)))
   let undecided: Int = std.algebra.fold_list(xs: decls, empty: 0, cons: fn(acc, v) {
