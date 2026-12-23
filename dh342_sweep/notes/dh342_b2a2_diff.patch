@@ -1,0 +1,819 @@
+diff --git a/dag/extdeps/tax/new_jersey_sales_and_use.dag b/dag/extdeps/tax/new_jersey_sales_and_use.dag
+index 5aadfad45a1..19fc854495a 100644
+--- a/dag/extdeps/tax/new_jersey_sales_and_use.dag
++++ b/dag/extdeps/tax/new_jersey_sales_and_use.dag
+@@ -16,7 +16,7 @@ data nj_uez_rate_authority: extdeps.external_authority.ExternalAuthority = extde
+ }
+ 
+ data new_jersey: extdeps.tax.statutory_rate.TaxJurisdiction = extdeps.tax.statutory_rate.TaxJurisdiction {
+-  display_name: "New Jersey" as NonEmptyStr,
++  display_name: "New Jersey" as std.types.NonEmptyStr,
+   authority: extdeps_external_authority_anchor,
+ }
+ 
+@@ -37,7 +37,7 @@ data nj_statewide_sales_tax: extdeps.tax.statutory_rate.StatutoryRate = extdeps.
+   rate: std.measure.parts_per_million(count: 66250),
+   effective: extdeps.tax.statutory_rate.EffectiveFrom {
+     date: extdeps.publication.SpecificationDocumentDate { year: 2018, month: 1, day: 1 },
+-    instrument: "N.J.S.A. 54:32B-3, as published on the Division of Taxation Rates and Boundaries page" as NonEmptyStr,
++    instrument: "N.J.S.A. 54:32B-3, as published on the Division of Taxation Rates and Boundaries page" as std.types.NonEmptyStr,
+   },
+ }
+ 
+@@ -46,6 +46,6 @@ data nj_uez_reduced_sales_tax: extdeps.tax.statutory_rate.StatutoryRate = extdep
+   jurisdiction: std.decl_ref.decl_ref(module_path: "extdeps.tax.new_jersey_sales_and_use", decl_name: "new_jersey"),
+   rate: std.measure.parts_per_million(count: 33125),
+   effective: extdeps.tax.statutory_rate.EffectiveDateUnread {
+-    obligation: "Read the date from which the 3.3125 percent Urban Enterprise Zone rate applies. N.J.S.A. 52:27H-80 fixes it as half the statewide rate, so it presumptively tracks the statewide 2018-01-01 change, but presumptively is not read - the Division's UEZ publication states it." as NonEmptyStr,
++    obligation: "Read the date from which the 3.3125 percent Urban Enterprise Zone rate applies. N.J.S.A. 52:27H-80 fixes it as half the statewide rate, so it presumptively tracks the statewide 2018-01-01 change, but presumptively is not read - the Division's UEZ publication states it." as std.types.NonEmptyStr,
+   },
+ }
+diff --git a/dag/extdeps/tax/new_york_city_sales_and_use.dag b/dag/extdeps/tax/new_york_city_sales_and_use.dag
+index d0ccca306d7..93cad0a5143 100644
+--- a/dag/extdeps/tax/new_york_city_sales_and_use.dag
++++ b/dag/extdeps/tax/new_york_city_sales_and_use.dag
+@@ -16,7 +16,7 @@ data nyc_pub718_authority: extdeps.external_authority.ExternalAuthority = extdep
+ }
+ 
+ data new_york_city: extdeps.tax.statutory_rate.TaxJurisdiction = extdeps.tax.statutory_rate.TaxJurisdiction {
+-  display_name: "New York City" as NonEmptyStr,
++  display_name: "New York City" as std.types.NonEmptyStr,
+   authority: nyc_pub718_authority,
+ }
+ 
+@@ -36,6 +36,6 @@ data nyc_combined_sales_tax: extdeps.tax.statutory_rate.StatutoryRate = extdeps.
+   jurisdiction: std.decl_ref.decl_ref(module_path: "extdeps.tax.new_york_city_sales_and_use", decl_name: "new_york_city"),
+   rate: std.measure.parts_per_million(count: 88750),
+   effective: extdeps.tax.statutory_rate.EffectiveDateUnread {
+-    obligation: "Read the date from which the 8.875 percent combined rate applies, from Publication 718 or the Department's rate-change notices. Capture the component effective dates too if they differ - the state, city and MCTD pieces can move independently." as NonEmptyStr,
++    obligation: "Read the date from which the 8.875 percent combined rate applies, from Publication 718 or the Department's rate-change notices. Capture the component effective dates too if they differ - the state, city and MCTD pieces can move independently." as std.types.NonEmptyStr,
+   },
+ }
+diff --git a/dag/gunbc/filesystem_model.dag b/dag/gunbc/filesystem_model.dag
+index 346887a4192..ab7d3ae0d50 100644
+--- a/dag/gunbc/filesystem_model.dag
++++ b/dag/gunbc/filesystem_model.dag
+@@ -157,19 +157,19 @@ fn fs_resolved(cwd: String, path: String) -> String {
+ fn filesystem_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, ModeledFilesystem) -> S, cwd: fn(S) -> String) -> std.types.List<v2.std.operation_realization.OperationBinding<S>> {
+   let reading = fn(state, call) {
+     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem read was dispatched without a path" as NonEmptyStr }
++      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem read was dispatched without a path" as std.types.NonEmptyStr }
+       Present { value: path } => file_step(state: state, observation: fs_read(fs: get(state), path: fs_resolved(cwd: cwd(state), path: path)))
+     }
+   }
+   let listing = fn(state, call) {
+     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem list was dispatched without a path" as NonEmptyStr }
++      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem list was dispatched without a path" as std.types.NonEmptyStr }
+       Present { value: path } => file_step(state: state, observation: fs_list(fs: get(state), path: fs_resolved(cwd: cwd(state), path: path)))
+     }
+   }
+   let deleting = fn(state, call) {
+     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem delete was dispatched without a path" as NonEmptyStr }
++      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem delete was dispatched without a path" as std.types.NonEmptyStr }
+       Present { value: path } => {
+         let w = fs_delete(fs: get(state), path: fs_resolved(cwd: cwd(state), path: path))
+         file_step(state: put(state, w.fs), observation: w.observation)
+@@ -193,9 +193,9 @@ fn filesystem_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, ModeledFil
+ fn writing<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, ModeledFilesystem) -> S, cwd: fn(S) -> String, create_new: Bool) -> fn(S, v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<S> {
+   fn(state, call) {
+     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem write was dispatched without a path" as NonEmptyStr }
++      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem write was dispatched without a path" as std.types.NonEmptyStr }
+       Present { value: path } => match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "content") {
+-        Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem write was dispatched without content" as NonEmptyStr }
++        Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a filesystem write was dispatched without content" as std.types.NonEmptyStr }
+         Present { value: content } => {
+           let w = fs_write(fs: get(state), path: fs_resolved(cwd: cwd(state), path: path), content: content, create_new: create_new)
+           file_step(state: put(state, w.fs), observation: w.observation)
+@@ -223,9 +223,9 @@ fn fs_move(fs: ModeledFilesystem, source: String, destination: String) -> Modele
+ fn moving<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, ModeledFilesystem) -> S, cwd: fn(S) -> String) -> fn(S, v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<S> {
+   fn(state, call) {
+     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "source") {
+-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a move was dispatched without a source" as NonEmptyStr }
++      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a move was dispatched without a source" as std.types.NonEmptyStr }
+       Present { value: source } => match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "destination") {
+-        Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a move was dispatched without a destination" as NonEmptyStr }
++        Absent => v2.std.operation_realization.OperationHarnessFault { reason: "a move was dispatched without a destination" as std.types.NonEmptyStr }
+         Present { value: destination } => {
+           let m = fs_move(fs: get(state), source: fs_resolved(cwd: cwd(state), path: source), destination: fs_resolved(cwd: cwd(state), path: destination))
+           let exited = match m.observation {
+@@ -270,7 +270,7 @@ fn shell_exited_of(observation: extdeps.transports.file.FileExchangeObservation,
+ fn making_parents<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, ModeledFilesystem) -> S, cwd: fn(S) -> String) -> fn(S, v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<S> {
+   fn(state, call) {
+     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "mkdir -p was dispatched without a path" as NonEmptyStr }
++      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "mkdir -p was dispatched without a path" as std.types.NonEmptyStr }
+       Present { value: path } => {
+         let m = fs_make_parents(fs: get(state), path: fs_resolved(cwd: cwd(state), path: path))
+         v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: shell_exited_of(observation: m.observation, stdout: "") }, state: put(state, m.fs), elapsed: std.measure.second(count: 0) }
+@@ -284,7 +284,7 @@ data shell_path_canonical_operation: std.operation_argv.OperationRef = std.opera
+ fn canonicalising<S>(get: fn(S) -> ModeledFilesystem, cwd: fn(S) -> String) -> fn(S, v2.std.operation_realization.OperationCall) -> v2.std.operation_realization.OperationStep<S> {
+   fn(state, call) {
+     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "realpath was dispatched without a path" as NonEmptyStr }
++      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "realpath was dispatched without a path" as std.types.NonEmptyStr }
+       Present { value: path } => {
+         let resolved = fs_resolved(cwd: cwd(state), path: path)
+         let fs = get(state)
+@@ -343,7 +343,7 @@ fn stat_step<S>(state: S, fs: ModeledFilesystem, path: String, read: fn(ModeledP
+     v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 1, stdout: "", stderr: join(["stat: cannot statx '", path, "': No such file or directory\n"], "") } }, state: state, elapsed: std.measure.second(count: 0) }
+   } else {
+     match fs_stat(fs: fs, path: path) {
+-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: join(["the modeled filesystem records no mode or owner for ", path], "") as NonEmptyStr }
++      Absent => v2.std.operation_realization.OperationHarnessFault { reason: join(["the modeled filesystem records no mode or owner for ", path], "") as std.types.NonEmptyStr }
+       Present { value: t } => v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: extdeps.transports.shell.ShellProcessExited { exit_code: 0, stdout: concat(read(t), "\n"), stderr: "" } }, state: state, elapsed: std.measure.second(count: 0) }
+     }
+   }
+@@ -352,7 +352,7 @@ fn stat_step<S>(state: S, fs: ModeledFilesystem, path: String, read: fn(ModeledP
+ fn filesystem_ownership_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, ModeledFilesystem) -> S, cwd: fn(S) -> String, principal: fn(S) -> String) -> std.types.List<v2.std.operation_realization.OperationBinding<S>> {
+   let making = fn(state, call) {
+     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "mkdir -m 00700 was dispatched without a path" as NonEmptyStr }
++      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "mkdir -m 00700 was dispatched without a path" as std.types.NonEmptyStr }
+       Present { value: path } => {
+         let m = fs_make_owner_only(fs: get(state), path: fs_resolved(cwd: cwd(state), path: path), principal: principal(state))
+         v2.std.operation_realization.OperationObserved { observation: v2.std.operation_realization.ShellObserved { observation: shell_exited_of(observation: m.observation, stdout: "") }, state: put(state, m.fs), elapsed: std.measure.second(count: 0) }
+@@ -361,13 +361,13 @@ fn filesystem_ownership_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S,
+   }
+   let mode_of = fn(state, call) {
+     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "stat -c %a was dispatched without a path" as NonEmptyStr }
++      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "stat -c %a was dispatched without a path" as std.types.NonEmptyStr }
+       Present { value: path } => stat_step(state: state, fs: get(state), path: fs_resolved(cwd: cwd(state), path: path), read: fn(t) { stat_access_rights_text(mode: t.mode) })
+     }
+   }
+   let owner_of = fn(state, call) {
+     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "stat -c %U was dispatched without a path" as NonEmptyStr }
++      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "stat -c %U was dispatched without a path" as std.types.NonEmptyStr }
+       Present { value: path } => stat_step(state: state, fs: get(state), path: fs_resolved(cwd: cwd(state), path: path), read: fn(t) { t.owner })
+     }
+   }
+@@ -440,7 +440,7 @@ fn private_secret_file_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, M
+   let making_templated = fn(state, call) {
+     if mktemp_refused(state) { refused_step(state) } else {
+     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "template") {
+-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "mktemp -d was dispatched with a template operand missing" as NonEmptyStr }
++      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "mktemp -d was dispatched with a template operand missing" as std.types.NonEmptyStr }
+       Present { value: template } => {
+         let fs = get(state)
+         let dir = fs_fresh_private_dir_name(fs: fs, parent: fs_parent(path: template), at: 0)
+@@ -451,7 +451,7 @@ fn private_secret_file_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, M
+   }
+   let removing_file = fn(state, call) {
+     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "rm -f was dispatched without a path" as NonEmptyStr }
++      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "rm -f was dispatched without a path" as std.types.NonEmptyStr }
+       Present { value: path } => {
+         let w = fs_delete(fs: get(state), path: fs_resolved(cwd: cwd(state), path: path))
+         v2.std.operation_realization.OperationObserved {
+@@ -464,7 +464,7 @@ fn private_secret_file_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, M
+   }
+   let removing_dir = fn(state, call) {
+     match v2.std.operation_realization.operation_input_text(invocation: call.invocation, name: "path") {
+-      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "rmdir was dispatched without a path" as NonEmptyStr }
++      Absent => v2.std.operation_realization.OperationHarnessFault { reason: "rmdir was dispatched without a path" as std.types.NonEmptyStr }
+       Present { value: path } => {
+         let resolved = fs_resolved(cwd: cwd(state), path: path)
+         let fs = get(state)
+diff --git a/dag/gunbc/fleet/fleet_reach_admission.dag b/dag/gunbc/fleet/fleet_reach_admission.dag
+index bd53ef51f65..23329440965 100644
+--- a/dag/gunbc/fleet/fleet_reach_admission.dag
++++ b/dag/gunbc/fleet/fleet_reach_admission.dag
+@@ -13,7 +13,7 @@ fn reach_admission_for_enrollment(intent: gunbc.fleet.fleet_enrollment.HostEnrol
+           } else {
+             gunbc.runner.runner_broker_progress_watchdog.HostReachRefused {
+               host: intent.host,
+-              reason: "admitted before receipts, but this row is not one of the six that ruling covers (gunbc.design_ruling::reach_admission_carries_its_evidence_operator_ruled_2026_12_13); a new admission carries its administrator-access read receipt" as NonEmptyStr,
++              reason: "admitted before receipts, but this row is not one of the six that ruling covers (gunbc.design_ruling::reach_admission_carries_its_evidence_operator_ruled_2026_12_13); a new admission carries its administrator-access read receipt" as std.types.NonEmptyStr,
+             }
+           }
+       }
+diff --git a/dag/gunbc/host/host_standup_assimilation_deduction.dag b/dag/gunbc/host/host_standup_assimilation_deduction.dag
+index 46ac8c7306d..310db36abf6 100644
+--- a/dag/gunbc/host/host_standup_assimilation_deduction.dag
++++ b/dag/gunbc/host/host_standup_assimilation_deduction.dag
+@@ -51,10 +51,10 @@ data srv3_post_install_lease_observation: DhcpLeaseTableObservation = LeaseTable
+ }
+ 
+ data srv3_unreadable_lease_observation: DhcpLeaseTableObservation = LeaseTableUnreadable {
+-  reason: "router dhcp lease table unreachable" as NonEmptyStr,
++  reason: "router dhcp lease table unreachable" as std.types.NonEmptyStr,
+ }
+ 
+-data srv3_os_install_to_host_identity_transition: NonEmptyStr = "os-install-actuated-to-host-identity-converge" as NonEmptyStr
++data srv3_os_install_to_host_identity_transition: NonEmptyStr = "os-install-actuated-to-host-identity-converge" as std.types.NonEmptyStr
+ 
+ fn hang_budget_millisecond(ms: Milliseconds) -> Millisecond {
+   std.measure.millisecond(count: ms)
+@@ -89,7 +89,7 @@ fn stall_failure_reason(stall: std.temporal_effect.StallBudgetVerdict) -> NonEmp
+             concat(" elapsed_ms=", to_string(std.measure.millisecond_count(m: e)))
+           ),
+           concat(" limit_ms=", to_string(std.measure.millisecond_count(m: l)))
+-        ) as NonEmptyStr,
++        ) as std.types.NonEmptyStr,
+       }
+   }
+ }
+@@ -136,7 +136,7 @@ fn decision_for_os_install_actuation_verdict(
+         Present { value: r } => std.upsert_decision.Refuse { reason: r }
+         Absent =>
+           std.upsert_decision.Refuse {
+-            reason: "os-install actuation drifted without located refusal reason" as NonEmptyStr,
++            reason: "os-install actuation drifted without located refusal reason" as std.types.NonEmptyStr,
+           }
+       }
+     std.upsert_decision.UnknownRefused =>
+@@ -144,13 +144,13 @@ fn decision_for_os_install_actuation_verdict(
+         LeaseTableUnreadable { reason: r } => std.upsert_decision.Refuse { reason: r }
+         LeaseTableObserved { table: _ } =>
+           std.upsert_decision.Refuse {
+-            reason: "dhcp lease table observation refused" as NonEmptyStr,
++            reason: "dhcp lease table observation refused" as std.types.NonEmptyStr,
+           }
+       }
+     std.upsert_decision.Conflict =>
+-      std.upsert_decision.Refuse { reason: "os-install actuation observation conflict" as NonEmptyStr }
++      std.upsert_decision.Refuse { reason: "os-install actuation observation conflict" as std.types.NonEmptyStr }
+     std.upsert_decision.Inaccessible =>
+-      std.upsert_decision.Refuse { reason: "os-install actuation observation inaccessible" as NonEmptyStr }
++      std.upsert_decision.Refuse { reason: "os-install actuation observation inaccessible" as std.types.NonEmptyStr }
+   }
+ }
+ 
+diff --git a/dag/gunbc/host/network_install_store.dag b/dag/gunbc/host/network_install_store.dag
+index a0492752a9d..71a5547861d 100644
+--- a/dag/gunbc/host/network_install_store.dag
++++ b/dag/gunbc/host/network_install_store.dag
+@@ -9,7 +9,7 @@ data network_install_store_subdirectory: NonEmptyStr = "network-install"
+ 
+ fn network_install_store_under(tree: gunbc.host_state_root.HostStateTree) -> NetworkInstallStore {
+   NetworkInstallStore {
+-    root: join([gunbc.host_state_root.host_state_tree_path(tree) as String, "/", network_install_store_subdirectory as String], "") as NonEmptyStr,
++    root: join([gunbc.host_state_root.host_state_tree_path(tree) as String, "/", network_install_store_subdirectory as String], "") as std.types.NonEmptyStr,
+   }
+ }
+ 
+@@ -29,7 +29,7 @@ fn network_install_store_journal_commit(store: NetworkInstallStore, completion:
+   match gunbc.durable_cas_file_store.admit_cas_attempt_for_derived_payload(
+     key: gunbc.host.network_install.network_install_journal_slot_key(host: completion.host, serial: completion.serial),
+     expected: std.durable_compare_and_set.ExpectSlotAbsent,
+-    proposed: join([completion.completed_at as String], "") as NonEmptyStr,
++    proposed: join([completion.completed_at as String], "") as std.types.NonEmptyStr,
+   ) {
+     gunbc.durable_cas_file_store.DerivedPayloadKeyNotSlotAddressable { key: _ } => false
+     gunbc.durable_cas_file_store.DerivedPayloadAdmitted { verified: verified } => match gunbc.durable_cas_file_store.file_compare_and_set(
+@@ -52,7 +52,7 @@ fn network_install_hold_reading(observed: std.durable_exclusive_hold.DurableHold
+   match observed {
+     std.durable_exclusive_hold.HoldSlotAbsent => gunbc.host.network_install.HoldFree
+     std.durable_exclusive_hold.HoldSlotFree { generation: _, released_by: _ } => gunbc.host.network_install.HoldFree
+-    std.durable_exclusive_hold.HoldSlotHeld { generation: _, owner: owner } => gunbc.host.network_install.HoldHeldBy { owner: owner as NonEmptyStr }
++    std.durable_exclusive_hold.HoldSlotHeld { generation: _, owner: owner } => gunbc.host.network_install.HoldHeldBy { owner: owner as std.types.NonEmptyStr }
+     std.durable_exclusive_hold.HoldSlotUndecodable { generation: _, detail: detail } => gunbc.host.network_install.HoldUnreadable { detail: detail as String }
+     std.durable_exclusive_hold.HoldObservationUnavailable { cause: cause } => gunbc.host.network_install.HoldUnreadable { detail: std.durable_compare_and_set.cas_unreadable_slot_detail(cause: cause) }
+   }
+@@ -69,7 +69,7 @@ fn network_install_store_hold_acquire(
+ ) -> gunbc.host.network_install.NetworkInstallHoldReading {
+   match gunbc.durable_exclusive_hold_file_store.file_hold_acquire(root: store.root, slot_key: slot, requested_owner: request.owner as std.durable_exclusive_hold.DurableHoldOwnerRef) {
+     gunbc.durable_exclusive_hold_file_store.FileHoldAcquired { slot_key: _, owner: _, generation: _, acquisition_fence: fence } => HoldAcquired { fence: fence }
+-    gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: holder, generation: _ } => gunbc.host.network_install.HoldHeldBy { owner: holder as NonEmptyStr }
++    gunbc.durable_exclusive_hold_file_store.FileHoldOccupied { slot_key: _, holder: holder, generation: _ } => gunbc.host.network_install.HoldHeldBy { owner: holder as std.types.NonEmptyStr }
+     gunbc.durable_exclusive_hold_file_store.FileHoldAcquireLost { slot_key: _ } => gunbc.host.network_install.HoldUnreadable { detail: "the hold was taken by another acquirer first" }
+     gunbc.durable_exclusive_hold_file_store.FileHoldAcquireStoreUnavailable { slot_key: _, cause: _ } => gunbc.host.network_install.HoldUnreadable { detail: "the hold store could not be read" }
+     gunbc.durable_exclusive_hold_file_store.FileHoldSlotUndecodable { slot_key: _, generation: _, detail: detail } => gunbc.host.network_install.HoldUnreadable { detail: detail as String }
+@@ -119,7 +119,7 @@ fn network_install_store_hold_release(
+ }
+ 
+ fn network_install_edge_user_data_subject(mac: extdeps.network.mac.Eui48Address) -> NonEmptyStr {
+-  join(["install-user-data ", extdeps.network.mac.render_mac_address(addr: mac) as String], "") as NonEmptyStr
++  join(["install-user-data ", extdeps.network.mac.render_mac_address(addr: mac) as String], "") as std.types.NonEmptyStr
+ }
+ 
+ type NetworkInstallEdgeFileStanding
+@@ -145,15 +145,15 @@ fn network_install_edge_file_standing(
+     EdgeFileNotAmongTheRun { subject: wanted } =>
+       if (r.file.subject as String) == (wanted as String) {
+         match r.outcome {
+-          gunbc.fleet.site_pxe_edge_converge.EdgeFileWrittenAndReadBack => EdgeFileSettled { path: r.file.path as NonEmptyStr }
+-          gunbc.fleet.site_pxe_edge_converge.EdgeFileLeftInPlace => EdgeFileSettled { path: r.file.path as NonEmptyStr }
++          gunbc.fleet.site_pxe_edge_converge.EdgeFileWrittenAndReadBack => EdgeFileSettled { path: r.file.path as std.types.NonEmptyStr }
++          gunbc.fleet.site_pxe_edge_converge.EdgeFileLeftInPlace => EdgeFileSettled { path: r.file.path as std.types.NonEmptyStr }
+           gunbc.fleet.site_pxe_edge_converge.EdgeFileWriteRefused { step: step, reason: reason } => EdgeFileUnsettled {
+-            path: r.file.path as NonEmptyStr,
+-            reason: join([step as String, ": ", reason as String], "") as NonEmptyStr,
++            path: r.file.path as std.types.NonEmptyStr,
++            reason: join([step as String, ": ", reason as String], "") as std.types.NonEmptyStr,
+           }
+           gunbc.fleet.site_pxe_edge_converge.EdgeFileNotApplied { reason: reason } => EdgeFileUnsettled {
+-            path: r.file.path as NonEmptyStr,
+-            reason: join(["not applied: ", reason as String], "") as NonEmptyStr,
++            path: r.file.path as std.types.NonEmptyStr,
++            reason: join(["not applied: ", reason as String], "") as std.types.NonEmptyStr,
+           }
+         }
+       } else {
+diff --git a/dag/gunbc/instruments/emission_entry_instrument.dag b/dag/gunbc/instruments/emission_entry_instrument.dag
+index 0de8cd11ed5..0d503fc086f 100644
+--- a/dag/gunbc/instruments/emission_entry_instrument.dag
++++ b/dag/gunbc/instruments/emission_entry_instrument.dag
+@@ -209,13 +209,13 @@ fn emitted_artifact_digest(paths: List<String>, digest_path: String) -> extdeps.
+     }
+   )
+   match content {
+-    ArtifactContentRefused { path: p, reason: why } => extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p as NonEmptyStr, reason: why }
++    ArtifactContentRefused { path: p, reason: why } => extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p as std.types.NonEmptyStr, reason: why }
+     ArtifactContentHeld { bytes: observed } => {
+       let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: digest_path, content: observed)
+       if !written.success {
+-        extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: digest_path as NonEmptyStr, reason: written.error }
++        extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: digest_path as std.types.NonEmptyStr, reason: written.error }
+       } else {
+-        extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: digest_path as NonEmptyStr)
++        extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: digest_path as std.types.NonEmptyStr)
+       }
+     }
+   }
+@@ -377,7 +377,7 @@ fn measure_cargo_half(
+           emitted_files: emitted_files
+         }
+       } else {
+-        let listed_rust = extdeps.shell.shell.Find.FilesByNameSorted(root: concat(out_dir, "/src"), name_glob: "*.rs" as NonEmptyStr)
++        let listed_rust = extdeps.shell.shell.Find.FilesByNameSorted(root: concat(out_dir, "/src"), name_glob: "*.rs" as std.types.NonEmptyStr)
+         if !listed_rust.success {
+           EmissionCargoUnreached {
+             subject: subject,
+@@ -488,11 +488,11 @@ fn establish_subject(scope: EmissionScope, render_target: EmissionRenderTarget,
+     if !status.success {
+       SubjectUnreadable { cause: "could not read the working-tree standing (git status --porcelain)" }
+     } else {
+-      match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: gunbc_bin as NonEmptyStr) {
++      match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: gunbc_bin as std.types.NonEmptyStr) {
+         extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p, reason: r } =>
+           SubjectUnreadable { cause: concat(concat("could not digest the compiler at ", p as String), concat(": ", r)) }
+         extdeps.tools.sha256sum.Sha256FileDigest { digest: compiler } =>
+-          match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: cssl_assemble_bin as NonEmptyStr) {
++          match extdeps.tools.sha256sum.sha256sum_file_digest_via_shell(path: cssl_assemble_bin as std.types.NonEmptyStr) {
+             extdeps.tools.sha256sum.Sha256FileDigestUnavailable { path: p, reason: r } =>
+               SubjectUnreadable { cause: concat(concat("could not digest the assembler at ", p as String), concat(": ", r)) }
+             extdeps.tools.sha256sum.Sha256FileDigest { digest: assembler } =>
+diff --git a/dag/gunbc/instruments/emit_host_transport.dag b/dag/gunbc/instruments/emit_host_transport.dag
+index f69df3ca3b2..10fc4817820 100644
+--- a/dag/gunbc/instruments/emit_host_transport.dag
++++ b/dag/gunbc/instruments/emit_host_transport.dag
+@@ -107,7 +107,7 @@ fn node_http_await_ready(url: NonEmptyStr, attempts_left: Int, attempts_used: In
+   if attempts_left <= 0 { ServeNotReady { attempts_used: attempts_used, last_status: last_status, last_exit_code: last_exit_code } } else {
+     let probe = extdeps.http.client.http.Client.Probe(url: url, connect_time: std.measure.second(count: 1), max_time: std.measure.second(count: 2))
+     if probe.answered && probe.status == "200" { ServeReady } else {
+-      let _pause = extdeps.tools.sleep.sleep.Delay.Seconds(seconds: "0.25" as NonEmptyStr)
++      let _pause = extdeps.tools.sleep.sleep.Delay.Seconds(seconds: "0.25" as std.types.NonEmptyStr)
+       node_http_await_ready(url: url, attempts_left: attempts_left - 1, attempts_used: attempts_used + 1, last_status: probe.status, last_exit_code: probe.exit_code)
+     }
+   }
+@@ -118,7 +118,7 @@ fn node_http_await_reaped(pid: Int, attempts_left: Int) -> extdeps.posix.process
+     let reaped = extdeps.posix.process.posix.Process.Reap(pid: pid)
+     match reaped.reaped {
+       extdeps.posix.process.StillRunning => {
+-        let _pause = extdeps.tools.sleep.sleep.Delay.Seconds(seconds: "0.1" as NonEmptyStr)
++        let _pause = extdeps.tools.sleep.sleep.Delay.Seconds(seconds: "0.1" as std.types.NonEmptyStr)
+         node_http_await_reaped(pid: pid, attempts_left: attempts_left - 1)
+       }
+       extdeps.posix.process.Exited { code: code } => Present { value: extdeps.posix.process.Exited { code: code } }
+@@ -136,7 +136,7 @@ fn run_node_http_serve_smoke() -> Bool {
+       let server_js = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(dir.path, "/server.js"), content: gunbc.node_http_server_emit.gunbhub_node_http_server_source())
+       let inner_cmd = extdeps.tools.node.node_run_file_command(
+         node_binary: extdeps.tools.node.node_program().invocation,
+-        script_path: concat(dir.path, "/server.js") as NonEmptyStr,
++        script_path: concat(dir.path, "/server.js") as std.types.NonEmptyStr,
+         operands: []
+       )
+       let prefixed_cmd = extdeps.exec.command.env_prefixed_command_in(
+@@ -150,13 +150,13 @@ fn run_node_http_serve_smoke() -> Bool {
+       let spawn = extdeps.posix.process.posix.Process.StartDetached(
+         program: prefixed_cmd.program.invocation,
+         arguments: prefixed_cmd.arguments,
+-        stdout_file: concat(dir.path, "/server.stdout.log") as NonEmptyStr,
+-        stderr_file: concat(dir.path, "/server.stderr.log") as NonEmptyStr
++        stdout_file: concat(dir.path, "/server.stdout.log") as std.types.NonEmptyStr,
++        stderr_file: concat(dir.path, "/server.stderr.log") as std.types.NonEmptyStr
+       )
+       match spawn.spawn {
+         extdeps.posix.process.Spawned { pid: pid } => {
+           let readiness = node_http_await_ready(
+-            url: concat("http://127.0.0.1:", to_string(port), "/") as NonEmptyStr,
++            url: concat("http://127.0.0.1:", to_string(port), "/") as std.types.NonEmptyStr,
+             attempts_left: 40,
+             attempts_used: 0,
+             last_status: "",
+diff --git a/dag/gunbc/integration_concern/native_eval_consults_caller_facts_for_a_foreign_callee_body.dag b/dag/gunbc/integration_concern/native_eval_consults_caller_facts_for_a_foreign_callee_body.dag
+index 4438aeea0f2..bbfcd7c4fa0 100644
+--- a/dag/gunbc/integration_concern/native_eval_consults_caller_facts_for_a_foreign_callee_body.dag
++++ b/dag/gunbc/integration_concern/native_eval_consults_caller_facts_for_a_foreign_callee_body.dag
+@@ -22,7 +22,7 @@ data native_eval_consults_caller_facts_for_a_foreign_callee_body: gunbc.integrat
+   question: "Which descent arm carries a node from outside the handed tree into the walk, and who owns the facts for it: does the arm switch to that node's own module's `InferredTree`, or does the crossing refuse where it happens? The crossing is the ordinary callee-admission arm of `eval_transform_node` (its `denotation` is `Present` for a declaration in another module and its body is then evaluated under the caller's table); the seed route's own reading of this question is open, since the seed presence read consulted the callee module's own table rather than the caller's -- HYPOTHESIS, not measured: that its evaluator and its facts table share one instance.",
+   sightings: std.algebra.FreeSemigroup {
+     head: gunbc.integration_concern.ConcernSighting {
+-      revision: "a5000630785c245024ddf9f19eb38e6ca743d4c8" as CommitSha,
++      revision: "a5000630785c245024ddf9f19eb38e6ca743d4c8" as std.types.CommitSha,
+       evidence: std.algebra.FreeSemigroup {
+         head: gunbc.integration_concern.CitesArtifact {
+           label: "driver rows of `gunbc test //v2/test/claim/parse/expression_bodied_fn_decl_parse:all` at the merged Link B head a5000630785c245024ddf9f19eb38e6ca743d4c8 (a fresh git-archive tree of THAT commit, compared file-for-file with it -- 12,712 files, no content difference; GITHUB_SHA pinned to the archive commit, GUNBC_REGEN_PARALLELISM=1, private CARGO_TARGET_DIR): 9 lines / 636,379 B, all 8 lane members NativeTestRefused at NativeTestStageEval with head reason infer_facts_lookup_miss, 143 sites per member. An earlier revision of this row attributed this read to a34f38108316e89a38b30eb08ab6bc0c6d1fd0d3, a Link B branch commit; that was WRONG -- the tree read carries a5000630785's `src/v2/compiler/infer.dag` (sha256 prefix dba630faf56c2741), not a34f3810831's (prefix 7213aa76c12fddcc).",
+@@ -37,7 +37,7 @@ data native_eval_consults_caller_facts_for_a_foreign_callee_body: gunbc.integrat
+     },
+     tail: [
+       gunbc.integration_concern.ConcernSighting {
+-        revision: "a5000630785c245024ddf9f19eb38e6ca743d4c8" as CommitSha,
++        revision: "a5000630785c245024ddf9f19eb38e6ca743d4c8" as std.types.CommitSha,
+         evidence: std.algebra.FreeSemigroup {
+           head: gunbc.integration_concern.CitesArtifact {
+             label: "per-node presence read on the NATIVE route at a5000630785c245024ddf9f19eb38e6ca743d4c8, taken with a SCRATCH probe whose replayed rows are BYTE-IDENTICAL to the lane's own driver rows for the same label (9 lines, sha256 14ffe06b5e142041b41d6e8210e6abe8d739333de551fd7963c078a69c3a966e). Read at each of the four missing keys, the consulted tree: 1989 nodes, 346 OccurrenceMinted with ids spanning [548, 4019], 1557 OccurrenceSynthetic, 86 OccurrenceProjected, 0 OccurrencePending, root a TypeNode Conj at OccurrenceMinted #3930 carrying exactly ONE Authored edge, named grammar_production_identity_node_projection -- CORRECTED by the later sighting at 5389ed22be8, which reads that same root's Authored edges as the claim's own namespace segments and declarations; the counts and the presence readings below are unaffected by that correction; key present by id = false and by pointer = false at ALL FOUR keys; no call to `prepare_grammar` anywhere in that tree. The four keys are #1894869, #1894873, #1894878, #1894895, and the lane's own per-file allocator rows place ALL FOUR inside v2:compiler/program_assembly.dag's window (seed 1887702, next 1899924), while the consulted tree's minted range [548, 4019] lies inside the claim file's window -- v2:test/claim/parse/expression_bodied_fn_decl_parse.dag, seed 214, next 4020 -- of the one allocator threaded across the run's 168 ingested files",
+@@ -52,7 +52,7 @@ data native_eval_consults_caller_facts_for_a_foreign_callee_body: gunbc.integrat
+         account: "MEASURED, native route, at the merged Link B head. THE TABLE AND THE NODE BELONG TO DIFFERENT READINGS OF THE CORPUS. Every lookup that misses is asked against the tree eval was handed -- the production the claim adjudicates, whose 1989 nodes carry occurrences from the claim file's ingest window and whose root is the grammar's production wrapper (a TypeNode Conj with the single `^grammar_production_identity_node_projection` identity edge `v2.extdeps.languages.dag` puts on every parsed production). Every missing key is an authored occurrence of `v2.compiler.program_assembly.dag` (all four inside that file's ingest window [1887702, 1899924)), so the walk has left the tree it was handed and is demanding facts for another module's authored nodes from the handed tree's table. The four contiguous keys are the call and its spine: the call itself, the inner `dag_grammar()` call, and the two spine nodes carrying the callee path and the argument. THE MINTING IS NOT IMPLICATED: `v2.compiler.eval` constructs only OccurrenceSynthetic nodes and never allocates ids, so these are not nodes eval materialized; and the documented no-fact region at v2.compiler.eval:3646-3672 (spine nodes with no facts, anchored on a spine-head `Symbol` atom) is a DIFFERENT region -- the anchor here is a ComputationNode call in another module's body. THE CANDIDATE FOR THE CROSSING, from source and NOT yet confirmed as the arm that carried the node in: `eval_transform_node`'s callee-dispatch arm calls `eval_callee_dispatch_node(tree, callee)`, whose `eval_callee_declaration_optional` looks the callee reference up in the SAME handed table (`tree.facts.lookup(callee)`) and, finding it Absent, returns the callee UNCHANGED -- its comment says that leaves the existing refusal arms in charge of saying so -- after which `find_arrow_body_child` yields that node's body and the walk continues under the handed tree with no table switch and no refusal at the boundary. CONTROL, same build, tree the only variable (the head before #17726, whose `infer.dag` is Link A's): the interest filter fires ZERO times -- no such lookup is ever asked -- and all 8 members refuse earlier, at `eval_rejected_grounding_not_derived` on an OccurrenceSynthetic ComputationNode whose callee is `v2.compiler.program_assembly.dag_prepared_grammar`. So this cut did not lose a fact; it cleared the earlier stop and exposed a demand the route had never reached. INSTRUMENT, named as a scratch probe and disclosed: a bin added to a COPY of the lane's own emitted crate (the deterministic emission at this head: `gunbc compile --entry src/v2/compiler/source_root_eval.dag --target rust`, 325 files, closure identity 0dbd6092943b92880f36da2b0965ebd1102f421f25637b68cec99010129fb143, matching the lane log's emission line at the same head and per-file sha256-equal to the lane's snapshot), replaying that bin's own `adjudicate` call sequence over the real tree and printing facts presence per node. It reads generated code; its faithfulness claim is 'same functions, same sequence'; nothing from it lands in the repository.",
+       },
+       gunbc.integration_concern.ConcernSighting {
+-        revision: "5389ed22be8bf2cdeebe1302ff5bca2c2e4581a5" as CommitSha,
++        revision: "5389ed22be8bf2cdeebe1302ff5bca2c2e4581a5" as std.types.CommitSha,
+         evidence: std.algebra.FreeSemigroup {
+           head: gunbc.integration_concern.CitesArtifact {
+             label: "per-node readout of the same native run, 100 lines / 436,355 B: the distinct-key table statistic (count=1989 nodes, minted=346 spanning [548,4019], synthetic=1557, projected=86, pending=0, key_id_in_tree=false, key_ptr_in_tree=false) and the handed tree's root identity (root_kind=TypeNode { connective: Conj }, root_occ=OccurrenceMinted #3930) with its Authored edge names, which enumerate the claim module's namespace segments (v2, test, claim, parse, expression_bodied_fn_decl_parse) and its own declarations (g_tokenize_parse, g_tree_has_arrow_body, expression_bodied_fn_source, the *_holds tests). The driver rows of the same run carry sha256 14ffe06b5e142041b41d6e8210e6abe8d739333de551fd7963c078a69c3a966e.",
+@@ -67,7 +67,7 @@ data native_eval_consults_caller_facts_for_a_foreign_callee_body: gunbc.integrat
+         account: "MEASURED, native route, scratch probe (same instrument, same replayed `adjudicate` sequence, fidelity-gated on BOTH states: the replayed rows are byte-identical to the lane's own driver rows at the after head a5000630785c245024ddf9f19eb38e6ca743d4c8 (9 lines, sha256 14ffe06b5e142041b41d6e8210e6abe8d739333de551fd7963c078a69c3a966e) AND at the BEFORE state, which is not a commit but a CONSTRUCTED tree -- the tree of a5000630785c245024ddf9f19eb38e6ca743d4c8 with src/v2/compiler/infer.dag taken from cd70c5eb4ff (Link A's merge), so only Link B's infer.dag is reverted (9 lines, sha256 25ed28808c602eddeffa3725cef890b8d7b511fc6a046d14f7c7fb073c535ac2)). TWO CORRECTIONS TO THIS ROW AND ONE RESOLUTION. (1) THE TABLE IS THE CALLER'S OWN. The consulted `InferredTree` is the claim module's prepared tree -- its root's Authored edges name the claim's namespace and its own declarations -- not a parsed-production wrapper; an earlier revision of this row described it as the production the claim adjudicates, which the readout disproves. (2) THE CROSSING IS THE ORDINARY CALLEE-ADMISSION ARM OF `eval_transform_node`. The caller's table answers `Present` for the callee reference, `eval_callee_declaration_optional` returns the FOREIGN declaration as the denotation, `find_arrow_body_child` yields its body, and that body is bound and evaluated under the caller's tree; the host-seam arms answer from the callee reference's identity without walking a body, and the remaining arms refuse or dispatch to `transform.call_primitive`, so no other arm can place the walk inside another module's body. (3) 'B DROPPED IT' IS RESOLVED AS 'B EXPOSED IT': at all three heads read (main, main+data, Link A) the consulted table held none of the four keys by id or pointer, while all four sit in program_assembly's allocator window [1887702, 1899924) and none in the claim file's [214, 4020) -- a table that never held them cannot have lost them. The seed/native divergence claimed by an earlier revision is WITHDRAWN as a comparison of two different tables: the seed presence read consulted program_assembly's own prepared tree, the native read consulted the caller's.",
+       },
+       gunbc.integration_concern.ConcernSighting {
+-        revision: "b6b0ecc7cc3c9180d9b15d0cff0549a3468f1172" as CommitSha,
++        revision: "b6b0ecc7cc3c9180d9b15d0cff0549a3468f1172" as std.types.CommitSha,
+         evidence: std.algebra.FreeSemigroup {
+           head: gunbc.integration_concern.CitesArtifact {
+             label: "the committed controls that pin the crossing, `src/v2/test/claim/callexec/foreign_callee_body_refusal_controls.dag` at this revision (625 lines): 11 `test fn` rows over 11 plain `..._claim` bodies and 12 `ProcessExit` entries. Three RED rows assert the refusal carries `^eval_rejected_foreign_callee_body_without_its_facts`, that its NodeLocus is the CALLEE REFERENCE by occurrence rather than a node inside the foreign body, and that the correction's `DeclarerRefused.declarer` names the callee module. Three ACCEPTED controls: a same-module ordinary callee still dispatches and its body ANSWERS 7; a cross-module HOST-SEAM callee is still decided by the seam arm (head refusal `^eval_rejected_host_seam_without_eval_implementation`, which lives inside that arm, downstream of the rostered identity check); and the hand-built ungrafted tree -- identical to the RED except the module-identity graft is absent -- leaves the same foreign call ACCEPTED and answering 7, so the row's inertness is the absence of a refusal and not a quieter refusal. Their seed-route standing is MEASURED (twelve entries, exit 0 each); their native standing is INFERRED, as the label's native leg is refused at prepare on an unrelated wall: the shared test-lens fixture's own bare `List` in `claim_callable_arrow` (src/v2/test/lens_common/infer_fixture.dag:183, unimported in that file at this revision), with zero hits of the new reason in that log.",
+diff --git a/dag/gunbc/live_deploy/repository_convergence.dag b/dag/gunbc/live_deploy/repository_convergence.dag
+index a95d52f6437..a9b3ca8f5e4 100644
+--- a/dag/gunbc/live_deploy/repository_convergence.dag
++++ b/dag/gunbc/live_deploy/repository_convergence.dag
+@@ -766,8 +766,8 @@ fn convergence_exit(outcome: RepositoryConvergenceOutcome) -> std.process.Proces
+ 
+ fn observe_repository_coherence(repo: String, candidate: String) -> RepositoryCoherenceObservation {
+   let index = extdeps.git.git.Core.WriteTreeInRepo(repository_path: repo)
+-  let candidate_tree = extdeps.git.git.Core.CommitTreeInRepo(repository_path: repo, commit: candidate as GitRef)
+-  let tracked = extdeps.git.git.Core.TrackedWorktreeDiffFromInRepo(repository_path: repo, treeish: candidate as GitRef)
++  let candidate_tree = extdeps.git.git.Core.CommitTreeInRepo(repository_path: repo, commit: candidate as std.types.GitRef)
++  let tracked = extdeps.git.git.Core.TrackedWorktreeDiffFromInRepo(repository_path: repo, treeish: candidate as std.types.GitRef)
+   if index.exit_code != 0 {
+     RepositoryCoherenceUnreadable { detail: join(["git write-tree refused (exit ", to_string(index.exit_code), "): ", index.stderr], "") }
+   } else if candidate_tree.exit_code != 0 {
+@@ -786,7 +786,7 @@ fn observe_repository_coherence(repo: String, candidate: String) -> RepositoryCo
+ fn observe_repository_state(repo: String, candidate: String) -> RepositoryState {
+   let refs = extdeps.git.git.Core.ForEachRefIn(repository_path: repo)
+   let worktrees = extdeps.git.git.Core.WorktreeListIn(repository_path: repo)
+-  let head = extdeps.git.git.Core.RevParseInRepo(repo: repo as std.types.FilePath, target: "HEAD" as GitRef)
++  let head = extdeps.git.git.Core.RevParseInRepo(repo: repo as std.types.FilePath, target: "HEAD" as std.types.GitRef)
+   let reflog = extdeps.git.git.Core.ReflogInRepo(repo: repo as std.types.FilePath, ref: "HEAD")
+   let untracked = extdeps.git.git.Core.ListUntrackedInRepo(repo: repo as std.types.FilePath)
+   let coherence_target = if head.exit_code == 0 { std.algebra.trim(s: head.revision) } else { candidate }
+@@ -838,7 +838,7 @@ fn base_ref_update_refusal_cause(
+   exit_code: Int,
+   stderr: String,
+ ) -> RepositoryConvergenceOutcome {
+-  let seen = extdeps.git.git.Core.RevParseInRepo(repo: repo as std.types.FilePath, target: base_ref as GitRef)
++  let seen = extdeps.git.git.Core.RevParseInRepo(repo: repo as std.types.FilePath, target: base_ref as std.types.GitRef)
+   base_ref_refusal_from_observation(
+     base_ref: base_ref,
+     expected_old: expected_old,
+@@ -915,7 +915,7 @@ fn repository_bootstrap_wet(
+         let checked = extdeps.git.git.Core.CheckoutNewBranchAtInRepo(
+           repo: repo as std.types.FilePath,
+           branch: branch,
+-          start_point: candidate as GitRef,
++          start_point: candidate as std.types.GitRef,
+         )
+         if checked.exit_code != 0 {
+           convergence_exit(outcome: ConvergenceBootstrapCheckoutRefused {
+diff --git a/dag/gunbc/machine_intake/bmc_inband_recovery_receipts.dag b/dag/gunbc/machine_intake/bmc_inband_recovery_receipts.dag
+index 59d265cfd1b..cc45eb2e08e 100644
+--- a/dag/gunbc/machine_intake/bmc_inband_recovery_receipts.dag
++++ b/dag/gunbc/machine_intake/bmc_inband_recovery_receipts.dag
+@@ -29,14 +29,14 @@ data asrock_altrad8ud_1l2t_inband_device_identity: extdeps.bmc.ipmi.IpmiDeviceId
+ fn asrock_altrad8ud_inband_mc_info_reading() -> extdeps.bmc.ipmitool_mc_info.IpmiMcInfoReading uses fs: std.resources.Filesystem {
+   let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: "artifacts/bmc/altrad8ud-1l2t-6-inband-recovery-2026-10-16/02_inband_channel.txt" as String)
+   match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: read.content, success: read.success, error: read.error) {
+-    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => extdeps.bmc.ipmitool_mc_info.McInfoUnreadable { cause: e as NonEmptyStr }
++    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: e } => extdeps.bmc.ipmitool_mc_info.McInfoUnreadable { cause: e as std.types.NonEmptyStr }
+     extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content: text } => bmc_inband_checked_reading(row_text: text)
+   }
+ }
+ 
+ fn bmc_inband_checked_reading(row_text: String) -> extdeps.bmc.ipmitool_mc_info.IpmiMcInfoReading {
+   if std.content_hash.sha256_hex_of_text(text: row_text) != (asrock_altrad8ud_inband_recovery_capture.hex as String) {
+-    extdeps.bmc.ipmitool_mc_info.McInfoUnreadable { cause: "the in-band recovery capture is not the bytes the receipt's digest names" as NonEmptyStr }
++    extdeps.bmc.ipmitool_mc_info.McInfoUnreadable { cause: "the in-band recovery capture is not the bytes the receipt's digest names" as std.types.NonEmptyStr }
+   } else {
+     extdeps.bmc.ipmitool_mc_info.ipmitool_mc_info_of(stdout: row_text)
+   }
+diff --git a/dag/gunbc/merge_lifecycle.dag b/dag/gunbc/merge_lifecycle.dag
+index 6f927e12fb7..bb1272b9d71 100644
+--- a/dag/gunbc/merge_lifecycle.dag
++++ b/dag/gunbc/merge_lifecycle.dag
+@@ -26,7 +26,7 @@ type LifecycleState {
+ }
+ 
+ fn squash_result_tree(pr: PrIdentity, base: extdeps.git.object_store.GitObjectId) -> extdeps.git.object_store.GitObjectId {
+-  gunbc.merge_admission.merge_admission_fixture_git_tree_from_tagged(tag: pr.squash_tag as NonEmptyStr, base: base)
++  gunbc.merge_admission.merge_admission_fixture_git_tree_from_tagged(tag: pr.squash_tag as std.types.NonEmptyStr, base: base)
+ }
+ 
+ fn initial_lifecycle_state() -> LifecycleState {
+diff --git a/dag/gunbc/principal_mention.dag b/dag/gunbc/principal_mention.dag
+index ba813360e3f..5e8ce0eb0df 100644
+--- a/dag/gunbc/principal_mention.dag
++++ b/dag/gunbc/principal_mention.dag
+@@ -3,7 +3,7 @@ module gunbc.principal_mention
+ 
+ data principal_mention_scheme: String = "gunbc-principal:"
+ fn principal_mention_uri(principal: gunbc.principal_projection.PrincipalRef) -> String {
+-  match extdeps.uri.percent_encoding.uri_percent_encode_component(value: gunbc.principal_projection.principal_ref_label(p: principal) as NonEmptyStr) {
++  match extdeps.uri.percent_encoding.uri_percent_encode_component(value: gunbc.principal_projection.principal_ref_label(p: principal) as std.types.NonEmptyStr) {
+     extdeps.uri.percent_encoding.UriPercentComponentEncoded(wire) => concat(principal_mention_scheme, wire as String)
+     extdeps.uri.percent_encoding.UriPercentComponentRefused { cause: _ } => ""
+   }
+diff --git a/dag/gunbc/scm/object_table_json.dag b/dag/gunbc/scm/object_table_json.dag
+index a9a31adf91f..2fc625bd907 100644
+--- a/dag/gunbc/scm/object_table_json.dag
++++ b/dag/gunbc/scm/object_table_json.dag
+@@ -971,7 +971,7 @@ fn decode_manifest_entry(
+                     decode_manifest_source(
+                       positions: positions,
+                       acc: acc,
+-                      path: path as NonEmptyStr,
++                      path: path as std.types.NonEmptyStr,
+                       source_value: source_value,
+                     )
+                   gunbc.scm.json_member.MemberString { value: _ } =>
+diff --git a/dag/gunbc/serving/strata_parked_tier.dag b/dag/gunbc/serving/strata_parked_tier.dag
+index f95197e9279..1cb9ff22e90 100644
+--- a/dag/gunbc/serving/strata_parked_tier.dag
++++ b/dag/gunbc/serving/strata_parked_tier.dag
+@@ -41,27 +41,27 @@ type StrataRungRefusal
+ 
+ fn strata_refusal_text(r: StrataRungRefusal) -> NonEmptyStr {
+   match r {
+-    BatchDisablesSlotFiles { active_slots: n } => ("the replica runs " + to_string(n) + " active slots: Strata answers 501 'slot save/restore is not available with parallel requests' (serve/server.py:4091), so the router cannot park a conversation here") as NonEmptyStr
+-    BudgetUndeclared { detail: d } => ("the parked-conversation disk budget is not declared: " + to_string(d)) as NonEmptyStr
+-    FreeSpaceUnread { detail: d } => ("the host's free disk is unread, so it cannot be shown to admit the declared budget: " + to_string(d)) as NonEmptyStr
+-    FreeSpaceBelowBudget { budget_bytes: b, free_bytes: f } => ("the declared disk budget of " + to_string(std.measure.byte_size_count(b: b)) + " bytes does not fit the host: " + to_string(std.measure.byte_size_count(b: f)) + " bytes free") as NonEmptyStr
+-    ModelNotImmutable => "the model is not immutable while its files are retained, so every saved slot file becomes unrestorable (extdeps.strata.session_file: the save file holds offsets and fingerprints, not tensor data)" as NonEmptyStr
+-    EngineBuildChanged => "the engine build no longer matches the one that saved the files, so SessionFileIdentity (engine version, backend, KV format and residency, RoPE, control vectors) rejects the restore" as NonEmptyStr
+-    LayoutRefused { detail: d } => ("the replica's layout is refused, so its active-slot figure is unknown and its disk rung cannot be admitted: " + to_string(d)) as NonEmptyStr
+-    RestoreSafetyUnread { which: w } => ("the restore contract (" + to_string(w) + ") has not been read on the live host, so the rung cannot rest on it being satisfied") as NonEmptyStr
++    BatchDisablesSlotFiles { active_slots: n } => ("the replica runs " + to_string(n) + " active slots: Strata answers 501 'slot save/restore is not available with parallel requests' (serve/server.py:4091), so the router cannot park a conversation here") as std.types.NonEmptyStr
++    BudgetUndeclared { detail: d } => ("the parked-conversation disk budget is not declared: " + to_string(d)) as std.types.NonEmptyStr
++    FreeSpaceUnread { detail: d } => ("the host's free disk is unread, so it cannot be shown to admit the declared budget: " + to_string(d)) as std.types.NonEmptyStr
++    FreeSpaceBelowBudget { budget_bytes: b, free_bytes: f } => ("the declared disk budget of " + to_string(std.measure.byte_size_count(b: b)) + " bytes does not fit the host: " + to_string(std.measure.byte_size_count(b: f)) + " bytes free") as std.types.NonEmptyStr
++    ModelNotImmutable => "the model is not immutable while its files are retained, so every saved slot file becomes unrestorable (extdeps.strata.session_file: the save file holds offsets and fingerprints, not tensor data)" as std.types.NonEmptyStr
++    EngineBuildChanged => "the engine build no longer matches the one that saved the files, so SessionFileIdentity (engine version, backend, KV format and residency, RoPE, control vectors) rejects the restore" as std.types.NonEmptyStr
++    LayoutRefused { detail: d } => ("the replica's layout is refused, so its active-slot figure is unknown and its disk rung cannot be admitted: " + to_string(d)) as std.types.NonEmptyStr
++    RestoreSafetyUnread { which: w } => ("the restore contract (" + to_string(w) + ") has not been read on the live host, so the rung cannot rest on it being satisfied") as std.types.NonEmptyStr
+   }
+ }
+ 
+ fn strata_refusal_cites(r: StrataRungRefusal) -> NonEmptyStr {
+   match r {
+-    BatchDisablesSlotFiles { active_slots: _ } => "extdeps.strata.session_file slot action save/restore; /opt/gunbc-serving/srv4-daily/engine/serve/server.py:4091" as NonEmptyStr
+-    BudgetUndeclared { detail: _ } => "the deployment's declared parked-conversation budget row in gunbc.serving.serving_host_memory" as NonEmptyStr
+-    FreeSpaceUnread { detail: _ } => "df on the host" as NonEmptyStr
+-    FreeSpaceBelowBudget { budget_bytes: _, free_bytes: _ } => "the deployment's declared budget against the host free-space reading, gunbc.serving.serving_host_memory" as NonEmptyStr
+-    ModelNotImmutable => "extdeps.strata.session_file module summary" as NonEmptyStr
+-    EngineBuildChanged => "extdeps.strata.session_file SessionFileIdentity" as NonEmptyStr
+-    LayoutRefused { detail: _ } => "gunbc.serving.serving_layout (the layout's own refusal; there is no active-slot figure to read)" as NonEmptyStr
+-    RestoreSafetyUnread { which: _ } => "the deployment's restore-safety contract, unread on the live host until bold-wren-111's realization step re-checks it on deploy" as NonEmptyStr
++    BatchDisablesSlotFiles { active_slots: _ } => "extdeps.strata.session_file slot action save/restore; /opt/gunbc-serving/srv4-daily/engine/serve/server.py:4091" as std.types.NonEmptyStr
++    BudgetUndeclared { detail: _ } => "the deployment's declared parked-conversation budget row in gunbc.serving.serving_host_memory" as std.types.NonEmptyStr
++    FreeSpaceUnread { detail: _ } => "df on the host" as std.types.NonEmptyStr
++    FreeSpaceBelowBudget { budget_bytes: _, free_bytes: _ } => "the deployment's declared budget against the host free-space reading, gunbc.serving.serving_host_memory" as std.types.NonEmptyStr
++    ModelNotImmutable => "extdeps.strata.session_file module summary" as std.types.NonEmptyStr
++    EngineBuildChanged => "extdeps.strata.session_file SessionFileIdentity" as std.types.NonEmptyStr
++    LayoutRefused { detail: _ } => "gunbc.serving.serving_layout (the layout's own refusal; there is no active-slot figure to read)" as std.types.NonEmptyStr
++    RestoreSafetyUnread { which: _ } => "the deployment's restore-safety contract, unread on the live host until bold-wren-111's realization step re-checks it on deploy" as std.types.NonEmptyStr
+   }
+ }
+ 
+@@ -116,9 +116,9 @@ fn strata_replica_verdict_for(l: gunbc.serving.serving_layout.ServingLayoutResul
+   match filter(strata_replica_verdicts(l, budget, free, guard), v => (v.group as String) == (group as String)) |> first() {
+     Present { value: v } => v.admissibility
+     Absent => RungRefused {
+-      why: LayoutRefused { detail: "its replica set carries no such group, so there is no active-slot figure to admit on" as NonEmptyStr },
+-      reason: strata_refusal_text(r: LayoutRefused { detail: "its replica set carries no such group, so there is no active-slot figure to admit on" as NonEmptyStr }),
+-      cites: strata_refusal_cites(r: LayoutRefused { detail: "its replica set carries no such group, so there is no active-slot figure to admit on" as NonEmptyStr })
++      why: LayoutRefused { detail: "its replica set carries no such group, so there is no active-slot figure to admit on" as std.types.NonEmptyStr },
++      reason: strata_refusal_text(r: LayoutRefused { detail: "its replica set carries no such group, so there is no active-slot figure to admit on" as std.types.NonEmptyStr }),
++      cites: strata_refusal_cites(r: LayoutRefused { detail: "its replica set carries no such group, so there is no active-slot figure to admit on" as std.types.NonEmptyStr })
+     }
+   }
+ }
+diff --git a/dag/gunbc/srv4_uefi_observed.dag b/dag/gunbc/srv4_uefi_observed.dag
+index 81d77469d07..57b56010f76 100644
+--- a/dag/gunbc/srv4_uefi_observed.dag
++++ b/dag/gunbc/srv4_uefi_observed.dag
+@@ -6,7 +6,7 @@ data srv4_uefi_observed_environment: extdeps.firmware.uefi_shell.UefiShellEnviro
+     extdeps.firmware.uefi_shell.UefiDeviceMapping {
+       fs_alias: "FS0",
+       block_aliases: "HD0b;BLK1",
+-      device_path: "PcieRoot(0x40000)/Pci(0x1,0x0)/Pci(0x0,0x0)/NVMe(0x1,04-4A-B4-81-58-38-25-00)/HD(1,GPT,3C65AC38-871A-4633-BE76-2F1FB65522D7,0x800,0x32000)" as NonEmptyStr,
++      device_path: "PcieRoot(0x40000)/Pci(0x1,0x0)/Pci(0x0,0x0)/NVMe(0x1,04-4A-B4-81-58-38-25-00)/HD(1,GPT,3C65AC38-871A-4633-BE76-2F1FB65522D7,0x800,0x32000)" as std.types.NonEmptyStr,
+     },
+   ],
+   boot_options: [
+diff --git a/dag/gunbc/stage0/stage0_rust_source_lifecycle_scaffold.dag b/dag/gunbc/stage0/stage0_rust_source_lifecycle_scaffold.dag
+index d56a1460fa4..d3207ad2ace 100644
+--- a/dag/gunbc/stage0/stage0_rust_source_lifecycle_scaffold.dag
++++ b/dag/gunbc/stage0/stage0_rust_source_lifecycle_scaffold.dag
+@@ -449,7 +449,7 @@ fn residue_row(path: String, reason: String, dissolution: std.dissolution.Dissol
+     path: path,
+     roles: [],
+     maintenance_dispositions: [
+-      HandScaffold { reason: reason as NonEmptyStr, dissolution: dissolution }
++      HandScaffold { reason: reason as std.types.NonEmptyStr, dissolution: dissolution }
+     ]
+   }
+ }
+diff --git a/dag/gunbc/tools/bmc_first_contact.dag b/dag/gunbc/tools/bmc_first_contact.dag
+index 6e84b56b67b..40e2221cf7e 100644
+--- a/dag/gunbc/tools/bmc_first_contact.dag
++++ b/dag/gunbc/tools/bmc_first_contact.dag
+@@ -4,8 +4,8 @@ module gunbc.tools.bmc_first_contact
+ 
+ fn bmc_first_contact_host(value: String?) -> NonEmptyStr {
+   match value {
+-    Present { value: host } => host as NonEmptyStr
+-    Absent => "bmc-host-env-unset" as NonEmptyStr
++    Present { value: host } => host as std.types.NonEmptyStr
++    Absent => "bmc-host-env-unset" as std.types.NonEmptyStr
+   }
+ }
+ 
+diff --git a/dag/test/claim/cli_dispatch_surface.dag b/dag/test/claim/cli_dispatch_surface.dag
+index b80b49b5aba..c4b61f935dd 100644
+--- a/dag/test/claim/cli_dispatch_surface.dag
++++ b/dag/test/claim/cli_dispatch_surface.dag
+@@ -156,7 +156,7 @@ test fn live_long_spellings_are_distinct_within_a_verb() -> Bool {
+ }
+ 
+ test fn clean_version_identity_is_the_exact_commit() -> Bool {
+-  let commit = "0123456789abcdef0123456789abcdef01234567" as CommitSha
++  let commit = "0123456789abcdef0123456789abcdef01234567" as std.types.CommitSha
+   gunbc_cli_version_text(
+     identity: gunbc_cli_version_identity(source_commit: commit, source_dirty: false)
+   )
+@@ -164,7 +164,7 @@ test fn clean_version_identity_is_the_exact_commit() -> Bool {
+ }
+ 
+ test fn dirty_version_identity_cannot_impersonate_the_commit() -> Bool {
+-  let commit = "0123456789abcdef0123456789abcdef01234567" as CommitSha
++  let commit = "0123456789abcdef0123456789abcdef01234567" as std.types.CommitSha
+   gunbc_cli_version_text(
+     identity: gunbc_cli_version_identity(source_commit: commit, source_dirty: true)
+   )
+diff --git a/dag/test/claim/cr1000a_dhcp_lease_naming.dag b/dag/test/claim/cr1000a_dhcp_lease_naming.dag
+index cedc3148e23..fe759c4cd6c 100644
+--- a/dag/test/claim/cr1000a_dhcp_lease_naming.dag
++++ b/dag/test/claim/cr1000a_dhcp_lease_naming.dag
+@@ -4,7 +4,7 @@ module test.claim.cr1000a_dhcp_lease_naming
+ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+ 
+ data srv1_option12_host_name: HostName = HostName {
+-  name: DomainName { labels: ["srv1" as DnsLabel] },
++  name: DomainName { labels: ["srv1" as extdeps.dns.domain_name.DnsLabel] },
+   qualification: PartiallyQualified,
+ }
+ 
+diff --git a/dag/test/claim/network_grounding.dag b/dag/test/claim/network_grounding.dag
+index 2af9b7041da..c4a8b8c2e16 100644
+--- a/dag/test/claim/network_grounding.dag
++++ b/dag/test/claim/network_grounding.dag
+@@ -66,7 +66,7 @@ test fn ipv4_valid_and_invalid_discriminate() -> Bool {
+ 
+ fn srv2_hostname() -> HostName {
+   HostName {
+-    name: DomainName { labels: ["srv2" as DnsLabel] },
++    name: DomainName { labels: ["srv2" as extdeps.dns.domain_name.DnsLabel] },
+     qualification: PartiallyQualified,
+   }
+ }
+diff --git a/dag/test/claim/roadmap/roadmap_launch_deployment_receipt_witness.dag b/dag/test/claim/roadmap/roadmap_launch_deployment_receipt_witness.dag
+index 7d4a76b9a1a..c9483e9b6d6 100644
+--- a/dag/test/claim/roadmap/roadmap_launch_deployment_receipt_witness.dag
++++ b/dag/test/claim/roadmap/roadmap_launch_deployment_receipt_witness.dag
+@@ -166,7 +166,7 @@ fn rlm_timer_active() -> gunbc.live_deploy.unit_standing.BeltTimerStanding {
+ 
+ fn rlm_release_binding(revision_hex: String) -> gunbc.live_deploy.release_binding.DeployedReleaseBinding {
+   match extdeps.git.object_store.git_object_id_from_untagged_hex(hex: revision_hex) {
+-    std.optional.Present { value: oid } => gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: oid, surface: Fnv1a64Structural { digest: rlm_fixture_surface as Fnv1a64StructuralDigestHex } }
++    std.optional.Present { value: oid } => gunbc.live_deploy.release_binding.ReleaseBoundToTree { revision: oid, surface: Fnv1a64Structural { digest: rlm_fixture_surface as std.content_hash.Fnv1a64StructuralDigestHex } }
+     std.optional.Absent => gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: "fixture revision undecodable" }
+   }
+ }
+@@ -609,8 +609,8 @@ test fn witness_routed_surface_mixed_is_incomplete_at_release_binding() -> Bool
+     std.optional.Absent => gunbc.live_deploy.release_binding.ReleaseBindingUnobserved { cause: "fixture revision undecodable" }
+     std.optional.Present { value: oid } => gunbc.live_deploy.release_binding.ReleaseSurfaceMixed {
+       revision: oid,
+-      expected_surface: Fnv1a64Structural { digest: rlm_fixture_surface as Fnv1a64StructuralDigestHex },
+-      process_surface: Fnv1a64Structural { digest: "ffffffffffffffff" as Fnv1a64StructuralDigestHex },
++      expected_surface: Fnv1a64Structural { digest: rlm_fixture_surface as std.content_hash.Fnv1a64StructuralDigestHex },
++      process_surface: Fnv1a64Structural { digest: "ffffffffffffffff" as std.content_hash.Fnv1a64StructuralDigestHex },
+     }
+   }
+   incomplete_at(facts: with_release_binding(f: rlm_complete_facts(), b: b), member: "release_binding")
+diff --git a/dag/test/claim/runner/runner_replacement_readback_witness.dag b/dag/test/claim/runner/runner_replacement_readback_witness.dag
+index c8ead38b0d1..96c7900e4ef 100644
+--- a/dag/test/claim/runner/runner_replacement_readback_witness.dag
++++ b/dag/test/claim/runner/runner_replacement_readback_witness.dag
+@@ -52,7 +52,7 @@ fn workflow_run() -> extdeps.github.workflow_runs.WorkflowRun {
+     name: none,
+     display_title: none,
+     path: std.optional.Present { value: ".github/workflows/qualification.yml" },
+-    head_sha: "2b1c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e" as CommitSha,
++    head_sha: "2b1c3d5e6f708192a3b4c5d6e7f8091a2b3c4d5e" as std.types.CommitSha,
+     head_branch: std.optional.Present { value: "main" },
+     event: "workflow_dispatch",
+     status: extdeps.github.workflow_runs.Completed,
+diff --git a/dag/test/claim/serving/router_proxy_config_witness.dag b/dag/test/claim/serving/router_proxy_config_witness.dag
+index 2eaad342726..8ca6ad66f94 100644
+--- a/dag/test/claim/serving/router_proxy_config_witness.dag
++++ b/dag/test/claim/serving/router_proxy_config_witness.dag
+@@ -92,9 +92,9 @@ test fn the_permit_shape_refuses_a_framing_break() -> Bool {
+ 
+ test fn a_forced_cast_bypasses_the_constructor_and_renders_unescaped() -> Bool {
+   let injected = extdeps.proxy.openresty.render_nginx_directives(rows: [extdeps.proxy.openresty.ProxyPassToHost {
+-    host: "127.0.0.1'; os.exit(1)" as NginxToken,
++    host: "127.0.0.1'; os.exit(1)" as extdeps.proxy.openresty.NginxToken,
+     port: 9001,
+-    path: "/" as NginxToken,
++    path: "/" as extdeps.proxy.openresty.NginxToken,
+   }])
+   string_contains(injected, "'; os.exit(1)")
+ }
+diff --git a/dag/test/claim/serving_routing_witness.dag b/dag/test/claim/serving_routing_witness.dag
+index ac5ec03676d..09b6d5fea5d 100644
+--- a/dag/test/claim/serving_routing_witness.dag
++++ b/dag/test/claim/serving_routing_witness.dag
+@@ -67,7 +67,7 @@ fn w_admit(incoming: gunbc.serving.turn_admission.ServingCoTenancyClass, occupan
+     pressure: pressure,
+     seats: gunbc.serving.turn_admission.SeatStandingRead { quality_held: quality_held, tolerant_held: tolerant_held },
+     ceiling: ceiling,
+-    receipt: "test.claim.serving-routing" as ObservationReceiptRef,
++    receipt: "test.claim.serving-routing" as product.fabric.demand.ObservationReceiptRef,
+   )
+ }
+ 
+@@ -130,7 +130,7 @@ test fn an_occupant_the_seat_ledger_did_not_admit_blocks_both_classes() -> Bool
+            pressure: gunbc.serving.turn_admission.RouteAdmittingMore,
+            seats: (gunbc.serving.turn_admission.SeatStandingRead { quality_held: 0, tolerant_held: 0 }),
+            ceiling: 4,
+-           receipt: "test.claim.serving-routing" as ObservationReceiptRef,
++           receipt: "test.claim.serving-routing" as product.fabric.demand.ObservationReceiptRef,
+          ) {
+           gunbc.serving.turn_admission.AdmissibilityUnread { obligation: _ } => true
+           _ => false
+@@ -141,7 +141,7 @@ test fn an_occupant_the_seat_ledger_did_not_admit_blocks_both_classes() -> Bool
+            pressure: gunbc.serving.turn_admission.RouteAdmittingMore,
+            seats: (gunbc.serving.turn_admission.SeatStandingUnread { obligation: "pool unreadable" as std.types.NonEmptyStr }),
+            ceiling: 4,
+-           receipt: "test.claim.serving-routing" as ObservationReceiptRef,
++           receipt: "test.claim.serving-routing" as product.fabric.demand.ObservationReceiptRef,
+          ) {
+           gunbc.serving.turn_admission.AdmissibilityUnread { obligation: _ } => true
+           _ => false
+diff --git a/dag/test/claim/spark/spark_oobe_screen_observation_witness.dag b/dag/test/claim/spark/spark_oobe_screen_observation_witness.dag
+index 62e0403ff49..f0f77bb835d 100644
+--- a/dag/test/claim/spark/spark_oobe_screen_observation_witness.dag
++++ b/dag/test/claim/spark/spark_oobe_screen_observation_witness.dag
+@@ -366,11 +366,11 @@ fn account_binds_entry_field(field: extdeps.systems.nvidia_dgx_spark_setup.FormF
+ }
+ 
+ test fn w_account_screen_binds_three_named_fields_with_measured_secrecy() -> Bool {
+-  account_binds_entry_field(field: "username" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Username" as PlaceholderText, secret: false)
+-    && account_binds_entry_field(field: "password" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Password" as PlaceholderText, secret: true)
+-    && account_binds_entry_field(field: "confirmPassword" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Confirm Password" as PlaceholderText, secret: true)
+-    && !account_binds_entry_field(field: "username" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Username" as PlaceholderText, secret: true)
+-    && !account_binds_entry_field(field: "password" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Password" as PlaceholderText, secret: false)
++  account_binds_entry_field(field: "username" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Username" as extdeps.systems.nvidia_dgx_spark_setup.PlaceholderText, secret: false)
++    && account_binds_entry_field(field: "password" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Password" as extdeps.systems.nvidia_dgx_spark_setup.PlaceholderText, secret: true)
++    && account_binds_entry_field(field: "confirmPassword" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Confirm Password" as extdeps.systems.nvidia_dgx_spark_setup.PlaceholderText, secret: true)
++    && !account_binds_entry_field(field: "username" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Username" as extdeps.systems.nvidia_dgx_spark_setup.PlaceholderText, secret: true)
++    && !account_binds_entry_field(field: "password" as extdeps.systems.nvidia_dgx_spark_setup.FormFieldName, placeholder: "Password" as extdeps.systems.nvidia_dgx_spark_setup.PlaceholderText, secret: false)
+ }
+ 
+ test fn w_account_screen_carries_no_entry_field_beyond_the_three_named() -> Bool {
+diff --git a/dag/test/claim/temporal_effect_spine.dag b/dag/test/claim/temporal_effect_spine.dag
+index a98ec167bae..bf37cf661fb 100644
+--- a/dag/test/claim/temporal_effect_spine.dag
++++ b/dag/test/claim/temporal_effect_spine.dag
+@@ -19,7 +19,7 @@ data witness_scope: AuthorizationScope = AuthorizationScope {
+     tree: ServiceOpTree { service: "redfish" },
+     path: ["redfish", "v1", "Systems", "system", "Boot"],
+   },
+-  action: "redfish.boot-source-override.set" as AuthorizedAction,
++  action: "redfish.boot-source-override.set" as std.scoped_authorization.AuthorizedAction,
+ }
+ 
+ type WitnessSubject { label: NonEmptyStr }
