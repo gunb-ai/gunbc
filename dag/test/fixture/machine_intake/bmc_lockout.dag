@@ -27,6 +27,34 @@ fn lockout_surface_unread(surface: gunbc.machine_intake.bmc_secure.BmcFailedLogi
   )
 }
 
+fn lockout_redfish_policy(redfish_threshold: Int, reset_after_secs: std.nat.Nat) -> gunbc.machine_intake.bmc_secure.BmcServedLockoutPolicy {
+  match extdeps.bmc.redfish.redfish_account_service_lockout_served(
+    account_lockout_threshold: redfish_threshold,
+    account_lockout_duration: std.optional.Present { value: 300 },
+    account_lockout_counter_reset_after: std.optional.Present { value: reset_after_secs },
+    account_lockout_counter_reset_enabled: std.optional.Present { value: true },
+  ) {
+    extdeps.bmc.redfish.LockoutParametersAccepted { served: properties } =>
+      gunbc.machine_intake.bmc_secure.LockoutPolicyServed { served: gunbc.machine_intake.bmc_secure.ServedFromRedfishAccountService { properties: properties } }
+    extdeps.bmc.redfish.LockoutCounterResetAfterOutOfRangeSeconds { detail: range_detail } =>
+      gunbc.machine_intake.bmc_secure.LockoutPolicyNotReadable { cause: gunbc.machine_intake.bmc_secure.LockoutReadAttemptFailed { detail: range_detail } }
+  }
+}
+
+fn lockout_redfish_zero_policy() -> gunbc.machine_intake.bmc_secure.BmcServedLockoutPolicy {
+  match extdeps.bmc.redfish.redfish_account_service_lockout_served(
+    account_lockout_threshold: 0,
+    account_lockout_duration: std.optional.Absent {  },
+    account_lockout_counter_reset_after: std.optional.Absent {  },
+    account_lockout_counter_reset_enabled: std.optional.Absent {  },
+  ) {
+    extdeps.bmc.redfish.LockoutParametersAccepted { served: properties } =>
+      gunbc.machine_intake.bmc_secure.LockoutPolicyServed { served: gunbc.machine_intake.bmc_secure.ServedFromRedfishAccountService { properties: properties } }
+    extdeps.bmc.redfish.LockoutCounterResetAfterOutOfRangeSeconds { detail: range_detail } =>
+      gunbc.machine_intake.bmc_secure.LockoutPolicyNotReadable { cause: gunbc.machine_intake.bmc_secure.LockoutReadAttemptFailed { detail: range_detail } }
+  }
+}
+
 fn lockout_both_served(
   read_at: std.types.EpochMs,
   redfish_threshold: Int,
@@ -37,16 +65,7 @@ fn lockout_both_served(
     surfaces: [
       gunbc.machine_intake.bmc_secure.bmc_lockout_surface(
         surface: gunbc.machine_intake.bmc_secure.RedfishAccountServiceLogin,
-        policy: gunbc.machine_intake.bmc_secure.LockoutPolicyServed {
-          served: gunbc.machine_intake.bmc_secure.ServedFromRedfishAccountService {
-            properties: extdeps.bmc.redfish.redfish_account_service_lockout_served(
-              account_lockout_threshold: redfish_threshold,
-              account_lockout_duration: std.optional.Present { value: 300 },
-              account_lockout_counter_reset_after: std.optional.Present { value: 300 },
-              account_lockout_counter_reset_enabled: std.optional.Present { value: true },
-            ),
-          },
-        },
+        policy: lockout_redfish_policy(redfish_threshold: redfish_threshold, reset_after_secs: 300),
         evidence: lockout_fixture_evidence(what: join(["redfish-threshold-", to_string(redfish_threshold)], "")),
         read_at: lockout_fixture_instant(millis: read_at),
       ),
@@ -78,16 +97,7 @@ fn lockout_served_channels(
 ) -> gunbc.machine_intake.bmc_secure.BmcControllerLockoutReading {
   let redfish_surface = gunbc.machine_intake.bmc_secure.bmc_lockout_surface(
     surface: gunbc.machine_intake.bmc_secure.RedfishAccountServiceLogin,
-    policy: gunbc.machine_intake.bmc_secure.LockoutPolicyServed {
-      served: gunbc.machine_intake.bmc_secure.ServedFromRedfishAccountService {
-        properties: extdeps.bmc.redfish.redfish_account_service_lockout_served(
-          account_lockout_threshold: redfish_threshold,
-          account_lockout_duration: std.optional.Present { value: 300 },
-          account_lockout_counter_reset_after: std.optional.Present { value: 300 },
-          account_lockout_counter_reset_enabled: std.optional.Present { value: true },
-        ),
-      },
-    },
+    policy: lockout_redfish_policy(redfish_threshold: redfish_threshold, reset_after_secs: 300),
     evidence: lockout_fixture_evidence(what: join(["redfish-threshold-", to_string(redfish_threshold)], "")),
     read_at: lockout_fixture_instant(millis: read_at),
   )
@@ -116,16 +126,7 @@ fn lockout_redfish_only(read_at: std.types.EpochMs, redfish_threshold: Int) -> g
   gunbc.machine_intake.bmc_secure.bmc_lockout_reading(
     surfaces: [gunbc.machine_intake.bmc_secure.bmc_lockout_surface(
       surface: gunbc.machine_intake.bmc_secure.RedfishAccountServiceLogin,
-      policy: gunbc.machine_intake.bmc_secure.LockoutPolicyServed {
-        served: gunbc.machine_intake.bmc_secure.ServedFromRedfishAccountService {
-          properties: extdeps.bmc.redfish.redfish_account_service_lockout_served(
-            account_lockout_threshold: redfish_threshold,
-            account_lockout_duration: std.optional.Present { value: 300 },
-            account_lockout_counter_reset_after: std.optional.Present { value: 300 },
-            account_lockout_counter_reset_enabled: std.optional.Present { value: true },
-          ),
-        },
-      },
+      policy: lockout_redfish_policy(redfish_threshold: redfish_threshold, reset_after_secs: 300),
       evidence: lockout_fixture_evidence(what: join(["redfish-threshold-only-", to_string(redfish_threshold)], "")),
       read_at: lockout_fixture_instant(millis: read_at),
     )],
@@ -137,17 +138,8 @@ fn lockout_redfish_window(read_at: std.types.EpochMs, redfish_threshold: Int, re
   gunbc.machine_intake.bmc_secure.bmc_lockout_reading(
     surfaces: [gunbc.machine_intake.bmc_secure.bmc_lockout_surface(
       surface: gunbc.machine_intake.bmc_secure.RedfishAccountServiceLogin,
-      policy: gunbc.machine_intake.bmc_secure.LockoutPolicyServed {
-        served: gunbc.machine_intake.bmc_secure.ServedFromRedfishAccountService {
-          properties: extdeps.bmc.redfish.redfish_account_service_lockout_served(
-            account_lockout_threshold: redfish_threshold,
-            account_lockout_duration: std.optional.Present { value: 300 },
-            account_lockout_counter_reset_after: std.optional.Present { value: reset_after_secs },
-            account_lockout_counter_reset_enabled: std.optional.Present { value: true },
-          ),
-        },
-      },
-      evidence: lockout_fixture_evidence(what: join(["redfish-threshold-", to_string(redfish_threshold), "-window-", to_string(reset_after_secs)], "")),
+      policy: lockout_redfish_policy(redfish_threshold: redfish_threshold, reset_after_secs: reset_after_secs),
+      evidence: lockout_fixture_evidence(what: join(["redfish-threshold-", to_string(redfish_threshold), "-window-", std.nat.nat_to_decimal_string(value: reset_after_secs)], "")),
       read_at: lockout_fixture_instant(millis: read_at),
     )],
     read_at: lockout_fixture_instant(millis: read_at),
@@ -158,16 +150,7 @@ fn lockout_redfish_never_locked(read_at: std.types.EpochMs) -> gunbc.machine_int
   gunbc.machine_intake.bmc_secure.bmc_lockout_reading(
     surfaces: [gunbc.machine_intake.bmc_secure.bmc_lockout_surface(
       surface: gunbc.machine_intake.bmc_secure.RedfishAccountServiceLogin,
-      policy: gunbc.machine_intake.bmc_secure.LockoutPolicyServed {
-        served: gunbc.machine_intake.bmc_secure.ServedFromRedfishAccountService {
-          properties: extdeps.bmc.redfish.redfish_account_service_lockout_served(
-            account_lockout_threshold: 0,
-            account_lockout_duration: std.optional.Absent {  },
-            account_lockout_counter_reset_after: std.optional.Absent {  },
-            account_lockout_counter_reset_enabled: std.optional.Absent {  },
-          ),
-        },
-      },
+      policy: lockout_redfish_zero_policy(),
       evidence: lockout_fixture_evidence(what: "redfish-threshold-0"),
       read_at: lockout_fixture_instant(millis: read_at),
     )],
@@ -178,22 +161,13 @@ fn lockout_redfish_never_locked(read_at: std.types.EpochMs) -> gunbc.machine_int
 fn lockout_unread(read_at: std.types.EpochMs, detail: std.types.NonEmptyStr) -> gunbc.machine_intake.bmc_secure.BmcControllerLockoutReading {
   gunbc.machine_intake.bmc_secure.bmc_lockout_reading_not_read(detail: detail, read_at: lockout_fixture_instant(millis: read_at))
 }
-fn lockout_redfish_served_ipmi_unread(read_at: std.types.EpochMs, redfish_threshold: Int, reset_after_secs: Int, ipmi_detail: std.types.NonEmptyStr) -> gunbc.machine_intake.bmc_secure.BmcControllerLockoutReading {
+fn lockout_redfish_served_ipmi_unread(read_at: std.types.EpochMs, redfish_threshold: Int, reset_after_secs: std.nat.Nat, ipmi_detail: std.types.NonEmptyStr) -> gunbc.machine_intake.bmc_secure.BmcControllerLockoutReading {
   gunbc.machine_intake.bmc_secure.bmc_lockout_reading(
     surfaces: [
       gunbc.machine_intake.bmc_secure.bmc_lockout_surface(
         surface: gunbc.machine_intake.bmc_secure.RedfishAccountServiceLogin,
-        policy: gunbc.machine_intake.bmc_secure.LockoutPolicyServed {
-          served: gunbc.machine_intake.bmc_secure.ServedFromRedfishAccountService {
-            properties: extdeps.bmc.redfish.redfish_account_service_lockout_served(
-              account_lockout_threshold: redfish_threshold,
-              account_lockout_duration: std.optional.Present { value: 300 },
-              account_lockout_counter_reset_after: std.optional.Present { value: reset_after_secs },
-              account_lockout_counter_reset_enabled: std.optional.Present { value: true },
-            ),
-          },
-        },
-        evidence: lockout_fixture_evidence(what: join(["redfish-threshold-", to_string(redfish_threshold), "-window-", to_string(reset_after_secs)], "")),
+        policy: lockout_redfish_policy(redfish_threshold: redfish_threshold, reset_after_secs: reset_after_secs),
+        evidence: lockout_fixture_evidence(what: join(["redfish-threshold-", to_string(redfish_threshold), "-window-", std.nat.nat_to_decimal_string(value: reset_after_secs)], "")),
         read_at: lockout_fixture_instant(millis: read_at),
       ),
       lockout_surface_unread(surface: gunbc.machine_intake.bmc_secure.IpmiLanPlusLogin { channel: 1 }, detail: ipmi_detail, serves_no_parameter: false, read_at: read_at),

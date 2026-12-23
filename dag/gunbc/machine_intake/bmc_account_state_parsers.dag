@@ -199,6 +199,13 @@ fn ipmi_field_int_in_range(text: String, key: String, low: Int, high: Int) -> In
   }
 }
 
+fn ipmi_field_nat_in_range(text: String, key: String, high: Int) -> std.nat.Nat? {
+  match ipmi_field_int_in_range(text: text, key: key, low: 0, high: high) {
+    std.optional.Present { value: n } => std.checked_arithmetic.checked_int_to_nat(n: n)
+    std.optional.Absent => std.optional.Absent {  }
+  }
+}
+
 fn ipmi_field_yes_no(text: String, key: String) -> Bool? {
   match ipmi_field(text: text, key: key) {
     std.optional.Absent => none
@@ -226,14 +233,14 @@ fn ipmi_lan_threshold_from_print(text: String, channel: extdeps.bmc.ipmi_channel
                 detail: "Invalid password disable is missing or not yes/no" as std.types.NonEmptyStr,
               }
             std.optional.Present { value: disable } =>
-              match ipmi_field_int_in_range(text: text, key: "Attempt Count Reset Int.", low: 0, high: 655350) {
+              match ipmi_field_nat_in_range(text: text, key: "Attempt Count Reset Int.", high: 655350) {
                 std.optional.Absent =>
                   extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdReadFailed {
                     channel: channel,
                     detail: "Attempt Count Reset Int. is missing or not a 16-bit 10-second count" as std.types.NonEmptyStr,
                   }
                 std.optional.Present { value: reset_secs } =>
-                  match ipmi_field_int_in_range(text: text, key: "User Lockout Interval", low: 0, high: 655350) {
+                  match ipmi_field_nat_in_range(text: text, key: "User Lockout Interval", high: 655350) {
                     std.optional.Absent =>
                       extdeps.bmc.ipmi_channel.IpmiLanBadPasswordThresholdReadFailed {
                         channel: channel,
@@ -387,48 +394,34 @@ fn redfish_account_entry_from_body(body: String, managed_name: String) -> Redfis
   }
 }
 
-fn lockout_uint32_field_cause(root: extdeps.languages.json.emit.JsonValue, key: String) -> extdeps.languages.json.parse.JsonFieldRead<std.nat.Nat> {
-  match extdeps.languages.json.parse.json_object_unique_member(v: root, key: key) {
-    extdeps.languages.json.parse.JsonMemberAbsent => extdeps.languages.json.parse.FieldAbsent
-    extdeps.languages.json.parse.JsonMemberNotAnObject => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: [key, " is named inside a value that is not an object"], separator: "") }
-    extdeps.languages.json.parse.JsonMemberDuplicated { count: n } => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: [key, " is named ", std.integer.int_to_decimal_string(value: n), " times in one object"], separator: "") }
-    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: lx } } =>
-      match parse_int(s: lx) {
-        std.optional.Present { value: n } =>
-          if std.integer_interval.integer_extent_admits(extent: std.integer_interval.uint32_interval_spec, value: n) {
-            match std.checked_arithmetic.checked_int_to_nat(n: n) {
-              std.optional.Present { value: seconds } => extdeps.languages.json.parse.FieldRead { value: seconds }
-              std.optional.Absent => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: [key, " carries the number lexeme ", lx, ", which the served extent admits but no unsigned carrier can hold"], separator: "") }
-            }
-          } else if n < 0 {
-            extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: [key, " is ", std.integer.int_to_decimal_string(value: n), ", which is negative: AccountLockoutDuration and AccountLockoutCounterResetAfter are never served negative"], separator: "") }
-          } else {
-            extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: [key, " is ", std.integer.int_to_decimal_string(value: n), ", outside the served unsigned range"], separator: "") }
-          }
-        std.optional.Absent => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: [key, " carries the number lexeme ", lx, ", which is not an integer"], separator: "") }
+fn lockout_duration_read(root: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.parse.JsonFieldRead<Int> {
+  match extdeps.languages.json.parse.json_field_int(obj: root, key: "AccountLockoutDuration") {
+    extdeps.languages.json.parse.FieldAbsent => extdeps.languages.json.parse.FieldAbsent
+    extdeps.languages.json.parse.FieldMalformed { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+    extdeps.languages.json.parse.FieldRead { value: n } =>
+      if n < 0 {
+        extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: ["AccountLockoutDuration is ", std.integer.int_to_decimal_string(value: n), ", which is negative: AccountLockoutDuration and AccountLockoutCounterResetAfter are never served negative"], separator: "") }
+      } else {
+        extdeps.languages.json.parse.FieldRead { value: n }
       }
-    extdeps.languages.json.parse.JsonMemberFound { value: v } => match v {
-      extdeps.languages.json.emit.JsonNull => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: [key, " is null where an integer or a missing member was expected"], separator: "") }
-      extdeps.languages.json.emit.JsonBool { value: _ } => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: [key, " is a bool where a number was expected"], separator: "") }
-      extdeps.languages.json.emit.JsonString { value: _ } => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: [key, " is a string where a number was expected"], separator: "") }
-      extdeps.languages.json.emit.JsonArray { elements: _ } => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: [key, " is an array where a number was expected"], separator: "") }
-      extdeps.languages.json.emit.JsonObject { members: _ } => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: [key, " is an object where a number was expected"], separator: "") }
-      extdeps.languages.json.emit.JsonNumber { lexeme: _ } => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: [key, " carries an unreadable number lexeme"], separator: "") }
-    }
   }
 }
 
-fn lockout_duration_field(root: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.parse.JsonFieldRead<std.nat.Nat> {
-  match extdeps.languages.json.parse.json_object_unique_member(v: root, key: "AccountLockoutDuration") {
-    extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonNull } => extdeps.languages.json.parse.FieldAbsent
-    _ => lockout_uint32_field_cause(root: root, key: "AccountLockoutDuration")
-  }
-}
-
-fn lockout_duration_optional(read: extdeps.languages.json.parse.JsonFieldRead<std.nat.Nat>) -> Int? {
-  match extdeps.languages.json.parse.json_field_value(r: read) {
-    std.optional.Present { value: duration } => std.optional.Present { value: std.integer.nat_to_int(n: duration) }
-    std.optional.Absent => std.optional.Absent {  }
+fn lockout_reset_after_read(root: extdeps.languages.json.emit.JsonValue) -> extdeps.languages.json.parse.JsonFieldRead<std.nat.Nat> {
+  match extdeps.languages.json.parse.json_member_presence(obj: root, key: "AccountLockoutCounterResetAfter") {
+    extdeps.languages.json.parse.JsonMemberMissing => extdeps.languages.json.parse.FieldAbsent
+    extdeps.languages.json.parse.JsonMemberNull => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: ["AccountLockoutCounterResetAfter is null where an integer or a missing member was expected"], separator: "") }
+    extdeps.languages.json.parse.JsonMemberUnreadable { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+    extdeps.languages.json.parse.JsonMemberValue { value: _ } =>
+      match extdeps.languages.json.parse.json_field_int(obj: root, key: "AccountLockoutCounterResetAfter") {
+        extdeps.languages.json.parse.FieldAbsent => extdeps.languages.json.parse.FieldAbsent
+        extdeps.languages.json.parse.FieldMalformed { cause: c } => extdeps.languages.json.parse.FieldMalformed { cause: c }
+        extdeps.languages.json.parse.FieldRead { value: n } =>
+          match std.checked_arithmetic.checked_int_to_nat(n: n) {
+            std.optional.Present { value: secs } => extdeps.languages.json.parse.FieldRead { value: secs }
+            std.optional.Absent => extdeps.languages.json.parse.FieldMalformed { cause: std.host_text.concat_separated(fields: ["AccountLockoutCounterResetAfter is ", std.integer.int_to_decimal_string(value: n), ", which is negative: AccountLockoutDuration and AccountLockoutCounterResetAfter are never served negative"], separator: "") }
+          }
+      }
   }
 }
 
@@ -449,19 +442,20 @@ fn redfish_account_service_lockout_from_body(body: String) -> extdeps.bmc.redfis
           if threshold < 0 {
             extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: "AccountLockoutThreshold is negative" as std.types.NonEmptyStr }
           } else {
-            let duration_read = lockout_duration_field(root: root)
-            let reset_after_read = lockout_uint32_field_cause(root: root, key: "AccountLockoutCounterResetAfter")
+            let duration_read = lockout_duration_read(root: root)
+            let reset_after_read = lockout_reset_after_read(root: root)
             match extdeps.languages.json.parse.json_field_cause(r: duration_read) {
               std.optional.Present { value: duration_cause } => extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: duration_cause as std.types.NonEmptyStr }
               std.optional.Absent => match extdeps.languages.json.parse.json_field_cause(r: reset_after_read) {
                 std.optional.Present { value: reset_cause } => extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: reset_cause as std.types.NonEmptyStr }
-                std.optional.Absent => extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead {
-                  served: extdeps.bmc.redfish.redfish_account_service_lockout_served(
-                    account_lockout_threshold: threshold,
-                    account_lockout_duration: lockout_duration_optional(read: duration_read),
-                    account_lockout_counter_reset_after: extdeps.languages.json.parse.json_field_value(r: reset_after_read),
-                    account_lockout_counter_reset_enabled: json_member_bool(v: root, key: "AccountLockoutCounterResetEnabled"),
-                  )
+                std.optional.Absent => match extdeps.bmc.redfish.redfish_account_service_lockout_served(
+                  account_lockout_threshold: threshold,
+                  account_lockout_duration: extdeps.languages.json.parse.json_field_value(r: duration_read),
+                  account_lockout_counter_reset_after: extdeps.languages.json.parse.json_field_value(r: reset_after_read),
+                  account_lockout_counter_reset_enabled: json_member_bool(v: root, key: "AccountLockoutCounterResetEnabled"),
+                ) {
+                  extdeps.bmc.redfish.LockoutParametersAccepted { served: served_props } => extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: served_props }
+                  extdeps.bmc.redfish.LockoutCounterResetAfterOutOfRangeSeconds { detail: range_detail } => extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: range_detail }
                 }
               }
             }

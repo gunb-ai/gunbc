@@ -229,7 +229,7 @@ test fn a_negative_counter_reset_after_or_duration_is_malformed_never_absent() -
     extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
   }
   let beyond_maximum_is_malformed = match gunbc.machine_intake.bmc_account_state_parsers.redfish_account_service_lockout_from_body(body: beyond_maximum_reset) {
-    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: d } => std.algebra.string_contains(s: d as String, pattern: "AccountLockoutCounterResetAfter is 4294967296, outside the served unsigned range")
+    extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: d } => std.algebra.string_contains(s: d as String, pattern: "AccountLockoutCounterResetAfter 4294967296 is outside the served unsigned range")
     extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: _ } => false
     extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesNotAuthenticated { http_status: _, detail: _ } => false
   }
@@ -290,6 +290,30 @@ test fn a_negative_counter_reset_after_or_duration_is_malformed_never_absent() -
     && zero_is_read
     && served_is_read
     && missing_stays_absent
+}
+
+test fn directly_constructed_counter_reset_after_above_the_limit_is_refused_at_the_sole_constructor() -> Bool {
+  let over = extdeps.bmc.redfish.redfish_account_service_lockout_served(
+    account_lockout_threshold: 3,
+    account_lockout_duration: std.optional.Absent {  },
+    account_lockout_counter_reset_after: std.optional.Present { value: 4294967296 },
+    account_lockout_counter_reset_enabled: std.optional.Absent {  },
+  )
+  let maximum = extdeps.bmc.redfish.redfish_account_service_lockout_served(
+    account_lockout_threshold: 3,
+    account_lockout_duration: std.optional.Absent {  },
+    account_lockout_counter_reset_after: std.optional.Present { value: 4294967295 },
+    account_lockout_counter_reset_enabled: std.optional.Absent {  },
+  )
+  (match over {
+    extdeps.bmc.redfish.LockoutCounterResetAfterOutOfRangeSeconds { detail: d } => std.algebra.string_contains(s: d as String, pattern: "AccountLockoutCounterResetAfter 4294967296 is outside the served unsigned range")
+    extdeps.bmc.redfish.LockoutParametersAccepted { served: _ } => false
+  })
+    && (match maximum {
+      extdeps.bmc.redfish.LockoutParametersAccepted { served: props } =>
+        match props.account_lockout_counter_reset_after { std.optional.Present { value: a } => a == 4294967295 std.optional.Absent => false }
+      extdeps.bmc.redfish.LockoutCounterResetAfterOutOfRangeSeconds { detail: _ } => false
+    })
 }
 
 test fn an_account_service_without_a_threshold_is_unreadable_never_zero() -> Bool {

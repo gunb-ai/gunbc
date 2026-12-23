@@ -431,17 +431,38 @@ fn redfish_account_lockout_counter_reset_window(served: RedfishAccountServiceLoc
   }
 }
 
+type RedfishAccountServiceLockoutServedVerdict
+  = LockoutParametersAccepted { served: RedfishAccountServiceLockoutServed }
+  | LockoutCounterResetAfterOutOfRangeSeconds { detail: std.types.NonEmptyStr }
+
 fn redfish_account_service_lockout_served(
   account_lockout_threshold: RedfishAccountServicePropertyCount,
   account_lockout_duration: Optional<RedfishAccountServicePropertyCount>,
   account_lockout_counter_reset_after: Optional<std.nat.Nat>,
   account_lockout_counter_reset_enabled: Optional<Bool>,
-) -> RedfishAccountServiceLockoutServed {
-  RedfishAccountServiceLockoutServed {
-    account_lockout_threshold: account_lockout_threshold,
-    account_lockout_duration: account_lockout_duration,
-    account_lockout_counter_reset_after: account_lockout_counter_reset_after,
-    account_lockout_counter_reset_enabled: account_lockout_counter_reset_enabled,
+) -> RedfishAccountServiceLockoutServedVerdict {
+  match account_lockout_counter_reset_after {
+    std.optional.Present { value: secs } =>
+      if std.integer_interval.integer_extent_admits(extent: std.integer_interval.uint32_interval_spec, value: std.integer.nat_to_int(n: secs)) {
+        LockoutParametersAccepted {
+          served: RedfishAccountServiceLockoutServed {
+            account_lockout_threshold: account_lockout_threshold,
+            account_lockout_duration: account_lockout_duration,
+            account_lockout_counter_reset_after: account_lockout_counter_reset_after,
+            account_lockout_counter_reset_enabled: account_lockout_counter_reset_enabled,
+          },
+        }
+      } else {
+        LockoutCounterResetAfterOutOfRangeSeconds { detail: std.host_text.concat_separated(fields: ["AccountLockoutCounterResetAfter ", std.nat.nat_to_decimal_string(value: secs), " is outside the served unsigned range"], separator: "") }
+      }
+    std.optional.Absent => LockoutParametersAccepted {
+      served: RedfishAccountServiceLockoutServed {
+        account_lockout_threshold: account_lockout_threshold,
+        account_lockout_duration: account_lockout_duration,
+        account_lockout_counter_reset_after: account_lockout_counter_reset_after,
+        account_lockout_counter_reset_enabled: account_lockout_counter_reset_enabled,
+      },
+    }
   }
 }
 

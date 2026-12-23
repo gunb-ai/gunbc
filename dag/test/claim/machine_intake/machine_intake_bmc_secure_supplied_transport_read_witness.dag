@@ -53,13 +53,14 @@ fn redfish_census_value() -> gunbc.machine_intake.bmc_secure.BmcRedfishAccountCe
 }
 
 fn account_service_served() -> extdeps.bmc.redfish.RedfishAccountServiceLockoutVerdict {
-  extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead {
-    served: extdeps.bmc.redfish.redfish_account_service_lockout_served(
-      account_lockout_threshold: 20,
-      account_lockout_duration: Present { value: 30 },
-      account_lockout_counter_reset_after: Present { value: 30 },
-      account_lockout_counter_reset_enabled: Present { value: true },
-    )
+  match extdeps.bmc.redfish.redfish_account_service_lockout_served(
+    account_lockout_threshold: 20,
+    account_lockout_duration: Present { value: 30 },
+    account_lockout_counter_reset_after: Present { value: 30 },
+    account_lockout_counter_reset_enabled: Present { value: true },
+  ) {
+    extdeps.bmc.redfish.LockoutParametersAccepted { served: props } => extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesRead { served: props }
+    extdeps.bmc.redfish.LockoutCounterResetAfterOutOfRangeSeconds { detail: range_detail } => extdeps.bmc.redfish.RedfishAccountServiceLockoutPropertiesUnreadable { detail: range_detail }
   }
 }
 
