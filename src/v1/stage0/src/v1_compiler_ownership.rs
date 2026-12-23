@@ -3,26 +3,11 @@
 
 use self::EdgeKind::*;
 use self::OwnershipDecision::*;
-pub use crate::std_occurrence_identity::{authored_occurrence_of, OccurrenceId};
-pub use crate::v1_compiler_emit_core_support::to_string;
+pub use crate::std_occurrence_identity::OccurrenceId;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::Cardinality::Required;
-use crate::v1_std_core::ExprData::{
-    ExprBlock, ExprCall, ExprElaboratedLiteral, ExprError, ExprFieldAccess, ExprForEach, ExprIf,
-    ExprLambda, ExprLet, ExprLiteral, ExprMatch, ExprMethodCall, ExprRecordLit, ExprReturn,
-    ExprVar, NoExprData,
-};
-use crate::v1_std_core::InferredNode::Resolved;
-use crate::v1_std_core::VarBindingKind::{FunctionValueBinding, LocalValueBinding};
-pub use crate::v1_std_core::{
-    arg_value, arm_body, authored_name_at, expr_call_func_at, expr_method_name_at,
-    expr_var_name_at, field_access_base, field_access_field_at, find_child_named, foreach_body,
-    foreach_collection, if_condition, if_else_branch, if_then_branch, lambda_body,
-    lambda_param_names_at, let_body, let_value, match_arm_nodes, match_scrutinee, method_arg_nodes,
-    method_receiver, param_node_type_expr, Cardinality, ExprData, InferredNode, NewlineIndex, Node,
-    VarBindingKind,
-};
+use crate::v1_std_core::VarBindingKind::*;
+pub use crate::v1_std_core::{NewlineIndex, Node, VarBindingKind};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -46,13 +31,13 @@ pub struct EdgeClassification {
     pub kind: EdgeKind,
     pub site: String,
     pub span_start: i64,
-    pub occurrence: Option<OccurrenceId>,
+    pub occurrence: Option<crate::std_occurrence_identity::OccurrenceId>,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BindingUsage {
     pub name: String,
-    pub binding_kind: Option<Rc<VarBindingKind>>,
+    pub binding_kind: Option<Rc<crate::v1_std_core::VarBindingKind>>,
     pub consumers: Rc<Vec<Rc<EdgeClassification>>>,
 }
 
@@ -133,7 +118,7 @@ pub struct OwnershipProof {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct UsageAccum {
     pub bindings: Rc<HashMap<String, Rc<BindingUsage>>>,
-    pub fold_call_nodes: Rc<Vec<Rc<Node>>>,
+    pub fold_call_nodes: Rc<Vec<Rc<crate::v1_std_core::Node>>>,
     pub touched: Rc<Vec<String>>,
 }
 
@@ -557,7 +542,7 @@ pub fn walk_expr(
                         });
                         non_init.iter().cloned().fold(
                             threaded_accum.clone(),
-                            |acc: Rc<UsageAccum>, a: Rc<Node>| {
+                            |acc: Rc<UsageAccum>, a: Rc<crate::v1_std_core::Node>| {
                                 walk_expr(
                                     acc,
                                     crate::v1_std_core::arg_value(a.clone()),
@@ -570,7 +555,7 @@ pub fn walk_expr(
                 } else {
                     texpr.children.clone().iter().cloned().fold(
                         called.clone(),
-                        |acc: Rc<UsageAccum>, a: Rc<Node>| {
+                        |acc: Rc<UsageAccum>, a: Rc<crate::v1_std_core::Node>| {
                             walk_call_argument(
                                 acc,
                                 crate::v1_std_core::arg_value(a.clone()),
@@ -771,7 +756,7 @@ pub fn walk_expr(
             crate::v1_std_core::ExprData::ExprReturn => {
                 texpr.children.clone().iter().cloned().fold(
                     accum.clone(),
-                    |acc: Rc<UsageAccum>, child: Rc<Node>| {
+                    |acc: Rc<UsageAccum>, child: Rc<crate::v1_std_core::Node>| {
                         walk_expr(acc, child.clone(), true, si.clone())
                     },
                 )
@@ -836,7 +821,7 @@ pub fn walk_expr(
             }
             _ => texpr.children.clone().iter().cloned().fold(
                 accum.clone(),
-                |acc: Rc<UsageAccum>, child: Rc<Node>| {
+                |acc: Rc<UsageAccum>, child: Rc<crate::v1_std_core::Node>| {
                     walk_expr(acc, child.clone(), false, si.clone())
                 },
             ),
@@ -1091,7 +1076,7 @@ pub fn collect_callable_refs(
             crate::v1_std_core::ExprData::ExprCall { .. } => {
                 texpr.children.clone().iter().cloned().fold(
                     v1_rt::rc_empty_set::<String>(),
-                    |acc: Rc<BTreeSet<String>>, a: Rc<Node>| {
+                    |acc: Rc<BTreeSet<String>>, a: Rc<crate::v1_std_core::Node>| {
                         v1_rt::rc_set_union(
                             acc,
                             collect_callable_refs(
@@ -1168,7 +1153,7 @@ pub fn collect_callable_refs(
             }
             crate::v1_std_core::ExprData::ExprBlock => texpr.children.clone().iter().cloned().fold(
                 v1_rt::rc_empty_set::<String>(),
-                |acc: Rc<BTreeSet<String>>, child: Rc<Node>| {
+                |acc: Rc<BTreeSet<String>>, child: Rc<crate::v1_std_core::Node>| {
                     v1_rt::rc_set_union(acc, collect_callable_refs(child.clone(), si.clone()))
                 },
             ),
@@ -1197,7 +1182,7 @@ pub fn collect_callable_refs(
             crate::v1_std_core::ExprData::ExprRecordLit { .. } => {
                 texpr.children.clone().iter().cloned().fold(
                     v1_rt::rc_empty_set::<String>(),
-                    |acc: Rc<BTreeSet<String>>, field: Rc<Node>| {
+                    |acc: Rc<BTreeSet<String>>, field: Rc<crate::v1_std_core::Node>| {
                         v1_rt::rc_set_union(
                             acc,
                             collect_callable_refs(
@@ -1348,7 +1333,7 @@ pub fn summarize_fold_acc_uses(
                 } else {
                     node.children.clone().iter().cloned().fold(
                         empty_fold_acc_use_summary(),
-                        |acc: Rc<FoldAccUseSummary>, child: Rc<Node>| {
+                        |acc: Rc<FoldAccUseSummary>, child: Rc<crate::v1_std_core::Node>| {
                             merge_fold_acc_use_summaries(
                                 acc,
                                 summarize_fold_acc_uses(
@@ -1411,7 +1396,7 @@ pub fn summarize_fold_acc_uses(
             }
             _ => node.children.clone().iter().cloned().fold(
                 empty_fold_acc_use_summary(),
-                |acc: Rc<FoldAccUseSummary>, child: Rc<Node>| {
+                |acc: Rc<FoldAccUseSummary>, child: Rc<crate::v1_std_core::Node>| {
                     merge_fold_acc_use_summaries(
                         acc,
                         summarize_fold_acc_uses(
@@ -1594,7 +1579,9 @@ pub fn analyze_single_fold(
         let cond_required = match init_arg_node.inferred.clone().as_deref().cloned() {
             Some(crate::v1_std_core::InferredNode::Resolved {
                 node: type_node, ..
-            }) => (type_node.return_cardinality.clone() == Cardinality::Required),
+            }) => {
+                (type_node.return_cardinality.clone() == crate::v1_std_core::Cardinality::Required)
+            }
             _ => false,
         };
         let cond_struct = fold_body_constructs_acc_struct(

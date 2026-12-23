@@ -2991,7 +2991,7 @@ type TypeParamKindResult {
 fn parse_optional_type_param_kind(tokens: TokenStream, ctx: ParseContext) -> TypeParamKindResult {
   match eat(tokens: tokens, expected: ExpectColon) {
   EatConsumed { token: _, tokens: __ec } =>
-    let r = expect_ident(tokens: __ec)
+    let r = parse_dotted_ident(tokens: __ec, env: ctx.env)
     let kind_mint = mint_parsed_node_identity(ctx: ctx, at: AtToken { span: r.span })
     TypeParamKindResult {
       kind: Present { value: leaf_type_node(occurrence_identity: kind_mint.identity, name: r.name, span: r.span) },
