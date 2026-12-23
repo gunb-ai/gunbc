@@ -302,6 +302,17 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
+                target: "interpreted-serve-restart-cost-red-listing-answered-200".to_string(),
+            },
+            TargetProducer::InterpretedServeParityWitness {
+                entry: "dag/gunbc/roadmap/roadmap_probe_ingress.dag",
+                fixture: "cost-red-listing-answered-200",
+                case: "root-listing-refused",
+            },
+        ),
+        (
+            Label {
+                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
                 target: "heads-reading-differential".to_string(),
             },
             TargetProducer::HeadsReadingDifferential,

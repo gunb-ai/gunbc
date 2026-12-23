@@ -3143,11 +3143,21 @@ fn run_interpreted_serve_parity_witness(
     // WHAT EACH ARM RAN ON, for a canned arm: nothing at all. This witness starts no door and stages
     // no store -- the reader judged bytes the host supplied -- and the string says so, so a verdict
     // that quotes its arms' state can never be mistaken for the real arm's account of a staged door.
+    // A listing-stem fixture additionally STATES the plant it replays, in the host's words, so the
+    // root-listing-refused verdict can judge canned answers the plant produced without a door.
     let arms = String::from(
         "canned arms: no door was started and no store was staged; the reader judged bytes the host \
          supplied, and the bound-subject cases are exercised only by the real arm, which reads a subject \
          from a document a live arm fetched",
     );
+    let arms = if fixture.starts_with("cost-red-listing") {
+        format!(
+            "{arms}; this canned pair replays the answers a planted root produces: the host planted a \
+             non-directory in place of the staged instance root"
+        )
+    } else {
+        arms
+    };
     let corpus = interpreted_serve_reader_corpus(
         kind,
         &requests,

@@ -2,15 +2,11 @@ module gunbc.instruments.interpreted_serve_restart_cost_probe
 
 
 import std.types { String, Int, Bool, List }
-import std.algebra { Cons, Empty, string_contains, length, list_at_optional }
+import std.algebra { Cons, Empty, string_contains, length }
 import std.host_text { starts_with, string_split_on }
 import std.optional { Optional, Present, Absent, optional_present, optional_absent }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import gunbc.instrument_targets { interpreted_serve_restart_cost_cases }
-import gunbc.roadmap.roadmap_serve {
-  interpreted_serve_probe_listing_refused_phrase,
-  interpreted_serve_probe_subject_refused_phrase,
-}
 
 
 fn interpreted_serve_probe_admit_fn_for_entry(entry: String) -> String {
@@ -674,19 +670,27 @@ fn ready_verdict(
 }
 
 fn status_at(statuses: List<Int>, index: Int) -> Int {
-  match list_at_optional(xs: statuses, index: index) {
+  match std.algebra.list_at_optional(xs: statuses, index: index) {
     Present { value: status } => status
     Absent => -1
   }
 }
 
 fn listing_body_names_refusal(body: String) -> Bool {
-  string_contains(s: body, pattern: interpreted_serve_probe_listing_refused_phrase())
-    || string_contains(s: body, pattern: interpreted_serve_probe_subject_refused_phrase())
+  string_contains(s: body, pattern: gunbc.roadmap.roadmap_serve.interpreted_serve_probe_listing_refused_phrase())
+    || string_contains(s: body, pattern: gunbc.roadmap.roadmap_serve.interpreted_serve_probe_subject_refused_phrase())
 }
 
-fn listing_body_is_healthz(path: String) -> Bool {
-  path == "/healthz"
+fn listing_path_is_healthz(path: String) -> Bool {
+  path == (gunbc.roadmap.roadmap_site_surface_render.roadmap_site_health_path as String)
+}
+
+fn health_only_requests(requests: List<String>, at: Int) -> Bool {
+  match std.algebra.list_at_optional(xs: requests, index: at) {
+    Absent => True
+    Present { value: path } =>
+      listing_path_is_healthz(path: path) && health_only_requests(requests: requests, at: at + 1)
+  }
 }
 
 fn listing_fault_at(
@@ -696,7 +700,7 @@ fn listing_fault_at(
   at: Int,
   who: String,
 ) -> Optional<String> {
-  match list_at_optional(xs: requests, index: at) {
+  match std.algebra.list_at_optional(xs: requests, index: at) {
     Absent => optional_absent()
     Present { value: path } =>
       if at >= statuses |> length {
@@ -713,11 +717,11 @@ fn listing_fault_at(
         )
       } else {
         let status = status_at(statuses: statuses, index: at)
-        let body = match list_at_optional(xs: bodies, index: at) {
+        let body = match std.algebra.list_at_optional(xs: bodies, index: at) {
           Absent => ""
           Present { value: b } => b
         }
-        if listing_body_is_healthz(path: path) {
+        if listing_path_is_healthz(path: path) {
           if status == 200 {
             optional_absent()
           } else {
@@ -755,42 +759,6 @@ fn listing_fault_at(
   }
 }
 
-fn listing_refusals_counted(
-  requests: List<String>,
-  statuses: List<Int>,
-  bodies: List<String>,
-  at: Int,
-  seen: Int,
-) -> Int {
-  match list_at_optional(xs: requests, index: at) {
-    Absent => seen
-    Present { value: path } =>
-      if at >= statuses |> length {
-        seen
-      } else {
-        let status = status_at(statuses: statuses, index: at)
-        let body = match list_at_optional(xs: bodies, index: at) {
-          Absent => ""
-          Present { value: b } => b
-        }
-        let counted = if ! listing_body_is_healthz(path: path)
-          && status == 503
-          && listing_body_names_refusal(body: body) {
-          seen + 1
-        } else {
-          seen
-        }
-        listing_refusals_counted(
-          requests: requests,
-          statuses: statuses,
-          bodies: bodies,
-          at: at + 1,
-          seen: counted,
-        )
-      }
-  }
-}
-
 fn listing_verdict(
   requests: List<String>,
   boot1_statuses: List<Int>,
@@ -812,6 +780,11 @@ fn listing_verdict(
     ExitFailure {
       code: 2,
       reason: "interpreted-serve-restart-cost: SUBJECT-UNREACHED one of the starts answered no request at all: nothing was refused, so nothing was judged",
+    }
+  } else if health_only_requests(requests: requests, at: 0) {
+    ExitFailure {
+      code: 2,
+      reason: "interpreted-serve-restart-cost: SUBJECT-UNREACHED only the health path was asked: no path beyond the health path was requested, so the plant was never put to either carrier",
     }
   } else {
     match listing_fault_at(requests: requests, statuses: boot1_statuses, bodies: boot1_bodies, at: 0, who: "the fresh start") {
@@ -837,28 +810,7 @@ fn listing_verdict(
                     code: 1,
                     reason: concat(["interpreted-serve-restart-cost: DID-NOT-HOLD ", cause], ""),
                   }
-                  Absent =>
-                    if listing_refusals_counted(
-                        requests: requests,
-                        statuses: boot1_statuses,
-                        bodies: boot1_bodies,
-                        at: 0,
-                        seen: 0,
-                      ) == 0
-                      || listing_refusals_counted(
-                          requests: requests,
-                          statuses: boot2_statuses,
-                          bodies: boot2_bodies,
-                          at: 0,
-                          seen: 0,
-                        ) == 0 {
-                      ExitFailure {
-                        code: 1,
-                        reason: "interpreted-serve-restart-cost: DID-NOT-HOLD no answer on a start named the listing refusal: the carrier concluded an absence from the failed listing instead of refusing with its cause",
-                      }
-                    } else {
-                      ExitSuccess
-                    }
+                  Absent => ExitSuccess
                 }
             }
         }
