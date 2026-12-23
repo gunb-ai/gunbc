@@ -62,15 +62,135 @@ test fn n7_qualify_appended_callee_qualified_holds() -> Bool {
   }
 }
 
-test fn n7_qualify_binding_change_refuses_holds() -> Bool {
+test fn n7_qualify_param_std_refuses_holds() -> Bool {
   match v2.compiler.program_assembly.dag_prepared_grammar() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
       v2.workflow.roster_import_sweep.roster_qualify_expect_refusal_in_rows(
-        name: "qualify-n7-binding-changed-refuses",
+        name: "qualify-n7-param-std-refuses",
         rows: v2.workflow.roster_import_sweep.roster_n7_qualify_rows(),
         before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(std: Int, xs: List<String>) -> Int {\n  length(xs)\n}\n",
-        needle: "qualify-binding-changed call=length binder=std",
+        needle: "qualify-binding-changed call=length binder=frame",
+        sides: n7_sides_value(home: "std.algebra", import_name: "length"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_let_std_refuses_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_refusal_in_rows(
+        name: "qualify-n7-let-std-refuses",
+        rows: v2.workflow.roster_import_sweep.roster_n7_qualify_rows(),
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(xs: List<String>) -> Int {\n  let std = 1\n  length(xs)\n}\n",
+        needle: "qualify-binding-changed call=length binder=frame",
+        sides: n7_sides_value(home: "std.algebra", import_name: "length"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_field_pattern_std_refuses_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_refusal_in_rows(
+        name: "qualify-n7-field-pattern-std-refuses",
+        rows: v2.workflow.roster_import_sweep.roster_n7_qualify_rows(),
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(m: std.optional.Optional<Int>, xs: List<String>) -> Int {\n  match m {\n    std.optional.Present { value: std } => length(xs)\n    std.optional.Absent => 0\n  }\n}\n",
+        needle: "qualify-binding-changed call=length binder=frame",
+        sides: n7_sides_value(home: "std.algebra", import_name: "length"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_bare_arm_std_refuses_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_refusal_in_rows(
+        name: "qualify-n7-bare-arm-std-refuses",
+        rows: v2.workflow.roster_import_sweep.roster_n7_qualify_rows(),
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(m: Int, xs: List<String>) -> Int {\n  match m {\n    std => length(xs)\n    _ => 0\n  }\n}\n",
+        needle: "qualify-binding-changed call=length binder=frame",
+        sides: n7_sides_value(home: "std.algebra", import_name: "length"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_lambda_param_std_refuses_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_refusal_in_rows(
+        name: "qualify-n7-lambda-param-std-refuses",
+        rows: v2.workflow.roster_import_sweep.roster_n7_qualify_rows(),
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(xs: List<String>) -> Int {\n  probe_apply(xs, fn(std) { length(xs) })\n}\n",
+        needle: "qualify-binding-changed call=length binder=frame",
+        sides: n7_sides_value(home: "std.algebra", import_name: "length"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_module_data_std_refuses_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_refusal_in_rows(
+        name: "qualify-n7-module-data-std-refuses",
+        rows: v2.workflow.roster_import_sweep.roster_n7_qualify_rows(),
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\ndata std = Wrapped { value: Int }\n\nfn f(xs: List<String>) -> Int {\n  length(xs)\n}\n",
+        needle: "qualify-binding-changed call=length binder=root-",
+        sides: n7_sides_value(home: "std.algebra", import_name: "length"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_typed_param_rewrites_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_text_in(
+        name: "qualify-n7-typed-param-rewrites",
+        rows: v2.workflow.roster_import_sweep.roster_n7_qualify_rows(),
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(xs: std.types.List<String>) -> Int {\n  length(xs)\n}\n",
+        after: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(xs: std.types.List<String>) -> Int {\n  std.algebra.length(xs: xs)\n}\n",
+        sides: n7_sides_value(home: "std.algebra", import_name: "length"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_let_value_rewrites_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_text_in(
+        name: "qualify-n7-let-value-rewrites",
+        rows: v2.workflow.roster_import_sweep.roster_n7_qualify_rows(),
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(xs: List<String>) -> Int {\n  let n = std.algebra.length(xs)\n  probe_other(xs)\n}\n",
+        after: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(xs: List<String>) -> Int {\n  let n = std.algebra.length(xs: xs)\n  probe_other(xs)\n}\n",
+        sides: n7_sides_value(home: "std.algebra", import_name: "length"),
+        prepared: prepared,
+        lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
+  }
+}
+
+test fn n7_qualify_binder_algebra_rewrites_holds() -> Bool {
+  match v2.compiler.program_assembly.dag_prepared_grammar() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
+      v2.workflow.roster_import_sweep.roster_qualify_expect_text_in(
+        name: "qualify-n7-binder-algebra-rewrites",
+        rows: v2.workflow.roster_import_sweep.roster_n7_qualify_rows(),
+        before: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(algebra: Int, xs: List<String>) -> Int {\n  length(xs)\n}\n",
+        after: "module c.qualify\n\nimport std.algebra { Cons }\n\nfn f(algebra: Int, xs: List<String>) -> Int {\n  std.algebra.length(xs: xs)\n}\n",
         sides: n7_sides_value(home: "std.algebra", import_name: "length"),
         prepared: prepared,
         lex: v2.compiler.program_assembly.dag_prepared_lex()) == ""
