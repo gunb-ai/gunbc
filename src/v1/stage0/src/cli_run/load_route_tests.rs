@@ -580,6 +580,92 @@ fn a_provider_admitted_only_by_its_located_directory_misses_the_store_when_that_
     }
 }
 
+#[test]
+fn a_module_reached_through_a_file_link_publishes_and_replays_warm_and_refuses_when_the_link_or_its_bytes_move(
+) {
+    let _held = COLLECTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let roots = enter_workspace();
+    let package = Package::create("zz_load_linkchain");
+    let tree = TempTree::create("linkchain");
+    let root_b = tree.path().join("B");
+    let outside = tree.path().join("outside");
+    std::fs::create_dir_all(&root_b).expect("the root that names the file");
+    std::fs::create_dir_all(&outside).expect("the directory no root names");
+    let provider = cust_name("linkchain");
+    let referent = outside.join(format!("{provider}.dag"));
+    let body = format!("module {provider}\n\nfn base() -> Int {{ 3 }}\n");
+    std::fs::write(&referent, &body).expect("the referent's bytes");
+    std::os::unix::fs::symlink(&referent, root_b.join("p.dag"))
+        .expect("the root holds the file only as a link to the referent");
+    package.write(
+        "a.dag",
+        format!(
+            "module {m}.a\nimport {provider} {{ base }}\n\ntest fn a_holds() -> Bool {{\n  base() > 0\n}}\n",
+            m = package.module
+        ),
+    );
+    let mut all = roots.clone();
+    all.push(root_b.to_string_lossy().into_owned());
+    let entry_rel = package.rel("a.dag");
+    let entry = || ProgramEntry::Path(&entry_rel);
+    let functions = ["a_holds".to_string()];
+
+    let first = EntrySession::per_entry(&all);
+    let cold = load_with(&first, entry(), &functions, Some(package.store.as_path()))
+        .expect("the entry resolves: the root names the file, wherever its bytes live");
+    assert!(!stored(&cold), "the first load resolves");
+
+    let second = EntrySession::per_entry(&all);
+    let warm = load_with(
+        &second,
+        entry(),
+        &functions(),
+        Some(package.store.as_path()),
+    )
+    .expect("the store serves the same unchanged tree");
+    assert!(
+        stored(&warm),
+        "containment is one decision about the located spelling, so an unchanged tree publishes and \
+         replays warm; the referent's own directory is no second decision"
+    );
+
+    std::fs::write(
+        &referent,
+        format!("module {provider}\n\nfn base() -> Int {{ 4 }}\n"),
+    )
+    .expect("the referent's bytes change");
+    let third = EntrySession::per_entry(&all);
+    match load_with(&third, entry(), &functions, Some(package.store.as_path())) {
+        Ok(_) => panic!(
+            "the store served a program whose referent changed: the link and content facts are what \
+             must account for it"
+        ),
+        Err(_) => {}
+    }
+    std::fs::write(&referent, &body).expect("the referent's bytes return");
+    let fourth = EntrySession::per_entry(&all);
+    let again = load_with(
+        &fourth,
+        entry(),
+        &functions(),
+        Some(package.store.as_path()),
+    )
+    .expect("the same unchanged tree replays warm once more");
+    assert!(stored(&again), "the replay is served by the store");
+
+    let moved = tree.path().join("B-moved");
+    std::fs::rename(&root_b, &moved).expect("the directory leaves");
+    std::os::unix::fs::symlink(&moved, &root_b).expect("the directory itself becomes a link");
+    let fifth = EntrySession::per_entry(&all);
+    match load_with(&fifth, entry(), &functions, Some(package.store.as_path())) {
+        Ok(_) => panic!(
+            "the store served a program after its root's directory was retargeted: the containment \
+             observation the admission compared is missing from the read set"
+        ),
+        Err(_) => {}
+    }
+}
+
 struct OrderCorpus {
     _tree: TempTree,
     corpus: PathBuf,

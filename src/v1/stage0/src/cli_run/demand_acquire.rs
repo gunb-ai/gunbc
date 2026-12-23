@@ -4243,36 +4243,275 @@ mod tests {
         std::os::unix::fs::symlink(&escaped, corpus.join("test").join("claim"))
             .expect("the subdirectory is a link out of the root");
         let custom = corpus.to_string_lossy().into_owned();
+
+        let keyed =
+            crate::cli_run::keyed_module_lookup::keyed_module_sources(&[custom.clone()], &module);
+        assert!(
+            keyed.is_empty(),
+            "the keyed reader answers a module only from a root that holds it; these bytes were \
+             reached through a directory link leading out, got {:?}",
+            keyed.iter().map(|s| s.path.clone()).collect::<Vec<_>>()
+        );
         let census =
             super::custom_root_module_census_under(&[custom.clone()], CustomRootDuplicate::Refuse)
                 .expect("the census over a root with a linked subdirectory");
         assert!(
-            census.contains_key(&module),
-            "the walk reaches the source through the linked directory, so the admission is what decides it"
+            census.get(&module).is_none(),
+            "the census holds only what the admission admitted, and no root holds this module; it \
+             answers {}",
+            census
+                .get(&module)
+                .map(|source| source.path.clone())
+                .unwrap_or_default()
         );
-        let keyed = super::read_layout_module(
-            &[custom.clone()],
-            &census,
-            &module,
-            CustomRootDuplicate::Refuse,
-        )
-        .expect("the keyed lookup over a linked directory is not an error");
+        let acquisition =
+            DemandAcquisition::for_entry(&[custom.clone()], CustomRootDuplicate::Refuse)
+                .expect("an entry acquisition over the custom root");
+        let read = acquisition
+            .read(&module)
+            .expect("asking a root that does not hold the module is not an error");
         assert!(
-            keyed.is_none(),
-            "the keyed lookup must refuse a module whose directory resolves outside the root that names it"
+            read.is_none(),
+            "a keyed read must refuse what the walk reached through a link out of the root"
         );
-        let selected = super::DemandAcquisition::for_entry(&[custom], CustomRootDuplicate::Refuse)
-            .expect("an entry acquisition over the custom root")
+        let selected = acquisition
             .select(&[], &|candidate: &str| candidate == module)
             .expect("discovery over the same root");
         assert!(
             selected.iter().all(|(name, _)| name != &module),
-            "discovery must refuse what the keyed lookup refused, got {:?}",
+            "discovery must refuse what the keyed read refused, got {:?}",
             selected
                 .iter()
                 .map(|(name, source)| (name.clone(), source.path.clone()))
                 .collect::<Vec<_>>()
         );
+        let _ = fs::remove_dir_all(&corpus);
+        let _ = fs::remove_dir_all(&escaped);
+    }
+
+    #[test]
+    fn the_census_admits_a_candidate_against_the_root_being_walked_before_either_duplicate_policy_runs(
+    ) {
+        let pid = std::process::id();
+        for (index, (policy, order, expectation)) in
+            census_walk_admission_rows().into_iter().enumerate()
+        {
+            let module = format!("test.pfw_{pid}_{index}");
+            let a = fixture_dir();
+            let b = fixture_dir();
+            let outside = fixture_dir();
+            std::os::unix::fs::symlink(&outside, a.join("sub"))
+                .expect("A/sub links out to the real directory");
+            fs::write(
+                outside.join(format!("{module}.dag")),
+                format!("module {module}\n\nfn far() -> Int {{ 1 }}\n"),
+            )
+            .expect("the file behind the link");
+            fs::write(
+                b.join("p.dag"),
+                format!("module {module}\n\nfn near() -> Int {{ 2 }}\n"),
+            )
+            .expect("a distinct file in the second root for the same module");
+            let pick = |label: &str| -> String {
+                let dir = match label {
+                    "A" => &a,
+                    "B" => &b,
+                    "outside" => &outside,
+                    other => panic!("unknown root label {other}"),
+                };
+                dir.to_string_lossy().into_owned()
+            };
+            let roots: Vec<String> = order.iter().map(|label| pick(label)).collect();
+            let tail = |label: &str, name: &str| -> String {
+                let dir = match label {
+                    "A" => &a,
+                    "B" => &b,
+                    "outside" => &outside,
+                    other => panic!("unknown root label {other}"),
+                };
+                format!(
+                    "{}/{}",
+                    dir.file_name()
+                        .expect("a fixture directory name")
+                        .to_string_lossy(),
+                    name
+                )
+            };
+            let outcome = super::custom_root_module_census_under(&roots, policy);
+            match expectation {
+                CensusAdmission::AdmittedUnder(winner, name) => {
+                    let census = outcome.unwrap_or_else(|refusal| {
+                        panic!(
+                            "row {index} ({policy:?} {order:?}): the census must answer, it refused \
+                             with {refusal}"
+                        )
+                    });
+                    let source = census.get(&module).unwrap_or_else(|| {
+                        panic!(
+                            "row {index} ({policy:?} {order:?}): the census holds no answer for \
+                             {module}, it holds {:?}",
+                            census.keys().collect::<Vec<_>>()
+                        )
+                    });
+                    assert!(
+                        source.path.ends_with(&tail(&winner, &name)),
+                        "row {index} ({policy:?} {order:?}): the module must be censused under the \
+                         root that holds it, expected a path ending {} and got {}",
+                        tail(&winner, &name),
+                        source.path
+                    );
+                }
+                CensusAdmission::RefusalNaming(first, first_name, second, second_name) => {
+                    let refusal = match outcome {
+                        Ok(census) => panic!(
+                            "row {index} ({policy:?} {order:?}): the two files are distinct, so the                              census must refuse; it answered {:?}",
+                            census.keys().collect::<Vec<_>>()
+                        ),
+                        Err(refusal) => refusal,
+                    };
+                    for (label, name) in [(first, first_name), (second, second_name)] {
+                        assert!(
+                            refusal.contains(&tail(&label, &name)),
+                            "row {index} ({policy:?} {order:?}): the refusal must name {} , got {refusal}",
+                            tail(&label, &name)
+                        );
+                    }
+                }
+            }
+            let _ = fs::remove_dir_all(&a);
+            let _ = fs::remove_dir_all(&b);
+            let _ = fs::remove_dir_all(&outside);
+        }
+    }
+
+    enum CensusAdmission {
+        AdmittedUnder(&'static str, &'static str),
+        RefusalNaming(&'static str, &'static str, &'static str, &'static str),
+    }
+
+    fn census_walk_admission_rows() -> Vec<(CustomRootDuplicate, [&'static str; 3], CensusAdmission)>
+    {
+        use CensusAdmission::{AdmittedUnder, RefusalNaming};
+        use CustomRootDuplicate::{FirstRootWins, Refuse};
+        vec![
+            (Refuse, ["A", "B", "B"], AdmittedUnder("B", "p.dag")),
+            (Refuse, ["B", "A", "B"], AdmittedUnder("B", "p.dag")),
+            (
+                Refuse,
+                ["A", "B", "outside"],
+                RefusalNaming("B", "p.dag", "outside", "MODULE"),
+            ),
+            (
+                Refuse,
+                ["B", "A", "outside"],
+                RefusalNaming("B", "p.dag", "outside", "MODULE"),
+            ),
+            (
+                Refuse,
+                ["outside", "A", "B"],
+                RefusalNaming("outside", "MODULE", "B", "p.dag"),
+            ),
+            (
+                Refuse,
+                ["outside", "B", "A"],
+                RefusalNaming("outside", "MODULE", "B", "p.dag"),
+            ),
+            (FirstRootWins, ["A", "B", "B"], AdmittedUnder("B", "p.dag")),
+            (FirstRootWins, ["B", "A", "B"], AdmittedUnder("B", "p.dag")),
+            (
+                FirstRootWins,
+                ["A", "B", "outside"],
+                AdmittedUnder("B", "p.dag"),
+            ),
+            (
+                FirstRootWins,
+                ["outside", "A", "B"],
+                AdmittedUnder("outside", "MODULE"),
+            ),
+            (
+                FirstRootWins,
+                ["outside", "B", "A"],
+                AdmittedUnder("outside", "MODULE"),
+            ),
+        ]
+    }
+
+    #[test]
+    fn the_entry_route_refuses_only_the_file_whose_directory_escapes_the_root_that_names_it() {
+        let pid = std::process::id();
+        let root_a = fixture_dir();
+        let root_b = fixture_dir();
+        let no_root = fixture_dir();
+        let escaped = fixture_dir();
+        std::os::unix::fs::symlink(&root_b, root_a.join("through"))
+            .expect("A/through links into the second root");
+        std::os::unix::fs::symlink(&escaped, root_a.join("out"))
+            .expect("A/out links out of every root");
+        let write = |dir: &Path, stem: &str| -> (String, String) {
+            let module = format!("test.pfentry_{pid}_{stem}");
+            fs::write(
+                dir.join(format!("{stem}.dag")),
+                format!("module {module}\n\nfn hold() -> Int {{ 1 }}\n"),
+            )
+            .expect("an entry the caller can name");
+            (
+                module,
+                dir.join(format!("{stem}.dag"))
+                    .to_string_lossy()
+                    .into_owned(),
+            )
+        };
+        let (_, plain) = write(&root_a, "plain");
+        let (_, unrooted) = write(&no_root, "unrooted");
+        let (_, through_b) = write(&root_b, "through_b");
+        let (_, escaping) = write(&escaped, "escaping");
+        let roots = vec![
+            root_a.to_string_lossy().into_owned(),
+            root_b.to_string_lossy().into_owned(),
+        ];
+        let settle = |path: &str| -> Result<(), String> {
+            let options = v1_compiler_compile::run_settle_compile_options(Rc::new(
+                crate::v1_compiler_infer::DeclarationScope::EveryDeclaration,
+            ));
+            demand_acquired_entry_resolved(&roots, path, CustomRootDuplicate::Refuse, options)
+                .map(|_| ())
+                .map_err(|refusal| refusal)
+        };
+        for (what, path) in [
+            ("an entry plainly under a root", &plain),
+            ("an entry inside the workspace under no root", &unrooted),
+            (
+                "an entry spelled under one root whose real directory is another root",
+                &through_b,
+            ),
+        ] {
+            settle(path).unwrap_or_else(|refusal| {
+                panic!("{what}: the caller named this file, so the entry route must accept it; it refused with {refusal}")
+            });
+        }
+        let refusal = match settle(&escaping) {
+            Ok(()) => panic!(
+                "the entry route accepted a file whose directory escapes every root: {escaping}"
+            ),
+            Err(refusal) => refusal,
+        };
+        assert!(
+            refusal.contains("escaping.dag"),
+            "the refusal must name the file it refused, got {refusal}"
+        );
+        assert!(
+            refusal.contains(
+                escaped
+                    .file_name()
+                    .expect("a fixture directory name")
+                    .to_string_lossy()
+                    .as_ref()
+            ),
+            "the refusal must say where the file's directory really is, got {refusal}"
+        );
+        for dir in [&root_a, &root_b, &no_root, &escaped] {
+            let _ = fs::remove_dir_all(dir);
+        }
     }
 
     #[test]
