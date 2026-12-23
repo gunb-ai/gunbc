@@ -1,6 +1,5 @@
 module test.claim.sk11_full_path_reads_the_declaration
 
-
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   RunnerFixtureManifest,
@@ -16,41 +15,8 @@ import gunbc.instruments.multi_module_compile_fixture {
   single_module_fixture
 }
 
-fn sk11_fixture(source: String) -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(source))
-}
 
-fn sk11_total(source: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
-  row_count(
-    fixture: sk11_fixture(source),
-    selector: selector_all_blocking(),
-    cmp: cmp,
-    k: k,
-    measure: measure_occurrences())
-}
-
-fn sk11_at(source: String, diagnostic_class: String, subject_name: String, k: Int) -> CompileFixtureRow {
-  row_located_blocking_eq(
-    fixture: sk11_fixture(source),
-    diagnostic_class: diagnostic_class,
-    subject_name: subject_name,
-    k: k)
-}
-
-fn sk11_class(source: String, diagnostic_class: String, k: Int) -> CompileFixtureRow {
-  row_blocking_classes_eq(
-    fixture: sk11_fixture(source),
-    classes: [diagnostic_class],
-    k: k)
-}
-
-data probe_r1c: String = "module probe_sk11_b_r1c\nimport test.fixture.sk11_regression.fx_r1c_noimp { r1c_head }\nfn probe(hits: List<Int>) -> Int { r1c_head(hits: hits) }\n"
-
-data probe_r1e: String = "module probe_sk11_b_r1e\nimport test.fixture.sk11_regression.fx_r1e_pipe_noimp { r1e_head }\nfn probe(hits: List<Int>) -> Int { r1e_head(hits: hits) }\n"
-
-data probe_r1_len: String = "module probe_sk11_b_len\nimport test.fixture.sk11_regression.fx_r1_len_noimp { r1_len }\nfn probe(hits: List<Int>) -> Int { r1_len(hits: hits) }\n"
-
-data probe_r1_a: String = "module probe_sk11_b_pa\nimport test.fixture.sk11_regression.fx_r1_probe_a { probe_a }\nfn probe(hits: List<Int>) -> Int { probe_a(hits: hits) }\n"
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 test data full_path_call_results_bind_their_instantiated_arms: CompileFixtureRow =
   rows_all([

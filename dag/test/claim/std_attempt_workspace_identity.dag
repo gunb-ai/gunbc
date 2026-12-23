@@ -58,117 +58,99 @@ import gunbc.instruments.multi_module_compile_fixture {
   single_module_fixture
 }
 
-fn admitted_attempt(subject: String) -> WorkspaceAttempt? {
-  match workspace_attempt_of(subject: subject) {
-    WorkspaceAttemptAdmitted { attempt: a } => Present { value: a }
-    WorkspaceAttemptRefused { subject: _, cause: _ } => none
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+fn admitted_attempt(subject: String) -> std.attempt_workspace_identity.WorkspaceAttempt? {
+  match std.attempt_workspace_identity.workspace_attempt_of(subject: subject) {
+    std.attempt_workspace_identity.WorkspaceAttemptAdmitted { attempt: a } => std.optional.Present { value: a }
+    std.attempt_workspace_identity.WorkspaceAttemptRefused { subject: _, cause: _ } => none
   }
 }
 
-fn attempt_fixture(source: String) -> RunnerFixtureManifest {
-  single_module_fixture(inline_fixture_module(source))
-}
-
-fn attempt_blocking_total(source: String, k: Int) -> CompileFixtureRow {
-  row_count(
-    fixture: attempt_fixture(source),
-    selector: selector_all_blocking(),
-    cmp: cmp_eq(),
-    k: k,
-    measure: measure_occurrences())
-}
-
-fn attempt_refused_at(source: String, parameter: String) -> CompileFixtureRow {
-  row_located_blocking_eq(
-    fixture: attempt_fixture(source),
-    diagnostic_class: "DeclaredTypeNotInhabited",
-    subject_name: join(["direct call argument for parameter '", parameter, "'"], ""),
-    k: 1)
-}
-
-fn admitted_key(subject: String, slot: String) -> WorkspaceKey? {
-  match workspace_attempt_of(subject: subject) {
-    WorkspaceAttemptRefused { subject: _, cause: _ } => none
-    WorkspaceAttemptAdmitted { attempt: a } => match workspace_key_of(attempt: a, slot: slot) {
-      WorkspaceKeyAdmitted { key: k } => Present { value: k }
-      WorkspaceKeyRefused { slot: _, cause: _ } => none
+fn admitted_key(subject: String, slot: String) -> std.attempt_workspace_identity.WorkspaceKey? {
+  match std.attempt_workspace_identity.workspace_attempt_of(subject: subject) {
+    std.attempt_workspace_identity.WorkspaceAttemptRefused { subject: _, cause: _ } => none
+    std.attempt_workspace_identity.WorkspaceAttemptAdmitted { attempt: a } => match std.attempt_workspace_identity.workspace_key_of(attempt: a, slot: slot) {
+      std.attempt_workspace_identity.WorkspaceKeyAdmitted { key: k } => std.optional.Present { value: k }
+      std.attempt_workspace_identity.WorkspaceKeyRefused { slot: _, cause: _ } => none
     }
   }
 }
 
-fn admitted_writer(subject: String, slot: String, generation: Int) -> WorkspaceWriter? {
-  match workspace_writer_of_spelling(subject: subject, slot: slot, generation: generation) {
-    WorkspaceWriterAdmitted { writer: w } => Present { value: w }
+fn admitted_writer(subject: String, slot: String, generation: Int) -> std.attempt_workspace_identity.WorkspaceWriter? {
+  match std.attempt_workspace_identity.workspace_writer_of_spelling(subject: subject, slot: slot, generation: generation) {
+    std.attempt_workspace_identity.WorkspaceWriterAdmitted { writer: w } => std.optional.Present { value: w }
     _ => none
   }
 }
 
 test fn each_identity_refuses_its_own_parts_at_its_own_derivation() -> Bool {
-  let attempt_empty = match workspace_attempt_of(subject: "") {
-    WorkspaceAttemptRefused { subject: s, cause: IdentitySpellingEmpty } => s == ""
+  let attempt_empty = match std.attempt_workspace_identity.workspace_attempt_of(subject: "") {
+    std.attempt_workspace_identity.WorkspaceAttemptRefused { subject: s, cause: std.attempt_workspace_identity.IdentitySpellingEmpty } => s == ""
     _ => false
   }
-  let attempt_hostile = match workspace_attempt_of(subject: "../vault") {
-    WorkspaceAttemptRefused { subject: s, cause: IdentitySpellingHostile } => s == "../vault"
+  let attempt_hostile = match std.attempt_workspace_identity.workspace_attempt_of(subject: "../vault") {
+    std.attempt_workspace_identity.WorkspaceAttemptRefused { subject: s, cause: std.attempt_workspace_identity.IdentitySpellingHostile } => s == "../vault"
     _ => false
   }
   let key_empty_slot = match admitted_attempt(subject: "ops") {
-    Absent => false
-    Present { value: a } => match workspace_key_of(attempt: a, slot: "") {
-      WorkspaceKeyRefused { slot: s, cause: IdentitySpellingEmpty } => s == ""
+    std.optional.Absent => false
+    std.optional.Present { value: a } => match std.attempt_workspace_identity.workspace_key_of(attempt: a, slot: "") {
+      std.attempt_workspace_identity.WorkspaceKeyRefused { slot: s, cause: std.attempt_workspace_identity.IdentitySpellingEmpty } => s == ""
       _ => false
     }
   }
   let key_hostile_slot = match admitted_attempt(subject: "ops") {
-    Absent => false
-    Present { value: a } => match workspace_key_of(attempt: a, slot: "two/paths") {
-      WorkspaceKeyRefused { slot: s, cause: IdentitySpellingHostile } => s == "two/paths"
+    std.optional.Absent => false
+    std.optional.Present { value: a } => match std.attempt_workspace_identity.workspace_key_of(attempt: a, slot: "two/paths") {
+      std.attempt_workspace_identity.WorkspaceKeyRefused { slot: s, cause: std.attempt_workspace_identity.IdentitySpellingHostile } => s == "two/paths"
       _ => false
     }
   }
   let invocation_empty_nonce = match admitted_key(subject: "ops", slot: "worker") {
-    Absent => false
-    Present { value: k } => match workspace_invocation_of(key: k, nonce: "") {
-      WorkspaceInvocationRefused { nonce: s, cause: IdentitySpellingEmpty } => s == ""
+    std.optional.Absent => false
+    std.optional.Present { value: k } => match std.attempt_workspace_identity.workspace_invocation_of(key: k, nonce: "") {
+      std.attempt_workspace_identity.WorkspaceInvocationRefused { nonce: s, cause: std.attempt_workspace_identity.IdentitySpellingEmpty } => s == ""
       _ => false
     }
   }
   let invocation_hostile_nonce = match admitted_key(subject: "ops", slot: "worker") {
-    Absent => false
-    Present { value: k } => match workspace_invocation_of(key: k, nonce: "../run") {
-      WorkspaceInvocationRefused { nonce: s, cause: IdentitySpellingHostile } => s == "../run"
+    std.optional.Absent => false
+    std.optional.Present { value: k } => match std.attempt_workspace_identity.workspace_invocation_of(key: k, nonce: "../run") {
+      std.attempt_workspace_identity.WorkspaceInvocationRefused { nonce: s, cause: std.attempt_workspace_identity.IdentitySpellingHostile } => s == "../run"
       _ => false
     }
   }
   let candidate_empty_revision = match admitted_key(subject: "ops", slot: "worker") {
-    Absent => false
-    Present { value: k } => match workspace_candidate_of(key: k, revision: "") {
-      WorkspaceCandidateRefused { revision: s, cause: IdentitySpellingEmpty } => s == ""
+    std.optional.Absent => false
+    std.optional.Present { value: k } => match std.attempt_workspace_identity.workspace_candidate_of(key: k, revision: "") {
+      std.attempt_workspace_identity.WorkspaceCandidateRefused { revision: s, cause: std.attempt_workspace_identity.IdentitySpellingEmpty } => s == ""
       _ => false
     }
   }
   let candidate_hostile_revision = match admitted_key(subject: "ops", slot: "worker") {
-    Absent => false
-    Present { value: k } => match workspace_candidate_of(key: k, revision: "a\\b") {
-      WorkspaceCandidateRefused { revision: s, cause: IdentitySpellingHostile } => s == "a\\b"
+    std.optional.Absent => false
+    std.optional.Present { value: k } => match std.attempt_workspace_identity.workspace_candidate_of(key: k, revision: "a\\b") {
+      std.attempt_workspace_identity.WorkspaceCandidateRefused { revision: s, cause: std.attempt_workspace_identity.IdentitySpellingHostile } => s == "a\\b"
       _ => false
     }
   }
-  let reusable_empty_subject = match reusable_computation_key_of(subject: "", digest: content_hash_of_value(value: "digest")) {
-    ReusableComputationKeyRefused { subject: s, cause: IdentitySpellingEmpty } => s == ""
+  let reusable_empty_subject = match std.attempt_workspace_identity.reusable_computation_key_of(subject: "", digest: std.content_hash.content_hash_of_value(value: "digest")) {
+    std.attempt_workspace_identity.ReusableComputationKeyRefused { subject: s, cause: std.attempt_workspace_identity.IdentitySpellingEmpty } => s == ""
     _ => false
   }
-  let reusable_hostile_subject = match reusable_computation_key_of(subject: "~/secrets", digest: content_hash_of_value(value: "digest")) {
-    ReusableComputationKeyRefused { subject: s, cause: IdentitySpellingHostile } => s == "~/secrets"
+  let reusable_hostile_subject = match std.attempt_workspace_identity.reusable_computation_key_of(subject: "~/secrets", digest: std.content_hash.content_hash_of_value(value: "digest")) {
+    std.attempt_workspace_identity.ReusableComputationKeyRefused { subject: s, cause: std.attempt_workspace_identity.IdentitySpellingHostile } => s == "~/secrets"
     _ => false
   }
   let all_admit = match admitted_attempt(subject: "ops") {
-    Absent => false
-    Present { value: a } => match workspace_key_of(attempt: a, slot: "worker") {
-      WorkspaceKeyAdmitted { key: k } => match workspace_invocation_of(key: k, nonce: "run-1") {
-        WorkspaceInvocationAdmitted { invocation: _ } => match workspace_candidate_of(key: k, revision: "rev-1") {
-          WorkspaceCandidateAdmitted { candidate: _ } => match reusable_computation_key_of(subject: "build", digest: content_hash_of_value(value: "digest")) {
-            ReusableComputationKeyAdmitted { key: _ } => workspace_attempt_subject(attempt: a) == "ops"
+    std.optional.Absent => false
+    std.optional.Present { value: a } => match std.attempt_workspace_identity.workspace_key_of(attempt: a, slot: "worker") {
+      std.attempt_workspace_identity.WorkspaceKeyAdmitted { key: k } => match std.attempt_workspace_identity.workspace_invocation_of(key: k, nonce: "run-1") {
+        std.attempt_workspace_identity.WorkspaceInvocationAdmitted { invocation: _ } => match std.attempt_workspace_identity.workspace_candidate_of(key: k, revision: "rev-1") {
+          std.attempt_workspace_identity.WorkspaceCandidateAdmitted { candidate: _ } => match std.attempt_workspace_identity.reusable_computation_key_of(subject: "build", digest: std.content_hash.content_hash_of_value(value: "digest")) {
+            std.attempt_workspace_identity.ReusableComputationKeyAdmitted { key: _ } => std.attempt_workspace_identity.workspace_attempt_subject(attempt: a) == "ops"
             _ => false
           }
           _ => false
@@ -178,51 +160,51 @@ test fn each_identity_refuses_its_own_parts_at_its_own_derivation() -> Bool {
       _ => false
     }
   }
-  let one_law = match identity_spelling_cause(spelling: "safe-part") { Absent => true  Present { value: _ } => false }
-    && match identity_spelling_cause(spelling: "") { Present { value: IdentitySpellingEmpty } => true  _ => false }
-    && match identity_spelling_cause(spelling: "..") { Present { value: IdentitySpellingHostile } => true  _ => false }
-    && match identity_spelling_cause(spelling: "a/b") { Present { value: IdentitySpellingHostile } => true  _ => false }
+  let one_law = match std.attempt_workspace_identity.identity_spelling_cause(spelling: "safe-part") { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+    && match std.attempt_workspace_identity.identity_spelling_cause(spelling: "") { std.optional.Present { value: std.attempt_workspace_identity.IdentitySpellingEmpty } => true  _ => false }
+    && match std.attempt_workspace_identity.identity_spelling_cause(spelling: "..") { std.optional.Present { value: std.attempt_workspace_identity.IdentitySpellingHostile } => true  _ => false }
+    && match std.attempt_workspace_identity.identity_spelling_cause(spelling: "a/b") { std.optional.Present { value: std.attempt_workspace_identity.IdentitySpellingHostile } => true  _ => false }
   attempt_empty && attempt_hostile && key_empty_slot && key_hostile_slot && invocation_empty_nonce
     && invocation_hostile_nonce && candidate_empty_revision && candidate_hostile_revision
     && reusable_empty_subject && reusable_hostile_subject && all_admit && one_law
 }
 
 test fn a_writer_is_admitted_only_through_the_attempt_key_and_generation_derivations() -> Bool {
-  let subject_refused = match workspace_writer_of_spelling(subject: "", slot: "worker", generation: 1) {
-    WorkspaceWriterSubjectRefused { subject: s, cause: IdentitySpellingEmpty } => s == ""
+  let subject_refused = match std.attempt_workspace_identity.workspace_writer_of_spelling(subject: "", slot: "worker", generation: 1) {
+    std.attempt_workspace_identity.WorkspaceWriterSubjectRefused { subject: s, cause: std.attempt_workspace_identity.IdentitySpellingEmpty } => s == ""
     _ => false
   }
-  let subject_hostile = match workspace_writer_of_spelling(subject: "..", slot: "worker", generation: 1) {
-    WorkspaceWriterSubjectRefused { subject: s, cause: IdentitySpellingHostile } => s == ".."
+  let subject_hostile = match std.attempt_workspace_identity.workspace_writer_of_spelling(subject: "..", slot: "worker", generation: 1) {
+    std.attempt_workspace_identity.WorkspaceWriterSubjectRefused { subject: s, cause: std.attempt_workspace_identity.IdentitySpellingHostile } => s == ".."
     _ => false
   }
-  let slot_refused_only_when_the_attempt_is_good = match workspace_writer_of_spelling(subject: "ops", slot: "", generation: 1) {
-    WorkspaceWriterSlotRefused { slot: s, cause: IdentitySpellingEmpty } => s == ""
+  let slot_refused_only_when_the_attempt_is_good = match std.attempt_workspace_identity.workspace_writer_of_spelling(subject: "ops", slot: "", generation: 1) {
+    std.attempt_workspace_identity.WorkspaceWriterSlotRefused { slot: s, cause: std.attempt_workspace_identity.IdentitySpellingEmpty } => s == ""
     _ => false
   }
-  let slot_hostile = match workspace_writer_of_spelling(subject: "ops", slot: "..", generation: 1) {
-    WorkspaceWriterSlotRefused { slot: s, cause: IdentitySpellingHostile } => s == ".."
+  let slot_hostile = match std.attempt_workspace_identity.workspace_writer_of_spelling(subject: "ops", slot: "..", generation: 1) {
+    std.attempt_workspace_identity.WorkspaceWriterSlotRefused { slot: s, cause: std.attempt_workspace_identity.IdentitySpellingHostile } => s == ".."
     _ => false
   }
-  let zero_generation = match workspace_writer_of_spelling(subject: "ops", slot: "worker", generation: 0) {
-    WorkspaceWriterGenerationRefused { generation: g } => g == 0
+  let zero_generation = match std.attempt_workspace_identity.workspace_writer_of_spelling(subject: "ops", slot: "worker", generation: 0) {
+    std.attempt_workspace_identity.WorkspaceWriterGenerationRefused { generation: g } => g == 0
     _ => false
   }
-  let negative_generation = match workspace_writer_of_spelling(subject: "ops", slot: "worker", generation: 0 - 1) {
-    WorkspaceWriterGenerationRefused { generation: g } => g == 0 - 1
+  let negative_generation = match std.attempt_workspace_identity.workspace_writer_of_spelling(subject: "ops", slot: "worker", generation: 0 - 1) {
+    std.attempt_workspace_identity.WorkspaceWriterGenerationRefused { generation: g } => g == 0 - 1
     _ => false
   }
   let key_at_zero_generation = match admitted_key(subject: "ops", slot: "worker") {
-    Absent => false
-    Present { value: k } => match workspace_writer_of(key: k, generation: 0) {
-      WorkspaceWriterGenerationRefused { generation: g } => g == 0
+    std.optional.Absent => false
+    std.optional.Present { value: k } => match std.attempt_workspace_identity.workspace_writer_of(key: k, generation: 0) {
+      std.attempt_workspace_identity.WorkspaceWriterGenerationRefused { generation: g } => g == 0
       _ => false
     }
   }
   let admitted_with_the_generation_the_law_named = match admitted_writer(subject: "ops", slot: "worker", generation: 3) {
-    Absent => false
-    Present { value: w } => workspace_writer_generation(writer: w) == 3
-      && (workspace_key_spelling(key: workspace_writer_key(writer: w)) as String) == "A3:opsS6:worker"
+    std.optional.Absent => false
+    std.optional.Present { value: w } => std.attempt_workspace_identity.workspace_writer_generation(writer: w) == 3
+      && (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: w)) as String) == "A3:opsS6:worker"
   }
   subject_refused && subject_hostile && slot_refused_only_when_the_attempt_is_good && slot_hostile
     && zero_generation && negative_generation && key_at_zero_generation && admitted_with_the_generation_the_law_named
@@ -230,28 +212,28 @@ test fn a_writer_is_admitted_only_through_the_attempt_key_and_generation_derivat
 
 test fn a_key_spelling_is_one_to_one_and_splits_back_to_its_parts() -> Bool {
   let short_pair = match admitted_key(subject: "a", slot: "b") {
-    Absent => ""
-    Present { value: k } => workspace_key_spelling(key: k) as String
+    std.optional.Absent => ""
+    std.optional.Present { value: k } => std.attempt_workspace_identity.workspace_key_spelling(key: k) as String
   }
   let empty_slot_never_gets_a_spelling = match admitted_key(subject: "ab", slot: "") {
-    Absent => true
-    Present { value: k } => (workspace_key_spelling(key: k) as String) != "A2:abS0:"
+    std.optional.Absent => true
+    std.optional.Present { value: k } => (std.attempt_workspace_identity.workspace_key_spelling(key: k) as String) != "A2:abS0:"
   }
   let round_trips = match admitted_key(subject: "ops", slot: "worker") {
-    Absent => false
-    Present { value: k } => match workspace_key_split(spelling: workspace_key_spelling(key: k)) {
-      Absent => false
-      Present { value: parts } => parts.subject == "ops" && parts.slot == "worker"
+    std.optional.Absent => false
+    std.optional.Present { value: k } => match std.attempt_workspace_identity.workspace_key_split(spelling: std.attempt_workspace_identity.workspace_key_spelling(key: k)) {
+      std.optional.Absent => false
+      std.optional.Present { value: parts } => parts.subject == "ops" && parts.slot == "worker"
     }
   }
-  let digits_overrun = match workspace_key_split(spelling: "A2:aS1:b") { Absent => true  Present { value: _ } => false }
-  let wrong_marker = match workspace_key_split(spelling: "B1:aS1:b") { Absent => true  Present { value: _ } => false }
-  let missing_slot = match workspace_key_split(spelling: "A1:a") { Absent => true  Present { value: _ } => false }
-  let digits_not_digits = match workspace_key_split(spelling: "Ax:aS1:b") { Absent => true  Present { value: _ } => false }
-  let split_is_not_admission = match workspace_key_split(spelling: "A4:../.S1:b") {
-    Absent => false
-    Present { value: parts } => match workspace_attempt_of(subject: parts.subject) {
-      WorkspaceAttemptRefused { subject: s, cause: IdentitySpellingHostile } => s == "../."
+  let digits_overrun = match std.attempt_workspace_identity.workspace_key_split(spelling: "A2:aS1:b") { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+  let wrong_marker = match std.attempt_workspace_identity.workspace_key_split(spelling: "B1:aS1:b") { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+  let missing_slot = match std.attempt_workspace_identity.workspace_key_split(spelling: "A1:a") { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+  let digits_not_digits = match std.attempt_workspace_identity.workspace_key_split(spelling: "Ax:aS1:b") { std.optional.Absent => true  std.optional.Present { value: _ } => false }
+  let split_is_not_admission = match std.attempt_workspace_identity.workspace_key_split(spelling: "A4:../.S1:b") {
+    std.optional.Absent => false
+    std.optional.Present { value: parts } => match std.attempt_workspace_identity.workspace_attempt_of(subject: parts.subject) {
+      std.attempt_workspace_identity.WorkspaceAttemptRefused { subject: s, cause: std.attempt_workspace_identity.IdentitySpellingHostile } => s == "../."
       _ => false
     }
   }
@@ -261,35 +243,35 @@ test fn a_key_spelling_is_one_to_one_and_splits_back_to_its_parts() -> Bool {
 
 test fn two_workspaces_are_never_one_fenced_resource_and_a_generation_never_shards_one() -> Bool {
   match admitted_writer(subject: "ops", slot: "worker", generation: 1) {
-    Absent => false
-    Present { value: one } => match admitted_writer(subject: "ops", slot: "worker", generation: 2) {
-      Absent => false
-      Present { value: two } => match admitted_writer(subject: "ops", slot: "worker", generation: 3) {
-        Absent => false
-        Present { value: three } => match admitted_writer(subject: "ops", slot: "other-worker", generation: 1) {
-          Absent => false
-          Present { value: other_slot } => match admitted_writer(subject: "alpha", slot: "worker", generation: 1) {
-            Absent => false
-            Present { value: alpha } => {
-              let one_fence = workspace_writer_fence(writer: one)
-              let two_fence = workspace_writer_fence(writer: two)
-              let three_fence = workspace_writer_fence(writer: three)
-              let other_slot_fence = workspace_writer_fence(writer: other_slot)
-              let alpha_fence = workspace_writer_fence(writer: alpha)
+    std.optional.Absent => false
+    std.optional.Present { value: one } => match admitted_writer(subject: "ops", slot: "worker", generation: 2) {
+      std.optional.Absent => false
+      std.optional.Present { value: two } => match admitted_writer(subject: "ops", slot: "worker", generation: 3) {
+        std.optional.Absent => false
+        std.optional.Present { value: three } => match admitted_writer(subject: "ops", slot: "other-worker", generation: 1) {
+          std.optional.Absent => false
+          std.optional.Present { value: other_slot } => match admitted_writer(subject: "alpha", slot: "worker", generation: 1) {
+            std.optional.Absent => false
+            std.optional.Present { value: alpha } => {
+              let one_fence = std.attempt_workspace_identity.workspace_writer_fence(writer: one)
+              let two_fence = std.attempt_workspace_identity.workspace_writer_fence(writer: two)
+              let three_fence = std.attempt_workspace_identity.workspace_writer_fence(writer: three)
+              let other_slot_fence = std.attempt_workspace_identity.workspace_writer_fence(writer: other_slot)
+              let alpha_fence = std.attempt_workspace_identity.workspace_writer_fence(writer: alpha)
               let same_resource_across_generations = (one_fence.resource as String) == (two_fence.resource as String)
               let slot_shards_the_resource = (one_fence.resource as String) != (other_slot_fence.resource as String)
               let attempt_shards_the_resource = (one_fence.resource as String) != (alpha_fence.resource as String)
-              let one_scope_for_all = (one_fence.counter_scope as String) == (workspace_fence_scope() as String)
-                && (alpha_fence.counter_scope as String) == (workspace_fence_scope() as String)
-              let resource_is_the_key_spelling = (workspace_fence_resource(key: workspace_writer_key(writer: one)) as String)
-                == (workspace_key_spelling(key: workspace_writer_key(writer: one)) as String)
-              let current_admits = fence_admits_current(current: one_fence, presented: one_fence)
-              let same_generation_of_another_workspace_refuses = !fence_admits_current(current: one_fence, presented: alpha_fence)
-              let successor_admits = workspace_fence_admits_successor(current: one_fence, presented: two_fence)
-              let two_ahead_is_not_the_successor = !workspace_fence_admits_successor(current: one_fence, presented: three_fence)
-              let same_generation_is_not_its_own_successor = !workspace_fence_admits_successor(current: one_fence, presented: one_fence)
-              let older_is_never_the_successor = !workspace_fence_admits_successor(current: two_fence, presented: one_fence)
-              let cross_workspace_is_never_the_successor = !workspace_fence_admits_successor(current: one_fence, presented: alpha_fence)
+              let one_scope_for_all = (one_fence.counter_scope as String) == (std.attempt_workspace_identity.workspace_fence_scope() as String)
+                && (alpha_fence.counter_scope as String) == (std.attempt_workspace_identity.workspace_fence_scope() as String)
+              let resource_is_the_key_spelling = (std.attempt_workspace_identity.workspace_fence_resource(key: std.attempt_workspace_identity.workspace_writer_key(writer: one)) as String)
+                == (std.attempt_workspace_identity.workspace_key_spelling(key: std.attempt_workspace_identity.workspace_writer_key(writer: one)) as String)
+              let current_admits = std.durable_fence.fence_admits_current(current: one_fence, presented: one_fence)
+              let same_generation_of_another_workspace_refuses = !std.durable_fence.fence_admits_current(current: one_fence, presented: alpha_fence)
+              let successor_admits = std.attempt_workspace_identity.workspace_fence_admits_successor(current: one_fence, presented: two_fence)
+              let two_ahead_is_not_the_successor = !std.attempt_workspace_identity.workspace_fence_admits_successor(current: one_fence, presented: three_fence)
+              let same_generation_is_not_its_own_successor = !std.attempt_workspace_identity.workspace_fence_admits_successor(current: one_fence, presented: one_fence)
+              let older_is_never_the_successor = !std.attempt_workspace_identity.workspace_fence_admits_successor(current: two_fence, presented: one_fence)
+              let cross_workspace_is_never_the_successor = !std.attempt_workspace_identity.workspace_fence_admits_successor(current: one_fence, presented: alpha_fence)
               same_resource_across_generations && slot_shards_the_resource && attempt_shards_the_resource
                 && one_scope_for_all && resource_is_the_key_spelling && current_admits
                 && same_generation_of_another_workspace_refuses && successor_admits
@@ -309,31 +291,31 @@ test fn two_workspaces_are_never_one_fenced_resource_and_a_generation_never_shar
 
 test fn the_invocation_and_the_candidate_are_named_apart_from_their_workspace() -> Bool {
   match admitted_key(subject: "ops", slot: "worker") {
-    Absent => false
-    Present { value: k } => match admitted_key(subject: "alpha", slot: "worker") {
-      Absent => false
-      Present { value: other } => {
-        let names_are_apart = match workspace_invocation_of(key: k, nonce: "run-1") {
-          WorkspaceInvocationAdmitted { invocation: i1 } => match workspace_invocation_of(key: k, nonce: "run-2") {
-            WorkspaceInvocationAdmitted { invocation: i2 } => match workspace_invocation_of(key: k, nonce: "run-1") {
-              WorkspaceInvocationAdmitted { invocation: i1_again } =>
-                (workspace_invocation_name(invocation: i1) as String) != (workspace_invocation_name(invocation: i2) as String)
-                  && (workspace_invocation_name(invocation: i1) as String) == (workspace_invocation_name(invocation: i1_again) as String)
-                  && (workspace_invocation_name(invocation: i1) as String) != (workspace_key_spelling(key: k) as String)
+    std.optional.Absent => false
+    std.optional.Present { value: k } => match admitted_key(subject: "alpha", slot: "worker") {
+      std.optional.Absent => false
+      std.optional.Present { value: other } => {
+        let names_are_apart = match std.attempt_workspace_identity.workspace_invocation_of(key: k, nonce: "run-1") {
+          std.attempt_workspace_identity.WorkspaceInvocationAdmitted { invocation: i1 } => match std.attempt_workspace_identity.workspace_invocation_of(key: k, nonce: "run-2") {
+            std.attempt_workspace_identity.WorkspaceInvocationAdmitted { invocation: i2 } => match std.attempt_workspace_identity.workspace_invocation_of(key: k, nonce: "run-1") {
+              std.attempt_workspace_identity.WorkspaceInvocationAdmitted { invocation: i1_again } =>
+                (std.attempt_workspace_identity.workspace_invocation_name(invocation: i1) as String) != (std.attempt_workspace_identity.workspace_invocation_name(invocation: i2) as String)
+                  && (std.attempt_workspace_identity.workspace_invocation_name(invocation: i1) as String) == (std.attempt_workspace_identity.workspace_invocation_name(invocation: i1_again) as String)
+                  && (std.attempt_workspace_identity.workspace_invocation_name(invocation: i1) as String) != (std.attempt_workspace_identity.workspace_key_spelling(key: k) as String)
               _ => false
             }
             _ => false
           }
           _ => false
         }
-        let candidates_are_named_by_workspace_and_revision = match workspace_candidate_of(key: k, revision: "rev-1") {
-          WorkspaceCandidateAdmitted { candidate: a } => match workspace_candidate_of(key: k, revision: "rev-1") {
-            WorkspaceCandidateAdmitted { candidate: a_again } => match workspace_candidate_of(key: k, revision: "rev-2") {
-              WorkspaceCandidateAdmitted { candidate: b } => match workspace_candidate_of(key: other, revision: "rev-1") {
-                WorkspaceCandidateAdmitted { candidate: c } =>
-                  workspace_candidate_eq(left: a, right: a_again)
-                    && !workspace_candidate_eq(left: a, right: b)
-                    && !workspace_candidate_eq(left: a, right: c)
+        let candidates_are_named_by_workspace_and_revision = match std.attempt_workspace_identity.workspace_candidate_of(key: k, revision: "rev-1") {
+          std.attempt_workspace_identity.WorkspaceCandidateAdmitted { candidate: a } => match std.attempt_workspace_identity.workspace_candidate_of(key: k, revision: "rev-1") {
+            std.attempt_workspace_identity.WorkspaceCandidateAdmitted { candidate: a_again } => match std.attempt_workspace_identity.workspace_candidate_of(key: k, revision: "rev-2") {
+              std.attempt_workspace_identity.WorkspaceCandidateAdmitted { candidate: b } => match std.attempt_workspace_identity.workspace_candidate_of(key: other, revision: "rev-1") {
+                std.attempt_workspace_identity.WorkspaceCandidateAdmitted { candidate: c } =>
+                  std.attempt_workspace_identity.workspace_candidate_eq(left: a, right: a_again)
+                    && !std.attempt_workspace_identity.workspace_candidate_eq(left: a, right: b)
+                    && !std.attempt_workspace_identity.workspace_candidate_eq(left: a, right: c)
                 _ => false
               }
               _ => false
@@ -342,14 +324,14 @@ test fn the_invocation_and_the_candidate_are_named_apart_from_their_workspace() 
           }
           _ => false
         }
-        let reusable_keys_agree_only_on_subject_and_digest = match reusable_computation_key_of(subject: "build", digest: content_hash_of_value(value: "one")) {
-          ReusableComputationKeyAdmitted { key: r1 } => match reusable_computation_key_of(subject: "build", digest: content_hash_of_value(value: "one")) {
-            ReusableComputationKeyAdmitted { key: r1_again } => match reusable_computation_key_of(subject: "build", digest: content_hash_of_value(value: "two")) {
-              ReusableComputationKeyAdmitted { key: r2 } => match reusable_computation_key_of(subject: "package", digest: content_hash_of_value(value: "one")) {
-                ReusableComputationKeyAdmitted { key: r3 } =>
-                  reusable_computation_key_eq(left: r1, right: r1_again)
-                    && !reusable_computation_key_eq(left: r1, right: r2)
-                    && !reusable_computation_key_eq(left: r1, right: r3)
+        let reusable_keys_agree_only_on_subject_and_digest = match std.attempt_workspace_identity.reusable_computation_key_of(subject: "build", digest: std.content_hash.content_hash_of_value(value: "one")) {
+          std.attempt_workspace_identity.ReusableComputationKeyAdmitted { key: r1 } => match std.attempt_workspace_identity.reusable_computation_key_of(subject: "build", digest: std.content_hash.content_hash_of_value(value: "one")) {
+            std.attempt_workspace_identity.ReusableComputationKeyAdmitted { key: r1_again } => match std.attempt_workspace_identity.reusable_computation_key_of(subject: "build", digest: std.content_hash.content_hash_of_value(value: "two")) {
+              std.attempt_workspace_identity.ReusableComputationKeyAdmitted { key: r2 } => match std.attempt_workspace_identity.reusable_computation_key_of(subject: "package", digest: std.content_hash.content_hash_of_value(value: "one")) {
+                std.attempt_workspace_identity.ReusableComputationKeyAdmitted { key: r3 } =>
+                  std.attempt_workspace_identity.reusable_computation_key_eq(left: r1, right: r1_again)
+                    && !std.attempt_workspace_identity.reusable_computation_key_eq(left: r1, right: r2)
+                    && !std.attempt_workspace_identity.reusable_computation_key_eq(left: r1, right: r3)
                 _ => false
               }
               _ => false
