@@ -2,25 +2,9 @@
 // Source module: std.roster_frontier
 
 use self::FrontierSubject::*;
-pub use crate::std_algebra::{collection_map_shape, list_flat_map};
-use crate::std_decl_ref::DeclField::{NamedField, WholeDeclaration};
-pub use crate::std_decl_ref::{
-    decl_field_ref, decl_ref, declaration_ref_display_key, declaration_ref_eq,
-    declaration_ref_in_list, DeclField, DeclarationRef,
-};
-use crate::std_dissolution::DissolutionCondition::{BoundDissolution, UnboundDissolution};
-use crate::std_dissolution::DissolutionStatus::{
-    DissolutionFired, DissolutionPending, DissolutionUnbound,
-};
-use crate::std_dissolution::DissolutionTrigger::DeclarationAppears;
-pub use crate::std_dissolution::{
-    bound_dissolution, dissolution_status, dissolution_trigger_ref, unbound_dissolution,
-    DissolutionCondition, DissolutionStatus, DissolutionTrigger,
-};
-use crate::std_keyed_roster::KeyedRosterBuild::{KeyedRosterBuildDuplicateKey, KeyedRosterBuilt};
-pub use crate::std_keyed_roster::{keyed_roster_build, KeyedRosterBuild};
-pub use crate::std_keyed_row::KeyedRow;
-pub use crate::std_types::{List, NonEmptyStr};
+pub use crate::std_decl_ref::DeclarationRef;
+pub use crate::std_dissolution::DissolutionCondition;
+use crate::std_dissolution::DissolutionCondition::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -36,15 +20,15 @@ pub enum FrontierSubject {
     },
     DeclSubject {
         #[serde(rename = "ref")]
-        ref_: Rc<DeclarationRef>,
+        ref_: Rc<crate::std_decl_ref::DeclarationRef>,
     },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FrontierRow {
     pub subject: Rc<FrontierSubject>,
-    pub reason: NonEmptyStr,
-    pub dissolution: Rc<DissolutionCondition>,
+    pub reason: crate::std_types::NonEmptyStr,
+    pub dissolution: Rc<crate::std_dissolution::DissolutionCondition>,
 }
 
 pub fn frontier_row_path(
@@ -144,11 +128,11 @@ pub fn frontier_subject_key(subject: Rc<FrontierSubject>) -> String {
 
 pub fn frontier_rows_to_keyed_rows(
     rows: Rc<Vec<Rc<FrontierRow>>>,
-) -> Rc<Vec<Rc<KeyedRow<Rc<FrontierSubject>, Rc<FrontierRow>>>>> {
+) -> Rc<Vec<Rc<crate::std_keyed_row::KeyedRow<Rc<FrontierSubject>, Rc<FrontierRow>>>>> {
     Rc::new({
         let mut __result = Vec::new();
         for row in rows.iter().cloned() {
-            __result.push(Rc::new(KeyedRow {
+            __result.push(Rc::new(crate::std_keyed_row::KeyedRow {
                 row_key: row.subject.clone(),
                 value: row.clone(),
                 _phantom: std::marker::PhantomData,
@@ -160,7 +144,7 @@ pub fn frontier_rows_to_keyed_rows(
 
 pub fn frontier_rows_keyed_roster_build(
     rows: Rc<Vec<Rc<FrontierRow>>>,
-) -> Rc<KeyedRosterBuild<Rc<FrontierSubject>, Rc<FrontierRow>>> {
+) -> Rc<crate::std_keyed_roster::KeyedRosterBuild<Rc<FrontierSubject>, Rc<FrontierRow>>> {
     crate::std_keyed_roster::keyed_roster_build(
         frontier_rows_to_keyed_rows(rows),
         frontier_subject_eq,

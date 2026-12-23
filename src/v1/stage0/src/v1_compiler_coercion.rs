@@ -2,62 +2,25 @@
 // Source module: v1.compiler.coercion
 
 use self::CoercionAssertion::*;
-pub use crate::extdeps_languages_dag_types::dag_type_checkpoints;
-pub use crate::extdeps_languages_go_types::{
-    go_algebra_inhabitants, go_callable, go_cast_syntax, go_optional_template, go_type_checkpoints,
-};
-pub use crate::extdeps_languages_python_types::{
-    python_algebra_inhabitants, python_callable, python_cast_syntax, python_optional_template,
-    python_type_checkpoints,
-};
+pub use crate::extdeps_languages_rust_representation::RustRepresentation;
 use crate::extdeps_languages_rust_representation::RustRepresentation::*;
-pub use crate::extdeps_languages_rust_representation::{
-    rust_exact_type_checkpoint, rust_representation_eq, RustRepresentation,
-};
-pub use crate::extdeps_languages_rust_types::{
-    rust_algebra_inhabitants, rust_callable, rust_cast_syntax, rust_optional_template,
-    rust_type_checkpoints,
-};
-pub use crate::gunbc_rust_source_type_bindings::{
-    checkpoint_row_migration_rows, rust_source_type_binding_rows, rust_source_variant_value_rows,
-};
-use crate::std_coercion::RealizationGround::{
-    GroundedByCheckpointRow, GroundedByHostNumericAlias, GroundedByUnidentifiedBareRow,
-};
-use crate::std_coercion::RealizationRefusalCause::{
-    BareRowMigratedToExactBinding, BoundRepresentationHasNoRealizationRow,
-    DeclarationIdentityUnavailable, ExactBindingAmbiguousForOneDeclaration,
-    ExactSourceIdentityAbsent,
-};
-use crate::std_coercion::TypeDeclarationProvenance::{
-    CorpusDeclared, DeclarationIdentityAbsent, KernelMinted,
-};
-use crate::std_coercion::TypeRealizationDecision::{RealizationRefused, Realized, Unrealized};
+use crate::std_coercion::RealizationGround::*;
+use crate::std_coercion::RealizationRefusalCause::*;
+use crate::std_coercion::TypeDeclarationProvenance::*;
+use crate::std_coercion::TypeRealizationDecision::*;
 pub use crate::std_coercion::{
     CallableRepr, CastSyntax, InhabitantDecl, RealizationGround, RealizationRefusalCause,
     TypeCheckpoint, TypeDeclarationProvenance, TypeRealizationDecision,
 };
 pub use crate::std_decl_ref::DeclarationRef;
-use crate::std_target_representation::ExactBindingResolution::{
-    ExactBindingAbsent, ExactBindingAmbiguous, ExactSourceIdentityUnavailable, ResolvedExactBinding,
-};
 use crate::std_target_representation::VariantParentIdentity::*;
 use crate::std_target_representation::VariantValueRealization::*;
-pub use crate::std_target_representation::{
-    checkpoint_row_disposition_keeps_bare_row, checkpoint_row_migration_for, resolve_exact_binding,
-    variant_value_realization, ExactBindingResolution, VariantParentIdentity,
-    VariantValueRealization,
-};
-pub use crate::std_types::{canonical_container_names, container_template_algebra, NonEmptyStr};
+pub use crate::std_target_representation::{VariantParentIdentity, VariantValueRealization};
 pub use crate::v1_compiler_artifact::RenderTarget;
-use crate::v1_compiler_artifact::RenderTarget::{Dag, Go, Python, Rust};
+use crate::v1_compiler_artifact::RenderTarget::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
-use crate::v1_std_core::InferredNode::Resolved;
-pub use crate::v1_std_core::{
-    declaration_provenance_of, qualified_last_segment, type_reference_provenance, InferredNode,
-    Node,
-};
+pub use crate::v1_std_core::Node;
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -65,50 +28,84 @@ use std::rc::Rc;
 
 pub fn target_checkpoints(target: RenderTarget) -> Rc<Vec<Rc<TypeCheckpoint>>> {
     match target.clone() {
-        crate::v1_compiler_artifact::RenderTarget::Rust => rust_type_checkpoints(),
-        crate::v1_compiler_artifact::RenderTarget::Python => python_type_checkpoints(),
-        crate::v1_compiler_artifact::RenderTarget::Go => go_type_checkpoints(),
-        crate::v1_compiler_artifact::RenderTarget::Dag => dag_type_checkpoints(),
+        crate::v1_compiler_artifact::RenderTarget::Rust => {
+            crate::extdeps_languages_rust_types::rust_type_checkpoints()
+        }
+        crate::v1_compiler_artifact::RenderTarget::Python => {
+            crate::extdeps_languages_python_types::python_type_checkpoints()
+        }
+        crate::v1_compiler_artifact::RenderTarget::Go => {
+            crate::extdeps_languages_go_types::go_type_checkpoints()
+        }
+        crate::v1_compiler_artifact::RenderTarget::Dag => {
+            crate::extdeps_languages_dag_types::dag_type_checkpoints()
+        }
     }
 }
 
 pub fn target_inhabitants(target: RenderTarget) -> Rc<Vec<Rc<InhabitantDecl>>> {
     match target.clone() {
-        crate::v1_compiler_artifact::RenderTarget::Rust => rust_algebra_inhabitants(),
-        crate::v1_compiler_artifact::RenderTarget::Python => python_algebra_inhabitants(),
-        crate::v1_compiler_artifact::RenderTarget::Go => go_algebra_inhabitants(),
+        crate::v1_compiler_artifact::RenderTarget::Rust => {
+            crate::extdeps_languages_rust_types::rust_algebra_inhabitants()
+        }
+        crate::v1_compiler_artifact::RenderTarget::Python => {
+            crate::extdeps_languages_python_types::python_algebra_inhabitants()
+        }
+        crate::v1_compiler_artifact::RenderTarget::Go => {
+            crate::extdeps_languages_go_types::go_algebra_inhabitants()
+        }
         crate::v1_compiler_artifact::RenderTarget::Dag => Rc::new(vec![]),
     }
 }
 
 pub fn target_callable(target: RenderTarget) -> Rc<CallableRepr> {
     match target.clone() {
-        crate::v1_compiler_artifact::RenderTarget::Rust => rust_callable(),
-        crate::v1_compiler_artifact::RenderTarget::Python => python_callable(),
-        crate::v1_compiler_artifact::RenderTarget::Go => go_callable(),
-        crate::v1_compiler_artifact::RenderTarget::Dag => Rc::new(CallableRepr {
-            template: "fn({params}) -> {return}".to_string(),
-            param_separator: ", ".to_string(),
-            return_separator: " -> ".to_string(),
-            import_path: std::option::Option::None,
-        }),
+        crate::v1_compiler_artifact::RenderTarget::Rust => {
+            crate::extdeps_languages_rust_types::rust_callable()
+        }
+        crate::v1_compiler_artifact::RenderTarget::Python => {
+            crate::extdeps_languages_python_types::python_callable()
+        }
+        crate::v1_compiler_artifact::RenderTarget::Go => {
+            crate::extdeps_languages_go_types::go_callable()
+        }
+        crate::v1_compiler_artifact::RenderTarget::Dag => {
+            Rc::new(crate::std_coercion::CallableRepr {
+                template: "fn({params}) -> {return}".to_string(),
+                param_separator: ", ".to_string(),
+                return_separator: " -> ".to_string(),
+                import_path: std::option::Option::None,
+            })
+        }
     }
 }
 
 pub fn target_optional_template(target: RenderTarget) -> String {
     match target.clone() {
-        crate::v1_compiler_artifact::RenderTarget::Rust => rust_optional_template(),
-        crate::v1_compiler_artifact::RenderTarget::Python => python_optional_template(),
-        crate::v1_compiler_artifact::RenderTarget::Go => go_optional_template(),
+        crate::v1_compiler_artifact::RenderTarget::Rust => {
+            crate::extdeps_languages_rust_types::rust_optional_template()
+        }
+        crate::v1_compiler_artifact::RenderTarget::Python => {
+            crate::extdeps_languages_python_types::python_optional_template()
+        }
+        crate::v1_compiler_artifact::RenderTarget::Go => {
+            crate::extdeps_languages_go_types::go_optional_template()
+        }
         crate::v1_compiler_artifact::RenderTarget::Dag => "{0}?".to_string(),
     }
 }
 
 pub fn target_cast_syntax(target: RenderTarget) -> Option<Rc<CastSyntax>> {
     match target.clone() {
-        crate::v1_compiler_artifact::RenderTarget::Rust => Some(rust_cast_syntax()),
-        crate::v1_compiler_artifact::RenderTarget::Python => Some(python_cast_syntax()),
-        crate::v1_compiler_artifact::RenderTarget::Go => Some(go_cast_syntax()),
+        crate::v1_compiler_artifact::RenderTarget::Rust => {
+            Some(crate::extdeps_languages_rust_types::rust_cast_syntax())
+        }
+        crate::v1_compiler_artifact::RenderTarget::Python => {
+            Some(crate::extdeps_languages_python_types::python_cast_syntax())
+        }
+        crate::v1_compiler_artifact::RenderTarget::Go => {
+            Some(crate::extdeps_languages_go_types::go_cast_syntax())
+        }
         crate::v1_compiler_artifact::RenderTarget::Dag => std::option::Option::None,
     }
 }
@@ -135,7 +132,7 @@ pub fn render_cast(expr_str: String, type_str: String, target: RenderTarget) -> 
     {
         let syntax = match target_cast_syntax(target) {
             Some(s) => s.clone(),
-            std::option::Option::None => Rc::new(CastSyntax {
+            std::option::Option::None => Rc::new(crate::std_coercion::CastSyntax {
                 template: "{expr}".to_string(),
                 cast_rules: Rc::new(vec![]),
             }),
@@ -270,7 +267,7 @@ pub fn type_realization_decision(
                         };
                         match native.clone() {
                             Some(host) => Rc::new(TypeRealizationDecision::Realized {
-                                checkpoint: Rc::new(TypeCheckpoint {
+                                checkpoint: Rc::new(crate::std_coercion::TypeCheckpoint {
                                     dag_name: dag_name.clone(),
                                     target_type: host.clone(),
                                     grounding_type: host.clone(),
@@ -407,8 +404,11 @@ pub fn realization_host_numeric_spelling(decision: Rc<TypeRealizationDecision>) 
 
 pub fn rust_lookup_exact_binding(
     source: Option<Rc<DeclarationRef>>,
-) -> Rc<ExactBindingResolution<RustRepresentation>> {
-    crate::std_target_representation::resolve_exact_binding(source, rust_source_type_binding_rows())
+) -> Rc<crate::std_target_representation::ExactBindingResolution<RustRepresentation>> {
+    crate::std_target_representation::resolve_exact_binding(
+        source,
+        crate::gunbc_rust_source_type_bindings::rust_source_type_binding_rows(),
+    )
 }
 
 pub fn rust_exact_realization_decision(
@@ -528,17 +528,17 @@ pub fn apply_inhabitant_template2(template: String, first: String, second: Strin
 #[serde(tag = "_variant")]
 pub enum CoercionAssertion {
     CheckpointAssertion {
-        target: RenderTarget,
+        target: crate::v1_compiler_artifact::RenderTarget,
         dag_name: String,
         expected_type: String,
     },
     ContainerAssertion {
-        target: RenderTarget,
+        target: crate::v1_compiler_artifact::RenderTarget,
         container_name: String,
         expected_template: String,
     },
     CopyAssertion {
-        target: RenderTarget,
+        target: crate::v1_compiler_artifact::RenderTarget,
         dag_name: String,
         expected_copy: bool,
     },
@@ -818,8 +818,8 @@ pub fn rust_variant_value_realization(
     crate::std_target_representation::variant_value_realization(
         parent,
         variant.clone(),
-        rust_source_type_binding_rows(),
-        rust_source_variant_value_rows(),
+        crate::gunbc_rust_source_type_bindings::rust_source_type_binding_rows(),
+        crate::gunbc_rust_source_type_bindings::rust_source_variant_value_rows(),
         |a, b| crate::extdeps_languages_rust_representation::rust_representation_eq(a, b),
     )
 }
@@ -827,7 +827,10 @@ pub fn rust_variant_value_realization(
 pub fn rust_variant_arm_is_bound_somewhere(variant: String) -> bool {
     {
         let mut __found = false;
-        for v in rust_source_variant_value_rows().iter().cloned() {
+        for v in crate::gunbc_rust_source_type_bindings::rust_source_variant_value_rows()
+            .iter()
+            .cloned()
+        {
             if (v.variant.clone() == variant.clone()) {
                 __found = true;
                 break;

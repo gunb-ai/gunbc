@@ -355,13 +355,16 @@ fn lex_dispatch_by_char_add(by_char: std.types.Map<std.types.Char, std.types.Lis
   std.algebra.fold_list(
     xs: compiled.first.chars,
     empty: by_char,
-    cons: fn(acc, c) {
+    cons: fn(previous, c) {
+      let acc: std.types.Map<std.types.Char, std.types.List<CompiledLexRule>> = previous
       match std.algebra.map_lookup(m: acc, key: c) {
         std.optional.Present { value: rules } =>
           if lex_rules_contain_index(rules: rules, index: compiled.index) {
             acc
           } else {
-            std.algebra.map_insert(m: acc, key: c, value: std.algebra.list_snoc_item(xs: rules, item: compiled))
+            let extended: std.types.List<CompiledLexRule> = std.algebra.list_snoc_item(xs: rules, item: compiled)
+            let updated: std.types.Map<std.types.Char, std.types.List<CompiledLexRule>> = std.algebra.map_insert(m: acc, key: c, value: extended)
+            updated
           }
         std.optional.Absent => std.algebra.map_insert(m: acc, key: c, value: std.algebra.Cons { head: compiled, tail: std.algebra.Empty })
       }
