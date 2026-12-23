@@ -1,0 +1,165 @@
+module test.claim.whole_corpus_compile_demand_projection_read
+
+
+type ReadOutcome
+  = ReadRows
+  | ReadUnreadable { reason: String }
+  | ReadNotDeclared
+
+fn outcome_of(projection: gunbc.host.memory_policy.DemandProjection<gunbc.whole_corpus_compile_demand_projection_read.MeasuredRootDemandRow>) -> ReadOutcome {
+  match projection {
+    gunbc.host.memory_policy.Read { rows: _ } => ReadRows
+    gunbc.host.memory_policy.Unreadable { reason: why } => ReadUnreadable { reason: why }
+    gunbc.host.memory_policy.NotDeclared => ReadNotDeclared
+  }
+}
+
+fn one_row_projection(budget: String) -> String {
+  concat([
+    "{\"schema\":\"",
+    gunbc.whole_corpus_compile_demand_projection.whole_corpus_compile_demand_projection_schema,
+    "\",\"rows\":[{\"repository\":\"gunbc\",\"primary_root\":\"dag\",\"dependency_pools\":[\"src/v2\"],\"budget_bytes\":",
+    budget,
+    "}]}",
+  ])
+}
+
+test fn a_projection_naming_another_schema_does_not_read_and_names_what_it_saw() -> Bool {
+  match outcome_of(
+    gunbc.whole_corpus_compile_demand_projection_read.whole_corpus_compile_demand_projection_read(
+      location: "x",
+      text: "{\"schema\":\"other/1\",\"rows\":[]}",
+    ),
+  ) {
+    ReadUnreadable { reason: why } =>
+      std.algebra.string_contains(s: why, pattern: "other/1")
+        && std.algebra.string_contains(
+          s: why,
+          pattern: gunbc.whole_corpus_compile_demand_projection.whole_corpus_compile_demand_projection_schema,
+        )
+    ReadRows => false
+    ReadNotDeclared => false
+  }
+}
+
+test fn a_document_that_is_not_json_does_not_read() -> Bool {
+  match outcome_of(
+    gunbc.whole_corpus_compile_demand_projection_read.whole_corpus_compile_demand_projection_read(
+      location: "x",
+      text: "not json",
+    ),
+  ) {
+    ReadUnreadable { reason: _ } => true
+    ReadRows => false
+    ReadNotDeclared => false
+  }
+}
+
+test fn a_row_missing_its_identity_does_not_read_and_names_the_row_index() -> Bool {
+  match outcome_of(
+    gunbc.whole_corpus_compile_demand_projection_read.whole_corpus_compile_demand_projection_read(
+      location: "x",
+      text: concat([
+        "{\"schema\":\"",
+        gunbc.whole_corpus_compile_demand_projection.whole_corpus_compile_demand_projection_schema,
+        "\",\"rows\":[{\"repository\":\"gunbc\"}]}",
+      ]),
+    ),
+  ) {
+    ReadUnreadable { reason: why } =>
+      std.algebra.string_contains(s: why, pattern: "row 0")
+        && std.algebra.string_contains(s: why, pattern: "lacks repository or primary_root")
+    ReadRows => false
+    ReadNotDeclared => false
+  }
+}
+
+test fn a_pool_that_is_not_a_string_does_not_read_and_names_the_row_index() -> Bool {
+  match outcome_of(
+    gunbc.whole_corpus_compile_demand_projection_read.whole_corpus_compile_demand_projection_read(
+      location: "x",
+      text: concat([
+        "{\"schema\":\"",
+        gunbc.whole_corpus_compile_demand_projection.whole_corpus_compile_demand_projection_schema,
+        "\",\"rows\":[{\"repository\":\"gunbc\",\"primary_root\":\"dag\",\"dependency_pools\":[7],\"budget_bytes\":1}]}",
+      ]),
+    ),
+  ) {
+    ReadUnreadable { reason: why } =>
+      std.algebra.string_contains(s: why, pattern: "row 0")
+        && std.algebra.string_contains(s: why, pattern: "has a non-string pool")
+    ReadRows => false
+    ReadNotDeclared => false
+  }
+}
+
+test fn a_signed_or_fractional_budget_does_not_read_and_names_the_row_index() -> Bool {
+  match outcome_of(
+    gunbc.whole_corpus_compile_demand_projection_read.whole_corpus_compile_demand_projection_read(
+      location: "x",
+      text: one_row_projection("-1"),
+    ),
+  ) {
+    ReadUnreadable { reason: why } =>
+      std.algebra.string_contains(s: why, pattern: "row 0")
+        && std.algebra.string_contains(s: why, pattern: "lacks an unsigned budget_bytes")
+    ReadRows => false
+    ReadNotDeclared => false
+  }
+}
+
+test fn the_second_offending_row_is_the_one_named() -> Bool {
+  match outcome_of(
+    gunbc.whole_corpus_compile_demand_projection_read.whole_corpus_compile_demand_projection_read(
+      location: "x",
+      text: concat([
+        "{\"schema\":\"",
+        gunbc.whole_corpus_compile_demand_projection.whole_corpus_compile_demand_projection_schema,
+        "\",\"rows\":[{\"repository\":\"gunbc\",\"primary_root\":\"dag\",\"dependency_pools\":[],\"budget_bytes\":1},{\"repository\":\"gunbc\"}]}",
+      ]),
+    ),
+  ) {
+    ReadUnreadable { reason: why } =>
+      std.algebra.string_contains(s: why, pattern: "row 1")
+        && (std.algebra.string_contains(s: why, pattern: "row 0") == false)
+    ReadRows => false
+    ReadNotDeclared => false
+  }
+}
+
+test fn a_well_formed_projection_reads_its_row_with_the_budget_carried_as_written() -> Bool {
+  match gunbc.whole_corpus_compile_demand_projection_read.whole_corpus_compile_demand_projection_read(
+    location: "tools/whole_corpus_compile_measured_root_demands.json",
+    text: one_row_projection("17179869184"),
+  ) {
+    gunbc.host.memory_policy.Read { location: where_read, rows: rows_read } =>
+      where_read == "tools/whole_corpus_compile_measured_root_demands.json"
+        && count(rows_read) == 1
+        && all(
+          rows_read,
+          row =>
+            row.root.repository == "gunbc"
+              && row.root.primary_root == "dag"
+              && count(row.root.dependency_pools) == 1
+              && row.budget_bytes_lexeme == "17179869184",
+        )
+    gunbc.host.memory_policy.Unreadable { reason: _ } => false
+    gunbc.host.memory_policy.NotDeclared => false
+  }
+}
+
+test fn the_budget_beyond_every_host_carrier_still_carries_what_the_document_said() -> Bool {
+  match gunbc.whole_corpus_compile_demand_projection_read.whole_corpus_compile_demand_projection_read(
+    location: "x",
+    text: one_row_projection("18446744073709551616"),
+  ) {
+    gunbc.host.memory_policy.Read { rows: rows_read } =>
+      count(rows_read) == 1
+        && all(
+          rows_read,
+          row => row.budget_bytes_lexeme == "18446744073709551616",
+        )
+    gunbc.host.memory_policy.Unreadable { reason: _ } => false
+    gunbc.host.memory_policy.NotDeclared => false
+  }
+}

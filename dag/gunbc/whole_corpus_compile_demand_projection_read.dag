@@ -1,0 +1,172 @@
+module gunbc.whole_corpus_compile_demand_projection_read
+
+
+type MeasuredRootDemandRow {
+  root: gunbc.whole_corpus_compile_admission.WholeCorpusCompileRootIdentity
+  budget_bytes_lexeme: std.types.NonEmptyStr
+}
+
+type DemandRowRead
+  = RowRead { row: MeasuredRootDemandRow }
+  | RowRefused { reason: String }
+
+type PoolStrings
+  = PoolStringsRead { pool_strings: std.types.List<std.types.NonEmptyStr> }
+  | PoolStringsRefused
+
+fn whole_corpus_compile_pool_strings(pool_values: std.types.List<extdeps.languages.json.emit.JsonValue>) -> PoolStrings {
+  fold(
+    pool_values,
+    init: PoolStringsRead { pool_strings: [] as std.types.List<std.types.NonEmptyStr> },
+    f: (acc, pool_value) =>
+      match acc {
+        PoolStringsRefused => PoolStringsRefused
+        PoolStringsRead { pool_strings: acc_strings } =>
+          match pool_value {
+            extdeps.languages.json.emit.JsonString { value: pool } =>
+              PoolStringsRead { pool_strings: list_push(acc_strings, pool as std.types.NonEmptyStr) }
+            extdeps.languages.json.emit.JsonNumber { lexeme: _ } => PoolStringsRefused
+            extdeps.languages.json.emit.JsonBool { value: _ } => PoolStringsRefused
+            extdeps.languages.json.emit.JsonNull => PoolStringsRefused
+            extdeps.languages.json.emit.JsonArray { elements: _ } => PoolStringsRefused
+            extdeps.languages.json.emit.JsonObject { members: _ } => PoolStringsRefused
+          }
+      },
+  )
+}
+
+fn whole_corpus_compile_demand_row_read(row: extdeps.languages.json.emit.JsonValue, index: Int) -> DemandRowRead {
+  let index_text = std.integer.int_to_decimal_string(value: index)
+  let repository = extdeps.languages.json.parse.json_field_string(obj: row, key: "repository")
+  let primary_root = extdeps.languages.json.parse.json_field_string(obj: row, key: "primary_root")
+  let pools = extdeps.languages.json.parse.json_field(obj: row, key: "dependency_pools")
+  let budget = extdeps.languages.json.parse.json_field(obj: row, key: "budget_bytes")
+  in match repository {
+    extdeps.languages.json.parse.FieldRead { value: repository_value } =>
+      match primary_root {
+        extdeps.languages.json.parse.FieldRead { value: primary_root_value } =>
+          match pools {
+            extdeps.languages.json.parse.FieldRead { value: extdeps.languages.json.emit.JsonArray { elements: pool_values } } =>
+              match whole_corpus_compile_pool_strings(pool_values: pool_values) {
+                PoolStringsRead { pool_strings: pools_read } =>
+                  match budget {
+                    extdeps.languages.json.parse.FieldRead {
+                      value: extdeps.languages.json.emit.JsonNumber { lexeme: budget_lexeme },
+                    } =>
+                      RowRead {
+                        row: MeasuredRootDemandRow {
+                          root: gunbc.whole_corpus_compile_admission.WholeCorpusCompileRootIdentity {
+                            repository: repository_value as gunbc.repository_census_observation.RepositoryIdentity,
+                            primary_root: primary_root_value as gunbc.repository_census_observation.SourceRootIdentity,
+                            dependency_pools: pools_read,
+                          },
+                          budget_bytes_lexeme: budget_lexeme,
+                        },
+                      }
+                    extdeps.languages.json.parse.FieldAbsent =>
+                      RowRefused { reason: concat(["row ", index_text, " lacks an unsigned budget_bytes"]) }
+                    extdeps.languages.json.parse.FieldRead { value: _ } =>
+                      RowRefused { reason: concat(["row ", index_text, " lacks an unsigned budget_bytes"]) }
+                    extdeps.languages.json.parse.FieldMalformed { cause: budget_cause } =>
+                      RowRefused { reason: concat(["row ", index_text, " lacks an unsigned budget_bytes: ", budget_cause]) }
+                  }
+                PoolStringsRefused =>
+                  RowRefused { reason: concat(["row ", index_text, " has a non-string pool"]) }
+              }
+            extdeps.languages.json.parse.FieldAbsent =>
+              RowRefused { reason: concat(["row ", index_text, " lacks dependency_pools"]) }
+            extdeps.languages.json.parse.FieldMalformed { cause: pools_cause } =>
+              RowRefused { reason: concat(["row ", index_text, " lacks dependency_pools: ", pools_cause]) }
+            extdeps.languages.json.parse.FieldRead { value: _ } =>
+              RowRefused { reason: concat(["row ", index_text, " lacks dependency_pools"]) }
+          }
+        extdeps.languages.json.parse.FieldAbsent =>
+          RowRefused { reason: concat(["row ", index_text, " lacks repository or primary_root"]) }
+        extdeps.languages.json.parse.FieldMalformed { cause: primary_cause } =>
+          RowRefused { reason: concat(["row ", index_text, " lacks repository or primary_root: ", primary_cause]) }
+      }
+    extdeps.languages.json.parse.FieldAbsent =>
+      RowRefused { reason: concat(["row ", index_text, " lacks repository or primary_root"]) }
+    extdeps.languages.json.parse.FieldMalformed { cause: repository_cause } =>
+      RowRefused { reason: concat(["row ", index_text, " lacks repository or primary_root: ", repository_cause]) }
+  }
+}
+
+type DemandRowsRead
+  = RowsRead { rows: std.types.List<MeasuredRootDemandRow> }
+  | RowsRefused { reason: String }
+
+fn whole_corpus_compile_demand_rows_read(row_values: std.types.List<extdeps.languages.json.emit.JsonValue>) -> DemandRowsRead {
+  fold(
+    enumerate(row_values),
+    init: RowsRead { rows: [] as std.types.List<MeasuredRootDemandRow> },
+    f: (acc, positioned) =>
+      match acc {
+        RowsRefused { reason: kept } => RowsRefused { reason: kept }
+        RowsRead { rows: kept_rows } =>
+          match whole_corpus_compile_demand_row_read(row: positioned.second, index: positioned.first) {
+            RowRead { row: read_row } => RowsRead { rows: list_push(kept_rows, read_row) }
+            RowRefused { reason: why } => RowsRefused { reason: why }
+          }
+      },
+  )
+}
+
+fn whole_corpus_compile_demand_projection_read(location: String, text: String) -> gunbc.host.memory_policy.DemandProjection<MeasuredRootDemandRow> {
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: document_gap } =>
+      gunbc.host.memory_policy.Unreadable {
+        location: location,
+        reason: extdeps.languages.json.parse.json_document_gap_text(gap: document_gap),
+      }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: document } =>
+      match extdeps.languages.json.parse.json_field_string(obj: document, key: "schema") {
+        extdeps.languages.json.parse.FieldRead { value: schema_value } =>
+          if schema_value == gunbc.whole_corpus_compile_demand_projection.whole_corpus_compile_demand_projection_schema {
+            match extdeps.languages.json.parse.json_field(obj: document, key: "rows") {
+              extdeps.languages.json.parse.FieldRead { value: extdeps.languages.json.emit.JsonArray { elements: row_values } } =>
+                match whole_corpus_compile_demand_rows_read(row_values: row_values) {
+                  RowsRead { rows: read_rows } =>
+                    gunbc.host.memory_policy.Read { location: location, rows: read_rows }
+                  RowsRefused { reason: why } =>
+                    gunbc.host.memory_policy.Unreadable { location: location, reason: why }
+                }
+              extdeps.languages.json.parse.FieldAbsent =>
+                gunbc.host.memory_policy.Unreadable { location: location, reason: "no rows array" }
+              extdeps.languages.json.parse.FieldMalformed { cause: rows_cause } =>
+                gunbc.host.memory_policy.Unreadable {
+                  location: location,
+                  reason: concat(["no rows array: ", rows_cause]),
+                }
+              extdeps.languages.json.parse.FieldRead { value: _ } =>
+                gunbc.host.memory_policy.Unreadable { location: location, reason: "no rows array" }
+            }
+          } else {
+            gunbc.host.memory_policy.Unreadable {
+              location: location,
+              reason: concat([
+                "schema is \"",
+                schema_value,
+                "\", expected \"",
+                gunbc.whole_corpus_compile_demand_projection.whole_corpus_compile_demand_projection_schema,
+                "\"",
+              ]),
+            }
+          }
+        extdeps.languages.json.parse.FieldAbsent =>
+          gunbc.host.memory_policy.Unreadable {
+            location: location,
+            reason: concat([
+              "schema is None, expected \"",
+              gunbc.whole_corpus_compile_demand_projection.whole_corpus_compile_demand_projection_schema,
+              "\"",
+            ]),
+          }
+        extdeps.languages.json.parse.FieldMalformed { cause: schema_cause } =>
+          gunbc.host.memory_policy.Unreadable {
+            location: location,
+            reason: concat(["schema is unreadable: ", schema_cause]),
+          }
+      }
+  }
+}

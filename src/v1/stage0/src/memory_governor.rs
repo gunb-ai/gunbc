@@ -38,34 +38,15 @@ use crate::gunbc_host_memory_policy as policy;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-/// THE IDENTITY A WHOLE-ROOT COMPILE IS ADMITTED UNDER — the seed realization of
-/// `gunbc.whole_corpus_compile_admission` `WholeCorpusCompileRootIdentity`. Repository, primary
-/// root and ORDERED dependency pools, compared verbatim: a spelling that differs is a different
-/// root, which refuses as unmeasured rather than joining a row it resembles.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WholeCorpusCompileRootIdentity {
-    pub repository: String,
-    pub primary_root: String,
-    pub dependency_pools: Vec<String>,
-}
-
-impl WholeCorpusCompileRootIdentity {
-    fn label(&self) -> String {
-        if self.dependency_pools.is_empty() {
-            format!(
-                "{} primary-root {} (no dependency pools)",
-                self.repository, self.primary_root
-            )
-        } else {
-            format!(
-                "{} primary-root {} + dependency pools {}",
-                self.repository,
-                self.primary_root,
-                self.dependency_pools.join(", ")
-            )
-        }
-    }
-}
+/// THE IDENTITY A WHOLE-ROOT COMPILE IS ADMITTED UNDER, and the label it is named by in a refusal
+/// or a note: both are the emitted realization of
+/// `gunbc.whole_corpus_compile_admission`, so the fields, their order and the label's spelling are
+/// one declaration. Repository, primary root and ORDERED dependency pools are compared verbatim: a
+/// spelling that differs is a different root, which refuses as unmeasured rather than joining a row
+/// it resembles.
+pub use crate::gunbc_whole_corpus_compile_admission::{
+    whole_corpus_compile_root_identity_label, WholeCorpusCompileRootIdentity,
+};
 
 /// One projected `BudgetDeclaredForRoot` row: the identity key and the declared budget the admission compares to.
 /// The census and receipt travel in the projection for the reader and are not re-typed here.
@@ -78,71 +59,49 @@ pub struct MeasuredRootDemandRow {
 /// The projection is read before any source resolves, using native rows and exact u64 budgets.
 pub type WholeCorpusCompileDemandsRead = policy::DemandProjection<Rc<[MeasuredRootDemandRow]>>;
 
-/// The schema the projection emitter writes (`gunbc.whole_corpus_compile_demand_projection`
-/// `whole_corpus_compile_demand_projection_schema`). A projection naming another schema does not
-/// read: its rows are not known to mean what this reader would take them to mean.
-pub const WHOLE_CORPUS_COMPILE_DEMAND_PROJECTION_SCHEMA: &str =
-    "gunbc.whole_corpus_compile_demand_projection/1";
-
-/// Parse projection bytes already in hand. Pure, so the discriminating cases are unit-testable
-/// without a file; `read_whole_corpus_compile_demands` is the effect around it. Any shape it cannot
-/// decode is `Unreadable` with the reason — never a row with a guessed field.
+/// Parse projection bytes already in hand. THE SHAPE IS DECIDED IN .DAG:
+/// `gunbc.whole_corpus_compile_demand_projection_read`
+/// `whole_corpus_compile_demand_projection_read` folds the schema identity against the schema the
+/// emitter writes, the `rows` array, each row's fields and the element type of the pool list, so
+/// this module holds no second spelling of a wire shape another module owns. What stays here is the
+/// carrier boundary and nothing else: the row's decimal lexeme becomes a `u64` exactly, and a
+/// lexeme no unsigned carrier can hold is `Unreadable` naming the row — the same refusal the old
+/// in-line `as_u64` made, with no narrowing in between.
+///
+/// Pure, so the discriminating cases are unit-testable without a file;
+/// `read_whole_corpus_compile_demands` is the effect around it. Any shape it cannot decode is
+/// `Unreadable` with the reason — never a row with a guessed field.
 pub fn parse_whole_corpus_compile_demand_projection(
     location: &str,
     text: &str,
 ) -> WholeCorpusCompileDemandsRead {
-    let unreadable = |reason: String| WholeCorpusCompileDemandsRead::Unreadable {
-        location: location.to_string(),
-        reason,
-    };
-    let value: serde_json::Value = match serde_json::from_str(text) {
-        Ok(v) => v,
-        Err(e) => return unreadable(format!("not JSON: {e}")),
-    };
-    match value.get("schema").and_then(|v| v.as_str()) {
-        Some(WHOLE_CORPUS_COMPILE_DEMAND_PROJECTION_SCHEMA) => {}
-        other => {
-            return unreadable(format!(
-                "schema is {other:?}, expected {WHOLE_CORPUS_COMPILE_DEMAND_PROJECTION_SCHEMA:?}"
-            ))
-        }
-    }
-    let Some(raw_rows) = value.get("rows").and_then(|v| v.as_array()) else {
-        return unreadable("no rows array".to_string());
-    };
-    let mut rows = Vec::with_capacity(raw_rows.len());
-    for (index, row) in raw_rows.iter().enumerate() {
-        let text_field = |key: &str| row.get(key).and_then(|v| v.as_str()).map(str::to_string);
-        let (Some(repository), Some(primary_root)) =
-            (text_field("repository"), text_field("primary_root"))
-        else {
-            return unreadable(format!("row {index} lacks repository or primary_root"));
-        };
-        let Some(pools) = row.get("dependency_pools").and_then(|v| v.as_array()) else {
-            return unreadable(format!("row {index} lacks dependency_pools"));
-        };
-        let mut dependency_pools = Vec::with_capacity(pools.len());
-        for pool in pools {
-            match pool.as_str() {
-                Some(p) => dependency_pools.push(p.to_string()),
-                None => return unreadable(format!("row {index} has a non-string pool")),
+    match crate::gunbc_whole_corpus_compile_demand_projection_read::whole_corpus_compile_demand_projection_read(
+        location.to_string(),
+        text.to_string(),
+    ) {
+        policy::DemandProjection::Read { location, rows } => {
+            let mut measured: Vec<MeasuredRootDemandRow> = Vec::with_capacity(rows.len());
+            for (index, row) in rows.iter().enumerate() {
+                let Ok(budget_bytes) = row.budget_bytes_lexeme.parse::<u64>() else {
+                    return policy::DemandProjection::Unreadable {
+                        location,
+                        reason: format!("row {index} lacks an unsigned budget_bytes"),
+                    };
+                };
+                measured.push(MeasuredRootDemandRow {
+                    root: row.root.clone(),
+                    budget_bytes,
+                });
+            }
+            policy::DemandProjection::Read {
+                location,
+                rows: measured.into(),
             }
         }
-        let Some(budget_bytes) = row.get("budget_bytes").and_then(|v| v.as_u64()) else {
-            return unreadable(format!("row {index} lacks an unsigned budget_bytes"));
-        };
-        rows.push(MeasuredRootDemandRow {
-            root: WholeCorpusCompileRootIdentity {
-                repository,
-                primary_root,
-                dependency_pools,
-            },
-            budget_bytes,
-        });
-    }
-    WholeCorpusCompileDemandsRead::Read {
-        location: location.to_string(),
-        rows: rows.into(),
+        policy::DemandProjection::Unreadable { location, reason } => {
+            policy::DemandProjection::Unreadable { location, reason }
+        }
+        policy::DemandProjection::NotDeclared => policy::DemandProjection::NotDeclared,
     }
 }
 
@@ -212,7 +171,7 @@ fn whole_corpus_compile_measurement_recipe(root: &WholeCorpusCompileRootIdentity
          peak in gunbc.whole_corpus_compile_admission whole_corpus_compile_measured_root_demands \
          (a declared budget, not a measured peak and not proof that a whole-root compile fits), \
          regenerate the repository's demand projection, and hand its location to the compile",
-        root.label()
+        whole_corpus_compile_root_identity_label(Rc::new(root.clone()))
     )
 }
 
@@ -264,7 +223,7 @@ pub fn whole_corpus_compile_refusal_diagnostic(
                 "WholeCorpusCompileNoBudgetForRoot: {} has no declared whole-root compile budget — \
                  {why}. Refusing rather than admitting on another root's number or extrapolating \
                  one. Remedy: {}.",
-                root.label(),
+                whole_corpus_compile_root_identity_label(Rc::new(root.clone())),
                 whole_corpus_compile_measurement_recipe(root)
             ))
         }
@@ -280,7 +239,7 @@ pub fn whole_corpus_compile_refusal_diagnostic(
              projection.",
             projected_repositories.join(", "),
             root.repository,
-            root.label()
+            whole_corpus_compile_root_identity_label(Rc::new(root.clone()))
         )),
     }
 }

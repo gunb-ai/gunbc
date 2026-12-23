@@ -1,0 +1,77 @@
+module test.claim.whole_corpus_compile_demand_projection_read_witness
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
+
+data seed_memory_governor_source_path: String = "src/v1/stage0/src/memory_governor.rs"
+data emitted_reader_source_path: String =
+  "src/v1/stage0/src/gunbc_whole_corpus_compile_demand_projection_read.rs"
+
+fn seed_text() -> String {
+  extdeps.filesystem.filesystem_io.Filesystem.Read(
+    path: seed_memory_governor_source_path,
+    expect: gunbc.output_policy.ExpectSuccess
+  ).content
+}
+
+fn emitted_reader_text() -> String {
+  extdeps.filesystem.filesystem_io.Filesystem.Read(
+    path: emitted_reader_source_path,
+    expect: gunbc.output_policy.ExpectSuccess
+  ).content
+}
+
+test fn the_seed_holds_no_second_spelling_of_the_projection_schema() -> Bool {
+  std.algebra.string_contains(
+    s: seed_text(),
+    pattern: gunbc.whole_corpus_compile_demand_projection.whole_corpus_compile_demand_projection_schema,
+  ) == false
+}
+
+test fn the_seed_holds_no_json_key_of_the_projection_shape() -> Bool {
+  let seed = seed_text()
+  (std.algebra.string_contains(s: seed, pattern: "\"schema\"") == false)
+    && (std.algebra.string_contains(s: seed, pattern: "\"rows\"") == false)
+    && (std.algebra.string_contains(s: seed, pattern: "\"repository\"") == false)
+    && (std.algebra.string_contains(s: seed, pattern: "\"primary_root\"") == false)
+    && (std.algebra.string_contains(s: seed, pattern: "\"dependency_pools\"") == false)
+    && (std.algebra.string_contains(s: seed, pattern: "\"budget_bytes\"") == false)
+}
+
+test fn the_seed_reaches_the_shape_through_the_emitted_fold() -> Bool {
+  std.algebra.string_contains(
+    s: seed_text(),
+    pattern: "gunbc_whole_corpus_compile_demand_projection_read::whole_corpus_compile_demand_projection_read(",
+  )
+}
+
+test fn the_seed_carries_no_hand_identity_or_label_for_the_admitted_root() -> Bool {
+  let seed = seed_text()
+  (std.algebra.string_contains(s: seed, pattern: "pub struct WholeCorpusCompileRootIdentity") == false)
+    && (std.algebra.string_contains(s: seed, pattern: "fn label(&self) -> String") == false)
+    && std.algebra.string_contains(
+      s: seed,
+      pattern: "gunbc_whole_corpus_compile_admission::{",
+    )
+}
+
+test fn the_emitted_reader_is_where_the_shape_lives() -> Bool {
+  let emitted = emitted_reader_text()
+  std.algebra.string_contains(s: emitted, pattern: "\"repository\"")
+    && std.algebra.string_contains(s: emitted, pattern: "\"primary_root\"")
+    && std.algebra.string_contains(s: emitted, pattern: "\"dependency_pools\"")
+    && std.algebra.string_contains(s: emitted, pattern: "\"budget_bytes\"")
+    && std.algebra.string_contains(s: emitted, pattern: "\"rows\"")
+}
+
+test fn the_emitted_reader_asks_the_schema_authority_rather_than_renaming_it() -> Bool {
+  let emitted = emitted_reader_text()
+  std.algebra.string_contains(
+    s: emitted,
+    pattern: "gunbc_whole_corpus_compile_demand_projection::whole_corpus_compile_demand_projection_schema",
+  )
+    && (std.algebra.string_contains(
+      s: emitted,
+      pattern: "gunbc.whole_corpus_compile_demand_projection/1",
+    ) == false)
+}
