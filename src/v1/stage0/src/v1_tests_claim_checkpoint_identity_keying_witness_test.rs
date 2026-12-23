@@ -2,13 +2,9 @@
 // Source module: v1.tests.claim.checkpoint_identity_keying_witness_test
 
 pub use crate::std_coercion::TypeDeclarationProvenance;
-use crate::std_coercion::TypeDeclarationProvenance::{CorpusDeclared, DeclarationIdentityAbsent};
+use crate::std_coercion::TypeDeclarationProvenance::*;
 pub use crate::v1_compiler_artifact::RenderTarget;
-use crate::v1_compiler_artifact::RenderTarget::Rust;
-pub use crate::v1_compiler_coercion::{literal_suffix, type_realization_decision};
-pub use crate::v1_compiler_emit_rust::{
-    rust_scalar_checkpoint_grounding_base, rust_scalar_checkpoint_reference_base,
-};
+use crate::v1_compiler_artifact::RenderTarget::*;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;

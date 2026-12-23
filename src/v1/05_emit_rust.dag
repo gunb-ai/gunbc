@@ -129,7 +129,10 @@ fn render_rust_type_without_applied_binding(n: v1.std.core.Node, shared_types: v
   } else if v1.compiler.infer_types.node_is_element_collection(n: n, source_indices: source_indices) {
     match n.children |> first {
       Present { value: elem_child } =>
-        let elem_node = if rust_type_node_is_arrow(n: elem_child) { elem_child } else { v1.compiler.infer_types.child_type_node(ch: elem_child) }
+        let child_type = v1.compiler.infer_types.child_type_node(ch: elem_child)
+        let authored = v1.std.core.authored_name_at(source_indices: source_indices, node: elem_child)
+        let named_alias = contains(authored, ".") && (elem_child.children |> count) == 0 && (child_type.children |> count) > 0 && child_type.connective == v1.std.core.Disj
+        let elem_node = if rust_type_node_is_arrow(n: elem_child) || named_alias { elem_child } else { child_type }
         let inner_str = render_rust_type(n: elem_node, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info)
         let tn = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
         let base = v1.compiler.emit.emit_container(name: tn, inner: inner_str, target: v1.compiler.artifact.Rust)
@@ -830,6 +833,19 @@ fn emit_width_type_arg_identity_refusal(n: v1.std.core.Node, name: String, sourc
 }
 
 fn rust_type_arg_identity_spelling(n: v1.std.core.Node, generic_param_names: List<String>, source_indices: Map<String, v1.std.core.NewlineIndex>, env: v1.compiler.infer_env.TypeEnv, width_position: Bool) -> String? {
+  let full = v1.std.core.authored_name_at(source_indices: source_indices, node: n)
+  if contains(full, ".") {
+    let leaf = v1.std.core.qualified_last_segment(name: full)
+    match v1.compiler.infer_env.symbol_index_lookup(index: env.symbol_index, qualified_name: full) {
+      Present { value: owner } => {
+        if owner.connective == v1.std.core.Disj && (owner.children |> any(ch => v1.compiler.infer_env.is_unit_variant_node(variant: ch) && v1.std.core.authored_name_at(source_indices: source_indices, node: ch) == leaf)) {
+          let declaring = v1.compiler.infer_env.qualified_all_but_last(name: full)
+          return Present { value: concat("crate::", gunbc.rust_emitted_edge.module_to_filename(name: declaring), "::", leaf) }
+        }
+      }
+      Absent => ()
+    }
+  }
   let name = type_leaf_name_for_collapse(n: n, source_indices: source_indices)
   if generic_param_names |> any(g => g == name) {
     none
@@ -881,7 +897,10 @@ fn is_value_variant_type_arg(generic_param_names: List<String>, variant_to_enum:
 }
 
 fn type_node_has_value_variant_arg(n: v1.std.core.Node, generic_param_names: List<String>, variant_to_enum: Map<String, String>, source_indices: Map<String, v1.std.core.NewlineIndex>) -> Bool {
-  if is_value_variant_type_arg(generic_param_names: generic_param_names, variant_to_enum: variant_to_enum, name: type_leaf_name_for_collapse(n: n, source_indices: source_indices)) {
+  let authored = type_leaf_name_for_collapse(n: n, source_indices: source_indices)
+  let leaf = v1.std.core.qualified_last_segment(name: authored)
+  if is_value_variant_type_arg(generic_param_names: generic_param_names, variant_to_enum: variant_to_enum, name: authored)
+    || (leaf != authored && is_value_variant_type_arg(generic_param_names: generic_param_names, variant_to_enum: variant_to_enum, name: leaf)) {
     true
   } else if n.children |> any(c => type_node_has_value_variant_arg(n: c, generic_param_names: generic_param_names, variant_to_enum: variant_to_enum, source_indices: source_indices)) {
     true
@@ -4295,8 +4314,11 @@ fn reference_derived_use_line_plan(items: List<v1.std.core.Node>, item_type_surf
       variant_payload_surface_names: variant_payload_structs,
       rendered_type_surface_names: realized_surface_names,
     )
-    let candidates = v1.compiler.emit_core_support.unique_strings(items: std.repair_input_origin.repair_input_origin_compatibility_names(candidates: origin_candidates))
-      |> filter(name => !reference_is_host_realized_builtin(name: name))
+    let surface_names = std.repair_input_origin.repair_input_origin_compatibility_names(candidates: origin_candidates)
+    let qualified_leaves = surface_names |> filter(n => contains(n, ".")) |> map(n => v1.std.core.qualified_last_segment(name: n))
+    let witness_names = emitted_source_tokens |> filter(token => rust_witness_parent_leaf(parent: token))
+    let candidates = v1.compiler.emit_core_support.unique_strings(items: concat(surface_names, concat(qualified_leaves, witness_names)))
+      |> filter(name => rust_witness_parent_leaf(parent: name) || !reference_is_host_realized_builtin(name: name))
       |> filter(name => v1.compiler.infer_types.emit_map_has(m: emitted_source_token_set, key: name))
     let local_decl_names = items |> flat_map(item =>
       let nm = v1.std.core.authored_name_at(source_indices: source_indices, node: item)
@@ -4306,7 +4328,7 @@ fn reference_derived_use_line_plan(items: List<v1.std.core.Node>, item_type_surf
     let already = concat(already_imported_names, concat(local_type_names, concat(local_decl_names, local_variant_names)))
       |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
     let rows = candidates |> flat_map(name =>
-      if v1.compiler.infer_types.emit_map_has(m: already, key: name) || candidate_path_is_kernel_home(name: name, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+      if v1.compiler.infer_types.emit_map_has(m: already, key: name) || (!rust_witness_parent_leaf(parent: name) && candidate_path_is_kernel_home(name: name, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)) {
         []
       } else {
         [gunbc.namespace_cut.reference_derived_candidate.ReferenceDerivedCandidateRow {
@@ -11931,7 +11953,15 @@ fn emit_discriminant_call_scrutinee_lowering(arg: v1.std.core.Node, registry: Ma
   if emit_info.fn_constructor_tag_params |> any(g => g == ty_name) {
     emit_rust_host_to_dag_string_via_seam(host_expr: concat(scrutinee, ".dag_constructor_tag()"))
   } else {
-  match v1.compiler.infer_env.lookup_type_by_name(env: scope.type_env, name: ty_name) {
+  let operand_decl = match v1.compiler.infer_env.lookup_type_by_name(env: scope.type_env, name: ty_name) {
+    Present { value: d } => Present { value: d }
+    Absent =>
+      let rt = v1.compiler.infer_types.resolved_type(n: arg)
+      if rt.connective == v1.std.core.Disj { Present { value: rt } } else {
+        v1.compiler.infer_env.symbol_index_lookup(index: scope.type_env.symbol_index, qualified_name: v1.std.core.authored_name_at(source_indices: scope.type_env.source_indices, node: rt))
+      }
+  }
+  match operand_decl {
     Present { value: enum_node } =>
       if v1.compiler.infer_types.is_coproduct_type(n: enum_node) {
         let arms = v1_discriminant_match_arms(enum_node: enum_node, ty_name: ty_name, type_env: scope.type_env)
@@ -20144,7 +20174,7 @@ fn emit_source_root_eval_driver_main_rs(crate_name: String, pipeline_module: Str
       "\n",
       "use ", crate_name, "::", native_route_mod, "::\{NativeRouteEmittedBuild, NativeRouteMalformedControl, NativeRouteOldRouteControl\};", "\n",
       "use ", crate_name, "::", pipeline_mod, "::\{", "\n",
-      "    native_census_module_completeness, native_census_module_resolution, native_census_modules,", "\n",
+      "    native_census_module_completeness, native_census_module_resolution, native_census_modules, native_driver_frontier, native_driver_member_termination,", "\n",
       "    native_census_module_inference, native_census_infer_type_contribution, native_census_infer_binding_lines,", "\n",
       "    native_census_infer_completeness, native_census_infer_accepted_frontier, native_census_infer_first_refusal, native_census_cause_groups_add_infer_module,", "\n",
       "    native_census_subject_closure, native_census_root_subject_membership, native_census_subject_label,", "\n",
@@ -20185,17 +20215,17 @@ fn emit_source_root_eval_driver_main_rs(crate_name: String, pipeline_module: Str
       "\};", "\n",
       "use ", crate_name, "::", native_route_mod, "::\{", "\n",
       "    native_route_admission, native_route_admission_summary, native_route_admitted,", "\n",
-      "    native_route_file_refusal_tally, native_route_member_row_text,", "\n",
+      "    native_route_file_refusal_tally,", "\n",
       "\};", "\n",
       "use ", crate_name, "::", frontier_mod, "::\{", "\n",
-      "    native_frontier_proposal_file_lines, native_frontier_report_lines, native_frontier_verdict,", "\n",
+      "    native_frontier_proposal_file_lines, native_frontier_report_lines,", "\n",
       "    native_frontier_verdict_word,", "\n",
       "\};", "\n",
       "use ", crate_name, "::", member_termination_mod, "::\{", "\n",
-      "    native_route_member_termination, native_route_termination_under_qualification,", "\n",
+      "    native_route_termination_under_qualification,", "\n",
       "\};", "\n",
       "use ", crate_name, "::", invocation_termination_mod, "::invocation_termination_word;", "\n",
-      "use ", crate_name, "::v2_compiler_native_test_vocabulary::NativeTestVerdict;", "\n",
+      "use ", crate_name, "::v2_compiler_native_test_vocabulary::\{NativeTestVerdict, native_route_member_row_text\};", "\n",
       "use ", crate_name, "::v2_compiler_source_authority::DagSourceReadWitness;", "\n",
       "use ", crate_name, "::v2_std_diagnostic::Outcome;", "\n",
       "use ", crate_name, "::std_process::ProcessExit;", "\n",
@@ -21294,7 +21324,7 @@ fn emit_source_root_eval_driver_main_rs(crate_name: String, pipeline_module: Str
       "    // v2.workflow.native_frontier_ratchet's, and this main only carries its word to the terminal marker", "\n",
       "    // and its lines to stderr. It is measured under receipt_admission because it is judgement of", "\n",
       "    // the receipt, the row that span already names.", "\n",
-      "    let frontier = native_frontier_verdict(receipt.clone(), admission.clone(), pattern.clone());", "\n",
+      "    let frontier = native_driver_frontier(receipt.clone(), admission.clone(), pattern.clone());", "\n",
       "    let frontier_word = native_frontier_verdict_word(frontier.clone());", "\n",
       "    // THE MEMBER FOLD AND THE QUALIFICATION CLAMP ARE DECIDED HERE, BY THEIR .dag AUTHORITIES,", "\n",
       "    // over the rows, the universe and the file refusals this run actually holds. The host that", "\n",
@@ -21302,7 +21332,7 @@ fn emit_source_root_eval_driver_main_rs(crate_name: String, pipeline_module: Str
       "    // drifted from v2.workflow.native_route_member_termination by precedence-by-comment. The", "\n",
       "    // words are minted by gunbc.invocation_termination invocation_termination_word beside the type", "\n",
       "    // they project, so the marker's word and the authority's arm cannot be spelled twice.", "\n",
-      "    let member_termination = native_route_member_termination(", "\n",
+      "    let member_termination = native_driver_member_termination(", "\n",
       "        Rc::new(population.clone().into()),", "\n",
       "        universe.identities.len() as i64,", "\n",
       "        receipt.file_refusals.len() as i64,", "\n",
