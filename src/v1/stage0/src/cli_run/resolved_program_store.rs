@@ -551,12 +551,7 @@ pub(super) fn manifest_text(scope: &ProgramScope, facts: &[ObservedFact]) -> Str
         scope.compiler, scope.scope
     );
     for f in facts {
-        out.push_str(&format!(
-            "{} {} {}\n",
-            f.kind,
-            encode_field(&f.observation),
-            encode_field(&f.path)
-        ));
+        out.push_str(&format!("{} {} {}\n", f.kind, f.observation, f.path));
     }
     out
 }
