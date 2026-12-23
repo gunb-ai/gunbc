@@ -165,6 +165,22 @@ fn probe_emits(body: v2.std.node.Node, expected: String) -> Bool {
   }
 }
 
+fn probe_refuses_with_catalog_reason(
+  body: v2.std.node.Node,
+  operator_catalog: v2.std.node.Node,
+  reason: v2.std.node.Symbol
+) -> Bool {
+  match v2.std.diagnostic.bind_outcome(
+    o: probe_value_expression(body: body),
+    f: fn(expr) {
+      probe_tokens_with(expr: expr, operator_catalog: operator_catalog)
+    }
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal(d: d).reason == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
 fn probe_refuses_with(body: v2.std.node.Node, reason: v2.std.node.Symbol) -> Bool {
   match probe_emitted_text(body: body) {
     v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal(d: d).reason == reason
@@ -213,6 +229,27 @@ test fn prefix_not_of_comparison_operand_of_conjunction_keeps_one_bracket_pair()
       ]
     ),
     expected: "!(x > 0) && y"
+  )
+}
+
+test fn prefix_not_row_with_associativity_refuses() -> Bool {
+  probe_refuses_with_catalog_reason(
+    body: probe_not(operand: probe_x()),
+    operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(
+      rows: [
+        v2.std.compilers.target_model.target_operator_realization_node_with_grouping(
+          operation: v2.std.compilers.target_model.canonical_operation_op_not(),
+          shape: v2.std.compilers.target_model.TargetOperatorShape.PrefixToken {
+            token: v2.extdeps.languages.rust.rust_token_bang()
+          },
+          grouping: v2.std.compilers.target_model.TargetOperatorGrouping {
+            binding_power: 7,
+            associativity: std.optional.optional_present(v2.std.grammar.InfixAssociativity.InfixLeft())
+          }
+        )
+      ]
+    ),
+    reason: ^target_operator_realization_wire_malformed
   )
 }
 
@@ -290,25 +327,65 @@ fn corpus_binding_spellings() -> std.types.Map<v2.std.node.Symbol, String> {
 }
 
 test fn corpus_shape_body_emits_through_the_self_host_door() -> Bool {
+  match corpus_emission_with_spellings(spellings: corpus_binding_spellings()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } =>
+      (split(s: candidate.source.carried, delimiter: corpus_overlay_body) |> count) > 1
+  }
+}
+
+fn corpus_emission_with_spellings(
+  spellings: std.types.Map<v2.std.node.Symbol, String>
+) -> v2.std.diagnostic.Outcome<v2.compiler.self_host.candidate_generation.RustEmissionCandidate> {
   match v2.compiler.program_assembly.assemble_program_from_ingest(
     ingest: corpus_ingest(),
     admission: corpus_admission(),
     lm: v2.extdeps.languages.dag.dag_language_model()
   ) {
-    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
     v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
       match v2.compiler.refinement_discharge.infer_and_discharge(tree: resolved) {
-        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.Rejected { diagnostics: d }
         v2.std.diagnostic.Accepted { value: inferred, diagnostics: _ } =>
-          match v2.compiler.self_host.candidate_generation.generate_rust_module_emission_candidate(
+          v2.compiler.self_host.candidate_generation.generate_rust_module_emission_candidate(
             inferred: inferred,
-            target: corpus_target_model(),
+            target: corpus_target_model_with(spellings: spellings),
             declarations: resolved.resolved_declarations
-          ) {
-            v2.std.diagnostic.Rejected { diagnostics: _ } => false
-            v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } =>
-              (split(s: candidate.source.carried, delimiter: corpus_overlay_body) |> count) > 1
-          }
+          )
       }
   }
+}
+
+fn corpus_target_model_with(
+  spellings: std.types.Map<v2.std.node.Symbol, String>
+) -> v2.std.compilers.target_model.TargetModel {
+  let base = v2.extdeps.languages.rust.rust_target_model()
+  v2.std.compilers.target_model.TargetModel {
+    primitive_realizations: base.primitive_realizations,
+    produced_decl_support: base.produced_decl_support,
+    bundle: base.bundle,
+    lex: base.lex,
+    binding_spellings: spellings,
+    token_class_emit_transforms: base.token_class_emit_transforms,
+    authority_source_text: base.authority_source_text,
+    runtime_row: base.runtime_row
+  }
+}
+
+fn corpus_probe_print(outcome: v2.std.diagnostic.Outcome<v2.compiler.self_host.candidate_generation.RustEmissionCandidate>) -> Void {
+  match outcome {
+    v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } => {
+      std.text.print_line(line: "PREFIX_NOT_CORPUS_EMITTED:")
+      std.text.print_line(line: candidate.source.carried)
+    }
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      std.text.print_line(line: "PREFIX_NOT_CORPUS_REFUSED:")
+      std.text.print_line(line: v2.std.diagnostic.diagnostics_fatal(d: d).reason)
+    }
+  }
+}
+
+pub fn main_prefix_not_corpus_probe() -> Void {
+  corpus_probe_print(outcome: corpus_emission_with_spellings(spellings: corpus_binding_spellings()))
+  corpus_probe_print(outcome: corpus_emission_with_spellings(spellings: v2.extdeps.languages.rust.rust_binding_spellings()))
 }

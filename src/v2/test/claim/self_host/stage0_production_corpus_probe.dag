@@ -172,6 +172,59 @@ fn probe_rust_text(expr: v2.std.compilers.target_model.TargetValueExpression) ->
   )
 }
 
+fn probe_rust_text_with_catalog(
+  expr: v2.std.compilers.target_model.TargetValueExpression,
+  operator_catalog: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.std.compilers.target_model.target_value_expression_to_concrete_tokens(
+      expr: expr,
+      projection: v2.extdeps.languages.rust.rust_value_expression_projection(),
+      catalog: v2.std.compilers.target_model.TargetRealizationCatalog {
+        operators: operator_catalog,
+        primitives: v2.std.compilers.target_model.PrimitiveRealizationsUnwired
+      }
+    ),
+    f: fn(tokens) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.target_serialize.serialize_concrete_syntax_tokens_to_source_string(
+          target: v2.extdeps.languages.rust.rust_target_model(),
+          tokens: tokens
+        ),
+        f: fn(carrier) {
+          v2.std.diagnostic.Accepted {
+            value: v2.std.compilers.target_model.render_target_text(t: carrier),
+            diagnostics: v2.std.diagnostic.None
+          }
+        }
+      )
+    }
+  )
+}
+
+fn probe_emitted_text_with_catalog(
+  body: v2.std.node.Node,
+  operator_catalog: v2.std.node.Node
+) -> v2.std.diagnostic.Outcome<String> {
+  v2.std.diagnostic.bind_outcome(
+    o: probe_value_expression(body: body),
+    f: fn(expr) {
+      probe_rust_text_with_catalog(expr: expr, operator_catalog: operator_catalog)
+    }
+  )
+}
+
+fn probe_refuses_with_catalog_reason(
+  body: v2.std.node.Node,
+  operator_catalog: v2.std.node.Node,
+  reason: v2.std.node.Symbol
+) -> Bool {
+  match probe_emitted_text_with_catalog(body: body, operator_catalog: operator_catalog) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal(d: d).reason == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+  }
+}
+
 fn probe_emitted_text(body: v2.std.node.Node) -> v2.std.diagnostic.Outcome<String> {
   v2.std.diagnostic.bind_outcome(o: probe_value_expression(body: body), f: probe_rust_text)
 }
@@ -195,6 +248,30 @@ fn probe_projects(body: v2.std.node.Node) -> Bool {
     v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
+}
+
+test fn infix_row_with_binding_power_and_no_associativity_refuses() -> Bool {
+  probe_refuses_with_catalog_reason(
+    body: probe_transform(
+      operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+      operands: [probe_x(), probe_y()]
+    ),
+    operator_catalog: v2.std.compilers.target_model.target_operator_realizations_catalog_node(
+      rows: [
+        v2.std.compilers.target_model.target_operator_realization_node_with_grouping(
+          operation: v2.std.compilers.target_model.canonical_operation_op_add(),
+          shape: v2.std.compilers.target_model.TargetOperatorShape.InfixToken {
+            token: v2.extdeps.languages.rust.rust_token_plus()
+          },
+          grouping: v2.std.compilers.target_model.TargetOperatorGrouping {
+            binding_power: 4,
+            associativity: std.optional.optional_absent()
+          }
+        )
+      ]
+    ),
+    reason: ^target_operator_realization_wire_malformed
+  )
 }
 
 test fn value_position_conjunction_emits_the_target_conjunction() -> Bool {

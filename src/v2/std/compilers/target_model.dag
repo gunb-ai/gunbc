@@ -2576,13 +2576,22 @@ fn target_operator_realization_from_wire_row(row: v2.std.node.Node) -> v2.std.di
                       v2.std.diagnostic.bind_outcome(
                         o: target_operator_realization_grouping_optional(row: row),
                         f: fn(grouping) {
-                          v2.std.diagnostic.outcome_accepted(
-                            TargetOperatorRealization {
-                              operation: canonical_op,
-                              shape: shape,
-                              grouping: grouping
-                            }
-                          )
+                          if !target_operator_grouping_matches_shape(
+                            shape: shape,
+                            grouping: grouping
+                          ) {
+                            v2.std.diagnostic.outcome_rejected(
+                              target_operator_realization_wire_malformed_diagnostic(row: row)
+                            )
+                          } else {
+                            v2.std.diagnostic.outcome_accepted(
+                              TargetOperatorRealization {
+                                operation: canonical_op,
+                                shape: shape,
+                                grouping: grouping
+                              }
+                            )
+                          }
                         }
                       )
                     }
@@ -2817,6 +2826,33 @@ fn target_operator_grouping_associativity_optional(
         v2.std.node.ComputationNode { behavior: _ } =>
           v2.std.diagnostic.outcome_rejected(target_operator_realization_wire_malformed_diagnostic(row: wire))
       }
+  }
+}
+
+fn target_operator_grouping_matches_shape(
+  shape: TargetOperatorShape,
+  grouping: std.optional.Optional<TargetOperatorGrouping>
+) -> Bool {
+  match shape {
+    InfixToken { token: _ } =>
+      match grouping {
+        std.optional.Absent => true
+        std.optional.Present { value: g } => match g.associativity {
+          std.optional.Present { value: _ } => true
+          std.optional.Absent => false
+        }
+      }
+    PrefixToken { token: _ } =>
+      match grouping {
+        std.optional.Absent => true
+        std.optional.Present { value: g } => match g.associativity {
+          std.optional.Present { value: _ } => false
+          std.optional.Absent => true
+        }
+      }
+    CallIdent { ident: _ } => true
+    MethodIdent { ident: _ } => true
+    OperandUnchanged => true
   }
 }
 
