@@ -1,57 +1,108 @@
 module test.claim.v1_one_type_checker_bare_name_two_routes
 
+// Node: gunbc.plans.names_without_imports / v1-one-type-checker / leaf
+// a-bare-name-resolves-on-one-route-and-refuses-on-another (fierce-dove-781 msg_fb642c65,
+// assignment msg_444fa78a). Step 1 only: this fixture measures today's outcome. No import
+// lines, no source comments, full paths everywhere except the two bare specimens.
 
-data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+// Route citations (parsed at commit 83bbe3f768a1 on origin/main tip tree):
+//
+// KIND POSITION — a bare head in a type-argument (kind-checked) position routes through:
+//   v1.compiler.infer_resolve::type_param_kind_diagnostics  (src/v1/04_resolve.dag:8)
+//     -> v1.compiler.infer_resolve::type_arg_kind_inhabitance  (src/v1/04_resolve.dag:97)
+//       -> v1.compiler.infer_resolve::parameter_kind_declaration  (src/v1/04_resolve.dag:75)
+//         own-file arm -> v1.compiler.infer_env::lookup_type_by_name  (src/v1/04_env.dag:1131)
+//           -> v1.compiler.infer_env::global_bare_declarer_in_scope  (src/v1/04_env.dag:1044)
+// Refusal for this position is minted as TypeArgumentKindMismatch by the
+// KindDeclarationUnresolved arm of type_param_kind_diagnostics (src/v1/04_resolve.dag:30-36).
+// So the class the selector matches for the KIND position is "TypeArgumentKindMismatch".
+//
+// COLLECTOR POSITION — a bare head in a formal annotation routes through:
+//   v1.compiler.infer::build_type_env  (src/v1/04_infer.dag:16212)
+//     -> v1.compiler.infer_env::lookup_type_by_name  (src/v1/04_env.dag:1131)
+//       -> v1.compiler.infer_env::global_bare_declarer_in_scope  (src/v1/04_env.dag:1044)
+// This position does NOT pass through parameter_kind_declaration. The collector-side
+// unresolved-type gate mints UnresolvedType at src/v1/04_infer.dag:16261
+// (build_type_env item fold, Absent arm) and at src/v1/04_env.dag:882
+// (lookup_type_by_name, Absent arm of global_bare_declarer_in_scope).
+// So the class the selector matches for the COLLECTOR position is "UnresolvedType".
+//
+// Specimen: KeySource, declared at std/effects.dag:117. The kind-position specimen spelling
+// mirrors main's own usage at std/effects.dag:184 (std.effects.effect_shape_pair<key: ...>).
 
-fn kind_fixture(kind_arg: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+fn sc267_kind_fixture(kind_spelling: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
-    modules: [
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
-        path: "fx/bare/entry.dag",
-        content: "module fx.bare.entry\n\nfn probe(s: std.effects.EffectShape<" + kind_arg + ">) -> Int { 1 }\n"
+    modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+      "sc267/bare_routes.dag",
+      concat(
+        "module sc267.bare_routes\n\n",
+        "fn sc267_kind_cell() -> std.effects.EffectShape<std.effects.KeySource> {\n",
+        "  std.effects.effect_shape_pair<key: ", kind_spelling, ">(key: \"seal\" as std.types.String)\n",
+        "}\n"
       )
-    ],
-    entry: "fx/bare/entry.dag"
+    )],
+    entry: "sc267/bare_routes.dag"
   )
 }
 
-fn read_fixture(read_name: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
+fn sc267_annotation_fixture(annotation_spelling: String) -> gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest {
   gunbc.instruments.multi_module_compile_fixture.manifest_fixture(
-    modules: [
-      gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
-        path: "fx/bare/entry.dag",
-        content: "module fx.bare.entry\n\nfn probe() -> Int {\n  let value = " + read_name + "\n  1\n}\n"
+    modules: [gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+      "sc267/bare_routes.dag",
+      concat(
+        "module sc267.bare_routes\n\n",
+        "fn sc267_annotation_cell(k: ", annotation_spelling, ") -> Int {\n",
+        "  1\n",
+        "}\n"
       )
-    ],
-    entry: "fx/bare/entry.dag"
+    )],
+    entry: "sc267/bare_routes.dag"
   )
 }
 
-fn bare_refusal_row(fixture: gunbc.instruments.multi_module_compile_fixture.RunnerFixtureManifest) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_count(
-    fixture: fixture,
-    selector: gunbc.instruments.multi_module_compile_fixture.selector_classes(
-      classes: ["UnresolvedType"],
-      severity: gunbc.instruments.multi_module_compile_fixture.severity_either()
-    ),
-    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(),
-    k: 1,
-    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
+// Control 1: the full-path spelling in the kind position emits.
+test fn kind_position_full_path_key_source_emits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    sc267_kind_fixture("std.effects.KeySource")
   )
 }
 
-test fn kind_position_bare_key_source_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  bare_refusal_row(kind_fixture(kind_arg: "KeySource"))
+// Measurement 1: the bare spelling in the kind position. Pre-registered expectation:
+// refused with TypeArgumentKindMismatch naming the unresolved kind head (minted at
+// src/v1/04_resolve.dag:30-36). If this row goes GREEN on main (emits), the bare head
+// resolved on this route — the suspected leak.
+test fn kind_position_bare_key_source_refuses_kind_mismatch() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    sc267_kind_fixture("KeySource"),
+    rendered_path: "sc267/bare_routes.dag",
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(
+        "TypeArgumentKindMismatch", "KeySource"
+      )
+    ]
+  )
 }
 
-test fn kind_position_full_path_key_source_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(kind_fixture(kind_arg: "std.effects.KeySource"))
+// Control 2: the full-path spelling in the collector position emits.
+test fn annotation_position_full_path_key_source_emits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(
+    sc267_annotation_fixture("std.effects.KeySource")
+  )
 }
 
-test fn collector_read_bare_key_source_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  bare_refusal_row(read_fixture(read_name: "KeySource"))
-}
-
-test fn collector_read_full_path_key_source_compiles() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
-  gunbc.instruments.multi_module_compile_fixture.row_completed_emission(read_fixture(read_name: "std.effects.KeySource"))
+// Measurement 2: the bare spelling in the collector (formal annotation) position, which
+// does not pass through parameter_kind_declaration. Pre-registered expectation: refused
+// with UnresolvedType naming KeySource (collector-side gate, minted at
+// src/v1/04_infer.dag:16261 and src/v1/04_env.dag:882). A GREEN here (emits) would show
+// this route leaking too.
+test fn annotation_position_bare_key_source_refuses_unresolved_type() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_refused_named(
+    sc267_annotation_fixture("KeySource"),
+    rendered_path: "sc267/bare_routes.dag",
+    rows: [
+      gunbc.instruments.multi_module_compile_fixture.expected_blocking_diagnostic(
+        "UnresolvedType", "KeySource"
+      )
+    ]
+  )
 }
