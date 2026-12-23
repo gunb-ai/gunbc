@@ -11,13 +11,8 @@ use self::KeySource::*;
 use self::MethodEffectShape::*;
 use self::ModifierAgreement::*;
 pub use crate::extdeps_ietf_http_semantics::HttpMethod;
-use crate::extdeps_ietf_http_semantics::HttpMethod::{
-    CONNECT, DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT, TRACE,
-};
-pub use crate::extdeps_uri_path::{has_path_params, last_path_param, PathTemplate};
-pub use crate::std_algebra::collection_map_shape;
-pub use crate::std_optional::Optional;
-pub use crate::std_types::List;
+use crate::extdeps_ietf_http_semantics::HttpMethod::*;
+pub use crate::extdeps_uri_path::PathTemplate;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -40,8 +35,12 @@ pub enum EffectShape<K> {
 #[serde(tag = "_variant")]
 pub enum CreateCause<K> {
     PostAlways,
-    CreateIfAbsent { key_source: K },
-    KeylessFallback { method: HttpMethod },
+    CreateIfAbsent {
+        key_source: K,
+    },
+    KeylessFallback {
+        method: crate::extdeps_ietf_http_semantics::HttpMethod,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -230,8 +229,8 @@ pub fn compose_effects(effects: Rc<Vec<Rc<OperationEffect>>>) -> Rc<CompositionV
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DerivedOpEffect {
     pub operation_name: String,
-    pub method: HttpMethod,
-    pub path_template: Rc<PathTemplate>,
+    pub method: crate::extdeps_ietf_http_semantics::HttpMethod,
+    pub path_template: Rc<crate::extdeps_uri_path::PathTemplate>,
     pub shape: Rc<EffectShape<Rc<KeySource>>>,
 }
 
@@ -243,11 +242,11 @@ pub enum DeriveOpEffectResult {
     },
     MethodHasNoOperationEffect {
         operation_name: String,
-        method: HttpMethod,
+        method: crate::extdeps_ietf_http_semantics::HttpMethod,
     },
     MalformedPathInput {
         operation_name: String,
-        method: HttpMethod,
+        method: crate::extdeps_ietf_http_semantics::HttpMethod,
         raw_path: String,
         segment: String,
         reason: String,
