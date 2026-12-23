@@ -2651,8 +2651,7 @@ fn collect_phantom_zst_markers(items: List<v1.std.core.Node>, env: v1.compiler.i
       fold(item.children, init: acc, f: (inner, child) =>
         if child.children |> count == 0 {
           let vname = v1.compiler.infer_env.authored_name(env: env, node: child)
-          if vname == v1.compiler.infer_env.authored_name(env: env, node: item) { inner }
-          else if inner |> any(m => phantom_zst_marker_name(marker: m) == vname) { inner }
+          if inner |> any(m => phantom_zst_marker_name(marker: m) == vname) { inner }
           else {
             match phantom_marker_decision(coproduct: item, arm: child, vname: vname, env: env, emit_info: emit_info) {
               PhantomMarkerOwed { indexed: indexed } => concat(inner, [PhantomZstMarkerOwed { name: vname, indexed: indexed }])
@@ -2675,17 +2674,6 @@ fn phantom_zst_marker_owed_name(marker: PhantomZstMarker) -> List<String> {
 
 fn phantom_zst_marker_owed_names(markers: List<PhantomZstMarker>) -> List<String> {
   markers |> flat_map(m => phantom_zst_marker_owed_name(marker: m))
-}
-
-fn emitted_carrier_bindings(typed: v1.compiler.infer_items.ResolvedGraph, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> Map<String, List<v1.compiler.emit_core_support.EmittedCarrierBinding>> {
-  typed.modules |> fold(init: empty_map(), f: fn(acc, tm) {
-    let scope = v1.compiler.emit.module_emit_scope(typed_module: tm)
-    let module_name = v1.compiler.infer_env.authored_name(env: scope.type_env, node: tm.module)
-    let carriers = collect_phantom_zst_markers(items: tm.items, env: scope.type_env, emit_info: emit_info)
-      |> flat_map(m => phantom_zst_marker_owed_name(marker: m))
-      |> map(name => v1.compiler.emit_core_support.EmittedCarrierBinding { symbol: name, identity: concat("phantom zst marker ", name) })
-    map_insert(acc, module_name, carriers)
-  })
 }
 
 fn rust_phantom_zst_marker_item(marker: PhantomZstMarker) -> String {
@@ -3091,7 +3079,7 @@ fn emit_rust_selected(typed: v1.compiler.infer_items.ResolvedGraph, declarations
   if filename_collisions |> count > 0 {
     return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: filename_collisions, emitted_edges: [], rust_crates: [] }
   }
-  let symbol_collisions = v1.compiler.emit_core_support.emitted_symbol_collision_diagnostics(typed: typed, carriers: emitted_carrier_bindings(typed: typed, emit_info: emit_info))
+  let symbol_collisions = v1.compiler.emit_core_support.emitted_symbol_collision_diagnostics(typed: typed)
   if symbol_collisions |> count > 0 {
     return v1.compiler.emit_core_support.EmitResult { files: [], diagnostics: symbol_collisions, emitted_edges: [], rust_crates: [] }
   }

@@ -320,11 +320,6 @@ type EmittedSymbolOwners {
   diagnostics: List<v1.std.core.ErrorNode>
 }
 
-type EmittedCarrierBinding {
-  symbol: String
-  identity: String
-}
-
 fn emitted_symbol_bindings_for_item(item: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> List<EmittedSymbolBinding> {
   let name = v1.std.core.authored_name_at(source_indices: source_indices, node: item)
   if item.module_item_kind == v1.std.core.ModuleItemService {
@@ -338,7 +333,7 @@ fn emitted_symbol_bindings_for_item(item: v1.std.core.Node, source_indices: Map<
   }
 }
 
-fn emitted_symbol_collision_diagnostics(typed: v1.compiler.infer_items.ResolvedGraph, carriers: Map<String, List<EmittedCarrierBinding>>) -> List<v1.std.core.ErrorNode> {
+fn emitted_symbol_collision_diagnostics(typed: v1.compiler.infer_items.ResolvedGraph) -> List<v1.std.core.ErrorNode> {
   typed.modules |> flat_map(tm => {
     let source_indices = tm.type_env.source_indices
     let module_name = v1.std.core.authored_name_at(source_indices: source_indices, node: tm.module)
@@ -367,33 +362,6 @@ fn emitted_symbol_collision_diagnostics(typed: v1.compiler.infer_items.ResolvedG
         }
       })
     })
-    let module_carriers = match map_get(carriers, module_name) {
-      Present { value: found } => found
-      Absent => []
-    }
-    let with_carriers = module_carriers |> fold(init: result, f: fn(acc, carrier) {
-      match map_get(acc.owners, carrier.symbol) {
-        Present { value: owner } =>
-          if owner == carrier.identity {
-            acc
-          } else {
-            EmittedSymbolOwners {
-              owners: acc.owners,
-              diagnostics: list_push(acc.diagnostics, v1.std.core.make_error_node(
-                diagnostic: v1.std.core.EmittedSymbolCollision {
-                  symbol: carrier.symbol,
-                  identities: [owner, carrier.identity],
-                  span: tm.module.span
-                },
-                module_name: module_name))
-            }
-          }
-        Absent => EmittedSymbolOwners {
-          owners: map_insert(acc.owners, carrier.symbol, carrier.identity),
-          diagnostics: acc.diagnostics
-        }
-      }
-    })
-    with_carriers.diagnostics
+    result.diagnostics
   })
 }

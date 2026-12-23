@@ -46,7 +46,6 @@ pub fn emit_go(typed: Rc<ResolvedGraph>) -> Rc<EmitResult> {
         let symbol_collisions =
             crate::v1_compiler_emit_core_support::emitted_symbol_collision_diagnostics(
                 typed.clone(),
-                v1_rt::rc_empty_map(),
             );
         if ((symbol_collisions.clone().len() as i64) > 0) {
             return Rc::new(crate::v1_compiler_emit_core_support::EmitResult {
