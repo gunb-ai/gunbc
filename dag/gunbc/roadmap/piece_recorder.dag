@@ -219,6 +219,7 @@ fn record(ctx: Context) -> Decision {
     else if kind == "finished" || kind == "spawn_failed" { gunbc.roadmap.piece_history.strings(doc: req, key: "ids") }
     else { [gunbc.roadmap.piece_history.text(doc: req, key: "id")] }
   if ctx.principal != "acceptor" || count(ids) == 0 || count(ids) >= 10000 || !gunbc.roadmap.piece_rules.current(expected: gunbc.roadmap.piece_history.text(doc: req, key: "head"), actual: ctx.snapshot.head, expected_main: gunbc.roadmap.piece_history.text(doc: req, key: "main"), main: ctx.snapshot.main) { Refuse { reason: "unauthorized, empty or stale request" } }
+  else if any(ctx.snapshot.items, i => gunbc.roadmap.piece_snapshot.backlog(item: i) && (kind != "backlog" || !any(ids, id => id == (i.piece.id as String)))) { Refuse { reason: "freeze all legacy starts before proceeding" } }
   else if kind == "finished" && any(ctx.snapshot.items, i => gunbc.roadmap.piece_snapshot.finish_order(item: i, pulls: ctx.snapshot.pulls) > 0 && !any(ids, id => id == (i.piece.id as String))) { Refuse { reason: "finish batch skipped a piece" } }
   else { batch(ctx: ctx, ids: ids, kind: kind, index: 0, previous: 0, events: []) }
 }
