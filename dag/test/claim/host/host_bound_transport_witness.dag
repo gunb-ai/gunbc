@@ -31,7 +31,7 @@ fn target_of(host: product.host_identity.HostIdentity) -> gunbc.fleet.fleet_know
 fn boot_read() -> gunbc.host.host_operation_exec.HostOperationOutcome { gunbc.host.host_operation_exec.HostOperationObserved { stdout: concat(boot_id, "\n"), success: true, stderr: "" } }
 
 test fn a_transport_to_another_machine_is_not_bound_to_the_swept_host() -> Bool {
-  match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+  match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
     std.optional.Absent => false
     std.optional.Present { value: t } =>
       match gunbc.host.host_bound_transport.host_bound_transport_of(transport: t) {
@@ -42,7 +42,7 @@ test fn a_transport_to_another_machine_is_not_bound_to_the_swept_host() -> Bool 
 }
 
 test fn a_transport_to_the_swept_host_is_bound_to_it_and_admits_its_boot() -> Bool {
-  match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+  match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
     std.optional.Absent => false
     std.optional.Present { value: t } =>
       match gunbc.host.host_bound_transport.host_bound_transport_of(transport: t) {
@@ -61,7 +61,7 @@ test fn a_transport_to_the_swept_host_is_bound_to_it_and_admits_its_boot() -> Bo
 }
 
 test fn an_address_no_managed_host_answers_at_or_a_non_host_transport_binds_nothing() -> Bool {
-  (match target_of(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+  (match target_of(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
     std.optional.Absent => false
     std.optional.Present { value: t } =>
       match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
@@ -82,13 +82,13 @@ test fn an_address_no_managed_host_answers_at_or_a_non_host_transport_binds_noth
 }
 
 test fn the_join_is_disjoint_across_hosts() -> Bool {
-  match target_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+  match target_of(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
     std.optional.Absent => false
     std.optional.Present { value: t2 } =>
-      match target_of(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+      match target_of(host: gunbc.fleet.fleet_host_identity.operator_host_4a10df) {
         std.optional.Absent => false
         std.optional.Present { value: t1 } => {
-          let both = [gunbc.fleet.fleet_host_identity.operator_host_srv2, gunbc.fleet.fleet_host_identity.operator_host_mtcollins1]
+          let both = [gunbc.fleet.fleet_host_identity.operator_host_c7e1f9, gunbc.fleet.fleet_host_identity.operator_host_4a10df]
           count(gunbc.host.host_bound_transport.hosts_reached_at(hosts: both, target: t2)) == 1 && host_is(found: first(gunbc.host.host_bound_transport.hosts_reached_at(hosts: both, target: t2)), want: "srv2")
             && count(gunbc.host.host_bound_transport.hosts_reached_at(hosts: both, target: t1)) == 1 && host_is(found: first(gunbc.host.host_bound_transport.hosts_reached_at(hosts: both, target: t1)), want: "mtcollins1")
         }

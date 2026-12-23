@@ -16,18 +16,18 @@ test fn provider_guests_refuse_microvm_supply_on_the_cited_offer() -> Bool {
 }
 
 test fn owned_host_is_not_refused_by_provider_fact() -> Bool {
-  match gunbc.workspace_allocation_supply.workspace_host_supply_refusal(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.workspace_allocation_supply.workspace_host_supply_refusal(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     Present { value: _ } => false
     Absent => true
   }
 }
 
 test fn local_host_join_reads_the_allocated_hostname() -> Bool {
-  gunbc.workspace_allocation_supply.workspace_local_host_is(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, kernel_hostname: "srv1")
+  gunbc.workspace_allocation_supply.workspace_local_host_is(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, kernel_hostname: "srv1")
     && gunbc.workspace_allocation_supply.workspace_local_host_is(host: gunbc.fleet.fleet_host_identity.operator_host_183527, kernel_hostname: "damien")
     && !gunbc.workspace_allocation_supply.workspace_local_host_is(host: gunbc.fleet.fleet_host_identity.operator_host_183527, kernel_hostname: "host-183527")
     && !gunbc.workspace_allocation_supply.workspace_local_host_is(host: gunbc.fleet.fleet_host_identity.operator_host_183527, kernel_hostname: "ubuntu-32gb-nbg1-1")
-    && !gunbc.workspace_allocation_supply.workspace_local_host_is(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, kernel_hostname: "")
+    && !gunbc.workspace_allocation_supply.workspace_local_host_is(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, kernel_hostname: "")
 }
 
 test fn provider_guests_are_ci_enrolled_but_not_runner_executors() -> Bool {
@@ -37,6 +37,6 @@ test fn provider_guests_are_ci_enrolled_but_not_runner_executors() -> Bool {
   let in_exec = fn(h) { any(executors, x => (x as String) == (h as String)) }
   in_ci(gunbc.fleet.fleet_host_identity.operator_host_183527) && !in_exec(gunbc.fleet.fleet_host_identity.operator_host_183527)
     && in_ci(gunbc.fleet.fleet_host_identity.operator_host_3dde7f) && !in_exec(gunbc.fleet.fleet_host_identity.operator_host_3dde7f)
-    && in_ci(gunbc.fleet.fleet_host_identity.operator_host_srv1) && in_exec(gunbc.fleet.fleet_host_identity.operator_host_srv1)
+    && in_ci(gunbc.fleet.fleet_host_identity.operator_host_dc8318) && in_exec(gunbc.fleet.fleet_host_identity.operator_host_dc8318)
     && executors.length() == ci.length() - 2
 }

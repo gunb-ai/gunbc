@@ -664,7 +664,7 @@ test fn the_events_read_operation_targets_cgroup_events() -> Bool {
 
 
 fn srv1_required_at_supplied_width() -> gunbc.runner.runner_width_transition.RequiredRetirees {
-  gunbc.runner.runner_width_transition.required_retirees_union_of_rows(rows: gunbc.runner.runner_width_transition.transition_row_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1), target_width: gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 4 })
+  gunbc.runner.runner_width_transition.required_retirees_union_of_rows(rows: gunbc.runner.runner_width_transition.transition_row_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318), target_width: gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 4 })
 }
 
 fn srv1_supplied_obligation() -> std.types.List<std.types.NonEmptyStr> {
@@ -716,7 +716,7 @@ test fn a_supplied_obligation_covered_by_its_grant_is_fully_permitted() -> Bool 
 test fn srv1s_declared_grant_does_not_cover_the_width_7_retirees() -> Bool {
   let required = srv1_supplied_obligation()
   std.algebra.length(xs: required) > 0
-    && match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+    && match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
       gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
       gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationPresent { authorization: auth } =>
         match gunbc.runner.runner_slot_retirement.transition_interruption_coverage(auth: auth, required: required) {
@@ -744,7 +744,7 @@ test fn srv1s_declared_grant_does_not_cover_the_width_7_retirees() -> Bool {
 }
 
 test fn srv1s_composed_grant_covers_the_width_cut_retirees_and_not_the_committed_population() -> Bool {
-  match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
     gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationPresent { authorization: auth } =>
       gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: auth, unit: test.fixture.runner_slot_names.fixture_srv1_unit(index: 3))
@@ -766,11 +766,11 @@ test fn srv1_admission_with_complete_readback_for_07_through_12_is_present() -> 
     "actions-runner@srv1-11.service",
     "actions-runner@srv1-12.service",
   ] |> map(u => gunbc.runner.runner_slot_retirement.RetirementComplete { unit: u })
-  match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
     gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationPresent { authorization: auth } =>
       match gunbc.runner.runner_slot_retirement.transition_retirement_admission_over(
-        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         auth: auth,
         required: required,
         standings: completed,
@@ -795,11 +795,11 @@ test fn srv1_admission_stays_absent_if_07_is_not_complete_on_this_readback() -> 
       "actions-runner@srv1-12.service",
     ] |> map(u => gunbc.runner.runner_slot_retirement.RetirementComplete { unit: u }),
   )
-  match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
     gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationPresent { authorization: auth } =>
       match gunbc.runner.runner_slot_retirement.transition_retirement_admission_over(
-        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         auth: auth,
         required: required,
         standings: standings,
@@ -829,9 +829,9 @@ test fn the_obligation_is_unchanged_by_what_the_census_can_see() -> Bool {
 }
 
 test fn a_host_with_no_open_transition_has_no_obligation() -> Bool {
-  match gunbc.runner.runner_width_transition.host_width_transition_standing(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+  match gunbc.runner.runner_width_transition.host_width_transition_standing(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
     gunbc.runner.runner_width_transition.HostHasNoOpenTransition { host: _ } =>
-      match gunbc.runner.runner_width_transition.required_retirees_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+      match gunbc.runner.runner_width_transition.required_retirees_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
         gunbc.runner.runner_width_transition.RetireesKnown { units: units } => std.algebra.length(xs: units) == 0
         gunbc.runner.runner_width_transition.RetireesUnresolved { host: _, cause: _ } => false
       }
@@ -850,7 +850,7 @@ test fn an_open_transition_derives_the_prior_minus_target_obligation() -> Bool {
 }
 
 fn srv4_declared_transition() -> gunbc.runner.runner_width_transition.RunnerWidthTransition? {
-  gunbc.runner.runner_width_transition.transition_row_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv4).first()
+  gunbc.runner.runner_width_transition.transition_row_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230).first()
 }
 
 test fn an_unresolved_target_width_yields_an_unresolved_obligation() -> Bool {
@@ -861,13 +861,13 @@ test fn an_unresolved_target_width_yields_an_unresolved_obligation() -> Bool {
         t: t,
         target_width: (gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved {
           cause: (gunbc.runner.runner_slot_allocation.WidthMemoryDenominatorUnestablished {
-            host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+            host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
             cause: "supplied: the session reservation on this host is unestablished" as std.types.NonEmptyStr,
           }),
         }),
       ) {
         gunbc.runner.runner_width_transition.RetireesUnresolved { host: h, cause: c } =>
-          (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv4 as String)
+          (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String)
             && string_contains(s: c, pattern: "is UNRESOLVED, not zero")
         gunbc.runner.runner_width_transition.RetireesKnown { units: _ } => false
       }
@@ -890,7 +890,7 @@ test fn a_derived_target_width_yields_the_prior_minus_target_obligation() -> Boo
 }
 
 test fn the_obligation_excludes_a_committed_member_above_the_fleet_range() -> Bool {
-  match gunbc.runner.runner_width_transition.transition_row_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1).first() {
+  match gunbc.runner.runner_width_transition.transition_row_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318).first() {
     std.optional.Absent => false
     std.optional.Present { value: t } =>
       match gunbc.runner.runner_width_transition.transition_required_retirees_at(t: t, target_width: (gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: 7 })) {
@@ -909,7 +909,7 @@ test fn the_obligation_excludes_a_committed_member_above_the_fleet_range() -> Bo
 }
 
 test fn srv1_at_its_ruled_width_commits_the_deploy_and_transitional_slots_and_both_cells() -> Bool {
-  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false
     gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } =>
       w == 4
@@ -918,15 +918,15 @@ test fn srv1_at_its_ruled_width_commits_the_deploy_and_transitional_slots_and_bo
           gunbc.runner.runner_host_deploy.RunnerHostDeployZeroWidthAdmitted { spec: _ } => false
           gunbc.runner.runner_host_deploy.RunnerHostDeployAdmitted { deploy: d } =>
             d.runner_count == 4
-              && std.algebra.length(xs: gunbc.runner.runner_slot_allocation.host_committed_identities_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: d.runner_count)) == 4
-              && any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: d.runner_count), u => u == "actions-runner@srv1-01.service")
-              && any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: d.runner_count), u => u == "actions-runner@srv1-02.service")
-              && !any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: d.runner_count), u => u == "actions-runner@srv1-03.service")
-              && !any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: d.runner_count), u => u == "actions-runner@srv1-06.service")
-              && any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: d.runner_count), u => u == "actions-runner@srv1-13.service")
-              && any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: d.runner_count), u => u == "actions-runner@srv1-14.service")
-              && !any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: d.runner_count), u => u == "actions-runner@srv1-07.service")
-              && !any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, committed: d.runner_count), u => u == "actions-runner@srv1-12.service")
+              && std.algebra.length(xs: gunbc.runner.runner_slot_allocation.host_committed_identities_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: d.runner_count)) == 4
+              && any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: d.runner_count), u => u == "actions-runner@srv1-01.service")
+              && any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: d.runner_count), u => u == "actions-runner@srv1-02.service")
+              && !any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: d.runner_count), u => u == "actions-runner@srv1-03.service")
+              && !any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: d.runner_count), u => u == "actions-runner@srv1-06.service")
+              && any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: d.runner_count), u => u == "actions-runner@srv1-13.service")
+              && any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: d.runner_count), u => u == "actions-runner@srv1-14.service")
+              && !any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: d.runner_count), u => u == "actions-runner@srv1-07.service")
+              && !any(gunbc.runner.runner_slot_population_census.committed_unit_names_at(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, committed: d.runner_count), u => u == "actions-runner@srv1-12.service")
         }
   }
 }
@@ -952,7 +952,7 @@ test fn srv1_owes_the_open_deltas_minus_every_slot_the_width_commits() -> Bool {
 }
 
 test fn srv1_keeps_the_open_fifty_row_and_the_twelve_seven_and_five_cuts() -> Bool {
-  let rows = gunbc.runner.runner_width_transition.transition_row_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+  let rows = gunbc.runner.runner_width_transition.transition_row_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
   std.algebra.length(xs: rows) == 4
     && any(rows, t => (t.transition_id as String) == "runner-slot-26-25-gib" && t.prior_width == 50)
     && any(rows, t => (t.transition_id as String) == "runner-slot-width-12-7" && t.prior_width == 12)
@@ -961,7 +961,7 @@ test fn srv1_keeps_the_open_fifty_row_and_the_twelve_seven_and_five_cuts() -> Bo
 }
 
 test fn a_host_at_its_current_width_owes_no_retirees() -> Bool {
-  match gunbc.runner.runner_width_transition.transition_row_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1).first() {
+  match gunbc.runner.runner_width_transition.transition_row_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318).first() {
     std.optional.Absent => false
     std.optional.Present { value: t } =>
       match gunbc.runner.runner_width_transition.transition_required_retirees_at(t: t, target_width: (gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: t.prior_width })) {
@@ -973,7 +973,7 @@ test fn a_host_at_its_current_width_owes_no_retirees() -> Bool {
 
 test fn the_production_wrapper_reaches_the_supplied_decision() -> Bool {
   let supplied = srv1_supplied_obligation()
-  match gunbc.runner.runner_width_transition.required_retirees_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.runner.runner_width_transition.required_retirees_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     gunbc.runner.runner_width_transition.RetireesKnown { units: units } =>
       std.algebra.length(xs: units) == 46
         && std.algebra.length(xs: units) == std.algebra.length(xs: supplied)
@@ -984,7 +984,7 @@ test fn the_production_wrapper_reaches_the_supplied_decision() -> Bool {
 
 test fn a_surplus_outside_the_manifest_is_reported_rather_than_absorbed() -> Bool {
   match gunbc.runner.runner_width_transition.transition_population_agreement(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
     observed_surplus: ["actions-runner@srv4-31.service" as std.types.NonEmptyStr],
   ) {
     gunbc.runner.runner_width_transition.TransitionPopulationDisagrees { unexpected: u } => std.algebra.length(xs: u) == 1
@@ -999,7 +999,7 @@ test fn a_surplus_inside_the_manifest_agrees() -> Bool {
     std.optional.Absent => false
     std.optional.Present { value: required_unit } =>
       match gunbc.runner.runner_width_transition.transition_population_agreement_over(
-        host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+        host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
         required: required,
         observed_surplus: [required_unit],
       ) {
@@ -1012,15 +1012,15 @@ test fn a_surplus_inside_the_manifest_agrees() -> Bool {
 
 test fn a_surplus_on_a_host_with_an_unresolved_obligation_is_undecidable() -> Bool {
   match gunbc.runner.runner_width_transition.transition_population_agreement_over(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
     required: (gunbc.runner.runner_width_transition.RetireesUnresolved {
-      host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+      host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
       cause: "supplied: this host's committed width does not resolve",
     }),
     observed_surplus: ["actions-runner@srv4-19.service" as std.types.NonEmptyStr],
   ) {
     gunbc.runner.runner_width_transition.TransitionPopulationUndecidable { host: h, cause: c } =>
-      (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv4 as String)
+      (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_ab7230 as String)
         && string_contains(s: c, pattern: "does not resolve")
     gunbc.runner.runner_width_transition.TransitionPopulationAgrees => false
     gunbc.runner.runner_width_transition.TransitionPopulationDisagrees { unexpected: _ } => false
@@ -1029,7 +1029,7 @@ test fn a_surplus_on_a_host_with_an_unresolved_obligation_is_undecidable() -> Bo
 
 test fn the_same_surplus_with_a_derived_obligation_is_decided() -> Bool {
   match gunbc.runner.runner_width_transition.transition_population_agreement_over(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+    host: gunbc.fleet.fleet_host_identity.operator_host_ab7230,
     required: (gunbc.runner.runner_width_transition.RetireesKnown { units: ["actions-runner@srv4-19.service" as std.types.NonEmptyStr] }),
     observed_surplus: ["actions-runner@srv4-19.service" as std.types.NonEmptyStr],
   ) {
@@ -1046,9 +1046,9 @@ test fn no_fabric_execution_member_is_inside_the_authored_interruption_scope() -
 }
 
 test fn a_host_with_no_width_row_and_no_fabric_cell_holds_no_interruption_authorization() -> Bool {
-  match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+  match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
     gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationAbsent { host: h, cause: _ } =>
-      (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv2 as String)
+      (h as String) == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String)
     gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationPresent { authorization: _ } => false
   }
 }
@@ -1058,7 +1058,7 @@ test fn srv3_permission_is_its_two_width_cut_rows_above_the_committed_width_and_
     && gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_11_18_interruption_authorization, unit: "actions-runner@srv3-14.service")
     && !gunbc.runner.runner_slot_retirement.interruption_authorization_covers(auth: gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_11_18_interruption_authorization, unit: "actions-runner@srv3-13.service")
     && std.algebra.length(xs: gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_12_17_interruption_authorization.scope) == 4
-  match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) {
+  match gunbc.runner.runner_slot_retirement.interruption_authorization_for_host(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) {
     gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationAbsent { host: _, cause: _ } => false
     gunbc.runner.runner_slot_retirement.HostInterruptionAuthorizationPresent { authorization: a } =>
       kept
@@ -1088,9 +1088,9 @@ fn mask_grant_avoids_committed_members(host: product.host_identity.HostIdentity)
 }
 
 test fn no_mask_grant_names_a_slot_the_width_commits() -> Bool {
-  std.algebra.length(xs: gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)) > 0
-    && mask_grant_avoids_committed_members(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
-    && mask_grant_avoids_committed_members(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+  std.algebra.length(xs: gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)) > 0
+    && mask_grant_avoids_committed_members(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+    && mask_grant_avoids_committed_members(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
 }
 
 fn grant_covers_declared_retirees(host: product.host_identity.HostIdentity) -> Bool {
@@ -1104,30 +1104,30 @@ fn grant_covers_declared_retirees(host: product.host_identity.HostIdentity) -> B
 }
 
 test fn the_mask_grant_covers_every_declared_retiree() -> Bool {
-  grant_covers_declared_retirees(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
-    && grant_covers_declared_retirees(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+  grant_covers_declared_retirees(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+    && grant_covers_declared_retirees(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
 }
 
 test fn srv3s_slots_ten_to_thirteen_return_at_width_thirteen_and_slot_fourteen_up_stay_retirees_its_grant_covers() -> Bool {
-  let owed = known_obligation_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
+  let owed = known_obligation_of(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
   let returned = ["actions-runner@srv3-10.service", "actions-runner@srv3-11.service", "actions-runner@srv3-12.service", "actions-runner@srv3-13.service"]
-  (match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv3) { gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } => w == 13  gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false })
+  (match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a) { gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } => w == 13  gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false })
     && !any(owed, o => any(returned, u => (o as String) == u))
     && any(owed, o => (o as String) == "actions-runner@srv3-14.service")
-    && any(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_srv3), g => (g as String) == "actions-runner@srv3-14.service")
-    && grant_covers_declared_retirees(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
-    && !any(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_srv3), g => (g as String) == "actions-runner@srv3-09.service")
+    && any(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), g => (g as String) == "actions-runner@srv3-14.service")
+    && grant_covers_declared_retirees(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+    && !any(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), g => (g as String) == "actions-runner@srv3-09.service")
 }
 
 test fn srv4s_slots_twelve_to_fifteen_return_at_width_fifteen_and_slot_sixteen_up_stay_retirees_its_grant_covers() -> Bool {
-  let owed = known_obligation_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
+  let owed = known_obligation_of(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
   let returned = ["actions-runner@srv4-12.service", "actions-runner@srv4-13.service", "actions-runner@srv4-14.service", "actions-runner@srv4-15.service"]
-  (match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv4) { gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } => w == 15  gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false })
+  (match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230) { gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: w } => w == 15  gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false })
     && !any(owed, o => any(returned, u => (o as String) == u))
     && any(owed, o => (o as String) == "actions-runner@srv4-16.service")
-    && any(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_srv4), g => (g as String) == "actions-runner@srv4-16.service")
-    && grant_covers_declared_retirees(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
-    && !any(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_srv4), g => (g as String) == "actions-runner@srv4-11.service")
+    && any(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), g => (g as String) == "actions-runner@srv4-16.service")
+    && grant_covers_declared_retirees(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
+    && !any(gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230), g => (g as String) == "actions-runner@srv4-11.service")
 }
 
 data srv3_listener_stats: std.types.List<String> = [
@@ -1165,7 +1165,7 @@ fn srv3_job(unit: String, stats: std.types.List<String>, masked: Bool) -> gunbc.
 
 fn srv3_evidence_under(auth: gunbc.runner.runner_slot_retirement.InterruptionAuthorization, observations: std.types.List<gunbc.runner.runner_slot_retirement.RunnerRetirementObservation>, jobs: std.types.List<gunbc.runner.runner_slot_retirement.RetireeJobReading>) -> gunbc.runner.runner_slot_retirement.SlotRetirementEvidence {
   gunbc.runner.runner_slot_retirement.transition_retirement_admission_over_observed(
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv3,
+    host: gunbc.fleet.fleet_host_identity.operator_host_74c35a,
     auth: auth,
     required: auth.scope,
     observations: observations,
@@ -1178,15 +1178,15 @@ fn srv3_evidence(observations: std.types.List<gunbc.runner.runner_slot_retiremen
 }
 
 test fn a_width_grant_reaches_no_slot_the_width_commits_while_its_rows_stay_on_record() -> Bool {
-  let srv3_live = gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_srv3)
-  let srv4_live = gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)
+  let srv3_live = gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+  let srv4_live = gunbc.runner.runner_slot_retirement.host_maskable_units(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)
   all(gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_12_17_interruption_authorization.scope, u => !any(srv3_live, g => (g as String) == (u as String)))
-    && all(gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_12_17_interruption_authorization.scope, u => !any(gunbc.runner.runner_slot_retirement.host_width_drain_first(host: gunbc.fleet.fleet_host_identity.operator_host_srv3), g => (g as String) == (u as String)))
+    && all(gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_12_17_interruption_authorization.scope, u => !any(gunbc.runner.runner_slot_retirement.host_width_drain_first(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a), g => (g as String) == (u as String)))
     && gunbc.runner.runner_slot_retirement.interruption_authorization_requires_drain(auth: gunbc.runner.runner_slot_retirement.srv3_width_cut_2026_12_17_interruption_authorization, unit: "actions-runner@srv3-13.service")
     && !any(srv4_live, g => (g as String) == "actions-runner@srv4-12.service")
     && !any(srv4_live, g => (g as String) == "actions-runner@srv4-15.service")
     && any(srv4_live, g => (g as String) == "actions-runner@srv4-16.service")
-    && std.algebra.length(xs: gunbc.runner.runner_slot_retirement.host_width_drain_first(host: gunbc.fleet.fleet_host_identity.operator_host_srv4)) == 0
+    && std.algebra.length(xs: gunbc.runner.runner_slot_retirement.host_width_drain_first(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230)) == 0
     && gunbc.runner.runner_slot_retirement.interruption_authorization_requires_drain(auth: gunbc.runner.runner_slot_retirement.srv4_width_cut_2026_12_17_interruption_authorization, unit: "actions-runner@srv4-12.service")
 }
 

@@ -48,9 +48,9 @@ data srv1_session_slice_memory_max: std.measure.ByteSize = std.measure.byte_size
 data srv1_session_slice_memory_high: std.measure.ByteSize = std.measure.byte_size(127775277056)
 
 fn session_slice_memory_high_for(host: product.host_identity.HostIdentity) -> std.measure.ByteSize? {
-  if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as String) {
+  if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String) {
     Present { value: srv1_session_slice_memory_high }
-  } else if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv2 as String) {
+  } else if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String) {
     Present { value: srv2_session_slice_memory_high }
   } else {
     none
@@ -108,13 +108,13 @@ fn admit_sizing(s: HostSessionReservationSizing) -> HostSessionReservationSizing
 }
 
 fn authored_session_reservation_sizing(host: product.host_identity.HostIdentity) -> HostSessionReservationSizing {
-  if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv1 as String) {
+  if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_dc8318 as String) {
     ReservationAllowance {
       bytes: srv1_session_slice_memory_max,
       evidence_floor: srv1_session_aggregate_epoch_peak,
       operator_reason: "operator ruling 2026-12-12: the largest sessions.slice cap that keeps all six of srv1's runner slots working, MemoryMax 137 GiB / MemoryHigh 119 GiB (112/128 of the Max, rounded down), raised from the 128/112 GiB of the 2026-10-14 ruling (sleek-owl-397) because that cap was clipping its own population (memory.peak at MemoryHigh, oom_kill 191 on the 2026-12-12 read); 137 GiB is the largest whole GiB at which the transitional CI slot srv1-01 keeps the operator's 14 GiB floor, and the 151 GiB six-slot reading was rejected because it leaves srv1-01 unable to run; not a ceil of the observed peak",
     }
-  } else if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv2 as String) {
+  } else if (host as String) == (gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 as String) {
     ReservationAllowance {
       bytes: srv2_session_slice_memory_max,
       evidence_floor: srv2_session_aggregate_epoch_peak,
