@@ -43,6 +43,7 @@ type RoadmapServeHandler
   | WorkflowJsonHandler
   | ObservationJsonHandler
   | StandingsJsonHandler
+  | PiecesJsonHandler
   | ProjectionJsonHandler
   | ClaimBalanceJsonHandler
   | BeltStopHandler
@@ -93,6 +94,7 @@ fn roadmap_serve_own_route_specs() -> std.types.List<extdeps.http.server.ServedR
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/workflow.json", handler: WorkflowJsonHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/observation.json", handler: ObservationJsonHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/standings.json", handler: StandingsJsonHandler },
+    extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/pieces.json", handler: PiecesJsonHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/projection.json", handler: ProjectionJsonHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: "/claim-balance.json", handler: ClaimBalanceJsonHandler },
     extdeps.http.server.ServedRouteSpec { method: extdeps.ietf.http_semantics.GET, raw: gunbc.roadmap.roadmap_component.roadmap_dispatch_asset_path, handler: DispatchAssetHandler },
@@ -1330,6 +1332,7 @@ fn roadmap_serve_invoke_over(
     AttemptsJsonHandler => serve_attempts_response_for_instance(instance: instance)
     WorkflowJsonHandler => serve_workflow_response_for_instance(instance: instance)
     ObservationJsonHandler => gunbc.roadmap.roadmap_served_observation.served_observation_standing_response_for_instance(instance: instance)
+    PiecesJsonHandler => serve_piece_reply(reply: gunbc.roadmap.piece_transaction.execute(instance: instance, request: none, revision: release_revision, principal: ""))
     StandingsJsonHandler => serve_standings_response_for_instance(instance: instance)
     ProjectionJsonHandler => serve_projection_response_for_instance(instance: instance)
     ClaimBalanceJsonHandler => serve_claim_balance_response_for_instance(instance: instance)
