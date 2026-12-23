@@ -1,11 +1,5 @@
 module test.claim.generated_artifact_write_absent_dir_wet_witness
 
-import extdeps.shell
-import std.types { String }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.generated_artifact { GeneratedArtifact, GitignoreArtifact }
-import gunbc.generated_artifact_write { write_generated_artifact }
 
 data fixture_sudoers_content: String =
   "Cmnd_Alias GUNBC_RUNNER = /usr/bin/env\nroot ALL=(ALL) NOPASSWD: GUNBC_RUNNER\n"
@@ -14,29 +8,29 @@ fn absent_dir_artifact_path(root: String) -> String {
   concat(concat(concat(concat(concat(root, "/provisioning"), "/srv14"), "/"), "gunbc-ghrunner"), ".sudoers")
 }
 
-test fn a_generated_artifact_written_into_an_absent_directory_is_created_and_read_back_by_real_execution() -> ProcessExit {
-  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_genart_absent_dir.XXXXXX").path
+test fn a_generated_artifact_written_into_an_absent_directory_is_created_and_read_back_by_real_execution() -> std.process.ProcessExit {
+  let root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_genart_absent_dir.XXXXXX").path
   let path = absent_dir_artifact_path(root: root)
-  let r = write_generated_artifact(a: GitignoreArtifact, path: path, content: fixture_sudoers_content)
-  let route_reported_success = match r { ExitSuccess => true, _ => false }
-  let back = Filesystem.Read(path: path)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let r = gunbc.generated_artifact_write.write_generated_artifact(a: gunbc.generated_artifact.GitignoreArtifact, path: path, content: fixture_sudoers_content)
+  let route_reported_success = match r { std.process.ExitSuccess => true, _ => false }
+  let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   if route_reported_success && back.success && (back.content == fixture_sudoers_content) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: "the write route did not materialize the absent directory and write the artifact verbatim")
+    std.process.exit_failure(reason: "the write route did not materialize the absent directory and write the artifact verbatim")
   }
 }
 
-test fn the_same_write_without_the_directory_step_refuses_by_real_execution() -> ProcessExit {
-  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_genart_absent_dir_red.XXXXXX").path
+test fn the_same_write_without_the_directory_step_refuses_by_real_execution() -> std.process.ProcessExit {
+  let root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_genart_absent_dir_red.XXXXXX").path
   let path = absent_dir_artifact_path(root: root)
-  let w = Filesystem.Write(path: path, content: fixture_sudoers_content)
-  let back = Filesystem.Read(path: path)
-  let removed = shell.Remove.RecursiveForce(path: root)
+  let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: fixture_sudoers_content)
+  let back = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root)
   if (!w.success) && (!back.success) {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: "Filesystem.Write alone created a file under an absent directory; the route's mkdir step is not what enables the write")
+    std.process.exit_failure(reason: "Filesystem.Write alone created a file under an absent directory; the route's mkdir step is not what enables the write")
   }
 }

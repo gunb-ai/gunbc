@@ -1,175 +1,172 @@
 module gunbc.emit_summary_map_consumer_partition
 
-import std.types { List, String, Bool, Int }
-import std.decl_ref { DeclarationRef, decl_ref }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 type AskIdentity
   = NodeHeldAtAsk { holder_expression: String }
   | CompositeOfTwoSpellings { parts: String, second_part_source: String }
-  | SpellingOnlyFromMapValue { severed_at: DeclarationRef, map_field: String }
+  | SpellingOnlyFromMapValue { severed_at: std.decl_ref.DeclarationRef, map_field: String }
   | NoKeyWholeMapScan { what_is_scanned: String }
 
 type UseDisposition
   = TerminalAtSite { what_is_decided: String }
   | ReKeyedIntoSameMap { second_key_source: String, second_lookup_decides: String }
-  | SpellingEscapesToCaller { escapes_as: String, consumed_by: DeclarationRef }
-  | ReKeyedIntoForeignNameTable { table: DeclarationRef, why_a_rekey_cannot_reach_it: String }
+  | SpellingEscapesToCaller { escapes_as: String, consumed_by: std.decl_ref.DeclarationRef }
+  | ReKeyedIntoForeignNameTable { table: std.decl_ref.DeclarationRef, why_a_rekey_cannot_reach_it: String }
 
 type SummaryMapConsumer {
-  site: DeclarationRef
+  site: std.decl_ref.DeclarationRef
   keys_on: String
   ask: AskIdentity
   use: UseDisposition
   lookup_expression_count: Int
 }
 
-data emit_summary_map_consumers: List<SummaryMapConsumer> = [
+data emit_summary_map_consumers: std.types.List<SummaryMapConsumer> = [
   {
-    site: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "lookup_emit_type_summary"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "lookup_emit_type_summary"),
     keys_on: "the bare type_name parameter",
-    ask: SpellingOnlyFromMapValue { severed_at: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"), map_field: "none -- this is the shared accessor, and it accepts only a String, so every caller is forced through a spelling whatever it holds" },
-    use: SpellingEscapesToCaller { escapes_as: "the whole TypeSummary, to four callers scored separately below", consumed_by: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "positional_payload_scrut_type") },
+    ask: SpellingOnlyFromMapValue { severed_at: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"), map_field: "none -- this is the shared accessor, and it accepts only a String, so every caller is forced through a spelling whatever it holds" },
+    use: SpellingEscapesToCaller { escapes_as: "the whole TypeSummary, to four callers scored separately below", consumed_by: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "positional_payload_scrut_type") },
     lookup_expression_count: 1,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "variant_belongs_to_enum"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "variant_belongs_to_enum"),
     keys_on: "the bare enum_name, then the variant spelling against that summary's variant_name_set",
     ask: CompositeOfTwoSpellings { parts: "enum_name and variant_name, as two String parameters", second_part_source: "callers pass a variant spelling read off a record-literal head or a match pattern" },
     use: TerminalAtSite { what_is_decided: "a Bool -- whether this variant belongs to that enum" },
     lookup_expression_count: 1,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "is_enum_in_summaries"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "is_enum_in_summaries"),
     keys_on: "the bare type_name",
-    ask: SpellingOnlyFromMapValue { severed_at: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"), map_field: "none -- a String parameter with no node beside it in the signature" },
+    ask: SpellingOnlyFromMapValue { severed_at: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"), map_field: "none -- a String parameter with no node beside it in the signature" },
     use: TerminalAtSite { what_is_decided: "a Bool -- whether the name is an enum" },
     lookup_expression_count: 1,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "type_summary_reaches_fn"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "type_summary_reaches_fn"),
     keys_on: "the bare name, then recursively on every name in the summary's field_type_map and field_import_surface_names",
-    ask: SpellingOnlyFromMapValue { severed_at: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "build_field_type_map"), map_field: "field_type_map and field_import_surface_names" },
+    ask: SpellingOnlyFromMapValue { severed_at: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "build_field_type_map"), map_field: "field_type_map and field_import_surface_names" },
     use: ReKeyedIntoSameMap { second_key_source: "the field type names carried in the summary just fetched", second_lookup_decides: "the whole transitive closure -- this is a fixpoint over spellings, so one collision anywhere in the closure is inherited by every type that reaches it" },
     lookup_expression_count: 1,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "close_fn_fields"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "close_fn_fields"),
     keys_on: "every key of the map in turn",
     ask: NoKeyWholeMapScan { what_is_scanned: "map_keys(summaries), rewriting has_fn_fields for each" },
     use: ReKeyedIntoSameMap { second_key_source: "type_summary_reaches_fn on that same key", second_lookup_decides: "has_fn_fields, which decides whether the emitted struct derives serde" },
     lookup_expression_count: 2,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "derive_variant_to_enum"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "derive_variant_to_enum"),
     keys_on: "nothing -- it folds every summary and re-keys the RESULT on the bare variant spelling",
     ask: NoKeyWholeMapScan { what_is_scanned: "map_values(summaries), reading variant_name_set off each enum summary" },
-    use: SpellingEscapesToCaller { escapes_as: "a Map from bare variant spelling to bare enum spelling, with the empty string written where two enums claim one spelling", consumed_by: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_qualify_type_leaf_name") },
+    use: SpellingEscapesToCaller { escapes_as: "a Map from bare variant spelling to bare enum spelling, with the empty string written where two enums claim one spelling", consumed_by: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_qualify_type_leaf_name") },
     lookup_expression_count: 1,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "is_known_variant"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "is_known_variant"),
     keys_on: "nothing -- it scans every summary asking whether ANY enum has this variant spelling",
     ask: NoKeyWholeMapScan { what_is_scanned: "map_values(type_summaries), testing each variant_name_set for the name" },
     use: TerminalAtSite { what_is_decided: "a Bool, deliberately quantified over the whole closure -- so the more collisions the map holds, the more often it answers true" },
     lookup_expression_count: 1,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.infer", decl_name: "enum_variant_shape_sets_for_item"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer", decl_name: "enum_variant_shape_sets_for_item"),
     keys_on: "authored_name_at of the item being folded",
     ask: NodeHeldAtAsk { holder_expression: "item -- the declaration Node itself, together with its own module's source_indices" },
-    use: SpellingEscapesToCaller { escapes_as: "concat(item_name, colon-colon, variant name) inserted into the fielded and positional_payload sets", consumed_by: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "variant_has_fields") },
+    use: SpellingEscapesToCaller { escapes_as: "concat(item_name, colon-colon, variant name) inserted into the fielded and positional_payload sets", consumed_by: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "variant_has_fields") },
     lookup_expression_count: 1,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "build_shared_types"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "build_shared_types"),
     keys_on: "nothing -- it folds every summary and emits a Set of bare names",
     ask: NoKeyWholeMapScan { what_is_scanned: "map_values(type_summaries), selecting names whose repr and recursion make them Rc-shared" },
-    use: SpellingEscapesToCaller { escapes_as: "a Set<String> of bare names, later tested with set_contains at 27 render sites -- of which only 6 pass an expression already reduced to a leaf, the rest passing a name binding that may be dotted (counted on main, 2026-08-22)", consumed_by: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_struct_from_children") },
+    use: SpellingEscapesToCaller { escapes_as: "a Set<String> of bare names, later tested with set_contains at 27 render sites -- of which only 6 pass an expression already reduced to a leaf, the rest passing a name binding that may be dotted (counted on main, 2026-08-22)", consumed_by: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_struct_from_children") },
     lookup_expression_count: 1,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "anonymous_record_lit_surface_name"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "anonymous_record_lit_surface_name"),
     keys_on: "the authored name of the literal's resolved type node, as a membership test",
     ask: NodeHeldAtAsk { holder_expression: "rt -- resolved_type(n: n), guarded by rt.ident_span != none on the same line" },
-    use: SpellingEscapesToCaller { escapes_as: "the bare name, returned as the struct head the emitter will render", consumed_by: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_typed_record_lit") },
+    use: SpellingEscapesToCaller { escapes_as: "the bare name, returned as the struct head the emitter will render", consumed_by: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_typed_record_lit") },
     lookup_expression_count: 1,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "record_lit_variant_payload_struct_surfaces"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "record_lit_variant_payload_struct_surfaces"),
     keys_on: "variant_summary_key of the enum and variant spellings",
     ask: CompositeOfTwoSpellings { parts: "enum_name and variant_name", second_part_source: "enum_name comes from variant_to_enum, itself keyed on the bare variant spelling" },
     use: ReKeyedIntoSameMap { second_key_source: "map_values(summary.field_type_map)", second_lookup_decides: "which field types are structs and therefore need a use-line" },
     lookup_expression_count: 2,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "collect_items_field_import_surface_names"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "collect_items_field_import_surface_names"),
     keys_on: "a surface type name, then variant_summary_key when the first lookup misses",
-    ask: SpellingOnlyFromMapValue { severed_at: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "collect_type_node_import_surface_names"), map_field: "field_import_surface_names, produced by a node walk that returns List<String>" },
+    ask: SpellingOnlyFromMapValue { severed_at: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "collect_type_node_import_surface_names"), map_field: "field_import_surface_names, produced by a node walk that returns List<String>" },
     use: ReKeyedIntoSameMap { second_key_source: "summary.field_import_surface_names", second_lookup_decides: "which of those names are structs" },
     lookup_expression_count: 3,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "collect_record_lit_field_struct_surfaces"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "collect_record_lit_field_struct_surfaces"),
     keys_on: "variant_record_lit_summary_key of the parent literal",
     ask: CompositeOfTwoSpellings { parts: "the parent's enum and variant spellings", second_part_source: "variant_to_enum again" },
     use: ReKeyedIntoSameMap { second_key_source: "map_get(summary.field_type_map, field_name)", second_lookup_decides: "whether that field's type is a struct" },
     lookup_expression_count: 2,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "expand_variant_payload_struct_imports"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "expand_variant_payload_struct_imports"),
     keys_on: "variant_summary_key built from a bare name and its variant_to_enum parent",
-    ask: SpellingOnlyFromMapValue { severed_at: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "build_type_summary"), map_field: "variant_name_set, projected into variant_to_enum by derive_variant_to_enum" },
+    ask: SpellingOnlyFromMapValue { severed_at: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "build_type_summary"), map_field: "variant_name_set, projected into variant_to_enum by derive_variant_to_enum" },
     use: ReKeyedIntoSameMap { second_key_source: "map_values(summary.field_type_map)", second_lookup_decides: "which payload field types are structs" },
     lookup_expression_count: 2,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "module_data_field_struct_import_names"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "module_data_field_struct_import_names"),
     keys_on: "the authored name of a data item's type annotation",
     ask: NodeHeldAtAsk { holder_expression: "ta -- the type_annotation node of the data item being folded" },
     use: ReKeyedIntoSameMap { second_key_source: "summary.field_import_surface_names", second_lookup_decides: "which field types are structs, before an export-surface proof" },
     lookup_expression_count: 2,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "type_has_fn_fields"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "type_has_fn_fields"),
     keys_on: "the bare name parameter",
-    ask: SpellingOnlyFromMapValue { severed_at: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"), map_field: "none -- a String parameter, though its own caller emit_struct_from_children is rendering a declaration it holds" },
+    ask: SpellingOnlyFromMapValue { severed_at: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"), map_field: "none -- a String parameter, though its own caller emit_struct_from_children is rendering a declaration it holds" },
     use: TerminalAtSite { what_is_decided: "a Bool that decides whether the emitted struct derives serde" },
     lookup_expression_count: 1,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "positional_payload_scrut_type"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "positional_payload_scrut_type"),
     keys_on: "variant_summary_key of the parent enum and variant, falling back to the bare variant name when no parent is known",
     ask: CompositeOfTwoSpellings { parts: "parent_enum and variant_name", second_part_source: "the parent arrives as String? from the match arm; Absent degrades the key to the bare variant spelling" },
-    use: SpellingEscapesToCaller { escapes_as: "field_type_map slot zero, returned as the scrutinee TYPE NAME", consumed_by: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "collect_pattern_rc_prelude_parent_enums") },
+    use: SpellingEscapesToCaller { escapes_as: "field_type_map slot zero, returned as the scrutinee TYPE NAME", consumed_by: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "collect_pattern_rc_prelude_parent_enums") },
     lookup_expression_count: 1,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "is_optional_struct_field"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "is_optional_struct_field"),
     keys_on: "the bare struct_name",
-    ask: SpellingOnlyFromMapValue { severed_at: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"), map_field: "none -- callers pass variant_summary_name, a spelling assembled earlier in emit_typed_record_lit" },
+    ask: SpellingOnlyFromMapValue { severed_at: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"), map_field: "none -- callers pass variant_summary_name, a spelling assembled earlier in emit_typed_record_lit" },
     use: TerminalAtSite { what_is_decided: "whether the field value is wrapped in Some(..)" },
     lookup_expression_count: 1,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_field_value_with_context"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_field_value_with_context"),
     keys_on: "authored_name_at of the struct node, guarded by its ident_span",
     ask: NodeHeldAtAsk { holder_expression: "struct_node -- the resolved type node of the enclosing literal" },
     use: ReKeyedIntoSameMap { second_key_source: "map_get(summary.field_type_map, field_name), whose value is then passed to variant_belongs_to_enum as enum_name", second_lookup_decides: "which enum a nested variant literal is corrected to -- a THIRD hop keyed on the spelling the second returned" },
     lookup_expression_count: 1,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "struct_candidates_by_field_names"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "struct_candidates_by_field_names"),
     keys_on: "nothing -- it scans every summary matching on field-name sets",
     ask: NoKeyWholeMapScan { what_is_scanned: "map_values(type_summaries), filtered by field-name signature" },
-    use: SpellingEscapesToCaller { escapes_as: "summary.name, returned as the canonical struct head for an anonymous literal", consumed_by: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "find_struct_name_by_fields") },
+    use: SpellingEscapesToCaller { escapes_as: "summary.name, returned as the canonical struct head for an anonymous literal", consumed_by: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "find_struct_name_by_fields") },
     lookup_expression_count: 1,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_typed_record_lit"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "emit_typed_record_lit"),
     keys_on: "the resolved type's authored name as a membership test, the chosen head name as a second membership test, and variant_summary_name for the defaults pass",
     ask: NodeHeldAtAsk { holder_expression: "resolved_type -- held throughout, and already gated on resolved_type.ident_span != none" },
-    use: ReKeyedIntoForeignNameTable { table: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_zero_value"), why_a_rekey_cannot_reach_it: "the field type spelling from field_type_map is passed to a name-keyed zero-value table that takes no identity parameter, so an identity-keyed summary map changes nothing at this hop until that table is keyed too" },
+    use: ReKeyedIntoForeignNameTable { table: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "rust_zero_value"), why_a_rekey_cannot_reach_it: "the field type spelling from field_type_map is passed to a name-keyed zero-value table that takes no identity parameter, so an identity-keyed summary map changes nothing at this hop until that table is keyed too" },
     lookup_expression_count: 3,
   },
 ]
@@ -274,42 +271,42 @@ fn partition_terminal_use_count() -> Int {
   emit_summary_map_consumers |> filter(c => consumer_use_is_terminal(c: c)) |> count
 }
 
-fn partition_holds_node_but_rekeys() -> List<SummaryMapConsumer> {
+fn partition_holds_node_but_rekeys() -> std.types.List<SummaryMapConsumer> {
   emit_summary_map_consumers |> filter(c => consumer_holds_node_at_ask(c: c) && !consumer_use_is_terminal(c: c))
 }
 
-fn partition_repaired_by_rekey_alone() -> List<SummaryMapConsumer> {
+fn partition_repaired_by_rekey_alone() -> std.types.List<SummaryMapConsumer> {
   emit_summary_map_consumers |> filter(c => consumer_holds_node_at_ask(c: c) && consumer_use_is_terminal(c: c))
 }
 
 type SeverancePoint {
-  fold: DeclarationRef
+  fold: std.decl_ref.DeclarationRef
   holder_at_discard: String
   stores_instead: String
   fills_summary_field: String
 }
 
-data emit_summary_map_severance_points: List<SeverancePoint> = [
+data emit_summary_map_severance_points: std.types.List<SeverancePoint> = [
   {
-    fold: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "build_field_type_map"),
+    fold: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "build_field_type_map"),
     holder_at_discard: "ft, bound by the arm Present { value: Resolved { node: ft } } on the child's inferred type",
     stores_instead: "authored_name_at of normalize_access_type_node(n: ft)",
     fills_summary_field: "field_type_map",
   },
   {
-    fold: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "collect_type_node_import_surface_names"),
+    fold: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "collect_type_node_import_surface_names"),
     holder_at_discard: "peeled, and the Resolved rt it recurses into",
     stores_instead: "authored_name_at of each, accumulated as a List<String>",
     fills_summary_field: "field_import_surface_names",
   },
   {
-    fold: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "build_type_summary"),
+    fold: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "build_type_summary"),
     holder_at_discard: "child, each variant declaration node of the item being summarised",
     stores_instead: "authored_name_at of the variant, as a map key",
     fills_summary_field: "variant_name_set",
   },
   {
-    fold: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"),
+    fold: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"),
     holder_at_discard: "item, together with the typed module the fold is standing in",
     stores_instead: "summary.name, the bare authored declaration name, as the map key",
     fills_summary_field: "the map key itself",
@@ -334,7 +331,7 @@ type CollisionPopulation
   = WholeTreeUpperBound { distinct_colliding_names: Int, total_type_declarations: Int, measurement: String, why_not_the_refusal_population: String }
   | PoolMeasured { pool_rule: String, pool_subject: String, modules_in_pool: Int, type_declarations: Int, distinct_colliding_names: Int, specimens: String }
 
-data emit_summary_map_collision_population: List<CollisionPopulation> = [
+data emit_summary_map_collision_population: std.types.List<CollisionPopulation> = [
   WholeTreeUpperBound {
     distinct_colliding_names: 116,
     total_type_declarations: 9480,
@@ -385,49 +382,49 @@ data emit_summary_map_collision_population: List<CollisionPopulation> = [
 
 type GuardCondition
   = HoldsHere { how: String }
-  | FailsHere { what_merged_the_input: DeclarationRef, what_is_lost: String }
+  | FailsHere { what_merged_the_input: std.decl_ref.DeclarationRef, what_is_lost: String }
   | NotAGuard { what_it_does_instead: String }
 
 type GuardRow {
-  site: DeclarationRef
+  site: std.decl_ref.DeclarationRef
   trigger_preservation: GuardCondition
   refusal: GuardCondition
   return_type_can_express_the_answer: Bool
 }
 
-data emit_summary_map_guard_rows: List<GuardRow> = [
+data emit_summary_map_guard_rows: std.types.List<GuardRow> = [
   {
-    site: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "derive_variant_to_enum"),
-    trigger_preservation: FailsHere { what_merged_the_input: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"), what_is_lost: "two enums declaring one spelling occupy ONE map entry, so the fold sees a single enum and its ambiguity arm is unreachable for exactly the case it exists for" },
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "derive_variant_to_enum"),
+    trigger_preservation: FailsHere { what_merged_the_input: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"), what_is_lost: "two enums declaring one spelling occupy ONE map entry, so the fold sees a single enum and its ambiguity arm is unreachable for exactly the case it exists for" },
     refusal: HoldsHere { how: "a second writer of a variant spelling overwrites with the empty-string sentinel, so an ambiguous variant admits neither parent" },
     return_type_can_express_the_answer: true,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "is_known_variant"),
-    trigger_preservation: FailsHere { what_merged_the_input: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"), what_is_lost: "it quantifies over every summary, so a merged entry does not merely mislead it -- it makes the quantifier answer true MORE often as the input degrades" },
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "is_known_variant"),
+    trigger_preservation: FailsHere { what_merged_the_input: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"), what_is_lost: "it quantifies over every summary, so a merged entry does not merely mislead it -- it makes the quantifier answer true MORE often as the input degrades" },
     refusal: NotAGuard { what_it_does_instead: "it answers a Bool and never refuses" },
     return_type_can_express_the_answer: false,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "variant_belongs_to_enum"),
-    trigger_preservation: FailsHere { what_merged_the_input: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"), what_is_lost: "the enum half of the composite key is a spelling, so a homonym enum answers for the one the caller meant" },
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "variant_belongs_to_enum"),
+    trigger_preservation: FailsHere { what_merged_the_input: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"), what_is_lost: "the enum half of the composite key is a spelling, so a homonym enum answers for the one the caller meant" },
     refusal: NotAGuard { what_it_does_instead: "answers false on a miss, which is indistinguishable from answering false on a wrong-provider hit" },
     return_type_can_express_the_answer: false,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "type_has_fn_fields"),
-    trigger_preservation: FailsHere { what_merged_the_input: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"), what_is_lost: "the name may name either declaration and nothing at the site can tell which answered" },
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "type_has_fn_fields"),
+    trigger_preservation: FailsHere { what_merged_the_input: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"), what_is_lost: "the name may name either declaration and nothing at the site can tell which answered" },
     refusal: NotAGuard { what_it_does_instead: "answers false when the name is absent, which decides whether the emitted struct derives serde" },
     return_type_can_express_the_answer: false,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "is_optional_struct_field"),
-    trigger_preservation: FailsHere { what_merged_the_input: decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"), what_is_lost: "the struct name is a spelling assembled by the caller, so a homonym decides whether a field value is wrapped in Some" },
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "is_optional_struct_field"),
+    trigger_preservation: FailsHere { what_merged_the_input: std.decl_ref.decl_ref(module_path: "v1.compiler.infer_emit_info", decl_name: "add_emit_item_summary"), what_is_lost: "the struct name is a spelling assembled by the caller, so a homonym decides whether a field value is wrapped in Some" },
     refusal: NotAGuard { what_it_does_instead: "answers false and the value is emitted unwrapped" },
     return_type_can_express_the_answer: false,
   },
   {
-    site: decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "lookup_item_by_leaf"),
+    site: std.decl_ref.decl_ref(module_path: "v1.compiler.emit_rust", decl_name: "lookup_item_by_leaf"),
     trigger_preservation: HoldsHere { how: "it completes a leaf to the declaration's own identity before reading the registry, so two declarations sharing a leaf remain two entries and neither can answer for the other. It replaces build_qualified_item_registry, whose citation this row carried until that overlay was deleted for being a second key space over the same question" },
     refusal: HoldsHere { how: "a leaf two modules declare reaches ItemLeafAmbiguous, which consumers cannot read past without an arm and which ambiguous_leaf_value_ref_diagnostics refuses at resolution -- define-and-consume" },
     return_type_can_express_the_answer: true,
@@ -454,11 +451,11 @@ fn guard_row_count() -> Int {
   emit_summary_map_guard_rows |> count
 }
 
-fn guards_written_correctly_but_unable_to_fire() -> List<GuardRow> {
+fn guards_written_correctly_but_unable_to_fire() -> std.types.List<GuardRow> {
   emit_summary_map_guard_rows |> filter(g => guard_refuses(g: g) && guard_fails_trigger_preservation(g: g))
 }
 
-fn guards_preserving_their_trigger() -> List<GuardRow> {
+fn guards_preserving_their_trigger() -> std.types.List<GuardRow> {
   emit_summary_map_guard_rows |> filter(g => !guard_fails_trigger_preservation(g: g))
 }
 
@@ -467,7 +464,7 @@ type PopulationCorrectness
   | PopulationConditionalCorrectness { unenforced_premise: String, who_could_violate_it: String }
   | TriggeredWrongAnswer { population: String, observed: String }
 
-data emit_summary_map_population_state: List<PopulationCorrectness> = [
+data emit_summary_map_population_state: std.types.List<PopulationCorrectness> = [
   PopulationConditionalCorrectness {
     unenforced_premise: "every declaration name in the folded population is unique",
     who_could_violate_it: "anyone adding a module, or a root, that introduces a homonym -- measured cost of violating it on the namespace-cut branch: one element appended to regen_source_roots",
@@ -518,4 +515,4 @@ data emit_summary_map_partition_basis: PartitionBasis = SweptByMechanicalSelecto
   known_blind_spot: "consumers of the maps DERIVED from this one -- variant_to_enum, shared_types, fielded_variants, positional_payload_variants -- inherit the bare key without reading the map, and are outside the selector",
 }
 
-data emit_summary_map_partition_next_rung_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: the summary map is keyed on a resolved declaration identity and its values carry identity rather than spellings, so the ask and use columns have no remaining spelling arm to score and this partition has nothing left to report. Not satisfied by re-keying the map alone: the rows filed as ReKeyedIntoSameMap, SpellingEscapesToCaller and ReKeyedIntoForeignNameTable each still decide from a spelling after a correct lookup, and the derived carriers named in the basis blind spot inherit the bare key independently.")
+data emit_summary_map_partition_next_rung_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "dissolve-on: the summary map is keyed on a resolved declaration identity and its values carry identity rather than spellings, so the ask and use columns have no remaining spelling arm to score and this partition has nothing left to report. Not satisfied by re-keying the map alone: the rows filed as ReKeyedIntoSameMap, SpellingEscapesToCaller and ReKeyedIntoForeignNameTable each still decide from a spelling after a correct lookup, and the derived carriers named in the basis blind spot inherit the bare key independently.")

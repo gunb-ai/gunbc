@@ -1,37 +1,35 @@
 module gunbc.machine_intake.factory_segment_lease
 
-import std.types { Bool, NonEmptyStr }
-import std.measure { ObservationInstant, InstantAfter, InstantBefore, InstantIncomparable, InstantSame, compare_instants }
 
 type LeasedSegmentAddress {
-  device: NonEmptyStr
-  cidr: NonEmptyStr
-  acquired_at: ObservationInstant
-  deadline: ObservationInstant
+  device: std.types.NonEmptyStr
+  cidr: std.types.NonEmptyStr
+  acquired_at: std.measure.ObservationInstant
+  deadline: std.measure.ObservationInstant
 }
 
 type SegmentAddressAcquisition
   = SegmentAddressPlaced { lease: LeasedSegmentAddress }
-  | SegmentAddressAlreadyPresent { device: NonEmptyStr, cidr: NonEmptyStr, basis: NonEmptyStr }
-  | SegmentAddressPlacementRefused { device: NonEmptyStr, cidr: NonEmptyStr, cause: NonEmptyStr }
+  | SegmentAddressAlreadyPresent { device: std.types.NonEmptyStr, cidr: std.types.NonEmptyStr, basis: std.types.NonEmptyStr }
+  | SegmentAddressPlacementRefused { device: std.types.NonEmptyStr, cidr: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
 
 type SegmentAddressDisposition
-  = SegmentAddressReleased { lease: LeasedSegmentAddress, released_at: ObservationInstant }
-  | SegmentAddressLeftAsFound { device: NonEmptyStr, cidr: NonEmptyStr, basis: NonEmptyStr }
-  | SegmentAddressNeverPlaced { device: NonEmptyStr, cidr: NonEmptyStr, cause: NonEmptyStr }
-  | SegmentAddressReleaseRefused { lease: LeasedSegmentAddress, cause: NonEmptyStr }
+  = SegmentAddressReleased { lease: LeasedSegmentAddress, released_at: std.measure.ObservationInstant }
+  | SegmentAddressLeftAsFound { device: std.types.NonEmptyStr, cidr: std.types.NonEmptyStr, basis: std.types.NonEmptyStr }
+  | SegmentAddressNeverPlaced { device: std.types.NonEmptyStr, cidr: std.types.NonEmptyStr, cause: std.types.NonEmptyStr }
+  | SegmentAddressReleaseRefused { lease: LeasedSegmentAddress, cause: std.types.NonEmptyStr }
 
 type LeaseTimeStanding
   = LeaseWithinDeadline
   | LeaseOverranDeadline
-  | LeaseDeadlineIncomparable { basis: NonEmptyStr }
+  | LeaseDeadlineIncomparable { basis: std.types.NonEmptyStr }
 
-fn lease_time_standing(lease: LeasedSegmentAddress, now: ObservationInstant) -> LeaseTimeStanding {
-  match compare_instants(a: now, b: lease.deadline) {
-    InstantBefore => LeaseWithinDeadline
-    InstantSame => LeaseWithinDeadline
-    InstantAfter => LeaseOverranDeadline
-    InstantIncomparable { left: _, right: _ } =>
+fn lease_time_standing(lease: LeasedSegmentAddress, now: std.measure.ObservationInstant) -> LeaseTimeStanding {
+  match std.measure.compare_instants(a: now, b: lease.deadline) {
+    std.measure.InstantBefore => LeaseWithinDeadline
+    std.measure.InstantSame => LeaseWithinDeadline
+    std.measure.InstantAfter => LeaseOverranDeadline
+    std.measure.InstantIncomparable { left: _, right: _ } =>
       LeaseDeadlineIncomparable {
         basis: "the observed instant and the lease deadline are on different clock domains, so no order between them is defined",
       }

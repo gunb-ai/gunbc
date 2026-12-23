@@ -1,14 +1,9 @@
 module extdeps.uri_reference
 
-import std.types { Bool, Int, List, String }
-import std.algebra { list_push, string_contains }
-import std.optional { Absent, Present }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "www.rfc-editor.org/rfc/rfc3986#section-5.2"
   }
 }
@@ -25,7 +20,7 @@ fn uri_merge_base_path(base_path: String, reference: String) -> String {
 }
 
 type UriDotSegmentState {
-  kept: List<String>
+  kept: std.types.List<String>
   trailing: Bool
 }
 
@@ -40,7 +35,7 @@ fn uri_dot_segment_step(state: UriDotSegmentState, segment: String, is_last: Boo
   } else if is_last && segment == "" {
     UriDotSegmentState { kept: state.kept, trailing: true }
   } else {
-    UriDotSegmentState { kept: list_push(state.kept, segment), trailing: false }
+    UriDotSegmentState { kept: std.algebra.list_push(state.kept, segment), trailing: false }
   }
 }
 
@@ -60,9 +55,9 @@ fn uri_remove_dot_segments(path: String) -> String {
 fn uri_resolve_path_reference(base_path: String, reference: String) -> UriPathReferenceResolution {
   if reference == "" {
     EmptyPathReference
-  } else if string_contains(s: reference, pattern: "?") || string_contains(s: reference, pattern: "#") {
+  } else if std.algebra.string_contains(s: reference, pattern: "?") || std.algebra.string_contains(s: reference, pattern: "#") {
     PathReferenceCarriesQueryOrFragment
-  } else if string_contains(s: reference, pattern: ":") || string_contains(s: reference, pattern: "//") {
+  } else if std.algebra.string_contains(s: reference, pattern: ":") || std.algebra.string_contains(s: reference, pattern: "//") {
     PathReferenceCarriesSchemeOrAuthority
   } else if starts_with(reference, prefix: "/") {
     ResolvedPathReference { path: uri_remove_dot_segments(reference) }

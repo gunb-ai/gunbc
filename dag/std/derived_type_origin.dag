@@ -1,23 +1,20 @@
 module std.derived_type_origin
 
-import std.types { Bool }
-import std.nat { Nat }
-import std.decl_ref { DeclarationRef, DeclField, WholeDeclaration, NamedField, TypeParameter, declaration_ref_eq }
 
 type DerivedTypeOrigin
-  = CarriedDeclaration { declaration: DeclarationRef }
-  | ParameterBinding { parameter: DeclarationRef }
-  | KernelElementPosition { container: DeclarationRef, position: Nat }
-  | DerivationRefused { constructor: DeclarationRef, cause: DerivationRefusalCause }
+  = CarriedDeclaration { declaration: std.decl_ref.DeclarationRef }
+  | ParameterBinding { parameter: std.decl_ref.DeclarationRef }
+  | KernelElementPosition { container: std.decl_ref.DeclarationRef, position: std.nat.Nat }
+  | DerivationRefused { constructor: std.decl_ref.DeclarationRef, cause: DerivationRefusalCause }
 
 type DerivationRefusalCause
   = InputCarriesNoOrigin
   | SignatureReadBeforeBinderMarking
 
 type GenericIdentityVerdict
-  = IsGenericParameter { parameter: DeclarationRef }
+  = IsGenericParameter { parameter: std.decl_ref.DeclarationRef }
   | NotAGenericParameter
-  | GenericIdentityRefused { constructor: DeclarationRef, cause: DerivationRefusalCause }
+  | GenericIdentityRefused { constructor: std.decl_ref.DeclarationRef, cause: DerivationRefusalCause }
 
 fn derived_origin_copy(input: DerivedTypeOrigin) -> DerivedTypeOrigin {
   input
@@ -27,9 +24,9 @@ fn generic_identity_of(origin: DerivedTypeOrigin) -> GenericIdentityVerdict {
   match origin {
     CarriedDeclaration { declaration: d } =>
       match d.field {
-        TypeParameter { name: _ } => IsGenericParameter { parameter: d }
-        WholeDeclaration => NotAGenericParameter
-        NamedField { field_name: _ } => NotAGenericParameter
+        std.decl_ref.TypeParameter { name: _ } => IsGenericParameter { parameter: d }
+        std.decl_ref.WholeDeclaration => NotAGenericParameter
+        std.decl_ref.NamedField { field_name: _ } => NotAGenericParameter
       }
     ParameterBinding { parameter: _ } => NotAGenericParameter
     KernelElementPosition { container: _, position: _ } => NotAGenericParameter
@@ -40,12 +37,12 @@ fn generic_identity_of(origin: DerivedTypeOrigin) -> GenericIdentityVerdict {
 type SelfBindingVerdict
   = SelfBinding
   | NotSelfBinding
-  | SelfBindingRefused { constructor: DeclarationRef, cause: DerivationRefusalCause }
+  | SelfBindingRefused { constructor: std.decl_ref.DeclarationRef, cause: DerivationRefusalCause }
 
-fn self_binding_of(parameter: DeclarationRef, binding: DerivedTypeOrigin) -> SelfBindingVerdict {
+fn self_binding_of(parameter: std.decl_ref.DeclarationRef, binding: DerivedTypeOrigin) -> SelfBindingVerdict {
   match generic_identity_of(origin: binding) {
     IsGenericParameter { parameter: q } =>
-      if declaration_ref_eq(a: parameter, b: q) { SelfBinding } else { NotSelfBinding }
+      if std.decl_ref.declaration_ref_eq(a: parameter, b: q) { SelfBinding } else { NotSelfBinding }
     NotAGenericParameter => NotSelfBinding
     GenericIdentityRefused { constructor: c, cause: why } => SelfBindingRefused { constructor: c, cause: why }
   }

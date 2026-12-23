@@ -1,91 +1,14 @@
 module test.claim.self_host_compile_phase_frontier_witness
 
-import std.types { Bool, Int, String, NonEmptyStr }
-import std.content_hash { content_hash_atom, Sha1Digest }
-import extdeps.git.object_store { GitSha1ObjectId }
-import extdeps.crypto.hash { sha256_digest }
-import v2.workflow.floor_discovery { FloorDiscoveryTreeId, floor_discovery_tree_id }
-import extdeps.git.inspect { CommitSha }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.languages.rust.compiler_phases { RustcPhase, Parse, Expand, Resolve, Typeck, Borrowck }
-import gunbc.self_host_compile_phase_frontier {
-  TargetDefaultedToHost,
-  TargetPinnedOnInvocation,
-  PhaseCount,
-  PhaseNotYetReached,
-  ObservedPhaseCount,
-  DerivedFromRustcErrorIndex,
-  RustcPhaseBoardRow,
-  RustcPhaseBoard,
-  PhaseRatchetHeld,
-  PhaseRatchetRefused,
-  phase_ratchet,
-  phase_ratchet_with_dispositions,
-  phase_board_error_population_reconciles,
-  NewlyExposedDiagnostic,
-  newly_exposed_identity_admitted,
-  ExposedByNewEmittedModule,
-  OpenUnadmittedRegression,
-  ClosedUnadmittedRegression,
-  RegressionTransitionHeld,
-  RegressionTransitionMalformed,
-  RegressionComparisonAvailable,
-  RegressionComparisonUnavailable,
-  regression_comparison_predecessor,
-  advance_open_unadmitted,
-  complete_open_unadmitted_series,
-  PhaseBoardSeriesRefused,
-  ExposedByPhaseAdvance,
-  PhaseBoardSeriesHeld,
-  self_host_compile_phase_frontier_receipts,
-  PersistedPhaseBoardFold,
-  phase_board_from_census_identities,
-  receipt_population_coherent,
-  CompilePhaseFrontierReceipt,
-  seal_compile_phase_receipt,
-  CompilePhaseReceiptSubject,
-  CompilePhaseInvocation,
-  PhaseBoardProducer,
-  PhaseBoardBaseline,
-  ParseReached,
-  rustc_phase_classification_policy_digest,
-  board_row,
-  CompilePhaseFrontierValidated,
-  compile_phase_frontier_standing,
-  current_compile_phase_frontier_standing,
-  CompilePhaseFrontierCoverage,
-  FrontierCoversSubjectTree,
-  FrontierReceiptTreeStale,
-  FrontierCoverageRefused,
-  compile_phase_frontier_coverage,
-  genesis_5006ddc6_parse_observation,
-  genesis_5006ddc6_raw_error_diagnostic_identities,
-  phase_census_digest,
-  CensusIdentityDigest,
-  CanonicalIdentitySetV1,
-  EmissionOrderedV1,
-  census_identity_domain_separator,
-  census_population_is_duplicate_free,
-  deduplicate_identities,
-  render_phase_board
-}
-import extdeps.rust.cargo_diagnostic {
-  RustcCodedDiagnostic,
-  RustcCoded,
-  RustcUncoded,
-  RustcSpan,
-  rustc_diagnostic_row
-}
-import gunbc.instruments.emission_entry_instrument { RustfmtParseObservation }
 
 test fn an_epoch_change_without_reclassification_cannot_fabricate_identity_regressions() -> Bool {
-  match regression_comparison_predecessor(
-    previous_epoch: "rustc-old" as NonEmptyStr,
-    current_epoch: "rustc-new" as NonEmptyStr,
+  match gunbc.self_host_compile_phase_frontier.regression_comparison_predecessor(
+    previous_epoch: "rustc-old" as std.types.NonEmptyStr,
+    current_epoch: "rustc-new" as std.types.NonEmptyStr,
     previous_board: fixture_board(resolve_ids: [], typeck_ids: ["old-only"]),
     reclassified_predecessor: none
   ) {
-    RegressionComparisonUnavailable { reason: why } =>
+    gunbc.self_host_compile_phase_frontier.RegressionComparisonUnavailable { reason: why } =>
       string_contains(s: why as String, pattern: "requires a reclassified predecessor")
     verdict => false
   }
@@ -94,29 +17,29 @@ test fn an_epoch_change_without_reclassification_cannot_fabricate_identity_regre
 test fn an_epoch_change_compares_identity_transitions_to_the_reclassified_predecessor() -> Bool {
   let raw_old = fixture_board(resolve_ids: [], typeck_ids: ["old-policy-spelling"])
   let reclassified = fixture_board(resolve_ids: [], typeck_ids: ["new-policy-spelling"])
-  match regression_comparison_predecessor(
-    previous_epoch: "rustc-old" as NonEmptyStr,
-    current_epoch: "rustc-new" as NonEmptyStr,
+  match gunbc.self_host_compile_phase_frontier.regression_comparison_predecessor(
+    previous_epoch: "rustc-old" as std.types.NonEmptyStr,
+    current_epoch: "rustc-new" as std.types.NonEmptyStr,
     previous_board: raw_old,
     reclassified_predecessor: Present { value: reclassified }
   ) {
-    RegressionComparisonAvailable { board: comparable } => comparable == reclassified
+    gunbc.self_host_compile_phase_frontier.RegressionComparisonAvailable { board: comparable } => comparable == reclassified
     verdict => false
   }
 }
 
-fn fixture_borrow_board(borrow_ids: List<String>) -> RustcPhaseBoard {
-  RustcPhaseBoard {
+fn fixture_borrow_board(borrow_ids: List<String>) -> gunbc.self_host_compile_phase_frontier.RustcPhaseBoard {
+  gunbc.self_host_compile_phase_frontier.RustcPhaseBoard {
     rows: [
       row_parse(n: 0, identities: []),
-      row_derived(phase: Expand, n: 0, identities: []),
-      row_derived(phase: Resolve, n: 0, identities: []),
-      row_derived(phase: Typeck, n: 0, identities: []),
-      row_derived(phase: Borrowck, n: count(borrow_ids), identities: borrow_ids)
+      row_derived(phase: extdeps.languages.rust.compiler_phases.Expand, n: 0, identities: []),
+      row_derived(phase: extdeps.languages.rust.compiler_phases.Resolve, n: 0, identities: []),
+      row_derived(phase: extdeps.languages.rust.compiler_phases.Typeck, n: 0, identities: []),
+      row_derived(phase: extdeps.languages.rust.compiler_phases.Borrowck, n: count(borrow_ids), identities: borrow_ids)
     ],
-    furthest_phase_reached: Borrowck,
-    furthest_phase_evidence: ObservedPhaseCount,
-    census_identity_digest: CensusIdentityDigest { algorithm: CanonicalIdentitySetV1, digest: content_hash_atom(value: "fixture-borrow-board" as NonEmptyStr) },
+    furthest_phase_reached: extdeps.languages.rust.compiler_phases.Borrowck,
+    furthest_phase_evidence: gunbc.self_host_compile_phase_frontier.ObservedPhaseCount,
+    census_identity_digest: gunbc.self_host_compile_phase_frontier.CensusIdentityDigest { algorithm: gunbc.self_host_compile_phase_frontier.CanonicalIdentitySetV1, digest: std.content_hash.content_hash_atom(value: "fixture-borrow-board" as std.types.NonEmptyStr) },
     total_error_diagnostics: count(borrow_ids),
     coded_error_diagnostics: count(borrow_ids),
     codeless_error_diagnostics: 0,
@@ -125,51 +48,51 @@ fn fixture_borrow_board(borrow_ids: List<String>) -> RustcPhaseBoard {
 }
 
 test fn coded_and_codeless_error_identities_must_reconcile_to_total() -> Bool {
-  let malformed = RustcPhaseBoard {
+  let malformed = gunbc.self_host_compile_phase_frontier.RustcPhaseBoard {
     rows: [
       row_parse(n: 0, identities: []),
-      row_derived(phase: Expand, n: 0, identities: []),
-      row_derived(phase: Resolve, n: 0, identities: []),
-      row_derived(phase: Typeck, n: 1, identities: ["src/a.rs:1:1\tE0308\tmismatch"]),
-      RustcPhaseBoardRow { phase: Borrowck, standing: PhaseNotYetReached, identities: [] }
+      row_derived(phase: extdeps.languages.rust.compiler_phases.Expand, n: 0, identities: []),
+      row_derived(phase: extdeps.languages.rust.compiler_phases.Resolve, n: 0, identities: []),
+      row_derived(phase: extdeps.languages.rust.compiler_phases.Typeck, n: 1, identities: ["src/a.rs:1:1\tE0308\tmismatch"]),
+      gunbc.self_host_compile_phase_frontier.RustcPhaseBoardRow { phase: extdeps.languages.rust.compiler_phases.Borrowck, standing: gunbc.self_host_compile_phase_frontier.PhaseNotYetReached, identities: [] }
     ],
-    furthest_phase_reached: Typeck,
-    furthest_phase_evidence: ObservedPhaseCount,
-    census_identity_digest: CensusIdentityDigest { algorithm: CanonicalIdentitySetV1, digest: content_hash_atom(value: "malformed-error-population" as NonEmptyStr) },
+    furthest_phase_reached: extdeps.languages.rust.compiler_phases.Typeck,
+    furthest_phase_evidence: gunbc.self_host_compile_phase_frontier.ObservedPhaseCount,
+    census_identity_digest: gunbc.self_host_compile_phase_frontier.CensusIdentityDigest { algorithm: gunbc.self_host_compile_phase_frontier.CanonicalIdentitySetV1, digest: std.content_hash.content_hash_atom(value: "malformed-error-population" as std.types.NonEmptyStr) },
     total_error_diagnostics: 1,
     coded_error_diagnostics: 1,
     codeless_error_diagnostics: 1,
     partition_complete: false
   }
-  !phase_board_error_population_reconciles(board: malformed)
+  !gunbc.self_host_compile_phase_frontier.phase_board_error_population_reconciles(board: malformed)
 }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn row_parse(n: Int, identities: List<String>) -> RustcPhaseBoardRow {
-  RustcPhaseBoardRow { phase: Parse, standing: PhaseCount { count: n, evidence: ObservedPhaseCount }, identities: identities }
+fn row_parse(n: Int, identities: List<String>) -> gunbc.self_host_compile_phase_frontier.RustcPhaseBoardRow {
+  gunbc.self_host_compile_phase_frontier.RustcPhaseBoardRow { phase: extdeps.languages.rust.compiler_phases.Parse, standing: gunbc.self_host_compile_phase_frontier.PhaseCount { count: n, evidence: gunbc.self_host_compile_phase_frontier.ObservedPhaseCount }, identities: identities }
 }
 
-fn row_derived(phase: RustcPhase, n: Int, identities: List<String>) -> RustcPhaseBoardRow {
-  RustcPhaseBoardRow { phase: phase, standing: PhaseCount { count: n, evidence: DerivedFromRustcErrorIndex }, identities: identities }
+fn row_derived(phase: extdeps.languages.rust.compiler_phases.RustcPhase, n: Int, identities: List<String>) -> gunbc.self_host_compile_phase_frontier.RustcPhaseBoardRow {
+  gunbc.self_host_compile_phase_frontier.RustcPhaseBoardRow { phase: phase, standing: gunbc.self_host_compile_phase_frontier.PhaseCount { count: n, evidence: gunbc.self_host_compile_phase_frontier.DerivedFromRustcErrorIndex }, identities: identities }
 }
 
-fn fixture_board(resolve_ids: List<String>, typeck_ids: List<String>) -> RustcPhaseBoard {
-  RustcPhaseBoard {
+fn fixture_board(resolve_ids: List<String>, typeck_ids: List<String>) -> gunbc.self_host_compile_phase_frontier.RustcPhaseBoard {
+  gunbc.self_host_compile_phase_frontier.RustcPhaseBoard {
     rows: [
       row_parse(n: 0, identities: []),
-      row_derived(phase: Expand, n: 0, identities: []),
-      row_derived(phase: Resolve, n: count(resolve_ids), identities: resolve_ids),
+      row_derived(phase: extdeps.languages.rust.compiler_phases.Expand, n: 0, identities: []),
+      row_derived(phase: extdeps.languages.rust.compiler_phases.Resolve, n: count(resolve_ids), identities: resolve_ids),
       if count(resolve_ids) > 0 {
-        RustcPhaseBoardRow { phase: Typeck, standing: PhaseNotYetReached, identities: [] }
+        gunbc.self_host_compile_phase_frontier.RustcPhaseBoardRow { phase: extdeps.languages.rust.compiler_phases.Typeck, standing: gunbc.self_host_compile_phase_frontier.PhaseNotYetReached, identities: [] }
       } else {
-        row_derived(phase: Typeck, n: count(typeck_ids), identities: typeck_ids)
+        row_derived(phase: extdeps.languages.rust.compiler_phases.Typeck, n: count(typeck_ids), identities: typeck_ids)
       },
-      RustcPhaseBoardRow { phase: Borrowck, standing: PhaseNotYetReached, identities: [] }
+      gunbc.self_host_compile_phase_frontier.RustcPhaseBoardRow { phase: extdeps.languages.rust.compiler_phases.Borrowck, standing: gunbc.self_host_compile_phase_frontier.PhaseNotYetReached, identities: [] }
     ],
-    furthest_phase_reached: if count(resolve_ids) > 0 { Resolve } else { Typeck },
-    furthest_phase_evidence: ObservedPhaseCount,
-    census_identity_digest: CensusIdentityDigest { algorithm: CanonicalIdentitySetV1, digest: content_hash_atom(value: "fixture-board" as NonEmptyStr) },
+    furthest_phase_reached: if count(resolve_ids) > 0 { extdeps.languages.rust.compiler_phases.Resolve } else { extdeps.languages.rust.compiler_phases.Typeck },
+    furthest_phase_evidence: gunbc.self_host_compile_phase_frontier.ObservedPhaseCount,
+    census_identity_digest: gunbc.self_host_compile_phase_frontier.CensusIdentityDigest { algorithm: gunbc.self_host_compile_phase_frontier.CanonicalIdentitySetV1, digest: std.content_hash.content_hash_atom(value: "fixture-board" as std.types.NonEmptyStr) },
     total_error_diagnostics: count(resolve_ids) + count(typeck_ids),
     coded_error_diagnostics: count(resolve_ids) + count(typeck_ids),
     codeless_error_diagnostics: 0,
@@ -178,54 +101,54 @@ fn fixture_board(resolve_ids: List<String>, typeck_ids: List<String>) -> RustcPh
 }
 
 test fn current_persisted_compile_phase_frontier_holds() -> Bool {
-  match current_compile_phase_frontier_standing() {
-    CompilePhaseFrontierValidated { latest: _ } => true
+  match gunbc.self_host_compile_phase_frontier.current_compile_phase_frontier_standing() {
+    gunbc.self_host_compile_phase_frontier.CompilePhaseFrontierValidated { latest: _ } => true
     standing => false
   }
 }
 
 test fn an_open_unadmitted_regression_keeps_the_series_red_and_names_the_identity() -> Bool {
-  match complete_open_unadmitted_series(open: [
-    OpenUnadmittedRegression {
+  match gunbc.self_host_compile_phase_frontier.complete_open_unadmitted_series(open: [
+    (gunbc.self_host_compile_phase_frontier.OpenUnadmittedRegression {
       identity: "src/a.rs:1:1\tE0308\tmismatched types",
-      introduced_by: "1111111111111111111111111111111111111111" as CommitSha
-    }
+      introduced_by: "1111111111111111111111111111111111111111" as std.types.CommitSha
+    })
   ]) {
-    PhaseBoardSeriesRefused { invocation: _, reason: why } =>
+    gunbc.self_host_compile_phase_frontier.PhaseBoardSeriesRefused { invocation: _, reason: why } =>
       string_contains(s: why as String, pattern: "src/a.rs:1:1\tE0308\tmismatched types")
     verdict => false
   }
 }
 
 test fn exact_identity_removal_with_repair_provenance_closes_an_open_regression() -> Bool {
-  let introduced = OpenUnadmittedRegression {
+  let introduced = gunbc.self_host_compile_phase_frontier.OpenUnadmittedRegression {
     identity: "src/a.rs:1:1\tE0308\tmismatched types",
-    introduced_by: "1111111111111111111111111111111111111111" as CommitSha
+    introduced_by: "1111111111111111111111111111111111111111" as std.types.CommitSha
   }
-  match advance_open_unadmitted(
+  match gunbc.self_host_compile_phase_frontier.advance_open_unadmitted(
     open: [],
     current_identities: [introduced.identity],
     introduced: [introduced],
     repairs: [],
-    revision: "1111111111111111111111111111111111111111" as CommitSha
+    revision: "1111111111111111111111111111111111111111" as std.types.CommitSha
   ) {
-    RegressionTransitionHeld { open_unadmitted: opened } =>
-      match advance_open_unadmitted(
+    gunbc.self_host_compile_phase_frontier.RegressionTransitionHeld { open_unadmitted: opened } =>
+      match gunbc.self_host_compile_phase_frontier.advance_open_unadmitted(
         open: opened,
         current_identities: [],
         introduced: [],
         repairs: [
-          ClosedUnadmittedRegression {
+          (gunbc.self_host_compile_phase_frontier.ClosedUnadmittedRegression {
             identity: introduced.identity,
-            repaired_by: "2222222222222222222222222222222222222222" as CommitSha,
-            observed_removed_at: "3333333333333333333333333333333333333333" as CommitSha
-          }
+            repaired_by: "2222222222222222222222222222222222222222" as std.types.CommitSha,
+            observed_removed_at: "3333333333333333333333333333333333333333" as std.types.CommitSha
+          })
         ],
-        revision: "3333333333333333333333333333333333333333" as CommitSha
+        revision: "3333333333333333333333333333333333333333" as std.types.CommitSha
       ) {
-        RegressionTransitionHeld { open_unadmitted: closed } =>
-          match complete_open_unadmitted_series(open: closed) {
-            PhaseBoardSeriesHeld => true
+        gunbc.self_host_compile_phase_frontier.RegressionTransitionHeld { open_unadmitted: closed } =>
+          match gunbc.self_host_compile_phase_frontier.complete_open_unadmitted_series(open: closed) {
+            gunbc.self_host_compile_phase_frontier.PhaseBoardSeriesHeld => true
             verdict => false
           }
         verdict => false
@@ -235,114 +158,114 @@ test fn exact_identity_removal_with_repair_provenance_closes_an_open_regression(
 }
 
 test fn a_line_relocation_cannot_close_an_open_regression() -> Bool {
-  let opened = OpenUnadmittedRegression {
+  let opened = gunbc.self_host_compile_phase_frontier.OpenUnadmittedRegression {
     identity: "src/a.rs:1:1\tE0308\tmismatched types",
-    introduced_by: "1111111111111111111111111111111111111111" as CommitSha
+    introduced_by: "1111111111111111111111111111111111111111" as std.types.CommitSha
   }
-  match advance_open_unadmitted(
+  match gunbc.self_host_compile_phase_frontier.advance_open_unadmitted(
     open: [opened],
     current_identities: ["src/a.rs:2:1\tE0308\tmismatched types"],
     introduced: [],
     repairs: [
-      ClosedUnadmittedRegression {
+      (gunbc.self_host_compile_phase_frontier.ClosedUnadmittedRegression {
         identity: opened.identity,
-        repaired_by: "2222222222222222222222222222222222222222" as CommitSha,
-        observed_removed_at: "3333333333333333333333333333333333333333" as CommitSha
-      }
+        repaired_by: "2222222222222222222222222222222222222222" as std.types.CommitSha,
+        observed_removed_at: "3333333333333333333333333333333333333333" as std.types.CommitSha
+      })
     ],
-    revision: "3333333333333333333333333333333333333333" as CommitSha
+    revision: "3333333333333333333333333333333333333333" as std.types.CommitSha
   ) {
-    RegressionTransitionMalformed { reason: why } =>
+    gunbc.self_host_compile_phase_frontier.RegressionTransitionMalformed { reason: why } =>
       string_contains(s: why as String, pattern: "exact-identity repair provenance")
     verdict => false
   }
 }
 
 test fn a_planted_regression_in_a_closed_phase_refuses_and_names_it() -> Bool {
-  match phase_ratchet(
+  match gunbc.self_host_compile_phase_frontier.phase_ratchet(
     previous: fixture_board(resolve_ids: [], typeck_ids: ["E0308\tsrc/a.rs:1:1\tmismatch"]),
     current: fixture_board(resolve_ids: ["E0425\tsrc/a.rs:1:1\tmissing name"], typeck_ids: [])
   ) {
-    PhaseRatchetRefused { phase: Resolve, identities: ids, reason: why } =>
+    gunbc.self_host_compile_phase_frontier.PhaseRatchetRefused { phase: extdeps.languages.rust.compiler_phases.Resolve, identities: ids, reason: why } =>
       ids == ["E0425\tsrc/a.rs:1:1\tmissing name"] && string_contains(s: why as String, pattern: "closed phase")
     verdict => false
   }
 }
 
 test fn a_planted_count_increase_in_the_reached_phase_refuses_and_names_it() -> Bool {
-  match phase_ratchet(
+  match gunbc.self_host_compile_phase_frontier.phase_ratchet(
     previous: fixture_board(resolve_ids: [], typeck_ids: ["a"]),
     current: fixture_board(resolve_ids: [], typeck_ids: ["a", "b"])
   ) {
-    PhaseRatchetRefused { phase: Typeck, identities: ids, reason: why } =>
+    gunbc.self_host_compile_phase_frontier.PhaseRatchetRefused { phase: extdeps.languages.rust.compiler_phases.Typeck, identities: ids, reason: why } =>
       ids == ["b"] && string_contains(s: why as String, pattern: "count increased")
     verdict => false
   }
 }
 
 test fn a_smaller_population_at_the_same_reached_phase_holds() -> Bool {
-  match phase_ratchet(
+  match gunbc.self_host_compile_phase_frontier.phase_ratchet(
     previous: fixture_board(resolve_ids: [], typeck_ids: ["a", "b"]),
     current: fixture_board(resolve_ids: [], typeck_ids: ["b"])
   ) {
-    PhaseRatchetHeld => true
+    gunbc.self_host_compile_phase_frontier.PhaseRatchetHeld => true
     verdict => false
   }
 }
 
 test fn a_same_count_identity_swap_refuses_the_added_identity() -> Bool {
-  match phase_ratchet(
+  match gunbc.self_host_compile_phase_frontier.phase_ratchet(
     previous: fixture_board(resolve_ids: [], typeck_ids: ["a"]),
     current: fixture_board(resolve_ids: [], typeck_ids: ["b"])
   ) {
-    PhaseRatchetRefused { phase: Typeck, identities: ids, reason: why } =>
+    gunbc.self_host_compile_phase_frontier.PhaseRatchetRefused { phase: extdeps.languages.rust.compiler_phases.Typeck, identities: ids, reason: why } =>
       ids == ["b"] && string_contains(s: why as String, pattern: "gained diagnostic identities")
     verdict => false
   }
 }
 
 test fn a_phase_advance_requires_and_accepts_a_typed_newly_exposed_disposition() -> Bool {
-  match phase_ratchet_with_dispositions(
+  match gunbc.self_host_compile_phase_frontier.phase_ratchet_with_dispositions(
     previous: fixture_board(resolve_ids: [], typeck_ids: ["masking-typeck"]),
     current: fixture_borrow_board(borrow_ids: ["new-borrowck"]),
     dispositions: [
-      NewlyExposedDiagnostic {
+      (gunbc.self_host_compile_phase_frontier.NewlyExposedDiagnostic {
         identity: "new-borrowck",
-        cause: ExposedByPhaseAdvance { previous_phase: Typeck, reached_phase: Borrowck }
-      }
+        cause: (gunbc.self_host_compile_phase_frontier.ExposedByPhaseAdvance { previous_phase: extdeps.languages.rust.compiler_phases.Typeck, reached_phase: extdeps.languages.rust.compiler_phases.Borrowck })
+      })
     ]
   ) {
-    PhaseRatchetHeld => true
+    gunbc.self_host_compile_phase_frontier.PhaseRatchetHeld => true
     verdict => false
   }
 }
 
 test fn milestone_render_never_calls_an_unreached_phase_zero() -> Bool {
-  render_phase_board(board: fixture_board(resolve_ids: [], typeck_ids: ["a", "b"]))
+  gunbc.self_host_compile_phase_frontier.render_phase_board(board: fixture_board(resolve_ids: [], typeck_ids: ["a", "b"]))
     == "parse PASSES / expand PASSES / resolve PASSES / typeck 2 remaining / borrowck not yet reached"
 }
 
 
 fn census_probe_row(code: String, message: String) -> String {
-  rustc_diagnostic_row(d: RustcCodedDiagnostic {
-    identity: RustcCoded { code: code },
+  extdeps.rust.cargo_diagnostic.rustc_diagnostic_row(d: extdeps.rust.cargo_diagnostic.RustcCodedDiagnostic {
+    identity: extdeps.rust.cargo_diagnostic.RustcCoded { code: code },
     level: "error",
-    location: RustcSpan { file: "src/probe.rs", line: 1, column: 1 },
+    location: extdeps.rust.cargo_diagnostic.RustcSpan { file: "src/probe.rs", line: 1, column: 1 },
     message: message
   })
 }
 
-fn clean_parse_observation() -> RustfmtParseObservation {
-  RustfmtParseObservation { producer: "fixture", files_observed: 1, refused_files: [] }
+fn clean_parse_observation() -> gunbc.instruments.emission_entry_instrument.RustfmtParseObservation {
+  gunbc.instruments.emission_entry_instrument.RustfmtParseObservation { producer: "fixture", files_observed: 1, refused_files: [] }
 }
 
-fn census_fold(raw: List<String>) -> PersistedPhaseBoardFold {
-  phase_board_from_census_identities(parse_observation: clean_parse_observation(), raw_identities: raw)
+fn census_fold(raw: List<String>) -> gunbc.self_host_compile_phase_frontier.PersistedPhaseBoardFold {
+  gunbc.self_host_compile_phase_frontier.phase_board_from_census_identities(parse_observation: clean_parse_observation(), raw_identities: raw)
 }
 
 test fn a_typeck_census_identity_is_attributed_to_typeck_and_never_renders_passes() -> Bool {
   let fold = census_fold(raw: [census_probe_row(code: "E0308", message: "mismatched types")])
-  render_phase_board(board: fold.board)
+  gunbc.self_host_compile_phase_frontier.render_phase_board(board: fold.board)
     == "parse PASSES / expand PASSES / resolve PASSES / typeck 1 remaining / borrowck not yet reached"
     && fold.unplaced_identities == []
     && fold.board.partition_complete
@@ -350,7 +273,7 @@ test fn a_typeck_census_identity_is_attributed_to_typeck_and_never_renders_passe
 
 test fn an_empty_census_still_renders_every_phase_as_passing() -> Bool {
   let fold = census_fold(raw: [])
-  render_phase_board(board: fold.board)
+  gunbc.self_host_compile_phase_frontier.render_phase_board(board: fold.board)
     == "parse PASSES / expand PASSES / resolve PASSES / typeck PASSES / borrowck PASSES"
     && fold.board.partition_complete
 }
@@ -359,18 +282,18 @@ test fn an_unattributed_census_identity_forbids_every_phase_from_claiming_passes
   let fold = census_fold(raw: [census_probe_row(code: "E9999", message: "not in the error index")])
   !fold.board.partition_complete
     && count(fold.unplaced_identities) == 1
-    && !string_contains(s: render_phase_board(board: fold.board), pattern: "PASSES")
-    && string_contains(s: render_phase_board(board: fold.board), pattern: "census partition incomplete")
+    && !string_contains(s: gunbc.self_host_compile_phase_frontier.render_phase_board(board: fold.board), pattern: "PASSES")
+    && string_contains(s: gunbc.self_host_compile_phase_frontier.render_phase_board(board: fold.board), pattern: "census partition incomplete")
 }
 
 test fn the_persisted_genesis_census_is_fully_attributed_to_its_phases() -> Bool {
-  let fold = census_fold(raw: genesis_5006ddc6_raw_error_diagnostic_identities)
-  match board_row(board: fold.board, phase: Typeck) {
+  let fold = census_fold(raw: gunbc.self_host_compile_phase_frontier.genesis_5006ddc6_raw_error_diagnostic_identities)
+  match gunbc.self_host_compile_phase_frontier.board_row(board: fold.board, phase: extdeps.languages.rust.compiler_phases.Typeck) {
     Present { value: typeck } => match typeck.standing {
-      PhaseCount { count: n, evidence: _ } =>
+      gunbc.self_host_compile_phase_frontier.PhaseCount { count: n, evidence: _ } =>
         fold.board.partition_complete
           && fold.unplaced_identities == []
-          && n == count(genesis_5006ddc6_raw_error_diagnostic_identities)
+          && n == count(gunbc.self_host_compile_phase_frontier.genesis_5006ddc6_raw_error_diagnostic_identities)
           && fold.board.total_error_diagnostics == n
       standing => false
     }
@@ -379,9 +302,9 @@ test fn the_persisted_genesis_census_is_fully_attributed_to_its_phases() -> Bool
 }
 
 test fn the_published_frontier_standing_claims_typeck_and_borrowck_passed() -> Bool {
-  match current_compile_phase_frontier_standing() {
-    CompilePhaseFrontierValidated { latest: latest } => {
-      let rendered = render_phase_board(board: latest.board)
+  match gunbc.self_host_compile_phase_frontier.current_compile_phase_frontier_standing() {
+    gunbc.self_host_compile_phase_frontier.CompilePhaseFrontierValidated { latest: latest } => {
+      let rendered = gunbc.self_host_compile_phase_frontier.render_phase_board(board: latest.board)
       string_contains(s: rendered, pattern: "typeck PASSES")
         && string_contains(s: rendered, pattern: "borrowck PASSES")
         && !string_contains(s: rendered, pattern: "not yet reached")
@@ -392,11 +315,11 @@ test fn the_published_frontier_standing_claims_typeck_and_borrowck_passed() -> B
 }
 
 test fn the_census_digest_is_invariant_under_reordering_of_either_population() -> Bool {
-  let forward = phase_census_digest(
+  let forward = gunbc.self_host_compile_phase_frontier.phase_census_digest(
     parse_refused_files: ["src/a.rs", "src/b.rs"],
     raw_identities: ["src/a.rs:1:1\tE0308\tmismatch", "src/b.rs:2:2\tE0425\tunresolved"]
   )
-  let reversed = phase_census_digest(
+  let reversed = gunbc.self_host_compile_phase_frontier.phase_census_digest(
     parse_refused_files: ["src/b.rs", "src/a.rs"],
     raw_identities: ["src/b.rs:2:2\tE0425\tunresolved", "src/a.rs:1:1\tE0308\tmismatch"]
   )
@@ -404,23 +327,23 @@ test fn the_census_digest_is_invariant_under_reordering_of_either_population() -
 }
 
 test fn the_census_digest_separates_added_removed_and_substituted_identities() -> Bool {
-  let base = phase_census_digest(
+  let base = gunbc.self_host_compile_phase_frontier.phase_census_digest(
     parse_refused_files: ["src/a.rs"],
     raw_identities: ["src/b.rs:2:2\tE0425\tunresolved", "src/c.rs:3:3\tE0433\tunresolved"]
   )
-  let added = phase_census_digest(
+  let added = gunbc.self_host_compile_phase_frontier.phase_census_digest(
     parse_refused_files: ["src/a.rs"],
     raw_identities: ["src/b.rs:2:2\tE0425\tunresolved", "src/c.rs:3:3\tE0433\tunresolved", "src/d.rs:4:4\tE0599\tno method"]
   )
-  let removed = phase_census_digest(
+  let removed = gunbc.self_host_compile_phase_frontier.phase_census_digest(
     parse_refused_files: ["src/a.rs"],
     raw_identities: ["src/b.rs:2:2\tE0425\tunresolved"]
   )
-  let substituted = phase_census_digest(
+  let substituted = gunbc.self_host_compile_phase_frontier.phase_census_digest(
     parse_refused_files: ["src/a.rs"],
     raw_identities: ["src/b.rs:2:2\tE0425\tunresolved", "src/c.rs:3:3\tE0308\tmismatched types"]
   )
-  let populations_swapped = phase_census_digest(
+  let populations_swapped = gunbc.self_host_compile_phase_frontier.phase_census_digest(
     parse_refused_files: ["src/b.rs:2:2\tE0425\tunresolved"],
     raw_identities: ["src/a.rs", "src/c.rs:3:3\tE0433\tunresolved"]
   )
@@ -432,15 +355,15 @@ test fn the_census_digest_separates_added_removed_and_substituted_identities() -
 }
 
 test fn a_duplicated_census_population_is_not_silently_collapsed_to_a_set() -> Bool {
-  let clean = phase_census_digest(
+  let clean = gunbc.self_host_compile_phase_frontier.phase_census_digest(
     parse_refused_files: [],
     raw_identities: ["src/b.rs:2:2\tE0425\tunresolved"]
   )
-  let duplicated = phase_census_digest(
+  let duplicated = gunbc.self_host_compile_phase_frontier.phase_census_digest(
     parse_refused_files: [],
     raw_identities: ["src/b.rs:2:2\tE0425\tunresolved", "src/b.rs:2:2\tE0425\tunresolved"]
   )
-  let duplicated_fold = phase_board_from_census_identities(
+  let duplicated_fold = gunbc.self_host_compile_phase_frontier.phase_board_from_census_identities(
     parse_observation: clean_parse_observation(),
     raw_identities: ["src/b.rs:2:2\tE0425\tunresolved", "src/b.rs:2:2\tE0425\tunresolved"]
   )
@@ -448,42 +371,42 @@ test fn a_duplicated_census_population_is_not_silently_collapsed_to_a_set() -> B
 }
 
 test fn the_census_digest_carries_the_algorithm_that_produced_it() -> Bool {
-  let produced = phase_census_digest(parse_refused_files: [], raw_identities: ["src/b.rs:2:2\tE0425\tunresolved"])
-  produced.algorithm == CanonicalIdentitySetV1
-    && census_identity_domain_separator(algorithm: EmissionOrderedV1)
-       != census_identity_domain_separator(algorithm: CanonicalIdentitySetV1)
+  let produced = gunbc.self_host_compile_phase_frontier.phase_census_digest(parse_refused_files: [], raw_identities: ["src/b.rs:2:2\tE0425\tunresolved"])
+  produced.algorithm == gunbc.self_host_compile_phase_frontier.CanonicalIdentitySetV1
+    && gunbc.self_host_compile_phase_frontier.census_identity_domain_separator(algorithm: gunbc.self_host_compile_phase_frontier.EmissionOrderedV1)
+       != gunbc.self_host_compile_phase_frontier.census_identity_domain_separator(algorithm: gunbc.self_host_compile_phase_frontier.CanonicalIdentitySetV1)
 }
 
 test fn deduplication_collapses_a_non_adjacent_duplicate_and_not_only_an_adjacent_one() -> Bool {
-  count(deduplicate_identities(identities: ["b", "a", "b"])) == 2
-    && count(deduplicate_identities(identities: ["b", "b", "a"])) == 2
-    && count(deduplicate_identities(identities: ["a", "a", "a"])) == 1
-    && count(deduplicate_identities(identities: [])) == 0
-    && count(deduplicate_identities(identities: ["b", "a", "c"])) == 3
+  count(gunbc.self_host_compile_phase_frontier.deduplicate_identities(identities: ["b", "a", "b"])) == 2
+    && count(gunbc.self_host_compile_phase_frontier.deduplicate_identities(identities: ["b", "b", "a"])) == 2
+    && count(gunbc.self_host_compile_phase_frontier.deduplicate_identities(identities: ["a", "a", "a"])) == 1
+    && count(gunbc.self_host_compile_phase_frontier.deduplicate_identities(identities: [])) == 0
+    && count(gunbc.self_host_compile_phase_frontier.deduplicate_identities(identities: ["b", "a", "c"])) == 3
 }
 
 test fn a_repeated_population_entry_is_refused_rather_than_collapsed() -> Bool {
-  !census_population_is_duplicate_free(identities: ["src/a.rs", "src/a.rs"])
-    && census_population_is_duplicate_free(identities: ["src/a.rs", "src/b.rs"])
-    && census_population_is_duplicate_free(identities: [])
+  !gunbc.self_host_compile_phase_frontier.census_population_is_duplicate_free(identities: ["src/a.rs", "src/a.rs"])
+    && gunbc.self_host_compile_phase_frontier.census_population_is_duplicate_free(identities: ["src/a.rs", "src/b.rs"])
+    && gunbc.self_host_compile_phase_frontier.census_population_is_duplicate_free(identities: [])
 }
 
 test fn phase_boards_are_invariant_under_population_reordering() -> Bool {
   let a = census_probe_row(code: "E0308", message: "alpha")
   let b = census_probe_row(code: "E0599", message: "beta")
-  let parse_forward = phase_board_from_census_identities(
-    parse_observation: RustfmtParseObservation { producer: "fixture", files_observed: 2, refused_files: ["src/b.rs", "src/a.rs"] },
+  let parse_forward = gunbc.self_host_compile_phase_frontier.phase_board_from_census_identities(
+    parse_observation: gunbc.instruments.emission_entry_instrument.RustfmtParseObservation { producer: "fixture", files_observed: 2, refused_files: ["src/b.rs", "src/a.rs"] },
     raw_identities: []
   )
-  let parse_reversed = phase_board_from_census_identities(
-    parse_observation: RustfmtParseObservation { producer: "fixture", files_observed: 2, refused_files: ["src/a.rs", "src/b.rs"] },
+  let parse_reversed = gunbc.self_host_compile_phase_frontier.phase_board_from_census_identities(
+    parse_observation: gunbc.instruments.emission_entry_instrument.RustfmtParseObservation { producer: "fixture", files_observed: 2, refused_files: ["src/a.rs", "src/b.rs"] },
     raw_identities: []
   )
-  let diagnostic_forward = phase_board_from_census_identities(
+  let diagnostic_forward = gunbc.self_host_compile_phase_frontier.phase_board_from_census_identities(
     parse_observation: clean_parse_observation(),
     raw_identities: [b, a]
   )
-  let diagnostic_reversed = phase_board_from_census_identities(
+  let diagnostic_reversed = gunbc.self_host_compile_phase_frontier.phase_board_from_census_identities(
     parse_observation: clean_parse_observation(),
     raw_identities: [a, b]
   )
@@ -502,13 +425,13 @@ test fn phase_boards_separate_equal_cardinality_identity_substitutions() -> Bool
 test fn a_new_emitted_module_disposition_is_admitted_only_for_a_file_the_predecessor_never_saw() -> Bool {
   let previous = fixture_board(resolve_ids: [], typeck_ids: ["src/old.rs:1:1\tE0308\tmismatch"])
   let current = fixture_board(resolve_ids: [], typeck_ids: ["src/new_module.rs:4:7\tE0308\tmismatch"])
-  newly_exposed_identity_admitted(
+  gunbc.self_host_compile_phase_frontier.newly_exposed_identity_admitted(
     previous: previous,
     current: current,
     dispositions: [
-      NewlyExposedDiagnostic {
+      gunbc.self_host_compile_phase_frontier.NewlyExposedDiagnostic {
         identity: "src/new_module.rs:4:7\tE0308\tmismatch",
-        cause: ExposedByNewEmittedModule { module: "src/new_module.rs" }
+        cause: gunbc.self_host_compile_phase_frontier.ExposedByNewEmittedModule { module: "src/new_module.rs" }
       }
     ],
     identity: "src/new_module.rs:4:7\tE0308\tmismatch"
@@ -518,45 +441,45 @@ test fn a_new_emitted_module_disposition_is_admitted_only_for_a_file_the_predece
 test fn a_new_emitted_module_disposition_refuses_a_file_the_predecessor_already_reported() -> Bool {
   let previous = fixture_board(resolve_ids: [], typeck_ids: ["src/old.rs:1:1\tE0308\tmismatch"])
   let current = fixture_board(resolve_ids: [], typeck_ids: ["src/old.rs:9:9\tE0599\tno method"])
-  !newly_exposed_identity_admitted(
+  !gunbc.self_host_compile_phase_frontier.newly_exposed_identity_admitted(
     previous: previous,
     current: current,
     dispositions: [
-      NewlyExposedDiagnostic {
+      gunbc.self_host_compile_phase_frontier.NewlyExposedDiagnostic {
         identity: "src/old.rs:9:9\tE0599\tno method",
-        cause: ExposedByNewEmittedModule { module: "src/old.rs" }
+        cause: gunbc.self_host_compile_phase_frontier.ExposedByNewEmittedModule { module: "src/old.rs" }
       }
     ],
     identity: "src/old.rs:9:9\tE0599\tno method"
   )
 }
 
-fn duplicated_refusal_receipt() -> CompilePhaseFrontierReceipt {
-  let parse = RustfmtParseObservation {
+fn duplicated_refusal_receipt() -> gunbc.self_host_compile_phase_frontier.CompilePhaseFrontierReceipt {
+  let parse = gunbc.instruments.emission_entry_instrument.RustfmtParseObservation {
     producer: "fixture-rustfmt",
     files_observed: 2,
     refused_files: ["src/a.rs", "src/a.rs"]
   }
-  let fold = phase_board_from_census_identities(parse_observation: parse, raw_identities: [])
-  seal_compile_phase_receipt(
+  let fold = gunbc.self_host_compile_phase_frontier.phase_board_from_census_identities(parse_observation: parse, raw_identities: [])
+  gunbc.self_host_compile_phase_frontier.seal_compile_phase_receipt(
     sequence: 0,
-    observed_at: "2026-08-31T00:00:00Z" as NonEmptyStr,
-    subject: CompilePhaseReceiptSubject {
-      source_revision: "1111111111111111111111111111111111111111" as CommitSha,
-      git_tree_object: floor_discovery_tree_id(object_id: GitSha1ObjectId { digest: Sha1Digest { hex: "2222222222222222222222222222222222222222" } }),
-      emitted_artifact_identity: sha256_digest(hex: "3333333333333333333333333333333333333333333333333333333333333333" as NonEmptyStr),
-      compiler_identity: sha256_digest(hex: "4444444444444444444444444444444444444444444444444444444444444444" as NonEmptyStr),
-      assembler_identity: sha256_digest(hex: "5555555555555555555555555555555555555555555555555555555555555555" as NonEmptyStr),
-      cargo_identity: "cargo fixture" as NonEmptyStr,
-      rustc_identity: "rustc fixture" as NonEmptyStr,
-      invocation: CompilePhaseInvocation { target: "fixture-target", target_selection: TargetDefaultedToHost, profile: "check/dev", features: [] },
-      classification_policy_digest: rustc_phase_classification_policy_digest,
-      comparison_epoch: "fixture-epoch" as NonEmptyStr
+    observed_at: "2026-08-31T00:00:00Z" as std.types.NonEmptyStr,
+    subject: gunbc.self_host_compile_phase_frontier.CompilePhaseReceiptSubject {
+      source_revision: "1111111111111111111111111111111111111111" as std.types.CommitSha,
+      git_tree_object: v2.workflow.floor_discovery.floor_discovery_tree_id(object_id: extdeps.git.object_store.GitSha1ObjectId { digest: std.content_hash.Sha1Digest { hex: "2222222222222222222222222222222222222222" } }),
+      emitted_artifact_identity: extdeps.crypto.hash.sha256_digest(hex: "3333333333333333333333333333333333333333333333333333333333333333" as std.types.NonEmptyStr),
+      compiler_identity: extdeps.crypto.hash.sha256_digest(hex: "4444444444444444444444444444444444444444444444444444444444444444" as std.types.NonEmptyStr),
+      assembler_identity: extdeps.crypto.hash.sha256_digest(hex: "5555555555555555555555555555555555555555555555555555555555555555" as std.types.NonEmptyStr),
+      cargo_identity: "cargo fixture" as std.types.NonEmptyStr,
+      rustc_identity: "rustc fixture" as std.types.NonEmptyStr,
+      invocation: gunbc.self_host_compile_phase_frontier.CompilePhaseInvocation { target: "fixture-target", target_selection: gunbc.self_host_compile_phase_frontier.TargetDefaultedToHost, profile: "check/dev", features: [] },
+      classification_policy_digest: extdeps.languages.rust.compiler_phases.rustc_phase_classification_policy_digest,
+      comparison_epoch: "fixture-epoch" as std.types.NonEmptyStr
     },
-    invocation: "fixture-invocation" as NonEmptyStr,
-    position: PhaseBoardBaseline,
+    invocation: "fixture-invocation" as std.types.NonEmptyStr,
+    position: gunbc.self_host_compile_phase_frontier.PhaseBoardBaseline,
     previous_prefix_digest: none,
-    parse_evidence: ParseReached { evidence: parse },
+    parse_evidence: gunbc.self_host_compile_phase_frontier.ParseReached { evidence: parse },
     board: fold.board,
     raw_error_diagnostic_identities: [],
     unplaced_identities: fold.unplaced_identities,
@@ -564,7 +487,7 @@ fn duplicated_refusal_receipt() -> CompilePhaseFrontierReceipt {
     unadmitted_regressions: [],
     regression_repairs: [],
     reclassified_predecessor_board: none,
-    producer: PhaseBoardProducer {
+    producer: gunbc.self_host_compile_phase_frontier.PhaseBoardProducer {
       module_path: "test.claim.self_host_compile_phase_frontier_witness",
       function: "duplicated_refusal_receipt",
       entry: "fixture"
@@ -573,35 +496,35 @@ fn duplicated_refusal_receipt() -> CompilePhaseFrontierReceipt {
 }
 
 test fn a_receipt_whose_refused_population_repeats_a_path_is_refused_by_coherence() -> Bool {
-  !receipt_population_coherent(receipt: duplicated_refusal_receipt())
+  !gunbc.self_host_compile_phase_frontier.receipt_population_coherent(receipt: duplicated_refusal_receipt())
 }
 
-fn clean_refusal_receipt() -> CompilePhaseFrontierReceipt {
-  let parse = RustfmtParseObservation {
+fn clean_refusal_receipt() -> gunbc.self_host_compile_phase_frontier.CompilePhaseFrontierReceipt {
+  let parse = gunbc.instruments.emission_entry_instrument.RustfmtParseObservation {
     producer: "fixture-rustfmt",
     files_observed: 2,
     refused_files: ["src/a.rs", "src/b.rs"]
   }
-  let fold = phase_board_from_census_identities(parse_observation: parse, raw_identities: [])
-  seal_compile_phase_receipt(
+  let fold = gunbc.self_host_compile_phase_frontier.phase_board_from_census_identities(parse_observation: parse, raw_identities: [])
+  gunbc.self_host_compile_phase_frontier.seal_compile_phase_receipt(
     sequence: 0,
-    observed_at: "2026-08-31T00:00:00Z" as NonEmptyStr,
-    subject: CompilePhaseReceiptSubject {
-      source_revision: "1111111111111111111111111111111111111111" as CommitSha,
-      git_tree_object: floor_discovery_tree_id(object_id: GitSha1ObjectId { digest: Sha1Digest { hex: "2222222222222222222222222222222222222222" } }),
-      emitted_artifact_identity: sha256_digest(hex: "3333333333333333333333333333333333333333333333333333333333333333" as NonEmptyStr),
-      compiler_identity: sha256_digest(hex: "4444444444444444444444444444444444444444444444444444444444444444" as NonEmptyStr),
-      assembler_identity: sha256_digest(hex: "5555555555555555555555555555555555555555555555555555555555555555" as NonEmptyStr),
-      cargo_identity: "cargo fixture" as NonEmptyStr,
-      rustc_identity: "rustc fixture" as NonEmptyStr,
-      invocation: CompilePhaseInvocation { target: "fixture-target", target_selection: TargetDefaultedToHost, profile: "check/dev", features: [] },
-      classification_policy_digest: rustc_phase_classification_policy_digest,
-      comparison_epoch: "fixture-epoch" as NonEmptyStr
+    observed_at: "2026-08-31T00:00:00Z" as std.types.NonEmptyStr,
+    subject: gunbc.self_host_compile_phase_frontier.CompilePhaseReceiptSubject {
+      source_revision: "1111111111111111111111111111111111111111" as std.types.CommitSha,
+      git_tree_object: v2.workflow.floor_discovery.floor_discovery_tree_id(object_id: extdeps.git.object_store.GitSha1ObjectId { digest: std.content_hash.Sha1Digest { hex: "2222222222222222222222222222222222222222" } }),
+      emitted_artifact_identity: extdeps.crypto.hash.sha256_digest(hex: "3333333333333333333333333333333333333333333333333333333333333333" as std.types.NonEmptyStr),
+      compiler_identity: extdeps.crypto.hash.sha256_digest(hex: "4444444444444444444444444444444444444444444444444444444444444444" as std.types.NonEmptyStr),
+      assembler_identity: extdeps.crypto.hash.sha256_digest(hex: "5555555555555555555555555555555555555555555555555555555555555555" as std.types.NonEmptyStr),
+      cargo_identity: "cargo fixture" as std.types.NonEmptyStr,
+      rustc_identity: "rustc fixture" as std.types.NonEmptyStr,
+      invocation: gunbc.self_host_compile_phase_frontier.CompilePhaseInvocation { target: "fixture-target", target_selection: gunbc.self_host_compile_phase_frontier.TargetDefaultedToHost, profile: "check/dev", features: [] },
+      classification_policy_digest: extdeps.languages.rust.compiler_phases.rustc_phase_classification_policy_digest,
+      comparison_epoch: "fixture-epoch" as std.types.NonEmptyStr
     },
-    invocation: "fixture-invocation" as NonEmptyStr,
-    position: PhaseBoardBaseline,
+    invocation: "fixture-invocation" as std.types.NonEmptyStr,
+    position: gunbc.self_host_compile_phase_frontier.PhaseBoardBaseline,
     previous_prefix_digest: none,
-    parse_evidence: ParseReached { evidence: parse },
+    parse_evidence: gunbc.self_host_compile_phase_frontier.ParseReached { evidence: parse },
     board: fold.board,
     raw_error_diagnostic_identities: [],
     unplaced_identities: fold.unplaced_identities,
@@ -609,7 +532,7 @@ fn clean_refusal_receipt() -> CompilePhaseFrontierReceipt {
     unadmitted_regressions: [],
     regression_repairs: [],
     reclassified_predecessor_board: none,
-    producer: PhaseBoardProducer {
+    producer: gunbc.self_host_compile_phase_frontier.PhaseBoardProducer {
       module_path: "test.claim.self_host_compile_phase_frontier_witness",
       function: "clean_refusal_receipt",
       entry: "fixture"
@@ -618,31 +541,31 @@ fn clean_refusal_receipt() -> CompilePhaseFrontierReceipt {
 }
 
 test fn the_same_receipt_without_the_repeat_is_coherent() -> Bool {
-  receipt_population_coherent(receipt: clean_refusal_receipt())
+  gunbc.self_host_compile_phase_frontier.receipt_population_coherent(receipt: clean_refusal_receipt())
 }
 
-fn fixture_tree_at(hex: String) -> FloorDiscoveryTreeId {
-  floor_discovery_tree_id(object_id: GitSha1ObjectId { digest: Sha1Digest { hex: hex } })
+fn fixture_tree_at(hex: String) -> v2.workflow.floor_discovery.FloorDiscoveryTreeId {
+  v2.workflow.floor_discovery.floor_discovery_tree_id(object_id: extdeps.git.object_store.GitSha1ObjectId { digest: std.content_hash.Sha1Digest { hex: hex } })
 }
 
 fn fixture_receipt_tree_hex() -> String { "2222222222222222222222222222222222222222" }
 
 test fn a_receipt_naming_the_tree_under_judgment_covers_it() -> Bool {
-  match compile_phase_frontier_coverage(
+  match gunbc.self_host_compile_phase_frontier.compile_phase_frontier_coverage(
     series: [clean_refusal_receipt()],
     subject_tree: Present { value: fixture_tree_at(hex: fixture_receipt_tree_hex()) }
   ) {
-    FrontierCoversSubjectTree { latest: _ } => true
+    gunbc.self_host_compile_phase_frontier.FrontierCoversSubjectTree { latest: _ } => true
     _ => false
   }
 }
 
 test fn a_receipt_naming_a_different_tree_is_stale_against_the_tree_under_judgment() -> Bool {
-  match compile_phase_frontier_coverage(
+  match gunbc.self_host_compile_phase_frontier.compile_phase_frontier_coverage(
     series: [clean_refusal_receipt()],
     subject_tree: Present { value: fixture_tree_at(hex: "7777777777777777777777777777777777777777") }
   ) {
-    FrontierReceiptTreeStale { receipt_tree: r, subject_tree: s } =>
+    gunbc.self_host_compile_phase_frontier.FrontierReceiptTreeStale { receipt_tree: r, subject_tree: s } =>
       r == concat("sha1:", fixture_receipt_tree_hex())
         && s == "sha1:7777777777777777777777777777777777777777"
     _ => false
@@ -650,33 +573,33 @@ test fn a_receipt_naming_a_different_tree_is_stale_against_the_tree_under_judgme
 }
 
 test fn an_unobserved_tree_under_judgment_refuses_rather_than_covering() -> Bool {
-  match compile_phase_frontier_coverage(series: [clean_refusal_receipt()], subject_tree: none) {
-    FrontierCoverageRefused { reason: _ } => true
+  match gunbc.self_host_compile_phase_frontier.compile_phase_frontier_coverage(series: [clean_refusal_receipt()], subject_tree: none) {
+    gunbc.self_host_compile_phase_frontier.FrontierCoverageRefused { reason: _ } => true
     _ => false
   }
 }
 
 test fn an_incoherent_series_refuses_coverage_of_the_tree_it_names() -> Bool {
-  match compile_phase_frontier_coverage(
+  match gunbc.self_host_compile_phase_frontier.compile_phase_frontier_coverage(
     series: [duplicated_refusal_receipt()],
     subject_tree: Present { value: fixture_tree_at(hex: fixture_receipt_tree_hex()) }
   ) {
-    FrontierCoverageRefused { reason: _ } => true
+    gunbc.self_host_compile_phase_frontier.FrontierCoverageRefused { reason: _ } => true
     _ => false
   }
 }
 
 test fn an_empty_series_refuses_coverage_rather_than_reporting_none_needed() -> Bool {
-  match compile_phase_frontier_coverage(
+  match gunbc.self_host_compile_phase_frontier.compile_phase_frontier_coverage(
     series: [],
     subject_tree: Present { value: fixture_tree_at(hex: fixture_receipt_tree_hex()) }
   ) {
-    FrontierCoverageRefused { reason: _ } => true
+    gunbc.self_host_compile_phase_frontier.FrontierCoverageRefused { reason: _ } => true
     _ => false
   }
 }
 
 test fn the_persisted_standing_accessor_agrees_with_the_general_fold_on_the_named_series() -> Bool {
-  current_compile_phase_frontier_standing()
-    == compile_phase_frontier_standing(series: self_host_compile_phase_frontier_receipts)
+  gunbc.self_host_compile_phase_frontier.current_compile_phase_frontier_standing()
+    == gunbc.self_host_compile_phase_frontier.compile_phase_frontier_standing(series: gunbc.self_host_compile_phase_frontier.self_host_compile_phase_frontier_receipts)
 }

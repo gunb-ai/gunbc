@@ -1,44 +1,10 @@
 module v2.extdeps.languages.machine_code
 
-import std.types { List, Map }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.std.grammar {
-  StampClass,
-  StampBinding, FormalProduction, ParseGrammar, GrammarExpr, GrammarProduction, GrammarRoot, GrammarSchema, GrammarSchemaProbe, GrammarSchemaProbeBinding, ModeledGrammar, grammar_atom, grammar_empty_sync_tokens, grammar_formal_nonterminal, grammar_formal_terminal }
-import v2.std.compilers.lexing {
-  CharClassPattern,
-  LexPattern,
-  LexRule,
-  LexRuleSet,
-  LexRules,
-  LiteralPattern,
-  ModeledLexRules,
-  OneOrMorePattern,
-  TokenRule,
-  TriviaRule,
-  WhitespaceChar
-}
-import std.algebra { Empty, list_map, empty_map, map_insert }
-import std.optional { Absent, Present }
-import v2.std.machine { Byte }
-import v2.std.text { String }
-import v2.std.model_core {
-  EffectSemanticsDecl,
-  ModelCore,
-  PartialitySemanticsDecl,
-  PrimitiveFactBundle,
-  ModelCoreFactAxisEncoding,
-  ModelCoreFactAxisOverflowDisposition,
-  ModelCoreFactAxisSignedness,
-  ModelCoreFactAxisSurfaceSpelling,
-  ModelCoreFactAxisWidth
-}
-import v2.std.node { Atom, Conj, Edge, Authored, Node, Symbol, TypeNode, NotADeclaration }
 
 type Isa
-  = X86_64Isa { revision: Symbol }
-  | Aarch64Isa { revision: Symbol }
-  | RiscV64Isa { revision: Symbol }
+  = X86_64Isa { revision: v2.std.node.Symbol }
+  | Aarch64Isa { revision: v2.std.node.Symbol }
+  | RiscV64Isa { revision: v2.std.node.Symbol }
 
 type ByteOrder
   = LittleEndian
@@ -50,12 +16,12 @@ type InstructionLength
 
 type InstructionByteLimitRef {
   isa: Isa,
-  limit: Symbol
+  limit: v2.std.node.Symbol
 }
 
 type OperandFieldWidthRef {
   isa: Isa,
-  width: Symbol
+  width: v2.std.node.Symbol
 }
 
 type MachineIntKind
@@ -102,7 +68,7 @@ type RegisterClass
 
 type RegisterDeclaration {
   isa: Isa
-  name: Symbol
+  name: v2.std.node.Symbol
   class: RegisterClass
 }
 
@@ -134,24 +100,24 @@ type Operand
   | MemoryOperand { mode: AddressingMode }
 
 type ByteSequence {
-  bytes: List<Byte>
+  bytes: std.types.List<std.bit.Byte>
 }
 
 type InstructionProductionRef {
   isa: Isa
-  opcode: Symbol
+  opcode: v2.std.node.Symbol
 }
 
 type RegisterOperandSlotRef {
-  slot: Symbol
+  slot: v2.std.node.Symbol
 }
 
 type ImmediateOperandSlotRef {
-  slot: Symbol
+  slot: v2.std.node.Symbol
 }
 
 type MemoryOperandSlotRef {
-  slot: Symbol
+  slot: v2.std.node.Symbol
 }
 
 type ImmediateOperandTarget
@@ -167,14 +133,14 @@ type ImmediateOperandConstraint {
 
 type MemoryOperandConstraint
   = AbsoluteAddressSlot { displacement_width: OperandFieldWidthRef }
-  | RegisterIndirectSlot { allowed_bases: List<RegisterRef> }
+  | RegisterIndirectSlot { allowed_bases: std.types.List<RegisterRef> }
   | BaseDisplacementSlot {
-      allowed_bases: List<RegisterRef>,
+      allowed_bases: std.types.List<RegisterRef>,
       displacement_width: OperandFieldWidthRef
     }
   | BaseIndexScaleSlot {
-      allowed_bases: List<RegisterRef>,
-      allowed_indexes: List<RegisterRef>,
+      allowed_bases: std.types.List<RegisterRef>,
+      allowed_indexes: std.types.List<RegisterRef>,
       scale: IndexScale,
       displacement_width: OperandFieldWidthRef
     }
@@ -183,7 +149,7 @@ type MemoryOperandConstraint
 type InstructionOperandSlot
   = RegisterInstructionSlot {
       name: RegisterOperandSlotRef,
-      allowed_registers: List<RegisterRef>
+      allowed_registers: std.types.List<RegisterRef>
     }
   | ImmediateInstructionSlot {
       name: ImmediateOperandSlotRef,
@@ -196,7 +162,7 @@ type InstructionOperandSlot
 
 type InstructionProduction {
   reference: InstructionProductionRef
-  slots: List<InstructionOperandSlot>
+  slots: std.types.List<InstructionOperandSlot>
 }
 
 type OperandBinding
@@ -215,7 +181,7 @@ type OperandBinding
 
 type DecodedInstruction {
   production: InstructionProductionRef
-  operands: List<OperandBinding>
+  operands: std.types.List<OperandBinding>
 }
 
 type MachineFidelityFeature
@@ -243,11 +209,11 @@ type FlagWriteDisposition
   | WritesPredicateRegister
 
 type MachineIntegerPrimitiveFacts {
-  surface_spelling: Symbol
+  surface_spelling: v2.std.node.Symbol
   kind: MachineIntKind
   width: MachineIntWidth
   overflow_release: MachineIntegerOverflowBehavior
-  std_projection: Symbol
+  std_projection: v2.std.node.Symbol
 }
 data mc_facts_int8: MachineIntegerPrimitiveFacts = MachineIntegerPrimitiveFacts {
   surface_spelling: ^mc_surface_spelling_int8,
@@ -297,7 +263,7 @@ data mc_facts_uint64: MachineIntegerPrimitiveFacts = MachineIntegerPrimitiveFact
   std_projection: ^mc_std_projection_uint64,
 }
 
-data mc_integer_facts_catalog: List<MachineIntegerPrimitiveFacts> = [
+data mc_integer_facts_catalog: std.types.List<MachineIntegerPrimitiveFacts> = [
   mc_facts_int8,
   mc_facts_uint8,
   mc_facts_int32,
@@ -306,22 +272,22 @@ data mc_integer_facts_catalog: List<MachineIntegerPrimitiveFacts> = [
   mc_facts_uint64,
 ]
 
-fn mc_inhabitant_atom(id: Symbol) -> Node {
-  Node {
-    kind: TypeNode { connective: Atom { identity: id } },
+fn mc_inhabitant_atom(id: v2.std.node.Symbol) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: id } },
     children: [],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn mc_int_kind_node(kind: MachineIntKind) -> Node {
+fn mc_int_kind_node(kind: MachineIntKind) -> v2.std.node.Node {
   match kind {
     Signed => mc_inhabitant_atom(id: ^mc_tag_signed)
     Unsigned => mc_inhabitant_atom(id: ^mc_tag_unsigned)
   }
 }
 
-fn mc_int_width_node(width: MachineIntWidth) -> Node {
+fn mc_int_width_node(width: MachineIntWidth) -> v2.std.node.Node {
   match width {
     Bits8 => mc_inhabitant_atom(id: ^mc_tag_bits8)
     Bits16 => mc_inhabitant_atom(id: ^mc_tag_bits16)
@@ -331,7 +297,7 @@ fn mc_int_width_node(width: MachineIntWidth) -> Node {
   }
 }
 
-fn mc_overflow_node(overflow: MachineIntegerOverflowBehavior) -> Node {
+fn mc_overflow_node(overflow: MachineIntegerOverflowBehavior) -> v2.std.node.Node {
   match overflow {
     WrapModuloWidth => mc_inhabitant_atom(id: ^mc_tag_wrap_modulo)
     TrapOnOverflow => mc_inhabitant_atom(id: ^mc_tag_trap_on_overflow)
@@ -339,105 +305,105 @@ fn mc_overflow_node(overflow: MachineIntegerOverflowBehavior) -> Node {
   }
 }
 
-fn mc_integer_facts_node(facts: MachineIntegerPrimitiveFacts) -> Node {
-  Node {
-    kind: TypeNode { connective: Conj },
+fn mc_integer_facts_node(facts: MachineIntegerPrimitiveFacts) -> v2.std.node.Node {
+  v2.std.node.Node {
+    kind: v2.std.node.TypeNode { connective: v2.std.node.Conj },
     children: [
-      Edge {
-        label: Authored { name: discriminant(v: ModelCoreFactAxisSurfaceSpelling {}) },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: discriminant(v: v2.std.model_core.ModelCoreFactAxisSurfaceSpelling {}) },
         target: mc_inhabitant_atom(id: facts.surface_spelling),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Authored { name: discriminant(v: ModelCoreFactAxisSignedness {}) },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: discriminant(v: v2.std.model_core.ModelCoreFactAxisSignedness {}) },
         target: mc_int_kind_node(kind: facts.kind),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Authored { name: discriminant(v: ModelCoreFactAxisWidth {}) },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: discriminant(v: v2.std.model_core.ModelCoreFactAxisWidth {}) },
         target: mc_int_width_node(width: facts.width),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Authored { name: discriminant(v: ModelCoreFactAxisOverflowDisposition {}) },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: discriminant(v: v2.std.model_core.ModelCoreFactAxisOverflowDisposition {}) },
         target: mc_overflow_node(overflow: facts.overflow_release),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Authored { name: discriminant(v: ModelCoreFactAxisEncoding {}) },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: discriminant(v: v2.std.model_core.ModelCoreFactAxisEncoding {}) },
         target: mc_inhabitant_atom(id: ^mc_repr_twos_complement),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       },
-      Edge {
-        label: Authored { name: ^mc_facts_field_std_projection },
+      v2.std.node.Edge {
+        label: v2.std.node.Authored { name: ^mc_facts_field_std_projection },
         target: mc_inhabitant_atom(id: facts.std_projection),
-        declaration: NotADeclaration
+        declaration: v2.std.node.NotADeclaration
       }
     ],
-    occurrence_id: OccurrenceSynthetic
+    occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 }
 
-fn mc_integer_spec_facts(facts: MachineIntegerPrimitiveFacts) -> Map<Symbol, Node> {
-  map_insert(
-    map_insert(
-      map_insert(
-        map_insert(
-          map_insert(
-            empty_map(),
-            discriminant(v: ModelCoreFactAxisSurfaceSpelling {}),
+fn mc_integer_spec_facts(facts: MachineIntegerPrimitiveFacts) -> std.types.Map<v2.std.node.Symbol, v2.std.node.Node> {
+  std.algebra.map_insert(
+    std.algebra.map_insert(
+      std.algebra.map_insert(
+        std.algebra.map_insert(
+          std.algebra.map_insert(
+            std.algebra.empty_map(),
+            discriminant(v: v2.std.model_core.ModelCoreFactAxisSurfaceSpelling {}),
             mc_inhabitant_atom(id: facts.surface_spelling)
           ),
-          discriminant(v: ModelCoreFactAxisWidth {}),
+          discriminant(v: v2.std.model_core.ModelCoreFactAxisWidth {}),
           mc_int_width_node(width: facts.width)
         ),
-        discriminant(v: ModelCoreFactAxisSignedness {}),
+        discriminant(v: v2.std.model_core.ModelCoreFactAxisSignedness {}),
         mc_int_kind_node(kind: facts.kind)
       ),
-      discriminant(v: ModelCoreFactAxisEncoding {}),
+      discriminant(v: v2.std.model_core.ModelCoreFactAxisEncoding {}),
       mc_inhabitant_atom(id: ^mc_repr_twos_complement)
     ),
-    discriminant(v: ModelCoreFactAxisOverflowDisposition {}),
+    discriminant(v: v2.std.model_core.ModelCoreFactAxisOverflowDisposition {}),
     mc_overflow_node(overflow: facts.overflow_release)
   )
 }
 
-fn mc_primitive_bundle_from_integer_facts(facts: MachineIntegerPrimitiveFacts) -> PrimitiveFactBundle {
-  PrimitiveFactBundle {
+fn mc_primitive_bundle_from_integer_facts(facts: MachineIntegerPrimitiveFacts) -> v2.std.model_core.PrimitiveFactBundle {
+  v2.std.model_core.PrimitiveFactBundle {
     substrate_carrier: mc_integer_facts_node(facts: facts),
     spec_facts: mc_integer_spec_facts(facts: facts)
   }
 }
 
-fn mc_primitive_bundles_from_integer_catalog() -> List<PrimitiveFactBundle> {
-  list_map(xs: mc_integer_facts_catalog, f: fn(facts) {
+fn mc_primitive_bundles_from_integer_catalog() -> std.types.List<v2.std.model_core.PrimitiveFactBundle> {
+  std.algebra.list_map(xs: mc_integer_facts_catalog, f: fn(facts) {
     mc_primitive_bundle_from_integer_facts(facts: facts)
   })
 }
 
-fn machine_code_model_core() -> ModelCore {
-  ModelCore {
+fn machine_code_model_core() -> v2.std.model_core.ModelCore {
+  v2.std.model_core.ModelCore {
     primitives: mc_primitive_bundles_from_integer_catalog(),
     inhabitance: [],
     laws: [],
-    effects: EffectSemanticsDecl { operations: [] },
-    partiality: PartialitySemanticsDecl { operations: [] }
+    effects: v2.std.model_core.EffectSemanticsDecl { operations: [] },
+    partiality: v2.std.model_core.PartialitySemanticsDecl { operations: [] }
   }
 }
-fn machine_code_lex_token(token_class: Symbol, pattern: LexPattern) -> LexRule {
-  TokenRule { token_class: token_class, pattern: pattern }
+fn machine_code_lex_token(token_class: v2.std.node.Symbol, pattern: v2.std.compilers.lexing.LexPattern) -> v2.std.compilers.lexing.LexRule {
+  v2.std.compilers.lexing.TokenRule { token_class: token_class, pattern: pattern }
 }
 
-fn machine_code_grammar_terminal(token_class: Symbol) -> GrammarExpr {
-  Terminal { token_class: token_class, stamp: StampClass }
+fn machine_code_grammar_terminal(token_class: v2.std.node.Symbol) -> v2.std.grammar.GrammarExpr {
+  Terminal { token_class: token_class, stamp: v2.std.grammar.StampClass }
 }
 
-fn machine_code_lex(token_class: Symbol, spelling: String) -> LexRules {
-  ModeledLexRules {
-    root: LexRuleSet {
+fn machine_code_lex(token_class: v2.std.node.Symbol, spelling: String) -> v2.std.compilers.lexing.LexRules {
+  v2.std.compilers.lexing.ModeledLexRules {
+    root: v2.std.compilers.lexing.LexRuleSet {
       rules: [
-        TriviaRule { pattern: OneOrMorePattern { element: CharClassPattern { class: WhitespaceChar } } },
-        machine_code_lex_token(token_class: token_class, pattern: LiteralPattern { text: spelling })
+        v2.std.compilers.lexing.TriviaRule { pattern: v2.std.compilers.lexing.OneOrMorePattern { element: v2.std.compilers.lexing.CharClassPattern { class: v2.std.compilers.lexing.WhitespaceChar } } },
+        machine_code_lex_token(token_class: token_class, pattern: v2.std.compilers.lexing.LiteralPattern { text: spelling })
       ],
       modes: []
     }
@@ -445,36 +411,36 @@ fn machine_code_lex(token_class: Symbol, spelling: String) -> LexRules {
 }
 
 fn machine_code_grammar(
-  production_name: Symbol,
-  token_class: Symbol,
-  emitted_identity: Symbol
-) -> ParseGrammar {
-  let start = GrammarProduction {
+  production_name: v2.std.node.Symbol,
+  token_class: v2.std.node.Symbol,
+  emitted_identity: v2.std.node.Symbol
+) -> v2.std.grammar.ParseGrammar {
+  let start = v2.std.grammar.GrammarProduction {
     name: production_name,
     expression: machine_code_grammar_terminal(token_class: token_class),
-    emitted: grammar_atom(identity: emitted_identity)
+    emitted: v2.std.grammar.grammar_atom(identity: emitted_identity)
   }
-  ModeledGrammar {
-    root: GrammarRoot {
+  v2.std.grammar.ModeledGrammar {
+    root: v2.std.grammar.GrammarRoot {
       start: production_name,
       productions: [start],
-      sync_tokens: grammar_empty_sync_tokens()
+      sync_tokens: v2.std.grammar.grammar_empty_sync_tokens()
     }
   }
 }
 
-fn machine_code_formal_production(production_name: Symbol, token_class: Symbol) -> FormalProduction {
-  FormalProduction {
-    lhs: grammar_formal_nonterminal(identity: production_name),
-    rhs: [grammar_formal_terminal(identity: token_class)]
+fn machine_code_formal_production(production_name: v2.std.node.Symbol, token_class: v2.std.node.Symbol) -> v2.std.grammar.FormalProduction {
+  v2.std.grammar.FormalProduction {
+    lhs: v2.std.grammar.grammar_formal_nonterminal(identity: production_name),
+    rhs: [v2.std.grammar.grammar_formal_terminal(identity: token_class)]
   }
 }
 
-fn machine_code_x86_64_lex() -> LexRules {
+fn machine_code_x86_64_lex() -> v2.std.compilers.lexing.LexRules {
   machine_code_lex(token_class: ^machine_code_token_x86_64_nop, spelling: "nop")
 }
 
-fn machine_code_x86_64_grammar() -> ParseGrammar {
+fn machine_code_x86_64_grammar() -> v2.std.grammar.ParseGrammar {
   machine_code_grammar(
     production_name: ^machine_code_production_x86_64_nop,
     token_class: ^machine_code_token_x86_64_nop,
@@ -482,32 +448,32 @@ fn machine_code_x86_64_grammar() -> ParseGrammar {
   )
 }
 
-fn machine_code_x86_64_ingest_grammar_schema() -> GrammarSchema {
-  GrammarSchema {
+fn machine_code_x86_64_ingest_grammar_schema() -> v2.std.grammar.GrammarSchema {
+  v2.std.grammar.GrammarSchema {
     lex: machine_code_x86_64_lex(),
     grammar: machine_code_x86_64_grammar()
   }
 }
 
-fn machine_code_x86_64_ingest_grammar_probe() -> GrammarSchemaProbeBinding {
-  GrammarSchemaProbeBinding {
+fn machine_code_x86_64_ingest_grammar_probe() -> v2.std.grammar.GrammarSchemaProbeBinding {
+  v2.std.grammar.GrammarSchemaProbeBinding {
     schema: machine_code_x86_64_ingest_grammar_schema(),
-    probe: GrammarSchemaProbe {
+    probe: v2.std.grammar.GrammarSchemaProbe {
       fixture: "nop",
       production: machine_code_formal_production(
         production_name: ^machine_code_production_x86_64_nop,
         token_class: ^machine_code_token_x86_64_nop
       ),
-      expected_parse_surface: grammar_atom(identity: ^machine_code_surface_x86_64_nop_instruction)
+      expected_parse_surface: v2.std.grammar.grammar_atom(identity: ^machine_code_surface_x86_64_nop_instruction)
     }
   }
 }
 
-fn machine_code_aarch64_lex() -> LexRules {
+fn machine_code_aarch64_lex() -> v2.std.compilers.lexing.LexRules {
   machine_code_lex(token_class: ^machine_code_token_aarch64_nop, spelling: "nop")
 }
 
-fn machine_code_aarch64_grammar() -> ParseGrammar {
+fn machine_code_aarch64_grammar() -> v2.std.grammar.ParseGrammar {
   machine_code_grammar(
     production_name: ^machine_code_production_aarch64_nop,
     token_class: ^machine_code_token_aarch64_nop,
@@ -515,32 +481,32 @@ fn machine_code_aarch64_grammar() -> ParseGrammar {
   )
 }
 
-fn machine_code_aarch64_ingest_grammar_schema() -> GrammarSchema {
-  GrammarSchema {
+fn machine_code_aarch64_ingest_grammar_schema() -> v2.std.grammar.GrammarSchema {
+  v2.std.grammar.GrammarSchema {
     lex: machine_code_aarch64_lex(),
     grammar: machine_code_aarch64_grammar()
   }
 }
 
-fn machine_code_aarch64_ingest_grammar_probe() -> GrammarSchemaProbeBinding {
-  GrammarSchemaProbeBinding {
+fn machine_code_aarch64_ingest_grammar_probe() -> v2.std.grammar.GrammarSchemaProbeBinding {
+  v2.std.grammar.GrammarSchemaProbeBinding {
     schema: machine_code_aarch64_ingest_grammar_schema(),
-    probe: GrammarSchemaProbe {
+    probe: v2.std.grammar.GrammarSchemaProbe {
       fixture: "nop",
       production: machine_code_formal_production(
         production_name: ^machine_code_production_aarch64_nop,
         token_class: ^machine_code_token_aarch64_nop
       ),
-      expected_parse_surface: grammar_atom(identity: ^machine_code_surface_aarch64_nop_instruction)
+      expected_parse_surface: v2.std.grammar.grammar_atom(identity: ^machine_code_surface_aarch64_nop_instruction)
     }
   }
 }
 
-fn machine_code_riscv64_lex() -> LexRules {
+fn machine_code_riscv64_lex() -> v2.std.compilers.lexing.LexRules {
   machine_code_lex(token_class: ^machine_code_token_riscv64_nop, spelling: "nop")
 }
 
-fn machine_code_riscv64_grammar() -> ParseGrammar {
+fn machine_code_riscv64_grammar() -> v2.std.grammar.ParseGrammar {
   machine_code_grammar(
     production_name: ^machine_code_production_riscv64_nop,
     token_class: ^machine_code_token_riscv64_nop,
@@ -548,23 +514,23 @@ fn machine_code_riscv64_grammar() -> ParseGrammar {
   )
 }
 
-fn machine_code_riscv64_ingest_grammar_schema() -> GrammarSchema {
-  GrammarSchema {
+fn machine_code_riscv64_ingest_grammar_schema() -> v2.std.grammar.GrammarSchema {
+  v2.std.grammar.GrammarSchema {
     lex: machine_code_riscv64_lex(),
     grammar: machine_code_riscv64_grammar()
   }
 }
 
-fn machine_code_riscv64_ingest_grammar_probe() -> GrammarSchemaProbeBinding {
-  GrammarSchemaProbeBinding {
+fn machine_code_riscv64_ingest_grammar_probe() -> v2.std.grammar.GrammarSchemaProbeBinding {
+  v2.std.grammar.GrammarSchemaProbeBinding {
     schema: machine_code_riscv64_ingest_grammar_schema(),
-    probe: GrammarSchemaProbe {
+    probe: v2.std.grammar.GrammarSchemaProbe {
       fixture: "nop",
       production: machine_code_formal_production(
         production_name: ^machine_code_production_riscv64_nop,
         token_class: ^machine_code_token_riscv64_nop
       ),
-      expected_parse_surface: grammar_atom(identity: ^machine_code_surface_riscv64_nop_instruction)
+      expected_parse_surface: v2.std.grammar.grammar_atom(identity: ^machine_code_surface_riscv64_nop_instruction)
     }
   }
 }

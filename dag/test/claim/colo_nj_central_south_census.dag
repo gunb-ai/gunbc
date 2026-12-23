@@ -1,87 +1,61 @@
 module test.claim.colo_nj_central_south_census
 
-import std.types { Bool, Int }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.colo.types {
-  CabinetDensityClaim, RetailGrainStanding,
-  RetailRateStanding, RatesPublished, RatesQuoteOnly,
-  CoolingMedium, AirCooling, LiquidCooling,
-  density_claim_figures,
-}
-import test.claim.colo_cabinet_density_witness {
-  covered_by_floor, outside_maximum, bounds_above, medium_absent, has_figure_for,
-  unread_density_is_silent, standing_is_verbatim, grain_offers_single_cabinet,
-}
-import extdeps.colo.njfx { njfx_wall_density, njfx_wall_retail_grain, njfx_wall_retail_rates }
-import extdeps.colo.digital_fortress {
-  digital_fortress_piscataway_density, digital_fortress_piscataway_retail_grain,
-  digital_fortress_retail_rates,
-}
-import extdeps.colo.databank { databank_ewr2_density, databank_ewr2_retail_grain }
-import extdeps.colo.digital_realty {
-  digital_realty_ewr11_density, digital_realty_ewr12_density,
-  digital_realty_ewr12_retail_grain, digital_realty_ewr11_retail_grain,
-}
-import extdeps.colo.qts { qts_piscataway_density, qts_piscataway_retail_grain }
-import extdeps.colo.three_sixty_five {
-  three_sixty_five_bridgewater_density, three_sixty_five_bridgewater_retail_grain,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn w_a_capability_floor_supports_from_below_and_never_bounds_above() -> Bool {
-  covered_by_floor(d: databank_ewr2_density, requested: AirCooling, required: 10000)
-    && covered_by_floor(d: databank_ewr2_density, requested: AirCooling, required: 9999)
-    && !outside_maximum(d: databank_ewr2_density, requested: AirCooling, required: 10001)
-    && !bounds_above(d: databank_ewr2_density, requested: AirCooling)
-    && standing_is_verbatim(d: databank_ewr2_density, requested: AirCooling, required: 10000)
+  test.claim.colo_cabinet_density_witness.covered_by_floor(d: extdeps.colo.databank.databank_ewr2_density, requested: extdeps.colo.types.AirCooling, required: 10000)
+    && test.claim.colo_cabinet_density_witness.covered_by_floor(d: extdeps.colo.databank.databank_ewr2_density, requested: extdeps.colo.types.AirCooling, required: 9999)
+    && !test.claim.colo_cabinet_density_witness.outside_maximum(d: extdeps.colo.databank.databank_ewr2_density, requested: extdeps.colo.types.AirCooling, required: 10001)
+    && !test.claim.colo_cabinet_density_witness.bounds_above(d: extdeps.colo.databank.databank_ewr2_density, requested: extdeps.colo.types.AirCooling)
+    && test.claim.colo_cabinet_density_witness.standing_is_verbatim(d: extdeps.colo.databank.databank_ewr2_density, requested: extdeps.colo.types.AirCooling, required: 10000)
 }
 
 test fn w_an_unlabelled_figure_is_inventoried_but_unscreenable() -> Bool {
-  medium_absent(d: njfx_wall_density, requested: AirCooling, required: 16001)
-    && medium_absent(d: njfx_wall_density, requested: LiquidCooling, required: 2000)
-    && !has_figure_for(d: njfx_wall_density, requested: AirCooling)
-    && !has_figure_for(d: digital_fortress_piscataway_density, requested: AirCooling)
-    && density_claim_figures(d: njfx_wall_density).length() == 1
-    && density_claim_figures(d: digital_fortress_piscataway_density).length() == 1
+  test.claim.colo_cabinet_density_witness.medium_absent(d: extdeps.colo.njfx.njfx_wall_density, requested: extdeps.colo.types.AirCooling, required: 16001)
+    && test.claim.colo_cabinet_density_witness.medium_absent(d: extdeps.colo.njfx.njfx_wall_density, requested: extdeps.colo.types.LiquidCooling, required: 2000)
+    && !test.claim.colo_cabinet_density_witness.has_figure_for(d: extdeps.colo.njfx.njfx_wall_density, requested: extdeps.colo.types.AirCooling)
+    && !test.claim.colo_cabinet_density_witness.has_figure_for(d: extdeps.colo.digital_fortress.digital_fortress_piscataway_density, requested: extdeps.colo.types.AirCooling)
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.njfx.njfx_wall_density).length() == 1
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.digital_fortress.digital_fortress_piscataway_density).length() == 1
 }
 
 test fn w_facility_megawatts_never_become_cabinet_watts() -> Bool {
-  unread_density_is_silent(d: qts_piscataway_density)
-    && unread_density_is_silent(d: digital_realty_ewr11_density)
-    && unread_density_is_silent(d: digital_realty_ewr12_density)
-    && unread_density_is_silent(d: three_sixty_five_bridgewater_density)
-    && density_claim_figures(d: qts_piscataway_density).length() == 0
+  test.claim.colo_cabinet_density_witness.unread_density_is_silent(d: extdeps.colo.qts.qts_piscataway_density)
+    && test.claim.colo_cabinet_density_witness.unread_density_is_silent(d: extdeps.colo.digital_realty.digital_realty_ewr11_density)
+    && test.claim.colo_cabinet_density_witness.unread_density_is_silent(d: extdeps.colo.digital_realty.digital_realty_ewr12_density)
+    && test.claim.colo_cabinet_density_witness.unread_density_is_silent(d: extdeps.colo.three_sixty_five.three_sixty_five_bridgewater_density)
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.qts.qts_piscataway_density).length() == 0
 }
 
 test fn w_a_cabinet_count_is_not_a_retail_offer() -> Bool {
-  !grain_offers_single_cabinet(g: three_sixty_five_bridgewater_retail_grain)
-    && unread_density_is_silent(d: three_sixty_five_bridgewater_density)
+  !test.claim.colo_cabinet_density_witness.grain_offers_single_cabinet(g: extdeps.colo.three_sixty_five.three_sixty_five_bridgewater_retail_grain)
+    && test.claim.colo_cabinet_density_witness.unread_density_is_silent(d: extdeps.colo.three_sixty_five.three_sixty_five_bridgewater_density)
 }
 
 test fn w_grain_does_not_propagate_across_a_campus() -> Bool {
-  grain_offers_single_cabinet(g: digital_realty_ewr12_retail_grain)
-    && !grain_offers_single_cabinet(g: digital_realty_ewr11_retail_grain)
+  test.claim.colo_cabinet_density_witness.grain_offers_single_cabinet(g: extdeps.colo.digital_realty.digital_realty_ewr12_retail_grain)
+    && !test.claim.colo_cabinet_density_witness.grain_offers_single_cabinet(g: extdeps.colo.digital_realty.digital_realty_ewr11_retail_grain)
 }
 
 test fn w_density_read_does_not_imply_grain_read() -> Bool {
-  density_claim_figures(d: njfx_wall_density).length() == 1
-    && !grain_offers_single_cabinet(g: njfx_wall_retail_grain)
-    && grain_offers_single_cabinet(g: digital_fortress_piscataway_retail_grain)
-    && grain_offers_single_cabinet(g: databank_ewr2_retail_grain)
-    && !grain_offers_single_cabinet(g: qts_piscataway_retail_grain)
+  extdeps.colo.types.density_claim_figures(d: extdeps.colo.njfx.njfx_wall_density).length() == 1
+    && !test.claim.colo_cabinet_density_witness.grain_offers_single_cabinet(g: extdeps.colo.njfx.njfx_wall_retail_grain)
+    && test.claim.colo_cabinet_density_witness.grain_offers_single_cabinet(g: extdeps.colo.digital_fortress.digital_fortress_piscataway_retail_grain)
+    && test.claim.colo_cabinet_density_witness.grain_offers_single_cabinet(g: extdeps.colo.databank.databank_ewr2_retail_grain)
+    && !test.claim.colo_cabinet_density_witness.grain_offers_single_cabinet(g: extdeps.colo.qts.qts_piscataway_retail_grain)
 }
 
-fn rate_is_quote_only(r: RetailRateStanding) -> Bool {
+fn rate_is_quote_only(r: extdeps.colo.types.RetailRateStanding) -> Bool {
   match r {
-    RatesPublished { plans_note: _ } => false
-    RatesQuoteOnly { contact_route: _, obligation: _ } => true
+    extdeps.colo.types.RatesPublished { plans_note: _ } => false
+    extdeps.colo.types.RatesQuoteOnly { contact_route: _, obligation: _ } => true
   }
 }
 
 test fn w_a_read_density_is_not_a_priced_cabinet() -> Bool {
-  rate_is_quote_only(r: njfx_wall_retail_rates)
-    && rate_is_quote_only(r: digital_fortress_retail_rates)
-    && density_claim_figures(d: njfx_wall_density).length() == 1
-    && density_claim_figures(d: digital_fortress_piscataway_density).length() == 1
+  rate_is_quote_only(r: extdeps.colo.njfx.njfx_wall_retail_rates)
+    && rate_is_quote_only(r: extdeps.colo.digital_fortress.digital_fortress_retail_rates)
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.njfx.njfx_wall_density).length() == 1
+    && extdeps.colo.types.density_claim_figures(d: extdeps.colo.digital_fortress.digital_fortress_piscataway_density).length() == 1
 }

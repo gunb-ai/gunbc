@@ -1,38 +1,13 @@
 module test.claim.toolchain_home_standing_witness
 
-import std.types { Bool, List, String }
-import extdeps.github.actions {
-  Workflow, Job, Step, RunStep, UsesStep,
-  SelfHosted, HostedRunner, UbuntuLatest, RunsOnExpression
-}
-import gunbc.action_use_admission { checkout_action, setup_rust_action }
-import extdeps.languages.yaml.types { yaml_string, kv }
-import gunbc.toolchain_home_standing {
-  ToolchainHomeClassification,
-  ToolchainHomeClassified, ToolchainHomeUnclassified,
-  PrivateMutableHome, ImmutableToolchain,
-  ToolchainInstalledIntoSharedHome,
-  ToolchainHomeIsolatedWithoutInstall,
-  ToolchainHomeRunnerKindUndecidable,
-  classify_job_toolchain_home,
-  admit_workflow_toolchain_homes,
-  WorkflowToolchainHomesAdmitted,
-  WorkflowToolchainHomeRefused,
-}
-import gunbc.toolchain_workflow_steps { toolchain_home_isolation_step }
-import gunbc.witness.witness_floor_workflow { witness_floor_workflow }
-import gunbc.fleet.fleet_converge_workflow { fleet_converge_workflow_of }
-import v2.std.diagnostic { Accepted, Rejected }
-import std.optional { Present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fixture_checkout_step() -> Step {
-  UsesStep {
-    name: Present { value: "Checkout" },
+fn fixture_checkout_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: std.optional.Present { value: "Checkout" },
     id: none,
-    uses: checkout_action,
+    uses: gunbc.action_use_admission.checkout_action,
     with: none,
     env: none,
     if_condition: none,
@@ -41,11 +16,11 @@ fn fixture_checkout_step() -> Step {
   }
 }
 
-fn fixture_install_step() -> Step {
-  UsesStep {
-    name: Present { value: "Install Rust toolchain" },
+fn fixture_install_step() -> extdeps.github.actions.Step {
+  extdeps.github.actions.UsesStep {
+    name: std.optional.Present { value: "Install Rust toolchain" },
     id: none,
-    uses: setup_rust_action,
+    uses: gunbc.action_use_admission.setup_rust_action,
     with: none,
     env: none,
     if_condition: none,
@@ -54,11 +29,11 @@ fn fixture_install_step() -> Step {
   }
 }
 
-fn fixture_job(job_id: String, steps: List<Step>) -> Job {
-  Job {
+fn fixture_job(job_id: String, steps: std.types.List<extdeps.github.actions.Step>) -> extdeps.github.actions.Job {
+  extdeps.github.actions.Job {
     id: job_id,
     name: none,
-    runner: SelfHosted { labels: ["self-hosted", "linux", "arm64"] },
+    runner: extdeps.github.actions.SelfHosted { labels: ["self-hosted", "linux", "arm64"] },
     environment: none,
     steps: steps,
     needs: [],
@@ -72,58 +47,58 @@ fn fixture_job(job_id: String, steps: List<Step>) -> Job {
   }
 }
 
-fn classification_is(c: ToolchainHomeClassification, standing_is_private: Bool) -> Bool {
+fn classification_is(c: gunbc.toolchain_home_standing.ToolchainHomeClassification, standing_is_private: Bool) -> Bool {
   match c {
-    ToolchainHomeClassified { job_id: _, standing: s } =>
+    gunbc.toolchain_home_standing.ToolchainHomeClassified { job_id: _, standing: s } =>
       match s {
-        PrivateMutableHome => standing_is_private
-        ImmutableToolchain => !standing_is_private
+        gunbc.toolchain_home_standing.PrivateMutableHome => standing_is_private
+        gunbc.toolchain_home_standing.ImmutableToolchain => !standing_is_private
       }
-    ToolchainHomeUnclassified { job_id: _, refusal: _ } => false
+    gunbc.toolchain_home_standing.ToolchainHomeUnclassified { job_id: _, refusal: _ } => false
   }
 }
 
 test fn a_self_hosted_install_into_the_shared_home_is_unclassified() -> Bool {
-  match classify_job_toolchain_home(job: fixture_job(
+  match gunbc.toolchain_home_standing.classify_job_toolchain_home(job: fixture_job(
     job_id: "admit",
     steps: [fixture_checkout_step(), fixture_install_step()]
   )) {
-    ToolchainHomeClassified { job_id: _, standing: _ } => false
-    ToolchainHomeUnclassified { job_id: id, refusal: r } =>
+    gunbc.toolchain_home_standing.ToolchainHomeClassified { job_id: _, standing: _ } => false
+    gunbc.toolchain_home_standing.ToolchainHomeUnclassified { job_id: id, refusal: r } =>
       id == "admit" && match r {
-        ToolchainInstalledIntoSharedHome => true
-        ToolchainHomeIsolatedWithoutInstall => false
-        ToolchainHomeRunnerKindUndecidable => false
+        gunbc.toolchain_home_standing.ToolchainInstalledIntoSharedHome => true
+        gunbc.toolchain_home_standing.ToolchainHomeIsolatedWithoutInstall => false
+        gunbc.toolchain_home_standing.ToolchainHomeRunnerKindUndecidable => false
       }
   }
 }
 
 test fn a_self_hosted_install_behind_isolation_is_private_mutable_home() -> Bool {
-  match toolchain_home_isolation_step() {
-    Accepted { value: iso, diagnostics: _ } => classification_is(
-      c: classify_job_toolchain_home(job: fixture_job(
+  match gunbc.toolchain_workflow_steps.toolchain_home_isolation_step() {
+    v2.std.diagnostic.Accepted { value: iso, diagnostics: _ } => classification_is(
+      c: gunbc.toolchain_home_standing.classify_job_toolchain_home(job: fixture_job(
         job_id: "admit",
         steps: [fixture_checkout_step(), iso, fixture_install_step()]
       )),
       standing_is_private: true
     )
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn isolation_after_the_install_does_not_classify() -> Bool {
-  match toolchain_home_isolation_step() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: iso, diagnostics: _ } => match classify_job_toolchain_home(job: fixture_job(
+  match gunbc.toolchain_workflow_steps.toolchain_home_isolation_step() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: iso, diagnostics: _ } => match gunbc.toolchain_home_standing.classify_job_toolchain_home(job: fixture_job(
     job_id: "admit",
     steps: [fixture_checkout_step(), fixture_install_step(), iso]
   )) {
-    ToolchainHomeClassified { job_id: _, standing: _ } => false
-    ToolchainHomeUnclassified { job_id: _, refusal: r } =>
+    gunbc.toolchain_home_standing.ToolchainHomeClassified { job_id: _, standing: _ } => false
+    gunbc.toolchain_home_standing.ToolchainHomeUnclassified { job_id: _, refusal: r } =>
       match r {
-        ToolchainInstalledIntoSharedHome => true
-        ToolchainHomeIsolatedWithoutInstall => false
-        ToolchainHomeRunnerKindUndecidable => false
+        gunbc.toolchain_home_standing.ToolchainInstalledIntoSharedHome => true
+        gunbc.toolchain_home_standing.ToolchainHomeIsolatedWithoutInstall => false
+        gunbc.toolchain_home_standing.ToolchainHomeRunnerKindUndecidable => false
       }
     }
   }
@@ -131,7 +106,7 @@ test fn isolation_after_the_install_does_not_classify() -> Bool {
 
 test fn a_job_that_installs_nothing_is_immutable_toolchain() -> Bool {
   classification_is(
-    c: classify_job_toolchain_home(job: fixture_job(
+    c: gunbc.toolchain_home_standing.classify_job_toolchain_home(job: fixture_job(
       job_id: "fleet-converge",
       steps: [fixture_checkout_step()]
     )),
@@ -140,28 +115,28 @@ test fn a_job_that_installs_nothing_is_immutable_toolchain() -> Bool {
 }
 
 test fn isolation_without_an_install_is_unclassified() -> Bool {
-  match toolchain_home_isolation_step() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: iso, diagnostics: _ } => match classify_job_toolchain_home(job: fixture_job(
+  match gunbc.toolchain_workflow_steps.toolchain_home_isolation_step() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: iso, diagnostics: _ } => match gunbc.toolchain_home_standing.classify_job_toolchain_home(job: fixture_job(
     job_id: "admit",
     steps: [fixture_checkout_step(), iso]
   )) {
-    ToolchainHomeClassified { job_id: _, standing: _ } => false
-    ToolchainHomeUnclassified { job_id: _, refusal: r } =>
+    gunbc.toolchain_home_standing.ToolchainHomeClassified { job_id: _, standing: _ } => false
+    gunbc.toolchain_home_standing.ToolchainHomeUnclassified { job_id: _, refusal: r } =>
       match r {
-        ToolchainInstalledIntoSharedHome => false
-        ToolchainHomeIsolatedWithoutInstall => true
-        ToolchainHomeRunnerKindUndecidable => false
+        gunbc.toolchain_home_standing.ToolchainInstalledIntoSharedHome => false
+        gunbc.toolchain_home_standing.ToolchainHomeIsolatedWithoutInstall => true
+        gunbc.toolchain_home_standing.ToolchainHomeRunnerKindUndecidable => false
       }
     }
   }
 }
 
 test fn an_expression_runner_installing_unisolated_fails_closed() -> Bool {
-  match classify_job_toolchain_home(job: Job {
+  match gunbc.toolchain_home_standing.classify_job_toolchain_home(job: (extdeps.github.actions.Job {
     id: "fleet-converge",
     name: none,
-    runner: RunsOnExpression { expression: "${{ fromJSON(inputs.host) }}" },
+    runner: (extdeps.github.actions.RunsOnExpression { expression: "${{ fromJSON(inputs.host) }}" }),
     environment: none,
     steps: [fixture_checkout_step(), fixture_install_step()],
     needs: [],
@@ -172,23 +147,23 @@ test fn an_expression_runner_installing_unisolated_fails_closed() -> Bool {
     continue_on_error: none,
     concurrency: none,
     permissions: none
-  }) {
-    ToolchainHomeClassified { job_id: _, standing: _ } => false
-    ToolchainHomeUnclassified { job_id: _, refusal: r } =>
+  })) {
+    gunbc.toolchain_home_standing.ToolchainHomeClassified { job_id: _, standing: _ } => false
+    gunbc.toolchain_home_standing.ToolchainHomeUnclassified { job_id: _, refusal: r } =>
       match r {
-        ToolchainInstalledIntoSharedHome => false
-        ToolchainHomeIsolatedWithoutInstall => false
-        ToolchainHomeRunnerKindUndecidable => true
+        gunbc.toolchain_home_standing.ToolchainInstalledIntoSharedHome => false
+        gunbc.toolchain_home_standing.ToolchainHomeIsolatedWithoutInstall => false
+        gunbc.toolchain_home_standing.ToolchainHomeRunnerKindUndecidable => true
       }
   }
 }
 
 test fn a_hosted_runner_install_is_private_by_construction() -> Bool {
   classification_is(
-    c: classify_job_toolchain_home(job: Job {
+    c: gunbc.toolchain_home_standing.classify_job_toolchain_home(job: extdeps.github.actions.Job {
       id: "hosted",
       name: none,
-      runner: HostedRunner { label: UbuntuLatest },
+      runner: extdeps.github.actions.HostedRunner { label: extdeps.github.actions.UbuntuLatest },
       environment: none,
       steps: [fixture_checkout_step(), fixture_install_step()],
       needs: [],
@@ -204,23 +179,23 @@ test fn a_hosted_runner_install_is_private_by_construction() -> Bool {
   )
 }
 
-fn workflow_is_admitted(workflow: Workflow) -> Bool {
-  match admit_workflow_toolchain_homes(workflow: workflow) {
-    WorkflowToolchainHomesAdmitted => true
-    WorkflowToolchainHomeRefused { job_id: _, refusal: _ } => false
+fn workflow_is_admitted(workflow: extdeps.github.actions.Workflow) -> Bool {
+  match gunbc.toolchain_home_standing.admit_workflow_toolchain_homes(workflow: workflow) {
+    gunbc.toolchain_home_standing.WorkflowToolchainHomesAdmitted => true
+    gunbc.toolchain_home_standing.WorkflowToolchainHomeRefused { job_id: _, refusal: _ } => false
   }
 }
 
 test fn every_witnesses_yml_job_carries_a_toolchain_home_standing() -> Bool {
-  match witness_floor_workflow {
-    Accepted { value: wf, diagnostics: _ } => workflow_is_admitted(workflow: wf)
-    Rejected { diagnostics: _ } => false
+  match gunbc.witness.witness_floor_workflow.witness_floor_workflow {
+    v2.std.diagnostic.Accepted { value: wf, diagnostics: _ } => workflow_is_admitted(workflow: wf)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 test fn every_fleet_converge_yml_job_carries_a_toolchain_home_standing() -> Bool {
-  match fleet_converge_workflow_of() {
-    Rejected { diagnostics: _ } => false
-    Accepted { value: wf } => workflow_is_admitted(workflow: wf)
+  match gunbc.fleet.fleet_converge_workflow.fleet_converge_workflow_of() {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: wf } => workflow_is_admitted(workflow: wf)
   }
 }

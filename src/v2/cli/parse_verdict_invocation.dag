@@ -1,7 +1,5 @@
 module v2.cli.parse_verdict_invocation
 
-import std.types { String, List }
-import std.algebra { list_map }
 
 data cli_option_compiler: String = "--compiler"
 
@@ -18,24 +16,24 @@ type ParseVerdictInvocationArg {
   value: String
 }
 
-fn parse_verdict_invocation_args_text(args: List<ParseVerdictInvocationArg>) -> String {
-  join(list_map(xs: args, f: fn(a) { join([" ", a.option, " ", a.value], "") }), "")
+fn parse_verdict_invocation_args_text(args: std.types.List<ParseVerdictInvocationArg>) -> String {
+  join(std.algebra.list_map(xs: args, f: fn(a) { join([" ", a.option, " ", a.value], "") }), "")
 }
 
 fn parse_verdict_invocation_command(
   bin: String,
   verb: String,
-  args: List<ParseVerdictInvocationArg>
+  args: std.types.List<ParseVerdictInvocationArg>
 ) -> String {
   join([bin, " ", verb, parse_verdict_invocation_args_text(args: args)], "")
 }
 
-fn parse_verdict_invocation_arg_options(args: List<ParseVerdictInvocationArg>) -> List<String> {
-  list_map(xs: args, f: fn(a) { a.option })
+fn parse_verdict_invocation_arg_options(args: std.types.List<ParseVerdictInvocationArg>) -> std.types.List<String> {
+  std.algebra.list_map(xs: args, f: fn(a) { a.option })
 }
 
-fn parse_verdict_invocation_source_root_args(roots: List<String>) -> List<ParseVerdictInvocationArg> {
-  list_map(
+fn parse_verdict_invocation_source_root_args(roots: std.types.List<String>) -> std.types.List<ParseVerdictInvocationArg> {
+  std.algebra.list_map(
     xs: roots,
     f: fn(root) { ParseVerdictInvocationArg { option: cli_option_source_root, value: root } }
   )
@@ -43,7 +41,7 @@ fn parse_verdict_invocation_source_root_args(roots: List<String>) -> List<ParseV
 
 fn parse_verdict_invocation_contract_row(
   verb: String,
-  args: List<ParseVerdictInvocationArg>
+  args: std.types.List<ParseVerdictInvocationArg>
 ) -> String {
   join([verb, " ", join(parse_verdict_invocation_arg_options(args: args), " ")], "")
 }

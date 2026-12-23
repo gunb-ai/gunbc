@@ -1,43 +1,34 @@
 module test.claim.fleet.w2_name_rename_witness
 
-import test.fixture.machine_identity { fixture_handle, SyntheticW2RenameFixture }
-import std.types { Bool, NonEmptyStr }
-import std.optional { Absent }
-import extdeps.dns.domain_name { DnsLabel }
-import product.host_identity { HostIdentity }
-import gunbc.hostname_allocation { HostnameAllocation, LegacyHostname, allocated_canonical_hostname }
-import gunbc.host.host_name_resolution { fleet_lan_name }
-import gunbc.fleet.fleet_tailnet { fleet_tailnet_name }
-import gunbc.bmc.bmc_onboarding { bmc_admin_secret_id_of }
 
-data w2_handle: HostIdentity = fixture_handle(key: SyntheticW2RenameFixture)
+data w2_handle: product.host_identity.HostIdentity = test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticW2RenameFixture)
 
-data row_alpha: HostnameAllocation = HostnameAllocation {
+data row_alpha: gunbc.hostname_allocation.HostnameAllocation = gunbc.hostname_allocation.HostnameAllocation {
     fleet_slot: w2_handle,
-    name: LegacyHostname { label: "alpha" as DnsLabel },
-    next_name: Absent,
+    name: gunbc.hostname_allocation.LegacyHostname { label: "alpha" as extdeps.dns.domain_name.DnsLabel },
+    next_name: std.optional.Absent,
 }
 
-data row_bravo: HostnameAllocation = HostnameAllocation {
+data row_bravo: gunbc.hostname_allocation.HostnameAllocation = gunbc.hostname_allocation.HostnameAllocation {
     fleet_slot: w2_handle,
-    name: LegacyHostname { label: "bravo" as DnsLabel },
-    next_name: Absent,
+    name: gunbc.hostname_allocation.LegacyHostname { label: "bravo" as extdeps.dns.domain_name.DnsLabel },
+    next_name: std.optional.Absent,
 }
 
 test fn allocated_canonical_hostname_follows_the_name() -> Bool
-  = allocated_canonical_hostname(allocation: row_alpha) == ("alpha" as DnsLabel)
-    && allocated_canonical_hostname(allocation: row_bravo) == ("bravo" as DnsLabel)
+  = gunbc.hostname_allocation.allocated_canonical_hostname(allocation: row_alpha) == ("alpha" as extdeps.dns.domain_name.DnsLabel)
+    && gunbc.hostname_allocation.allocated_canonical_hostname(allocation: row_bravo) == ("bravo" as extdeps.dns.domain_name.DnsLabel)
 
 test fn fleet_lan_name_follows_the_name() -> Bool
-  = fleet_lan_name(machine: row_alpha) == ("alpha" as DnsLabel)
-    && fleet_lan_name(machine: row_bravo) == ("bravo" as DnsLabel)
+  = gunbc.host.host_name_resolution.fleet_lan_name(machine: row_alpha) == ("alpha" as extdeps.dns.domain_name.DnsLabel)
+    && gunbc.host.host_name_resolution.fleet_lan_name(machine: row_bravo) == ("bravo" as extdeps.dns.domain_name.DnsLabel)
 
 test fn bmc_admin_secret_id_of_follows_the_name() -> Bool
-  = bmc_admin_secret_id_of(machine: row_alpha) == ("bmc-alpha-admin" as NonEmptyStr)
-    && bmc_admin_secret_id_of(machine: row_bravo) == ("bmc-bravo-admin" as NonEmptyStr)
+  = gunbc.bmc.bmc_onboarding.bmc_admin_secret_id_of(machine: row_alpha) == ("bmc-alpha-admin" as std.types.NonEmptyStr)
+    && gunbc.bmc.bmc_onboarding.bmc_admin_secret_id_of(machine: row_bravo) == ("bmc-bravo-admin" as std.types.NonEmptyStr)
 
 test fn fleet_tailnet_name_moves_with_the_name_zone_is_identical() -> Bool
-  = fleet_tailnet_name(machine: row_bravo)
-      == (["bravo" as DnsLabel, "tailecbe08" as DnsLabel, "ts" as DnsLabel, "net" as DnsLabel])
-    && fleet_tailnet_name(machine: row_alpha)
-      == (["alpha" as DnsLabel, "tailecbe08" as DnsLabel, "ts" as DnsLabel, "net" as DnsLabel])
+  = gunbc.fleet.fleet_tailnet.fleet_tailnet_name(machine: row_bravo)
+      == (["bravo" as extdeps.dns.domain_name.DnsLabel, "tailecbe08" as extdeps.dns.domain_name.DnsLabel, "ts" as extdeps.dns.domain_name.DnsLabel, "net" as extdeps.dns.domain_name.DnsLabel])
+    && gunbc.fleet.fleet_tailnet.fleet_tailnet_name(machine: row_alpha)
+      == (["alpha" as extdeps.dns.domain_name.DnsLabel, "tailecbe08" as extdeps.dns.domain_name.DnsLabel, "ts" as extdeps.dns.domain_name.DnsLabel, "net" as extdeps.dns.domain_name.DnsLabel])

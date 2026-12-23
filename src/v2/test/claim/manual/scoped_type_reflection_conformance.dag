@@ -1,61 +1,51 @@
 
 module v2.test.claim.manual.scoped_type_reflection_conformance
 
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.algebra { for_all, length }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
-import v2.std.node { Symbol, Node }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.node_reflection {
-  coproduct_arm_keys_at,
-  resolve_type_node_at
-}
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn outcome_is_rejected_for<T>(o: Outcome<T>, reason: Symbol) -> Bool {
+fn outcome_is_rejected_for<T>(o: v2.std.diagnostic.Outcome<T>, reason: v2.std.node.Symbol) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: d } => d.head.reason == reason
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == reason
   }
 }
 
-fn outcome_is_accepted<T>(o: Outcome<T>) -> Bool {
+fn outcome_is_accepted<T>(o: v2.std.diagnostic.Outcome<T>) -> Bool {
   match o {
-    Accepted { value: _, diagnostics: _ } => true
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn outcome_arm_keys_are(o: Outcome<List<Symbol>>, expected: List<Symbol>) -> Bool {
+fn outcome_arm_keys_are(o: v2.std.diagnostic.Outcome<List<v2.std.node.Symbol>>, expected: List<v2.std.node.Symbol>) -> Bool {
   match o {
-    Accepted { value: keys, diagnostics: _ } =>
-      length(xs: keys) == length(xs: expected)
-        && for_all(
+    v2.std.diagnostic.Accepted { value: keys, diagnostics: _ } =>
+      std.algebra.length(xs: keys) == std.algebra.length(xs: expected)
+        && std.algebra.for_all(
           xs: expected,
           predicate: fn(k) { any(xs: keys, predicate: fn(got) { got == k }) }
         )
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
-fn arm_keys_of(ref: DeclarationRef) -> Outcome<List<Symbol>> {
-  bind_outcome(
-    o: dag_prepared_grammar(),
+fn arm_keys_of(ref: std.decl_ref.DeclarationRef) -> v2.std.diagnostic.Outcome<List<v2.std.node.Symbol>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.program_assembly.dag_prepared_grammar(),
     f: fn(prepared) {
-      let lex = dag_prepared_lex()
-      coproduct_arm_keys_at(ref: ref, prepared: prepared, lex: lex)
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
+      v2.std.node_reflection.coproduct_arm_keys_at(ref: ref, prepared: prepared, lex: lex)
     }
   )
 }
 
-fn type_node_of(ref: DeclarationRef) -> Outcome<Node> {
-  bind_outcome(
-    o: dag_prepared_grammar(),
+fn type_node_of(ref: std.decl_ref.DeclarationRef) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.program_assembly.dag_prepared_grammar(),
     f: fn(prepared) {
-      let lex = dag_prepared_lex()
-      resolve_type_node_at(ref: ref, prepared: prepared, lex: lex)
+      let lex = v2.compiler.program_assembly.dag_prepared_lex()
+      v2.std.node_reflection.resolve_type_node_at(ref: ref, prepared: prepared, lex: lex)
     }
   )
 }
@@ -63,10 +53,10 @@ fn type_node_of(ref: DeclarationRef) -> Outcome<Node> {
 test fn cited_unique_type_resolves_through_its_module() -> Bool {
   outcome_arm_keys_are(
     o: arm_keys_of(
-      ref: DeclarationRef {
+      ref: std.decl_ref.DeclarationRef {
         module_path: "v2.std.node",
         decl_name: "Connective",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       }
     ),
     expected: [^Atom, ^Conj, ^Disj, ^Arrow, ^Instantiation]
@@ -76,10 +66,10 @@ test fn cited_unique_type_resolves_through_its_module() -> Bool {
 test fn cited_forked_spelling_resolves_to_the_module_named() -> Bool {
   outcome_arm_keys_are(
     o: arm_keys_of(
-      ref: DeclarationRef {
+      ref: std.decl_ref.DeclarationRef {
         module_path: "v2.std.integer",
         decl_name: "Representation",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       }
     ),
     expected: [^TwosComplement, ^OnesComplement, ^SignMagnitude]
@@ -89,10 +79,10 @@ test fn cited_forked_spelling_resolves_to_the_module_named() -> Bool {
 test fn cited_forked_spelling_resolves_to_the_other_module_named() -> Bool {
   outcome_arm_keys_are(
     o: arm_keys_of(
-      ref: DeclarationRef {
+      ref: std.decl_ref.DeclarationRef {
         module_path: "v2.lens.intent_linearity",
         decl_name: "Representation",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       }
     ),
     expected: [^TermChain, ^TypeForest, ^ImportGraph, ^DeclForest]
@@ -102,10 +92,10 @@ test fn cited_forked_spelling_resolves_to_the_other_module_named() -> Bool {
 test fn cited_bool_resolves_to_the_types_module_arms() -> Bool {
   outcome_arm_keys_are(
     o: arm_keys_of(
-      ref: DeclarationRef {
+      ref: std.decl_ref.DeclarationRef {
         module_path: "std.types",
         decl_name: "Bool",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       }
     ),
     expected: [^True, ^False]
@@ -115,10 +105,10 @@ test fn cited_bool_resolves_to_the_types_module_arms() -> Bool {
 test fn cited_unique_but_non_coproduct_spelling_refuses_rather_than_diverging() -> Bool {
   outcome_is_rejected_for(
     o: type_node_of(
-      ref: DeclarationRef {
+      ref: std.decl_ref.DeclarationRef {
         module_path: "v2.std.decl_index",
         decl_name: "DeclFact",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       }
     ),
     reason: ^type_spelling_is_not_a_closed_coproduct
@@ -128,10 +118,10 @@ test fn cited_unique_but_non_coproduct_spelling_refuses_rather_than_diverging() 
 test fn cited_type_the_module_does_not_declare_refuses_as_absent() -> Bool {
   outcome_is_rejected_for(
     o: type_node_of(
-      ref: DeclarationRef {
+      ref: std.decl_ref.DeclarationRef {
         module_path: "v2.std.node",
         decl_name: "NoSuchTypeIsDeclaredInThisModule",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       }
     ),
     reason: ^cited_type_declaration_absent
@@ -141,10 +131,10 @@ test fn cited_type_the_module_does_not_declare_refuses_as_absent() -> Bool {
 test fn cited_type_in_a_module_with_no_file_refuses_as_unread() -> Bool {
   outcome_is_rejected_for(
     o: type_node_of(
-      ref: DeclarationRef {
+      ref: std.decl_ref.DeclarationRef {
         module_path: "v2.std.no_such_module_is_declared",
         decl_name: "Connective",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       }
     ),
     reason: ^cited_type_module_unread
@@ -154,10 +144,10 @@ test fn cited_type_in_a_module_with_no_file_refuses_as_unread() -> Bool {
 test fn the_cited_route_accepts_what_the_refusals_vary() -> Bool {
   outcome_is_accepted(
     o: type_node_of(
-      ref: DeclarationRef {
+      ref: std.decl_ref.DeclarationRef {
         module_path: "v2.std.node",
         decl_name: "Connective",
-        field: WholeDeclaration
+        field: std.decl_ref.WholeDeclaration
       }
     )
   )

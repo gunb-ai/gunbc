@@ -1,87 +1,64 @@
 module v2.test.claim.long.frontier_probe_closure_matrix_integration
 
-import std.types { List }
-import v2.compiler.self_host.frontier_probe {
-  FrontierProbeIngestSubject,
-  frontier_probe_discovered_closure_subject_for_matrix,
-  frontier_probe_receipt_for_subject
-}
-import v2.compiler.self_host.frontier_probe_types {
-  FrontierProbeClosurePopulationRefused,
-  FrontierProbeCoverageRefused,
-  FrontierProbeDetail
-}
-import v2.compiler.source_authority {
-  SourceRef,
-  SourceRootCoverage,
-  SourceRootCoverageComplete,
-  frontier_probe_discovered_closure_seal
-}
-import v2.std.cross_tree.import_model { DagTree, V2Tree }
-import v2.compiler.source_authority_read {
-  source_ref_for_observed_storage_path
-}
-import std.algebra { Cons, Empty }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-fn fp_matrix_ref_a() -> SourceRef {
-  source_ref_for_observed_storage_path(path: "dag/std/algebra.dag", source_root: DagTree)
+fn fp_matrix_ref_a() -> v2.compiler.source_authority.SourceRef {
+  v2.compiler.source_authority_read.source_ref_for_observed_storage_path(path: "dag/std/algebra.dag", source_root: v2.std.cross_tree.import_model.DagTree)
 }
 
-fn fp_matrix_ref_v2() -> SourceRef {
-  source_ref_for_observed_storage_path(path: "src/v2/std/text.dag", source_root: V2Tree)
+fn fp_matrix_ref_v2() -> v2.compiler.source_authority.SourceRef {
+  v2.compiler.source_authority_read.source_ref_for_observed_storage_path(path: "src/v2/std/text.dag", source_root: v2.std.cross_tree.import_model.V2Tree)
 }
 
 fn fp_matrix_closure_subject_matching_digest(
-  refs: List<SourceRef>,
-  coverage: SourceRootCoverage,
+  refs: std.types.List<v2.compiler.source_authority.SourceRef>,
+  coverage: v2.compiler.source_authority.SourceRootCoverage,
   ingest_read_count: Int,
-  entry: SourceRef
-) -> FrontierProbeIngestSubject {
-  frontier_probe_discovered_closure_subject_for_matrix(
-    closure: frontier_probe_discovered_closure_seal(refs: refs, entry: entry),
+  entry: v2.compiler.source_authority.SourceRef
+) -> v2.compiler.self_host.frontier_probe.FrontierProbeIngestSubject {
+  v2.compiler.self_host.frontier_probe.frontier_probe_discovered_closure_subject_for_matrix(
+    closure: v2.compiler.source_authority.frontier_probe_discovered_closure_seal(refs: refs, entry: entry),
     coverage: coverage,
     ingest_read_count: ingest_read_count
   )
 }
 
-fn fp_matrix_below_cap_complete_subject() -> FrontierProbeIngestSubject {
+fn fp_matrix_below_cap_complete_subject() -> v2.compiler.self_host.frontier_probe.FrontierProbeIngestSubject {
   fp_matrix_closure_subject_matching_digest(
-    refs: Cons {
+    refs: std.algebra.Cons {
       head: fp_matrix_ref_a(),
-      tail: Empty
+      tail: std.algebra.Empty
     },
-    coverage: SourceRootCoverageComplete,
+    coverage: v2.compiler.source_authority.SourceRootCoverageComplete,
     ingest_read_count: 1,
     entry: fp_matrix_ref_a()
   )
 }
 
-fn fp_matrix_second_root_subject() -> FrontierProbeIngestSubject {
+fn fp_matrix_second_root_subject() -> v2.compiler.self_host.frontier_probe.FrontierProbeIngestSubject {
   fp_matrix_closure_subject_matching_digest(
-    refs: Cons {
+    refs: std.algebra.Cons {
       head: fp_matrix_ref_a(),
-      tail: Cons { head: fp_matrix_ref_v2(), tail: Empty }
+      tail: std.algebra.Cons { head: fp_matrix_ref_v2(), tail: std.algebra.Empty }
     },
-    coverage: SourceRootCoverageComplete,
+    coverage: v2.compiler.source_authority.SourceRootCoverageComplete,
     ingest_read_count: 2,
     entry: fp_matrix_ref_v2()
   )
 }
 
-fn fp_matrix_population_gates_not_refused(detail: FrontierProbeDetail) -> Bool {
+fn fp_matrix_population_gates_not_refused(detail: v2.compiler.self_host.frontier_probe_types.FrontierProbeDetail) -> Bool {
   match detail {
-    FrontierProbeClosurePopulationRefused { cause: _ } => false
-    FrontierProbeCoverageRefused { coverage: _ } => false
+    v2.compiler.self_host.frontier_probe_types.FrontierProbeClosurePopulationRefused { cause: _ } => false
+    v2.compiler.self_host.frontier_probe_types.FrontierProbeCoverageRefused { coverage: _ } => false
     _ => true
   }
 }
 
 test fn frontier_probe_below_cap_complete_population_gates_pass_holds() -> Bool {
   fp_matrix_population_gates_not_refused(
-    detail: frontier_probe_receipt_for_subject(
+    detail: v2.compiler.self_host.frontier_probe.frontier_probe_receipt_for_subject(
       subject: fp_matrix_below_cap_complete_subject(),
       fixture_module_path: ""
     ).detail
@@ -90,7 +67,7 @@ test fn frontier_probe_below_cap_complete_population_gates_pass_holds() -> Bool 
 
 test fn frontier_probe_second_source_root_population_gates_pass_holds() -> Bool {
   fp_matrix_population_gates_not_refused(
-    detail: frontier_probe_receipt_for_subject(
+    detail: v2.compiler.self_host.frontier_probe.frontier_probe_receipt_for_subject(
       subject: fp_matrix_second_root_subject(),
       fixture_module_path: ""
     ).detail

@@ -1,76 +1,54 @@
 module v2.test.claim.parse.parse_test_type_decl_modifier_carrier
 
-import v2.compiler.body_lowering_fold {
-  DeclaredTypeModifiers,
-  DeclaredTypeModifiersAbsent,
-  DeclaredTypeModifiersPresent,
-  NominalOpaqueModifier,
-  SoleConstructorModifier,
-  TypeDeclModifier,
-  body_lower_type_decl_declared_modifiers
-}
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { parse }
-import v2.compiler.program_assembly { dag_prepared_lex }
-import v2.compiler.tokenize { tokenize_prepared }
-import v2.extdeps.languages.dag { dag_language_model }
-import v2.std.grammar { parse_production_emitted_identity_optional }
-import std.algebra { Cons, Empty, FreeMonoid, fold_list }
-import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
-import v2.std.language_model { LanguageModel }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import v2.std.node { Node, Symbol, node_subtree_nodes, symbol_lexeme }
-import std.optional { Absent, Optional, Present, optional_absent, optional_present }
-import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data tdm_lm: LanguageModel = dag_language_model()
+data tdm_lm: v2.std.language_model.LanguageModel = v2.extdeps.languages.dag.dag_language_model()
 
-fn tdm_parse(src: String) -> Outcome<Node> {
-  bind_outcome(
-    o: tokenize_prepared(text: src, file: ^type_decl_modifier_carrier_probe, prepared: dag_prepared_lex()),
-    f: fn(ts) { parse(tokens: ts, grammar: tdm_lm.grammar) }
+fn tdm_parse(src: String) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.compiler.tokenize.tokenize_prepared(text: src, file: ^type_decl_modifier_carrier_probe, prepared: v2.compiler.program_assembly.dag_prepared_lex()),
+    f: fn(ts) { v2.compiler.parse.parse(tokens: ts, grammar: tdm_lm.grammar) }
   )
 }
 
-fn tdm_first_type_decl(tree: Node) -> Optional<Node> {
-  fold_list(xs: node_subtree_nodes(root: tree), empty: optional_absent(), cons: fn(acc, n) {
+fn tdm_first_type_decl(tree: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  std.algebra.fold_list(xs: v2.std.node.node_subtree_nodes(root: tree), empty: std.optional.optional_absent(), cons: fn(acc, n) {
     match acc {
-      Present { value: _ } => acc
-      Absent =>
-        match parse_production_emitted_identity_optional(node: n) {
-          Present { value: id } => if id == ^dag_surface_type_decl { optional_present(value: n) } else { acc }
-          Absent => acc
+      std.optional.Present { value: _ } => acc
+      std.optional.Absent =>
+        match v2.std.grammar.parse_production_emitted_identity_optional(node: n) {
+          std.optional.Present { value: id } => if id == ^dag_surface_type_decl { std.optional.optional_present(value: n) } else { acc }
+          std.optional.Absent => acc
         }
     }
   })
 }
 
-fn tdm_modifier_text(m: TypeDeclModifier) -> String {
+fn tdm_modifier_text(m: v2.compiler.body_lowering_fold.TypeDeclModifier) -> String {
   match m {
-    NominalOpaqueModifier => "nominal_opaque"
-    SoleConstructorModifier => "sole_constructor"
+    v2.compiler.body_lowering_fold.NominalOpaqueModifier => "nominal_opaque"
+    v2.compiler.body_lowering_fold.SoleConstructorModifier => "sole_constructor"
   }
 }
 
-fn tdm_row_text(row: DeclaredTypeModifiers) -> String {
-  fold_list(xs: row.modifiers, empty: symbol_lexeme(sym: row.name), cons: fn(acc, m) { acc + " " + tdm_modifier_text(m: m) })
+fn tdm_row_text(row: v2.compiler.body_lowering_fold.DeclaredTypeModifiers) -> String {
+  std.algebra.fold_list(xs: row.modifiers, empty: v2.std.node.symbol_lexeme(sym: row.name), cons: fn(acc, m) { acc + " " + tdm_modifier_text(m: m) })
 }
 
 fn tdm_observed(src: String) -> String {
   match tdm_parse(src: src) {
-    Rejected { diagnostics: _ } => "PARSE_REFUSED"
-    Accepted { value: tree, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "PARSE_REFUSED"
+    v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
       match tdm_first_type_decl(tree: tree) {
-        Absent => "NO_TYPE_DECL"
-        Present { value: shell } =>
-          match body_lower_type_decl_declared_modifiers(shell: shell) {
-            Rejected { diagnostics: d } => "REFUSED " + symbol_lexeme(sym: d.head.reason)
-            Accepted { value: capture, diagnostics: _ } =>
+        std.optional.Absent => "NO_TYPE_DECL"
+        std.optional.Present { value: shell } =>
+          match v2.compiler.body_lowering_fold.body_lower_type_decl_declared_modifiers(shell: shell) {
+            v2.std.diagnostic.Rejected { diagnostics: d } => "REFUSED " + v2.std.node.symbol_lexeme(sym: d.head.reason)
+            v2.std.diagnostic.Accepted { value: capture, diagnostics: _ } =>
               match capture {
-                DeclaredTypeModifiersAbsent => "none"
-                DeclaredTypeModifiersPresent { row: row } => tdm_row_text(row: row)
+                v2.compiler.body_lowering_fold.DeclaredTypeModifiersAbsent => "none"
+                v2.compiler.body_lowering_fold.DeclaredTypeModifiersPresent { row: row } => tdm_row_text(row: row)
               }
           }
       }
@@ -97,20 +75,20 @@ test fn modifier_spelling_as_the_name_is_not_a_modifier_holds() -> Bool {
   tdm_observed(src: "module m\ntype sole_constructor = Int\n") == "none"
 }
 
-fn tdm_normalized_rows(src: String) -> FreeMonoid<DeclaredTypeModifiers> {
-  match bind_outcome(o: tdm_parse(src: src), f: fn(tree) { normalize(parse_tree: tree) }) {
-    Rejected { diagnostics: _ } => Empty
-    Accepted { value: t, diagnostics: _ } => t.type_declaration_modifiers
+fn tdm_normalized_rows(src: String) -> std.algebra.FreeMonoid<v2.compiler.body_lowering_fold.DeclaredTypeModifiers> {
+  match v2.std.diagnostic.bind_outcome(o: tdm_parse(src: src), f: fn(tree) { v2.compiler.normalize.normalize(parse_tree: tree) }) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.algebra.Empty
+    v2.std.diagnostic.Accepted { value: t, diagnostics: _ } => t.type_declaration_modifiers
   }
 }
 
 test fn normalize_carries_the_modifier_row_onto_the_tree_holds() -> Bool {
   match tdm_normalized_rows(src: "module m\ntype T nominal_opaque\n") {
-    Cons { head: row, tail: rest } =>
+    std.algebra.Cons { head: row, tail: rest } =>
       match rest {
-        Empty => tdm_row_text(row: row) == "T nominal_opaque"
-        Cons { head: _, tail: _ } => false
+        std.algebra.Empty => tdm_row_text(row: row) == "T nominal_opaque"
+        std.algebra.Cons { head: _, tail: _ } => false
       }
-    Empty => false
+    std.algebra.Empty => false
   }
 }

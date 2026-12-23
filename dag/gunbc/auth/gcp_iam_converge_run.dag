@@ -1,63 +1,33 @@
 module gunbc.auth.gcp_iam_converge_run
 
-import gunbc.auth.approval_run_identity
 
-import gunbc.auth.approved_gcp_access { approved_gcp_admission_for_request, ApprovedGcpAdmitted, ApprovedGcpDenied }
-import gunbc.auth.gcp_iam_converge_federation { gcp_iam_observe_wif_provider_resource }
-import gunbc.auth.gcp_fleet_impersonation { fleet_impersonated_credential_at_use, FleetCredentialPresented, FleetCredentialRefused }
 
-import std.types { Int, List, NonEmptyStr, String, Secret, Bool, Timestamp }
-import std.measure { Second, second, second_count, minute_count }
-import std.integer { nat_to_int }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import std.scoped_authorization { AttemptIdentity, AuthorizationRequest }
-import std.optional { Present, Absent }
-import std.decimal { decimal_digits_only }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import extdeps.github.actions_environment { github_run_id_variable_name, github_run_attempt_variable_name, github_output_variable_name }
-import gunbc.actions_run_binding { actions_variable_trimmed }
-import gunbc.auth.access_token_source { ensure_access_token, WorkloadIdentityToken, AccessTokenReady, AccessTokenUpsertRequired, AccessTokenEnsureRefused }
-import gunbc.auth.approval_gate {
-  approval_refusal_text, ApprovalGate, GateAdmitted, GateRefused, approval_gate_from_poll,
-  approval_instant_now, approval_expires_at, approval_poll_ticks, PollObservedAt, PollBudgetExhausted, PollClockUnreadable,
-  approval_file_stored_request, ApprovalFiled, ApprovalFilingRefused, approval_submit_timeout,
-  approval_standing_read, StandingReadAt, StandingClockUnreadable, approval_request_window,
-  approval_poll_tick_budget, approval_poll_step_timeout_minutes,
-  approval_poll_overrun_ticks, approval_poll_no_post_decision_work,
-}
-import gunbc.auth.approval_request_client { stored_request_from_authorization, ApprovalPollStanding }
-import gunbc.auth.gcp_operation_wait { iam_converge_token_lifetime }
-import gunbc.auth.gcp_iam_converge {
-  GcpIamEstateDiff, GcpIamEstatePlan, GcpIamEstateNoop, GcpIamEstateApply, GcpIamEstatePartialNoop, GcpIamEstateRefused, estate_refused_texts,
-  GcpIamRequest, GcpIamRequested, GcpIamUnrequestable,
-  gcp_iam_converge_request, observe_and_plan_estate, diff_targets, execute_approved_estate, iam_converge_service_account,
+
+fn gcp_iam_converge_file_window() -> std.measure.Second {
+  gunbc.auth.approval_gate.approval_request_window
 }
 
-fn gcp_iam_converge_file_window() -> Second {
-  approval_request_window
-}
+data gcp_iam_converge_poll_cadence: std.measure.Second = std.measure.second(count: 15)
 
-data gcp_iam_converge_poll_cadence: Second = second(count: 15)
+data gcp_iam_converge_pre_decision_allowance: std.measure.Second = std.measure.second(count: 300)
 
-data gcp_iam_converge_pre_decision_allowance: Second = second(count: 300)
-
-data gcp_iam_converge_step_margin: Second = second(count: 180)
+data gcp_iam_converge_step_margin: std.measure.Second = std.measure.second(count: 180)
 
 fn gcp_iam_converge_poll_ticks() -> Int {
-  approval_poll_tick_budget(
+  gunbc.auth.approval_gate.approval_poll_tick_budget(
     window: gcp_iam_converge_file_window(),
     cadence: gcp_iam_converge_poll_cadence,
-    overrun_ticks: approval_poll_overrun_ticks
+    overrun_ticks: gunbc.auth.approval_gate.approval_poll_overrun_ticks
   )
 }
 
 fn gcp_iam_converge_step_timeout_minutes() -> Int {
-  nat_to_int(n: minute_count(m: approval_poll_step_timeout_minutes(
+  std.integer.nat_to_int(n: std.measure.minute_count(m: gunbc.auth.approval_gate.approval_poll_step_timeout_minutes(
     window: gcp_iam_converge_file_window(),
     cadence: gcp_iam_converge_poll_cadence,
-    overrun_ticks: approval_poll_overrun_ticks,
+    overrun_ticks: gunbc.auth.approval_gate.approval_poll_overrun_ticks,
     pre_decision_allowance: gcp_iam_converge_pre_decision_allowance,
-    post_decision_allowance: iam_converge_token_lifetime,
+    post_decision_allowance: gunbc.auth.gcp_operation_wait.iam_converge_token_lifetime,
     step_margin: gcp_iam_converge_step_margin
   )))
 }
@@ -65,58 +35,58 @@ fn gcp_iam_converge_step_timeout_minutes() -> Int {
 data gcp_iam_converge_approved_output: String = "approved"
 
 fn observe_token() -> Secret? {
-  match ensure_access_token(source: WorkloadIdentityToken) {
-    AccessTokenReady { token: t } => Present { value: t }
-    AccessTokenUpsertRequired { plan: _ } => none
-    AccessTokenEnsureRefused { reason: _ } => none
+  match gunbc.auth.access_token_source.ensure_access_token(source: gunbc.auth.access_token_source.WorkloadIdentityToken) {
+    gunbc.auth.access_token_source.AccessTokenReady { token: t } => std.optional.Present { value: t }
+    gunbc.auth.access_token_source.AccessTokenUpsertRequired { plan: _ } => none
+    gunbc.auth.access_token_source.AccessTokenEnsureRefused { reason: _ } => none
   }
 }
 
-fn attempt_identity_of(run_id: String, run_attempt: String) -> AttemptIdentity? {
+fn attempt_identity_of(run_id: String, run_attempt: String) -> std.scoped_authorization.AttemptIdentity? {
   gunbc.auth.approval_run_identity.attempt_identity_of(run_id: run_id, run_attempt: run_attempt)
 }
 
-fn run_attempt() -> AttemptIdentity? {
+fn run_attempt() -> std.scoped_authorization.AttemptIdentity? {
   gunbc.auth.approval_run_identity.run_attempt()
 }
 
-fn gcp_iam_converge_admission(poll: ApprovalPollStanding, request: AuthorizationRequest<GcpIamEstateDiff>, observed_at: Timestamp) -> ApprovalGate<GcpIamEstateDiff> {
-  approval_gate_from_poll(poll: poll, request: request, observed_at: observed_at)
+fn gcp_iam_converge_admission(poll: gunbc.auth.approval_request_client.ApprovalPollStanding, request: std.scoped_authorization.AuthorizationRequest<gunbc.auth.gcp_iam_converge.GcpIamEstateDiff>, observed_at: std.types.Timestamp) -> gunbc.auth.approval_gate.ApprovalGate<gunbc.auth.gcp_iam_converge.GcpIamEstateDiff> {
+  gunbc.auth.approval_gate.approval_gate_from_poll(poll: poll, request: request, observed_at: observed_at)
 }
 
-fn mark_approved_as(label: String, output: String) -> ProcessExit
+fn mark_approved_as(label: String, output: String) -> std.process.ProcessExit
 {
-  let path = actions_variable_trimmed(name: github_output_variable_name as NonEmptyStr)
+  let path = gunbc.actions_run_binding.actions_variable_trimmed(name: extdeps.github.actions_environment.github_output_variable_name as std.types.NonEmptyStr)
   if path == "" {
-    exit_failure(reason: concat(label, ": approved, but GITHUB_OUTPUT is unset so the approval cannot be handed to the impersonating step; nothing applied"))
+    std.process.exit_failure(reason: concat(label, ": approved, but GITHUB_OUTPUT is unset so the approval cannot be handed to the impersonating step; nothing applied"))
   } else {
-    let w = Filesystem.Write(path: path, content: join([output, "=true\n"], ""))
-    if w.success { ExitSuccess } else { exit_failure(reason: join([label, ": could not write the approval output; nothing applied: ", w.error], "")) }
+    let w = extdeps.filesystem.filesystem_io.Filesystem.Write(path: path, content: join([output, "=true\n"], ""))
+    if w.success { std.process.ExitSuccess } else { std.process.exit_failure(reason: join([label, ": could not write the approval output; nothing applied: ", w.error], "")) }
   }
 }
 
-fn request_and_wait(request: AuthorizationRequest<GcpIamEstateDiff>) -> ProcessExit
+fn request_and_wait(request: std.scoped_authorization.AuthorizationRequest<gunbc.auth.gcp_iam_converge.GcpIamEstateDiff>) -> std.process.ProcessExit
 {
   request_and_wait_as(request: request, label: "gcp iam converge", body_file_name: "gcp-iam-converge-submit.json", output: gcp_iam_converge_approved_output)
 }
 
-fn request_and_wait_as<Subject>(request: AuthorizationRequest<Subject>, label: String, body_file_name: String, output: String) -> ProcessExit
+fn request_and_wait_as<Subject>(request: std.scoped_authorization.AuthorizationRequest<Subject>, label: String, body_file_name: String, output: String) -> std.process.ProcessExit
 {
-  match approval_instant_now() {
-    Absent => exit_failure(reason: concat(label, ": clock unreadable; the request cannot be filed"))
-    Present { value: issued } => {
-      let expires = approval_expires_at(issued: issued, window: gcp_iam_converge_file_window())
-      let stored = stored_request_from_authorization(request: request, issued_at: issued, expires_at: expires)
-      match approval_file_stored_request(stored: stored, body_file_name: body_file_name, submit_timeout: approval_submit_timeout) {
-        ApprovalFilingRefused { reason: r } => exit_failure(reason: join([label, ": filing refused: ", r], ""))
-        ApprovalFiled =>
-          match approval_poll_ticks(remaining: gcp_iam_converge_poll_ticks(), cadence: gcp_iam_converge_poll_cadence, escalation_id: request.escalation_id, expires_at: expires) {
-            PollClockUnreadable => exit_failure(reason: concat(label, ": clock unreadable while waiting for the decision"))
-            PollBudgetExhausted { escalation_id: _, observed_at: _ } => exit_failure(reason: concat(label, ": filed; no decision within the window, nothing applied"))
-            PollObservedAt { standing: s, observed_at: at } =>
-              match approval_gate_from_poll(poll: s, request: request, observed_at: at) {
-                GateRefused { cause: c } => exit_failure(reason: join([label, ": not admitted, nothing applied: ", approval_refusal_text(cause: c)], ""))
-                GateAdmitted { authorization: _ } => mark_approved_as(label: label, output: output)
+  match gunbc.auth.approval_gate.approval_instant_now() {
+    std.optional.Absent => std.process.exit_failure(reason: concat(label, ": clock unreadable; the request cannot be filed"))
+    std.optional.Present { value: issued } => {
+      let expires = gunbc.auth.approval_gate.approval_expires_at(issued: issued, window: gcp_iam_converge_file_window())
+      let stored = gunbc.auth.approval_request_client.stored_request_from_authorization(request: request, issued_at: issued, expires_at: expires)
+      match gunbc.auth.approval_gate.approval_file_stored_request(stored: stored, body_file_name: body_file_name, submit_timeout: gunbc.auth.approval_gate.approval_submit_timeout) {
+        gunbc.auth.approval_gate.ApprovalFilingRefused { reason: r } => std.process.exit_failure(reason: join([label, ": filing refused: ", r], ""))
+        gunbc.auth.approval_gate.ApprovalFiled =>
+          match gunbc.auth.approval_gate.approval_poll_ticks(remaining: gcp_iam_converge_poll_ticks(), cadence: gcp_iam_converge_poll_cadence, escalation_id: request.escalation_id, expires_at: expires) {
+            gunbc.auth.approval_gate.PollClockUnreadable => std.process.exit_failure(reason: concat(label, ": clock unreadable while waiting for the decision"))
+            gunbc.auth.approval_gate.PollBudgetExhausted { escalation_id: _, observed_at: _ } => std.process.exit_failure(reason: concat(label, ": filed; no decision within the window, nothing applied"))
+            gunbc.auth.approval_gate.PollObservedAt { standing: s, observed_at: at } =>
+              match gunbc.auth.approval_gate.approval_gate_from_poll(poll: s, request: request, observed_at: at) {
+                gunbc.auth.approval_gate.GateRefused { cause: c } => std.process.exit_failure(reason: join([label, ": not admitted, nothing applied: ", gunbc.auth.approval_gate.approval_refusal_text(cause: c)], ""))
+                gunbc.auth.approval_gate.GateAdmitted { authorization: _ } => mark_approved_as(label: label, output: output)
               }
           }
       }
@@ -124,74 +94,74 @@ fn request_and_wait_as<Subject>(request: AuthorizationRequest<Subject>, label: S
   }
 }
 
-fn gcp_iam_converge_request_wet() -> ProcessExit
+fn gcp_iam_converge_request_wet() -> std.process.ProcessExit
 {
   match run_attempt() {
-    Absent => exit_failure(reason: "gcp iam converge: GITHUB_RUN_ID is unset; this entry runs only as the fleet-converge job")
-    Present { value: attempt } =>
+    std.optional.Absent => std.process.exit_failure(reason: "gcp iam converge: GITHUB_RUN_ID is unset; this entry runs only as the fleet-converge job")
+    std.optional.Present { value: attempt } =>
       match observe_token() {
-        Absent => exit_failure(reason: "gcp iam converge: no workload identity token for iam-observe; an operator token is not an admitted source")
-        Present { value: observe } =>
-          match observe_and_plan_estate(token: observe) {
-            GcpIamEstateNoop => ExitSuccess
-            GcpIamEstatePartialNoop { refused: rf } => exit_failure(reason: concat("gcp iam converge: PARTIAL, nothing to apply; targets NOT converged: ", join(estate_refused_texts(refused: rf), "; ")))
-            GcpIamEstateRefused { reasons: rs } => exit_failure(reason: concat("gcp iam converge: refused, nothing requested: ", join(rs, "; ")))
-            GcpIamEstateApply { diff: d } =>
-              match gcp_iam_converge_request(d: d, attempt: attempt) {
-                GcpIamUnrequestable { reason: why } => exit_failure(reason: why as String)
-                GcpIamRequested { request: q } => request_and_wait(request: q)
+        std.optional.Absent => std.process.exit_failure(reason: "gcp iam converge: no workload identity token for iam-observe; an operator token is not an admitted source")
+        std.optional.Present { value: observe } =>
+          match gunbc.auth.gcp_iam_converge.observe_and_plan_estate(token: observe) {
+            gunbc.auth.gcp_iam_converge.GcpIamEstateNoop => std.process.ExitSuccess
+            gunbc.auth.gcp_iam_converge.GcpIamEstatePartialNoop { refused: rf } => std.process.exit_failure(reason: concat("gcp iam converge: PARTIAL, nothing to apply; targets NOT converged: ", join(gunbc.auth.gcp_iam_converge.estate_refused_texts(refused: rf), "; ")))
+            gunbc.auth.gcp_iam_converge.GcpIamEstateRefused { reasons: rs } => std.process.exit_failure(reason: concat("gcp iam converge: refused, nothing requested: ", join(rs, "; ")))
+            gunbc.auth.gcp_iam_converge.GcpIamEstateApply { diff: d } =>
+              match gunbc.auth.gcp_iam_converge.gcp_iam_converge_request(d: d, attempt: attempt) {
+                gunbc.auth.gcp_iam_converge.GcpIamUnrequestable { reason: why } => std.process.exit_failure(reason: why as String)
+                gunbc.auth.gcp_iam_converge.GcpIamRequested { request: q } => request_and_wait(request: q)
               }
           }
       }
   }
 }
 
-fn readback_converged(observe: Secret) -> ProcessExit
+fn readback_converged(observe: Secret) -> std.process.ProcessExit
 {
-  match observe_and_plan_estate(token: observe) {
-    GcpIamEstateNoop => ExitSuccess
-    GcpIamEstatePartialNoop { refused: rf } => exit_failure(reason: concat("gcp iam converge: PARTIAL, the approved targets converged but these did not: ", join(estate_refused_texts(refused: rf), "; ")))
-    GcpIamEstateRefused { reasons: rs } => exit_failure(reason: concat("gcp iam converge: readback refuses: ", join(rs, "; ")))
-    GcpIamEstateApply { diff: d } => exit_failure(reason: concat("gcp iam converge: actuation returned, but the independent readback still shows a diff for ", join(diff_targets(d: d), ", ")))
+  match gunbc.auth.gcp_iam_converge.observe_and_plan_estate(token: observe) {
+    gunbc.auth.gcp_iam_converge.GcpIamEstateNoop => std.process.ExitSuccess
+    gunbc.auth.gcp_iam_converge.GcpIamEstatePartialNoop { refused: rf } => std.process.exit_failure(reason: concat("gcp iam converge: PARTIAL, the approved targets converged but these did not: ", join(gunbc.auth.gcp_iam_converge.estate_refused_texts(refused: rf), "; ")))
+    gunbc.auth.gcp_iam_converge.GcpIamEstateRefused { reasons: rs } => std.process.exit_failure(reason: concat("gcp iam converge: readback refuses: ", join(rs, "; ")))
+    gunbc.auth.gcp_iam_converge.GcpIamEstateApply { diff: d } => std.process.exit_failure(reason: concat("gcp iam converge: actuation returned, but the independent readback still shows a diff for ", join(gunbc.auth.gcp_iam_converge.diff_targets(d: d), ", ")))
   }
 }
 
-fn apply_under_recorded_approval(request: AuthorizationRequest<GcpIamEstateDiff>, observe: Secret) -> ProcessExit {
-  match approved_gcp_admission_for_request(request: request) {
-    ApprovedGcpDenied { reason } => exit_failure(reason: concat("gcp iam converge: ", reason))
-    ApprovedGcpAdmitted { authorization: _ } =>
-      match fleet_impersonated_credential_at_use(
-        wif_provider: gcp_iam_observe_wif_provider_resource(),
-        service_account: iam_converge_service_account,
+fn apply_under_recorded_approval(request: std.scoped_authorization.AuthorizationRequest<gunbc.auth.gcp_iam_converge.GcpIamEstateDiff>, observe: Secret) -> std.process.ProcessExit {
+  match gunbc.auth.approved_gcp_access.approved_gcp_admission_for_request(request: request) {
+    gunbc.auth.approved_gcp_access.ApprovedGcpDenied { reason } => std.process.exit_failure(reason: concat("gcp iam converge: ", reason))
+    gunbc.auth.approved_gcp_access.ApprovedGcpAdmitted { authorization: _ } =>
+      match gunbc.auth.gcp_fleet_impersonation.fleet_impersonated_credential_at_use(
+        wif_provider: gunbc.auth.gcp_iam_converge_federation.gcp_iam_observe_wif_provider_resource(),
+        service_account: gunbc.auth.gcp_iam_converge.iam_converge_service_account,
         label: "gcp iam converge",
       ) {
-        FleetCredentialRefused { reason } => exit_failure(reason: reason)
-        FleetCredentialPresented { credential: token } => {
-          let refused = execute_approved_estate(d: request.subject, token: token)
+        gunbc.auth.gcp_fleet_impersonation.FleetCredentialRefused { reason } => std.process.exit_failure(reason: reason)
+        gunbc.auth.gcp_fleet_impersonation.FleetCredentialPresented { credential: token } => {
+          let refused = gunbc.auth.gcp_iam_converge.execute_approved_estate(d: request.subject, token: token)
           if refused != "" {
-            exit_failure(reason: concat("gcp iam converge: an approved effect refused; nothing after it was applied: ", refused))
+            std.process.exit_failure(reason: concat("gcp iam converge: an approved effect refused; nothing after it was applied: ", refused))
           } else { readback_converged(observe: observe) }
         }
       }
   }
 }
 
-fn gcp_iam_converge_apply_wet() -> ProcessExit
+fn gcp_iam_converge_apply_wet() -> std.process.ProcessExit
 {
   match run_attempt() {
-    Absent => exit_failure(reason: "gcp iam converge: GITHUB_RUN_ID is unset; this entry runs only as the fleet-converge job")
-    Present { value: attempt } =>
+    std.optional.Absent => std.process.exit_failure(reason: "gcp iam converge: GITHUB_RUN_ID is unset; this entry runs only as the fleet-converge job")
+    std.optional.Present { value: attempt } =>
       match observe_token() {
-        Absent => exit_failure(reason: "gcp iam converge: no workload identity token for iam-observe")
-        Present { value: observe } =>
-          match observe_and_plan_estate(token: observe) {
-            GcpIamEstateNoop => exit_failure(reason: "gcp iam converge: the estate converged between the tap and the apply; the iam-converge token is unused")
-            GcpIamEstatePartialNoop { refused: rf } => exit_failure(reason: concat("gcp iam converge: the estate converged between the tap and the apply but is PARTIAL; targets NOT converged: ", join(estate_refused_texts(refused: rf), "; ")))
-            GcpIamEstateRefused { reasons: rs } => exit_failure(reason: concat("gcp iam converge: the estate now refuses; nothing applied: ", join(rs, "; ")))
-            GcpIamEstateApply { diff: d } =>
-              match gcp_iam_converge_request(d: d, attempt: attempt) {
-                GcpIamUnrequestable { reason: why } => exit_failure(reason: why as String)
-                GcpIamRequested { request: q } => apply_under_recorded_approval(request: q, observe: observe)
+        std.optional.Absent => std.process.exit_failure(reason: "gcp iam converge: no workload identity token for iam-observe")
+        std.optional.Present { value: observe } =>
+          match gunbc.auth.gcp_iam_converge.observe_and_plan_estate(token: observe) {
+            gunbc.auth.gcp_iam_converge.GcpIamEstateNoop => std.process.exit_failure(reason: "gcp iam converge: the estate converged between the tap and the apply; the iam-converge token is unused")
+            gunbc.auth.gcp_iam_converge.GcpIamEstatePartialNoop { refused: rf } => std.process.exit_failure(reason: concat("gcp iam converge: the estate converged between the tap and the apply but is PARTIAL; targets NOT converged: ", join(gunbc.auth.gcp_iam_converge.estate_refused_texts(refused: rf), "; ")))
+            gunbc.auth.gcp_iam_converge.GcpIamEstateRefused { reasons: rs } => std.process.exit_failure(reason: concat("gcp iam converge: the estate now refuses; nothing applied: ", join(rs, "; ")))
+            gunbc.auth.gcp_iam_converge.GcpIamEstateApply { diff: d } =>
+              match gunbc.auth.gcp_iam_converge.gcp_iam_converge_request(d: d, attempt: attempt) {
+                gunbc.auth.gcp_iam_converge.GcpIamUnrequestable { reason: why } => std.process.exit_failure(reason: why as String)
+                gunbc.auth.gcp_iam_converge.GcpIamRequested { request: q } => apply_under_recorded_approval(request: q, observe: observe)
               }
           }
       }

@@ -1,54 +1,20 @@
 module gunbc.runner.runner_microvm_slot_unit
 
-import gunbc.durable_create_once { create_once_record, CreateOnceRecording, CreateOnceRecorded, CreateOnceAlreadyRecorded, CreateOnceRefused, directory_admission, DirectoryAdmitted, DirectoryNotAdmitted }
-import gunbc.runner.runner_slot_allocation { srv1_microvm_shakedown_slot, identity_is_workspace_execution_member }
-import gunbc.workspace_commissioning_start_identity { workspace_commissioning_submitter_credential_id, workspace_commissioning_submitter_credential_prefix }
 
-import gunbc.runner.runner_microvm_slot_unit_identity { microvm_slot_unit_instance_name }
 
-import std.types { String, NonEmptyStr, List, Bool }
-import gunbc.host_state_root { HostStateTree, host_state_tree_path }
-import extdeps.filesystem.filesystem_io { Filesystem, filesystem_listing_observation, filesystem_create_new, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused, FilesystemCreated, FilesystemCreateTargetOccupied, FilesystemCreateRefused, FilesystemCreateKindUnrecognized }
-import gunbc.runner.runner_microvm_cell_readiness { StoreRootOwned, StoreNotRootOwned }
-import gunbc.runner.runner_microvm_cell_readiness_store { read_store_ownership, OwnershipRead, OwnershipUnread }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import extdeps.systemd.unit_file {
-  SystemdUnitFile, ServiceUnitFile, SliceUnitFile, SystemdServiceDirective,
-  Description, After, Wants,
-  ServiceType, ExecMode,
-  ServiceUser, ServiceSlice, WorkingDirectory, Environment, LoadCredential, ExecStart, Restart, TimeoutStopSec,
-  ServiceExitType, ServiceKillMode, ServiceOomPolicy,
-  Installable, NotInstallable, WantedBy,
-  slice_memory_max, slice_memory_high, slice_memory_swap_max,
-  systemd_instance_name_specifier,
-  serialize_systemd_unit_file,
-  RemainAfterExit, ExecStartPre, ExecStartPost, ExecStop, ExecStopPost, ExecStopPostIgnoringFailure, ServiceStandardOutput, ServiceStandardError, EnvironmentFile, EnvironmentFileIfPresent, ServiceGroup, ServiceNice, ServiceIoSchedulingClass, TimeoutStartSec, RestartSec, ServiceTasksMax, ServiceUMask,
-}
-import std.measure { ByteSize, byte_size, byte_size_count }
-import gunbc.runner.runner_slot_allocation { microvm_controller_slice_memory_max }
-import extdeps.virtualization.firecracker { FirecrackerRelease, firecracker_release_aarch64 }
-import gunbc.cli_invoke { gunbc_run_invocation_words, invocation_words_bare }
-import gunbc.ci.ci_release_bins { gunbc_release_bin_name }
-import gunbc.runner.runner_unit { RunnerUnitLifecycleIntent, gunbc_runner_lifecycle_intent }
-import gunbc.runner.runner_unit_file { runner_unit_teardown_directives }
-import std.measure { Second, second, second_count, measure_add }
-import gunbc.runner.runner_microvm_attempt_bounds {
-  runner_attempt_vmm_deadline, runner_attempt_vmm_kill_grace, attempt_stop_grace, attempt_force_stop_bound,
-  attempt_unit_stop_slack,
-}
 
-data runner_microvm_slot_unit_disposition: ConstructionMechanism = SingleAuthority
+data runner_microvm_slot_unit_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
-data microvm_slot_unit_template_name: NonEmptyStr = "gunbc-microvm-slot@.service" as NonEmptyStr
+data microvm_slot_unit_template_name: std.types.NonEmptyStr = "gunbc-microvm-slot@.service" as std.types.NonEmptyStr
 
-fn microvm_slot_unit_path() -> NonEmptyStr {
-  join(["/etc/systemd/system/", microvm_slot_unit_template_name as String], "") as NonEmptyStr
+fn microvm_slot_unit_path() -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", microvm_slot_unit_template_name as String], "") as std.types.NonEmptyStr
 }
 
 
 data microvm_controller_root: String = "/opt/gunbc/microvm-controller"
 
-data microvm_controller_owner: NonEmptyStr = "root" as NonEmptyStr
+data microvm_controller_owner: std.types.NonEmptyStr = "root" as std.types.NonEmptyStr
 
 data microvm_controller_vmm_name: String = "firecracker"
 
@@ -63,55 +29,55 @@ fn microvm_controller_jailer_binary(release_dir: String) -> String {
 }
 
 fn microvm_controller_gunbc_binary(release_dir: String) -> String {
-  join([release_dir, "/", gunbc_release_bin_name], "")
+  join([release_dir, "/", gunbc.ci.ci_release_bins.gunbc_release_bin_name], "")
 }
 
-data microvm_controller_firecracker_release: FirecrackerRelease = firecracker_release_aarch64
+data microvm_controller_firecracker_release: extdeps.virtualization.firecracker.FirecrackerRelease = extdeps.virtualization.firecracker.firecracker_release_aarch64
 
-data microvm_controller_slice_unit_name: NonEmptyStr = "gunbc-microvm-controller.slice" as NonEmptyStr
+data microvm_controller_slice_unit_name: std.types.NonEmptyStr = "gunbc-microvm-controller.slice" as std.types.NonEmptyStr
 
-fn microvm_controller_slice_unit_path() -> NonEmptyStr {
-  join(["/etc/systemd/system/", microvm_controller_slice_unit_name as String], "") as NonEmptyStr
+fn microvm_controller_slice_unit_path() -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", microvm_controller_slice_unit_name as String], "") as std.types.NonEmptyStr
 }
 
 
-fn microvm_controller_slice_unit_file() -> SystemdUnitFile {
-  SliceUnitFile {
+fn microvm_controller_slice_unit_file() -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.SliceUnitFile {
     unit: [
-      Description { text: "gunbc microVM slot controller cgroup bound (the controller's own charge, outside the attempt's cell slice)" as NonEmptyStr },
+      extdeps.systemd.unit_file.Description { text: "gunbc microVM slot controller cgroup bound (the controller's own charge, outside the attempt's cell slice)" as std.types.NonEmptyStr },
     ],
     slice: [
-      slice_memory_max(bytes: microvm_controller_slice_memory_max()),
-      slice_memory_high(bytes: microvm_controller_slice_memory_max()),
-      slice_memory_swap_max(bytes: byte_size(0)),
+      extdeps.systemd.unit_file.slice_memory_max(bytes: gunbc.runner.runner_slot_allocation.microvm_controller_slice_memory_max()),
+      extdeps.systemd.unit_file.slice_memory_high(bytes: gunbc.runner.runner_slot_allocation.microvm_controller_slice_memory_max()),
+      extdeps.systemd.unit_file.slice_memory_swap_max(bytes: std.measure.byte_size(0)),
     ],
-    install: NotInstallable,
+    install: extdeps.systemd.unit_file.NotInstallable,
   }
 }
 
-type MicrovmReceiptDeclaration { member: NonEmptyStr }
+type MicrovmReceiptDeclaration { member: std.types.NonEmptyStr }
 
 data microvm_receipt_slots: MicrovmReceiptDeclaration = MicrovmReceiptDeclaration {
-  member: "microvm-slot-controller" as NonEmptyStr,
+  member: "microvm-slot-controller" as std.types.NonEmptyStr,
 }
 
-fn microvm_receipt_store_path(tree: HostStateTree) -> NonEmptyStr {
-  join([host_state_tree_path(tree: tree) as String, "/", microvm_receipt_slots.member as String], "") as NonEmptyStr
+fn microvm_receipt_store_path(tree: gunbc.host_state_root.HostStateTree) -> std.types.NonEmptyStr {
+  join([gunbc.host_state_root.host_state_tree_path(tree: tree) as String, "/", microvm_receipt_slots.member as String], "") as std.types.NonEmptyStr
 }
 
 type MicrovmReceiptStore sole_constructor {
-  root: NonEmptyStr
+  root: std.types.NonEmptyStr
 }
 
 type MicrovmReceiptStoreReading
   = MicrovmReceiptStoreReady { store: MicrovmReceiptStore }
   | MicrovmReceiptStoreUnready { detail: String }
 
-fn microvm_receipt_store(tree: HostStateTree) -> MicrovmReceiptStoreReading {
+fn microvm_receipt_store(tree: gunbc.host_state_root.HostStateTree) -> MicrovmReceiptStoreReading {
   let root = microvm_receipt_store_path(tree: tree)
-  match directory_admission(directory: root as String, label: "microVM receipt store's directory") {
-    DirectoryNotAdmitted { detail: d } => MicrovmReceiptStoreUnready { detail: d }
-    DirectoryAdmitted => MicrovmReceiptStoreReady { store: MicrovmReceiptStore { root: root } }
+  match gunbc.durable_create_once.directory_admission(directory: root as String, label: "microVM receipt store's directory") {
+    gunbc.durable_create_once.DirectoryNotAdmitted { detail: d } => MicrovmReceiptStoreUnready { detail: d }
+    gunbc.durable_create_once.DirectoryAdmitted => MicrovmReceiptStoreReady { store: MicrovmReceiptStore { root: root } }
   }
 }
 
@@ -119,7 +85,7 @@ type MicrovmReceiptWriter
   = ControllerReceipts { instance: String }
   | ReserveReceipts
 
-fn microvm_receipt_file(store: MicrovmReceiptStore, writer: MicrovmReceiptWriter, invocation_id: NonEmptyStr) -> String {
+fn microvm_receipt_file(store: MicrovmReceiptStore, writer: MicrovmReceiptWriter, invocation_id: std.types.NonEmptyStr) -> String {
   let prefix = match writer {
     ControllerReceipts { instance: i } => join([i, "-"], "")
     ReserveReceipts => "reserve-"
@@ -127,31 +93,31 @@ fn microvm_receipt_file(store: MicrovmReceiptStore, writer: MicrovmReceiptWriter
   join([store.root as String, "/", prefix, invocation_id as String, ".txt"], "")
 }
 
-fn microvm_receipt_record(store: MicrovmReceiptStore, writer: MicrovmReceiptWriter, invocation_id: NonEmptyStr, content: String) -> CreateOnceRecording {
-  create_once_record(path: microvm_receipt_file(store: store, writer: writer, invocation_id: invocation_id), content: content)
+fn microvm_receipt_record(store: MicrovmReceiptStore, writer: MicrovmReceiptWriter, invocation_id: std.types.NonEmptyStr, content: String) -> gunbc.durable_create_once.CreateOnceRecording {
+  gunbc.durable_create_once.create_once_record(path: microvm_receipt_file(store: store, writer: writer, invocation_id: invocation_id), content: content)
 }
 
 type MicrovmReceiptReading
   = MicrovmReceiptRead { path: String, text: String }
   | MicrovmReceiptUnreadable { path: String, detail: String }
 
-fn microvm_receipt_read(store: MicrovmReceiptStore, writer: MicrovmReceiptWriter, invocation_id: NonEmptyStr) -> MicrovmReceiptReading
+fn microvm_receipt_read(store: MicrovmReceiptStore, writer: MicrovmReceiptWriter, invocation_id: std.types.NonEmptyStr) -> MicrovmReceiptReading
 {
   let path = microvm_receipt_file(store: store, writer: writer, invocation_id: invocation_id)
-  let r = Filesystem.Read(path: path)
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
   if !r.success { MicrovmReceiptUnreadable { path: path, detail: r.error } }
   else { MicrovmReceiptRead { path: path, text: r.content } }
 }
 
 type MicrovmReceiptHistory
-  = MicrovmReceiptHistoryRead { texts: List<String> }
+  = MicrovmReceiptHistoryRead { texts: std.types.List<String> }
   | MicrovmReceiptHistoryRefused { detail: String }
 
 fn microvm_receipt_history(store: MicrovmReceiptStore, instance: String) -> MicrovmReceiptHistory
 {
-  match read_store_ownership(path: store.root as String) {
-    OwnershipRead { ownership: StoreRootOwned } => {
-      let names = Filesystem.List(path: store.root as String)
+  match gunbc.runner.runner_microvm_cell_readiness_store.read_store_ownership(path: store.root as String) {
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned } => {
+      let names = extdeps.filesystem.filesystem_io.Filesystem.List(path: store.root as String)
       if !names.success { MicrovmReceiptHistoryRefused { detail: "slot controller receipt history could not be enumerated" } }
       else {
         let prefix = concat(instance, "-")
@@ -160,21 +126,21 @@ fn microvm_receipt_history(store: MicrovmReceiptStore, instance: String) -> Micr
           MicrovmReceiptHistoryRefused { detail: _ } => prior
           MicrovmReceiptHistoryRead { texts: so_far } => {
             let path = join([store.root as String, "/", name], "")
-            match read_store_ownership(path: path) {
-              OwnershipRead { ownership: StoreRootOwned } => {
-                let read = Filesystem.Read(path: path)
+            match gunbc.runner.runner_microvm_cell_readiness_store.read_store_ownership(path: path) {
+              gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreRootOwned } => {
+                let read = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
                 if !read.success { MicrovmReceiptHistoryRefused { detail: "a slot controller receipt is unreadable" } }
                 else { MicrovmReceiptHistoryRead { texts: concat(so_far, [read.content]) } }
               }
-              OwnershipRead { ownership: StoreNotRootOwned { owner_uid: _, mode: _ } } => MicrovmReceiptHistoryRefused { detail: "a slot controller receipt is not root-authoritative" }
-              OwnershipUnread { reason: _ } => MicrovmReceiptHistoryRefused { detail: "a slot controller receipt is not root-authoritative" }
+              gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: _, mode: _ } } => MicrovmReceiptHistoryRefused { detail: "a slot controller receipt is not root-authoritative" }
+              gunbc.runner.runner_microvm_cell_readiness_store.OwnershipUnread { reason: _ } => MicrovmReceiptHistoryRefused { detail: "a slot controller receipt is not root-authoritative" }
             }
           }
         })
       }
     }
-    OwnershipRead { ownership: StoreNotRootOwned { owner_uid: _, mode: _ } } => MicrovmReceiptHistoryRefused { detail: "slot controller history is absent, unreadable or outside root custody" }
-    OwnershipUnread { reason: _ } => MicrovmReceiptHistoryRefused { detail: "slot controller history is absent, unreadable or outside root custody" }
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipRead { ownership: gunbc.runner.runner_microvm_cell_readiness.StoreNotRootOwned { owner_uid: _, mode: _ } } => MicrovmReceiptHistoryRefused { detail: "slot controller history is absent, unreadable or outside root custody" }
+    gunbc.runner.runner_microvm_cell_readiness_store.OwnershipUnread { reason: _ } => MicrovmReceiptHistoryRefused { detail: "slot controller history is absent, unreadable or outside root custody" }
   }
 }
 
@@ -188,23 +154,23 @@ data microvm_slot_controller_entry_file: String = "dag/gunbc/runner/runner_micro
 
 data microvm_slot_controller_entry_function: String = "microvm_slot_controller_main"
 
-data microvm_slot_source_roots: List<String> = ["dag", "src/v2"]
+data microvm_slot_source_roots: std.types.List<String> = ["dag", "src/v2"]
 
-fn microvm_locus_execstart(release_dir: String, entry: String, function: String) -> NonEmptyStr {
+fn microvm_locus_execstart(release_dir: String, entry: String, function: String) -> std.types.NonEmptyStr {
   join(
     concat(
       [microvm_controller_gunbc_binary(release_dir: release_dir)],
-      invocation_words_bare(words: gunbc_run_invocation_words(
+      gunbc.cli_invoke.invocation_words_bare(words: gunbc.cli_invoke.gunbc_run_invocation_words(
         source_roots: microvm_slot_source_roots,
         entry: entry,
         function: function,
       )),
     ),
     " ",
-  ) as NonEmptyStr
+  ) as std.types.NonEmptyStr
 }
 
-fn microvm_slot_unit_execstart(release_dir: String) -> NonEmptyStr {
+fn microvm_slot_unit_execstart(release_dir: String) -> std.types.NonEmptyStr {
   microvm_locus_execstart(
     release_dir: release_dir,
     entry: microvm_slot_controller_entry_file,
@@ -212,96 +178,96 @@ fn microvm_slot_unit_execstart(release_dir: String) -> NonEmptyStr {
   )
 }
 
-fn microvm_slot_lifecycle_intent() -> RunnerUnitLifecycleIntent {
-  gunbc_runner_lifecycle_intent
+fn microvm_slot_lifecycle_intent() -> gunbc.runner.runner_unit.RunnerUnitLifecycleIntent {
+  gunbc.runner.runner_unit.gunbc_runner_lifecycle_intent
 }
 
-fn microvm_slot_unit_timeout_stop() -> Second {
-  measure_add(
-    a: measure_add(
-      a: measure_add(a: runner_attempt_vmm_deadline, b: runner_attempt_vmm_kill_grace),
-      b: measure_add(a: attempt_stop_grace, b: attempt_force_stop_bound),
+fn microvm_slot_unit_timeout_stop() -> std.measure.Second {
+  std.measure.measure_add(
+    a: std.measure.measure_add(
+      a: std.measure.measure_add(a: gunbc.runner.runner_microvm_attempt_bounds.runner_attempt_vmm_deadline, b: gunbc.runner.runner_microvm_attempt_bounds.runner_attempt_vmm_kill_grace),
+      b: std.measure.measure_add(a: gunbc.runner.runner_microvm_attempt_bounds.attempt_stop_grace, b: gunbc.runner.runner_microvm_attempt_bounds.attempt_force_stop_bound),
     ),
-    b: attempt_unit_stop_slack,
+    b: gunbc.runner.runner_microvm_attempt_bounds.attempt_unit_stop_slack,
   )
 }
 
 fn microvm_slot_unit_timeout_stop_sec() -> String {
-  to_string(second_count(s: microvm_slot_unit_timeout_stop()))
+  to_string(std.measure.second_count(s: microvm_slot_unit_timeout_stop()))
 }
 
-fn microvm_slot_unit_file(release_dir: String, timeout_stop_sec: String) -> SystemdUnitFile {
-  ServiceUnitFile {
+fn microvm_slot_unit_file(release_dir: String, timeout_stop_sec: String) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.ServiceUnitFile {
     unit: [
-      Description {
-        text: join(["gunbc microVM slot controller (", systemd_instance_name_specifier, ")"], "") as NonEmptyStr,
+      extdeps.systemd.unit_file.Description {
+        text: join(["gunbc microVM slot controller (", extdeps.systemd.unit_file.systemd_instance_name_specifier, ")"], "") as std.types.NonEmptyStr,
       },
-      After { target: "network-online.target" as NonEmptyStr },
-      Wants { target: "network-online.target" as NonEmptyStr },
+      extdeps.systemd.unit_file.After { target: "network-online.target" as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.Wants { target: "network-online.target" as std.types.NonEmptyStr },
     ],
     service: concat(
       [
-        ServiceType { mode: ExecMode },
-        ServiceUser { name: microvm_controller_owner },
-        ServiceSlice { name: microvm_controller_slice_unit_name },
-        WorkingDirectory { path: release_dir as NonEmptyStr },
-        Environment { assignment: join([microvm_slot_env_name, "=", systemd_instance_name_specifier], "") as NonEmptyStr },
-        Environment { assignment: join([microvm_release_dir_env_name, "=", release_dir], "") as NonEmptyStr },
-        LoadCredential { identifier: workspace_launch_credential_id, source: join([workspace_launch_credential_prefix, systemd_instance_name_specifier], "") as NonEmptyStr },
-        LoadCredential { identifier: workspace_commissioning_submitter_credential_id, source: join([workspace_commissioning_submitter_credential_prefix, systemd_instance_name_specifier], "") as NonEmptyStr },
-        ExecStart { command: microvm_slot_unit_execstart(release_dir: release_dir) },
-        Restart { policy: "no" as NonEmptyStr },
+        extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.ExecMode },
+        extdeps.systemd.unit_file.ServiceUser { name: microvm_controller_owner },
+        extdeps.systemd.unit_file.ServiceSlice { name: microvm_controller_slice_unit_name },
+        extdeps.systemd.unit_file.WorkingDirectory { path: release_dir as std.types.NonEmptyStr },
+        extdeps.systemd.unit_file.Environment { assignment: join([microvm_slot_env_name, "=", extdeps.systemd.unit_file.systemd_instance_name_specifier], "") as std.types.NonEmptyStr },
+        extdeps.systemd.unit_file.Environment { assignment: join([microvm_release_dir_env_name, "=", release_dir], "") as std.types.NonEmptyStr },
+        extdeps.systemd.unit_file.LoadCredential { identifier: workspace_launch_credential_id, source: join([workspace_launch_credential_prefix, extdeps.systemd.unit_file.systemd_instance_name_specifier], "") as std.types.NonEmptyStr },
+        extdeps.systemd.unit_file.LoadCredential { identifier: gunbc.workspace_commissioning_start_identity.workspace_commissioning_submitter_credential_id, source: join([gunbc.workspace_commissioning_start_identity.workspace_commissioning_submitter_credential_prefix, extdeps.systemd.unit_file.systemd_instance_name_specifier], "") as std.types.NonEmptyStr },
+        extdeps.systemd.unit_file.ExecStart { command: microvm_slot_unit_execstart(release_dir: release_dir) },
+        extdeps.systemd.unit_file.Restart { policy: "no" as std.types.NonEmptyStr },
       ],
       concat(
-        runner_unit_teardown_directives(intent: microvm_slot_lifecycle_intent()),
-        [TimeoutStopSec { duration: timeout_stop_sec as NonEmptyStr }],
+        gunbc.runner.runner_unit_file.runner_unit_teardown_directives(intent: microvm_slot_lifecycle_intent()),
+        [extdeps.systemd.unit_file.TimeoutStopSec { duration: timeout_stop_sec as std.types.NonEmptyStr }],
       ),
     ),
-    install: Installable { directives: [WantedBy { target: "multi-user.target" as NonEmptyStr }] },
+    install: extdeps.systemd.unit_file.Installable { directives: [extdeps.systemd.unit_file.WantedBy { target: "multi-user.target" as std.types.NonEmptyStr }] },
   }
 }
 
 fn microvm_slot_unit_text(release_dir: String, timeout_stop_sec: String) -> String {
-  serialize_systemd_unit_file(file: microvm_slot_unit_file(release_dir: release_dir, timeout_stop_sec: timeout_stop_sec))
+  extdeps.systemd.unit_file.serialize_systemd_unit_file(file: microvm_slot_unit_file(release_dir: release_dir, timeout_stop_sec: timeout_stop_sec))
 }
 
-fn microvm_slot_unit_execs_controller(file: SystemdUnitFile) -> Bool {
+fn microvm_slot_unit_execs_controller(file: extdeps.systemd.unit_file.SystemdUnitFile) -> Bool {
   match file {
-    ServiceUnitFile { unit: _, service: directives, install: _ } =>
+    extdeps.systemd.unit_file.ServiceUnitFile { unit: _, service: directives, install: _ } =>
       fold(directives, init: false, f: (acc, d) => acc || match d {
-        ExecStart { command: c } =>
+        extdeps.systemd.unit_file.ExecStart { command: c } =>
           string_contains(s: c as String, pattern: join(["--function ", microvm_slot_controller_entry_function], ""))
         RuntimeMaxSec { duration: _ } => false
-        ServiceType { mode: _ } => false
-        RemainAfterExit { active: _ } => false
-        ExecStartPre { command: _ } => false
-        ExecStartPost { command: _ } => false
-        ExecStop { command: _ } => false
-        ExecStopPost { command: _ } => false
+        extdeps.systemd.unit_file.ServiceType { mode: _ } => false
+        extdeps.systemd.unit_file.RemainAfterExit { active: _ } => false
+        extdeps.systemd.unit_file.ExecStartPre { command: _ } => false
+        extdeps.systemd.unit_file.ExecStartPost { command: _ } => false
+        extdeps.systemd.unit_file.ExecStop { command: _ } => false
+        extdeps.systemd.unit_file.ExecStopPost { command: _ } => false
         ExecReload { command: _ } => false
-        ExecStopPostIgnoringFailure { command: _ } => false
-        ServiceStandardOutput { stream: _ } => false
-        ServiceStandardError { stream: _ } => false
-        Restart { policy: _ } => false
-        Environment { assignment: _ } => false
-        LoadCredential { identifier: _, source: _ } => false
-        EnvironmentFile { path: _ } => false
-        EnvironmentFileIfPresent { path: _ } => false
-        WorkingDirectory { path: _ } => false
-        ServiceUser { name: _ } => false
-        ServiceGroup { name: _ } => false
-        ServiceSlice { name: _ } => false
-        ServiceNice { priority: _ } => false
-        ServiceIoSchedulingClass { scheduling_class: _ } => false
-        TimeoutStartSec { duration: _ } => false
-        ServiceExitType { exit_type: _ } => false
-        ServiceKillMode { mode: _ } => false
-        ServiceOomPolicy { policy: _ } => false
-        RestartSec { duration: _ } => false
-        ServiceTasksMax { count: _ } => false
+        extdeps.systemd.unit_file.ExecStopPostIgnoringFailure { command: _ } => false
+        extdeps.systemd.unit_file.ServiceStandardOutput { stream: _ } => false
+        extdeps.systemd.unit_file.ServiceStandardError { stream: _ } => false
+        extdeps.systemd.unit_file.Restart { policy: _ } => false
+        extdeps.systemd.unit_file.Environment { assignment: _ } => false
+        extdeps.systemd.unit_file.LoadCredential { identifier: _, source: _ } => false
+        extdeps.systemd.unit_file.EnvironmentFile { path: _ } => false
+        extdeps.systemd.unit_file.EnvironmentFileIfPresent { path: _ } => false
+        extdeps.systemd.unit_file.WorkingDirectory { path: _ } => false
+        extdeps.systemd.unit_file.ServiceUser { name: _ } => false
+        extdeps.systemd.unit_file.ServiceGroup { name: _ } => false
+        extdeps.systemd.unit_file.ServiceSlice { name: _ } => false
+        extdeps.systemd.unit_file.ServiceNice { priority: _ } => false
+        extdeps.systemd.unit_file.ServiceIoSchedulingClass { scheduling_class: _ } => false
+        extdeps.systemd.unit_file.TimeoutStartSec { duration: _ } => false
+        extdeps.systemd.unit_file.ServiceExitType { exit_type: _ } => false
+        extdeps.systemd.unit_file.ServiceKillMode { mode: _ } => false
+        extdeps.systemd.unit_file.ServiceOomPolicy { policy: _ } => false
+        extdeps.systemd.unit_file.RestartSec { duration: _ } => false
+        extdeps.systemd.unit_file.ServiceTasksMax { count: _ } => false
         ServiceResourceControl { directive: _ } => false
-        TimeoutStopSec { duration: _ } => false
-        ServiceUMask { mask: _ } => false
+        extdeps.systemd.unit_file.TimeoutStopSec { duration: _ } => false
+        extdeps.systemd.unit_file.ServiceUMask { mask: _ } => false
         ServiceCapabilityBoundingSet { capabilities: _ } => false
         ServiceAmbientCapabilities { capabilities: _ } => false
         TemporaryFileSystem { mount_point: _, read_only: _ } => false
@@ -311,23 +277,23 @@ fn microvm_slot_unit_execs_controller(file: SystemdUnitFile) -> Bool {
         ServiceExecSetting { setting: _ } => false
       })
     TimerUnitFile { unit: _, timer: _, install: _ } => false
-    SliceUnitFile { unit: _, slice: _, install: _ } => false
+    extdeps.systemd.unit_file.SliceUnitFile { unit: _, slice: _, install: _ } => false
     PathUnitFile { unit: _, path: _, install: _ } => false
     SocketUnitFile { unit: _, socket: _, install: _ } => false
   }
 }
 
-data workspace_launch_credential_id: NonEmptyStr = "workspace-launch"
+data workspace_launch_credential_id: std.types.NonEmptyStr = "workspace-launch"
 data workspace_launch_credential_prefix: String = "gunbc-workspace-"
 
 fn workspace_launch_credential_source_path(instance: String) -> String {
   join(["/etc/credstore/", workspace_launch_credential_prefix, instance], "")
 }
 
-data microvm_slot_reserve_unit_name: NonEmptyStr = "gunbc-microvm-slot-reserve.service" as NonEmptyStr
+data microvm_slot_reserve_unit_name: std.types.NonEmptyStr = "gunbc-microvm-slot-reserve.service" as std.types.NonEmptyStr
 
-fn microvm_slot_reserve_unit_path() -> NonEmptyStr {
-  join(["/etc/systemd/system/", microvm_slot_reserve_unit_name as String], "") as NonEmptyStr
+fn microvm_slot_reserve_unit_path() -> std.types.NonEmptyStr {
+  join(["/etc/systemd/system/", microvm_slot_reserve_unit_name as String], "") as std.types.NonEmptyStr
 }
 
 data microvm_slot_reserve_entry_file: String = "dag/gunbc/runner/runner_microvm_slot_reserve.dag"
@@ -336,31 +302,31 @@ data microvm_slot_reserve_entry_function: String = "microvm_slot_reserve_main"
 
 data microvm_slot_reserve_receipt_path: String = "target/microvm-slot-reserve-receipt.txt"
 
-data microvm_slot_reserve_wait_bound: Second = second(count: 1200)
+data microvm_slot_reserve_wait_bound: std.measure.Second = std.measure.second(count: 1200)
 
-fn microvm_slot_reserve_unit_file(release_dir: String) -> SystemdUnitFile {
-  ServiceUnitFile {
+fn microvm_slot_reserve_unit_file(release_dir: String) -> extdeps.systemd.unit_file.SystemdUnitFile {
+  extdeps.systemd.unit_file.ServiceUnitFile {
     unit: [
-      Description { text: "gunbc microVM shakedown cell broker (reserves the cell the slot controller observes)" as NonEmptyStr },
+      extdeps.systemd.unit_file.Description { text: "gunbc microVM shakedown cell broker (reserves the cell the slot controller observes)" as std.types.NonEmptyStr },
     ],
     service: [
-      ServiceType { mode: ExecMode },
-      ServiceUser { name: microvm_controller_owner },
-      ServiceSlice { name: microvm_controller_slice_unit_name },
-      WorkingDirectory { path: release_dir as NonEmptyStr },
-      ExecStart {
+      extdeps.systemd.unit_file.ServiceType { mode: extdeps.systemd.unit_file.ExecMode },
+      extdeps.systemd.unit_file.ServiceUser { name: microvm_controller_owner },
+      extdeps.systemd.unit_file.ServiceSlice { name: microvm_controller_slice_unit_name },
+      extdeps.systemd.unit_file.WorkingDirectory { path: release_dir as std.types.NonEmptyStr },
+      extdeps.systemd.unit_file.ExecStart {
         command: microvm_locus_execstart(
           release_dir: release_dir,
           entry: microvm_slot_reserve_entry_file,
           function: microvm_slot_reserve_entry_function,
         ),
       },
-      Restart { policy: "no" as NonEmptyStr },
+      extdeps.systemd.unit_file.Restart { policy: "no" as std.types.NonEmptyStr },
     ],
-    install: NotInstallable,
+    install: extdeps.systemd.unit_file.NotInstallable,
   }
 }
 
 fn microvm_controller_requires_ci_reservation_unit() -> Bool {
-  !identity_is_workspace_execution_member(identity: srv1_microvm_shakedown_slot())
+  !gunbc.runner.runner_slot_allocation.identity_is_workspace_execution_member(identity: gunbc.runner.runner_slot_allocation.srv1_microvm_shakedown_slot())
 }

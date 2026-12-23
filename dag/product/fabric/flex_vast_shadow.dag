@@ -1,111 +1,51 @@
 module product.fabric.flex_vast_shadow
 
-import product.fabric.flex_serving_image { flex_lil_serving_image, flex_serving_image_reference }
-import std.apply_mode { ApplyMode, Plan, Apply }
-import std.types { NonEmptyStr, String, Bool, Int, List, Port, EpochMs }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import extdeps.gpu.types { GpuDeviceCatalogRow }
-import extdeps.gpu.nvidia { nvidia_rtx_pro_5000_48gb_catalog, nvidia_rtx_pro_5000_72gb_catalog, nvidia_rtx_pro_6000_workstation_catalog, nvidia_rtx_pro_6000_max_q_catalog, nvidia_rtx_pro_6000_server_catalog }
-import std.integer { int_to_decimal_string }
-import std.measure {
-  MoneyPerHour, MoneyAmountMicro, MoneyPerSecond, MoneyRate, ByteSize,
-  money_amount_micro, money_per_hour_micros, measure_le,
-  Bandwidth, bandwidth, bandwidth_count, mebibyte_count, mebibyte_ceiling,
-  second, Second, second_count, scale_exponent, Giga, gibibyte_scale_factor_bytes, seconds_per_minute, minutes_per_hour, mebibyte, mebibyte_to_byte_size, gibibyte, gibibyte_to_byte_size,
-  byte_size_count, DecimalMoneyPerHourConverted, DecimalMoneyPerHourRefused,
-  money_amount_micro_count, exact_decimal_to_money_amount_micro_ceil, DecimalMoneyConverted,
-}
-import std.checked_arithmetic { checked_int_to_nat }
-import extdeps.currency.currency { CurrencyCode, Usd }
-import extdeps.cloud.gcp.secret_ref { SecretRef }
-import gunbc.auth.gcp_secret_access { SecretAccessGrant, secret_accessor_grant }
-import product.fabric.identity { OfferKey }
-import product.fabric.flex_policy {
-  FlexPolicy, FlexFleetOccupancy, FlexAcquisitionWindow, FlexMachineKey,
-  FlexBidAttempt, FlexBidAdmission, FlexBidRefused, FlexScreenedCandidate,
-  FlexCandidateConsequencesUnestablished, FlexDecimalConversionRefused,
-  FlexOccupancySummed, FlexOccupancyCurrencyMismatch,
-  flex_bid_admission, occupancy_sum, AcquisitionActive,
-  PhysicalMachineObservationIdentity, ProviderAccountObservationIdentity,
-}
-import product.fabric.flex_market {
-  flex_owner_label_gunbc_flex, FlexOwnerLabel,
-  flex_offer_driver_major,
-  FlexCapAssessment, FlexCapUnder, FlexCapAtLimit, FlexCapOver,
-  FlexCapNeedsExhaustedRoster, FlexCapUnreadable, FlexCapUnobserved,
-  FlexCapRateUnconverted, FlexCapCurrencyMismatch,
-}
-import product.fabric.serving_recipe {
-  ServingRecipe, serving_recipe_qwen3_8_27b_nvfp4_ninfer,
-  ServingCardSupply, RentedCardSupply, ServingDiskRate, PerGibibyteHour, ServingSelectionQuote,
-  SelectionQuoteEstablished, SelectionQuoteRefusedEstimated, SelectionQuoteRefusedUnavailable,
-  serving_card_hourly, serving_cost_per_million_tokens, serving_unit_cost_for_selection,
-  ServingCardFacts, serving_recipe_accepts_card, CardAccepted,
-  CardRefusedWrongCard, CardRefusedDriverBelowFloor, CardRefusedDriverUnread, CardScreenedOnUncitedFloor,
-}
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import product.fabric.demand { debt_payoff_objective, DemandObjective }
-import product.fabric.budget { MoneyAccount }
-import extdeps.cloud.vast_ai {
-  VastAiOffer, VastAiOfferHostResources, VastAiOfferQuery, vast_ai_wire_mb, vast_ai_wire_mbps, vast_ai_bits_per_megabit, VastAiInstance, VastAiInstances, VastAiCharges, VastAiCharge,
-  vast_ai_search_type_bid, vast_ai_search_limit_default, vast_ai_keyset_page_limit,
-  vast_ai_min_bid_money_per_hour, vast_ai_quote_currency,
-  vast_ai_instance_dph_total_money_per_hour,
-}
-import std.rational { NonzeroNatFraction }
-import std.nat { Nat }
-import std.induction { int_pow_bounded }
-import std.decimal { ExactDecimal, decimal_pow10 }
-import extdeps.nvidia.cuda_toolkit_release { cuda_13_0_driver_requirement }
-import std.optional { Absent, Present }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
-import std.list { first_where }
 
-data flex_search_offers_inhabitance_frontier: DissolutionCondition = unbound_dissolution(description: "DECLARED FRONTIER (gunbc.design_argument::witness_one_interface pairing): an inhabitance claim that live vast_ai.SearchOffers Search emits VastAiOffer (ExactDecimal money, gpu_ram in MB), using flex_vast_api_read_grant on the Vast API key SecretRef. TRIGGER: that grant is issued and a wet readonly Search executes. SUFFICIENT FOR deleting this row once that claim is enrolled. NOT satisfied by supplied-value fixtures.")
+data flex_search_offers_inhabitance_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "DECLARED FRONTIER (gunbc.design_argument::witness_one_interface pairing): an inhabitance claim that live vast_ai.SearchOffers Search emits VastAiOffer (ExactDecimal money, gpu_ram in MB), using flex_vast_api_read_grant on the Vast API key SecretRef. TRIGGER: that grant is issued and a wet readonly Search executes. SUFFICIENT FOR deleting this row once that claim is enrolled. NOT satisfied by supplied-value fixtures.")
 
 type FlexWriteDecision
   = FlexWriteHeldDry
   | FlexWriteBlockedUnreadable
   | FlexWriteBlockedUnobserved
   | FlexWriteBlockedRateUnconverted
-  | FlexWriteBlockedCurrencyMismatch { left: CurrencyCode, right: CurrencyCode }
+  | FlexWriteBlockedCurrencyMismatch { left: extdeps.currency.currency.CurrencyCode, right: extdeps.currency.currency.CurrencyCode }
   | FlexWriteBlockedPartialRoster
   | FlexWriteBlockedOverCap
   | FlexWriteWetUnwired
 
 type FlexCompleteInstanceRoster sole_constructor {
-  instances: List<VastAiInstance>
+  instances: std.types.List<extdeps.cloud.vast_ai.VastAiInstance>
   total: Int
 }
 
 type FlexCompleteChargeRoster sole_constructor {
-  results: List<VastAiCharge>
+  results: std.types.List<extdeps.cloud.vast_ai.VastAiCharge>
   total: Int
 }
 
 type FlexInstancesPageTurn {
   after_token: String?
-  page: VastAiInstances
+  page: extdeps.cloud.vast_ai.VastAiInstances
 }
 
 type FlexChargesPageTurn {
   after_token: String?
-  page: VastAiCharges
+  page: extdeps.cloud.vast_ai.VastAiCharges
 }
 
 type FlexInstancesStanding
   = FlexInstancesUnobserved
-  | FlexInstancesPartial { next_token: String, observed: List<VastAiInstance>, total: Int }
+  | FlexInstancesPartial { next_token: String, observed: std.types.List<extdeps.cloud.vast_ai.VastAiInstance>, total: Int }
   | FlexInstancesUnreadable
   | FlexInstancesComplete { roster: FlexCompleteInstanceRoster }
 
 type FlexChargesStanding
   = FlexChargesUnobserved
-  | FlexChargesPartial { next_token: String, observed: List<VastAiCharge>, total: Int }
+  | FlexChargesPartial { next_token: String, observed: std.types.List<extdeps.cloud.vast_ai.VastAiCharge>, total: Int }
   | FlexChargesUnreadable
   | FlexChargesComplete { roster: FlexCompleteChargeRoster }
 
-fn flex_instance_ids_unique(rows: List<VastAiInstance>) -> List<Int> {
+fn flex_instance_ids_unique(rows: std.types.List<extdeps.cloud.vast_ai.VastAiInstance>) -> std.types.List<Int> {
   fold(
     rows,
     init: [],
@@ -118,8 +58,8 @@ fn flex_instance_ids_unique(rows: List<VastAiInstance>) -> List<Int> {
   )
 }
 
-fn flex_mint_complete_instances(rows: List<VastAiInstance>, total: Int) -> FlexInstancesStanding
-  admit_callers: [decl_ref(module_path: "product.fabric.flex_vast_shadow", decl_name: "flex_roster_apply_instance_page")]
+fn flex_mint_complete_instances(rows: std.types.List<extdeps.cloud.vast_ai.VastAiInstance>, total: Int) -> FlexInstancesStanding
+  admit_callers: [std.decl_ref.decl_ref(module_path: "product.fabric.flex_vast_shadow", decl_name: "flex_roster_apply_instance_page")]
 {
   let unique = flex_instance_ids_unique(rows: rows)
   if ((unique |> length) != (rows |> length)) || ((rows |> length) != total) {
@@ -131,7 +71,7 @@ fn flex_mint_complete_instances(rows: List<VastAiInstance>, total: Int) -> FlexI
   }
 }
 
-fn flex_roster_restrict(roster: FlexInstancesStanding, keep: fn(VastAiInstance) -> Bool) -> FlexInstancesStanding {
+fn flex_roster_restrict(roster: FlexInstancesStanding, keep: fn(extdeps.cloud.vast_ai.VastAiInstance) -> Bool) -> FlexInstancesStanding {
   match roster {
     FlexInstancesComplete { roster: complete } =>
       FlexInstancesComplete {
@@ -144,7 +84,7 @@ fn flex_roster_restrict(roster: FlexInstancesStanding, keep: fn(VastAiInstance) 
   }
 }
 
-fn flex_charge_same_key(left: VastAiCharge, right: VastAiCharge) -> Bool {
+fn flex_charge_same_key(left: extdeps.cloud.vast_ai.VastAiCharge, right: extdeps.cloud.vast_ai.VastAiCharge) -> Bool {
   (left.start == right.start)
     && (left.end == right.end)
     && (left.type == right.type)
@@ -152,7 +92,7 @@ fn flex_charge_same_key(left: VastAiCharge, right: VastAiCharge) -> Bool {
     && (left.description == right.description)
 }
 
-fn flex_charge_keys_unique(rows: List<VastAiCharge>) -> List<VastAiCharge> {
+fn flex_charge_keys_unique(rows: std.types.List<extdeps.cloud.vast_ai.VastAiCharge>) -> std.types.List<extdeps.cloud.vast_ai.VastAiCharge> {
   fold(
     rows,
     init: [],
@@ -165,8 +105,8 @@ fn flex_charge_keys_unique(rows: List<VastAiCharge>) -> List<VastAiCharge> {
   )
 }
 
-fn flex_mint_complete_charges(rows: List<VastAiCharge>, total: Int) -> FlexChargesStanding
-  admit_callers: [decl_ref(module_path: "product.fabric.flex_vast_shadow", decl_name: "flex_roster_apply_charge_page")]
+fn flex_mint_complete_charges(rows: std.types.List<extdeps.cloud.vast_ai.VastAiCharge>, total: Int) -> FlexChargesStanding
+  admit_callers: [std.decl_ref.decl_ref(module_path: "product.fabric.flex_vast_shadow", decl_name: "flex_roster_apply_charge_page")]
 {
   let unique = flex_charge_keys_unique(rows: rows)
   if ((unique |> length) != (rows |> length)) || ((rows |> length) != total) {
@@ -178,38 +118,38 @@ fn flex_mint_complete_charges(rows: List<VastAiCharge>, total: Int) -> FlexCharg
   }
 }
 
-fn flex_roster_apply_instance_page(prior: List<VastAiInstance>, page: VastAiInstances) -> FlexInstancesStanding
-  admit_callers: [decl_ref(module_path: "product.fabric.flex_vast_shadow", decl_name: "flex_roster_ingest_instance")]
+fn flex_roster_apply_instance_page(prior: std.types.List<extdeps.cloud.vast_ai.VastAiInstance>, page: extdeps.cloud.vast_ai.VastAiInstances) -> FlexInstancesStanding
+  admit_callers: [std.decl_ref.decl_ref(module_path: "product.fabric.flex_vast_shadow", decl_name: "flex_roster_ingest_instance")]
 {
   if !page.success {
     FlexInstancesUnreadable
   } else {
   match page.next_token {
-    Present { value: n } =>
+    std.optional.Present { value: n } =>
       FlexInstancesPartial {
         next_token: n,
         observed: concat(prior, page.instances),
         total: page.total_instances,
       }
-    Absent => flex_mint_complete_instances(rows: concat(prior, page.instances), total: page.total_instances)
+    std.optional.Absent => flex_mint_complete_instances(rows: concat(prior, page.instances), total: page.total_instances)
   }
   }
 }
 
-fn flex_roster_apply_charge_page(prior: List<VastAiCharge>, page: VastAiCharges) -> FlexChargesStanding
-  admit_callers: [decl_ref(module_path: "product.fabric.flex_vast_shadow", decl_name: "flex_roster_ingest_charge")]
+fn flex_roster_apply_charge_page(prior: std.types.List<extdeps.cloud.vast_ai.VastAiCharge>, page: extdeps.cloud.vast_ai.VastAiCharges) -> FlexChargesStanding
+  admit_callers: [std.decl_ref.decl_ref(module_path: "product.fabric.flex_vast_shadow", decl_name: "flex_roster_ingest_charge")]
 {
   if !page.success {
     FlexChargesUnreadable
   } else {
   match page.next_token {
-    Present { value: n } =>
+    std.optional.Present { value: n } =>
       FlexChargesPartial {
         next_token: n,
         observed: concat(prior, page.results),
         total: page.total,
       }
-    Absent => flex_mint_complete_charges(rows: concat(prior, page.results), total: page.total)
+    std.optional.Absent => flex_mint_complete_charges(rows: concat(prior, page.results), total: page.total)
   }
   }
 }
@@ -217,22 +157,22 @@ fn flex_roster_apply_charge_page(prior: List<VastAiCharge>, page: VastAiCharges)
 fn flex_roster_ingest_instance(
   walk: FlexInstancesStanding,
   requested_after: String?,
-  page: VastAiInstances,
+  page: extdeps.cloud.vast_ai.VastAiInstances,
 ) -> FlexInstancesStanding
-  admit_callers: [decl_ref(module_path: "product.fabric.flex_vast_shadow", decl_name: "flex_fold_instance_pages")]
+  admit_callers: [std.decl_ref.decl_ref(module_path: "product.fabric.flex_vast_shadow", decl_name: "flex_fold_instance_pages")]
 {
   match walk {
     FlexInstancesUnreadable => FlexInstancesUnreadable
     FlexInstancesComplete { roster: _ } => FlexInstancesUnreadable
     FlexInstancesUnobserved =>
       match requested_after {
-        Present { value: _ } => FlexInstancesUnreadable
-        Absent => flex_roster_apply_instance_page(prior: [], page: page)
+        std.optional.Present { value: _ } => FlexInstancesUnreadable
+        std.optional.Absent => flex_roster_apply_instance_page(prior: [], page: page)
       }
     FlexInstancesPartial { next_token: expected, observed: prior, total: prior_total } =>
       match requested_after {
-        Absent => FlexInstancesUnreadable
-        Present { value: tok } =>
+        std.optional.Absent => FlexInstancesUnreadable
+        std.optional.Present { value: tok } =>
           if (tok != expected) || (page.total_instances != prior_total) {
             FlexInstancesUnreadable
           } else {
@@ -245,22 +185,22 @@ fn flex_roster_ingest_instance(
 fn flex_roster_ingest_charge(
   walk: FlexChargesStanding,
   requested_after: String?,
-  page: VastAiCharges,
+  page: extdeps.cloud.vast_ai.VastAiCharges,
 ) -> FlexChargesStanding
-  admit_callers: [decl_ref(module_path: "product.fabric.flex_vast_shadow", decl_name: "flex_fold_charge_pages")]
+  admit_callers: [std.decl_ref.decl_ref(module_path: "product.fabric.flex_vast_shadow", decl_name: "flex_fold_charge_pages")]
 {
   match walk {
     FlexChargesUnreadable => FlexChargesUnreadable
     FlexChargesComplete { roster: _ } => FlexChargesUnreadable
     FlexChargesUnobserved =>
       match requested_after {
-        Present { value: _ } => FlexChargesUnreadable
-        Absent => flex_roster_apply_charge_page(prior: [], page: page)
+        std.optional.Present { value: _ } => FlexChargesUnreadable
+        std.optional.Absent => flex_roster_apply_charge_page(prior: [], page: page)
       }
     FlexChargesPartial { next_token: expected, observed: prior, total: prior_total } =>
       match requested_after {
-        Absent => FlexChargesUnreadable
-        Present { value: tok } =>
+        std.optional.Absent => FlexChargesUnreadable
+        std.optional.Present { value: tok } =>
           if (tok != expected) || (page.total != prior_total) {
             FlexChargesUnreadable
           } else {
@@ -270,7 +210,7 @@ fn flex_roster_ingest_charge(
   }
 }
 
-fn flex_fold_instance_pages(pages: List<FlexInstancesPageTurn>) -> FlexInstancesStanding {
+fn flex_fold_instance_pages(pages: std.types.List<FlexInstancesPageTurn>) -> FlexInstancesStanding {
   fold(
     pages,
     init: FlexInstancesUnobserved,
@@ -279,7 +219,7 @@ fn flex_fold_instance_pages(pages: List<FlexInstancesPageTurn>) -> FlexInstances
   )
 }
 
-fn flex_fold_charge_pages(pages: List<FlexChargesPageTurn>) -> FlexChargesStanding {
+fn flex_fold_charge_pages(pages: std.types.List<FlexChargesPageTurn>) -> FlexChargesStanding {
   fold(
     pages,
     init: FlexChargesUnobserved,
@@ -288,24 +228,24 @@ fn flex_fold_charge_pages(pages: List<FlexChargesPageTurn>) -> FlexChargesStandi
   )
 }
 
-fn flex_instance_ours(instance: VastAiInstance, ours: FlexOwnerLabel) -> Bool {
+fn flex_instance_ours(instance: extdeps.cloud.vast_ai.VastAiInstance, ours: product.fabric.flex_market.FlexOwnerLabel) -> Bool {
   match instance.label {
-    Absent => false
-    Present { value: l } => l == (ours as String)
+    std.optional.Absent => false
+    std.optional.Present { value: l } => l == (ours as String)
   }
 }
 
 type FlexLabelledStanding
-  = FlexLabelledStandingBuilt { occupancy: FlexFleetOccupancy }
+  = FlexLabelledStandingBuilt { occupancy: product.fabric.flex_policy.FlexFleetOccupancy }
   | FlexLabelledRateUnconverted
 
 fn flex_labelled_standing(
-  instances: List<VastAiInstance>,
-  ours: FlexOwnerLabel,
+  instances: std.types.List<extdeps.cloud.vast_ai.VastAiInstance>,
+  ours: product.fabric.flex_market.FlexOwnerLabel,
 ) -> FlexLabelledStanding {
   fold(
     instances,
-    init: FlexLabelledStandingBuilt { occupancy: FlexFleetOccupancy { standing: [] } },
+    init: FlexLabelledStandingBuilt { occupancy: product.fabric.flex_policy.FlexFleetOccupancy { standing: [] } },
     f: (acc, row) =>
       match acc {
         FlexLabelledRateUnconverted => FlexLabelledRateUnconverted
@@ -313,12 +253,12 @@ fn flex_labelled_standing(
           if !flex_instance_ours(instance: row, ours: ours) {
             FlexLabelledStandingBuilt { occupancy: occ }
           } else {
-            match vast_ai_instance_dph_total_money_per_hour(instance: row) {
-              DecimalMoneyPerHourRefused { conversion: _ } => FlexLabelledRateUnconverted
-              DecimalMoneyPerHourConverted { rate: rate } =>
+            match extdeps.cloud.vast_ai.vast_ai_instance_dph_total_money_per_hour(instance: row) {
+              std.measure.DecimalMoneyPerHourRefused { conversion: _ } => FlexLabelledRateUnconverted
+              std.measure.DecimalMoneyPerHourConverted { rate: rate } =>
                 FlexLabelledStandingBuilt {
-                  occupancy: FlexFleetOccupancy {
-                    standing: concat(occ.standing, [AcquisitionActive { owner: ours, rate: rate }]),
+                  occupancy: product.fabric.flex_policy.FlexFleetOccupancy {
+                    standing: concat(occ.standing, [product.fabric.flex_policy.AcquisitionActive { owner: ours, rate: rate }]),
                   },
                 }
             }
@@ -328,153 +268,153 @@ fn flex_labelled_standing(
 }
 
 fn flex_cap_from_complete(
-  policy: FlexPolicy,
+  policy: product.fabric.flex_policy.FlexPolicy,
   roster: FlexCompleteInstanceRoster,
-) -> FlexCapAssessment {
+) -> product.fabric.flex_market.FlexCapAssessment {
   match flex_labelled_standing(instances: roster.instances, ours: policy.owner) {
-    FlexLabelledRateUnconverted => FlexCapRateUnconverted
+    FlexLabelledRateUnconverted => product.fabric.flex_market.FlexCapRateUnconverted
     FlexLabelledStandingBuilt { occupancy: occ } =>
-      match occupancy_sum(occupancy: occ, currency: policy.fleet_rate_cap.currency, ours: policy.owner) {
-        FlexOccupancyCurrencyMismatch { left: l, right: r } => FlexCapCurrencyMismatch { left: l, right: r }
-        FlexOccupancySummed { rate: occupied } =>
-          if !measure_le(a: occupied.amount, b: policy.fleet_rate_cap.amount) {
-            FlexCapOver { occupied: occupied, cap: policy.fleet_rate_cap }
+      match product.fabric.flex_policy.occupancy_sum(occupancy: occ, currency: policy.fleet_rate_cap.currency, ours: policy.owner) {
+        product.fabric.flex_policy.FlexOccupancyCurrencyMismatch { left: l, right: r } => product.fabric.flex_market.FlexCapCurrencyMismatch { left: l, right: r }
+        product.fabric.flex_policy.FlexOccupancySummed { rate: occupied } =>
+          if !std.measure.measure_le(a: occupied.amount, b: policy.fleet_rate_cap.amount) {
+            product.fabric.flex_market.FlexCapOver { occupied: occupied, cap: policy.fleet_rate_cap }
           } else {
-            if money_per_hour_micros(q: occupied) == money_per_hour_micros(q: policy.fleet_rate_cap) {
-              FlexCapAtLimit { occupied: occupied, cap: policy.fleet_rate_cap }
+            if std.measure.money_per_hour_micros(q: occupied) == std.measure.money_per_hour_micros(q: policy.fleet_rate_cap) {
+              product.fabric.flex_market.FlexCapAtLimit { occupied: occupied, cap: policy.fleet_rate_cap }
             } else {
-              FlexCapUnder { occupied: occupied, cap: policy.fleet_rate_cap }
+              product.fabric.flex_market.FlexCapUnder { occupied: occupied, cap: policy.fleet_rate_cap }
             }
           }
       }
   }
 }
 
-fn flex_cap_from_roster(policy: FlexPolicy, roster: FlexInstancesStanding) -> FlexCapAssessment {
+fn flex_cap_from_roster(policy: product.fabric.flex_policy.FlexPolicy, roster: FlexInstancesStanding) -> product.fabric.flex_market.FlexCapAssessment {
   match roster {
-    FlexInstancesUnreadable => FlexCapUnreadable
-    FlexInstancesUnobserved => FlexCapUnobserved
-    FlexInstancesPartial { next_token: _, observed: _, total: _ } => FlexCapNeedsExhaustedRoster
+    FlexInstancesUnreadable => product.fabric.flex_market.FlexCapUnreadable
+    FlexInstancesUnobserved => product.fabric.flex_market.FlexCapUnobserved
+    FlexInstancesPartial { next_token: _, observed: _, total: _ } => product.fabric.flex_market.FlexCapNeedsExhaustedRoster
     FlexInstancesComplete { roster: complete } => flex_cap_from_complete(policy: policy, roster: complete)
   }
 }
 
-fn flex_write_decision(policy: FlexPolicy, roster: FlexInstancesStanding) -> FlexWriteDecision {
+fn flex_write_decision(policy: product.fabric.flex_policy.FlexPolicy, roster: FlexInstancesStanding) -> FlexWriteDecision {
   match policy.actuation {
-    Plan => FlexWriteHeldDry
-    Apply =>
+    std.apply_mode.Plan => FlexWriteHeldDry
+    std.apply_mode.Apply =>
       match flex_cap_from_roster(policy: policy, roster: roster) {
-        FlexCapUnreadable => FlexWriteBlockedUnreadable
-        FlexCapUnobserved => FlexWriteBlockedUnobserved
-        FlexCapNeedsExhaustedRoster => FlexWriteBlockedPartialRoster
-        FlexCapRateUnconverted => FlexWriteBlockedRateUnconverted
-        FlexCapCurrencyMismatch { left: l, right: r } => FlexWriteBlockedCurrencyMismatch { left: l, right: r }
-        FlexCapOver { occupied: _, cap: _ } => FlexWriteBlockedOverCap
-        FlexCapAtLimit { occupied: _, cap: _ } => FlexWriteBlockedOverCap
-        FlexCapUnder { occupied: _, cap: _ } => FlexWriteWetUnwired
+        product.fabric.flex_market.FlexCapUnreadable => FlexWriteBlockedUnreadable
+        product.fabric.flex_market.FlexCapUnobserved => FlexWriteBlockedUnobserved
+        product.fabric.flex_market.FlexCapNeedsExhaustedRoster => FlexWriteBlockedPartialRoster
+        product.fabric.flex_market.FlexCapRateUnconverted => FlexWriteBlockedRateUnconverted
+        product.fabric.flex_market.FlexCapCurrencyMismatch { left: l, right: r } => FlexWriteBlockedCurrencyMismatch { left: l, right: r }
+        product.fabric.flex_market.FlexCapOver { occupied: _, cap: _ } => FlexWriteBlockedOverCap
+        product.fabric.flex_market.FlexCapAtLimit { occupied: _, cap: _ } => FlexWriteBlockedOverCap
+        product.fabric.flex_market.FlexCapUnder { occupied: _, cap: _ } => FlexWriteWetUnwired
       }
   }
 }
 
-fn flex_vast_api_read_grant(target: SecretRef) -> SecretAccessGrant {
-  secret_accessor_grant(target: target)
+fn flex_vast_api_read_grant(target: extdeps.cloud.gcp.secret_ref.SecretRef) -> gunbc.auth.gcp_secret_access.SecretAccessGrant {
+  gunbc.auth.gcp_secret_access.secret_accessor_grant(target: target)
 }
 
-data flex_trial_fleet_rate_cap: MoneyPerHour = MoneyPerHour {
-  amount: money_amount_micro(count: 3000000),
-  currency: Usd,
+data flex_trial_fleet_rate_cap: std.measure.MoneyPerHour = std.measure.MoneyPerHour {
+  amount: std.measure.money_amount_micro(count: 3000000),
+  currency: extdeps.currency.currency.Usd,
 }
 
-data flex_trial_fleet_rate_cap_authority: DeclarationRef = decl_ref(module_path: "gunbc.design_ruling", decl_name: "flex_fleet_cap_raised_to_three_dollars")
+data flex_trial_fleet_rate_cap_authority: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "flex_fleet_cap_raised_to_three_dollars")
 
-data flex_trial_total: MoneyAmountMicro = money_amount_micro(count: 50000000)
+data flex_trial_total: std.measure.MoneyAmountMicro = std.measure.money_amount_micro(count: 50000000)
 
-data flex_trial_charges_from: EpochMs = 1792108800000
+data flex_trial_charges_from: std.types.EpochMs = 1792108800000
 
-data flex_trial_policy: FlexPolicy = FlexPolicy {
+data flex_trial_policy: product.fabric.flex_policy.FlexPolicy = product.fabric.flex_policy.FlexPolicy {
   fleet_rate_cap: flex_trial_fleet_rate_cap,
-  on_demand_fraction: NonzeroNatFraction { num: 1, denom_predecessor: 0 },
-  acquisition_horizon: second(count: 3600),
-  owner: flex_owner_label_gunbc_flex,
-  actuation: Plan,
+  on_demand_fraction: std.rational.NonzeroNatFraction { num: 1, denom_predecessor: 0 },
+  acquisition_horizon: std.measure.second(count: 3600),
+  owner: product.fabric.flex_market.flex_owner_label_gunbc_flex,
+  actuation: std.apply_mode.Plan,
 }
 
-data flex_delay_unvalued: MoneyPerSecond = MoneyRate {
-  amount: money_amount_micro(count: 0),
-  currency: Usd,
+data flex_delay_unvalued: std.measure.MoneyPerSecond = std.measure.MoneyRate {
+  amount: std.measure.money_amount_micro(count: 0),
+  currency: extdeps.currency.currency.Usd,
 }
 
-data flex_objective: DemandObjective = debt_payoff_objective
+data flex_objective: product.fabric.demand.DemandObjective = product.fabric.demand.debt_payoff_objective
 
-data flex_serving_recipe: ServingRecipe = serving_recipe_flash_next_lab_vllm
+data flex_serving_recipe: product.fabric.serving_recipe.ServingRecipe = serving_recipe_flash_next_lab_vllm
 
 type FlexVastHostFilters {
-  cuda_max_good_min: Nat
-  cpu_ram_min: ByteSize
-  gpu_ram_min: ByteSize
-  inet_down_min: Bandwidth
+  cuda_max_good_min: std.nat.Nat
+  cpu_ram_min: std.measure.ByteSize
+  gpu_ram_min: std.measure.ByteSize
+  inet_down_min: std.measure.Bandwidth
   verified: Bool
-  gpu_count: Nat
+  gpu_count: std.nat.Nat
 }
 
 type FlexHostImageRow {
-  recipe: DeclarationRef
-  image: NonEmptyStr
+  recipe: std.decl_ref.DeclarationRef
+  image: std.types.NonEmptyStr
   filters: FlexVastHostFilters?
-  read_on: NonEmptyStr?
-  ruling: DeclarationRef
+  read_on: std.types.NonEmptyStr?
+  ruling: std.decl_ref.DeclarationRef
 }
 
 data flex_flash_next_vast_filters: FlexVastHostFilters = FlexVastHostFilters {
-  cuda_max_good_min: cuda_13_0_driver_requirement.toolkit_major,
-  cpu_ram_min: mebibyte_to_byte_size(m: mebibyte(count: 128000)),
-  gpu_ram_min: mebibyte_to_byte_size(m: mebibyte(count: 90000)),
-  inet_down_min: bandwidth(count: 1000 * vast_ai_bits_per_megabit),
+  cuda_max_good_min: extdeps.nvidia.cuda_toolkit_release.cuda_13_0_driver_requirement.toolkit_major,
+  cpu_ram_min: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 128000)),
+  gpu_ram_min: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: 90000)),
+  inet_down_min: std.measure.bandwidth(count: 1000 * extdeps.cloud.vast_ai.vast_ai_bits_per_megabit),
   verified: true,
   gpu_count: 1,
 }
 
-data flex_host_images: List<FlexHostImageRow> = [
+data flex_host_images: std.types.List<FlexHostImageRow> = [
   FlexHostImageRow {
-    recipe: decl_ref(module_path: "product.fabric.serving_recipe", decl_name: "serving_recipe_qwen3_8_27b_nvfp4_ninfer"),
-    image: "vastai/vllm:v0.30.0-cuda-13.0" as NonEmptyStr,
+    recipe: std.decl_ref.decl_ref(module_path: "product.fabric.serving_recipe", decl_name: "serving_recipe_qwen3_8_27b_nvfp4_ninfer"),
+    image: "vastai/vllm:v0.30.0-cuda-13.0" as std.types.NonEmptyStr,
     filters: none,
     read_on: none,
-    ruling: decl_ref(module_path: "gunbc.design_ruling", decl_name: "flex_operator_template_v2"),
+    ruling: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "flex_operator_template_v2"),
   },
   FlexHostImageRow {
-    recipe: decl_ref(module_path: "product.fabric.serving_recipe", decl_name: "serving_recipe_flash_next_lab_vllm"),
-    image: flex_serving_image_reference(image: flex_lil_serving_image),
-    filters: Present { value: flex_flash_next_vast_filters },
-    read_on: Present { value: "2026-10-18 operator-account read of Vast template flash-next lil v2 (runtype ssh)" as NonEmptyStr },
-    ruling: decl_ref(module_path: "gunbc.design_ruling", decl_name: "flex_first_recipe_is_flash_next"),
+    recipe: std.decl_ref.decl_ref(module_path: "product.fabric.serving_recipe", decl_name: "serving_recipe_flash_next_lab_vllm"),
+    image: product.fabric.flex_serving_image.flex_serving_image_reference(image: product.fabric.flex_serving_image.flex_lil_serving_image),
+    filters: std.optional.Present { value: flex_flash_next_vast_filters },
+    read_on: std.optional.Present { value: "2026-10-18 operator-account read of Vast template flash-next lil v2 (runtype ssh)" as std.types.NonEmptyStr },
+    ruling: std.decl_ref.decl_ref(module_path: "gunbc.design_ruling", decl_name: "flex_first_recipe_is_flash_next"),
   },
 ]
 
-fn flex_host_row(recipe: ServingRecipe) -> FlexHostImageRow? {
+fn flex_host_row(recipe: product.fabric.serving_recipe.ServingRecipe) -> FlexHostImageRow? {
   fold(
     flex_host_images,
     init: none,
     f: (acc, row) =>
       match acc {
-        Present { value: found } => Present { value: found }
-        Absent => if declaration_ref_eq(a: row.recipe, b: recipe.id) { Present { value: row } } else { none }
+        std.optional.Present { value: found } => std.optional.Present { value: found }
+        std.optional.Absent => if std.decl_ref.declaration_ref_eq(a: row.recipe, b: recipe.id) { std.optional.Present { value: row } } else { none }
       },
   )
 }
 
-fn flex_host_image(recipe: ServingRecipe) -> NonEmptyStr? {
+fn flex_host_image(recipe: product.fabric.serving_recipe.ServingRecipe) -> std.types.NonEmptyStr? {
   match flex_host_row(recipe: recipe) {
-    Absent => none
-    Present { value: row } => Present { value: row.image }
+    std.optional.Absent => none
+    std.optional.Present { value: row } => std.optional.Present { value: row.image }
   }
 }
 
 type FlexServingTemplate {
-  image: NonEmptyStr
-  published_tcp_port: Port
-  disk: ByteSize
-  model_id: NonEmptyStr
+  image: std.types.NonEmptyStr
+  published_tcp_port: std.types.Port
+  disk: std.measure.ByteSize
+  model_id: std.types.NonEmptyStr
 }
 
 type FlexTemplateRealization
@@ -482,13 +422,13 @@ type FlexTemplateRealization
   | FlexTemplateImageUnread
   | FlexTemplateServedIdUnread
 
-fn flex_serving_template(recipe: ServingRecipe) -> FlexTemplateRealization {
+fn flex_serving_template(recipe: product.fabric.serving_recipe.ServingRecipe) -> FlexTemplateRealization {
   match flex_host_image(recipe: recipe) {
-    Absent => FlexTemplateImageUnread
-    Present { value: image } =>
+    std.optional.Absent => FlexTemplateImageUnread
+    std.optional.Present { value: image } =>
       match recipe.model.served_model_id {
-        Absent => FlexTemplateServedIdUnread
-        Present { value: model_id } =>
+        std.optional.Absent => FlexTemplateServedIdUnread
+        std.optional.Present { value: model_id } =>
           FlexTemplateResolved {
             template: FlexServingTemplate {
               image: image,
@@ -501,35 +441,35 @@ fn flex_serving_template(recipe: ServingRecipe) -> FlexTemplateRealization {
   }
 }
 
-fn vast_gpu_ram_bytes(gpu_ram_mb: Int) -> ByteSize? {
-  match checked_int_to_nat(n: gpu_ram_mb) {
-    Absent => none
-    Present { value: mb } => Present { value: mebibyte_to_byte_size(m: mebibyte(count: mb)) }
+fn vast_gpu_ram_bytes(gpu_ram_mb: Int) -> std.measure.ByteSize? {
+  match std.checked_arithmetic.checked_int_to_nat(n: gpu_ram_mb) {
+    std.optional.Absent => none
+    std.optional.Present { value: mb } => std.optional.Present { value: std.measure.mebibyte_to_byte_size(m: std.measure.mebibyte(count: mb)) }
   }
 }
 
 type FlexVastEditionName {
   gpu_name: String
-  catalog: GpuDeviceCatalogRow
+  catalog: extdeps.gpu.types.GpuDeviceCatalogRow
 }
 
-data flex_vast_pro_6000_editions: List<FlexVastEditionName> = [
-  FlexVastEditionName { gpu_name: "RTX PRO 6000 WS", catalog: nvidia_rtx_pro_6000_workstation_catalog },
-  FlexVastEditionName { gpu_name: "RTX PRO 6000 S", catalog: nvidia_rtx_pro_6000_server_catalog },
-  FlexVastEditionName { gpu_name: "RTX PRO 6000 Max-Q", catalog: nvidia_rtx_pro_6000_max_q_catalog },
+data flex_vast_pro_6000_editions: std.types.List<FlexVastEditionName> = [
+  FlexVastEditionName { gpu_name: "RTX PRO 6000 WS", catalog: extdeps.gpu.nvidia.nvidia_rtx_pro_6000_workstation_catalog },
+  FlexVastEditionName { gpu_name: "RTX PRO 6000 S", catalog: extdeps.gpu.nvidia.nvidia_rtx_pro_6000_server_catalog },
+  FlexVastEditionName { gpu_name: "RTX PRO 6000 Max-Q", catalog: extdeps.gpu.nvidia.nvidia_rtx_pro_6000_max_q_catalog },
 ]
 
-fn flex_vast_offer_query(recipe: ServingRecipe) -> VastAiOfferQuery? {
+fn flex_vast_offer_query(recipe: product.fabric.serving_recipe.ServingRecipe) -> extdeps.cloud.vast_ai.VastAiOfferQuery? {
   match flex_host_row(recipe: recipe) {
-    Absent => none
-    Present { value: row } =>
+    std.optional.Absent => none
+    std.optional.Present { value: row } =>
       match row.filters {
-        Absent => none
-        Present { value: f } =>
-          Present {
-            value: VastAiOfferQuery {
-              search_type: vast_ai_search_type_bid,
-              limit: vast_ai_search_limit_default,
+        std.optional.Absent => none
+        std.optional.Present { value: f } =>
+          std.optional.Present {
+            value: extdeps.cloud.vast_ai.VastAiOfferQuery {
+              search_type: extdeps.cloud.vast_ai.vast_ai_search_type_bid,
+              limit: extdeps.cloud.vast_ai.vast_ai_search_limit_default,
               gpu_ram_min: f.gpu_ram_min,
               cuda_max_good_min: f.cuda_max_good_min,
               cpu_ram_min: f.cpu_ram_min,
@@ -542,32 +482,32 @@ fn flex_vast_offer_query(recipe: ServingRecipe) -> VastAiOfferQuery? {
   }
 }
 
-fn flex_vast_gpu_catalog_row(gpu_name: String) -> GpuDeviceCatalogRow? {
+fn flex_vast_gpu_catalog_row(gpu_name: String) -> extdeps.gpu.types.GpuDeviceCatalogRow? {
   if string_contains(s: gpu_name, pattern: "RTX PRO 6000") {
-    match first_where(flex_vast_pro_6000_editions, e => e.gpu_name == gpu_name) {
-      Present { value: e } => Present { value: e.catalog }
-      Absent => none
+    match std.list.first_where(flex_vast_pro_6000_editions, e => e.gpu_name == gpu_name) {
+      std.optional.Present { value: e } => std.optional.Present { value: e.catalog }
+      std.optional.Absent => none
     }
   } else if string_contains(s: gpu_name, pattern: "RTX PRO 5000") {
     if string_contains(s: gpu_name, pattern: "72GB") {
-      Present { value: nvidia_rtx_pro_5000_72gb_catalog }
+      std.optional.Present { value: extdeps.gpu.nvidia.nvidia_rtx_pro_5000_72gb_catalog }
     } else {
-      Present { value: nvidia_rtx_pro_5000_48gb_catalog }
+      std.optional.Present { value: extdeps.gpu.nvidia.nvidia_rtx_pro_5000_48gb_catalog }
     }
   } else {
     none
   }
 }
 
-fn flex_offer_card_facts(offer: VastAiOffer) -> ServingCardFacts? {
+fn flex_offer_card_facts(offer: extdeps.cloud.vast_ai.VastAiOffer) -> product.fabric.serving_recipe.ServingCardFacts? {
   match vast_gpu_ram_bytes(gpu_ram_mb: offer.gpu_ram) {
-    Absent => none
-    Present { value: vram } =>
-      Present {
-        value: ServingCardFacts {
+    std.optional.Absent => none
+    std.optional.Present { value: vram } =>
+      std.optional.Present {
+        value: product.fabric.serving_recipe.ServingCardFacts {
           product: flex_vast_gpu_catalog_row(gpu_name: offer.gpu_name),
           vram: vram,
-          driver_major: flex_offer_driver_major(offer: offer),
+          driver_major: product.fabric.flex_market.flex_offer_driver_major(offer: offer),
         },
       }
   }
@@ -575,49 +515,49 @@ fn flex_offer_card_facts(offer: VastAiOffer) -> ServingCardFacts? {
 
 type FlexShadowFieldEntry
   = ShadowEntryEstablished
-  | ShadowEntryEstimated { provisional_member: Bool, standings: List<CitedFigureStanding> }
+  | ShadowEntryEstimated { provisional_member: Bool, standings: std.types.List<extdeps.external_authority.CitedFigureStanding> }
   | ShadowEntryExcluded
 
-fn decimal_at_least(d: ExactDecimal, min: Int) -> Bool {
-  d.units >= min * decimal_pow10(exponent: d.fraction_digits)
+fn decimal_at_least(d: std.decimal.ExactDecimal, min: Int) -> Bool {
+  d.units >= min * std.decimal.decimal_pow10(exponent: d.fraction_digits)
 }
 
-fn flex_optional_decimal_at_least(d: ExactDecimal?, min: Int) -> Bool {
+fn flex_optional_decimal_at_least(d: std.decimal.ExactDecimal?, min: Int) -> Bool {
   match d {
-    Absent => false
-    Present { value: v } => decimal_at_least(d: v, min: min)
+    std.optional.Absent => false
+    std.optional.Present { value: v } => decimal_at_least(d: v, min: min)
   }
 }
 
-fn flex_offer_meets_filters(offer: VastAiOffer, host: VastAiOfferHostResources, filters: FlexVastHostFilters) -> Bool {
+fn flex_offer_meets_filters(offer: extdeps.cloud.vast_ai.VastAiOffer, host: extdeps.cloud.vast_ai.VastAiOfferHostResources, filters: FlexVastHostFilters) -> Bool {
   host.id == offer.id
     && flex_optional_decimal_at_least(d: offer.cuda_max_good, min: filters.cuda_max_good_min)
-    && flex_optional_decimal_at_least(d: offer.inet_down, min: vast_ai_wire_mbps(b: filters.inet_down_min))
-    && offer.gpu_ram >= vast_ai_wire_mb(b: filters.gpu_ram_min)
-    && host.cpu_ram >= vast_ai_wire_mb(b: filters.cpu_ram_min)
+    && flex_optional_decimal_at_least(d: offer.inet_down, min: extdeps.cloud.vast_ai.vast_ai_wire_mbps(b: filters.inet_down_min))
+    && offer.gpu_ram >= extdeps.cloud.vast_ai.vast_ai_wire_mb(b: filters.gpu_ram_min)
+    && host.cpu_ram >= extdeps.cloud.vast_ai.vast_ai_wire_mb(b: filters.cpu_ram_min)
     && (!filters.verified || offer.verification == "verified")
     && (offer.num_gpus == (filters.gpu_count as Int))
 }
 
-fn flex_offer_screen_by_recipe(offer: VastAiOffer, host: VastAiOfferHostResources, recipe: ServingRecipe) -> FlexShadowFieldEntry {
+fn flex_offer_screen_by_recipe(offer: extdeps.cloud.vast_ai.VastAiOffer, host: extdeps.cloud.vast_ai.VastAiOfferHostResources, recipe: product.fabric.serving_recipe.ServingRecipe) -> FlexShadowFieldEntry {
   match flex_host_row(recipe: recipe) {
-    Absent => ShadowEntryExcluded
-    Present { value: row } =>
+    std.optional.Absent => ShadowEntryExcluded
+    std.optional.Present { value: row } =>
       match row.filters {
-        Absent => ShadowEntryExcluded
-        Present { value: filters } =>
+        std.optional.Absent => ShadowEntryExcluded
+        std.optional.Present { value: filters } =>
           if !flex_offer_meets_filters(offer: offer, host: host, filters: filters) {
             ShadowEntryExcluded
           } else {
             match flex_offer_card_facts(offer: offer) {
-              Absent => ShadowEntryExcluded
-              Present { value: card } =>
-                match serving_recipe_accepts_card(recipe: recipe, card: card) {
-                  CardAccepted { class: _ } => ShadowEntryEstablished
-                  CardRefusedWrongCard => ShadowEntryExcluded
-                  CardRefusedDriverBelowFloor { required: _, observed: _ } => ShadowEntryExcluded
-                  CardRefusedDriverUnread => ShadowEntryExcluded
-                  CardScreenedOnUncitedFloor { class: _, required: _, observed: _, floor_met: met } =>
+              std.optional.Absent => ShadowEntryExcluded
+              std.optional.Present { value: card } =>
+                match product.fabric.serving_recipe.serving_recipe_accepts_card(recipe: recipe, card: card) {
+                  product.fabric.serving_recipe.CardAccepted { class: _ } => ShadowEntryEstablished
+                  product.fabric.serving_recipe.CardRefusedWrongCard => ShadowEntryExcluded
+                  product.fabric.serving_recipe.CardRefusedDriverBelowFloor { required: _, observed: _ } => ShadowEntryExcluded
+                  product.fabric.serving_recipe.CardRefusedDriverUnread => ShadowEntryExcluded
+                  product.fabric.serving_recipe.CardScreenedOnUncitedFloor { class: _, required: _, observed: _, floor_met: met } =>
                     ShadowEntryEstimated { provisional_member: met, standings: [recipe.driver_floor.standing] }
                 }
             }
@@ -626,11 +566,11 @@ fn flex_offer_screen_by_recipe(offer: VastAiOffer, host: VastAiOfferHostResource
   }
 }
 
-fn flex_interruptible_rentable(offer: VastAiOffer, search_type: String) -> Bool {
-  (search_type == vast_ai_search_type_bid) && offer.rentable && !offer.rented
+fn flex_interruptible_rentable(offer: extdeps.cloud.vast_ai.VastAiOffer, search_type: String) -> Bool {
+  (search_type == extdeps.cloud.vast_ai.vast_ai_search_type_bid) && offer.rentable && !offer.rented
 }
 
-fn flex_offer_in_shadow_field(offer: VastAiOffer, host: VastAiOfferHostResources, search_type: String) -> FlexShadowFieldEntry {
+fn flex_offer_in_shadow_field(offer: extdeps.cloud.vast_ai.VastAiOffer, host: extdeps.cloud.vast_ai.VastAiOfferHostResources, search_type: String) -> FlexShadowFieldEntry {
   if flex_interruptible_rentable(offer: offer, search_type: search_type) {
     flex_offer_screen_by_recipe(offer: offer, host: host, recipe: flex_serving_recipe)
   } else {
@@ -639,41 +579,41 @@ fn flex_offer_in_shadow_field(offer: VastAiOffer, host: VastAiOfferHostResources
 }
 
 type FlexStorageBillingMonth {
-  period_less_one_second: Second
-  standing: CitedFigureStanding
+  period_less_one_second: std.measure.Second
+  standing: extdeps.external_authority.CitedFigureStanding
 }
 
-fn flex_billing_month_seconds(m: FlexStorageBillingMonth) -> Nat {
-  second_count(s: m.period_less_one_second) + 1
+fn flex_billing_month_seconds(m: FlexStorageBillingMonth) -> std.nat.Nat {
+  std.measure.second_count(s: m.period_less_one_second) + 1
 }
 
 data flex_vast_storage_billing_month: FlexStorageBillingMonth = FlexStorageBillingMonth {
-  period_less_one_second: second(count: 730 * 3600 - 1),
-  standing: TranscribedUncited {
-    read_obligation: "the period Vast divides storage_cost ($/GB-month) by to bill storage per hour (taken as 730 hours); read it from Vast's billing documentation or derive it from a storage charge row (amount over GB-hours)" as NonEmptyStr,
+  period_less_one_second: std.measure.second(count: 730 * 3600 - 1),
+  standing: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "the period Vast divides storage_cost ($/GB-month) by to bill storage per hour (taken as 730 hours); read it from Vast's billing documentation or derive it from a storage charge row (amount over GB-hours)" as std.types.NonEmptyStr,
   },
 }
 
 fn flex_bytes_per_gigabyte() -> Int? {
-  match scale_exponent(s: Giga) {
-    Absent => none
-    Present { value: e } => int_pow_bounded(base: 10, exp: e)
+  match std.measure.scale_exponent(s: std.measure.Giga) {
+    std.optional.Absent => none
+    std.optional.Present { value: e } => std.induction.int_pow_bounded(base: 10, exp: e)
   }
 }
 
-fn flex_offer_disk_rate(offer: VastAiOffer, month: FlexStorageBillingMonth) -> ServingDiskRate? {
-  match exact_decimal_to_money_amount_micro_ceil(d: offer.storage_cost) {
-    DecimalMoneyConverted { amount: per_gb_month } =>
+fn flex_offer_disk_rate(offer: extdeps.cloud.vast_ai.VastAiOffer, month: FlexStorageBillingMonth) -> product.fabric.serving_recipe.ServingDiskRate? {
+  match std.measure.exact_decimal_to_money_amount_micro_ceil(d: offer.storage_cost) {
+    std.measure.DecimalMoneyConverted { amount: per_gb_month } =>
       match flex_bytes_per_gigabyte() {
-        Absent => none
-        Present { value: bytes_per_gb } =>
-          let seconds_per_hour = seconds_per_minute() * minutes_per_hour()
+        std.optional.Absent => none
+        std.optional.Present { value: bytes_per_gb } =>
+          let seconds_per_hour = std.measure.seconds_per_minute() * std.measure.minutes_per_hour()
           let denominator = bytes_per_gb * flex_billing_month_seconds(m: month)
-          Present {
-            value: ServingDiskRate {
-              rate: MoneyRate {
-                amount: money_amount_micro(count: (money_amount_micro_count(m: per_gb_month) * gibibyte_scale_factor_bytes() * seconds_per_hour + (denominator - 1)) / denominator),
-                currency: vast_ai_quote_currency,
+          std.optional.Present {
+            value: product.fabric.serving_recipe.ServingDiskRate {
+              rate: std.measure.MoneyRate {
+                amount: std.measure.money_amount_micro(count: (std.measure.money_amount_micro_count(m: per_gb_month) * std.measure.gibibyte_scale_factor_bytes() * seconds_per_hour + (denominator - 1)) / denominator),
+                currency: extdeps.cloud.vast_ai.vast_ai_quote_currency,
               },
             },
           }
@@ -682,19 +622,19 @@ fn flex_offer_disk_rate(offer: VastAiOffer, month: FlexStorageBillingMonth) -> S
   }
 }
 
-fn flex_offer_quote(offer: VastAiOffer, recipe: ServingRecipe) -> ServingSelectionQuote {
-  match vast_ai_min_bid_money_per_hour(offer: offer) {
-    DecimalMoneyPerHourRefused { conversion: _ } => SelectionQuoteRefusedUnavailable
-    DecimalMoneyPerHourConverted { rate: floor } =>
+fn flex_offer_quote(offer: extdeps.cloud.vast_ai.VastAiOffer, recipe: product.fabric.serving_recipe.ServingRecipe) -> product.fabric.serving_recipe.ServingSelectionQuote {
+  match extdeps.cloud.vast_ai.vast_ai_min_bid_money_per_hour(offer: offer) {
+    std.measure.DecimalMoneyPerHourRefused { conversion: _ } => product.fabric.serving_recipe.SelectionQuoteRefusedUnavailable
+    std.measure.DecimalMoneyPerHourConverted { rate: floor } =>
       match flex_offer_disk_rate(offer: offer, month: flex_vast_storage_billing_month) {
-        Absent => SelectionQuoteRefusedUnavailable
-        Present { value: disk } =>
-          let quote = serving_unit_cost_for_selection(cost: serving_cost_per_million_tokens(recipe: recipe, hourly: serving_card_hourly(recipe: recipe, supply: RentedCardSupply { dph: floor, disk_rate: disk })))
+        std.optional.Absent => product.fabric.serving_recipe.SelectionQuoteRefusedUnavailable
+        std.optional.Present { value: disk } =>
+          let quote = product.fabric.serving_recipe.serving_unit_cost_for_selection(cost: product.fabric.serving_recipe.serving_cost_per_million_tokens(recipe: recipe, hourly: product.fabric.serving_recipe.serving_card_hourly(recipe: recipe, supply: product.fabric.serving_recipe.RentedCardSupply { dph: floor, disk_rate: disk })))
           match flex_vast_storage_billing_month.standing {
-            TranscribedUncited { read_obligation: _ } =>
+            extdeps.external_authority.TranscribedUncited { read_obligation: _ } =>
               match quote {
-                SelectionQuoteRefusedEstimated { standings: ss } => SelectionQuoteRefusedEstimated { standings: concat(ss, [flex_vast_storage_billing_month.standing]) }
-                SelectionQuoteEstablished { amount: _, currency: _ } => SelectionQuoteRefusedEstimated { standings: [flex_vast_storage_billing_month.standing] }
+                product.fabric.serving_recipe.SelectionQuoteRefusedEstimated { standings: ss } => product.fabric.serving_recipe.SelectionQuoteRefusedEstimated { standings: concat(ss, [flex_vast_storage_billing_month.standing]) }
+                product.fabric.serving_recipe.SelectionQuoteEstablished { amount: _, currency: _ } => product.fabric.serving_recipe.SelectionQuoteRefusedEstimated { standings: [flex_vast_storage_billing_month.standing] }
                 other => other
               }
             _ => quote
@@ -703,94 +643,94 @@ fn flex_offer_quote(offer: VastAiOffer, recipe: ServingRecipe) -> ServingSelecti
   }
 }
 
-data flex_search_type: String = vast_ai_search_type_bid
+data flex_search_type: String = extdeps.cloud.vast_ai.vast_ai_search_type_bid
 
-data flex_search_limit: Int = vast_ai_search_limit_default
-data flex_keyset_page_limit: Int = vast_ai_keyset_page_limit
+data flex_search_limit: Int = extdeps.cloud.vast_ai.vast_ai_search_limit_default
+data flex_keyset_page_limit: Int = extdeps.cloud.vast_ai.vast_ai_keyset_page_limit
 
 fn flex_machine_key(
-  account: ProviderAccountObservationIdentity,
-  machine: PhysicalMachineObservationIdentity,
-) -> FlexMachineKey {
-  FlexMachineKey {
-    provider: decl_ref(module_path: "extdeps.cloud.vast_ai", decl_name: "extdeps_external_authority_anchor"),
+  account: product.fabric.flex_policy.ProviderAccountObservationIdentity,
+  machine: product.fabric.flex_policy.PhysicalMachineObservationIdentity,
+) -> product.fabric.flex_policy.FlexMachineKey {
+  product.fabric.flex_policy.FlexMachineKey {
+    provider: std.decl_ref.decl_ref(module_path: "extdeps.cloud.vast_ai", decl_name: "extdeps_external_authority_anchor"),
     account: account,
     machine: machine,
   }
 }
 
 fn flex_machine_key_for_offer(
-  account: ProviderAccountObservationIdentity,
-  offer: VastAiOffer,
-) -> FlexMachineKey {
+  account: product.fabric.flex_policy.ProviderAccountObservationIdentity,
+  offer: extdeps.cloud.vast_ai.VastAiOffer,
+) -> product.fabric.flex_policy.FlexMachineKey {
   flex_machine_key(
     account: account,
-    machine: int_to_decimal_string(value: offer.machine_id) as PhysicalMachineObservationIdentity,
+    machine: std.integer.int_to_decimal_string(value: offer.machine_id) as product.fabric.flex_policy.PhysicalMachineObservationIdentity,
   )
 }
 
 type FlexShadowBidReceipt {
   offer_id: Int
-  offer_key: OfferKey
-  machine: FlexMachineKey
+  offer_key: product.fabric.identity.OfferKey
+  machine: product.fabric.flex_policy.FlexMachineKey
   candidates: VastOfferCandidateStanding
-  admission: FlexBidAdmission
-  actuation: ApplyMode
+  admission: product.fabric.flex_policy.FlexBidAdmission
+  actuation: std.apply_mode.ApplyMode
 }
 
-fn flex_vast_offer_key_of_id(id: Int) -> OfferKey {
-  int_to_decimal_string(value: id) as OfferKey
+fn flex_vast_offer_key_of_id(id: Int) -> product.fabric.identity.OfferKey {
+  std.integer.int_to_decimal_string(value: id) as product.fabric.identity.OfferKey
 }
 
-fn flex_vast_offer_key(offer: VastAiOffer) -> OfferKey {
+fn flex_vast_offer_key(offer: extdeps.cloud.vast_ai.VastAiOffer) -> product.fabric.identity.OfferKey {
   flex_vast_offer_key_of_id(id: offer.id)
 }
 
 type VastOfferCandidateStanding
-  = VastCandidateDerived { candidates: List<FlexScreenedCandidate<NonEmptyStr>> }
-  | VastCandidateConsequencesUnestablished { offer_key: OfferKey, missing: List<NonEmptyStr> }
+  = VastCandidateDerived { candidates: std.types.List<product.fabric.flex_policy.FlexScreenedCandidate<std.types.NonEmptyStr>> }
+  | VastCandidateConsequencesUnestablished { offer_key: product.fabric.identity.OfferKey, missing: std.types.List<std.types.NonEmptyStr> }
 
 fn flex_candidates_from_vast_offer(
-  offer: VastAiOffer,
-  machine: FlexMachineKey,
+  offer: extdeps.cloud.vast_ai.VastAiOffer,
+  machine: product.fabric.flex_policy.FlexMachineKey,
 ) -> VastOfferCandidateStanding {
   let _account = machine.account
   VastCandidateConsequencesUnestablished {
     offer_key: flex_vast_offer_key(offer: offer),
     missing: [
-      "start cost unobserved on search-offers" as NonEmptyStr,
-      "transition unobserved on search-offers" as NonEmptyStr,
-      "opportunity cost unobserved on search-offers" as NonEmptyStr,
-      "readiness unobserved on search-offers" as NonEmptyStr,
-      "cited region unobserved on search-offers" as NonEmptyStr,
-      "use permit unobserved on search-offers" as NonEmptyStr,
+      "start cost unobserved on search-offers" as std.types.NonEmptyStr,
+      "transition unobserved on search-offers" as std.types.NonEmptyStr,
+      "opportunity cost unobserved on search-offers" as std.types.NonEmptyStr,
+      "readiness unobserved on search-offers" as std.types.NonEmptyStr,
+      "cited region unobserved on search-offers" as std.types.NonEmptyStr,
+      "use permit unobserved on search-offers" as std.types.NonEmptyStr,
     ],
   }
 }
 
-data flex_vast_account: ProviderAccountObservationIdentity = "739031" as ProviderAccountObservationIdentity
+data flex_vast_account: product.fabric.flex_policy.ProviderAccountObservationIdentity = "739031" as product.fabric.flex_policy.ProviderAccountObservationIdentity
 
-fn flex_offer_admission_unattempted(offer: VastAiOffer, account: ProviderAccountObservationIdentity) -> FlexBidAdmission? {
+fn flex_offer_admission_unattempted(offer: extdeps.cloud.vast_ai.VastAiOffer, account: product.fabric.flex_policy.ProviderAccountObservationIdentity) -> product.fabric.flex_policy.FlexBidAdmission? {
   match flex_candidates_from_vast_offer(offer: offer, machine: flex_machine_key_for_offer(account: account, offer: offer)) {
     VastCandidateConsequencesUnestablished { offer_key: k, missing: ms } =>
-      Present { value: FlexBidRefused { cause: FlexCandidateConsequencesUnestablished { offer_key: k, missing: ms } } }
+      std.optional.Present { value: product.fabric.flex_policy.FlexBidRefused { cause: product.fabric.flex_policy.FlexCandidateConsequencesUnestablished { offer_key: k, missing: ms } } }
     VastCandidateDerived { candidates: _ } => none
   }
 }
 
 type FlexOfferBind
   = FlexAttemptBound {
-      attempt: FlexBidAttempt<NonEmptyStr>
+      attempt: product.fabric.flex_policy.FlexBidAttempt<std.types.NonEmptyStr>
       standing: VastOfferCandidateStanding
     }
   | FlexAttemptCandidateUnestablished {
       standing: VastOfferCandidateStanding
-      machine: FlexMachineKey
+      machine: product.fabric.flex_policy.FlexMachineKey
     }
 
 fn flex_bind_attempt_to_offer(
-  offer: VastAiOffer,
-  attempt: FlexBidAttempt<NonEmptyStr>,
+  offer: extdeps.cloud.vast_ai.VastAiOffer,
+  attempt: product.fabric.flex_policy.FlexBidAttempt<std.types.NonEmptyStr>,
 ) -> FlexOfferBind {
   let machine = flex_machine_key_for_offer(account: attempt.machine.account, offer: offer)
   let standing = flex_candidates_from_vast_offer(offer: offer, machine: machine)
@@ -800,10 +740,10 @@ fn flex_bind_attempt_to_offer(
     VastCandidateDerived { candidates: cs } =>
       FlexAttemptBound {
         standing: standing,
-        attempt: FlexBidAttempt {
+        attempt: product.fabric.flex_policy.FlexBidAttempt {
           machine: machine,
           min_bid: offer.min_bid,
-          quote_currency: vast_ai_quote_currency,
+          quote_currency: extdeps.cloud.vast_ai.vast_ai_quote_currency,
           candidates: cs,
           subject: attempt.subject,
           on_demand_reference: attempt.on_demand_reference,
@@ -820,12 +760,12 @@ fn flex_bind_attempt_to_offer(
 }
 
 fn flex_shadow_bid(
-  policy: FlexPolicy,
-  occupancy: FlexFleetOccupancy,
-  window: FlexAcquisitionWindow,
-  account: MoneyAccount,
-  offer: VastAiOffer,
-  attempt: FlexBidAttempt<NonEmptyStr>,
+  policy: product.fabric.flex_policy.FlexPolicy,
+  occupancy: product.fabric.flex_policy.FlexFleetOccupancy,
+  window: product.fabric.flex_policy.FlexAcquisitionWindow,
+  account: product.fabric.budget.MoneyAccount,
+  offer: extdeps.cloud.vast_ai.VastAiOffer,
+  attempt: product.fabric.flex_policy.FlexBidAttempt<std.types.NonEmptyStr>,
 ) -> FlexShadowBidReceipt {
   match flex_bind_attempt_to_offer(offer: offer, attempt: attempt) {
     FlexAttemptCandidateUnestablished { standing: standing, machine: machine } =>
@@ -836,10 +776,10 @@ fn flex_shadow_bid(
             offer_key: flex_vast_offer_key(offer: offer),
             machine: machine,
             candidates: standing,
-            admission: FlexBidRefused {
-              cause: FlexCandidateConsequencesUnestablished {
+            admission: product.fabric.flex_policy.FlexBidRefused {
+              cause: product.fabric.flex_policy.FlexCandidateConsequencesUnestablished {
                 offer_key: flex_vast_offer_key(offer: offer),
-                missing: ["bind standing forked from derived" as NonEmptyStr],
+                missing: ["bind standing forked from derived" as std.types.NonEmptyStr],
               },
             },
             actuation: policy.actuation,
@@ -850,8 +790,8 @@ fn flex_shadow_bid(
             offer_key: k,
             machine: machine,
             candidates: standing,
-            admission: FlexBidRefused {
-              cause: FlexCandidateConsequencesUnestablished { offer_key: k, missing: ms },
+            admission: product.fabric.flex_policy.FlexBidRefused {
+              cause: product.fabric.flex_policy.FlexCandidateConsequencesUnestablished { offer_key: k, missing: ms },
             },
             actuation: policy.actuation,
           }
@@ -864,29 +804,29 @@ fn flex_shadow_bid(
             offer_key: k,
             machine: bound.machine,
             candidates: standing,
-            admission: FlexBidRefused {
-              cause: FlexCandidateConsequencesUnestablished { offer_key: k, missing: ms },
+            admission: product.fabric.flex_policy.FlexBidRefused {
+              cause: product.fabric.flex_policy.FlexCandidateConsequencesUnestablished { offer_key: k, missing: ms },
             },
             actuation: policy.actuation,
           }
         VastCandidateDerived { candidates: _ } =>
-          match vast_ai_min_bid_money_per_hour(offer: offer) {
-            DecimalMoneyPerHourRefused { conversion: c } =>
+          match extdeps.cloud.vast_ai.vast_ai_min_bid_money_per_hour(offer: offer) {
+            std.measure.DecimalMoneyPerHourRefused { conversion: c } =>
               FlexShadowBidReceipt {
                 offer_id: offer.id,
                 offer_key: flex_vast_offer_key(offer: offer),
                 machine: bound.machine,
                 candidates: standing,
-                admission: FlexBidRefused { cause: FlexDecimalConversionRefused { conversion: c } },
+                admission: product.fabric.flex_policy.FlexBidRefused { cause: product.fabric.flex_policy.FlexDecimalConversionRefused { conversion: c } },
                 actuation: policy.actuation,
               }
-            DecimalMoneyPerHourConverted { rate: _ } =>
+            std.measure.DecimalMoneyPerHourConverted { rate: _ } =>
               FlexShadowBidReceipt {
                 offer_id: offer.id,
                 offer_key: flex_vast_offer_key(offer: offer),
                 machine: bound.machine,
                 candidates: standing,
-                admission: flex_bid_admission(
+                admission: product.fabric.flex_policy.flex_bid_admission(
                   policy: policy,
                   occupancy: occupancy,
                   window: window,
@@ -906,7 +846,7 @@ type FlexCreateStanding
   | FlexCreateRefused { ask_id: Int, machine_id: Int }
 
 type FlexReconcileVerdict
-  = FlexAlreadyHeld { instance: VastAiInstance }
+  = FlexAlreadyHeld { instance: extdeps.cloud.vast_ai.VastAiInstance }
   | FlexAcquisitionUnknown
   | FlexMayAcquire
   | FlexReconcileNeedsExhaustedRoster
@@ -915,25 +855,25 @@ type FlexInstanceLookup
   = FlexLookupContractId { id: Int }
   | FlexLookupMachineId { machine_id: Int }
 
-fn flex_find_instance(instances: List<VastAiInstance>, lookup: FlexInstanceLookup) -> VastAiInstance? {
+fn flex_find_instance(instances: std.types.List<extdeps.cloud.vast_ai.VastAiInstance>, lookup: FlexInstanceLookup) -> extdeps.cloud.vast_ai.VastAiInstance? {
   fold(
     instances,
     init: none,
     f: (acc, row) =>
       match acc {
-        Present { value: found } => Present { value: found }
-        Absent =>
+        std.optional.Present { value: found } => std.optional.Present { value: found }
+        std.optional.Absent =>
           match lookup {
             FlexLookupContractId { id: id } =>
-              if row.id == id { Present { value: row } } else { none }
+              if row.id == id { std.optional.Present { value: row } } else { none }
             FlexLookupMachineId { machine_id: mid } =>
-              if row.machine_id == mid { Present { value: row } } else { none }
+              if row.machine_id == mid { std.optional.Present { value: row } } else { none }
           }
       },
   )
 }
 
-fn flex_instance_on_machine(instances: List<VastAiInstance>, machine_id: Int) -> VastAiInstance? {
+fn flex_instance_on_machine(instances: std.types.List<extdeps.cloud.vast_ai.VastAiInstance>, machine_id: Int) -> extdeps.cloud.vast_ai.VastAiInstance? {
   flex_find_instance(instances: instances, lookup: FlexLookupMachineId { machine_id: machine_id })
 }
 
@@ -950,18 +890,18 @@ fn flex_reconcile_acquisition(
   match standing {
     FlexCreateAnswered { instance_id: id, machine_id: _, ask_id: _ } =>
       match flex_find_instance(instances: instances, lookup: FlexLookupContractId { id: id }) {
-        Present { value: inst } => FlexAlreadyHeld { instance: inst }
-        Absent => FlexAcquisitionUnknown
+        std.optional.Present { value: inst } => FlexAlreadyHeld { instance: inst }
+        std.optional.Absent => FlexAcquisitionUnknown
       }
     FlexCreateLost { ask_id: _, machine_id: mid } =>
       match flex_instance_on_machine(instances: instances, machine_id: mid) {
-        Present { value: inst } => FlexAlreadyHeld { instance: inst }
-        Absent => FlexAcquisitionUnknown
+        std.optional.Present { value: inst } => FlexAlreadyHeld { instance: inst }
+        std.optional.Absent => FlexAcquisitionUnknown
       }
     FlexCreateRefused { ask_id: _, machine_id: mid } =>
       match flex_instance_on_machine(instances: instances, machine_id: mid) {
-        Present { value: inst } => FlexAlreadyHeld { instance: inst }
-        Absent => FlexMayAcquire
+        std.optional.Present { value: inst } => FlexAlreadyHeld { instance: inst }
+        std.optional.Absent => FlexMayAcquire
       }
   }
   }
@@ -969,15 +909,15 @@ fn flex_reconcile_acquisition(
 
 type FlexPassRecord {
   roster: FlexInstancesStanding
-  receipts: List<FlexShadowBidReceipt>
-  cap: FlexCapAssessment
+  receipts: std.types.List<FlexShadowBidReceipt>
+  cap: product.fabric.flex_market.FlexCapAssessment
   write: FlexWriteDecision
 }
 
 fn flex_record_pass(
-  policy: FlexPolicy,
+  policy: product.fabric.flex_policy.FlexPolicy,
   roster: FlexInstancesStanding,
-  receipts: List<FlexShadowBidReceipt>,
+  receipts: std.types.List<FlexShadowBidReceipt>,
 ) -> FlexPassRecord {
   FlexPassRecord {
     roster: roster,

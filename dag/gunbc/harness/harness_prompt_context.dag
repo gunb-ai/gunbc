@@ -1,9 +1,5 @@
 module gunbc.harness.harness_prompt_context
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.decl_ref { DeclarationRef }
-import std.content_hash { content_hash_atom }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 
 type ContextStanding
   = EstablishedObservation
@@ -27,12 +23,12 @@ fn context_standing_key(standing: ContextStanding) -> String {
 }
 
 type PromptInput
-  = AuthorityInput { declaration: DeclarationRef, revision: String, required: Bool }
-  | WorkContractInput { node: RoadmapNodeId, revision: String, required: Bool }
+  = AuthorityInput { declaration: std.decl_ref.DeclarationRef, revision: String, required: Bool }
+  | WorkContractInput { node: gunbc.roadmap.roadmap_model.RoadmapNodeId, revision: String, required: Bool }
   | EvidenceInput { artifact: String, subject: String, standing: ContextStanding, required: Bool }
   | ConversationTurnInput { turn_identity: String, parent_identity: String, required: Bool }
   | GuidanceInput { receipt_identity: String, resolved: Bool, required: Bool }
-  | DerivedConclusionInput { conclusion_key: String, grounds: List<DeclarationRef>, required: Bool }
+  | DerivedConclusionInput { conclusion_key: String, grounds: std.types.List<std.decl_ref.DeclarationRef>, required: Bool }
 
 fn prompt_field_enc(s: String) -> String {
   join([to_string(value: string_length(s: s)), ":", s], "")
@@ -42,7 +38,7 @@ fn prompt_bool_enc(b: Bool) -> String {
   if b { "1:t" } else { "1:f" }
 }
 
-fn prompt_decl_ref_enc(d: DeclarationRef) -> String {
+fn prompt_decl_ref_enc(d: std.decl_ref.DeclarationRef) -> String {
   join([
     prompt_field_enc(s: d.module_path as String),
     prompt_field_enc(s: d.decl_name as String),
@@ -106,11 +102,11 @@ type PromptContextSnapshot {
   epoch: Int
   source_revision: String
   work_contract_revision: String
-  inputs: List<PromptInput>
+  inputs: std.types.List<PromptInput>
 }
 
 fn prompt_snapshot_digest(snapshot: PromptContextSnapshot) -> String {
-  content_hash_atom(value: join([
+  std.content_hash.content_hash_atom(value: join([
     "25:prompt-context-snapshot/v2",
     prompt_field_enc(s: snapshot.attempt_lineage),
     to_string(value: snapshot.epoch),
@@ -118,7 +114,7 @@ fn prompt_snapshot_digest(snapshot: PromptContextSnapshot) -> String {
     prompt_field_enc(s: snapshot.source_revision),
     prompt_field_enc(s: snapshot.work_contract_revision),
     join(map(snapshot.inputs, i => prompt_input_canonical_text(input: i)), ""),
-  ], "") as NonEmptyStr).digest as String
+  ], "") as std.types.NonEmptyStr).digest as String
 }
 
 type PromptSegment {
@@ -133,7 +129,7 @@ fn prompt_segment_render(purpose: String, source: PromptInput, content: String) 
     purpose: purpose,
     source: source,
     content: content,
-    content_digest: content_hash_atom(value: join(["18:prompt-segment/v2", prompt_field_enc(s: purpose), prompt_field_enc(s: content)], "") as NonEmptyStr).digest as String,
+    content_digest: std.content_hash.content_hash_atom(value: join(["18:prompt-segment/v2", prompt_field_enc(s: purpose), prompt_field_enc(s: content)], "") as std.types.NonEmptyStr).digest as String,
   }
 }
 
@@ -144,7 +140,7 @@ fn prompt_segment_required(segment: PromptSegment) -> Bool {
 type PromptPlan {
   snapshot: PromptContextSnapshot
   snapshot_digest: String
-  ordered_segments: List<PromptSegment>
+  ordered_segments: std.types.List<PromptSegment>
 }
 
 type PromptAssemblyRefusal
@@ -166,13 +162,13 @@ fn prompt_assembly_refusal_text(r: PromptAssemblyRefusal) -> String {
 
 type PromptPlanAssembly
   = PromptPlanReady { plan: PromptPlan }
-  | PromptPlanRefused { refusals: List<PromptAssemblyRefusal> }
+  | PromptPlanRefused { refusals: std.types.List<PromptAssemblyRefusal> }
 
 fn prompt_assembly_input_fold(
-  rendered: List<PromptSegment>,
-  acc_in: { refusals: List<PromptAssemblyRefusal>, segments: List<PromptSegment> },
+  rendered: std.types.List<PromptSegment>,
+  acc_in: { refusals: std.types.List<PromptAssemblyRefusal>, segments: std.types.List<PromptSegment> },
   input: PromptInput,
-) -> { refusals: List<PromptAssemblyRefusal>, segments: List<PromptSegment> } {
+) -> { refusals: std.types.List<PromptAssemblyRefusal>, segments: std.types.List<PromptSegment> } {
   let key = prompt_input_canonical_text(input: input)
   let matching = filter(rendered, seg => prompt_input_canonical_text(input: seg.source) == key)
   if prompt_input_is_withdrawn(input: input) {
@@ -202,11 +198,11 @@ fn prompt_assembly_input_fold(
 
 fn prompt_plan_assemble(
   snapshot: PromptContextSnapshot,
-  rendered: List<PromptSegment>,
+  rendered: std.types.List<PromptSegment>,
 ) -> PromptPlanAssembly {
   let joined = fold(
     snapshot.inputs,
-    init: { refusals: [] as List<PromptAssemblyRefusal>, segments: [] as List<PromptSegment> },
+    init: { refusals: [] as std.types.List<PromptAssemblyRefusal>, segments: [] as std.types.List<PromptSegment> },
     f: fn(acc, inp) { prompt_assembly_input_fold(rendered: rendered, acc_in: acc, input: inp) },
   )
   let foreign = filter(rendered, seg =>
@@ -237,10 +233,10 @@ type SemanticPromptArtifact {
   text: String
   semantic_digest: String
   extent_basis: String
-  extents: List<SemanticPromptExtent>
+  extents: std.types.List<SemanticPromptExtent>
 }
 
-fn semantic_prompt_render_fold(acc_in: { text: String, extents: List<SemanticPromptExtent> }, segment: PromptSegment) -> { text: String, extents: List<SemanticPromptExtent> } {
+fn semantic_prompt_render_fold(acc_in: { text: String, extents: std.types.List<SemanticPromptExtent> }, segment: PromptSegment) -> { text: String, extents: std.types.List<SemanticPromptExtent> } {
   let start = if acc_in.text == "" { 0 } else { string_length(s: acc_in.text) + 1 }
   let text = if acc_in.text == "" { segment.content } else { join([acc_in.text, "\n", segment.content], "") }
   {
@@ -257,12 +253,12 @@ fn semantic_prompt_render_fold(acc_in: { text: String, extents: List<SemanticPro
 fn semantic_prompt_render(plan: PromptPlan) -> SemanticPromptArtifact {
   let rendered = fold(
     plan.ordered_segments,
-    init: { text: "", extents: [] as List<SemanticPromptExtent> },
+    init: { text: "", extents: [] as std.types.List<SemanticPromptExtent> },
     f: fn(acc, segment) { semantic_prompt_render_fold(acc_in: acc, segment: segment) },
   )
   SemanticPromptArtifact {
     text: rendered.text,
-    semantic_digest: content_hash_atom(value: join(["24:semantic-prompt-artifact/v1", rendered.text], "") as NonEmptyStr).digest as String,
+    semantic_digest: std.content_hash.content_hash_atom(value: join(["24:semantic-prompt-artifact/v1", rendered.text], "") as std.types.NonEmptyStr).digest as String,
     extent_basis: "char-count-fallback",
     extents: rendered.extents,
   }
@@ -280,13 +276,13 @@ fn provider_prompt_artifact(semantic: SemanticPromptArtifact, provider_projectio
     semantic_digest: semantic.semantic_digest,
     provider_projection: provider_projection,
     wire_text: wire_text,
-    wire_digest: content_hash_atom(value: join(["24:provider-prompt-artifact/v1", prompt_field_enc(s: provider_projection), wire_text], "") as NonEmptyStr).digest as String,
+    wire_digest: std.content_hash.content_hash_atom(value: join(["24:provider-prompt-artifact/v1", prompt_field_enc(s: provider_projection), wire_text], "") as std.types.NonEmptyStr).digest as String,
   }
 }
 
 type PromptRenderReceipt {
   plan_snapshot_digest: String
-  input_digests: List<String>
+  input_digests: std.types.List<String>
   semantic_digest: String
   provider_projection: String
   wire_digest: String
@@ -295,7 +291,7 @@ type PromptRenderReceipt {
 fn prompt_render_receipt(plan: PromptPlan, wire: ProviderPromptArtifact) -> PromptRenderReceipt {
   PromptRenderReceipt {
     plan_snapshot_digest: plan.snapshot_digest,
-    input_digests: map(plan.snapshot.inputs, i => content_hash_atom(value: prompt_input_canonical_text(input: i) as NonEmptyStr).digest as String),
+    input_digests: map(plan.snapshot.inputs, i => std.content_hash.content_hash_atom(value: prompt_input_canonical_text(input: i) as std.types.NonEmptyStr).digest as String),
     semantic_digest: wire.semantic_digest,
     provider_projection: wire.provider_projection,
     wire_digest: wire.wire_digest,

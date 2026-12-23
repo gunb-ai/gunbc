@@ -1,33 +1,6 @@
 module v2.test.claim.body_lowering.atom_body_discriminator_helpers
 
-import v2.compiler.reference_conservation_admission { conserved_normalize_of_text  }
-import std.algebra { list_snoc_item, list_at_optional }
-import v2.std.diagnostic { Accepted, NonEmptyDiagnostics, Rejected }
-import v2.std.node { positional_child_target_nodes,
-  Arrow,
-  ArrowBodyForm,
-  ComputationBody,
-  Conj,
-  DirectAtomBody,
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  Symbol,
-  Transform,
-  TypeNode,
-  UnsupportedArrowBody,
-  classify_arrow_body_form,
-  symbol_lexeme,
-  StructuralLabel,
-}
-import v2.test.claim.body_lowering.arrow_body_form_semantic_helpers {
-  classify_arrow_body_form_red_no_computation_body,
-  classify_arrow_body_form_red_no_direct_atom
-}
-import v2.std.node_query { find_arrow_body_child, find_named_child }
 
-import std.optional { Absent, Optional, Present, optional_present }
 
 data atom_body_discriminator_module_source: String = "module atom_body_discriminator\n\nfn id(x: Int) -> Int { x }\nfn zero() -> Int { 0 }\nfn add(x: Int, y: Int) -> Int { x + y }\nfn zero_binary() -> Int { 1 + 1 }\n"
 
@@ -44,10 +17,10 @@ type AtomBodyDiscriminatorMirror
   | AtomBodyDiscriminatorRedNoComputationBody
 
 type AtomBodyDiscriminatorObservedRows {
-  id: Node
-  zero: Node
-  add: Node
-  zero_binary: Node
+  id: v2.std.node.Node
+  zero: v2.std.node.Node
+  add: v2.std.node.Node
+  zero_binary: v2.std.node.Node
 }
 
 type TopLevelIdentityJoinRefusal {
@@ -59,9 +32,9 @@ type TopLevelIdentityJoinRefusal {
 }
 
 type AtomBodyDiscriminatorObservation
-  = RouteRejected { diagnostics: NonEmptyDiagnostics }
+  = RouteRejected { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
   | TopLevelIdentityJoinRefused { refusal: TopLevelIdentityJoinRefusal }
-  | DiscriminatorObserved { tree: Node, rows: AtomBodyDiscriminatorObservedRows }
+  | DiscriminatorObserved { tree: v2.std.node.Node, rows: AtomBodyDiscriminatorObservedRows }
 
 fn atom_body_discriminator_string_count_eq(items: List<String>, wanted: String) -> Int {
   fold(items, init: 0, f: fn(n, item) {
@@ -99,7 +72,7 @@ fn atom_body_discriminator_strings_in_first_not_in_second(
     if atom_body_discriminator_string_in_list(items: second, wanted: item) {
       acc
     } else {
-      list_snoc_item(xs: acc, item: item)
+      std.algebra.list_snoc_item(xs: acc, item: item)
     }
   })
 }
@@ -108,7 +81,7 @@ fn atom_body_discriminator_duplicate_strings(items: List<String>) -> List<String
   fold(items, init: [], f: fn(acc, item) {
     if atom_body_discriminator_string_count_eq(items: items, wanted: item) > 1
       && !(atom_body_discriminator_string_in_list(items: acc, wanted: item)) {
-      list_snoc_item(xs: acc, item: item)
+      std.algebra.list_snoc_item(xs: acc, item: item)
     } else {
       acc
     }
@@ -128,110 +101,110 @@ fn atom_body_discriminator_top_level_identity_join_refusal(
   }
 }
 
-fn atom_body_discriminator_walk_spine_to_body(captured: Node) -> Node {
+fn atom_body_discriminator_walk_spine_to_body(captured: v2.std.node.Node) -> v2.std.node.Node {
   match captured.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       if count(captured.children) == 1 {
-        match list_at_optional(xs: captured.children, index: 0) {
-          Present { value: edge } =>
+        match std.algebra.list_at_optional(xs: captured.children, index: 0) {
+          std.optional.Present { value: edge } =>
             match edge.label {
-              Authored { name: _ } => atom_body_discriminator_walk_spine_to_body(captured: edge.target)
-              StructuralLabel { label: _ } => captured
-              Positional => captured
+              v2.std.node.Authored { name: _ } => atom_body_discriminator_walk_spine_to_body(captured: edge.target)
+              v2.std.node.StructuralLabel { label: _ } => captured
+              v2.std.node.Positional => captured
             }
-          Absent => captured
+          std.optional.Absent => captured
         }
       } else {
         captured
       }
-    TypeNode { connective: _ } => captured
+    v2.std.node.TypeNode { connective: _ } => captured
     ComputationNode { behavior: _ } => captured
   }
 }
 
-fn atom_body_discriminator_module_scope_body(root: Node) -> Optional<Node> {
-  match find_named_child(root: root, name: ^grammar_production_captured_node_projection) {
-    Accepted { value: captured, diagnostics: _ } =>
-      optional_present(
+fn atom_body_discriminator_module_scope_body(root: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.node_query.find_named_child(root: root, name: ^grammar_production_captured_node_projection) {
+    v2.std.diagnostic.Accepted { value: captured, diagnostics: _ } =>
+      std.optional.optional_present(
         value: atom_body_discriminator_walk_spine_to_body(captured: captured)
       )
-    Rejected { diagnostics: _ } => optional_present(value: root)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_present(value: root)
   }
 }
 
-fn atom_body_discriminator_top_level_arrow_lexeme_optional(edge: Edge) -> Optional<String> {
+fn atom_body_discriminator_top_level_arrow_lexeme_optional(edge: v2.std.node.Edge) -> std.optional.Optional<String> {
   match edge.label {
-    StructuralLabel { label: _ } => Absent
-    Authored { name: sym } =>
+    v2.std.node.StructuralLabel { label: _ } => std.optional.Absent
+    v2.std.node.Authored { name: sym } =>
       match edge.target.kind {
-        TypeNode { connective: Arrow } =>
-          optional_present(value: symbol_lexeme(sym: sym))
-        TypeNode { connective: _ } => Absent
-        ComputationNode { behavior: _ } => Absent
+        v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+          std.optional.optional_present(value: v2.std.node.symbol_lexeme(sym: sym))
+        v2.std.node.TypeNode { connective: _ } => std.optional.Absent
+        ComputationNode { behavior: _ } => std.optional.Absent
       }
-    Positional => Absent
+    v2.std.node.Positional => std.optional.Absent
   }
 }
 
-fn atom_body_discriminator_observed_top_level_arrow_lexemes(root: Node) -> List<String> {
+fn atom_body_discriminator_observed_top_level_arrow_lexemes(root: v2.std.node.Node) -> List<String> {
   match root.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       fold(root.children, init: [], f: fn(acc, edge) {
         match atom_body_discriminator_top_level_arrow_lexeme_optional(edge: edge) {
-          Absent => acc
-          Present { value: lexeme } => list_snoc_item(xs: acc, item: lexeme)
+          std.optional.Absent => acc
+          std.optional.Present { value: lexeme } => std.algebra.list_snoc_item(xs: acc, item: lexeme)
         }
       })
-    TypeNode { connective: _ } => []
+    v2.std.node.TypeNode { connective: _ } => []
     ComputationNode { behavior: _ } => []
   }
 }
 
-fn atom_body_discriminator_top_level_named_arrow(root: Node, fn_lexeme: String) -> Optional<Node> {
+fn atom_body_discriminator_top_level_named_arrow(root: v2.std.node.Node, fn_lexeme: String) -> std.optional.Optional<v2.std.node.Node> {
   match root.kind {
-    TypeNode { connective: Conj } =>
-      fold(root.children, init: Absent, f: fn(acc, edge) {
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      fold(root.children, init: std.optional.Absent, f: fn(acc, edge) {
         match acc {
-          Present { value: _ } => acc
-          Absent =>
+          std.optional.Present { value: _ } => acc
+          std.optional.Absent =>
             match edge.label {
-              StructuralLabel { label: _ } => Absent
-              Authored { name: sym } =>
-                match symbol_lexeme(sym: sym) == fn_lexeme {
+              v2.std.node.StructuralLabel { label: _ } => std.optional.Absent
+              v2.std.node.Authored { name: sym } =>
+                match v2.std.node.symbol_lexeme(sym: sym) == fn_lexeme {
                   true =>
                     match edge.target.kind {
-                      TypeNode { connective: Arrow } => optional_present(value: edge.target)
-                      TypeNode { connective: _ } => Absent
-                      ComputationNode { behavior: _ } => Absent
+                      v2.std.node.TypeNode { connective: v2.std.node.Arrow } => std.optional.optional_present(value: edge.target)
+                      v2.std.node.TypeNode { connective: _ } => std.optional.Absent
+                      ComputationNode { behavior: _ } => std.optional.Absent
                     }
-                  false => Absent
+                  false => std.optional.Absent
                 }
-              Positional => Absent
+              v2.std.node.Positional => std.optional.Absent
             }
         }
       })
-    TypeNode { connective: _ } => Absent
-    ComputationNode { behavior: _ } => Absent
+    v2.std.node.TypeNode { connective: _ } => std.optional.Absent
+    ComputationNode { behavior: _ } => std.optional.Absent
   }
 }
 
-fn atom_body_discriminator_observed_rows(scope: Node) -> Optional<AtomBodyDiscriminatorObservedRows> {
+fn atom_body_discriminator_observed_rows(scope: v2.std.node.Node) -> std.optional.Optional<AtomBodyDiscriminatorObservedRows> {
   match atom_body_discriminator_top_level_named_arrow(root: scope, fn_lexeme: "id") {
-    Absent => Absent
-    Present { value: id } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: id } =>
       match atom_body_discriminator_top_level_named_arrow(root: scope, fn_lexeme: "zero") {
-        Absent => Absent
-        Present { value: zero } =>
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: zero } =>
           match atom_body_discriminator_top_level_named_arrow(root: scope, fn_lexeme: "add") {
-            Absent => Absent
-            Present { value: add } =>
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: add } =>
               match atom_body_discriminator_top_level_named_arrow(
                 root: scope,
                 fn_lexeme: "zero_binary"
               ) {
-                Absent => Absent
-                Present { value: zero_binary } =>
-                  optional_present(
+                std.optional.Absent => std.optional.Absent
+                std.optional.Present { value: zero_binary } =>
+                  std.optional.optional_present(
                     value: AtomBodyDiscriminatorObservedRows {
                       id: id,
                       zero: zero,
@@ -246,19 +219,19 @@ fn atom_body_discriminator_observed_rows(scope: Node) -> Optional<AtomBodyDiscri
 }
 
 fn atom_body_discriminator_observe() -> AtomBodyDiscriminatorObservation {
-  match conserved_normalize_of_text(path: "atom_body_discriminator_file", text: atom_body_discriminator_module_source) {
-    Rejected { diagnostics: d } => RouteRejected { diagnostics: d }
-    Accepted { value: normalized, diagnostics: _ } =>
+  match v2.compiler.reference_conservation_admission.conserved_normalize_of_text(path: "atom_body_discriminator_file", text: atom_body_discriminator_module_source) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => RouteRejected { diagnostics: d }
+    v2.std.diagnostic.Accepted { value: normalized, diagnostics: _ } =>
       let root = normalized.root
       match atom_body_discriminator_module_scope_body(root: root) {
-        Absent =>
+        std.optional.Absent =>
           TopLevelIdentityJoinRefused {
             refusal: atom_body_discriminator_top_level_identity_join_refusal(
               expected: atom_body_discriminator_expected_arrow_identities,
               observed: []
             )
           }
-        Present { value: scope } =>
+        std.optional.Present { value: scope } =>
           let observed =
             atom_body_discriminator_observed_top_level_arrow_lexemes(root: scope)
           if atom_body_discriminator_top_level_arrow_lexemes_identity_join(
@@ -266,14 +239,14 @@ fn atom_body_discriminator_observe() -> AtomBodyDiscriminatorObservation {
             observed: observed
           ) {
             match atom_body_discriminator_observed_rows(scope: scope) {
-              Absent =>
+              std.optional.Absent =>
                 TopLevelIdentityJoinRefused {
                   refusal: atom_body_discriminator_top_level_identity_join_refusal(
                     expected: atom_body_discriminator_expected_arrow_identities,
                     observed: observed
                   )
                 }
-              Present { value: rows } =>
+              std.optional.Present { value: rows } =>
                 DiscriminatorObserved { tree: root, rows: rows }
             }
           } else {
@@ -288,63 +261,63 @@ fn atom_body_discriminator_observe() -> AtomBodyDiscriminatorObservation {
   }
 }
 
-fn atom_body_discriminator_arrow_body_optional(arrow: Node) -> Optional<Node> {
-  match find_arrow_body_child(root: arrow) {
-    Accepted { value: body, diagnostics: _ } => optional_present(value: body)
-    Rejected { diagnostics: _ } => Absent
+fn atom_body_discriminator_arrow_body_optional(arrow: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.node_query.find_arrow_body_child(root: arrow) {
+    v2.std.diagnostic.Accepted { value: body, diagnostics: _ } => std.optional.optional_present(value: body)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
   }
 }
 
-fn atom_body_discriminator_named_binding_count(domain: Node) -> Int {
+fn atom_body_discriminator_named_binding_count(domain: v2.std.node.Node) -> Int {
   match domain.kind {
-    TypeNode { connective: Conj } =>
+    v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
       fold(domain.children, init: 0, f: fn(count, edge) {
         match edge.label {
-          StructuralLabel { label: _ } => count
-          Authored { name: _ } => count + 1
-          Positional => count
+          v2.std.node.StructuralLabel { label: _ } => count
+          v2.std.node.Authored { name: _ } => count + 1
+          v2.std.node.Positional => count
         }
       })
-    TypeNode { connective: _ } => 0
+    v2.std.node.TypeNode { connective: _ } => 0
     ComputationNode { behavior: _ } => 0
   }
 }
 
-fn atom_body_discriminator_parameter_count(arrow: Node) -> Optional<Int> {
+fn atom_body_discriminator_parameter_count(arrow: v2.std.node.Node) -> std.optional.Optional<Int> {
   match arrow.kind {
-    TypeNode { connective: Arrow } =>
-      match list_at_optional(xs: positional_child_target_nodes(node: arrow), index: 0) {
-        Present { value: domain } =>
-          optional_present(value: atom_body_discriminator_named_binding_count(domain: domain))
-        Absent => Absent
+    v2.std.node.TypeNode { connective: v2.std.node.Arrow } =>
+      match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: arrow), index: 0) {
+        std.optional.Present { value: domain } =>
+          std.optional.optional_present(value: atom_body_discriminator_named_binding_count(domain: domain))
+        std.optional.Absent => std.optional.Absent
       }
-    TypeNode { connective: _ } => Absent
-    ComputationNode { behavior: _ } => Absent
+    v2.std.node.TypeNode { connective: _ } => std.optional.Absent
+    ComputationNode { behavior: _ } => std.optional.Absent
   }
 }
 
-fn atom_body_discriminator_classify_body(target: Node, mirror: AtomBodyDiscriminatorMirror) -> ArrowBodyForm {
+fn atom_body_discriminator_classify_body(target: v2.std.node.Node, mirror: AtomBodyDiscriminatorMirror) -> v2.std.node.ArrowBodyForm {
   match mirror {
-    AtomBodyDiscriminatorProduction => classify_arrow_body_form(target: target)
+    AtomBodyDiscriminatorProduction => v2.std.node.classify_arrow_body_form(target: target)
     AtomBodyDiscriminatorRedNoDirectAtom =>
-      classify_arrow_body_form_red_no_direct_atom(target: target)
+      v2.test.claim.body_lowering.arrow_body_form_semantic_helpers.classify_arrow_body_form_red_no_direct_atom(target: target)
     AtomBodyDiscriminatorRedNoComputationBody =>
-      classify_arrow_body_form_red_no_computation_body(target: target)
+      v2.test.claim.body_lowering.arrow_body_form_semantic_helpers.classify_arrow_body_form_red_no_computation_body(target: target)
   }
 }
 
 fn atom_body_discriminator_arrow_row_holds(
-  arrow: Node,
+  arrow: v2.std.node.Node,
   expected_param_count: Int,
-  expected_form: ArrowBodyForm,
+  expected_form: v2.std.node.ArrowBodyForm,
   mirror: AtomBodyDiscriminatorMirror
 ) -> Bool {
   match atom_body_discriminator_parameter_count(arrow: arrow) {
-    Absent => false
-    Present { value: param_count } =>
+    std.optional.Absent => false
+    std.optional.Present { value: param_count } =>
       match atom_body_discriminator_arrow_body_optional(arrow: arrow) {
-        Absent => false
-        Present { value: body } =>
+        std.optional.Absent => false
+        std.optional.Present { value: body } =>
           param_count == expected_param_count
             && atom_body_discriminator_classify_body(target: body, mirror: mirror) == expected_form
       }
@@ -352,13 +325,13 @@ fn atom_body_discriminator_arrow_row_holds(
 }
 
 fn atom_body_discriminator_arrow_classifies(
-  arrow: Node,
+  arrow: v2.std.node.Node,
   mirror: AtomBodyDiscriminatorMirror
-) -> Optional<ArrowBodyForm> {
+) -> std.optional.Optional<v2.std.node.ArrowBodyForm> {
   match atom_body_discriminator_arrow_body_optional(arrow: arrow) {
-    Absent => Absent
-    Present { value: body } =>
-      optional_present(
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: body } =>
+      std.optional.optional_present(
         value: atom_body_discriminator_classify_body(target: body, mirror: mirror)
       )
   }
@@ -372,82 +345,82 @@ fn atom_body_discriminator_batched_receipt_holds() -> Bool {
       atom_body_discriminator_arrow_row_holds(
         arrow: rows.id,
         expected_param_count: 1,
-        expected_form: DirectAtomBody,
+        expected_form: v2.std.node.DirectAtomBody,
         mirror: AtomBodyDiscriminatorProduction
       )
         && atom_body_discriminator_arrow_row_holds(
           arrow: rows.zero,
           expected_param_count: 0,
-          expected_form: DirectAtomBody,
+          expected_form: v2.std.node.DirectAtomBody,
           mirror: AtomBodyDiscriminatorProduction
         )
         && atom_body_discriminator_arrow_row_holds(
           arrow: rows.add,
           expected_param_count: 2,
-          expected_form: ComputationBody { behavior: Transform },
+          expected_form: v2.std.node.ComputationBody { behavior: v2.std.node.Transform },
           mirror: AtomBodyDiscriminatorProduction
         )
         && atom_body_discriminator_arrow_row_holds(
           arrow: rows.zero_binary,
           expected_param_count: 0,
-          expected_form: ComputationBody { behavior: Transform },
+          expected_form: v2.std.node.ComputationBody { behavior: v2.std.node.Transform },
           mirror: AtomBodyDiscriminatorProduction
         )
         && match atom_body_discriminator_arrow_classifies(
           arrow: rows.id,
           mirror: AtomBodyDiscriminatorRedNoDirectAtom
         ) {
-          Present { value: form } => form == UnsupportedArrowBody
-          Absent => false
+          std.optional.Present { value: form } => form == v2.std.node.UnsupportedArrowBody
+          std.optional.Absent => false
         }
         && match atom_body_discriminator_arrow_classifies(
           arrow: rows.zero,
           mirror: AtomBodyDiscriminatorRedNoDirectAtom
         ) {
-          Present { value: form } => form == UnsupportedArrowBody
-          Absent => false
+          std.optional.Present { value: form } => form == v2.std.node.UnsupportedArrowBody
+          std.optional.Absent => false
         }
         && match atom_body_discriminator_arrow_classifies(
           arrow: rows.add,
           mirror: AtomBodyDiscriminatorRedNoDirectAtom
         ) {
-          Present { value: form } => form != UnsupportedArrowBody
-          Absent => false
+          std.optional.Present { value: form } => form != v2.std.node.UnsupportedArrowBody
+          std.optional.Absent => false
         }
         && match atom_body_discriminator_arrow_classifies(
           arrow: rows.zero_binary,
           mirror: AtomBodyDiscriminatorRedNoDirectAtom
         ) {
-          Present { value: form } => form != UnsupportedArrowBody
-          Absent => false
+          std.optional.Present { value: form } => form != v2.std.node.UnsupportedArrowBody
+          std.optional.Absent => false
         }
         && match atom_body_discriminator_arrow_classifies(
           arrow: rows.id,
           mirror: AtomBodyDiscriminatorRedNoComputationBody
         ) {
-          Present { value: form } => form == DirectAtomBody
-          Absent => false
+          std.optional.Present { value: form } => form == v2.std.node.DirectAtomBody
+          std.optional.Absent => false
         }
         && match atom_body_discriminator_arrow_classifies(
           arrow: rows.zero,
           mirror: AtomBodyDiscriminatorRedNoComputationBody
         ) {
-          Present { value: form } => form == DirectAtomBody
-          Absent => false
+          std.optional.Present { value: form } => form == v2.std.node.DirectAtomBody
+          std.optional.Absent => false
         }
         && match atom_body_discriminator_arrow_classifies(
           arrow: rows.add,
           mirror: AtomBodyDiscriminatorRedNoComputationBody
         ) {
-          Present { value: form } => form == UnsupportedArrowBody
-          Absent => false
+          std.optional.Present { value: form } => form == v2.std.node.UnsupportedArrowBody
+          std.optional.Absent => false
         }
         && match atom_body_discriminator_arrow_classifies(
           arrow: rows.zero_binary,
           mirror: AtomBodyDiscriminatorRedNoComputationBody
         ) {
-          Present { value: form } => form == UnsupportedArrowBody
-          Absent => false
+          std.optional.Present { value: form } => form == v2.std.node.UnsupportedArrowBody
+          std.optional.Absent => false
         }
   }
 }

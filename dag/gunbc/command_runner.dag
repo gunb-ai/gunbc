@@ -1,227 +1,194 @@
 module gunbc.command_runner
-import std.optional { Absent, Optional, Present }
 
 
-import std.dissolution { DissolutionCondition, dissolution_description, unbound_dissolution }
 
-import std.types { List, String, NonEmptyStr, Bool }
-import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
-import extdeps.exec.command {
-  ArgvCommand,
-  CommandTransport,
-  LocalExec,
-  command_over_transport,
-  CommandOverTransportBuilt,
-  CommandOverTransportRefused,
-}
-import gunbc.remote_shell_command {
-  RemoteExecCommandRefusalCause,
-  RemoteExecInterpretationUnknown,
-  SimpleCommandArgvRefused,
-}
-import extdeps.shell
-import extdeps.transports.shell { ShellExited, ShellSpawnRefused }
-import extdeps.tools.stat { stat_owner_user_name_command }
-import std.algebra { Empty, trim }
-import v2.std.compilers.cli_surface { cli_surface_of_literal_words, process_argv_expansion }
-import extdeps.shell.exec {
-  ExitZeroSucceeds, process_exit_is_admitted,
-  ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused,
-  ProcessObservation, process_observation, classify_process_observation, ProcessRunOutcome, ProcessRan, ProcessNotSpawned,
-}
-import extdeps.git { is_git_program }
-import gunbc.git_argv_route_wall {
-  GitWorkdirFreeSpawnAdmitted, GitWorkdirFreeSpawnRefused, spawn_git_argv_workdir_free,
-}
-import std.disposition { Disposition, Scaffold, RealizationDispatch }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-data command_runner_scaffold: Disposition = Scaffold {
-  dissolves_to: RealizationDispatch,
-  bind: DeclarationRef {
+data command_runner_scaffold: std.disposition.Disposition = std.disposition.Scaffold {
+  dissolves_to: std.disposition.RealizationDispatch,
+  bind: std.decl_ref.DeclarationRef {
     module_path: "gunbc.command_runner",
     decl_name: "command_runner_dissolution_trigger",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
 }
 
-data command_runner_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: run_shell_command / run_shell_command_capture -- BOTH ARMS ARE NOW DONE, not just the local one. CORRECTED (this row previously said only the local arm routed straight at shell.Exec.RunArgv and that the SSH arm's nested command-string target was owned by another lane; that target landed in extdeps.exec.command command_over_transport (RFC 4254 fold, cited IEEE 1003.1-2017 section 2.2.2), which makes SshExec produce a plain, directly-executable outer ArgvCommand exactly as LocalExec's identity arm always did). With both arms yielding one plain ArgvCommand, re-deciding transport at this run site was re-answering a question command_over_transport already answered (gunbc.design_argument::single_authority: dispatch belongs at one seam). The per-transport match is deleted; both run_shell_command and run_shell_command_capture ask command_over_transport once, then hand the resulting argv straight to shell.Exec.RunArgv -- no TransportScript, no shell, no shell_command_render/shell_exec_via_bash/retained_runtime hop, for either transport. Measured before rewriting: command_runner remains the ONLY module that turns an ArgvCommand into a local process; the other ArgvCommand consumers reach shell_command_render for TEXT emission (githooks), a different destination. DISSOLVES WHEN host_effect_apply binds ArgvCommand execution as a typed transport handler and this module retires run_shell_command / run_shell_command_capture in its favor -- host_effect_apply exists (gunbc.host.host_effect_realize) but reaches zero ArgvCommand occurrences today, so that binding is still unbuilt.")
+data command_runner_dissolution_trigger: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: run_shell_command / run_shell_command_capture -- BOTH ARMS ARE NOW DONE, not just the local one. CORRECTED (this row previously said only the local arm routed straight at shell.Exec.RunArgv and that the SSH arm's nested command-string target was owned by another lane; that target landed in extdeps.exec.command command_over_transport (RFC 4254 fold, cited IEEE 1003.1-2017 section 2.2.2), which makes SshExec produce a plain, directly-executable outer ArgvCommand exactly as LocalExec's identity arm always did). With both arms yielding one plain ArgvCommand, re-deciding transport at this run site was re-answering a question command_over_transport already answered (gunbc.design_argument::single_authority: dispatch belongs at one seam). The per-transport match is deleted; both run_shell_command and run_shell_command_capture ask command_over_transport once, then hand the resulting argv straight to shell.Exec.RunArgv -- no TransportScript, no shell, no shell_command_render/shell_exec_via_bash/retained_runtime hop, for either transport. Measured before rewriting: command_runner remains the ONLY module that turns an ArgvCommand into a local process; the other ArgvCommand consumers reach shell_command_render for TEXT emission (githooks), a different destination. DISSOLVES WHEN host_effect_apply binds ArgvCommand execution as a typed transport handler and this module retires run_shell_command / run_shell_command_capture in its favor -- host_effect_apply exists (gunbc.host.host_effect_realize) but reaches zero ArgvCommand occurrences today, so that binding is still unbuilt.")
 
-data ssh_exit_255_conflation_dissolution: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: run_shell_command_capture over SshExec -- transport is KNOWN at command_over_transport's call site, so an SshExec-transported ProcessRefused { exit_code: 255 } is distinguishable IN PRINCIPLE from a LocalExec one, and wants its own typed ProcessOutcome variant (a policy parallel to ExitZeroSucceeds) rather than sharing ProcessRefused with every other nonzero exit. The richer source is in-band remote status -- the remote side reporting its own exit through stdout instead of this caller trusting ssh's own process exit code -- not stderr-sniffing, which stays rejected as a heuristic. NOT BUILT HERE: this row names the trigger, it does not build the variant. DISSOLVES WHEN a real caller of run_shell_command_capture retries on SshExec -- retrying an unreachable host and retrying a command that actually ran and exited 255 are opposite, non-idempotent-risk-bearing decisions, so building the structural arm before a consumer exists to prove the distinction against would be speculative modeling, not grounded modeling (gunbc.design_argument::closed_grounded_substrate: a heuristic is never necessary in a closed system, but neither is a structural arm with nothing to hold it accountable).")
+data ssh_exit_255_conflation_dissolution: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(description: "🟡 dissolve-on: run_shell_command_capture over SshExec -- transport is KNOWN at command_over_transport's call site, so an SshExec-transported ProcessRefused { exit_code: 255 } is distinguishable IN PRINCIPLE from a LocalExec one, and wants its own typed ProcessOutcome variant (a policy parallel to ExitZeroSucceeds) rather than sharing ProcessRefused with every other nonzero exit. The richer source is in-band remote status -- the remote side reporting its own exit through stdout instead of this caller trusting ssh's own process exit code -- not stderr-sniffing, which stays rejected as a heuristic. NOT BUILT HERE: this row names the trigger, it does not build the variant. DISSOLVES WHEN a real caller of run_shell_command_capture retries on SshExec -- retrying an unreachable host and retrying a command that actually ran and exited 255 are opposite, non-idempotent-risk-bearing decisions, so building the structural arm before a consumer exists to prove the distinction against would be speculative modeling, not grounded modeling (gunbc.design_argument::closed_grounded_substrate: a heuristic is never necessary in a closed system, but neither is a structural arm with nothing to hold it accountable).")
 
-fn command_over_transport_refusal_reason(cause: RemoteExecCommandRefusalCause) -> String {
+fn command_over_transport_refusal_reason(cause: gunbc.remote_shell_command.RemoteExecCommandRefusalCause) -> String {
   match cause {
-    RemoteExecInterpretationUnknown =>
+    gunbc.remote_shell_command.RemoteExecInterpretationUnknown =>
       "the SSH target's RemoteExecCommandInterpretation is Unknown -- refusing rather than assuming a POSIX shell on the far side"
-    SimpleCommandArgvRefused { cause: _ } =>
+    gunbc.remote_shell_command.SimpleCommandArgvRefused { cause: _ } =>
       "the inner command's argv was empty"
   }
 }
 
-fn run_shell_command_stdin_local(command: ArgvCommand, stdin_payload: String) -> ProcessExit
+fn run_shell_command_stdin_local(command: extdeps.exec.command.ArgvCommand, stdin_payload: String) -> std.process.ProcessExit
 {
   if !git_route_wall_admits(command: command) {
     git_route_wall_refusal_exit(command: command)
   } else {
-    match command_over_transport(command: command, transport: LocalExec) {
-      CommandOverTransportRefused { cause: c } =>
-        exit_failure(reason: concat("command_over_transport refused: ", command_over_transport_refusal_reason(cause: c)))
-      CommandOverTransportBuilt { command: over } => {
-        let run = shell.Exec.RunArgvStdin(
+    match extdeps.exec.command.command_over_transport(command: command, transport: extdeps.exec.command.LocalExec) {
+      extdeps.exec.command.CommandOverTransportRefused { cause: c } =>
+        std.process.exit_failure(reason: concat("command_over_transport refused: ", command_over_transport_refusal_reason(cause: c)))
+      extdeps.exec.command.CommandOverTransportBuilt { command: over } => {
+        let run = extdeps.shell.exec.shell.Exec.RunArgvStdin(
           program: over.program.invocation,
-          arguments: process_argv_expansion(
-            surface: cli_surface_of_literal_words(words: over.arguments)
+          arguments: v2.std.compilers.cli_surface.process_argv_expansion(
+            surface: v2.std.compilers.cli_surface.cli_surface_of_literal_words(words: over.arguments)
           ),
           stdin_payload: stdin_payload,
         )
-        if process_exit_is_admitted(policy: ExitZeroSucceeds, exit_code: run.exit_code) {
-          ExitSuccess
+        if extdeps.shell.exec.process_exit_is_admitted(policy: extdeps.shell.exec.ExitZeroSucceeds, exit_code: run.exit_code) {
+          std.process.ExitSuccess
         } else {
-          exit_failure(reason: concat("command failed: ", run.stderr))
+          std.process.exit_failure(reason: concat("command failed: ", run.stderr))
         }
       }
     }
   }
 }
 
-fn run_shell_command(command: ArgvCommand, transport: CommandTransport) -> ProcessExit
+fn run_shell_command(command: extdeps.exec.command.ArgvCommand, transport: extdeps.exec.command.CommandTransport) -> std.process.ProcessExit
 {
   if !git_route_wall_admits(command: command) {
     git_route_wall_refusal_exit(command: command)
   } else {
-    match command_over_transport(command: command, transport: transport) {
-      CommandOverTransportRefused { cause: c } =>
-        exit_failure(reason: concat("command_over_transport refused: ", command_over_transport_refusal_reason(cause: c)))
-      CommandOverTransportBuilt { command: over } =>
+    match extdeps.exec.command.command_over_transport(command: command, transport: transport) {
+      extdeps.exec.command.CommandOverTransportRefused { cause: c } =>
+        std.process.exit_failure(reason: concat("command_over_transport refused: ", command_over_transport_refusal_reason(cause: c)))
+      extdeps.exec.command.CommandOverTransportBuilt { command: over } =>
         {
-          let run = shell.Exec.RunArgv(
+          let run = extdeps.shell.exec.shell.Exec.RunArgv(
             program: over.program.invocation,
-            arguments: process_argv_expansion(
-              surface: cli_surface_of_literal_words(words: over.arguments)
+            arguments: v2.std.compilers.cli_surface.process_argv_expansion(
+              surface: v2.std.compilers.cli_surface.cli_surface_of_literal_words(words: over.arguments)
             ),
           )
-          if process_exit_is_admitted(policy: ExitZeroSucceeds, exit_code: run.exit_code) {
-            ExitSuccess
+          if extdeps.shell.exec.process_exit_is_admitted(policy: extdeps.shell.exec.ExitZeroSucceeds, exit_code: run.exit_code) {
+            std.process.ExitSuccess
           } else {
-            exit_failure(reason: concat("command failed: ", run.stderr))
+            std.process.exit_failure(reason: concat("command failed: ", run.stderr))
           }
         }
     }
   }
 }
 
-fn run_shell_command_observe(command: ArgvCommand, transport: CommandTransport) -> ProcessObservation
+fn run_shell_command_observe(command: extdeps.exec.command.ArgvCommand, transport: extdeps.exec.command.CommandTransport) -> extdeps.shell.exec.ProcessObservation
 {
-  match command_over_transport(command: command, transport: transport) {
-    CommandOverTransportRefused { cause: c } =>
-      process_observation(
+  match extdeps.exec.command.command_over_transport(command: command, transport: transport) {
+    extdeps.exec.command.CommandOverTransportRefused { cause: c } =>
+      extdeps.shell.exec.process_observation(
         exit_code: 0 - 1,
         stdout: "",
         stderr: concat("command_over_transport refused: ", command_over_transport_refusal_reason(cause: c)),
       )
-    CommandOverTransportBuilt { command: over } =>
+    extdeps.exec.command.CommandOverTransportBuilt { command: over } =>
       {
-        let run = shell.Exec.RunArgv(
+        let run = extdeps.shell.exec.shell.Exec.RunArgv(
           program: over.program.invocation,
-          arguments: process_argv_expansion(
-            surface: cli_surface_of_literal_words(words: over.arguments)
+          arguments: v2.std.compilers.cli_surface.process_argv_expansion(
+            surface: v2.std.compilers.cli_surface.cli_surface_of_literal_words(words: over.arguments)
           ),
         )
-        process_observation(exit_code: run.exit_code, stdout: run.stdout, stderr: run.stderr)
+        extdeps.shell.exec.process_observation(exit_code: run.exit_code, stdout: run.stdout, stderr: run.stderr)
       }
   }
 }
 
-fn git_route_wall_admits(command: ArgvCommand) -> Bool {
-  if !is_git_program(invocation: command.program.invocation) {
+fn git_route_wall_admits(command: extdeps.exec.command.ArgvCommand) -> Bool {
+  if !extdeps.git.is_git_program(invocation: command.program.invocation) {
     true
   } else {
-    match spawn_git_argv_workdir_free(argv: command.arguments) {
-      GitWorkdirFreeSpawnAdmitted { program: _, arguments: _ } => true
-      GitWorkdirFreeSpawnRefused => false
+    match gunbc.git_argv_route_wall.spawn_git_argv_workdir_free(argv: command.arguments) {
+      gunbc.git_argv_route_wall.GitWorkdirFreeSpawnAdmitted { program: _, arguments: _ } => true
+      gunbc.git_argv_route_wall.GitWorkdirFreeSpawnRefused => false
     }
   }
 }
 
-fn git_route_wall_refusal(command: ArgvCommand) -> ProcessRunOutcome {
-  ProcessNotSpawned {
+fn git_route_wall_refusal(command: extdeps.exec.command.ArgvCommand) -> extdeps.shell.exec.ProcessRunOutcome {
+  extdeps.shell.exec.ProcessNotSpawned {
     program: command.program.invocation,
-    cause: "git route wall: bare mutating argv refused at workdir-free route; use gunbc.git_workdir_free_route" as NonEmptyStr,
+    cause: "git route wall: bare mutating argv refused at workdir-free route; use gunbc.git_workdir_free_route" as std.types.NonEmptyStr,
   }
 }
 
-fn git_route_wall_refusal_exit(command: ArgvCommand) -> ProcessExit {
-  exit_failure(reason: concat("git route wall: bare mutating argv refused at workdir-free route for program ", concat(command.program.invocation, "; use gunbc.git_workdir_free_route")))
+fn git_route_wall_refusal_exit(command: extdeps.exec.command.ArgvCommand) -> std.process.ProcessExit {
+  std.process.exit_failure(reason: concat("git route wall: bare mutating argv refused at workdir-free route for program ", concat(command.program.invocation, "; use gunbc.git_workdir_free_route")))
 }
 
-fn run_shell_command_observe_outcome(command: ArgvCommand, transport: CommandTransport) -> ProcessRunOutcome
-  uses net: Network
+fn run_shell_command_observe_outcome(command: extdeps.exec.command.ArgvCommand, transport: extdeps.exec.command.CommandTransport) -> extdeps.shell.exec.ProcessRunOutcome
+  uses net: std.resources.Network
 {
   if !git_route_wall_admits(command: command) {
     git_route_wall_refusal(command: command)
   } else {
-    match command_over_transport(command: command, transport: transport) {
-      CommandOverTransportRefused { cause: c } =>
-        ProcessNotSpawned {
+    match extdeps.exec.command.command_over_transport(command: command, transport: transport) {
+      extdeps.exec.command.CommandOverTransportRefused { cause: c } =>
+        extdeps.shell.exec.ProcessNotSpawned {
           program: command.program.invocation,
-          cause: concat("command_over_transport refused: ", command_over_transport_refusal_reason(cause: c)) as NonEmptyStr,
+          cause: concat("command_over_transport refused: ", command_over_transport_refusal_reason(cause: c)) as std.types.NonEmptyStr,
         }
-      CommandOverTransportBuilt { command: over } =>
+      extdeps.exec.command.CommandOverTransportBuilt { command: over } =>
         {
-          let run = shell.Exec.RunArgvOutcome(
+          let run = extdeps.shell.exec.shell.Exec.RunArgvOutcome(
             program: over.program.invocation,
-            arguments: process_argv_expansion(
-              surface: cli_surface_of_literal_words(words: over.arguments)
+            arguments: v2.std.compilers.cli_surface.process_argv_expansion(
+              surface: v2.std.compilers.cli_surface.cli_surface_of_literal_words(words: over.arguments)
             ),
           )
           match run.outcome {
-            ShellSpawnRefused { program: p, cause: why } => ProcessNotSpawned { program: p, cause: why }
-            ShellExited => ProcessRan { observation: process_observation(exit_code: run.exit_code, stdout: run.stdout, stderr: run.stderr) }
+            extdeps.transports.shell.ShellSpawnRefused { program: p, cause: why } => extdeps.shell.exec.ProcessNotSpawned { program: p, cause: why }
+            extdeps.transports.shell.ShellExited => extdeps.shell.exec.ProcessRan { observation: extdeps.shell.exec.process_observation(exit_code: run.exit_code, stdout: run.stdout, stderr: run.stderr) }
           }
         }
     }
   }
 }
 
-fn run_shell_command_capture(command: ArgvCommand, transport: CommandTransport) -> ProcessOutcome
+fn run_shell_command_capture(command: extdeps.exec.command.ArgvCommand, transport: extdeps.exec.command.CommandTransport) -> extdeps.shell.exec.ProcessOutcome
 {
-  classify_process_observation(
-    policy: ExitZeroSucceeds,
+  extdeps.shell.exec.classify_process_observation(
+    policy: extdeps.shell.exec.ExitZeroSucceeds,
     observation: run_shell_command_observe(command: command, transport: transport),
   )
 }
 
-fn process_outcome_admitted(outcome: ProcessOutcome) -> Bool {
+fn process_outcome_admitted(outcome: extdeps.shell.exec.ProcessOutcome) -> Bool {
   match outcome {
-    ProcessOutputPresent { text: _ } => true
-    ProcessOutputAbsent => true
-    ProcessRefused { exit_code: _, stderr: _ } => false
+    extdeps.shell.exec.ProcessOutputPresent { text: _ } => true
+    extdeps.shell.exec.ProcessOutputAbsent => true
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: _ } => false
   }
 }
 
-fn process_outcome_receipt_text(outcome: ProcessOutcome) -> String {
+fn process_outcome_receipt_text(outcome: extdeps.shell.exec.ProcessOutcome) -> String {
   match outcome {
-    ProcessOutputPresent { text: t } => trim(s: t)
-    ProcessOutputAbsent => "(no output)"
-    ProcessRefused { exit_code: _, stderr: e } => join(["(refused: ", trim(s: e), ")"], "")
+    extdeps.shell.exec.ProcessOutputPresent { text: t } => std.algebra.trim(s: t)
+    extdeps.shell.exec.ProcessOutputAbsent => "(no output)"
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: e } => join(["(refused: ", std.algebra.trim(s: e), ")"], "")
   }
 }
 
-fn stat_owner_name_capture(path: String) -> ProcessOutcome {
+fn stat_owner_name_capture(path: String) -> extdeps.shell.exec.ProcessOutcome {
   run_shell_command_capture(
-    command: stat_owner_user_name_command(path: path),
-    transport: LocalExec,
+    command: extdeps.tools.stat.stat_owner_user_name_command(path: path),
+    transport: extdeps.exec.command.LocalExec,
   )
 }
 
-fn run_shell_commands(commands: List<ArgvCommand>, transport: CommandTransport) -> ProcessExit
+fn run_shell_commands(commands: std.types.List<extdeps.exec.command.ArgvCommand>, transport: extdeps.exec.command.CommandTransport) -> std.process.ProcessExit
 {
   fold(
     commands,
-    init: ExitSuccess,
+    init: std.process.ExitSuccess,
     f: (acc, c) => match acc {
-      ExitFailure { code: _, reason: _ } => acc
-      ExitSuccess => run_shell_command(command: c, transport: transport)
+      std.process.ExitFailure { code: _, reason: _ } => acc
+      std.process.ExitSuccess => run_shell_command(command: c, transport: transport)
     }
   )
 }

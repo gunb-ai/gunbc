@@ -1,82 +1,56 @@
 module test.claim.page_fold_witness
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
-import std.page_fold {
-  PageBound, PageSize, PageSizeAdmission, PageSizeAdmitted, PageSizeAboveAuthorityMaximum,
-  admit_page_size,
-  PageCursor, OffsetPage, OpaqueToken, LinkNext,
-  PageContinuation, ContinuationClosed, ContinuationNext,
-  PageObservation, PageFoldSubject,
-  PageFoldOutcome, PagesClosed, PagesRefused,
-  PageFoldDemand, DemandPage, DemandNone,
-  page_fold_begin, page_fold_observe, page_fold_demand,
-  page_fold_run, page_fold_live, page_fold_refusal_key, page_cursor_eq
-}
-import extdeps.uri { Uri, Https, uri_wire }
-import extdeps.standards.rfc_8288 {
-  LinkFieldValueParse, LinkFieldValueParsed, LinkValueMissingAngleBrackets,
-  RelNext, RelPrev, RelLast,
-  parse_link_field_value, link_with_relation
-}
-import extdeps.github.pagination {
-  GitHubLinkHeader, LinkHeaderPresent, LinkHeaderAbsent,
-  GitHubContinuationRead, ContinuationRead, LinkHeaderUnreadable,
-  GitHubOffsetAdvance, OffsetAdvanced, OffsetAdvanceOnNonOffsetCursor,
-  github_continuation_from_link_header, github_next_offset_cursor,
-  github_default_page_size, github_max_page_size, github_first_page_cursor
-}
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn subject() -> PageFoldSubject {
-  PageFoldSubject { operation: "test.listing" as NonEmptyStr }
+fn subject() -> std.page_fold.PageFoldSubject {
+  std.page_fold.PageFoldSubject { operation: "test.listing" as std.types.NonEmptyStr }
 }
 
-fn page(items: List<String>, next: PageContinuation) -> PageObservation<String> {
-  PageObservation { items: items, continuation: next }
+fn page(items: std.types.List<String>, next: std.page_fold.PageContinuation) -> std.page_fold.PageObservation<String> {
+  std.page_fold.PageObservation { items: items, continuation: next }
 }
 
-fn to_page(n: Int) -> PageContinuation {
-  ContinuationNext { cursor: OffsetPage { page: n } }
+fn to_page(n: Int) -> std.page_fold.PageContinuation {
+  std.page_fold.ContinuationNext { cursor: std.page_fold.OffsetPage { page: n } }
 }
 
-fn outcome_items(o: PageFoldOutcome<String>) -> String {
+fn outcome_items(o: std.page_fold.PageFoldOutcome<String>) -> String {
   match o {
-    PagesClosed { subject: s, pages_read: n, items: xs } => join(xs, ",")
-    PagesRefused { refusal: r } => ""
+    std.page_fold.PagesClosed { subject: s, pages_read: n, items: xs } => join(xs, ",")
+    std.page_fold.PagesRefused { refusal: r } => ""
   }
 }
 
-fn outcome_pages_read(o: PageFoldOutcome<String>) -> Int {
+fn outcome_pages_read(o: std.page_fold.PageFoldOutcome<String>) -> Int {
   match o {
-    PagesClosed { subject: s, pages_read: n, items: xs } => n
-    PagesRefused { refusal: r } => 0 - 1
+    std.page_fold.PagesClosed { subject: s, pages_read: n, items: xs } => n
+    std.page_fold.PagesRefused { refusal: r } => 0 - 1
   }
 }
 
-fn outcome_refusal_key(o: PageFoldOutcome<String>) -> String {
+fn outcome_refusal_key(o: std.page_fold.PageFoldOutcome<String>) -> String {
   match o {
-    PagesClosed { subject: s, pages_read: n, items: xs } => "closed"
-    PagesRefused { refusal: r } => page_fold_refusal_key(r: r) as String
+    std.page_fold.PagesClosed { subject: s, pages_read: n, items: xs } => "closed"
+    std.page_fold.PagesRefused { refusal: r } => std.page_fold.page_fold_refusal_key(r: r) as String
   }
 }
 
-fn three_page_listing() -> List<PageObservation<String>> {
+fn three_page_listing() -> std.types.List<std.page_fold.PageObservation<String>> {
   [
     page(items: ["a", "b"], next: to_page(n: 2)),
     page(items: ["c", "d"], next: to_page(n: 3)),
-    page(items: ["e"], next: ContinuationClosed)
+    page(items: ["e"], next: std.page_fold.ContinuationClosed)
   ]
 }
 
 test fn page_fold_closes_a_multi_page_listing_witness() -> Bool {
-  let bound = PageBound { max_pages: 10 }
-  let closed = page_fold_run(
-    subject: subject(), bound: bound, first: OffsetPage { page: 1 }, pages: three_page_listing()
+  let bound = std.page_fold.PageBound { max_pages: 10 }
+  let closed = std.page_fold.page_fold_run(
+    subject: subject(), bound: bound, first: std.page_fold.OffsetPage { page: 1 }, pages: three_page_listing()
   )
-  let first_page_only = page_fold_run(
-    subject: subject(), bound: bound, first: OffsetPage { page: 1 },
+  let first_page_only = std.page_fold.page_fold_run(
+    subject: subject(), bound: bound, first: std.page_fold.OffsetPage { page: 1 },
     pages: [page(items: ["a", "b"], next: to_page(n: 2))]
   )
 
@@ -88,13 +62,13 @@ test fn page_fold_closes_a_multi_page_listing_witness() -> Bool {
 }
 
 test fn page_fold_budget_exhaustion_refuses_witness() -> Bool {
-  let over = page_fold_run(
-    subject: subject(), bound: PageBound { max_pages: 2 },
-    first: OffsetPage { page: 1 }, pages: three_page_listing()
+  let over = std.page_fold.page_fold_run(
+    subject: subject(), bound: std.page_fold.PageBound { max_pages: 2 },
+    first: std.page_fold.OffsetPage { page: 1 }, pages: three_page_listing()
   )
-  let exact = page_fold_run(
-    subject: subject(), bound: PageBound { max_pages: 3 },
-    first: OffsetPage { page: 1 }, pages: three_page_listing()
+  let exact = std.page_fold.page_fold_run(
+    subject: subject(), bound: std.page_fold.PageBound { max_pages: 3 },
+    first: std.page_fold.OffsetPage { page: 1 }, pages: three_page_listing()
   )
 
   outcome_refusal_key(o: over) == "page_budget_exhausted"
@@ -104,9 +78,9 @@ test fn page_fold_budget_exhaustion_refuses_witness() -> Bool {
 }
 
 test fn page_fold_non_advancing_cursor_refuses_witness() -> Bool {
-  let stuck = page_fold_run(
-    subject: subject(), bound: PageBound { max_pages: 50 },
-    first: OffsetPage { page: 1 },
+  let stuck = std.page_fold.page_fold_run(
+    subject: subject(), bound: std.page_fold.PageBound { max_pages: 50 },
+    first: std.page_fold.OffsetPage { page: 1 },
     pages: [
       page(items: ["a"], next: to_page(n: 2)),
       page(items: ["b"], next: to_page(n: 2))
@@ -116,9 +90,9 @@ test fn page_fold_non_advancing_cursor_refuses_witness() -> Bool {
 }
 
 test fn page_fold_cursor_cycle_refuses_as_non_advance_witness() -> Bool {
-  let cycled = page_fold_run(
-    subject: subject(), bound: PageBound { max_pages: 50 },
-    first: OffsetPage { page: 1 },
+  let cycled = std.page_fold.page_fold_run(
+    subject: subject(), bound: std.page_fold.PageBound { max_pages: 50 },
+    first: std.page_fold.OffsetPage { page: 1 },
     pages: [
       page(items: ["a"], next: to_page(n: 2)),
       page(items: ["b"], next: to_page(n: 1))
@@ -128,9 +102,9 @@ test fn page_fold_cursor_cycle_refuses_as_non_advance_witness() -> Bool {
 }
 
 test fn page_fold_cursor_cycle_to_a_middle_cursor_refuses_witness() -> Bool {
-  let cycled = page_fold_run(
-    subject: subject(), bound: PageBound { max_pages: 50 },
-    first: OffsetPage { page: 1 },
+  let cycled = std.page_fold.page_fold_run(
+    subject: subject(), bound: std.page_fold.PageBound { max_pages: 50 },
+    first: std.page_fold.OffsetPage { page: 1 },
     pages: [
       page(items: ["a"], next: to_page(n: 2)),
       page(items: ["b"], next: to_page(n: 3)),
@@ -141,55 +115,55 @@ test fn page_fold_cursor_cycle_to_a_middle_cursor_refuses_witness() -> Bool {
 }
 
 test fn page_fold_distinct_cursors_still_close_witness() -> Bool {
-  let closed = page_fold_run(
-    subject: subject(), bound: PageBound { max_pages: 50 },
-    first: OffsetPage { page: 1 },
+  let closed = std.page_fold.page_fold_run(
+    subject: subject(), bound: std.page_fold.PageBound { max_pages: 50 },
+    first: std.page_fold.OffsetPage { page: 1 },
     pages: [
       page(items: ["a"], next: to_page(n: 2)),
       page(items: ["b"], next: to_page(n: 3)),
-      page(items: ["c"], next: ContinuationClosed)
+      page(items: ["c"], next: std.page_fold.ContinuationClosed)
     ]
   )
   outcome_items(o: closed) == "a,b,c"
 }
 
 test fn page_fold_continuation_shape_change_refuses_witness() -> Bool {
-  let shifted = page_fold_run(
-    subject: subject(), bound: PageBound { max_pages: 50 },
-    first: OffsetPage { page: 1 },
+  let shifted = std.page_fold.page_fold_run(
+    subject: subject(), bound: std.page_fold.PageBound { max_pages: 50 },
+    first: std.page_fold.OffsetPage { page: 1 },
     pages: [
       page(items: ["a"], next: to_page(n: 2)),
-      page(items: ["b"], next: ContinuationNext { cursor: OpaqueToken { token: "zzz" as NonEmptyStr } })
+      page(items: ["b"], next: std.page_fold.ContinuationNext { cursor: std.page_fold.OpaqueToken { token: "zzz" as std.types.NonEmptyStr } })
     ]
   )
   outcome_refusal_key(o: shifted) == "continuation_shape_changed" && outcome_items(o: shifted) == ""
 }
 
 test fn page_fold_page_after_close_refuses_witness() -> Bool {
-  let extra = page_fold_run(
-    subject: subject(), bound: PageBound { max_pages: 50 },
-    first: OffsetPage { page: 1 },
+  let extra = std.page_fold.page_fold_run(
+    subject: subject(), bound: std.page_fold.PageBound { max_pages: 50 },
+    first: std.page_fold.OffsetPage { page: 1 },
     pages: [
-      page(items: ["a"], next: ContinuationClosed),
-      page(items: ["b"], next: ContinuationClosed)
+      page(items: ["a"], next: std.page_fold.ContinuationClosed),
+      page(items: ["b"], next: std.page_fold.ContinuationClosed)
     ]
   )
   outcome_refusal_key(o: extra) == "page_observed_after_fold_ended" && outcome_items(o: extra) == ""
 }
 
 fn github_next_from_header(raw: String) -> String {
-  match github_continuation_from_link_header(header: LinkHeaderPresent { field_value: raw }) {
-    ContinuationRead { continuation: c } =>
+  match extdeps.github.pagination.github_continuation_from_link_header(header: (extdeps.github.pagination.LinkHeaderPresent { field_value: raw })) {
+    extdeps.github.pagination.ContinuationRead { continuation: c } =>
       match c {
-        ContinuationClosed => "closed"
-        ContinuationNext { cursor: cur } =>
+        std.page_fold.ContinuationClosed => "closed"
+        std.page_fold.ContinuationNext { cursor: cur } =>
           match cur {
-            LinkNext { target: u } => uri_wire(uri: u) as String
-            OffsetPage { page: p } => "offset"
-            OpaqueToken { token: t } => "token"
+            std.page_fold.LinkNext { target: u } => extdeps.uri.uri_wire(uri: u) as String
+            std.page_fold.OffsetPage { page: p } => "offset"
+            std.page_fold.OpaqueToken { token: t } => "token"
           }
       }
-    LinkHeaderUnreadable { parse: p } => "unreadable"
+    extdeps.github.pagination.LinkHeaderUnreadable { parse: p } => "unreadable"
   }
 }
 
@@ -201,19 +175,19 @@ test fn github_link_header_continuation_witness() -> Bool {
   github_next_from_header(raw: page_one) == "https://api.github.com/repositories/1/issues?page=2"
     && github_next_from_header(raw: last_page) == "closed"
     && github_next_from_header(raw: malformed) == "unreadable"
-    && match github_continuation_from_link_header(header: LinkHeaderAbsent) {
-         ContinuationRead { continuation: c } => match c {
-           ContinuationClosed => true
-           ContinuationNext { cursor: cur } => false
+    && match extdeps.github.pagination.github_continuation_from_link_header(header: extdeps.github.pagination.LinkHeaderAbsent) {
+         extdeps.github.pagination.ContinuationRead { continuation: c } => match c {
+           std.page_fold.ContinuationClosed => true
+           std.page_fold.ContinuationNext { cursor: cur } => false
          }
-         LinkHeaderUnreadable { parse: p } => false
+         extdeps.github.pagination.LinkHeaderUnreadable { parse: p } => false
        }
 }
 
-fn link_header_driven_page(items: List<String>, header: GitHubLinkHeader) -> PageObservation<String> {
-  match github_continuation_from_link_header(header: header) {
-    ContinuationRead { continuation: c } => PageObservation { items: items, continuation: c }
-    LinkHeaderUnreadable { parse: p } => PageObservation { items: [], continuation: ContinuationClosed }
+fn link_header_driven_page(items: std.types.List<String>, header: extdeps.github.pagination.GitHubLinkHeader) -> std.page_fold.PageObservation<String> {
+  match extdeps.github.pagination.github_continuation_from_link_header(header: header) {
+    extdeps.github.pagination.ContinuationRead { continuation: c } => std.page_fold.PageObservation { items: items, continuation: c }
+    extdeps.github.pagination.LinkHeaderUnreadable { parse: p } => std.page_fold.PageObservation { items: [], continuation: std.page_fold.ContinuationClosed }
   }
 }
 
@@ -221,22 +195,22 @@ test fn github_link_header_drives_a_bounded_fold_to_closure_witness() -> Bool {
   let pages = [
     link_header_driven_page(
       items: ["i1"],
-      header: LinkHeaderPresent { field_value: "<https://api.github.com/r/1/issues?page=2>; rel=\"next\"" }
+      header: extdeps.github.pagination.LinkHeaderPresent { field_value: "<https://api.github.com/r/1/issues?page=2>; rel=\"next\"" }
     ),
     link_header_driven_page(
       items: ["i2"],
-      header: LinkHeaderPresent { field_value: "<https://api.github.com/r/1/issues?page=3>; rel=\"next\"" }
+      header: extdeps.github.pagination.LinkHeaderPresent { field_value: "<https://api.github.com/r/1/issues?page=3>; rel=\"next\"" }
     ),
-    link_header_driven_page(items: ["i3"], header: LinkHeaderAbsent)
+    link_header_driven_page(items: ["i3"], header: extdeps.github.pagination.LinkHeaderAbsent)
   ]
-  let closed = page_fold_run(
-    subject: subject(), bound: PageBound { max_pages: 10 },
-    first: LinkNext { target: Uri { scheme: Https, locator: "api.github.com/r/1/issues?page=1" as NonEmptyStr } },
+  let closed = std.page_fold.page_fold_run(
+    subject: subject(), bound: std.page_fold.PageBound { max_pages: 10 },
+    first: std.page_fold.LinkNext { target: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "api.github.com/r/1/issues?page=1" as std.types.NonEmptyStr } },
     pages: pages
   )
-  let starved = page_fold_run(
-    subject: subject(), bound: PageBound { max_pages: 1 },
-    first: LinkNext { target: Uri { scheme: Https, locator: "api.github.com/r/1/issues?page=1" as NonEmptyStr } },
+  let starved = std.page_fold.page_fold_run(
+    subject: subject(), bound: std.page_fold.PageBound { max_pages: 1 },
+    first: std.page_fold.LinkNext { target: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "api.github.com/r/1/issues?page=1" as std.types.NonEmptyStr } },
     pages: pages
   )
 
@@ -247,54 +221,54 @@ test fn github_link_header_drives_a_bounded_fold_to_closure_witness() -> Bool {
 }
 
 test fn github_page_size_admission_witness() -> Bool {
-  let admitted = admit_page_size(requested: github_default_page_size, maximum: github_max_page_size)
-  let refused = admit_page_size(requested: PageSize { count: 101 }, maximum: github_max_page_size)
-  let at_maximum = admit_page_size(requested: github_max_page_size, maximum: github_max_page_size)
+  let admitted = std.page_fold.admit_page_size(requested: extdeps.github.pagination.github_default_page_size, maximum: extdeps.github.pagination.github_max_page_size)
+  let refused = std.page_fold.admit_page_size(requested: std.page_fold.PageSize { count: 101 }, maximum: extdeps.github.pagination.github_max_page_size)
+  let at_maximum = std.page_fold.admit_page_size(requested: extdeps.github.pagination.github_max_page_size, maximum: extdeps.github.pagination.github_max_page_size)
 
-  match admitted { PageSizeAdmitted { size: s } => true PageSizeAboveAuthorityMaximum { requested: r, maximum: m } => false }
-    && match at_maximum { PageSizeAdmitted { size: s } => true PageSizeAboveAuthorityMaximum { requested: r, maximum: m } => false }
-    && match refused { PageSizeAdmitted { size: s } => false PageSizeAboveAuthorityMaximum { requested: r, maximum: m } => true }
+  match admitted { std.page_fold.PageSizeAdmitted { size: s } => true std.page_fold.PageSizeAboveAuthorityMaximum { requested: r, maximum: m } => false }
+    && match at_maximum { std.page_fold.PageSizeAdmitted { size: s } => true std.page_fold.PageSizeAboveAuthorityMaximum { requested: r, maximum: m } => false }
+    && match refused { std.page_fold.PageSizeAdmitted { size: s } => false std.page_fold.PageSizeAboveAuthorityMaximum { requested: r, maximum: m } => true }
 }
 
 test fn github_offset_advance_witness() -> Bool {
-  let advanced = match github_next_offset_cursor(current: github_first_page_cursor) {
-    OffsetAdvanced { cursor: c } => page_cursor_eq(a: c, b: OffsetPage { page: 2 })
-    OffsetAdvanceOnNonOffsetCursor { shape: s } => false
+  let advanced = match extdeps.github.pagination.github_next_offset_cursor(current: extdeps.github.pagination.github_first_page_cursor) {
+    extdeps.github.pagination.OffsetAdvanced { cursor: c } => std.page_fold.page_cursor_eq(a: c, b: std.page_fold.OffsetPage { page: 2 })
+    extdeps.github.pagination.OffsetAdvanceOnNonOffsetCursor { shape: s } => false
   }
-  let refused = match github_next_offset_cursor(
-    current: LinkNext { target: Uri { scheme: Https, locator: "api.github.com/x" as NonEmptyStr } }
+  let refused = match extdeps.github.pagination.github_next_offset_cursor(
+    current: (std.page_fold.LinkNext { target: (extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "api.github.com/x" as std.types.NonEmptyStr }) })
   ) {
-    OffsetAdvanced { cursor: c } => false
-    OffsetAdvanceOnNonOffsetCursor { shape: s } => s as String == "link_next"
+    extdeps.github.pagination.OffsetAdvanced { cursor: c } => false
+    extdeps.github.pagination.OffsetAdvanceOnNonOffsetCursor { shape: s } => s as String == "link_next"
   }
   advanced && refused
 }
 
-fn demand_key(d: PageFoldDemand) -> String {
+fn demand_key(d: std.page_fold.PageFoldDemand) -> String {
   match d {
-    DemandPage { cursor: c } => match c {
-      OffsetPage { page: n } => "offset"
-      OpaqueToken { token: t } => "token"
-      LinkNext { target: u } => u.locator as String
+    std.page_fold.DemandPage { cursor: c } => match c {
+      std.page_fold.OffsetPage { page: n } => "offset"
+      std.page_fold.OpaqueToken { token: t } => "token"
+      std.page_fold.LinkNext { target: u } => u.locator as String
     }
-    DemandNone => "none"
+    std.page_fold.DemandNone => "none"
   }
 }
 
 test fn page_fold_demand_tracks_the_open_cursor_witness() -> Bool {
-  let s0 = page_fold_begin(subject: subject(), bound: PageBound { max_pages: 10 }, first: OffsetPage { page: 1 })
-  let s1 = page_fold_observe(state: s0, page: page(items: ["a"], next: to_page(n: 7)))
-  let s2 = page_fold_observe(state: s1, page: page(items: ["b"], next: ContinuationClosed))
+  let s0 = std.page_fold.page_fold_begin(subject: subject(), bound: std.page_fold.PageBound { max_pages: 10 }, first: std.page_fold.OffsetPage { page: 1 })
+  let s1 = std.page_fold.page_fold_observe(state: s0, page: page(items: ["a"], next: to_page(n: 7)))
+  let s2 = std.page_fold.page_fold_observe(state: s1, page: page(items: ["b"], next: std.page_fold.ContinuationClosed))
 
-  demand_key(d: page_fold_demand(state: s0)) == "offset"
-    && page_cursor_eq(
-         a: match page_fold_demand(state: s1) {
-              DemandPage { cursor: c } => c
-              DemandNone => OffsetPage { page: 1 }
+  demand_key(d: std.page_fold.page_fold_demand(state: s0)) == "offset"
+    && std.page_fold.page_cursor_eq(
+         a: match std.page_fold.page_fold_demand(state: s1) {
+              std.page_fold.DemandPage { cursor: c } => c
+              std.page_fold.DemandNone => std.page_fold.OffsetPage { page: 1 }
             },
-         b: OffsetPage { page: 7 }
+         b: std.page_fold.OffsetPage { page: 7 }
        )
-    && demand_key(d: page_fold_demand(state: s2)) == "none"
+    && demand_key(d: std.page_fold.page_fold_demand(state: s2)) == "none"
 }
 
 test fn link_header_space_separated_relations_witness() -> Bool {
@@ -317,41 +291,41 @@ test fn link_header_target_resolution_witness() -> Bool {
     && github_next_from_header(raw: schemeless) == "unreadable"
     && github_next_from_header(raw: non_http) == "unreadable"
     && github_next_from_header(raw: absolute) == "https://api.github.com/r/1/i?page=2"
-    && match github_continuation_from_link_header(header: LinkHeaderPresent { field_value: absolute }) {
-         ContinuationRead { continuation: c } => match c {
-           ContinuationNext { cursor: cur } => match cur {
-             LinkNext { target: u } => u.locator as String == "api.github.com/r/1/i?page=2"
-             OffsetPage { page: n } => false
-             OpaqueToken { token: t } => false
+    && match extdeps.github.pagination.github_continuation_from_link_header(header: (extdeps.github.pagination.LinkHeaderPresent { field_value: absolute })) {
+         extdeps.github.pagination.ContinuationRead { continuation: c } => match c {
+           std.page_fold.ContinuationNext { cursor: cur } => match cur {
+             std.page_fold.LinkNext { target: u } => u.locator as String == "api.github.com/r/1/i?page=2"
+             std.page_fold.OffsetPage { page: n } => false
+             std.page_fold.OpaqueToken { token: t } => false
            }
-           ContinuationClosed => false
+           std.page_fold.ContinuationClosed => false
          }
-         LinkHeaderUnreadable { parse: pp } => false
+         extdeps.github.pagination.LinkHeaderUnreadable { parse: pp } => false
        }
 }
 
 test fn page_fold_admits_offset_open_with_link_continuations_witness() -> Bool {
-  let mixed = page_fold_run(
-    subject: subject(), bound: PageBound { max_pages: 10 },
-    first: OffsetPage { page: 1 },
+  let mixed = std.page_fold.page_fold_run(
+    subject: subject(), bound: std.page_fold.PageBound { max_pages: 10 },
+    first: std.page_fold.OffsetPage { page: 1 },
     pages: [
-      PageObservation {
+      std.page_fold.PageObservation {
         items: ["a"],
-        continuation: ContinuationNext {
-          cursor: LinkNext { target: Uri { scheme: Https, locator: "api.github.com/r?page=2" as NonEmptyStr } }
+        continuation: std.page_fold.ContinuationNext {
+          cursor: std.page_fold.LinkNext { target: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "api.github.com/r?page=2" as std.types.NonEmptyStr } }
         }
       },
-      page(items: ["b"], next: ContinuationClosed)
+      page(items: ["b"], next: std.page_fold.ContinuationClosed)
     ]
   )
-  let server_switched = page_fold_run(
-    subject: subject(), bound: PageBound { max_pages: 10 },
-    first: OffsetPage { page: 1 },
+  let server_switched = std.page_fold.page_fold_run(
+    subject: subject(), bound: std.page_fold.PageBound { max_pages: 10 },
+    first: std.page_fold.OffsetPage { page: 1 },
     pages: [
-      PageObservation {
+      std.page_fold.PageObservation {
         items: ["a"],
-        continuation: ContinuationNext {
-          cursor: LinkNext { target: Uri { scheme: Https, locator: "api.github.com/r?page=2" as NonEmptyStr } }
+        continuation: std.page_fold.ContinuationNext {
+          cursor: std.page_fold.LinkNext { target: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "api.github.com/r?page=2" as std.types.NonEmptyStr } }
         }
       },
       page(items: ["b"], next: to_page(n: 3))
@@ -363,35 +337,35 @@ test fn page_fold_admits_offset_open_with_link_continuations_witness() -> Bool {
     && outcome_refusal_key(o: server_switched) == "continuation_shape_changed"
 }
 
-fn served_page(c: PageCursor) -> PageObservation<String> {
+fn served_page(c: std.page_fold.PageCursor) -> std.page_fold.PageObservation<String> {
   match c {
-    OffsetPage { page: n } =>
+    std.page_fold.OffsetPage { page: n } =>
       if n >= 3 {
-        PageObservation { items: ["p3"], continuation: ContinuationClosed }
+        std.page_fold.PageObservation { items: ["p3"], continuation: std.page_fold.ContinuationClosed }
       } else if n == 2 {
-        PageObservation {
+        std.page_fold.PageObservation {
           items: ["p2"],
-          continuation: ContinuationNext { cursor: OffsetPage { page: 3 } }
+          continuation: std.page_fold.ContinuationNext { cursor: std.page_fold.OffsetPage { page: 3 } }
         }
       } else {
-        PageObservation {
+        std.page_fold.PageObservation {
           items: ["p1"],
-          continuation: ContinuationNext { cursor: OffsetPage { page: 2 } }
+          continuation: std.page_fold.ContinuationNext { cursor: std.page_fold.OffsetPage { page: 2 } }
         }
       }
-    OpaqueToken { token: t } => PageObservation { items: [], continuation: ContinuationClosed }
-    LinkNext { target: u } => PageObservation { items: [], continuation: ContinuationClosed }
+    std.page_fold.OpaqueToken { token: t } => std.page_fold.PageObservation { items: [], continuation: std.page_fold.ContinuationClosed }
+    std.page_fold.LinkNext { target: u } => std.page_fold.PageObservation { items: [], continuation: std.page_fold.ContinuationClosed }
   }
 }
 
 test fn page_fold_live_driver_pumps_to_closure_witness() -> Bool {
-  let closed = page_fold_live(
-    subject: subject(), bound: PageBound { max_pages: 10 },
-    first: OffsetPage { page: 1 }, fetch: served_page
+  let closed = std.page_fold.page_fold_live(
+    subject: subject(), bound: std.page_fold.PageBound { max_pages: 10 },
+    first: std.page_fold.OffsetPage { page: 1 }, fetch: served_page
   )
-  let bounded = page_fold_live(
-    subject: subject(), bound: PageBound { max_pages: 2 },
-    first: OffsetPage { page: 1 }, fetch: served_page
+  let bounded = std.page_fold.page_fold_live(
+    subject: subject(), bound: std.page_fold.PageBound { max_pages: 2 },
+    first: std.page_fold.OffsetPage { page: 1 }, fetch: served_page
   )
 
   outcome_refusal_key(o: closed) == "closed"

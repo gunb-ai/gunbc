@@ -1,86 +1,19 @@
 module gunbc.runner.runner_attempt_launch
 
-import gunbc.compute.vm { drive_text_utf8_size }
-import std.types { String, NonEmptyStr, Bool, Int, List, FilePath }
-import std.optional { Absent, Present }
-import std.algebra { trim }
-import std.disposition { ConstructionMechanism, SingleAuthority }
-import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.measure { Second, second, ByteSize, byte_size, byte_size_count, measure_le, mebibyte_to_byte_size }
-import extdeps.exec.command { ArgvCommand, LocalExec }
-import extdeps.tools.e2fsprogs { Ext2, mke2fs_format_command, dumpe2fs_superblock_command }
-import extdeps.tools.gnu_coreutils {
-  timeout_command, cp_command, install_empty_file_command,
-}
-import extdeps.tools.mkdir { mkdir_parents_command }
-import extdeps.tools.busybox { busybox_dd_sparse_image_command }
-import extdeps.virtualization.firecracker {
-  FirecrackerVmConfig,
-  FirecrackerBootSource,
-  firecracker_requires_kvm_device,
-  firecracker_jailer_run_command,
-  firecracker_jailer_chroot_root,
-}
-import product.fabric.identity { FabricIdentity, WorkKey, DemandKey, OfferKey, GrantKey, fabric_identity_eq }
-import product.fabric.work { Work, TrustDomainRef }
-import product.fabric.sanitation { CellId }
-import gunbc.floor.floor_demand { gunbc_internal_fleet_trust_domain }
-import gunbc.fabric.fabric_required_build_cell { RequiredBuildCellSnapshot, RequiredBuildCellHolder, HeldByReservation, HeldByGrant }
-import gunbc.fabric.fabric_cell_converge { fabric_cell_id_for_slot }
-import gunbc.runner.runner_microvm_attempt_bounds { runner_attempt_vmm_deadline, runner_attempt_vmm_kill_grace }
-import product.fabric.execution { ExecutionGrant }
-import product.fabric.budget { MoneyAccount }
-import std.durable_fence { Fence }
-import product.fabric.grant_issue {
-  GrantAuthorization, GrantAuthorizes, GrantFenceRefused,
-  GrantAuthorizesDifferentWork, GrantAnswersDifferentDemand, GrantIssuedAgainstDifferentOffer,
-  grant_authorizes_reservation,
-}
-import gunbc.guarantee_rung {
-  GuaranteeRung, Mitigatable, MechanicallyPreventable, guarantee_rung_index,
-}
-import extdeps.github.actions_jit_runner { EncodedJitConfig, JitRunnerName }
-import gunbc.github_effect_perform { JitMintPerformance, JitMintReceived }
-import gunbc.runner.runner_jit_perform {
-  JitCredentialDelivery, JitCredentialBoundToAttempt, bound_jit_subject,
-}
-import gunbc.runner.jit_registration_subject { JitRegistrationSubject, microvm_registration_subject_of }
-import gunbc.runner.runner_jit_admission {
-  SignatureAxis, ExpiryAxis, jit_admission_axis_standing, AxisRequired, HostMintAdmission,
-}
-import gunbc.runner.runner_microvm {
-  jit_drive_content, runner_microvm_vm_config, attach_workspace_drive, runner_microvm_workspace_drive_id, RunnerMicroVmShape, runner_microvm_workspace_grant, gunbc_runner_jit_transport,
-}
-import gunbc.runner.runner_microvm_attempt {
-  MicroVmAttempt,
-  runner_microvm_attempt_jail_base,
-  runner_microvm_attempt_slice_property,
-}
-import gunbc.runner.runner_microvm_network {
-  runner_slot_network,
-  runner_slot_network_as_microvm_networking,
-  runner_slot_guest_network_boot_args,
-}
-import extdeps.systemd.systemd_run { SystemdRunProperty }
-import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
-import extdeps.posix.test_utility { PathExistenceReading, PathPresent, PathAbsentOrUnstattable, PathExistenceUnreadable }
-import extdeps.tools.stat { stat_owner_uid_command, stat_mode_command, stat_size_bytes_command, StatFieldReading, StatFieldRead, StatFieldUnread, stat_field_reading }
-import std.resources { Filesystem }
-import gunbc.command_runner { run_shell_command_capture }
 
-data runner_attempt_launch_disposition: ConstructionMechanism = SingleAuthority
+data runner_attempt_launch_disposition: std.disposition.ConstructionMechanism = std.disposition.SingleAuthority
 
-data host_boot_cutover_frontier: DissolutionCondition = unbound_dissolution(
-  description: "NAMED CONSUMER: the host-image build whose per-attempt driver is gunbc.runner.runner_attempt_launch plan_attempt_launch executed at host boot on tmpfs. TRIGGER: that capability holds — Y execs at host boot and the host image is built from Y — so the recovered initramfs/init path has zero production consumers. SUFFICIENT FOR deleting docs/recovered/mtcollins-host-image-source and this row in one motion. NOT satisfied by this planner compiling, by a gunbc binary in a checkout, or by Y sitting beside X." as NonEmptyStr,
+data host_boot_cutover_frontier: std.dissolution.DissolutionCondition = std.dissolution.unbound_dissolution(
+  description: "NAMED CONSUMER: the host-image build whose per-attempt driver is gunbc.runner.runner_attempt_launch plan_attempt_launch executed at host boot on tmpfs. TRIGGER: that capability holds — Y execs at host boot and the host image is built from Y — so the recovered initramfs/init path has zero production consumers. SUFFICIENT FOR deleting docs/recovered/mtcollins-host-image-source and this row in one motion. NOT satisfied by this planner compiling, by a gunbc binary in a checkout, or by Y sitting beside X." as std.types.NonEmptyStr,
 )
 
-data attempt_launch_planner_witness_rung: GuaranteeRung = MechanicallyPreventable
+data attempt_launch_planner_witness_rung: gunbc.guarantee_rung.GuaranteeRung = gunbc.guarantee_rung.MechanicallyPreventable
 
-data attempt_launch_host_boot_exec_rung: GuaranteeRung = Mitigatable
+data attempt_launch_host_boot_exec_rung: gunbc.guarantee_rung.GuaranteeRung = gunbc.guarantee_rung.Mitigatable
 
-fn reported_attempt_launch_rung() -> GuaranteeRung {
-  if guarantee_rung_index(r: attempt_launch_host_boot_exec_rung)
-    <= guarantee_rung_index(r: attempt_launch_planner_witness_rung) {
+fn reported_attempt_launch_rung() -> gunbc.guarantee_rung.GuaranteeRung {
+  if gunbc.guarantee_rung.guarantee_rung_index(r: attempt_launch_host_boot_exec_rung)
+    <= gunbc.guarantee_rung.guarantee_rung_index(r: attempt_launch_planner_witness_rung) {
     attempt_launch_host_boot_exec_rung
   } else {
     attempt_launch_planner_witness_rung
@@ -91,37 +24,37 @@ data attempt_unprivileged_uid: Int = 1000
 
 data attempt_unprivileged_gid: Int = 1000
 
-data jit_config_byte_floor: ByteSize = byte_size(count: 512)
+data jit_config_byte_floor: std.measure.ByteSize = std.measure.byte_size(count: 512)
 
-data jit_config_byte_ceiling: ByteSize = byte_size(count: 65536)
+data jit_config_byte_ceiling: std.measure.ByteSize = std.measure.byte_size(count: 65536)
 
 data jail_config_path: String = "/vm.json"
 
-data jail_rootfs_path: FilePath = "/rootfs.squashfs"
+data jail_rootfs_path: std.types.FilePath = "/rootfs.squashfs"
 
-data jail_kernel_path: FilePath = "/vmlinux"
+data jail_kernel_path: std.types.FilePath = "/vmlinux"
 
-data jail_jit_path: FilePath = "/jit.bin"
+data jail_jit_path: std.types.FilePath = "/jit.bin"
 
-data jail_workspace_path: FilePath = "/work.img"
+data jail_workspace_path: std.types.FilePath = "/work.img"
 
-data host_busybox_bin: NonEmptyStr = "/bin/busybox"
+data host_busybox_bin: std.types.NonEmptyStr = "/bin/busybox"
 
 type AttemptGround
   = GroundClear
   | GroundOccupied
 
 type JitDeviceRefusal
-  = JitMintNotReceived { performance: JitMintPerformance }
-  | JitCredentialNotDelivered { delivery: JitCredentialDelivery }
-  | JitCredentialBoundToDifferentAttempt { bound_to: JitRegistrationSubject }
-  | JitCredentialBelowFloor { bytes: ByteSize }
-  | JitCredentialAboveCeiling { bytes: ByteSize }
+  = JitMintNotReceived { performance: gunbc.github_effect_perform.JitMintPerformance }
+  | JitCredentialNotDelivered { delivery: gunbc.runner.runner_jit_perform.JitCredentialDelivery }
+  | JitCredentialBoundToDifferentAttempt { bound_to: gunbc.runner.jit_registration_subject.JitRegistrationSubject }
+  | JitCredentialBelowFloor { bytes: std.measure.ByteSize }
+  | JitCredentialAboveCeiling { bytes: std.measure.ByteSize }
   | JitMintAdmissionAxisNotRequired
 
 type AdmittedJitCredential sole_constructor {
-  credential: EncodedJitConfig
-  runner_name: JitRunnerName
+  credential: extdeps.github.actions_jit_runner.EncodedJitConfig
+  runner_name: extdeps.github.actions_jit_runner.JitRunnerName
   registration_id: Int
 }
 
@@ -129,40 +62,40 @@ type JitCredentialAdmission
   = JitCredentialAdmitted { admitted: AdmittedJitCredential }
   | JitCredentialRefused { refusal: JitDeviceRefusal }
 
-fn jit_credential_bytes(credential: EncodedJitConfig) -> ByteSize {
-  drive_text_utf8_size(text: credential.encoded as String)
+fn jit_credential_bytes(credential: extdeps.github.actions_jit_runner.EncodedJitConfig) -> std.measure.ByteSize {
+  gunbc.compute.vm.drive_text_utf8_size(text: credential.encoded as String)
 }
 
 fn host_mint_admission_is_required() -> Bool {
-  match jit_admission_axis_standing(axis: SignatureAxis) {
-    AxisRequired { checker: HostMintAdmission } =>
-      match jit_admission_axis_standing(axis: ExpiryAxis) {
-        AxisRequired { checker: HostMintAdmission } => true
-        AxisRequired { checker: GitHubMintRequestName } => false
+  match gunbc.runner.runner_jit_admission.jit_admission_axis_standing(axis: gunbc.runner.runner_jit_admission.SignatureAxis) {
+    gunbc.runner.runner_jit_admission.AxisRequired { checker: gunbc.runner.runner_jit_admission.HostMintAdmission } =>
+      match gunbc.runner.runner_jit_admission.jit_admission_axis_standing(axis: gunbc.runner.runner_jit_admission.ExpiryAxis) {
+        gunbc.runner.runner_jit_admission.AxisRequired { checker: gunbc.runner.runner_jit_admission.HostMintAdmission } => true
+        gunbc.runner.runner_jit_admission.AxisRequired { checker: GitHubMintRequestName } => false
         AxisDeferred { trigger: _ } => false
         AxisDissolvedInto { into: _ } => false
       }
-    AxisRequired { checker: GitHubMintRequestName } => false
+    gunbc.runner.runner_jit_admission.AxisRequired { checker: GitHubMintRequestName } => false
     AxisDeferred { trigger: _ } => false
     AxisDissolvedInto { into: _ } => false
   }
 }
 
-fn admit_jit_credential_for(expected: JitRegistrationSubject, mint: JitMintPerformance) -> JitCredentialAdmission {
+fn admit_jit_credential_for(expected: gunbc.runner.jit_registration_subject.JitRegistrationSubject, mint: gunbc.github_effect_perform.JitMintPerformance) -> JitCredentialAdmission {
   match mint {
-    JitMintReceived { delivery: delivery } =>
+    gunbc.github_effect_perform.JitMintReceived { delivery: delivery } =>
       match delivery {
-        JitCredentialBoundToAttempt { bound: b } => {
-          let bound = bound_jit_subject(bound: b)
+        gunbc.runner.runner_jit_perform.JitCredentialBoundToAttempt { bound: b } => {
+          let bound = gunbc.runner.runner_jit_perform.bound_jit_subject(bound: b)
           let c = b.credential
           let id = b.runner_id
           if !host_mint_admission_is_required() {
             JitCredentialRefused { refusal: JitMintAdmissionAxisNotRequired }
           } else if !(bound == expected) {
             JitCredentialRefused { refusal: JitCredentialBoundToDifferentAttempt { bound_to: bound } }
-          } else if !measure_le(a: jit_config_byte_floor, b: jit_credential_bytes(credential: c)) {
+          } else if !std.measure.measure_le(a: jit_config_byte_floor, b: jit_credential_bytes(credential: c)) {
             JitCredentialRefused { refusal: JitCredentialBelowFloor { bytes: jit_credential_bytes(credential: c) } }
-          } else if !measure_le(a: jit_credential_bytes(credential: c), b: jit_config_byte_ceiling) {
+          } else if !std.measure.measure_le(a: jit_credential_bytes(credential: c), b: jit_config_byte_ceiling) {
             JitCredentialRefused { refusal: JitCredentialAboveCeiling { bytes: jit_credential_bytes(credential: c) } }
           } else {
             JitCredentialAdmitted {
@@ -176,86 +109,86 @@ fn admit_jit_credential_for(expected: JitRegistrationSubject, mint: JitMintPerfo
   }
 }
 
-fn admit_jit_credential(attempt: MicroVmAttempt, mint: JitMintPerformance) -> JitCredentialAdmission {
-  admit_jit_credential_for(expected: microvm_registration_subject_of(attempt: attempt), mint: mint)
+fn admit_jit_credential(attempt: gunbc.runner.runner_microvm_attempt_identity.MicroVmAttempt, mint: gunbc.github_effect_perform.JitMintPerformance) -> JitCredentialAdmission {
+  admit_jit_credential_for(expected: gunbc.runner.jit_registration_subject.microvm_registration_subject_of(attempt: attempt), mint: mint)
 }
 
 type BootstrapDeviceStaging {
   host_path: String
-  create: ArgvCommand
+  create: extdeps.exec.command.ArgvCommand
   content: String
 }
 
-data jit_device_mode_digits: NonEmptyStr = "400"
+data jit_device_mode_digits: std.types.NonEmptyStr = "400"
 
-fn jit_device_install_mode() -> NonEmptyStr {
-  concat("0", jit_device_mode_digits as String) as NonEmptyStr
+fn jit_device_install_mode() -> std.types.NonEmptyStr {
+  concat("0", jit_device_mode_digits as String) as std.types.NonEmptyStr
 }
 
 fn jit_device_staging(jail_root: String, admitted: AdmittedJitCredential) -> BootstrapDeviceStaging {
   let host_path = join([jail_root, jail_jit_path as String], "")
   BootstrapDeviceStaging {
     host_path: host_path,
-    create: install_empty_file_command(
+    create: extdeps.tools.gnu_coreutils.install_empty_file_command(
       path: host_path,
       octal_mode: jit_device_install_mode(),
       uid: attempt_unprivileged_uid,
       gid: attempt_unprivileged_gid,
     ),
-    content: jit_drive_content(encoded_jit_config: admitted.credential.encoded),
+    content: gunbc.runner.runner_microvm.jit_drive_content(encoded_jit_config: admitted.credential.encoded),
   }
 }
 
 type CellGrantAuthorization
-  = CellGrantAuthorizes { grant: GrantKey }
-  | CellGrantArmRequiresInternalFleetTrust { trust_domain: TrustDomainRef }
-  | CellGrantNamesDifferentWork { granted: FabricIdentity<NonEmptyStr, WorkKey>, presented: FabricIdentity<NonEmptyStr, WorkKey> }
-  | CellGrantForDifferentCell { granted: CellId, attempt_cell: CellId }
+  = CellGrantAuthorizes { grant: product.fabric.identity.GrantKey }
+  | CellGrantArmRequiresInternalFleetTrust { trust_domain: product.fabric.work.TrustDomainRef }
+  | CellGrantNamesDifferentWork { granted: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey>, presented: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey> }
+  | CellGrantForDifferentCell { granted: product.fabric.sanitation.CellId, attempt_cell: product.fabric.sanitation.CellId }
   | CellGrantGenerationDisagrees { granted: Int, presented: Int }
   | CellNotGrantHeld
 
 type LaunchAuthorization
-  = LaunchAuthorizedByGrant { authorization: GrantAuthorization }
+  = LaunchAuthorizedByGrant { authorization: product.fabric.grant_issue.GrantAuthorization }
   | LaunchAuthorizedByCellGrant { authorization: CellGrantAuthorization }
-  | LaunchAuthorizedByWorkspaceReservation { work: FabricIdentity<NonEmptyStr, WorkKey>, generation: Int }
+  | LaunchAuthorizedByWorkspaceReservation { work: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey>, generation: Int }
 
 fn cell_grant_agreement(
-  granted_work: FabricIdentity<NonEmptyStr, WorkKey>,
-  granted_cell: CellId,
+  granted_work: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey>,
+  granted_cell: product.fabric.sanitation.CellId,
   granted_generation: Int,
-  holder: RequiredBuildCellHolder,
-  work: Work<NonEmptyStr>,
-  attempt: MicroVmAttempt,
+  holder: gunbc.fabric.fabric_required_build_cell.RequiredBuildCellHolder,
+  work: product.fabric.work.Work<std.types.NonEmptyStr>,
+  attempt: gunbc.runner.runner_microvm_attempt_identity.MicroVmAttempt,
   allocation_generation: Int,
 ) -> CellGrantAuthorization {
-  if (work.requirements.trust_domain as String) != (gunbc_internal_fleet_trust_domain as String) {
+  if (work.requirements.trust_domain as String) != (gunbc.floor.floor_demand.gunbc_internal_fleet_trust_domain as String) {
     CellGrantArmRequiresInternalFleetTrust { trust_domain: work.requirements.trust_domain }
-  } else if !fabric_identity_eq(left: granted_work, right: work.id) {
+  } else if !product.fabric.identity.fabric_identity_eq(left: granted_work, right: work.id) {
     CellGrantNamesDifferentWork { granted: granted_work, presented: work.id }
-  } else if (granted_cell as String) != (fabric_cell_id_for_slot(slot: attempt.slot) as String) {
-    CellGrantForDifferentCell { granted: granted_cell, attempt_cell: fabric_cell_id_for_slot(slot: attempt.slot) }
+  } else if (granted_cell as String) != (gunbc.fabric.fabric_cell_converge.fabric_cell_id_for_slot(slot: attempt.slot) as String) {
+    CellGrantForDifferentCell { granted: granted_cell, attempt_cell: gunbc.fabric.fabric_cell_converge.fabric_cell_id_for_slot(slot: attempt.slot) }
   } else if granted_generation != allocation_generation {
     CellGrantGenerationDisagrees { granted: granted_generation, presented: allocation_generation }
   } else {
     match holder {
-      HeldByReservation => CellNotGrantHeld
-      HeldByGrant { attempt: _, grant: g } => CellGrantAuthorizes { grant: g }
+      gunbc.fabric.fabric_required_build_cell.HeldByReservation => CellNotGrantHeld
+      gunbc.fabric.fabric_required_build_cell.HeldByGrant { attempt: _, grant: g } => CellGrantAuthorizes { grant: g }
     }
   }
 }
 
 fn plan_attempt_launch_cell_granted(
-  snapshot: RequiredBuildCellSnapshot,
-  work: Work<NonEmptyStr>,
+  snapshot: gunbc.fabric.fabric_required_build_cell.RequiredBuildCellSnapshot,
+  work: product.fabric.work.Work<std.types.NonEmptyStr>,
   allocation_generation: Int,
-  attempt: MicroVmAttempt,
-  mint: JitMintPerformance,
+  attempt: gunbc.runner.runner_microvm_attempt_identity.MicroVmAttempt,
+  mint: gunbc.github_effect_perform.JitMintPerformance,
   ground: AttemptGround,
   jailer_binary: String,
   firecracker_binary: String,
   kernel_source: String,
   rootfs_source: String,
-  shape: RunnerMicroVmShape,
+  shape: gunbc.runner.runner_microvm.RunnerMicroVmShape,
 ) -> AttemptLaunchPlan {
   let authorization = cell_grant_agreement(
     granted_work: snapshot.work,
@@ -283,9 +216,9 @@ fn plan_attempt_launch_cell_granted(
 }
 
 type AttemptLaunchPayload
-  = GitHubLaunchPayload { runner_name: JitRunnerName, registration_id: Int, device: BootstrapDeviceStaging }
-  | WorkspaceLaunchPayload { bootstrap_identity: NonEmptyStr, device: BootstrapDeviceStaging }
-  | ClaimSetLaunchPayload { grant: NonEmptyStr, device: BootstrapDeviceStaging }
+  = GitHubLaunchPayload { runner_name: extdeps.github.actions_jit_runner.JitRunnerName, registration_id: Int, device: BootstrapDeviceStaging }
+  | WorkspaceLaunchPayload { bootstrap_identity: std.types.NonEmptyStr, device: BootstrapDeviceStaging }
+  | ClaimSetLaunchPayload { grant: std.types.NonEmptyStr, device: BootstrapDeviceStaging }
 
 fn launch_payload_device(payload: AttemptLaunchPayload) -> BootstrapDeviceStaging {
   match payload {
@@ -303,30 +236,30 @@ type AttemptLaunchPlan
   | LaunchAuthorized {
       authorization: LaunchAuthorization
       payload: AttemptLaunchPayload
-      workspace_grant: ByteSize
-      runtime_properties: List<SystemdRunProperty>
+      workspace_grant: std.measure.ByteSize
+      runtime_properties: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>
       lease_expires_unix: Int?
-      tap_device: NonEmptyStr
+      tap_device: std.types.NonEmptyStr
       guest_ip_boot_arg: String
-      slice: SystemdRunProperty
+      slice: extdeps.systemd.systemd_run.SystemdRunProperty
       jail_root: String
-      stage_jail_root: ArgvCommand
-      stage_kernel: ArgvCommand
-      stage_rootfs: ArgvCommand
-      input_drives: List<StagedInputDrive>
+      stage_jail_root: extdeps.exec.command.ArgvCommand
+      stage_kernel: extdeps.exec.command.ArgvCommand
+      stage_rootfs: extdeps.exec.command.ArgvCommand
+      input_drives: std.types.List<StagedInputDrive>
       workspace_path: String
-      workspace_create: ArgvCommand
-      workspace_format: ArgvCommand
-      kvm_device: FilePath
-      vm_config: FirecrackerVmConfig
-      jailer: ArgvCommand
+      workspace_create: extdeps.exec.command.ArgvCommand
+      workspace_format: extdeps.exec.command.ArgvCommand
+      kvm_device: std.types.FilePath
+      vm_config: extdeps.virtualization.firecracker.FirecrackerVmConfig
+      jailer: extdeps.exec.command.ArgvCommand
     }
 
-fn with_boot_arg(config: FirecrackerVmConfig, arg: String) -> FirecrackerVmConfig {
-  FirecrackerVmConfig {
-    boot_source: FirecrackerBootSource {
+fn with_boot_arg(config: extdeps.virtualization.firecracker.FirecrackerVmConfig, arg: String) -> extdeps.virtualization.firecracker.FirecrackerVmConfig {
+  extdeps.virtualization.firecracker.FirecrackerVmConfig {
+    boot_source: extdeps.virtualization.firecracker.FirecrackerBootSource {
       kernel_image_path: config.boot_source.kernel_image_path,
-      boot_args: join([config.boot_source.boot_args as String, " ", arg], "") as NonEmptyStr,
+      boot_args: join([config.boot_source.boot_args as String, " ", arg], "") as std.types.NonEmptyStr,
     },
     drives: config.drives,
     network_interfaces: config.network_interfaces,
@@ -339,11 +272,11 @@ fn bounded_jailer_command(
   jailer_id: String,
   exec_file: String,
   chroot_base_dir: String,
-) -> ArgvCommand {
-  timeout_command(
-    duration: runner_attempt_vmm_deadline,
-    kill_after: runner_attempt_vmm_kill_grace,
-    command: firecracker_jailer_run_command(
+) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.gnu_coreutils.timeout_command(
+    duration: gunbc.runner.runner_microvm_attempt_bounds.runner_attempt_vmm_deadline,
+    kill_after: gunbc.runner.runner_microvm_attempt_bounds.runner_attempt_vmm_kill_grace,
+    command: extdeps.virtualization.firecracker.firecracker_jailer_run_command(
       jailer_binary: jailer_binary,
       jailer_id: jailer_id,
       exec_file: exec_file,
@@ -356,22 +289,22 @@ fn bounded_jailer_command(
 }
 
 fn plan_attempt_launch(
-  grant: ExecutionGrant<NonEmptyStr>,
-  account: MoneyAccount,
-  money_fence: Fence,
-  work: FabricIdentity<NonEmptyStr, WorkKey>,
-  demand: FabricIdentity<NonEmptyStr, DemandKey>,
-  offer: FabricIdentity<NonEmptyStr, OfferKey>,
-  attempt: MicroVmAttempt,
-  mint: JitMintPerformance,
+  grant: product.fabric.execution.ExecutionGrant<std.types.NonEmptyStr>,
+  account: product.fabric.budget.MoneyAccount,
+  money_fence: std.durable_fence.Fence,
+  work: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.WorkKey>,
+  demand: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.DemandKey>,
+  offer: product.fabric.identity.FabricIdentity<std.types.NonEmptyStr, product.fabric.identity.OfferKey>,
+  attempt: gunbc.runner.runner_microvm_attempt_identity.MicroVmAttempt,
+  mint: gunbc.github_effect_perform.JitMintPerformance,
   ground: AttemptGround,
   jailer_binary: String,
   firecracker_binary: String,
   kernel_source: String,
   rootfs_source: String,
-  shape: RunnerMicroVmShape,
+  shape: gunbc.runner.runner_microvm.RunnerMicroVmShape,
 ) -> AttemptLaunchPlan {
-  let authorization = grant_authorizes_reservation(
+  let authorization = product.fabric.grant_issue.grant_authorizes_reservation(
     grant: grant,
     account: account,
     money_fence: money_fence,
@@ -380,7 +313,7 @@ fn plan_attempt_launch(
     offer: offer,
   )
   match authorization {
-    GrantAuthorizes => plan_after_authorization(
+    product.fabric.grant_issue.GrantAuthorizes => plan_after_authorization(
       authorization: LaunchAuthorizedByGrant { authorization: authorization },
       attempt: attempt,
       mint: mint,
@@ -391,23 +324,23 @@ fn plan_attempt_launch(
       rootfs_source: rootfs_source,
       shape: shape,
     )
-    GrantFenceRefused => LaunchRefusedUnauthorized { authorization: LaunchAuthorizedByGrant { authorization: authorization } }
-    GrantAuthorizesDifferentWork => LaunchRefusedUnauthorized { authorization: LaunchAuthorizedByGrant { authorization: authorization } }
-    GrantAnswersDifferentDemand => LaunchRefusedUnauthorized { authorization: LaunchAuthorizedByGrant { authorization: authorization } }
-    GrantIssuedAgainstDifferentOffer => LaunchRefusedUnauthorized { authorization: LaunchAuthorizedByGrant { authorization: authorization } }
+    product.fabric.grant_issue.GrantFenceRefused => LaunchRefusedUnauthorized { authorization: LaunchAuthorizedByGrant { authorization: authorization } }
+    product.fabric.grant_issue.GrantAuthorizesDifferentWork => LaunchRefusedUnauthorized { authorization: LaunchAuthorizedByGrant { authorization: authorization } }
+    product.fabric.grant_issue.GrantAnswersDifferentDemand => LaunchRefusedUnauthorized { authorization: LaunchAuthorizedByGrant { authorization: authorization } }
+    product.fabric.grant_issue.GrantIssuedAgainstDifferentOffer => LaunchRefusedUnauthorized { authorization: LaunchAuthorizedByGrant { authorization: authorization } }
   }
 }
 
 fn plan_after_authorization(
   authorization: LaunchAuthorization,
-  attempt: MicroVmAttempt,
-  mint: JitMintPerformance,
+  attempt: gunbc.runner.runner_microvm_attempt_identity.MicroVmAttempt,
+  mint: gunbc.github_effect_perform.JitMintPerformance,
   ground: AttemptGround,
   jailer_binary: String,
   firecracker_binary: String,
   kernel_source: String,
   rootfs_source: String,
-  shape: RunnerMicroVmShape,
+  shape: gunbc.runner.runner_microvm.RunnerMicroVmShape,
 ) -> AttemptLaunchPlan {
   match ground {
     GroundOccupied => LaunchRefusedPriorResources
@@ -430,81 +363,81 @@ fn plan_after_authorization(
 
 fn plan_authorized_steps(
   authorization: LaunchAuthorization,
-  attempt: MicroVmAttempt,
+  attempt: gunbc.runner.runner_microvm_attempt_identity.MicroVmAttempt,
   admitted: AdmittedJitCredential,
   jailer_binary: String,
   firecracker_binary: String,
   kernel_source: String,
   rootfs_source: String,
-  shape: RunnerMicroVmShape,
+  shape: gunbc.runner.runner_microvm.RunnerMicroVmShape,
 ) -> AttemptLaunchPlan {
-  let net = runner_slot_network(slot: attempt.slot)
+  let net = gunbc.runner.runner_microvm_network.runner_slot_network(slot: attempt.slot)
   let jail_root = attempt_jail_chroot_root(attempt: attempt, firecracker_binary: firecracker_binary)
   let workspace_host = join([jail_root, jail_workspace_path as String], "")
-  let cfg = runner_microvm_vm_config(
+  let cfg = gunbc.runner.runner_microvm.runner_microvm_vm_config(
     rootfs_path: jail_rootfs_path,
     jit_config_path: jail_jit_path,
     kernel_path: jail_kernel_path,
-    net: runner_slot_network_as_microvm_networking(net: net),
+    net: gunbc.runner.runner_microvm_network.runner_slot_network_as_microvm_networking(net: net),
     size: shape.size,
-    transport: gunbc_runner_jit_transport,
+    transport: gunbc.runner.runner_microvm.gunbc_runner_jit_transport,
   )
   let jailed = with_boot_arg(
-    config: attach_workspace_drive(config: cfg, path: jail_workspace_path),
-    arg: runner_slot_guest_network_boot_args(net: net),
+    config: gunbc.runner.runner_microvm.attach_workspace_drive(config: cfg, path: jail_workspace_path),
+    arg: gunbc.runner.runner_microvm_network.runner_slot_guest_network_boot_args(net: net),
   )
   LaunchAuthorized {
     authorization: authorization,
     payload: GitHubLaunchPayload { runner_name: admitted.runner_name, registration_id: admitted.registration_id, device: jit_device_staging(jail_root: jail_root, admitted: admitted) },
-    workspace_grant: mebibyte_to_byte_size(m: shape.workspace),
+    workspace_grant: std.measure.mebibyte_to_byte_size(m: shape.workspace),
     runtime_properties: [],
     lease_expires_unix: none,
     tap_device: net.tap_device,
-    guest_ip_boot_arg: runner_slot_guest_network_boot_args(net: net),
-    slice: runner_microvm_attempt_slice_property(attempt: attempt),
+    guest_ip_boot_arg: gunbc.runner.runner_microvm_network.runner_slot_guest_network_boot_args(net: net),
+    slice: gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_slice_property(attempt: attempt),
     jail_root: jail_root,
-    stage_jail_root: mkdir_parents_command(path: jail_root),
-    stage_kernel: cp_command(
+    stage_jail_root: extdeps.tools.mkdir.mkdir_parents_command(path: jail_root),
+    stage_kernel: extdeps.tools.gnu_coreutils.cp_command(
       source: kernel_source,
       destination: join([jail_root, jail_kernel_path as String], ""),
     ),
-    stage_rootfs: cp_command(
+    stage_rootfs: extdeps.tools.gnu_coreutils.cp_command(
       source: rootfs_source,
       destination: join([jail_root, jail_rootfs_path as String], ""),
     ),
     input_drives: [],
     workspace_path: workspace_host,
-    workspace_create: busybox_dd_sparse_image_command(
+    workspace_create: extdeps.tools.busybox.busybox_dd_sparse_image_command(
       busybox_bin: host_busybox_bin,
       image_path: workspace_host,
       size: shape.workspace,
     ),
-    workspace_format: mke2fs_format_command(
-      fs: Ext2,
+    workspace_format: extdeps.tools.e2fsprogs.mke2fs_format_command(
+      fs: extdeps.tools.e2fsprogs.Ext2,
       image_path: workspace_host,
     ),
-    kvm_device: firecracker_requires_kvm_device,
+    kvm_device: extdeps.virtualization.firecracker.firecracker_requires_kvm_device,
     vm_config: jailed,
     jailer: bounded_jailer_command(
       jailer_binary: jailer_binary,
       jailer_id: attempt.attempt_id.value as String,
       exec_file: firecracker_binary,
-      chroot_base_dir: runner_microvm_attempt_jail_base(attempt: attempt),
+      chroot_base_dir: gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_jail_base(attempt: attempt),
     ),
   }
 }
 
-fn attempt_jail_chroot_root(attempt: MicroVmAttempt, firecracker_binary: String) -> String {
-  firecracker_jailer_chroot_root(
-    chroot_base_dir: runner_microvm_attempt_jail_base(attempt: attempt),
+fn attempt_jail_chroot_root(attempt: gunbc.runner.runner_microvm_attempt_identity.MicroVmAttempt, firecracker_binary: String) -> String {
+  extdeps.virtualization.firecracker.firecracker_jailer_chroot_root(
+    chroot_base_dir: gunbc.runner.runner_microvm_attempt.runner_microvm_attempt_jail_base(attempt: attempt),
     exec_file: firecracker_binary,
     jailer_id: attempt.attempt_id.value as String,
   )
 }
 
-fn workspace_drive_path_on_host(config: FirecrackerVmConfig) -> String {
+fn workspace_drive_path_on_host(config: extdeps.virtualization.firecracker.FirecrackerVmConfig) -> String {
   fold(config.drives, init: "", f: (acc, d) =>
-    if (d.drive_id as String) == (runner_microvm_workspace_drive_id as String) {
+    if (d.drive_id as String) == (gunbc.runner.runner_microvm.runner_microvm_workspace_drive_id as String) {
       d.path_on_host as String
     } else {
       acc
@@ -551,35 +484,35 @@ type BootstrapDeviceStagingOutcome
   = BootstrapDeviceStaged { host_path: String }
   | BootstrapDeviceStagingRefused { step: BootstrapDeviceStagingStep, detail: String }
 
-fn bootstrap_device_fact(name: String, reading: StatFieldReading, expected: String) -> BootstrapDeviceStagingOutcome? {
+fn bootstrap_device_fact(name: String, reading: extdeps.tools.stat.StatFieldReading, expected: String) -> BootstrapDeviceStagingOutcome? {
   match reading {
-    StatFieldUnread { detail: d } =>
-      Present { value: BootstrapDeviceStagingRefused { step: BootstrapDeviceReadbackStep, detail: join([name, " unread: ", d], "") } }
-    StatFieldRead { value: v } =>
+    extdeps.tools.stat.StatFieldUnread { detail: d } =>
+      std.optional.Present { value: BootstrapDeviceStagingRefused { step: BootstrapDeviceReadbackStep, detail: join([name, " unread: ", d], "") } }
+    extdeps.tools.stat.StatFieldRead { value: v } =>
       if v == expected {
         none
       } else {
-        Present { value: BootstrapDeviceStagingRefused { step: BootstrapDeviceReadbackStep, detail: join([name, " is ", v, ", expected ", expected], "") } }
+        std.optional.Present { value: BootstrapDeviceStagingRefused { step: BootstrapDeviceReadbackStep, detail: join([name, " is ", v, ", expected ", expected], "") } }
       }
   }
 }
 
 fn bootstrap_device_readback(
-  uid: StatFieldReading,
-  mode: StatFieldReading,
-  size: StatFieldReading,
+  uid: extdeps.tools.stat.StatFieldReading,
+  mode: extdeps.tools.stat.StatFieldReading,
+  size: extdeps.tools.stat.StatFieldReading,
   content: String,
 ) -> BootstrapDeviceStagingOutcome? {
   match bootstrap_device_fact(name: "owner uid", reading: uid, expected: to_string(attempt_unprivileged_uid)) {
-    Present { value: r } => Present { value: r }
-    Absent =>
+    std.optional.Present { value: r } => std.optional.Present { value: r }
+    std.optional.Absent =>
       match bootstrap_device_fact(name: "mode", reading: mode, expected: jit_device_mode_digits as String) {
-        Present { value: r } => Present { value: r }
-        Absent =>
+        std.optional.Present { value: r } => std.optional.Present { value: r }
+        std.optional.Absent =>
           bootstrap_device_fact(
             name: "size",
             reading: size,
-            expected: to_string(byte_size_count(b: drive_text_utf8_size(text: content))),
+            expected: to_string(std.measure.byte_size_count(b: gunbc.compute.vm.drive_text_utf8_size(text: content))),
           )
       }
   }
@@ -587,32 +520,32 @@ fn bootstrap_device_readback(
 
 fn write_and_read_back_bootstrap_device(device: BootstrapDeviceStaging) -> BootstrapDeviceStagingOutcome
 {
-  let wrote = Filesystem.Write(path: device.host_path, content: device.content)
+  let wrote = std.resources.Filesystem.Write(path: device.host_path, content: device.content)
   if wrote.success == false {
     BootstrapDeviceStagingRefused { step: BootstrapDeviceWriteStep, detail: device.host_path }
   } else {
-    let uid_outcome = run_shell_command_capture(command: stat_owner_uid_command(path: device.host_path), transport: LocalExec)
-    let mode_outcome = run_shell_command_capture(command: stat_mode_command(path: device.host_path), transport: LocalExec)
-    let size_outcome = run_shell_command_capture(command: stat_size_bytes_command(path: device.host_path), transport: LocalExec)
+    let uid_outcome = gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.stat.stat_owner_uid_command(path: device.host_path), transport: extdeps.exec.command.LocalExec)
+    let mode_outcome = gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.stat.stat_mode_command(path: device.host_path), transport: extdeps.exec.command.LocalExec)
+    let size_outcome = gunbc.command_runner.run_shell_command_capture(command: extdeps.tools.stat.stat_size_bytes_command(path: device.host_path), transport: extdeps.exec.command.LocalExec)
     match bootstrap_device_readback(
-      uid: stat_field_reading(outcome: uid_outcome),
-      mode: stat_field_reading(outcome: mode_outcome),
-      size: stat_field_reading(outcome: size_outcome),
+      uid: extdeps.tools.stat.stat_field_reading(outcome: uid_outcome),
+      mode: extdeps.tools.stat.stat_field_reading(outcome: mode_outcome),
+      size: extdeps.tools.stat.stat_field_reading(outcome: size_outcome),
       content: device.content,
     ) {
-      Present { value: refused } => refused
-      Absent => BootstrapDeviceStaged { host_path: device.host_path }
+      std.optional.Present { value: refused } => refused
+      std.optional.Absent => BootstrapDeviceStaged { host_path: device.host_path }
     }
   }
 }
 
 fn stage_bootstrap_device(device: BootstrapDeviceStaging) -> BootstrapDeviceStagingOutcome
 {
-  match run_shell_command_capture(command: device.create, transport: LocalExec) {
-    ProcessRefused { exit_code: _, stderr: e } =>
-      BootstrapDeviceStagingRefused { step: BootstrapDeviceCreateStep, detail: trim(s: e) }
-    ProcessOutputPresent { text: _ } => write_and_read_back_bootstrap_device(device: device)
-    ProcessOutputAbsent => write_and_read_back_bootstrap_device(device: device)
+  match gunbc.command_runner.run_shell_command_capture(command: device.create, transport: extdeps.exec.command.LocalExec) {
+    extdeps.shell.exec.ProcessRefused { exit_code: _, stderr: e } =>
+      BootstrapDeviceStagingRefused { step: BootstrapDeviceCreateStep, detail: std.algebra.trim(s: e) }
+    extdeps.shell.exec.ProcessOutputPresent { text: _ } => write_and_read_back_bootstrap_device(device: device)
+    extdeps.shell.exec.ProcessOutputAbsent => write_and_read_back_bootstrap_device(device: device)
   }
 }
 
@@ -625,8 +558,8 @@ fn work_standing_from_vmm_exit(exit_code: Int) -> WorkNotEstablished {
 }
 
 type WorkspaceReadback
-  = WorkspaceSuperblockRead { image_path: String, ext_magic: Bool, bytes: ByteSize }
-  | WorkspaceReadbackFailed { reason: NonEmptyStr }
+  = WorkspaceSuperblockRead { image_path: String, ext_magic: Bool, bytes: std.measure.ByteSize }
+  | WorkspaceReadbackFailed { reason: std.types.NonEmptyStr }
 
 type WorkspaceStagingObservation {
   create_exit: Int
@@ -639,19 +572,19 @@ type WorkspaceStanding
   | WorkspaceCreateFailed { exit: Int }
   | WorkspaceFormatFailed { exit: Int }
   | WorkspaceNotExtFilesystem
-  | WorkspaceSizeMismatch { observed: ByteSize, expected: ByteSize }
-  | WorkspaceUnreadable { reason: NonEmptyStr }
+  | WorkspaceSizeMismatch { observed: std.measure.ByteSize, expected: std.measure.ByteSize }
+  | WorkspaceUnreadable { reason: std.types.NonEmptyStr }
   | WorkspaceReadbackOfDifferentImage { read: String, planned: String }
 
-fn runner_attempt_workspace_bytes() -> ByteSize {
-  mebibyte_to_byte_size(m: runner_microvm_workspace_grant)
+fn runner_attempt_workspace_bytes() -> std.measure.ByteSize {
+  std.measure.mebibyte_to_byte_size(m: gunbc.runner.runner_microvm.runner_microvm_workspace_grant)
 }
 
 fn workspace_standing(obs: WorkspaceStagingObservation, planned_path: String) -> WorkspaceStanding {
   workspace_standing_for_grant(obs: obs, planned_path: planned_path, expected_bytes: runner_attempt_workspace_bytes())
 }
 
-fn workspace_standing_for_grant(obs: WorkspaceStagingObservation, planned_path: String, expected_bytes: ByteSize) -> WorkspaceStanding {
+fn workspace_standing_for_grant(obs: WorkspaceStagingObservation, planned_path: String, expected_bytes: std.measure.ByteSize) -> WorkspaceStanding {
   if obs.create_exit != 0 {
     WorkspaceCreateFailed { exit: obs.create_exit }
   } else if obs.format_exit != 0 {
@@ -664,7 +597,7 @@ fn workspace_standing_for_grant(obs: WorkspaceStagingObservation, planned_path: 
           WorkspaceReadbackOfDifferentImage { read: read, planned: planned_path }
         } else if !m {
           WorkspaceNotExtFilesystem
-        } else if byte_size_count(b: b) != byte_size_count(b: expected_bytes) {
+        } else if std.measure.byte_size_count(b: b) != std.measure.byte_size_count(b: expected_bytes) {
           WorkspaceSizeMismatch { observed: b, expected: expected_bytes }
         } else {
           WorkspaceReady
@@ -689,30 +622,30 @@ fn jail_material_step_label(step: JailMaterialStep) -> String {
 }
 
 type StagedInputDrive {
-  stage: ArgvCommand
+  stage: extdeps.exec.command.ArgvCommand
   jail_path: String
 }
 
 type InputDriveStaging {
   jail_path: String
   exit: Int
-  present: PathExistenceReading
+  present: extdeps.posix.test_utility.PathExistenceReading
 }
 
 type JailMaterialStaging {
   jail_root_exit: Int
   kernel_exit: Int
   rootfs_exit: Int
-  kernel: PathExistenceReading
-  rootfs: PathExistenceReading
-  inputs: List<InputDriveStaging>
+  kernel: extdeps.posix.test_utility.PathExistenceReading
+  rootfs: extdeps.posix.test_utility.PathExistenceReading
+  inputs: std.types.List<InputDriveStaging>
 }
 
 type JailMaterialStanding
   = JailMaterialReady
   | JailMaterialStepFailed { step: JailMaterialStep, exit: Int }
   | JailMaterialMissing { step: JailMaterialStep }
-  | JailMaterialUnobservable { step: JailMaterialStep, reason: NonEmptyStr }
+  | JailMaterialUnobservable { step: JailMaterialStep, reason: std.types.NonEmptyStr }
 
 fn jail_material_standing(obs: JailMaterialStaging) -> JailMaterialStanding {
   if obs.jail_root_exit != 0 {
@@ -722,12 +655,12 @@ fn jail_material_standing(obs: JailMaterialStaging) -> JailMaterialStanding {
   } else if obs.rootfs_exit != 0 {
     JailMaterialStepFailed { step: JailRootfsStep, exit: obs.rootfs_exit }
   } else { match filter(obs.inputs, i => i.exit != 0).first() {
-    Present { value: failed } => JailMaterialStepFailed { step: JailInputDriveStep { jail_path: failed.jail_path }, exit: failed.exit }
-    Absent => match jail_material_readbacks(kernel: obs.kernel, rootfs: obs.rootfs) {
+    std.optional.Present { value: failed } => JailMaterialStepFailed { step: JailInputDriveStep { jail_path: failed.jail_path }, exit: failed.exit }
+    std.optional.Absent => match jail_material_readbacks(kernel: obs.kernel, rootfs: obs.rootfs) {
       JailMaterialReady => fold(obs.inputs, init: JailMaterialReady, f: (acc, i) => match acc {
         JailMaterialReady => match jail_material_present(step: JailInputDriveStep { jail_path: i.jail_path }, reading: i.present) {
-          Present { value: refusal } => refusal
-          Absent => JailMaterialReady
+          std.optional.Present { value: refusal } => refusal
+          std.optional.Absent => JailMaterialReady
         }
         refused => refused
       })
@@ -736,22 +669,22 @@ fn jail_material_standing(obs: JailMaterialStaging) -> JailMaterialStanding {
   } }
 }
 
-fn jail_material_readbacks(kernel: PathExistenceReading, rootfs: PathExistenceReading) -> JailMaterialStanding {
+fn jail_material_readbacks(kernel: extdeps.posix.test_utility.PathExistenceReading, rootfs: extdeps.posix.test_utility.PathExistenceReading) -> JailMaterialStanding {
   match jail_material_present(step: JailKernelStep, reading: kernel) {
-    Present { value: refusal } => refusal
-    Absent =>
+    std.optional.Present { value: refusal } => refusal
+    std.optional.Absent =>
       match jail_material_present(step: JailRootfsStep, reading: rootfs) {
-        Present { value: refusal } => refusal
-        Absent => JailMaterialReady
+        std.optional.Present { value: refusal } => refusal
+        std.optional.Absent => JailMaterialReady
       }
   }
 }
 
-fn jail_material_present(step: JailMaterialStep, reading: PathExistenceReading) -> JailMaterialStanding? {
+fn jail_material_present(step: JailMaterialStep, reading: extdeps.posix.test_utility.PathExistenceReading) -> JailMaterialStanding? {
   match reading {
-    PathPresent => none
-    PathAbsentOrUnstattable => Present { value: JailMaterialMissing { step: step } }
-    PathExistenceUnreadable { reason: r } => Present { value: JailMaterialUnobservable { step: step, reason: r } }
+    extdeps.posix.test_utility.PathPresent => none
+    extdeps.posix.test_utility.PathAbsentOrUnstattable => std.optional.Present { value: JailMaterialMissing { step: step } }
+    extdeps.posix.test_utility.PathExistenceUnreadable { reason: r } => std.optional.Present { value: JailMaterialUnobservable { step: step, reason: r } }
   }
 }
 
@@ -764,8 +697,8 @@ fn jail_rootfs_destination(jail_root: String) -> String {
 }
 
 type AttemptStagingReceipt sole_constructor {
-  jailer: ArgvCommand
-  runtime_properties: List<SystemdRunProperty>
+  jailer: extdeps.exec.command.ArgvCommand
+  runtime_properties: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>
   lease_expires_unix: Int?
   bootstrap_device_path: String
   workspace_path: String
@@ -822,11 +755,11 @@ fn attempt_staging_verdict(
 fn attempt_staging_after_jail(
   device: BootstrapDeviceStaging,
   planned: String,
-  jailer: ArgvCommand,
+  jailer: extdeps.exec.command.ArgvCommand,
   jit: BootstrapDeviceStagingOutcome,
   workspace: WorkspaceStagingObservation,
-  expected_bytes: ByteSize,
-  runtime_properties: List<SystemdRunProperty>,
+  expected_bytes: std.measure.ByteSize,
+  runtime_properties: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>,
   lease_expires_unix: Int?,
 ) -> AttemptStagingVerdict {
   match jit {
@@ -843,10 +776,10 @@ fn attempt_staging_after_jail(
 fn attempt_staging_after_bootstrap(
   staged: String,
   planned: String,
-  jailer: ArgvCommand,
+  jailer: extdeps.exec.command.ArgvCommand,
   workspace: WorkspaceStagingObservation,
-  expected_bytes: ByteSize,
-  runtime_properties: List<SystemdRunProperty>,
+  expected_bytes: std.measure.ByteSize,
+  runtime_properties: std.types.List<extdeps.systemd.systemd_run.SystemdRunProperty>,
   lease_expires_unix: Int?,
 ) -> AttemptStagingVerdict {
   let s = workspace_standing_for_grant(obs: workspace, planned_path: planned, expected_bytes: expected_bytes)
@@ -871,6 +804,6 @@ fn attempt_staging_after_bootstrap(
 }
 
 
-fn workspace_readback_command(workspace_path: String) -> ArgvCommand {
-  dumpe2fs_superblock_command(image_path: workspace_path)
+fn workspace_readback_command(workspace_path: String) -> extdeps.exec.command.ArgvCommand {
+  extdeps.tools.e2fsprogs.dumpe2fs_superblock_command(image_path: workspace_path)
 }

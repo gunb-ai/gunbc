@@ -1,163 +1,145 @@
 module test.claim.fabric.fabric_storage_wire_witness
 
-import std.types { NonEmptyStr, String, Bool }
-import std.durable_compare_and_set { CasSlotObservationRefused, CasUnreadableObservationBoundExceeded, CasGenerationPublicationRefused }
-import std.fabric_storage {
-  FabricObject, fabric_object_ref_of, fabric_object_ref_eq, fabric_object_preimage, FabricStoredObject,
-  FabricHeadAbsent, FabricHeadAt, ExpectHeadAt,
-  FabricStoreUnreachable, FabricStoreRefused, FabricObjectMissing, FabricReplyUndecodable,
-  FabricHeadObserved, FabricHeadReadRefused, FabricHeadMoved, FabricHeadAdvanced, FabricHeadAdvanceRefused,
-  FabricClosureRead, FabricClosureRefused,
-  FabricWriterRefused, WriterLoginAbsent, WriterLoginUnrostered, WriterPeerUnrostered, WriterPeerUnattested,
-}
-import gunbc.fabric.fabric_storage_wire {
-  fabric_storage_wire_head, fabric_storage_wire_advance, fabric_storage_wire_closure,
-  fabric_storage_unwire_head, fabric_storage_unwire_advance, fabric_storage_unwire_closure,
-  fabric_storage_wire_identity, fabric_storage_unwire_identity, FabricIdentityPresented, FabricIdentityUnproxied, FabricIdentityReadRefused,
-  FabricIdentityLocalPeer, FabricIdentityUnattested, DoorProxied, DoorLocalPeer, DoorUnattested,
-}
-import extdeps.tailscale.identity { TailnetUser, TailnetIdentityAbsent }
-import gunbc.fabric.fabric_storage_client { served_reply_from, ServedAnswered, ServedFault }
 
-fn a() -> FabricObject { FabricObject { links: [], body: "a" } }
-fn b() -> FabricObject { FabricObject { links: [fabric_object_ref_of(object: a())], body: "b\nwith a newline" } }
+fn a() -> std.fabric_storage.FabricObject { std.fabric_storage.FabricObject { links: [], body: "a" } }
+fn b() -> std.fabric_storage.FabricObject { std.fabric_storage.FabricObject { links: [std.fabric_storage.fabric_object_ref_of(object: a())], body: "b\nwith a newline" } }
 
 test fn a_lost_race_crosses_the_wire_as_a_lost_race_naming_the_winner() -> Bool {
-  let moved = FabricHeadMoved { expected: ExpectHeadAt { object: fabric_object_ref_of(object: a()) }, observed: FabricHeadAt { object: fabric_object_ref_of(object: b()), generation: 2 } }
-  match fabric_storage_unwire_advance(text: fabric_storage_wire_advance(advance: moved)) {
-    FabricHeadMoved { expected: _, observed: o } => match o { FabricHeadAt { object: w, generation: g } => fabric_object_ref_eq(a: w, b: fabric_object_ref_of(object: b())) && g == 2  FabricHeadAbsent => false }
+  let moved = std.fabric_storage.FabricHeadMoved { expected: std.fabric_storage.ExpectHeadAt { object: std.fabric_storage.fabric_object_ref_of(object: a()) }, observed: std.fabric_storage.FabricHeadAt { object: std.fabric_storage.fabric_object_ref_of(object: b()), generation: 2 } }
+  match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_advance(text: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_advance(advance: moved)) {
+    std.fabric_storage.FabricHeadMoved { expected: _, observed: o } => match o { std.fabric_storage.FabricHeadAt { object: w, generation: g } => std.fabric_storage.fabric_object_ref_eq(a: w, b: std.fabric_storage.fabric_object_ref_of(object: b())) && g == 2  std.fabric_storage.FabricHeadAbsent => false }
     _ => false
   }
 }
 
 test fn a_missing_object_crosses_the_wire_as_missing_not_as_a_store_refusal() -> Bool {
-  match fabric_storage_unwire_advance(text: fabric_storage_wire_advance(advance: FabricHeadAdvanceRefused { fault: FabricObjectMissing { object: fabric_object_ref_of(object: a()) } })) {
-    FabricHeadAdvanceRefused { fault: f } => match f { FabricObjectMissing { object: m } => fabric_object_ref_eq(a: m, b: fabric_object_ref_of(object: a()))  _ => false }
+  match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_advance(text: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_advance(advance: (std.fabric_storage.FabricHeadAdvanceRefused { fault: (std.fabric_storage.FabricObjectMissing { object: std.fabric_storage.fabric_object_ref_of(object: a()) }) }))) {
+    std.fabric_storage.FabricHeadAdvanceRefused { fault: f } => match f { std.fabric_storage.FabricObjectMissing { object: m } => std.fabric_storage.fabric_object_ref_eq(a: m, b: std.fabric_storage.fabric_object_ref_of(object: a()))  _ => false }
     _ => false
   }
 }
 
 test fn a_store_bound_refusal_keeps_its_cause_across_the_wire() -> Bool {
-  let refused = FabricHeadReadRefused { fault: FabricStoreRefused { cause: CasSlotObservationRefused { cause: CasUnreadableObservationBoundExceeded { bound: 4096 } } } }
-  match fabric_storage_unwire_head(text: fabric_storage_wire_head(read: refused)) {
-    FabricHeadReadRefused { fault: f } => match f {
-      FabricStoreRefused { cause: c } => match c { CasSlotObservationRefused { cause: u } => match u { CasUnreadableObservationBoundExceeded { bound: n } => n == 4096  _ => false }  _ => false }
+  let refused = std.fabric_storage.FabricHeadReadRefused { fault: std.fabric_storage.FabricStoreRefused { cause: std.durable_compare_and_set.CasSlotObservationRefused { cause: std.durable_compare_and_set.CasUnreadableObservationBoundExceeded { bound: 4096 } } } }
+  match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_head(text: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_head(read: refused)) {
+    std.fabric_storage.FabricHeadReadRefused { fault: f } => match f {
+      std.fabric_storage.FabricStoreRefused { cause: c } => match c { std.durable_compare_and_set.CasSlotObservationRefused { cause: u } => match u { std.durable_compare_and_set.CasUnreadableObservationBoundExceeded { bound: n } => n == 4096  _ => false }  _ => false }
       _ => false
     }
-    FabricHeadObserved { reading: _ } => false
+    std.fabric_storage.FabricHeadObserved { reading: _ } => false
   }
 }
 
 test fn a_closure_whose_bodies_hold_newlines_round_trips_whole() -> Bool {
-  let read = FabricClosureRead {
-    reading: FabricHeadAt { object: fabric_object_ref_of(object: b()), generation: 2 },
-    newest_first: [FabricStoredObject { object: fabric_object_ref_of(object: b()), content: b() }, FabricStoredObject { object: fabric_object_ref_of(object: a()), content: a() }],
+  let read = std.fabric_storage.FabricClosureRead {
+    reading: std.fabric_storage.FabricHeadAt { object: std.fabric_storage.fabric_object_ref_of(object: b()), generation: 2 },
+    newest_first: [std.fabric_storage.FabricStoredObject { object: std.fabric_storage.fabric_object_ref_of(object: b()), content: b() }, std.fabric_storage.FabricStoredObject { object: std.fabric_storage.fabric_object_ref_of(object: a()), content: a() }],
   }
-  match fabric_storage_unwire_closure(text: fabric_storage_wire_closure(read: read)) {
-    FabricClosureRead { reading: _, newest_first: xs } => length(xs) == 2
+  match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_closure(text: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_closure(read: read)) {
+    std.fabric_storage.FabricClosureRead { reading: _, newest_first: xs } => length(xs) == 2
     _ => false
   }
 }
 
 test fn a_closure_whose_tip_is_not_the_named_head_is_refused() -> Bool {
-  let read = FabricClosureRead {
-    reading: FabricHeadAt { object: fabric_object_ref_of(object: b()), generation: 2 },
-    newest_first: [FabricStoredObject { object: fabric_object_ref_of(object: a()), content: a() }],
+  let read = std.fabric_storage.FabricClosureRead {
+    reading: std.fabric_storage.FabricHeadAt { object: std.fabric_storage.fabric_object_ref_of(object: b()), generation: 2 },
+    newest_first: [std.fabric_storage.FabricStoredObject { object: std.fabric_storage.fabric_object_ref_of(object: a()), content: a() }],
   }
-  match fabric_storage_unwire_closure(text: fabric_storage_wire_closure(read: read)) {
-    FabricClosureRefused { fault: f } => match f { FabricReplyUndecodable { detail: _ } => true  _ => false }
+  match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_closure(text: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_closure(read: read)) {
+    std.fabric_storage.FabricClosureRefused { fault: f } => match f { std.fabric_storage.FabricReplyUndecodable { detail: _ } => true  _ => false }
     _ => false
   }
 }
 
 test fn a_reply_in_another_protocol_is_undecodable_not_a_store_answer() -> Bool {
-  match fabric_storage_unwire_head(text: "fabric_storage/2 head absent") {
-    FabricHeadReadRefused { fault: f } => match f { FabricReplyUndecodable { detail: _ } => true  _ => false }
-    FabricHeadObserved { reading: _ } => false
+  match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_head(text: "fabric_storage/2 head absent") {
+    std.fabric_storage.FabricHeadReadRefused { fault: f } => match f { std.fabric_storage.FabricReplyUndecodable { detail: _ } => true  _ => false }
+    std.fabric_storage.FabricHeadObserved { reading: _ } => false
   }
 }
 
 test fn a_connect_failure_is_unreachable_before_any_reply_is_read() -> Bool {
-  match served_reply_from(exit_code: 7, stdout: "", stderr: "Failed to connect") {
-    ServedFault { fault: f } => match f { FabricStoreUnreachable { detail: _ } => true  _ => false }
-    ServedAnswered { body: _ } => false
+  match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 7, stdout: "", stderr: "Failed to connect") {
+    gunbc.fabric.fabric_storage_client.ServedFault { fault: f } => match f { std.fabric_storage.FabricStoreUnreachable { detail: _ } => true  _ => false }
+    gunbc.fabric.fabric_storage_client.ServedAnswered { body: _ } => false
   }
 }
 
 test fn a_timeout_is_unreachable() -> Bool {
-  match served_reply_from(exit_code: 28, stdout: "", stderr: "timed out") {
-    ServedFault { fault: f } => match f { FabricStoreUnreachable { detail: _ } => true  _ => false }
-    ServedAnswered { body: _ } => false
+  match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 28, stdout: "", stderr: "timed out") {
+    gunbc.fabric.fabric_storage_client.ServedFault { fault: f } => match f { std.fabric_storage.FabricStoreUnreachable { detail: _ } => true  _ => false }
+    gunbc.fabric.fabric_storage_client.ServedAnswered { body: _ } => false
   }
 }
 
 test fn an_answered_non_200_is_undecodable_not_unreachable() -> Bool {
-  match served_reply_from(exit_code: 0, stdout: "fabric_storage/1 no route /x\n404", stderr: "") {
-    ServedFault { fault: f } => match f { FabricReplyUndecodable { detail: _ } => true  _ => false }
-    ServedAnswered { body: _ } => false
+  match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: "fabric_storage/1 no route /x\n404", stderr: "") {
+    gunbc.fabric.fabric_storage_client.ServedFault { fault: f } => match f { std.fabric_storage.FabricReplyUndecodable { detail: _ } => true  _ => false }
+    gunbc.fabric.fabric_storage_client.ServedAnswered { body: _ } => false
   }
 }
 
 test fn an_answered_200_hands_back_the_body_without_the_status_line() -> Bool {
-  match served_reply_from(exit_code: 0, stdout: "fabric_storage/1 head absent\n200", stderr: "") {
-    ServedAnswered { body: body } => body == "fabric_storage/1 head absent"
-    ServedFault { fault: _ } => false
+  match gunbc.fabric.fabric_storage_client.served_reply_from(exit_code: 0, stdout: "fabric_storage/1 head absent\n200", stderr: "") {
+    gunbc.fabric.fabric_storage_client.ServedAnswered { body: body } => body == "fabric_storage/1 head absent"
+    gunbc.fabric.fabric_storage_client.ServedFault { fault: _ } => false
   }
 }
 
 test fn a_presented_login_crosses_the_wire_as_that_login_and_absent_as_absent() -> Bool {
-  let present = match fabric_storage_unwire_identity(text: fabric_storage_wire_identity(principal: DoorProxied { identity: TailnetUser { login: "writer@example.ts.net" as NonEmptyStr } })) {
-    FabricIdentityPresented { identity: i } => match i { TailnetUser { login: l } => (l as String) == "writer@example.ts.net"  TailnetIdentityAbsent => false }
+  let present = match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_identity(text: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_identity(principal: (gunbc.fabric.fabric_storage_wire.DoorProxied { identity: (extdeps.tailscale.identity.TailnetUser { login: "writer@example.ts.net" as std.types.NonEmptyStr }) }))) {
+    gunbc.fabric.fabric_storage_wire.FabricIdentityPresented { identity: i } => match i { extdeps.tailscale.identity.TailnetUser { login: l } => (l as String) == "writer@example.ts.net"  extdeps.tailscale.identity.TailnetIdentityAbsent => false }
     _ => false
   }
-  let local = match fabric_storage_unwire_identity(text: fabric_storage_wire_identity(principal: DoorLocalPeer { user: "ghrunner" as NonEmptyStr })) {
-    FabricIdentityLocalPeer { user: u } => (u as String) == "ghrunner"
+  let local = match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_identity(text: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_identity(principal: (gunbc.fabric.fabric_storage_wire.DoorLocalPeer { user: "ghrunner" as std.types.NonEmptyStr }))) {
+    gunbc.fabric.fabric_storage_wire.FabricIdentityLocalPeer { user: u } => (u as String) == "ghrunner"
     _ => false
   }
-  let unattested = match fabric_storage_unwire_identity(text: fabric_storage_wire_identity(principal: DoorUnattested)) {
-    FabricIdentityUnattested => true
+  let unattested = match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_identity(text: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_identity(principal: gunbc.fabric.fabric_storage_wire.DoorUnattested)) {
+    gunbc.fabric.fabric_storage_wire.FabricIdentityUnattested => true
     _ => false
   }
-  let local_bare = match fabric_storage_unwire_identity(text: "fabric_storage/1 identity local") { FabricIdentityReadRefused { fault: _ } => true  _ => false }
-  let absent = match fabric_storage_unwire_identity(text: fabric_storage_wire_identity(principal: DoorProxied { identity: TailnetIdentityAbsent })) {
-    FabricIdentityPresented { identity: i } => match i { TailnetIdentityAbsent => true  TailnetUser { login: _ } => false }
+  let local_bare = match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_identity(text: "fabric_storage/1 identity local") { gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: _ } => true  _ => false }
+  let absent = match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_identity(text: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_identity(principal: (gunbc.fabric.fabric_storage_wire.DoorProxied { identity: extdeps.tailscale.identity.TailnetIdentityAbsent }))) {
+    gunbc.fabric.fabric_storage_wire.FabricIdentityPresented { identity: i } => match i { extdeps.tailscale.identity.TailnetIdentityAbsent => true  extdeps.tailscale.identity.TailnetUser { login: _ } => false }
     _ => false
   }
-  let skew = match fabric_storage_unwire_identity(text: "fabric_storage/1 identity present") {
-    FabricIdentityReadRefused { fault: f } => match f { FabricReplyUndecodable { detail: _ } => true  _ => false }
+  let skew = match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_identity(text: "fabric_storage/1 identity present") {
+    gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: f } => match f { std.fabric_storage.FabricReplyUndecodable { detail: _ } => true  _ => false }
     _ => false
   }
-  let other = match fabric_storage_unwire_identity(text: "fabric_storage/1 head absent") {
-    FabricIdentityReadRefused { fault: _ } => true
+  let other = match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_identity(text: "fabric_storage/1 head absent") {
+    gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: _ } => true
     _ => false
   }
-  let absent_extra = match fabric_storage_unwire_identity(text: "fabric_storage/1 identity absent extra") { FabricIdentityReadRefused { fault: _ } => true  _ => false }
-  let present_extra = match fabric_storage_unwire_identity(text: "fabric_storage/1 identity present login extra") { FabricIdentityReadRefused { fault: _ } => true  _ => false }
-  let absent_continued = match fabric_storage_unwire_identity(text: "fabric_storage/1 identity absent\nunexpected continuation") { FabricIdentityReadRefused { fault: _ } => true  _ => false }
-  let present_continued = match fabric_storage_unwire_identity(text: "fabric_storage/1 identity present writer@example.ts.net\nunexpected continuation") { FabricIdentityReadRefused { fault: _ } => true  _ => false }
-  let trailing_newline = match fabric_storage_unwire_identity(text: "fabric_storage/1 identity absent\n") { FabricIdentityReadRefused { fault: _ } => true  _ => false }
+  let absent_extra = match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_identity(text: "fabric_storage/1 identity absent extra") { gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: _ } => true  _ => false }
+  let present_extra = match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_identity(text: "fabric_storage/1 identity present login extra") { gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: _ } => true  _ => false }
+  let absent_continued = match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_identity(text: "fabric_storage/1 identity absent\nunexpected continuation") { gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: _ } => true  _ => false }
+  let present_continued = match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_identity(text: "fabric_storage/1 identity present writer@example.ts.net\nunexpected continuation") { gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: _ } => true  _ => false }
+  let trailing_newline = match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_identity(text: "fabric_storage/1 identity absent\n") { gunbc.fabric.fabric_storage_wire.FabricIdentityReadRefused { fault: _ } => true  _ => false }
   present && absent && local && unattested && local_bare && skew && other && absent_extra && present_extra && absent_continued && present_continued && trailing_newline
 }
 
 test fn a_writer_refusal_crosses_the_wire_as_its_arm() -> Bool {
-  let absent = match fabric_storage_unwire_advance(text: fabric_storage_wire_advance(advance: FabricHeadAdvanceRefused { fault: FabricWriterRefused { refusal: WriterLoginAbsent } })) {
-    FabricHeadAdvanceRefused { fault: f } => match f { FabricWriterRefused { refusal: r } => match r { WriterLoginAbsent => true  _ => false }  _ => false }
+  let absent = match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_advance(text: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_advance(advance: (std.fabric_storage.FabricHeadAdvanceRefused { fault: (std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterLoginAbsent }) }))) {
+    std.fabric_storage.FabricHeadAdvanceRefused { fault: f } => match f { std.fabric_storage.FabricWriterRefused { refusal: r } => match r { std.fabric_storage.WriterLoginAbsent => true  _ => false }  _ => false }
     _ => false
   }
-  let unrostered = match fabric_storage_unwire_advance(text: fabric_storage_wire_advance(advance: FabricHeadAdvanceRefused { fault: FabricWriterRefused { refusal: WriterLoginUnrostered { login: "stranger@example.ts.net" as NonEmptyStr } } })) {
-    FabricHeadAdvanceRefused { fault: f } => match f { FabricWriterRefused { refusal: r } => match r { WriterLoginUnrostered { login: l } => (l as String) == "stranger@example.ts.net"  _ => false }  _ => false }
+  let unrostered = match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_advance(text: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_advance(advance: (std.fabric_storage.FabricHeadAdvanceRefused { fault: (std.fabric_storage.FabricWriterRefused { refusal: (std.fabric_storage.WriterLoginUnrostered { login: "stranger@example.ts.net" as std.types.NonEmptyStr }) }) }))) {
+    std.fabric_storage.FabricHeadAdvanceRefused { fault: f } => match f { std.fabric_storage.FabricWriterRefused { refusal: r } => match r { std.fabric_storage.WriterLoginUnrostered { login: l } => (l as String) == "stranger@example.ts.net"  _ => false }  _ => false }
     _ => false
   }
-  let trailing = match fabric_storage_unwire_advance(text: "fabric_storage/1 advance refused writer-login a b") {
-    FabricHeadAdvanceRefused { fault: f } => match f { FabricReplyUndecodable { detail: _ } => true  _ => false }
+  let trailing = match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_advance(text: "fabric_storage/1 advance refused writer-login a b") {
+    std.fabric_storage.FabricHeadAdvanceRefused { fault: f } => match f { std.fabric_storage.FabricReplyUndecodable { detail: _ } => true  _ => false }
     _ => false
   }
-  let peer = match fabric_storage_unwire_advance(text: fabric_storage_wire_advance(advance: FabricHeadAdvanceRefused { fault: FabricWriterRefused { refusal: WriterPeerUnrostered { account: "stranger" as NonEmptyStr } } })) {
-    FabricHeadAdvanceRefused { fault: f } => match f { FabricWriterRefused { refusal: r } => match r { WriterPeerUnrostered { account: a } => (a as String) == "stranger"  _ => false }  _ => false }
+  let peer = match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_advance(text: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_advance(advance: (std.fabric_storage.FabricHeadAdvanceRefused { fault: (std.fabric_storage.FabricWriterRefused { refusal: (std.fabric_storage.WriterPeerUnrostered { account: "stranger" as std.types.NonEmptyStr }) }) }))) {
+    std.fabric_storage.FabricHeadAdvanceRefused { fault: f } => match f { std.fabric_storage.FabricWriterRefused { refusal: r } => match r { std.fabric_storage.WriterPeerUnrostered { account: a } => (a as String) == "stranger"  _ => false }  _ => false }
     _ => false
   }
-  let unattested = match fabric_storage_unwire_advance(text: fabric_storage_wire_advance(advance: FabricHeadAdvanceRefused { fault: FabricWriterRefused { refusal: WriterPeerUnattested } })) {
-    FabricHeadAdvanceRefused { fault: f } => match f { FabricWriterRefused { refusal: r } => match r { WriterPeerUnattested => true  _ => false }  _ => false }
+  let unattested = match gunbc.fabric.fabric_storage_wire.fabric_storage_unwire_advance(text: gunbc.fabric.fabric_storage_wire.fabric_storage_wire_advance(advance: (std.fabric_storage.FabricHeadAdvanceRefused { fault: (std.fabric_storage.FabricWriterRefused { refusal: std.fabric_storage.WriterPeerUnattested }) }))) {
+    std.fabric_storage.FabricHeadAdvanceRefused { fault: f } => match f { std.fabric_storage.FabricWriterRefused { refusal: r } => match r { std.fabric_storage.WriterPeerUnattested => true  _ => false }  _ => false }
     _ => false
   }
   absent && unrostered && peer && unattested && trailing

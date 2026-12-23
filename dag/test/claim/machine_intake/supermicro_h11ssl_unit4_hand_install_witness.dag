@@ -1,100 +1,52 @@
 module test.claim.machine_intake.supermicro_h11ssl_unit4_hand_install_witness
 
-import std.types { Bool, List, NonEmptyStr, String, EpochMs }
-import std.algebra { string_contains }
-import std.optional { Optional, Present, Absent }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.host_identity { host_identity_eq }
-import extdeps.languages.yaml.types { YamlValue, YamlString }
-import extdeps.os.ubuntu_autoinstall { autoinstall_match_field_serial }
-import extdeps.bmc.ipmi_boot_selection { ipmi_boot_selection_label }
-import gunbc.os_install_emit { autoinstall_match_entries }
-import gunbc.provisioning.install_target_disk {
-  TargetDiskReading,
-  DiskReported,
-  LsblkBlockReport,
-  InstallTargetDiskAdmitted,
-  InstallTargetDiskWithheld,
-  admit_install_target_disk,
-  install_target_disk_pin,
-}
-import gunbc.fleet.machine_target_disk_observations { site_pxe_edge_disk_identity_admission_window }
-import gunbc.fleet.site_pxe_edge_converge { site_pxe_edge_owned_install_path }
-import gunbc.fleet.fleet_host_identity { operator_host_ba61f9 }
-import gunbc.hostname_allocation {
-  fleet_machine_registry,
-  operator_hosts,
-  draw_human_name,
-  HumanNameDrawn,
-  HumanNameDrawExhausted,
-  HumanNameDrawRefused,
-  DrawnHumanName,
-  LegacyHostname,
-  human_name_canonical_hostname,
-  canonical_hostname_for_fleet_slot,
-  resolve_host_selector,
-  HostSelectorResolved,
-}
-import gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt { hand_install_completed_step }
-import gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation {
-  supermicro_h11ssl_unit3_ipmi_pxe_boot_path_standing,
-  IpxeForcedBootObservedOnOtherPort,
-  BootPathUnobserved,
-  h11ssl_board_port_label_text,
-}
-import gunbc.machine_intake.supermicro_h11ssl_unit4_hand_install_receipt {
-  supermicro_h11ssl_unit4_hand_install,
-  HandInstallAttempt,
-  InstallerRefusedBeforeStorageWrite,
-  InstallerInstalled,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data unit4_udev_read_instant: EpochMs = 1795733638000
+data unit4_udev_read_instant: std.types.EpochMs = 1795733638000
 
 test fn the_registry_draws_john_for_unit4_from_its_recorded_ticket() -> Bool {
-  let slot = operator_host_ba61f9
-  let reproduced = match filter(fleet_machine_registry, r => (r.fleet_slot as String) == (slot as String)).first() {
-    Absent => false
-    Present { value: row } => match row.name {
-      LegacyHostname { label: _ } => false
-      DrawnHumanName { name: recorded, draw: d } =>
+  let slot = gunbc.fleet.fleet_host_identity.operator_host_ba61f9
+  let reproduced = match filter(gunbc.hostname_allocation.fleet_machine_registry, r => (r.fleet_slot as String) == (slot as String)).first() {
+    std.optional.Absent => false
+    std.optional.Present { value: row } => match row.name {
+      gunbc.hostname_allocation.LegacyHostname { label: _ } => false
+      gunbc.hostname_allocation.DrawnHumanName { name: recorded, draw: d } =>
         d.entropy == 862506853147
-          && (human_name_canonical_hostname(name: recorded) as String) == "john"
-          && match draw_human_name(draw: d, existing: filter(fleet_machine_registry, o => (o.fleet_slot as String) != (slot as String))) {
-            HumanNameDrawn { name: drawn } => (human_name_canonical_hostname(name: drawn) as String) == "john"
-            HumanNameDrawExhausted { entropy: _, taken_forms: _ } => false
-            HumanNameDrawRefused { reason: _ } => false
+          && (gunbc.hostname_allocation.human_name_canonical_hostname(name: recorded) as String) == "john"
+          && match gunbc.hostname_allocation.draw_human_name(draw: d, existing: filter(gunbc.hostname_allocation.fleet_machine_registry, o => (o.fleet_slot as String) != (slot as String))) {
+            gunbc.hostname_allocation.HumanNameDrawn { name: drawn } => (gunbc.hostname_allocation.human_name_canonical_hostname(name: drawn) as String) == "john"
+            gunbc.hostname_allocation.HumanNameDrawExhausted { entropy: _, taken_forms: _ } => false
+            gunbc.hostname_allocation.HumanNameDrawRefused { reason: _ } => false
           }
     }
   }
-  let resolves = match resolve_host_selector(selector: "john") {
-    HostSelectorResolved { host } => host_identity_eq(a: host, b: slot)
+  let resolves = match gunbc.hostname_allocation.resolve_host_selector(selector: "john") {
+    gunbc.hostname_allocation.HostSelectorResolved { host } => product.host_identity.host_identity_eq(a: host, b: slot)
     _ => false
   }
-  let projects = match canonical_hostname_for_fleet_slot(fleet_slot: slot) {
-    Present { value: label } => (label as String) == "john"
-    Absent => false
+  let projects = match gunbc.hostname_allocation.canonical_hostname_for_fleet_slot(fleet_slot: slot) {
+    std.optional.Present { value: label } => (label as String) == "john"
+    std.optional.Absent => false
   }
   reproduced && resolves && projects
 }
 
 test fn the_receipt_is_keyed_by_a_rostered_machine() -> Bool {
-  any(operator_hosts, h => host_identity_eq(a: h, b: supermicro_h11ssl_unit4_hand_install.fleet_slot))
+  any(gunbc.hostname_allocation.operator_hosts, h => product.host_identity.host_identity_eq(a: h, b: gunbc.machine_intake.supermicro_h11ssl_unit4_hand_install_receipt.supermicro_h11ssl_unit4_hand_install.fleet_slot))
 }
 
 test fn the_install_port_and_lease_are_not_the_bmc_port_and_address() -> Bool {
-  let r = supermicro_h11ssl_unit4_hand_install
+  let r = gunbc.machine_intake.supermicro_h11ssl_unit4_hand_install_receipt.supermicro_h11ssl_unit4_hand_install
   !(r.install_nic_mac == r.bmc_mac) && !(r.host_lease_ipv4 == r.bmc_ipv4)
 }
 
 test fn the_forced_pxe_reached_the_install_port_on_unit4_and_not_on_unit3() -> Bool {
-  let r = supermicro_h11ssl_unit4_hand_install
+  let r = gunbc.machine_intake.supermicro_h11ssl_unit4_hand_install_receipt.supermicro_h11ssl_unit4_hand_install
   let unit4_landed_on_install_port =
-    h11ssl_board_port_label_text(label: r.forced_boot_landed_on) == h11ssl_board_port_label_text(label: r.install_nic_port)
-  match supermicro_h11ssl_unit3_ipmi_pxe_boot_path_standing {
-    IpxeForcedBootObservedOnOtherPort {
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.h11ssl_board_port_label_text(label: r.forced_boot_landed_on) == gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.h11ssl_board_port_label_text(label: r.install_nic_port)
+  match gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.supermicro_h11ssl_unit3_ipmi_pxe_boot_path_standing {
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.IpxeForcedBootObservedOnOtherPort {
       selection_the_flag_asked_for: asked,
       selection_as_the_authority_renders_it: _,
       board_port_the_pxe_attempt_landed_on: landed,
@@ -105,106 +57,106 @@ test fn the_forced_pxe_reached_the_install_port_on_unit4_and_not_on_unit3() -> B
       read_obligation: _,
     } =>
       unit4_landed_on_install_port
-        && h11ssl_board_port_label_text(label: landed) != h11ssl_board_port_label_text(label: needed)
-        && (ipmi_boot_selection_label(selection: asked) as String) == (ipmi_boot_selection_label(selection: r.forced_boot_asked_for) as String)
-    BootPathUnobserved { read_obligation: _ } => false
+        && gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.h11ssl_board_port_label_text(label: landed) != gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.h11ssl_board_port_label_text(label: needed)
+        && (extdeps.bmc.ipmi_boot_selection.ipmi_boot_selection_label(selection: asked) as String) == (extdeps.bmc.ipmi_boot_selection.ipmi_boot_selection_label(selection: r.forced_boot_asked_for) as String)
+    gunbc.machine_intake.supermicro_h11ssl_unit3_intake_observation.BootPathUnobserved { read_obligation: _ } => false
   }
 }
 
-fn attempt_installed(a: HandInstallAttempt) -> Bool {
+fn attempt_installed(a: gunbc.machine_intake.supermicro_h11ssl_unit4_hand_install_receipt.HandInstallAttempt) -> Bool {
   match a.outcome {
-    InstallerInstalled { evidence: _ } => true
-    InstallerRefusedBeforeStorageWrite { installer_message: _ } => false
+    gunbc.machine_intake.supermicro_h11ssl_unit4_hand_install_receipt.InstallerInstalled { evidence: _ } => true
+    gunbc.machine_intake.supermicro_h11ssl_unit4_hand_install_receipt.InstallerRefusedBeforeStorageWrite { installer_message: _ } => false
   }
 }
 
 test fn only_the_last_attempt_installed_and_the_install_is_completed() -> Bool {
-  let r = supermicro_h11ssl_unit4_hand_install
-  let completed = match hand_install_completed_step(realization: r.realization) {
-    Present { value: _ } => true
-    Absent => false
+  let r = gunbc.machine_intake.supermicro_h11ssl_unit4_hand_install_receipt.supermicro_h11ssl_unit4_hand_install
+  let completed = match gunbc.machine_intake.supermicro_h11ssl_unit1_hand_install_receipt.hand_install_completed_step(realization: r.realization) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
   let installed = filter(r.attempts, a => attempt_installed(a: a))
   completed
     && installed.length() == 1
     && match r.attempts.last() {
-      Present { value: last } => attempt_installed(a: last)
-      Absent => false
+      std.optional.Present { value: last } => attempt_installed(a: last)
+      std.optional.Absent => false
     }
 }
 
 test fn every_withdrawn_edge_path_is_inside_the_set_the_edge_converge_owns() -> Bool {
-  let paths = supermicro_h11ssl_unit4_hand_install.edge_withdrawn_paths
+  let paths = gunbc.machine_intake.supermicro_h11ssl_unit4_hand_install_receipt.supermicro_h11ssl_unit4_hand_install.edge_withdrawn_paths
   paths.length() == 3
-    && all(paths, p => site_pxe_edge_owned_install_path(path: p as String))
-    && !site_pxe_edge_owned_install_path(path: "/srv/gunbc-site-pxe-edge/withdrawn-john/ac:1f:6b:e6:79:72.cfg")
+    && all(paths, p => gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_owned_install_path(path: p as String))
+    && !gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_owned_install_path(path: "/srv/gunbc-site-pxe-edge/withdrawn-john/ac:1f:6b:e6:79:72.cfg")
 }
 
-fn star_shape_matches(subject: String, core: String, pattern: String) -> Optional<Bool> {
+fn star_shape_matches(subject: String, core: String, pattern: String) -> std.optional.Optional<Bool> {
   if pattern == core {
-    Present { value: subject == core }
+    std.optional.Present { value: subject == core }
   } else if pattern == concat("*", core) {
-    Present { value: ends_with(s: subject, suffix: core) }
+    std.optional.Present { value: ends_with(s: subject, suffix: core) }
   } else if pattern == concat(concat("*", core), "*") {
-    Present { value: string_contains(s: subject, pattern: core) }
+    std.optional.Present { value: std.algebra.string_contains(s: subject, pattern: core) }
   } else {
-    Absent
+    std.optional.Absent
   }
 }
 
-fn yaml_string_value(v: YamlValue) -> Optional<String> {
+fn yaml_string_value(v: extdeps.languages.yaml.types.YamlValue) -> std.optional.Optional<String> {
   match v {
-    YamlString { value: s } => Present { value: s }
-    _ => Absent
+    extdeps.languages.yaml.types.YamlString { value: s } => std.optional.Present { value: s }
+    _ => std.optional.Absent
   }
 }
 
-fn rendered_serial_match(reading: TargetDiskReading) -> Optional<String> {
-  match admit_install_target_disk(reading: reading, decided_at: unit4_udev_read_instant, window: site_pxe_edge_disk_identity_admission_window) {
-    InstallTargetDiskWithheld { host: _, cause: _ } => Absent
-    InstallTargetDiskAdmitted { target: target } =>
-      match filter(autoinstall_match_entries(pin: install_target_disk_pin(disk: target)), e => e.key == (autoinstall_match_field_serial() as String)).first() {
-        Absent => Absent
-        Present { value: entry } => yaml_string_value(v: entry.value)
+fn rendered_serial_match(reading: gunbc.provisioning.install_target_disk.TargetDiskReading) -> std.optional.Optional<String> {
+  match gunbc.provisioning.install_target_disk.admit_install_target_disk(reading: reading, decided_at: unit4_udev_read_instant, window: gunbc.fleet.machine_target_disk_observations.site_pxe_edge_disk_identity_admission_window) {
+    gunbc.provisioning.install_target_disk.InstallTargetDiskWithheld { host: _, cause: _ } => std.optional.Absent
+    gunbc.provisioning.install_target_disk.InstallTargetDiskAdmitted { target: target } =>
+      match filter(gunbc.os_install_emit.autoinstall_match_entries(pin: gunbc.provisioning.install_target_disk.install_target_disk_pin(disk: target)), e => e.key == (extdeps.os.ubuntu_autoinstall.autoinstall_match_field_serial() as String)).first() {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: entry } => yaml_string_value(v: entry.value)
       }
   }
 }
 
-fn unit4_disk_as_the_model_reads_it() -> TargetDiskReading {
-  let r = supermicro_h11ssl_unit4_hand_install
-  DiskReported {
+fn unit4_disk_as_the_model_reads_it() -> gunbc.provisioning.install_target_disk.TargetDiskReading {
+  let r = gunbc.machine_intake.supermicro_h11ssl_unit4_hand_install_receipt.supermicro_h11ssl_unit4_hand_install
+  gunbc.provisioning.install_target_disk.DiskReported {
     host: r.fleet_slot,
     device: r.target_disk.device,
-    reported_serial: Present { value: r.target_disk.id_serial_short },
-    reported_model: Present { value: r.target_disk.id_model },
-    source: LsblkBlockReport,
+    reported_serial: std.optional.Present { value: r.target_disk.id_serial_short },
+    reported_model: std.optional.Present { value: r.target_disk.id_model },
+    source: gunbc.provisioning.install_target_disk.LsblkBlockReport,
     captured_in: r.steps_log.label,
     read_at: unit4_udev_read_instant,
   }
 }
 
 test fn the_rendered_bare_serial_cannot_match_the_installers_id_serial() -> Bool {
-  let d = supermicro_h11ssl_unit4_hand_install.target_disk
+  let d = gunbc.machine_intake.supermicro_h11ssl_unit4_hand_install_receipt.supermicro_h11ssl_unit4_hand_install.target_disk
   match rendered_serial_match(reading: unit4_disk_as_the_model_reads_it()) {
-    Absent => false
-    Present { value: rendered } =>
+    std.optional.Absent => false
+    std.optional.Present { value: rendered } =>
       rendered == (d.id_serial_short as String)
-        && string_contains(s: d.id_serial as String, pattern: rendered)
+        && std.algebra.string_contains(s: d.id_serial as String, pattern: rendered)
         && match star_shape_matches(subject: d.id_serial as String, core: d.id_serial_short as String, pattern: rendered) {
-          Present { value: matched } => !matched
-          Absent => false
+          std.optional.Present { value: matched } => !matched
+          std.optional.Absent => false
         }
   }
 }
 
 test fn every_attempt_outcome_is_what_the_matcher_answers_for_the_recorded_id_serial() -> Bool {
-  let r = supermicro_h11ssl_unit4_hand_install
+  let r = gunbc.machine_intake.supermicro_h11ssl_unit4_hand_install_receipt.supermicro_h11ssl_unit4_hand_install
   let d = r.target_disk
   r.attempts.length() == 2
     && all(r.attempts, a =>
       (a.served_model_match as String) == (d.id_model as String)
         && match star_shape_matches(subject: d.id_serial as String, core: d.id_serial_short as String, pattern: a.served_serial_match as String) {
-          Present { value: matched } => matched == attempt_installed(a: a)
-          Absent => false
+          std.optional.Present { value: matched } => matched == attempt_installed(a: a)
+          std.optional.Absent => false
         })
 }

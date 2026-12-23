@@ -1,55 +1,37 @@
 module test.claim.gcp_iam_bootstrap_trust_root_wall_witness
 
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.types { Bool, List, NonEmptyStr, String }
-import std.optional { Present, Absent }
-import extdeps.cloud.gcp.gcp { ServiceAccountEmail }
-import extdeps.cloud.gcp.iam { IamCondition, GcpTagBindingWire, gcp_tag_condition_expression, gcp_service_account_tag_detach_requirement }
-import extdeps.cloud.gcp.iam_deny { GcpDenyRule, GcpDenyPolicyRule }
-import gunbc.auth.gcp_iam_converge { gcp_iam_converge_targets, iam_converge_service_account, iam_observe_service_account }
-import gunbc.auth.gcp_iam_bootstrap_federation { iam_bootstrap_service_account }
-import gunbc.auth.gcp_iam_bootstrap_model {
-  iam_bootstrap_trust_root_tag_condition, iam_bootstrap_trust_root_tagged_accounts, iam_bootstrap_delta_principal,
-  iam_bootstrap_deny_policies, iam_bootstrap_trust_root_wall_policy_id,
-  iam_bootstrap_deny_rules_match, iam_bootstrap_trust_root_wall_rule,
-  TagBindingEstablished, TagBindingAbsent, TagBindingIncomplete, trust_root_tag_binding_reading,
-  iam_bootstrap_probe_accounts, iam_bootstrap_tag_detach_permissions, iam_bootstrap_tag_value_detach_permissions,
-  TagDetachProbeVerdict, TagDetachAbsent, TagDetachUndiscriminating, TagDetachHeld, tag_detach_probe_verdict,
-  TrustRootTagAdmission, TrustRootTagAdmitted, TrustRootTagRefused, trust_root_tag_value_admission, iam_bootstrap_trust_root_tag_value_namespaced,
-}
-import gunbc.auth.gcp_iam_bootstrap { BootstrapTrustRootTags, BootstrapDeny, BootstrapIdentities, BootstrapProbeAuthority, BootstrapPrivilegeReadback, BootstrapWorkflowTrust, BootstrapCapabilities, BootstrapAuthorityCleanup, BootstrapProbeCleanup, iam_bootstrap_stage_admitted }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn tagged(account: ServiceAccountEmail) -> Bool {
-  any(iam_bootstrap_trust_root_tagged_accounts(), a => (a as String) == (account as String))
+fn tagged(account: extdeps.cloud.gcp.gcp.ServiceAccountEmail) -> Bool {
+  any(gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_trust_root_tagged_accounts(), a => (a as String) == (account as String))
 }
 
-fn rule_denies(rule: GcpDenyPolicyRule, principal: String, permission: String, account: ServiceAccountEmail) -> Bool {
+fn rule_denies(rule: extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule, principal: String, permission: String, account: extdeps.cloud.gcp.gcp.ServiceAccountEmail) -> Bool {
   match rule.deny_rule {
-    Absent => false
-    Present { value: r } => any(r.denied_principals, p => p == principal) && any(r.denied_permissions, x => x == permission)
+    std.optional.Absent => false
+    std.optional.Present { value: r } => any(r.denied_principals, p => p == principal) && any(r.denied_permissions, x => x == permission)
       && match r.denial_condition {
-        Absent => true
-        Present { value: c } => c.expression == gcp_tag_condition_expression(c: iam_bootstrap_trust_root_tag_condition()) && tagged(account: account)
+        std.optional.Absent => true
+        std.optional.Present { value: c } => c.expression == extdeps.cloud.gcp.iam.gcp_tag_condition_expression(c: gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_trust_root_tag_condition()) && tagged(account: account)
       }
   }
 }
 
-fn declared_deny_refuses(principal: String, permission: String, account: ServiceAccountEmail) -> Bool {
-  any(iam_bootstrap_deny_policies(), d => any(d.rules, r => rule_denies(rule: r, principal: principal, permission: permission, account: account)))
+fn declared_deny_refuses(principal: String, permission: String, account: extdeps.cloud.gcp.gcp.ServiceAccountEmail) -> Bool {
+  any(gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_deny_policies(), d => any(d.rules, r => rule_denies(rule: r, principal: principal, permission: permission, account: account)))
 }
 
-data trust_roots: List<ServiceAccountEmail> = [iam_converge_service_account, iam_observe_service_account, iam_bootstrap_service_account]
+data trust_roots: std.types.List<extdeps.cloud.gcp.gcp.ServiceAccountEmail> = [gunbc.auth.gcp_iam_converge.iam_converge_service_account, gunbc.auth.gcp_iam_converge.iam_observe_service_account, gunbc.auth.gcp_iam_bootstrap_federation.iam_bootstrap_service_account]
 
 data set_policy: String = "iam.googleapis.com/serviceAccounts.setIamPolicy"
 
-data account_writes: List<String> = [
+data account_writes: std.types.List<String> = [
   "iam.googleapis.com/serviceAccounts.setIamPolicy", "iam.googleapis.com/serviceAccounts.update",
   "iam.googleapis.com/serviceAccounts.delete", "iam.googleapis.com/serviceAccounts.disable",
   "iam.googleapis.com/serviceAccounts.enable", "iam.googleapis.com/serviceAccounts.undelete",
 ]
-data account_impersonation: List<String> = [
+data account_impersonation: std.types.List<String> = [
   "iam.googleapis.com/serviceAccounts.actAs", "iam.googleapis.com/serviceAccounts.getAccessToken",
   "iam.googleapis.com/serviceAccounts.getOpenIdToken", "iam.googleapis.com/serviceAccounts.implicitDelegation",
   "iam.googleapis.com/serviceAccounts.signBlob", "iam.googleapis.com/serviceAccounts.signJwt",
@@ -57,171 +39,171 @@ data account_impersonation: List<String> = [
 ]
 
 test fn iam_bootstrap_set_iam_policy_on_a_tagged_trust_root_account_is_denied() -> Bool {
-  all(trust_roots, a => declared_deny_refuses(principal: iam_bootstrap_delta_principal(), permission: set_policy, account: a))
+  all(trust_roots, a => declared_deny_refuses(principal: gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_delta_principal(), permission: set_policy, account: a))
 }
 
 test fn iam_bootstrap_can_neither_rewrite_nor_become_a_trust_root() -> Bool {
-  all(trust_roots, a => all(account_writes + account_impersonation, p => declared_deny_refuses(principal: iam_bootstrap_delta_principal(), permission: p, account: a)))
+  all(trust_roots, a => all(account_writes + account_impersonation, p => declared_deny_refuses(principal: gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_delta_principal(), permission: p, account: a)))
 }
 
 test fn the_wall_leaves_target_account_policies_writable_and_other_principals_alone() -> Bool {
-  count(gcp_iam_converge_targets) > 0
-    && all(gcp_iam_converge_targets, t => !declared_deny_refuses(principal: iam_bootstrap_delta_principal(), permission: set_policy, account: t.service_account)
-      && all(account_impersonation, p => declared_deny_refuses(principal: iam_bootstrap_delta_principal(), permission: p, account: t.service_account)))
-    && !declared_deny_refuses(principal: "principal://iam.googleapis.com/someone-else", permission: set_policy, account: iam_converge_service_account)
+  count(gunbc.auth.gcp_iam_converge.gcp_iam_converge_targets) > 0
+    && all(gunbc.auth.gcp_iam_converge.gcp_iam_converge_targets, t => !declared_deny_refuses(principal: gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_delta_principal(), permission: set_policy, account: t.service_account)
+      && all(account_impersonation, p => declared_deny_refuses(principal: gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_delta_principal(), permission: p, account: t.service_account)))
+    && !declared_deny_refuses(principal: "principal://iam.googleapis.com/someone-else", permission: set_policy, account: gunbc.auth.gcp_iam_converge.iam_converge_service_account)
 }
 
 test fn the_tagged_population_is_exactly_the_three_own_trust_accounts() -> Bool {
-  let tagged_names = map(iam_bootstrap_trust_root_tagged_accounts(), a => a as String)
+  let tagged_names = map(gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_trust_root_tagged_accounts(), a => a as String)
   count(tagged_names) == 3 && all(trust_roots, a => any(tagged_names, x => x == (a as String)))
-    && !any(gcp_iam_converge_targets, t => any(tagged_names, x => x == (t.service_account as String)))
+    && !any(gunbc.auth.gcp_iam_converge.gcp_iam_converge_targets, t => any(tagged_names, x => x == (t.service_account as String)))
 }
 
 test fn the_wall_is_its_own_deny_policy_with_the_rendered_tag_condition() -> Bool {
-  any(iam_bootstrap_deny_policies(), d => (d.policy_id as String) == (iam_bootstrap_trust_root_wall_policy_id as String) && count(d.rules) == 1)
-    && gcp_tag_condition_expression(c: iam_bootstrap_trust_root_tag_condition()) == "resource.matchTag('gunbai-secrets/gunbc-trust-root', 'root')"
+  any(gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_deny_policies(), d => (d.policy_id as String) == (gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_trust_root_wall_policy_id as String) && count(d.rules) == 1)
+    && extdeps.cloud.gcp.iam.gcp_tag_condition_expression(c: gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_trust_root_tag_condition()) == "resource.matchTag('gunbai-secrets/gunbc-trust-root', 'root')"
 }
 
 test fn the_tags_exist_before_the_deny_that_names_them() -> Bool {
-  !iam_bootstrap_stage_admitted(stage: BootstrapDeny, completed: [BootstrapIdentities])
-    && iam_bootstrap_stage_admitted(stage: BootstrapDeny, completed: [BootstrapIdentities, BootstrapTrustRootTags])
+  !gunbc.auth.gcp_iam_bootstrap.iam_bootstrap_stage_admitted(stage: gunbc.auth.gcp_iam_bootstrap.BootstrapDeny, completed: [gunbc.auth.gcp_iam_bootstrap.BootstrapIdentities])
+    && gunbc.auth.gcp_iam_bootstrap.iam_bootstrap_stage_admitted(stage: gunbc.auth.gcp_iam_bootstrap.BootstrapDeny, completed: [gunbc.auth.gcp_iam_bootstrap.BootstrapIdentities, gunbc.auth.gcp_iam_bootstrap.BootstrapTrustRootTags])
 }
 
-fn wall_with_condition(c: IamCondition?) -> GcpDenyPolicyRule {
-  match iam_bootstrap_trust_root_wall_rule().deny_rule {
-    Absent => iam_bootstrap_trust_root_wall_rule()
-    Present { value: r } => GcpDenyPolicyRule { deny_rule: Present { value: GcpDenyRule { denied_principals: r.denied_principals,
+fn wall_with_condition(c: extdeps.cloud.gcp.iam.IamCondition?) -> extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule {
+  match gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_trust_root_wall_rule().deny_rule {
+    std.optional.Absent => gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_trust_root_wall_rule()
+    std.optional.Present { value: r } => extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule { deny_rule: std.optional.Present { value: extdeps.cloud.gcp.iam_deny.GcpDenyRule { denied_principals: r.denied_principals,
       denied_permissions: r.denied_permissions, exception_principals: r.exception_principals, exception_permissions: r.exception_permissions,
       denial_condition: c } } }
   }
 }
 
-fn wall_condition() -> IamCondition? {
-  match iam_bootstrap_trust_root_wall_rule().deny_rule { Absent => none  Present { value: r } => r.denial_condition }
+fn wall_condition() -> extdeps.cloud.gcp.iam.IamCondition? {
+  match gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_trust_root_wall_rule().deny_rule { std.optional.Absent => none  std.optional.Present { value: r } => r.denial_condition }
 }
 
 test fn the_exact_conditioned_wall_reads_back() -> Bool {
-  iam_bootstrap_deny_rules_match(observed: Present { value: [iam_bootstrap_trust_root_wall_rule()] }, declared: [iam_bootstrap_trust_root_wall_rule()])
+  gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_deny_rules_match(observed: std.optional.Present { value: [gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_trust_root_wall_rule()] }, declared: [gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_trust_root_wall_rule()])
 }
 
 test fn the_wall_without_its_condition_is_refused() -> Bool {
-  !iam_bootstrap_deny_rules_match(observed: Present { value: [wall_with_condition(c: none)] }, declared: [iam_bootstrap_trust_root_wall_rule()])
+  !gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_deny_rules_match(observed: std.optional.Present { value: [wall_with_condition(c: none)] }, declared: [gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_trust_root_wall_rule()])
 }
 
 test fn a_wall_naming_another_tag_value_is_refused() -> Bool {
   match wall_condition() {
-    Absent => false
-    Present { value: c } => !iam_bootstrap_deny_rules_match(
-      observed: Present { value: [wall_with_condition(c: Present { value: IamCondition { title: c.title, description: c.description,
+    std.optional.Absent => false
+    std.optional.Present { value: c } => !gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_deny_rules_match(
+      observed: std.optional.Present { value: [wall_with_condition(c: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition { title: c.title, description: c.description,
         expression: "resource.matchTag('gunbai-secrets/gunbc-trust-root', 'other')" } })] },
-      declared: [iam_bootstrap_trust_root_wall_rule()])
+      declared: [gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_trust_root_wall_rule()])
   }
 }
 
 test fn the_unconditioned_boundary_policies_still_read_back_and_refuse_a_condition() -> Bool {
-  let unconditioned = filter(iam_bootstrap_deny_policies(), d => (d.policy_id as String) != (iam_bootstrap_trust_root_wall_policy_id as String))
+  let unconditioned = filter(gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_deny_policies(), d => (d.policy_id as String) != (gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_trust_root_wall_policy_id as String))
   count(unconditioned) == 2
-    && all(unconditioned, d => iam_bootstrap_deny_rules_match(observed: Present { value: d.rules }, declared: d.rules))
+    && all(unconditioned, d => gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_deny_rules_match(observed: std.optional.Present { value: d.rules }, declared: d.rules))
     && match wall_condition() {
-      Absent => false
-      Present { value: c } => all(unconditioned, d => !iam_bootstrap_deny_rules_match(observed: Present { value: map(d.rules, r => match r.deny_rule {
-        Absent => r
-        Present { value: x } => GcpDenyPolicyRule { deny_rule: Present { value: GcpDenyRule { denied_principals: x.denied_principals, denied_permissions: x.denied_permissions,
-          exception_principals: x.exception_principals, exception_permissions: x.exception_permissions, denial_condition: Present { value: c } } } }
+      std.optional.Absent => false
+      std.optional.Present { value: c } => all(unconditioned, d => !gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_deny_rules_match(observed: std.optional.Present { value: map(d.rules, r => match r.deny_rule {
+        std.optional.Absent => r
+        std.optional.Present { value: x } => extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule { deny_rule: std.optional.Present { value: extdeps.cloud.gcp.iam_deny.GcpDenyRule { denied_principals: x.denied_principals, denied_permissions: x.denied_permissions,
+          exception_principals: x.exception_principals, exception_permissions: x.exception_permissions, denial_condition: std.optional.Present { value: c } } } }
       }) }, declared: d.rules))
     }
 }
 
 data parent_a: String = "//iam.googleapis.com/projects/gunbai-secrets/serviceAccounts/a@gunbai-secrets.iam.gserviceaccount.com"
 data parent_b: String = "//iam.googleapis.com/projects/gunbai-secrets/serviceAccounts/b@gunbai-secrets.iam.gserviceaccount.com"
-data wanted_value: NonEmptyStr = "tagValues/281475000000001"
+data wanted_value: std.types.NonEmptyStr = "tagValues/281475000000001"
 
-fn binding_row(parent: String, value: String) -> GcpTagBindingWire {
-  GcpTagBindingWire { name: none, parent: parent, tag_value: Present { value: value }, tag_value_namespaced_name: none }
+fn binding_row(parent: String, value: String) -> extdeps.cloud.gcp.iam.GcpTagBindingWire {
+  extdeps.cloud.gcp.iam.GcpTagBindingWire { name: none, parent: parent, tag_value: std.optional.Present { value: value }, tag_value_namespaced_name: none }
 }
 
 test fn a_row_with_the_value_on_another_parent_establishes_nothing() -> Bool {
-  match trust_root_tag_binding_reading(parents: [parent_a], value_name: wanted_value, bindings: Present { value: [binding_row(parent: parent_b, value: wanted_value as String)] }, next_page_token: none) {
-    TagBindingEstablished => false  TagBindingAbsent => true  TagBindingIncomplete => false
+  match gunbc.auth.gcp_iam_bootstrap_model.trust_root_tag_binding_reading(parents: [parent_a], value_name: wanted_value, bindings: (std.optional.Present { value: [binding_row(parent: parent_b, value: wanted_value as String)] }), next_page_token: none) {
+    gunbc.auth.gcp_iam_bootstrap_model.TagBindingEstablished => false  gunbc.auth.gcp_iam_bootstrap_model.TagBindingAbsent => true  gunbc.auth.gcp_iam_bootstrap_model.TagBindingIncomplete => false
   }
 }
 
 test fn the_exact_row_establishes_the_binding() -> Bool {
-  match trust_root_tag_binding_reading(parents: [parent_a], value_name: wanted_value, bindings: Present { value: [binding_row(parent: parent_b, value: "tagValues/9"), binding_row(parent: parent_a, value: wanted_value as String)] }, next_page_token: Present { value: "more" }) {
-    TagBindingEstablished => true  TagBindingAbsent => false  TagBindingIncomplete => false
+  match gunbc.auth.gcp_iam_bootstrap_model.trust_root_tag_binding_reading(parents: [parent_a], value_name: wanted_value, bindings: (std.optional.Present { value: [binding_row(parent: parent_b, value: "tagValues/9"), binding_row(parent: parent_a, value: wanted_value as String)] }), next_page_token: (std.optional.Present { value: "more" })) {
+    gunbc.auth.gcp_iam_bootstrap_model.TagBindingEstablished => true  gunbc.auth.gcp_iam_bootstrap_model.TagBindingAbsent => false  gunbc.auth.gcp_iam_bootstrap_model.TagBindingIncomplete => false
   }
 }
 
 test fn an_unmatched_page_with_another_page_is_incomplete_never_absent() -> Bool {
-  (match trust_root_tag_binding_reading(parents: [parent_a], value_name: wanted_value, bindings: Present { value: [binding_row(parent: parent_a, value: "tagValues/9")] }, next_page_token: Present { value: "more" }) {
-    TagBindingEstablished => false  TagBindingAbsent => false  TagBindingIncomplete => true })
-    && (match trust_root_tag_binding_reading(parents: [parent_a], value_name: wanted_value, bindings: Absent, next_page_token: Present { value: "" }) {
-    TagBindingEstablished => false  TagBindingAbsent => true  TagBindingIncomplete => false })
+  (match gunbc.auth.gcp_iam_bootstrap_model.trust_root_tag_binding_reading(parents: [parent_a], value_name: wanted_value, bindings: (std.optional.Present { value: [binding_row(parent: parent_a, value: "tagValues/9")] }), next_page_token: (std.optional.Present { value: "more" })) {
+    gunbc.auth.gcp_iam_bootstrap_model.TagBindingEstablished => false  gunbc.auth.gcp_iam_bootstrap_model.TagBindingAbsent => false  gunbc.auth.gcp_iam_bootstrap_model.TagBindingIncomplete => true })
+    && (match gunbc.auth.gcp_iam_bootstrap_model.trust_root_tag_binding_reading(parents: [parent_a], value_name: wanted_value, bindings: std.optional.Absent, next_page_token: (std.optional.Present { value: "" })) {
+    gunbc.auth.gcp_iam_bootstrap_model.TagBindingEstablished => false  gunbc.auth.gcp_iam_bootstrap_model.TagBindingAbsent => true  gunbc.auth.gcp_iam_bootstrap_model.TagBindingIncomplete => false })
 }
 
 test fn the_detach_probe_runs_as_iam_bootstrap_on_every_trust_root_before_workflow_trust() -> Bool {
-  any(iam_bootstrap_probe_accounts, a => (a as String) == (iam_bootstrap_service_account as String))
-    && all(iam_bootstrap_trust_root_tagged_accounts(), t => any(iam_bootstrap_probe_accounts, a => (a as String) == (t as String)))
-    && iam_bootstrap_stage_admitted(stage: BootstrapPrivilegeReadback, completed: [BootstrapCapabilities, BootstrapTrustRootTags, BootstrapProbeAuthority])
-    && !iam_bootstrap_stage_admitted(stage: BootstrapPrivilegeReadback, completed: [BootstrapCapabilities, BootstrapProbeAuthority])
-    && !iam_bootstrap_stage_admitted(stage: BootstrapWorkflowTrust, completed: [BootstrapDeny, BootstrapAuthorityCleanup, BootstrapProbeCleanup, BootstrapTrustRootTags])
+  any(gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_probe_accounts, a => (a as String) == (gunbc.auth.gcp_iam_bootstrap_federation.iam_bootstrap_service_account as String))
+    && all(gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_trust_root_tagged_accounts(), t => any(gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_probe_accounts, a => (a as String) == (t as String)))
+    && gunbc.auth.gcp_iam_bootstrap.iam_bootstrap_stage_admitted(stage: gunbc.auth.gcp_iam_bootstrap.BootstrapPrivilegeReadback, completed: [gunbc.auth.gcp_iam_bootstrap.BootstrapCapabilities, gunbc.auth.gcp_iam_bootstrap.BootstrapTrustRootTags, gunbc.auth.gcp_iam_bootstrap.BootstrapProbeAuthority])
+    && !gunbc.auth.gcp_iam_bootstrap.iam_bootstrap_stage_admitted(stage: gunbc.auth.gcp_iam_bootstrap.BootstrapPrivilegeReadback, completed: [gunbc.auth.gcp_iam_bootstrap.BootstrapCapabilities, gunbc.auth.gcp_iam_bootstrap.BootstrapProbeAuthority])
+    && !gunbc.auth.gcp_iam_bootstrap.iam_bootstrap_stage_admitted(stage: gunbc.auth.gcp_iam_bootstrap.BootstrapWorkflowTrust, completed: [gunbc.auth.gcp_iam_bootstrap.BootstrapDeny, gunbc.auth.gcp_iam_bootstrap.BootstrapAuthorityCleanup, gunbc.auth.gcp_iam_bootstrap.BootstrapProbeCleanup, gunbc.auth.gcp_iam_bootstrap.BootstrapTrustRootTags])
 }
 
 test fn the_detach_verdict_needs_the_control_and_refuses_a_holder() -> Bool {
-  let p = iam_bootstrap_tag_value_detach_permissions
-  (match tag_detach_probe_verdict(requested: p, control: p, subject: []) { TagDetachAbsent => true  TagDetachUndiscriminating => false  TagDetachHeld => false })
-    && (match tag_detach_probe_verdict(requested: p, control: [], subject: []) { TagDetachAbsent => false  TagDetachUndiscriminating => true  TagDetachHeld => false })
-    && (match tag_detach_probe_verdict(requested: p, control: p, subject: p) { TagDetachAbsent => false  TagDetachUndiscriminating => false  TagDetachHeld => true })
+  let p = gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_tag_value_detach_permissions
+  (match gunbc.auth.gcp_iam_bootstrap_model.tag_detach_probe_verdict(requested: p, control: p, subject: []) { gunbc.auth.gcp_iam_bootstrap_model.TagDetachAbsent => true  gunbc.auth.gcp_iam_bootstrap_model.TagDetachUndiscriminating => false  gunbc.auth.gcp_iam_bootstrap_model.TagDetachHeld => false })
+    && (match gunbc.auth.gcp_iam_bootstrap_model.tag_detach_probe_verdict(requested: p, control: [], subject: []) { gunbc.auth.gcp_iam_bootstrap_model.TagDetachAbsent => false  gunbc.auth.gcp_iam_bootstrap_model.TagDetachUndiscriminating => true  gunbc.auth.gcp_iam_bootstrap_model.TagDetachHeld => false })
+    && (match gunbc.auth.gcp_iam_bootstrap_model.tag_detach_probe_verdict(requested: p, control: p, subject: p) { gunbc.auth.gcp_iam_bootstrap_model.TagDetachAbsent => false  gunbc.auth.gcp_iam_bootstrap_model.TagDetachUndiscriminating => false  gunbc.auth.gcp_iam_bootstrap_model.TagDetachHeld => true })
 }
 
 test fn each_detach_axis_probes_its_half_of_the_cited_upstream_requirement() -> Bool {
-  iam_bootstrap_tag_detach_permissions == [gcp_service_account_tag_detach_requirement.service_account_permission]
-    && iam_bootstrap_tag_value_detach_permissions == [gcp_service_account_tag_detach_requirement.tag_value_permission]
+  gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_tag_detach_permissions == [extdeps.cloud.gcp.iam.gcp_service_account_tag_detach_requirement.service_account_permission]
+    && gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_tag_value_detach_permissions == [extdeps.cloud.gcp.iam.gcp_service_account_tag_detach_requirement.tag_value_permission]
 }
 
 data trust_root_key_name: String = "tagKeys/281479000000001"
 
 fn value_admitted(name: String, parent: String, short_name: String, namespaced: String?) -> Bool {
-  match trust_root_tag_value_admission(key_name: trust_root_key_name, name: name, parent: parent, short_name: short_name, namespaced_name: namespaced) {
-    TrustRootTagAdmitted { name: _ } => true  TrustRootTagRefused { reason: _ } => false }
+  match gunbc.auth.gcp_iam_bootstrap_model.trust_root_tag_value_admission(key_name: trust_root_key_name, name: name, parent: parent, short_name: short_name, namespaced_name: namespaced) {
+    gunbc.auth.gcp_iam_bootstrap_model.TrustRootTagAdmitted { name: _ } => true  gunbc.auth.gcp_iam_bootstrap_model.TrustRootTagRefused { reason: _ } => false }
 }
 
 data declared_value_namespaced: String = "gunbai-secrets/gunbc-trust-root/root"
 
 test fn the_declared_trust_root_value_is_admitted() -> Bool {
-  iam_bootstrap_trust_root_tag_value_namespaced() as String == declared_value_namespaced
-    && value_admitted(name: "tagValues/281479000000002", parent: trust_root_key_name, short_name: "root", namespaced: Present { value: declared_value_namespaced })
+  gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_trust_root_tag_value_namespaced() as String == declared_value_namespaced
+    && value_admitted(name: "tagValues/281479000000002", parent: trust_root_key_name, short_name: "root", namespaced: std.optional.Present { value: declared_value_namespaced })
 }
 
 test fn another_valid_tag_value_is_refused_before_any_probe() -> Bool {
-  !value_admitted(name: "tagValues/281479000000099", parent: trust_root_key_name, short_name: "other", namespaced: Present { value: "gunbai-secrets/gunbc-trust-root/other" })
-    && !value_admitted(name: "tagValues/281479000000099", parent: "tagKeys/281479000000077", short_name: "root", namespaced: Present { value: declared_value_namespaced })
-    && !value_admitted(name: "tagValues/281479000000099", parent: trust_root_key_name, short_name: "root", namespaced: Present { value: "gunbai-secrets/other-key/root" })
-    && !value_admitted(name: "tagValues/281479000000099", parent: trust_root_key_name, short_name: "root", namespaced: Absent)
+  !value_admitted(name: "tagValues/281479000000099", parent: trust_root_key_name, short_name: "other", namespaced: std.optional.Present { value: "gunbai-secrets/gunbc-trust-root/other" })
+    && !value_admitted(name: "tagValues/281479000000099", parent: "tagKeys/281479000000077", short_name: "root", namespaced: std.optional.Present { value: declared_value_namespaced })
+    && !value_admitted(name: "tagValues/281479000000099", parent: trust_root_key_name, short_name: "root", namespaced: std.optional.Present { value: "gunbai-secrets/other-key/root" })
+    && !value_admitted(name: "tagValues/281479000000099", parent: trust_root_key_name, short_name: "root", namespaced: std.optional.Absent)
 }
 
 test fn only_a_tag_values_id_name_is_admitted() -> Bool {
-  !value_admitted(name: "", parent: trust_root_key_name, short_name: "root", namespaced: Present { value: declared_value_namespaced })
-    && !value_admitted(name: "tagValues/", parent: trust_root_key_name, short_name: "root", namespaced: Present { value: declared_value_namespaced })
-    && !value_admitted(name: "tagKeys/281479000000002", parent: trust_root_key_name, short_name: "root", namespaced: Present { value: declared_value_namespaced })
-    && !value_admitted(name: "tagValues/2/extra", parent: trust_root_key_name, short_name: "root", namespaced: Present { value: declared_value_namespaced })
+  !value_admitted(name: "", parent: trust_root_key_name, short_name: "root", namespaced: std.optional.Present { value: declared_value_namespaced })
+    && !value_admitted(name: "tagValues/", parent: trust_root_key_name, short_name: "root", namespaced: std.optional.Present { value: declared_value_namespaced })
+    && !value_admitted(name: "tagKeys/281479000000002", parent: trust_root_key_name, short_name: "root", namespaced: std.optional.Present { value: declared_value_namespaced })
+    && !value_admitted(name: "tagValues/2/extra", parent: trust_root_key_name, short_name: "root", namespaced: std.optional.Present { value: declared_value_namespaced })
 }
 
 test fn a_binding_row_under_the_project_number_spelling_is_established() -> Bool {
-  let wanted = "tagValues/281480188215009" as NonEmptyStr
+  let wanted = "tagValues/281480188215009" as std.types.NonEmptyStr
   let by_id = "//iam.googleapis.com/projects/gunbai-secrets/serviceAccounts/114094559386085842174"
   let by_number = "//iam.googleapis.com/projects/582015116396/serviceAccounts/114094559386085842174"
-  match trust_root_tag_binding_reading(parents: [by_id, by_number], value_name: wanted, bindings: Present { value: [binding_row(parent: by_number, value: wanted as String)] }, next_page_token: none) {
-    TagBindingEstablished => true
+  match gunbc.auth.gcp_iam_bootstrap_model.trust_root_tag_binding_reading(parents: [by_id, by_number], value_name: wanted, bindings: (std.optional.Present { value: [binding_row(parent: by_number, value: wanted as String)] }), next_page_token: none) {
+    gunbc.auth.gcp_iam_bootstrap_model.TagBindingEstablished => true
     _ => false
   }
 }
 
 test fn the_wall_as_gcp_answered_it_matches_the_declared_rule() -> Bool {
-  let observed = GcpDenyPolicyRule { deny_rule: Present { value: GcpDenyRule {
+  let observed = extdeps.cloud.gcp.iam_deny.GcpDenyPolicyRule { deny_rule: std.optional.Present { value: extdeps.cloud.gcp.iam_deny.GcpDenyRule {
     denied_principals: ["principal://iam.googleapis.com/projects/-/serviceAccounts/iam-bootstrap@gunbai-secrets.iam.gserviceaccount.com"],
     denied_permissions: ["iam.googleapis.com/serviceAccounts.setIamPolicy", "iam.googleapis.com/serviceAccounts.update", "iam.googleapis.com/serviceAccounts.delete", "iam.googleapis.com/serviceAccounts.disable", "iam.googleapis.com/serviceAccounts.enable", "iam.googleapis.com/serviceAccounts.undelete"],
     exception_principals: none, exception_permissions: none,
-    denial_condition: Present { value: IamCondition { title: "gunbc trust-root wall", expression: "resource.matchTag('gunbai-secrets/gunbc-trust-root', 'root')", description: Present { value: "iam-bootstrap may not rewrite, alter or remove a gunbc trust-root account" } } } } } }
-  iam_bootstrap_deny_rules_match(observed: Present { value: [observed] }, declared: [iam_bootstrap_trust_root_wall_rule()])
+    denial_condition: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition { title: "gunbc trust-root wall", expression: "resource.matchTag('gunbai-secrets/gunbc-trust-root', 'root')", description: std.optional.Present { value: "iam-bootstrap may not rewrite, alter or remove a gunbc trust-root account" } } } } } }
+  gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_deny_rules_match(observed: std.optional.Present { value: [observed] }, declared: [gunbc.auth.gcp_iam_bootstrap_model.iam_bootstrap_trust_root_wall_rule()])
 }

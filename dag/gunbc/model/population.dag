@@ -1,11 +1,5 @@
 module gunbc.model.population
 
-import std.types { String, Bool, List, NonEmptyStr, Int, Timestamp }
-import std.nat { Nat }
-import gunbc.model.publication {
-  ModelRelease, ReleaseIdentity, DistributionChannel, DistributionObservation,
-  release_identity, release_identity_equal, release_is_open_weight, distribution_channel_wire,
-}
 
 type PopulationStage
   = OpenWeightStage
@@ -19,37 +13,37 @@ fn population_stage_wire(stage: PopulationStage) -> String {
 }
 
 type CoverageScope
-  = PublisherReleaseCatalog { publisher: NonEmptyStr }
-  | SingleDistributorCatalog { channel: DistributionChannel }
+  = PublisherReleaseCatalog { publisher: std.types.NonEmptyStr }
+  | SingleDistributorCatalog { channel: gunbc.model.publication.DistributionChannel }
   | OperatorAssertedRoster
 
 type ReleaseDiscoverySource {
-  authority: NonEmptyStr
+  authority: std.types.NonEmptyStr
   coverage: CoverageScope
-  observed_at: Timestamp
+  observed_at: std.types.Timestamp
 }
 
 type PopulationProvenance sole_constructor
-  = DiscoveredRoot { sources: List<ReleaseDiscoverySource> }
+  = DiscoveredRoot { sources: std.types.List<ReleaseDiscoverySource> }
   | NarrowedFrom {
       parent_stage: PopulationStage,
-      parent_members: List<ReleaseIdentity>,
-      rejected_count: Nat,
+      parent_members: std.types.List<gunbc.model.publication.ReleaseIdentity>,
+      rejected_count: std.nat.Nat,
     }
 
 type ModelPopulation sole_constructor {
   stage: PopulationStage
-  members: List<ModelRelease>
+  members: std.types.List<gunbc.model.publication.ModelRelease>
   provenance: PopulationProvenance
 }
 
 fn open_weight_population(
-  discovered: List<ModelRelease>,
-  sources: List<ReleaseDiscoverySource>,
+  discovered: std.types.List<gunbc.model.publication.ModelRelease>,
+  sources: std.types.List<ReleaseDiscoverySource>,
 ) -> ModelPopulation {
   ModelPopulation {
     stage: OpenWeightStage,
-    members: filter(discovered, r => release_is_open_weight(subject: r)),
+    members: filter(discovered, r => gunbc.model.publication.release_is_open_weight(subject: r)),
     provenance: DiscoveredRoot { sources: sources },
   }
 }
@@ -57,7 +51,7 @@ fn open_weight_population(
 fn narrow_population(
   parent: ModelPopulation,
   stage: PopulationStage,
-  admits: List<ReleaseIdentity>,
+  admits: std.types.List<gunbc.model.publication.ReleaseIdentity>,
 ) -> NarrowingOutcome {
   match population_stage_ordinal(stage: stage) > population_stage_ordinal(stage: parent.stage) {
     false => NarrowingRefused {
@@ -70,13 +64,13 @@ fn narrow_population(
     }
     true => {
       let kept = filter(parent.members, r =>
-        identity_in(roster: admits, candidate: release_identity(subject: r)))
+        identity_in(roster: admits, candidate: gunbc.model.publication.release_identity(subject: r)))
       NarrowingProduced { population: ModelPopulation {
         stage: stage,
         members: kept,
         provenance: NarrowedFrom {
           parent_stage: parent.stage,
-          parent_members: map(parent.members, r => release_identity(subject: r)),
+          parent_members: map(parent.members, r => gunbc.model.publication.release_identity(subject: r)),
           rejected_count: length(parent.members) - length(kept),
         },
       } }
@@ -100,23 +94,23 @@ fn population_members_are_subset_of_parent(population: ModelPopulation) -> Bool 
     DiscoveredRoot { sources: _ } => true
     NarrowedFrom { parent_stage: _, parent_members: parents, rejected_count: _ } =>
       length(filter(population.members, r =>
-        !identity_in(roster: parents, candidate: release_identity(subject: r)))) == 0
+        !identity_in(roster: parents, candidate: gunbc.model.publication.release_identity(subject: r)))) == 0
   }
 }
 
-fn identity_in(roster: List<ReleaseIdentity>, candidate: ReleaseIdentity) -> Bool {
-  length(filter(roster, i => release_identity_equal(a: i, b: candidate))) > 0
+fn identity_in(roster: std.types.List<gunbc.model.publication.ReleaseIdentity>, candidate: gunbc.model.publication.ReleaseIdentity) -> Bool {
+  length(filter(roster, i => gunbc.model.publication.release_identity_equal(a: i, b: candidate))) > 0
 }
 
 type CompletenessQuestion
-  = CompleteForPublisher { publisher: NonEmptyStr }
+  = CompleteForPublisher { publisher: std.types.NonEmptyStr }
   | CompleteForOpenWeightUniverse
 
 type CompletenessVerdict
-  = CompletenessAnswerable { publisher: NonEmptyStr, member_count: Nat }
+  = CompletenessAnswerable { publisher: std.types.NonEmptyStr, member_count: std.nat.Nat }
   | CompletenessRefused { reason: String }
 
-fn publisher_completeness(population: ModelPopulation, publisher: NonEmptyStr) -> CompletenessVerdict {
+fn publisher_completeness(population: ModelPopulation, publisher: std.types.NonEmptyStr) -> CompletenessVerdict {
   match population.provenance {
     NarrowedFrom { parent_stage: p, rejected_count: _ } =>
       CompletenessRefused {
@@ -133,7 +127,7 @@ fn publisher_completeness(population: ModelPopulation, publisher: NonEmptyStr) -
         true => CompletenessAnswerable {
           publisher: publisher,
           member_count: length(filter(population.members, r =>
-            (release_identity(subject: r).publisher as String) == (publisher as String))),
+            (gunbc.model.publication.release_identity(subject: r).publisher as String) == (publisher as String))),
         }
         false => CompletenessRefused {
           reason: join([
@@ -169,7 +163,7 @@ fn completeness(population: ModelPopulation, question: CompletenessQuestion) -> 
 
 fn coverage_scope_fold<T>(
   coverage: CoverageScope,
-  publisher_catalog: fn(NonEmptyStr) -> T,
+  publisher_catalog: fn(std.types.NonEmptyStr) -> T,
   single_distributor: T,
   operator_roster: T,
 ) -> T {
@@ -180,7 +174,7 @@ fn coverage_scope_fold<T>(
   }
 }
 
-fn coverage_spans_publisher(coverage: CoverageScope, publisher: NonEmptyStr) -> Bool {
+fn coverage_spans_publisher(coverage: CoverageScope, publisher: std.types.NonEmptyStr) -> Bool {
   coverage_scope_fold(
     coverage: coverage,
     publisher_catalog: p => (p as String) == (publisher as String),

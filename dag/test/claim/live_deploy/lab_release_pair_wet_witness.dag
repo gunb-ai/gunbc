@@ -1,76 +1,62 @@
 module test.claim.live_deploy.lab_release_pair_wet_witness
 
-import std.types { String, NonEmptyStr, Bool, FilePath }
-import std.process { ExitSuccess }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.live_deploy.spec { OperatorAdmittedPair }
-import gunbc.live_deploy.desired { DesiredDeployment, srv1_lab_desired_deployment }
-import gunbc.live_deploy.release_locus { release_locus_sibling_tree_receipt_path }
-import gunbc.live_deploy.lab_release_pair {
-  lab_release_admit, LabMoveAdmitted, LabMoveRefused, LabReleaseMove,
-  lab_pair_advance, lab_pair_bootstrap, lab_pair_selected, lab_pair_ready, lab_pair_checkpoint,
-}
-import test.claim.live_deploy.release_pair_sibling_receipt_wet_witness {
-  isolated_instance, sh_ok, sh_text, make_executable, minted_body, sha256_first,
-}
 
 fn lab_fixture_move(root: String) -> Bool {
-  let lab = srv1_lab_desired_deployment()
-  let instance = isolated_instance(root: root)
-  let row = DesiredDeployment {
+  let lab = gunbc.live_deploy.desired.srv1_lab_desired_deployment()
+  let instance = test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.isolated_instance(root: root)
+  let row = gunbc.live_deploy.desired.DesiredDeployment {
     instance: instance, target: lab.target, names: lab.names, selected_identity: lab.selected_identity,
-    admitted_branch: "main" as NonEmptyStr, pair_delivery: OperatorAdmittedPair { base_root: root as NonEmptyStr },
+    admitted_branch: "main" as std.types.NonEmptyStr, pair_delivery: gunbc.live_deploy.spec.OperatorAdmittedPair { base_root: root as std.types.NonEmptyStr },
   }
-  let first = sh_text(script: "git -C \"$1/source\" rev-parse HEAD~1", arg: root)
-  let last = sh_text(script: "git -C \"$1/source\" rev-parse HEAD", arg: root)
+  let first = test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.sh_text(script: "git -C \"$1/source\" rev-parse HEAD~1", arg: root)
+  let last = test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.sh_text(script: "git -C \"$1/source\" rev-parse HEAD", arg: root)
   let a = join([root, "/releases/", first, "/gunbc"], "")
   let b = join([root, "/releases/", last, "/gunbc"], "")
-  let placed = make_executable(path: a) && make_executable(path: b)
-  let digest_a = sha256_first(path: a)
-  let digest_b = sha256_first(path: b)
-  let receipt = release_locus_sibling_tree_receipt_path(serve_binary: instance.serve_binary as String)
-  let seed = Filesystem.WriteCreateNew(path: receipt, content: minted_body(revision: first, digest: digest_a))
-  placed && seed.success && match lab_release_admit(
+  let placed = test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.make_executable(path: a) && test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.make_executable(path: b)
+  let digest_a = test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.sha256_first(path: a)
+  let digest_b = test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.sha256_first(path: b)
+  let receipt = gunbc.live_deploy.release_locus.release_locus_sibling_tree_receipt_path(serve_binary: instance.serve_binary as String)
+  let seed = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: receipt, content: test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.minted_body(revision: first, digest: digest_a))
+  placed && seed.success && match gunbc.live_deploy.lab_release_pair.lab_release_admit(
     row: row, revision: last, previous: first, digest: digest_b, previous_digest: digest_a,
   ) {
-    LabMoveRefused { reason: _ } => false
-    LabMoveAdmitted { move } => lab_fixture_replay(move: move)
+    gunbc.live_deploy.lab_release_pair.LabMoveRefused { reason: _ } => false
+    gunbc.live_deploy.lab_release_pair.LabMoveAdmitted { move } => lab_fixture_replay(move: move)
   }
 }
 
-fn lab_fixture_replay(move: LabReleaseMove) -> Bool {
+fn lab_fixture_replay(move: gunbc.live_deploy.lab_release_pair.LabReleaseMove) -> Bool {
   let marker = concat(move.after.locus, "/.gunbc-rollback")
   let root = move.row.instance.instance_root as String
-  let seeded = lab_pair_ready(target: move.before) && lab_pair_ready(target: move.after)
-    && lab_pair_bootstrap(move: move) == ExitSuccess && lab_pair_bootstrap(move: move) == ExitSuccess
-    && lab_pair_selected(row: move.row, target: move.before)
-    && !lab_pair_checkpoint(move: move, create: false)
-  let blocked = sh_ok(script: "ln -s /foreign \"$1/serving/current.next\"", arg: root)
-    && lab_pair_advance(move: move, rollback: false) != ExitSuccess
-    && lab_pair_selected(row: move.row, target: move.before)
-    && sh_ok(script: "test \"$(readlink \"$1/serving/current.next\")\" = /foreign && unlink \"$1/serving/current.next\"", arg: root)
-  let switched = lab_pair_advance(move: move, rollback: false) == ExitSuccess
-    && lab_pair_advance(move: move, rollback: false) == ExitSuccess
-    && lab_pair_selected(row: move.row, target: move.after)
-  let backup = Filesystem.Read(path: marker)
-  let refused = backup.success && Filesystem.Write(path: marker, content: "wrong predecessor").success
-    && lab_pair_advance(move: move, rollback: true) != ExitSuccess
-    && lab_pair_selected(row: move.row, target: move.after)
-  let restored = Filesystem.Write(path: marker, content: backup.content).success
-    && lab_pair_advance(move: move, rollback: true) == ExitSuccess
-    && lab_pair_advance(move: move, rollback: true) == ExitSuccess
-    && lab_pair_selected(row: move.row, target: move.before)
-  let dirty = Filesystem.WriteCreateNew(path: concat(move.after.source_root, "/stray.dag"), content: "untracked").success
-    && !lab_pair_ready(target: move.after)
+  let seeded = gunbc.live_deploy.lab_release_pair.lab_pair_ready(target: move.before) && gunbc.live_deploy.lab_release_pair.lab_pair_ready(target: move.after)
+    && gunbc.live_deploy.lab_release_pair.lab_pair_bootstrap(move: move) == std.process.ExitSuccess && gunbc.live_deploy.lab_release_pair.lab_pair_bootstrap(move: move) == std.process.ExitSuccess
+    && gunbc.live_deploy.lab_release_pair.lab_pair_selected(row: move.row, target: move.before)
+    && !gunbc.live_deploy.lab_release_pair.lab_pair_checkpoint(move: move, create: false)
+  let blocked = test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.sh_ok(script: "ln -s /foreign \"$1/serving/current.next\"", arg: root)
+    && gunbc.live_deploy.lab_release_pair.lab_pair_advance(move: move, rollback: false) != std.process.ExitSuccess
+    && gunbc.live_deploy.lab_release_pair.lab_pair_selected(row: move.row, target: move.before)
+    && test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.sh_ok(script: "test \"$(readlink \"$1/serving/current.next\")\" = /foreign && unlink \"$1/serving/current.next\"", arg: root)
+  let switched = gunbc.live_deploy.lab_release_pair.lab_pair_advance(move: move, rollback: false) == std.process.ExitSuccess
+    && gunbc.live_deploy.lab_release_pair.lab_pair_advance(move: move, rollback: false) == std.process.ExitSuccess
+    && gunbc.live_deploy.lab_release_pair.lab_pair_selected(row: move.row, target: move.after)
+  let backup = extdeps.filesystem.filesystem_io.Filesystem.Read(path: marker)
+  let refused = backup.success && extdeps.filesystem.filesystem_io.Filesystem.Write(path: marker, content: "wrong predecessor").success
+    && gunbc.live_deploy.lab_release_pair.lab_pair_advance(move: move, rollback: true) != std.process.ExitSuccess
+    && gunbc.live_deploy.lab_release_pair.lab_pair_selected(row: move.row, target: move.after)
+  let restored = extdeps.filesystem.filesystem_io.Filesystem.Write(path: marker, content: backup.content).success
+    && gunbc.live_deploy.lab_release_pair.lab_pair_advance(move: move, rollback: true) == std.process.ExitSuccess
+    && gunbc.live_deploy.lab_release_pair.lab_pair_advance(move: move, rollback: true) == std.process.ExitSuccess
+    && gunbc.live_deploy.lab_release_pair.lab_pair_selected(row: move.row, target: move.before)
+  let dirty = extdeps.filesystem.filesystem_io.Filesystem.WriteCreateNew(path: concat(move.after.source_root, "/stray.dag"), content: "untracked").success
+    && !gunbc.live_deploy.lab_release_pair.lab_pair_ready(target: move.after)
   seeded && blocked && switched && refused && restored && dirty
 }
 
 test fn a_fixed_install_becomes_a_pair_and_rolls_back_only_to_its_recorded_predecessor() -> Bool {
-  let tmp = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-lab-release-pair.XXXXXX")
+  let tmp = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc-lab-release-pair.XXXXXX")
   if !tmp.success || (tmp.path as String) == "" { false } else {
     let root = tmp.path as String
-    let made = sh_ok(script: join([
+    let made = test.claim.live_deploy.release_pair_sibling_receipt_wet_witness.sh_ok(script: join([
       "set -eu", "cd \"$1\"", "mkdir -p bin serving source", "git init -q -b main source",
       "git -C source config user.name lab", "git -C source config user.email lab@example.test",
       "for f in before after", "do", "echo \"$f\" > source/example", "git -C source add example",
@@ -79,7 +65,7 @@ test fn a_fixed_install_becomes_a_pair_and_rolls_back_only_to_its_recorded_prede
       "git clone --quiet --no-local source \"releases/$id/source\"", "done",
     ], "\n"), arg: root)
     let passed = made && lab_fixture_move(root: root)
-    let removed = shell.Remove.RecursiveForce(path: root as FilePath)
+    let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root as std.types.FilePath)
     passed && removed.success
   }
 }

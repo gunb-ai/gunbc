@@ -1,86 +1,33 @@
 module gunbc.roadmap.roadmap_operator_acceptance
 
-import std.types { String, NonEmptyStr, Bool, Int, List, EpochSecs }
-import std.algebra { trim }
-import std.nat { Nat, Zero }
-import std.checked_arithmetic { checked_int_to_nat }
-import std.integer { nat_to_int }
-import std.optional { Present, Absent, Optional }
-import std.content_hash { serialize_content_hash, Fnv1a64 }
-import std.decimal { decimal_digit_char }
-import extdeps.units.iso8601_calendar { Iso8601CivilDate, iso8601_civil_from_days, iso8601_floor_div, iso8601_seconds_per_day, iso8601_two_digits }
-import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_kv, json_string, json_array, json_object, serialize_json }
-import extdeps.languages.json.parse { parse_json_document, JsonDocumentParse, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text }
-import extdeps.github.pulls { PullRequestViewState, PullRequestViewOpen, PullRequestViewClosed, PullRequestViewMerged, PullRequestViewUnknown, github_pull_request_view_state_text }
-import gunbc.fabric.fabric_event_log { event_log_read_budget }
-import gunbc.roadmap.roadmap_model {
-  RoadmapNodeId, RoadmapAcceptanceEvent, RoadmapAcceptanceReceipt, RoadmapAcceptanceRevocationFacts,
-  AcceptanceHistoryReplayState, replay_acceptance_history, replay_acceptance_event, roadmap_criteria_digest,
-  roadmap_acceptance_line_of_receipt, roadmap_acceptance_line_acceptance_receipt,
-  roadmap_acceptance_line_revocation_facts,
-}
-import gunbc.roadmap.roadmap_status { TicketFields, RedControlExecuted, RedControlNotRun, HandbackDelivered, HandbackNotDelivered, red_control_evidence_is_valid_red, red_observation_holds, RedObservation }
-import std.types { CommitSha }
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapNodeStanding, NodeReadyForReview, RoadmapEventId, RoadmapEventEnvelope, RoadmapAcceptanceEventRow,
-  EventPrincipal, EventPrincipalAuthenticated,
-  roadmap_acceptance_event_rows, roadmap_event_identities, roadmap_event_tips,
-}
-import gunbc.roadmap.roadmap_event_carrier {
-  RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance, roadmap_events_read_all, roadmap_events_read,
-  RoadmapAllEventsRead, AllEventsRead, AllEventsReadRefused, EventsRead, EventsReadRefused,
-  EventAppended, EventAlreadyPresent, EventAppendRefused, CarrierClosed, CarrierSnapshotClose,
-  SnapshotNotOpened, SnapshotClosed, SnapshotCloseFailed,
-}
-import gunbc.roadmap.roadmap_issue_command { IssueCommandSubject, AcceptNode, issue_command_apply }
-import gunbc.roadmap.roadmap_dashboard_instance {
-  HostDashboardInstance, dashboard_instance_for_repo_root, DashboardInstanceLookup, DashboardInstanceResolved, DashboardInstanceRootUnknown,
-}
-import gunbc.roadmap.roadmap_event_log {
-  RoadmapEventEnvelope, roadmap_event_kind_word, roadmap_retired_identities_of, RoadmapRetiredIdentities,
-  RetiredIdentitiesLoaded, RetiredIdentitiesRefused, roadmap_acceptance_receipt_members,
-  event_member_string, event_member_object, event_member_nonempty, roadmap_acceptance_receipt_decode,
-  roadmap_red_control_read, RoadmapRedControlRead, RedControlReadValue, RedControlReadRefused,
-  roadmap_acceptance_revocation_disposition_decode, AcceptanceRevocationDisposition,
-  roadmap_acceptance_migration_identity, roadmap_acceptance_migration_event_identity,
-  roadmap_acceptance_migration_problems, roadmap_migration_retirement_identities,
-  roadmap_cutover_string_lists_agree, roadmap_event_identity_member,
-}
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapAcceptanceReceipt, AcceptanceRecorded, AcceptanceRevoked, minted_identities_contain, revocation_reopens_active_frontier }
-import gunbc.principal_projection { principal_ref_parse_label }
-import gunbc.roadmap.roadmap_acceptance_history_carrier {
-  RoadmapAcceptanceEventHistoryLoad, RoadmapAcceptanceEventHistoryLoaded, RoadmapAcceptanceEventHistoryLoadRefused,
-  RoadmapAcceptanceEventHistoryParse, RoadmapAcceptanceEventHistoryParsed, RoadmapAcceptanceEventHistoryParseRefused
-}
 
-fn roadmap_operator_acceptance_receipt_is_closable(receipt: RoadmapAcceptanceReceipt) -> Bool {
-  let red_ran = red_control_evidence_is_valid_red(e: receipt.red_control)
-  let handback_given = match receipt.handback { HandbackDelivered { first_artifact: _, further_artifacts: _ } => true  HandbackNotDelivered => false }
+fn roadmap_operator_acceptance_receipt_is_closable(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> Bool {
+  let red_ran = gunbc.roadmap.roadmap_status.red_control_evidence_is_valid_red(e: receipt.red_control)
+  let handback_given = match receipt.handback { gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: _, further_artifacts: _ } => true  gunbc.roadmap.roadmap_status.HandbackNotDelivered => false }
   red_ran && handback_given
 }
 
-fn roadmap_operator_acceptance_receipt_line(receipt: RoadmapAcceptanceReceipt) -> String {
+fn roadmap_operator_acceptance_receipt_line(receipt: gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt) -> String {
   if !roadmap_operator_acceptance_receipt_is_closable(receipt: receipt) { "" }
   else {
-    serialize_json(v: json_object([
-      json_kv("variant", json_string("acceptance_recorded")),
-      json_kv("receipt", json_object(roadmap_acceptance_receipt_members(r: receipt))),
+    extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object([
+      extdeps.languages.json.emit.json_kv("variant", extdeps.languages.json.emit.json_string("acceptance_recorded")),
+      extdeps.languages.json.emit.json_kv("receipt", extdeps.languages.json.emit.json_object(gunbc.roadmap.roadmap_event_log.roadmap_acceptance_receipt_members(r: receipt))),
     ]))
   }
 }
 
 type RoadmapAcceptanceLineParse
-  = AcceptanceLineParsed { line: RoadmapAcceptanceEvent }
-  | AcceptanceLineRefused { reason: NonEmptyStr }
+  = AcceptanceLineParsed { line: gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent }
+  | AcceptanceLineRefused { reason: std.types.NonEmptyStr }
 
 fn roadmap_operator_acceptance_line_parse(text: String) -> RoadmapAcceptanceLineParse {
-  match parse_json_document(s: text) {
-    JsonDocumentUnreadable { gap } => AcceptanceLineRefused { reason: join(["the line is not one JSON document: ", json_document_gap_text(gap: gap)]) }
-    JsonDocumentParsed { value: doc } =>
-      match event_member_string(doc: doc, key: "variant") {
-        Absent => AcceptanceLineRefused { reason: "an acceptance line names its variant" }
-        Present { value: word } =>
+  match extdeps.languages.json.parse.parse_json_document(s: text) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap } => AcceptanceLineRefused { reason: join(["the line is not one JSON document: ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)]) }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match gunbc.roadmap.roadmap_event_log.event_member_string(doc: doc, key: "variant") {
+        std.optional.Absent => AcceptanceLineRefused { reason: "an acceptance line names its variant" }
+        std.optional.Present { value: word } =>
           if (word as String) == "acceptance_recorded" { roadmap_operator_acceptance_recorded_line_parse(doc: doc) }
           else if (word as String) == "acceptance_revoked" { roadmap_operator_acceptance_revoked_line_parse(doc: doc) }
           else { AcceptanceLineRefused { reason: join(["the line's variant is neither of the two the operator law spells (acceptance_recorded, acceptance_revoked): ", word as String]) } }
@@ -88,25 +35,25 @@ fn roadmap_operator_acceptance_line_parse(text: String) -> RoadmapAcceptanceLine
   }
 }
 
-fn roadmap_operator_acceptance_recorded_line_parse(doc: JsonValue) -> RoadmapAcceptanceLineParse {
-  match event_member_object(doc: doc, key: "receipt") {
-    Absent => AcceptanceLineRefused { reason: "an acceptance line carries its receipt under \"receipt\"" }
-    Present { value: receipt } =>
-      match event_member_nonempty(doc: receipt, key: roadmap_event_identity_member) {
-        Absent => AcceptanceLineRefused { reason: "the receipt names no identity" }
-        Present { value: identity } =>
-          match event_member_object(doc: receipt, key: "red_control") {
-            Absent => AcceptanceLineRefused { reason: "the receipt names no red control" }
-            Present { value: red } =>
-              match event_member_string(doc: red, key: "variant") {
-                Absent => AcceptanceLineRefused { reason: "the red control names no variant" }
-                Present { value: red_variant } =>
-                  match roadmap_red_control_read(red: red, variant: red_variant) {
-                    RedControlReadRefused { detail: why } => AcceptanceLineRefused { reason: join(["the receipt's red control: ", why as String]) }
-                    RedControlReadValue { control: _ } =>
-                      match roadmap_acceptance_receipt_decode(identity: (identity as String) as MintedIdentity, doc: doc, key: "receipt") {
-                        Absent => AcceptanceLineRefused { reason: "the receipt does not spell a closable acceptance: its criteria digest, handback, accepted_by or accepted_on is missing, empty, or malformed" }
-                        Present { value: parsed } => AcceptanceLineParsed { line: AcceptanceRecorded { receipt: parsed } }
+fn roadmap_operator_acceptance_recorded_line_parse(doc: extdeps.languages.json.emit.JsonValue) -> RoadmapAcceptanceLineParse {
+  match gunbc.roadmap.roadmap_event_log.event_member_object(doc: doc, key: "receipt") {
+    std.optional.Absent => AcceptanceLineRefused { reason: "an acceptance line carries its receipt under \"receipt\"" }
+    std.optional.Present { value: receipt } =>
+      match gunbc.roadmap.roadmap_event_log.event_member_nonempty(doc: receipt, key: gunbc.roadmap.roadmap_event_log.roadmap_event_identity_member) {
+        std.optional.Absent => AcceptanceLineRefused { reason: "the receipt names no identity" }
+        std.optional.Present { value: identity } =>
+          match gunbc.roadmap.roadmap_event_log.event_member_object(doc: receipt, key: "red_control") {
+            std.optional.Absent => AcceptanceLineRefused { reason: "the receipt names no red control" }
+            std.optional.Present { value: red } =>
+              match gunbc.roadmap.roadmap_event_log.event_member_string(doc: red, key: "variant") {
+                std.optional.Absent => AcceptanceLineRefused { reason: "the red control names no variant" }
+                std.optional.Present { value: red_variant } =>
+                  match gunbc.roadmap.roadmap_event_log.roadmap_red_control_read(red: red, variant: red_variant) {
+                    gunbc.roadmap.roadmap_event_log.RedControlReadRefused { detail: why } => AcceptanceLineRefused { reason: join(["the receipt's red control: ", why as String]) }
+                    gunbc.roadmap.roadmap_event_log.RedControlReadValue { control: _ } =>
+                      match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_receipt_decode(identity: (identity as String) as gunbc.planning.piece.MintedIdentity, doc: doc, key: "receipt") {
+                        std.optional.Absent => AcceptanceLineRefused { reason: "the receipt does not spell a closable acceptance: its criteria digest, handback, accepted_by or accepted_on is missing, empty, or malformed" }
+                        std.optional.Present { value: parsed } => AcceptanceLineParsed { line: gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: parsed } }
                       }
                   }
               }
@@ -115,34 +62,34 @@ fn roadmap_operator_acceptance_recorded_line_parse(doc: JsonValue) -> RoadmapAcc
   }
 }
 
-fn roadmap_operator_acceptance_revoked_line_parse(doc: JsonValue) -> RoadmapAcceptanceLineParse {
-  match event_member_object(doc: doc, key: "exact_prior_receipt") {
-    Absent => AcceptanceLineRefused { reason: "a revocation line carries the receipt it revokes under \"exact_prior_receipt\"" }
-    Present { value: prior } =>
-      match event_member_nonempty(doc: prior, key: roadmap_event_identity_member) {
-        Absent => AcceptanceLineRefused { reason: "the revoked receipt names no identity" }
-        Present { value: identity } =>
-          match roadmap_acceptance_receipt_decode(identity: (identity as String) as MintedIdentity, doc: doc, key: "exact_prior_receipt") {
-            Absent => AcceptanceLineRefused { reason: "the revoked receipt does not spell a closable acceptance: its criteria digest, red control, handback, accepted_by or accepted_on is missing, empty, or malformed" }
-            Present { value: receipt } =>
-              match event_member_object(doc: doc, key: "disposition") {
-                Absent => AcceptanceLineRefused { reason: "a revocation line names the disposition that withdrew the acceptance" }
-                Present { value: disposition } =>
-                  match event_member_string(doc: disposition, key: "variant") {
-                    Absent => AcceptanceLineRefused { reason: "the disposition names no variant" }
-                    Present { value: word } =>
-                      match roadmap_acceptance_revocation_disposition_decode(word: word) {
-                        Absent => AcceptanceLineRefused { reason: join(["the disposition is not one of the standings the law spells: ", word]) }
-                        Present { value: disposition_value } =>
-                          match event_member_nonempty(doc: doc, key: "revoked_by") {
-                            Absent => AcceptanceLineRefused { reason: "a revocation line names who revoked it" }
-                            Present { value: revoked_by } =>
-                              match event_member_nonempty(doc: doc, key: "revoked_on") {
-                                Absent => AcceptanceLineRefused { reason: "a revocation line names the day it revoked" }
-                                Present { value: revoked_on } =>
-                                  match event_member_nonempty(doc: doc, key: "reason") {
-                                    Absent => AcceptanceLineRefused { reason: "a revocation line gives its reason" }
-                                    Present { value: reason } => AcceptanceLineParsed { line: AcceptanceRevoked {
+fn roadmap_operator_acceptance_revoked_line_parse(doc: extdeps.languages.json.emit.JsonValue) -> RoadmapAcceptanceLineParse {
+  match gunbc.roadmap.roadmap_event_log.event_member_object(doc: doc, key: "exact_prior_receipt") {
+    std.optional.Absent => AcceptanceLineRefused { reason: "a revocation line carries the receipt it revokes under \"exact_prior_receipt\"" }
+    std.optional.Present { value: prior } =>
+      match gunbc.roadmap.roadmap_event_log.event_member_nonempty(doc: prior, key: gunbc.roadmap.roadmap_event_log.roadmap_event_identity_member) {
+        std.optional.Absent => AcceptanceLineRefused { reason: "the revoked receipt names no identity" }
+        std.optional.Present { value: identity } =>
+          match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_receipt_decode(identity: (identity as String) as gunbc.planning.piece.MintedIdentity, doc: doc, key: "exact_prior_receipt") {
+            std.optional.Absent => AcceptanceLineRefused { reason: "the revoked receipt does not spell a closable acceptance: its criteria digest, red control, handback, accepted_by or accepted_on is missing, empty, or malformed" }
+            std.optional.Present { value: receipt } =>
+              match gunbc.roadmap.roadmap_event_log.event_member_object(doc: doc, key: "disposition") {
+                std.optional.Absent => AcceptanceLineRefused { reason: "a revocation line names the disposition that withdrew the acceptance" }
+                std.optional.Present { value: disposition } =>
+                  match gunbc.roadmap.roadmap_event_log.event_member_string(doc: disposition, key: "variant") {
+                    std.optional.Absent => AcceptanceLineRefused { reason: "the disposition names no variant" }
+                    std.optional.Present { value: word } =>
+                      match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_revocation_disposition_decode(word: word) {
+                        std.optional.Absent => AcceptanceLineRefused { reason: join(["the disposition is not one of the standings the law spells: ", word]) }
+                        std.optional.Present { value: disposition_value } =>
+                          match gunbc.roadmap.roadmap_event_log.event_member_nonempty(doc: doc, key: "revoked_by") {
+                            std.optional.Absent => AcceptanceLineRefused { reason: "a revocation line names who revoked it" }
+                            std.optional.Present { value: revoked_by } =>
+                              match gunbc.roadmap.roadmap_event_log.event_member_nonempty(doc: doc, key: "revoked_on") {
+                                std.optional.Absent => AcceptanceLineRefused { reason: "a revocation line names the day it revoked" }
+                                std.optional.Present { value: revoked_on } =>
+                                  match gunbc.roadmap.roadmap_event_log.event_member_nonempty(doc: doc, key: "reason") {
+                                    std.optional.Absent => AcceptanceLineRefused { reason: "a revocation line gives its reason" }
+                                    std.optional.Present { value: reason } => AcceptanceLineParsed { line: gunbc.roadmap.roadmap_model.AcceptanceRevoked {
                                       exact_prior_receipt: receipt,
                                       disposition: disposition_value,
                                       reason: reason,
@@ -161,228 +108,228 @@ fn roadmap_operator_acceptance_revoked_line_parse(doc: JsonValue) -> RoadmapAcce
 }
 
 type RoadmapOperatorAcceptanceHistory
-  = OperatorAcceptanceHistoryLoaded { events: List<RoadmapAcceptanceEvent>, replayed: AcceptanceHistoryReplayState, rows: List<RoadmapAcceptanceEventRow> }
-  | OperatorAcceptanceHistoryRefused { detail: NonEmptyStr }
+  = OperatorAcceptanceHistoryLoaded { events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>, replayed: gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState, rows: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapAcceptanceEventRow> }
+  | OperatorAcceptanceHistoryRefused { detail: std.types.NonEmptyStr }
 
-fn roadmap_operator_acceptance_history_of(envelopes: List<RoadmapEventEnvelope>) -> RoadmapOperatorAcceptanceHistory {
-  match roadmap_operator_acceptance_rows_of_nodes(nodes: roadmap_event_identities(envs: envelopes), envelopes: envelopes, acc: []) {
-    Absent => OperatorAcceptanceHistoryRefused { detail: "the event log's chains do not order" as NonEmptyStr }
-    Present { value: rows } => {
+fn roadmap_operator_acceptance_history_of(envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> RoadmapOperatorAcceptanceHistory {
+  match roadmap_operator_acceptance_rows_of_nodes(nodes: gunbc.roadmap.roadmap_event_log.roadmap_event_identities(envs: envelopes), envelopes: envelopes, acc: []) {
+    std.optional.Absent => OperatorAcceptanceHistoryRefused { detail: "the event log's chains do not order" as std.types.NonEmptyStr }
+    std.optional.Present { value: rows } => {
       let events = map(rows, r => r.line)
-      match replay_acceptance_history(events: events) {
-        Absent => OperatorAcceptanceHistoryRefused { detail: roadmap_operator_acceptance_replay_violation(events: events) }
-        Present { value: replayed } => OperatorAcceptanceHistoryLoaded { events: events, replayed: replayed, rows: rows }
+      match gunbc.roadmap.roadmap_model.replay_acceptance_history(events: events) {
+        std.optional.Absent => OperatorAcceptanceHistoryRefused { detail: roadmap_operator_acceptance_replay_violation(events: events) }
+        std.optional.Present { value: replayed } => OperatorAcceptanceHistoryLoaded { events: events, replayed: replayed, rows: rows }
       }
     }
   }
 }
 
 fn roadmap_operator_acceptance_rows_of_nodes(
-  nodes: List<MintedIdentity>,
-  envelopes: List<RoadmapEventEnvelope>,
-  acc: List<RoadmapAcceptanceEventRow>
-) -> List<RoadmapAcceptanceEventRow>? {
+  nodes: std.types.List<gunbc.planning.piece.MintedIdentity>,
+  envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>,
+  acc: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapAcceptanceEventRow>
+) -> std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapAcceptanceEventRow>? {
   match nodes.first() {
-    Absent => Present { value: acc }
-    Present { value: hd } =>
-      match roadmap_acceptance_event_rows(envs: filter(envelopes, e => e.event.identity == hd)) {
-        Absent => none
-        Present { value: rows } => roadmap_operator_acceptance_rows_of_nodes(nodes: nodes.skip(n: 1), envelopes: envelopes, acc: concat(acc, rows))
+    std.optional.Absent => std.optional.Present { value: acc }
+    std.optional.Present { value: hd } =>
+      match gunbc.roadmap.roadmap_event_log.roadmap_acceptance_event_rows(envs: filter(envelopes, e => e.event.identity == hd)) {
+        std.optional.Absent => none
+        std.optional.Present { value: rows } => roadmap_operator_acceptance_rows_of_nodes(nodes: nodes.skip(n: 1), envelopes: envelopes, acc: concat(acc, rows))
       }
   }
 }
 
-fn roadmap_all_events_after_snapshot_close(read: CarrierClosed<RoadmapAllEventsRead>) -> RoadmapAllEventsRead {
+fn roadmap_all_events_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.CarrierClosed<gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead>) -> gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead {
   match read.close {
-    SnapshotNotOpened => read.result
-    SnapshotClosed => read.result
-    SnapshotCloseFailed { worktree: _, exit_code: _, stderr: _ } => read.result
+    gunbc.roadmap.roadmap_event_carrier.SnapshotNotOpened => read.result
+    gunbc.roadmap.roadmap_event_carrier.SnapshotClosed => read.result
+    gunbc.roadmap.roadmap_event_carrier.SnapshotCloseFailed { worktree: _, exit_code: _, stderr: _ } => read.result
   }
 }
 
-fn roadmap_operator_acceptance_history_load(layout: RoadmapEventCarrierLayout) -> RoadmapAcceptanceEventHistoryLoad {
-  roadmap_operator_acceptance_history_of_read(read: roadmap_all_events_after_snapshot_close(read: roadmap_events_read_all(layout: layout)))
+fn roadmap_operator_acceptance_history_load(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad {
+  roadmap_operator_acceptance_history_of_read(read: roadmap_all_events_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all(layout: layout)))
 }
 
-fn roadmap_operator_acceptance_history_of_read(read: RoadmapAllEventsRead) -> RoadmapAcceptanceEventHistoryLoad {
+fn roadmap_operator_acceptance_history_of_read(read: gunbc.roadmap.roadmap_event_carrier.RoadmapAllEventsRead) -> gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad {
   match read {
-    AllEventsReadRefused { step, reason } =>
-      RoadmapAcceptanceEventHistoryLoadRefused { detail: join(["event log read refused at ", step, ": ", reason], "") as NonEmptyStr }
-    AllEventsRead { envelopes } => match roadmap_operator_acceptance_history_of(envelopes: envelopes) {
-      OperatorAcceptanceHistoryRefused { detail: d } => RoadmapAcceptanceEventHistoryLoadRefused { detail: d }
-      OperatorAcceptanceHistoryLoaded { events: events, replayed: _, rows: _ } => RoadmapAcceptanceEventHistoryLoaded { events: events }
+    gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason } =>
+      gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: join(["event log read refused at ", step, ": ", reason], "") as std.types.NonEmptyStr }
+    gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } => match roadmap_operator_acceptance_history_of(envelopes: envelopes) {
+      OperatorAcceptanceHistoryRefused { detail: d } => gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: d }
+      OperatorAcceptanceHistoryLoaded { events: events, replayed: _, rows: _ } => gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: events }
     }
   }
 }
 
 type RoadmapAcceptanceTailParse
-  = RoadmapAcceptanceTailOk { events: List<RoadmapAcceptanceEvent> }
-  | RoadmapAcceptanceTailBad { line_index: Nat, detail: NonEmptyStr }
+  = RoadmapAcceptanceTailOk { events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> }
+  | RoadmapAcceptanceTailBad { line_index: std.nat.Nat, detail: std.types.NonEmptyStr }
 
-fn roadmap_operator_acceptance_parse_tail(lines: List<String>) -> RoadmapAcceptanceTailParse {
+fn roadmap_operator_acceptance_parse_tail(lines: std.types.List<String>) -> RoadmapAcceptanceTailParse {
   fold(
     lines,
-    init: RoadmapAcceptanceTailOk { events: [] as List<RoadmapAcceptanceEvent> },
+    init: RoadmapAcceptanceTailOk { events: [] as std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent> },
     f: (acc, entry) => match acc {
       RoadmapAcceptanceTailBad { line_index: i, detail: d } => RoadmapAcceptanceTailBad { line_index: i, detail: d }
       RoadmapAcceptanceTailOk { events: got } =>
         match roadmap_operator_acceptance_line_parse(text: entry) {
-          AcceptanceLineRefused { reason: r } => RoadmapAcceptanceTailBad { line_index: match checked_int_to_nat(n: count(got)) { Present { value: k } => k Absent => Zero }, detail: r }
+          AcceptanceLineRefused { reason: r } => RoadmapAcceptanceTailBad { line_index: match std.checked_arithmetic.checked_int_to_nat(n: count(got)) { std.optional.Present { value: k } => k std.optional.Absent => std.nat.Zero }, detail: r }
           AcceptanceLineParsed { line: e } => RoadmapAcceptanceTailOk { events: concat(got, [e]) }
         }
     }
   )
 }
 
-fn parse_roadmap_acceptance_event_history_carrier(text: String) -> RoadmapAcceptanceEventHistoryParse {
-  match roadmap_operator_acceptance_parse_tail(lines: filter(map(split(s: text, delimiter: "\n"), l => trim(l)), l => l != "")) {
-    RoadmapAcceptanceTailOk { events: events } => RoadmapAcceptanceEventHistoryParsed { events: events }
+fn parse_roadmap_acceptance_event_history_carrier(text: String) -> gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryParse {
+  match roadmap_operator_acceptance_parse_tail(lines: filter(map(split(s: text, delimiter: "\n"), l => std.algebra.trim(l)), l => l != "")) {
+    RoadmapAcceptanceTailOk { events: events } => gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryParsed { events: events }
     RoadmapAcceptanceTailBad { line_index: i, detail: d } =>
-      RoadmapAcceptanceEventHistoryParseRefused { detail: join(["event line ", to_string(value: nat_to_int(n: i) + 1), ": ", d as String]) }
+      gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryParseRefused { detail: join(["event line ", to_string(value: std.integer.nat_to_int(n: i) + 1), ": ", d as String]) }
   }
 }
 
-fn load_roadmap_acceptance_event_history_from_carrier_text(text: String) -> RoadmapAcceptanceEventHistoryLoad {
+fn load_roadmap_acceptance_event_history_from_carrier_text(text: String) -> gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad {
   match parse_roadmap_acceptance_event_history_carrier(text: text) {
-    RoadmapAcceptanceEventHistoryParsed { events: events } =>
-      RoadmapAcceptanceEventHistoryLoaded { events: events }
-    RoadmapAcceptanceEventHistoryParseRefused { detail: detail } =>
-      RoadmapAcceptanceEventHistoryLoadRefused { detail: detail }
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryParsed { events: events } =>
+      gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: events }
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryParseRefused { detail: detail } =>
+      gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: detail }
   }
 }
 
-fn roadmap_operator_acceptance_replay_violation(events: List<RoadmapAcceptanceEvent>) -> String {
+fn roadmap_operator_acceptance_replay_violation(events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>) -> String {
   roadmap_operator_acceptance_replay_walk(events: events, acc: roadmap_operator_empty_replay_state(), named: "the start of the log")
 }
 
-fn roadmap_operator_empty_replay_state() -> AcceptanceHistoryReplayState {
-  AcceptanceHistoryReplayState { live: [], revoked: [], ever_recorded: [] }
+fn roadmap_operator_empty_replay_state() -> gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState {
+  gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState { live: [], revoked: [], ever_recorded: [] }
 }
 
 fn roadmap_operator_acceptance_replay_walk(
-  events: List<RoadmapAcceptanceEvent>,
-  acc: AcceptanceHistoryReplayState,
+  events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>,
+  acc: gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState,
   named: String
 ) -> String {
   match events.first() {
-    Absent => join(["the acceptance history replays; no event after ", named, " was refused"], "")
-    Present { value: hd } => match replay_acceptance_event(state: acc, event: hd) {
-      Present { value: next } => roadmap_operator_acceptance_replay_walk(events: events.skip(n: 1), acc: next, named: roadmap_operator_acceptance_event_name(event: hd))
-      Absent => roadmap_operator_acceptance_event_refusal(event: hd, state: acc)
+    std.optional.Absent => join(["the acceptance history replays; no event after ", named, " was refused"], "")
+    std.optional.Present { value: hd } => match gunbc.roadmap.roadmap_model.replay_acceptance_event(state: acc, event: hd) {
+      std.optional.Present { value: next } => roadmap_operator_acceptance_replay_walk(events: events.skip(n: 1), acc: next, named: roadmap_operator_acceptance_event_name(event: hd))
+      std.optional.Absent => roadmap_operator_acceptance_event_refusal(event: hd, state: acc)
     }
   }
 }
 
-fn roadmap_operator_acceptance_event_name(event: RoadmapAcceptanceEvent) -> String {
-  match roadmap_acceptance_line_acceptance_receipt(line: event) {
-    Present { value: r } => join(["the acceptance of node '", r.identity as String, "'"], "")
-    Absent => match roadmap_acceptance_line_revocation_facts(line: event) {
-      Present { value: f } => join(["the revocation of the acceptance of node '", f.receipt.identity as String, "'"], "")
-      Absent => "an event the acceptance line law does not recognise"
+fn roadmap_operator_acceptance_event_name(event: gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent) -> String {
+  match gunbc.roadmap.roadmap_model.roadmap_acceptance_line_acceptance_receipt(line: event) {
+    std.optional.Present { value: r } => join(["the acceptance of node '", r.identity as String, "'"], "")
+    std.optional.Absent => match gunbc.roadmap.roadmap_model.roadmap_acceptance_line_revocation_facts(line: event) {
+      std.optional.Present { value: f } => join(["the revocation of the acceptance of node '", f.receipt.identity as String, "'"], "")
+      std.optional.Absent => "an event the acceptance line law does not recognise"
     }
   }
 }
 
-fn roadmap_operator_acceptance_event_refusal(event: RoadmapAcceptanceEvent, state: AcceptanceHistoryReplayState) -> String {
-  match roadmap_acceptance_line_acceptance_receipt(line: event) {
-    Present { value: r } =>
+fn roadmap_operator_acceptance_event_refusal(event: gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent, state: gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState) -> String {
+  match gunbc.roadmap.roadmap_model.roadmap_acceptance_line_acceptance_receipt(line: event) {
+    std.optional.Present { value: r } =>
       if count(filter(state.live, x => x.identity == r.identity)) > 0 {
         join(["node '", r.identity as String, "' already holds a live acceptance; a second acceptance of the same node is refused"], "")
       } else {
         join(["the acceptance of node '", r.identity as String, "' is already recorded in this history"], "")
       }
-    Absent => match roadmap_acceptance_line_revocation_facts(line: event) {
-      Present { value: f } =>
+    std.optional.Absent => match gunbc.roadmap.roadmap_model.roadmap_acceptance_line_revocation_facts(line: event) {
+      std.optional.Present { value: f } =>
         join(["the revocation names no live acceptance of node '", f.receipt.identity as String, "' — a revocation withdraws an acceptance the log holds, or it is not written"], "")
-      Absent => "an event the acceptance line law does not recognise"
+      std.optional.Absent => "an event the acceptance line law does not recognise"
     }
   }
 }
 
 type OperatorPrRow {
   number: Int
-  state: PullRequestViewState?
-  merged_at: NonEmptyStr?
-  head_sha: NonEmptyStr?
+  state: extdeps.github.pulls.PullRequestViewState?
+  merged_at: std.types.NonEmptyStr?
+  head_sha: std.types.NonEmptyStr?
 }
 
 type OperatorPrReadback
-  = PrRoster { rows: List<OperatorPrRow> }
-  | PrReadbackUnavailable { cause: NonEmptyStr }
+  = PrRoster { rows: std.types.List<OperatorPrRow> }
+  | PrReadbackUnavailable { cause: std.types.NonEmptyStr }
 
 type OperatorCloseInputs {
-  node: RoadmapNodeId
-  identity: MintedIdentity
-  ticket: TicketFields
-  repo: NonEmptyStr
+  node: gunbc.roadmap.roadmap_model.RoadmapNodeId
+  identity: gunbc.planning.piece.MintedIdentity
+  ticket: gunbc.roadmap.roadmap_status.TicketFields
+  repo: std.types.NonEmptyStr
   pr_number: Int
-  accepted_by: NonEmptyStr
-  accepted_on: Iso8601CivilDate
-  witness_module: NonEmptyStr
-  witness_fn: NonEmptyStr
-  observation: RedObservation
-  first_artifact: NonEmptyStr
-  further_artifacts: List<NonEmptyStr>
-  at: EpochSecs
+  accepted_by: std.types.NonEmptyStr
+  accepted_on: extdeps.units.iso8601_calendar.Iso8601CivilDate
+  witness_module: std.types.NonEmptyStr
+  witness_fn: std.types.NonEmptyStr
+  observation: gunbc.roadmap.roadmap_status.RedObservation
+  first_artifact: std.types.NonEmptyStr
+  further_artifacts: std.types.List<std.types.NonEmptyStr>
+  at: std.types.EpochSecs
 }
 
 type OperatorCloseRefusal
-  = CloseUnknownNode { node: NonEmptyStr }
-  | CloseAlreadyClosed { node: NonEmptyStr }
-  | ClosePrNotForNode { pr_number: Int, expected: NonEmptyStr }
-  | CloseEvidenceMissing { field: NonEmptyStr }
-  | ClosePrUnreadable { cause: NonEmptyStr }
+  = CloseUnknownNode { node: std.types.NonEmptyStr }
+  | CloseAlreadyClosed { node: std.types.NonEmptyStr }
+  | ClosePrNotForNode { pr_number: Int, expected: std.types.NonEmptyStr }
+  | CloseEvidenceMissing { field: std.types.NonEmptyStr }
+  | ClosePrUnreadable { cause: std.types.NonEmptyStr }
   | ClosePrNotFound { pr_number: Int }
-  | ClosePrNotMerged { pr_number: Int, state: NonEmptyStr }
-  | CloseHistoryUnreadable { reason: NonEmptyStr }
-  | CloseInvalidHistory { detail: NonEmptyStr }
-  | CloseCapacityFull { budget: Nat }
+  | ClosePrNotMerged { pr_number: Int, state: std.types.NonEmptyStr }
+  | CloseHistoryUnreadable { reason: std.types.NonEmptyStr }
+  | CloseInvalidHistory { detail: std.types.NonEmptyStr }
+  | CloseCapacityFull { budget: std.nat.Nat }
   | CloseStaleHead
-  | CloseChainWriteRefused { step: NonEmptyStr, reason: NonEmptyStr }
+  | CloseChainWriteRefused { step: std.types.NonEmptyStr, reason: std.types.NonEmptyStr }
 
 type OperatorCloseWrite
-  = CloseWritten { event_id: RoadmapEventId }
-  | CloseAlreadyRecorded { event_id: RoadmapEventId }
+  = CloseWritten { event_id: gunbc.roadmap.roadmap_event_log.RoadmapEventId }
+  | CloseAlreadyRecorded { event_id: gunbc.roadmap.roadmap_event_log.RoadmapEventId }
   | CloseRefused { reason: OperatorCloseRefusal }
 
-type OperatorClosePrFacts { url: NonEmptyStr, merged_at: NonEmptyStr, head: NonEmptyStr }
+type OperatorClosePrFacts { url: std.types.NonEmptyStr, merged_at: std.types.NonEmptyStr, head: std.types.NonEmptyStr }
 
 fn roadmap_operator_close(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   inputs: OperatorCloseInputs,
   readback: OperatorPrReadback,
-  standing: RoadmapNodeStanding?
+  standing: gunbc.roadmap.roadmap_event_log.RoadmapNodeStanding?
 ) -> OperatorCloseWrite {
   match roadmap_operator_close_pr_gate(inputs: inputs, readback: readback) {
-    Present { value: refusal } => CloseRefused { reason: refusal }
-    Absent => match roadmap_operator_close_pr_facts(inputs: inputs, readback: readback) {
-      Absent => CloseRefused { reason: ClosePrNotFound { pr_number: inputs.pr_number } }
-      Present { value: facts } =>
+    std.optional.Present { value: refusal } => CloseRefused { reason: refusal }
+    std.optional.Absent => match roadmap_operator_close_pr_facts(inputs: inputs, readback: readback) {
+      std.optional.Absent => CloseRefused { reason: ClosePrNotFound { pr_number: inputs.pr_number } }
+      std.optional.Present { value: facts } =>
         match roadmap_operator_close_pr_binding(standing: standing, inputs: inputs) {
-          Present { value: refusal } => CloseRefused { reason: refusal }
-          Absent => {
-            let layout = roadmap_event_carrier_layout_for_instance(instance: instance)
-            match roadmap_all_events_after_snapshot_close(read: roadmap_events_read_all(layout: layout)) {
-              AllEventsReadRefused { step, reason } => CloseRefused {
-                reason: CloseHistoryUnreadable { reason: join(["event log read refused at ", step, ": ", reason], "") as NonEmptyStr } }
-              AllEventsRead { envelopes } =>
+          std.optional.Present { value: refusal } => CloseRefused { reason: refusal }
+          std.optional.Absent => {
+            let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
+            match roadmap_all_events_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all(layout: layout)) {
+              gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason } => CloseRefused {
+                reason: CloseHistoryUnreadable { reason: join(["event log read refused at ", step, ": ", reason], "") as std.types.NonEmptyStr } }
+              gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } =>
                 match roadmap_operator_acceptance_history_of(envelopes: envelopes) {
                   OperatorAcceptanceHistoryRefused { detail: d } => CloseRefused { reason: CloseInvalidHistory { detail: d } }
                   OperatorAcceptanceHistoryLoaded { events: events, replayed: replayed, rows: rows } =>
                     match roadmap_operator_close_existing(rows: rows, inputs: inputs, facts: facts) {
-                      Present { value: already } => already
-                      Absent =>
+                      std.optional.Present { value: already } => already
+                      std.optional.Absent =>
                         if roadmap_operator_node_has_live_receipt(replayed: replayed, identity: inputs.identity) {
-                          CloseRefused { reason: CloseAlreadyClosed { node: inputs.node as NonEmptyStr } }
+                          CloseRefused { reason: CloseAlreadyClosed { node: inputs.node as std.types.NonEmptyStr } }
                         } else {
                           match roadmap_operator_close_record(inputs: inputs) {
-                            Present { value: refusal } => CloseRefused { reason: refusal }
-                            Absent =>
-                              match replay_acceptance_history(events: concat(events, [roadmap_acceptance_line_of_receipt(receipt: roadmap_operator_close_receipt(inputs: inputs))])) {
-                                Absent => CloseRefused { reason: CloseInvalidHistory { detail: "the close would make the event log's history replay-invalid" as NonEmptyStr } }
-                                Present { value: _ } =>
+                            std.optional.Present { value: refusal } => CloseRefused { reason: refusal }
+                            std.optional.Absent =>
+                              match gunbc.roadmap.roadmap_model.replay_acceptance_history(events: concat(events, [gunbc.roadmap.roadmap_model.roadmap_acceptance_line_of_receipt(receipt: roadmap_operator_close_receipt(inputs: inputs))])) {
+                                std.optional.Absent => CloseRefused { reason: CloseInvalidHistory { detail: "the close would make the event log's history replay-invalid" as std.types.NonEmptyStr } }
+                                std.optional.Present { value: _ } =>
                                   if roadmap_operator_close_over_budget(rows: rows) {
-                                    CloseRefused { reason: CloseCapacityFull { budget: event_log_read_budget() } }
+                                    CloseRefused { reason: CloseCapacityFull { budget: gunbc.fabric.fabric_event_log.event_log_read_budget() } }
                                   } else {
                                     roadmap_operator_close_append(instance: instance, inputs: inputs, facts: facts)
                                   }
@@ -398,69 +345,69 @@ fn roadmap_operator_close(
   }
 }
 
-fn roadmap_operator_close_over_budget(rows: List<RoadmapAcceptanceEventRow>) -> Bool {
-  match checked_int_to_nat(n: count(rows) + 1) {
-    Absent => false
-    Present { value: n } => n > event_log_read_budget()
+fn roadmap_operator_close_over_budget(rows: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapAcceptanceEventRow>) -> Bool {
+  match std.checked_arithmetic.checked_int_to_nat(n: count(rows) + 1) {
+    std.optional.Absent => false
+    std.optional.Present { value: n } => n > gunbc.fabric.fabric_event_log.event_log_read_budget()
   }
 }
 
-fn roadmap_operator_pr_ref_matches(pr: NonEmptyStr, number: Int) -> Bool {
+fn roadmap_operator_pr_ref_matches(pr: std.types.NonEmptyStr, number: Int) -> Bool {
   match last(split(s: pr as String, delimiter: "#")) {
-    Absent => false
-    Present { value: tail } =>
+    std.optional.Absent => false
+    std.optional.Present { value: tail } =>
       match last(split(s: tail, delimiter: "/")) {
-        Absent => false
-        Present { value: seg } => seg == to_string(value: number)
+        std.optional.Absent => false
+        std.optional.Present { value: seg } => seg == to_string(value: number)
       }
   }
 }
 
 fn roadmap_operator_close_pr_binding(
-  standing: RoadmapNodeStanding?,
+  standing: gunbc.roadmap.roadmap_event_log.RoadmapNodeStanding?,
   inputs: OperatorCloseInputs
 ) -> OperatorCloseRefusal? {
   match standing {
-    Absent => Present { value: CloseUnknownNode { node: inputs.node as NonEmptyStr } }
-    Present { value: NodeReadyForReview { pr: pr, head: _ } } =>
+    std.optional.Absent => std.optional.Present { value: CloseUnknownNode { node: inputs.node as std.types.NonEmptyStr } }
+    std.optional.Present { value: gunbc.roadmap.roadmap_event_log.NodeReadyForReview { pr: pr, head: _ } } =>
       if roadmap_operator_pr_ref_matches(pr: pr, number: inputs.pr_number) { none }
-      else { Present { value: ClosePrNotForNode { pr_number: inputs.pr_number, expected: pr } } }
-    Present { value: _ } => Present { value: ClosePrNotForNode { pr_number: inputs.pr_number, expected: "no review standing (node is not ready for review)" as NonEmptyStr } }
+      else { std.optional.Present { value: ClosePrNotForNode { pr_number: inputs.pr_number, expected: pr } } }
+    std.optional.Present { value: _ } => std.optional.Present { value: ClosePrNotForNode { pr_number: inputs.pr_number, expected: "no review standing (node is not ready for review)" as std.types.NonEmptyStr } }
   }
 }
 
 fn roadmap_operator_close_pr_gate(inputs: OperatorCloseInputs, readback: OperatorPrReadback) -> OperatorCloseRefusal? {
   match readback {
-    PrReadbackUnavailable { cause: c } => Present { value: ClosePrUnreadable { cause: c } }
+    PrReadbackUnavailable { cause: c } => std.optional.Present { value: ClosePrUnreadable { cause: c } }
     PrRoster { rows: rows } =>
       match filter(rows, r => r.number == inputs.pr_number).first() {
-        Absent => Present { value: ClosePrNotFound { pr_number: inputs.pr_number } }
-        Present { value: row } => if roadmap_operator_pr_is_merged(row: row) { none } else { Present { value: ClosePrNotMerged { pr_number: inputs.pr_number, state: roadmap_operator_pr_state_text(row: row) } } }
+        std.optional.Absent => std.optional.Present { value: ClosePrNotFound { pr_number: inputs.pr_number } }
+        std.optional.Present { value: row } => if roadmap_operator_pr_is_merged(row: row) { none } else { std.optional.Present { value: ClosePrNotMerged { pr_number: inputs.pr_number, state: roadmap_operator_pr_state_text(row: row) } } }
       }
   }
 }
 
 fn roadmap_operator_pr_is_merged(row: OperatorPrRow) -> Bool {
   match row.state {
-    Absent => false
-    Present { value: PullRequestViewMerged } =>
+    std.optional.Absent => false
+    std.optional.Present { value: extdeps.github.pulls.PullRequestViewMerged } =>
       match row.merged_at {
-        Absent => false
-        Present { value: _ } => match row.head_sha { Absent => false Present { value: _ } => true }
+        std.optional.Absent => false
+        std.optional.Present { value: _ } => match row.head_sha { std.optional.Absent => false std.optional.Present { value: _ } => true }
       }
-    Present { value: PullRequestViewClosed } =>
+    std.optional.Present { value: extdeps.github.pulls.PullRequestViewClosed } =>
       match row.merged_at {
-        Absent => false
-        Present { value: _ } => match row.head_sha { Absent => false Present { value: _ } => true }
+        std.optional.Absent => false
+        std.optional.Present { value: _ } => match row.head_sha { std.optional.Absent => false std.optional.Present { value: _ } => true }
       }
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   }
 }
 
-fn roadmap_operator_pr_state_text(row: OperatorPrRow) -> NonEmptyStr {
+fn roadmap_operator_pr_state_text(row: OperatorPrRow) -> std.types.NonEmptyStr {
   match row.state {
-    Present { value: st } => github_pull_request_view_state_text(state: st)
-    Absent => "none" as NonEmptyStr
+    std.optional.Present { value: st } => extdeps.github.pulls.github_pull_request_view_state_text(state: st)
+    std.optional.Absent => "none" as std.types.NonEmptyStr
   }
 }
 
@@ -469,15 +416,15 @@ fn roadmap_operator_close_pr_facts(inputs: OperatorCloseInputs, readback: Operat
     PrReadbackUnavailable { cause: _ } => none
     PrRoster { rows: rows } =>
       match filter(rows, r => r.number == inputs.pr_number).first() {
-        Absent => none
-        Present { value: row } =>
+        std.optional.Absent => none
+        std.optional.Present { value: row } =>
           match row.merged_at {
-            Absent => none
-            Present { value: m } =>
+            std.optional.Absent => none
+            std.optional.Present { value: m } =>
               match row.head_sha {
-                Absent => none
-                Present { value: h } => Present { value: OperatorClosePrFacts {
-                  url: join(["https://github.com/", inputs.repo as String, "/pull/", to_string(value: inputs.pr_number)], "") as NonEmptyStr,
+                std.optional.Absent => none
+                std.optional.Present { value: h } => std.optional.Present { value: OperatorClosePrFacts {
+                  url: join(["https://github.com/", inputs.repo as String, "/pull/", to_string(value: inputs.pr_number)], "") as std.types.NonEmptyStr,
                   merged_at: m,
                   head: h,
                 } }
@@ -487,57 +434,57 @@ fn roadmap_operator_close_pr_facts(inputs: OperatorCloseInputs, readback: Operat
   }
 }
 
-fn roadmap_operator_node_has_live_receipt(replayed: AcceptanceHistoryReplayState, identity: MintedIdentity) -> Bool {
+fn roadmap_operator_node_has_live_receipt(replayed: gunbc.roadmap.roadmap_model.AcceptanceHistoryReplayState, identity: gunbc.planning.piece.MintedIdentity) -> Bool {
   count(filter(replayed.live, r => r.identity == identity)) > 0
 }
 
-fn roadmap_operator_close_receipt(inputs: OperatorCloseInputs) -> RoadmapAcceptanceReceipt {
-  RoadmapAcceptanceReceipt {
+fn roadmap_operator_close_receipt(inputs: OperatorCloseInputs) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
     identity: inputs.identity,
-    criteria_digest: roadmap_criteria_digest(t: inputs.ticket),
-    red_control: RedControlExecuted { witness_module: inputs.witness_module, witness_fn: inputs.witness_fn, executed_on: roadmap_operator_render_civil_date(date: inputs.accepted_on), observation: inputs.observation },
-    handback: HandbackDelivered { first_artifact: inputs.first_artifact, further_artifacts: inputs.further_artifacts },
+    criteria_digest: gunbc.roadmap.roadmap_model.roadmap_criteria_digest(t: inputs.ticket),
+    red_control: gunbc.roadmap.roadmap_status.RedControlExecuted { witness_module: inputs.witness_module, witness_fn: inputs.witness_fn, executed_on: roadmap_operator_render_civil_date(date: inputs.accepted_on), observation: inputs.observation },
+    handback: gunbc.roadmap.roadmap_status.HandbackDelivered { first_artifact: inputs.first_artifact, further_artifacts: inputs.further_artifacts },
     accepted_by: inputs.accepted_by,
     accepted_on: roadmap_operator_render_civil_date(date: inputs.accepted_on),
   }
 }
 
 fn roadmap_operator_close_record(inputs: OperatorCloseInputs) -> OperatorCloseRefusal? {
-  if !red_observation_holds(o: inputs.observation) { Present { value: CloseEvidenceMissing { field: "red observation (well-formed commits: where the witness failed, where it passed, and for a probe its red_base and red-control/<row-id> ref)" as NonEmptyStr } } }
-  else if roadmap_operator_acceptance_receipt_line(receipt: roadmap_operator_close_receipt(inputs: inputs)) == "" { Present { value: CloseEvidenceMissing { field: "red_control/handback" as NonEmptyStr } } } else { none }
+  if !gunbc.roadmap.roadmap_status.red_observation_holds(o: inputs.observation) { std.optional.Present { value: CloseEvidenceMissing { field: "red observation (well-formed commits: where the witness failed, where it passed, and for a probe its red_base and red-control/<row-id> ref)" as std.types.NonEmptyStr } } }
+  else if roadmap_operator_acceptance_receipt_line(receipt: roadmap_operator_close_receipt(inputs: inputs)) == "" { std.optional.Present { value: CloseEvidenceMissing { field: "red_control/handback" as std.types.NonEmptyStr } } } else { none }
 }
 
 fn roadmap_operator_close_existing(
-  rows: List<RoadmapAcceptanceEventRow>,
+  rows: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapAcceptanceEventRow>,
   inputs: OperatorCloseInputs,
   facts: OperatorClosePrFacts
 ) -> OperatorCloseWrite? {
   match roadmap_operator_close_matching_row(rows: rows, inputs: inputs, facts: facts) {
-    Absent => none
-    Present { value: row } => Present { value: CloseAlreadyRecorded { event_id: row.id } }
+    std.optional.Absent => none
+    std.optional.Present { value: row } => std.optional.Present { value: CloseAlreadyRecorded { event_id: row.id } }
   }
 }
 
 fn roadmap_operator_close_matching_row(
-  rows: List<RoadmapAcceptanceEventRow>,
+  rows: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapAcceptanceEventRow>,
   inputs: OperatorCloseInputs,
   facts: OperatorClosePrFacts
-) -> RoadmapAcceptanceEventRow? {
+) -> gunbc.roadmap.roadmap_event_log.RoadmapAcceptanceEventRow? {
   match rows.first() {
-    Absent => none
-    Present { value: hd } =>
+    std.optional.Absent => none
+    std.optional.Present { value: hd } =>
       if roadmap_operator_close_row_is_this_close(row: hd, inputs: inputs, facts: facts) {
-        Present { value: hd }
+        std.optional.Present { value: hd }
       } else {
         roadmap_operator_close_matching_row(rows: rows.skip(n: 1), inputs: inputs, facts: facts)
       }
   }
 }
 
-fn roadmap_operator_close_row_is_this_close(row: RoadmapAcceptanceEventRow, inputs: OperatorCloseInputs, facts: OperatorClosePrFacts) -> Bool {
-  match roadmap_acceptance_line_acceptance_receipt(line: row.line) {
-    Absent => false
-    Present { value: receipt } =>
+fn roadmap_operator_close_row_is_this_close(row: gunbc.roadmap.roadmap_event_log.RoadmapAcceptanceEventRow, inputs: OperatorCloseInputs, facts: OperatorClosePrFacts) -> Bool {
+  match gunbc.roadmap.roadmap_model.roadmap_acceptance_line_acceptance_receipt(line: row.line) {
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } =>
       receipt.identity == inputs.identity
         && roadmap_operator_acceptance_receipt_line(receipt: receipt) == roadmap_operator_acceptance_receipt_line(receipt: roadmap_operator_close_receipt(inputs: inputs))
         && row.pr_url == (facts.url as String)
@@ -547,40 +494,40 @@ fn roadmap_operator_close_row_is_this_close(row: RoadmapAcceptanceEventRow, inpu
 }
 
 fn roadmap_operator_close_append(
-  instance: HostDashboardInstance,
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance,
   inputs: OperatorCloseInputs,
   facts: OperatorClosePrFacts
 ) -> OperatorCloseWrite {
-  match principal_ref_parse_label(s: inputs.accepted_by as String) {
-    Absent => CloseRefused { reason: CloseEvidenceMissing { field: "accepted_by (not an authenticated principal spelling)" as NonEmptyStr } }
-    Present { value: author_ref } => {
-      let layout = roadmap_event_carrier_layout_for_instance(instance: instance)
+  match gunbc.principal_projection.principal_ref_parse_label(s: inputs.accepted_by as String) {
+    std.optional.Absent => CloseRefused { reason: CloseEvidenceMissing { field: "accepted_by (not an authenticated principal spelling)" as std.types.NonEmptyStr } }
+    std.optional.Present { value: author_ref } => {
+      let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
       match roadmap_operator_acceptance_tip(layout: layout, identity: inputs.identity) {
         CloseTipRefused { reason: r } => CloseRefused { reason: CloseHistoryUnreadable { reason: r } }
-        CloseTipUnordered => CloseRefused { reason: CloseHistoryUnreadable { reason: "the node's lane has more than one tip, so nothing may be hung on it" as NonEmptyStr } }
+        CloseTipUnordered => CloseRefused { reason: CloseHistoryUnreadable { reason: "the node's lane has more than one tip, so nothing may be hung on it" as std.types.NonEmptyStr } }
         CloseTipAt { expected: expected } => {
-          let applied = issue_command_apply(
+          let applied = gunbc.roadmap.roadmap_issue_command.issue_command_apply(
             layout: layout,
-            command: AcceptNode {
-              subject: IssueCommandSubject {
+            command: gunbc.roadmap.roadmap_issue_command.AcceptNode {
+              subject: gunbc.roadmap.roadmap_issue_command.IssueCommandSubject {
                 identity: inputs.identity,
-                author: EventPrincipalAuthenticated { ref: author_ref },
-                operation: inputs.identity as NonEmptyStr,
+                author: gunbc.roadmap.roadmap_event_log.EventPrincipalAuthenticated { ref: author_ref },
+                operation: inputs.identity as std.types.NonEmptyStr,
                 expected: expected,
               },
               receipt: roadmap_operator_close_receipt(inputs: inputs),
               evidence: EarnedByPullRequest {
-                pr_url: facts.url as String as NonEmptyStr,
-                merged_at: facts.merged_at as String as NonEmptyStr,
-                head_sha: facts.head as String as NonEmptyStr,
+                pr_url: facts.url as String as std.types.NonEmptyStr,
+                merged_at: facts.merged_at as String as std.types.NonEmptyStr,
+                head_sha: facts.head as String as std.types.NonEmptyStr,
               },
             },
             recorded_at: roadmap_operator_render_civil_date(date: roadmap_operator_date_from_epoch_secs(secs: inputs.at)))
           match applied.result {
-            EventAppended { id, published_as: _ } => CloseWritten { event_id: id }
-            EventAlreadyPresent { id } => CloseAlreadyRecorded { event_id: id }
-            EventAppendRefused { id: _, step, reason } => CloseRefused {
-              reason: CloseChainWriteRefused { step: step as NonEmptyStr, reason: reason as NonEmptyStr } }
+            gunbc.roadmap.roadmap_event_carrier.EventAppended { id, published_as: _ } => CloseWritten { event_id: id }
+            gunbc.roadmap.roadmap_event_carrier.EventAlreadyPresent { id } => CloseAlreadyRecorded { event_id: id }
+            gunbc.roadmap.roadmap_event_carrier.EventAppendRefused { id: _, step, reason } => CloseRefused {
+              reason: CloseChainWriteRefused { step: step as std.types.NonEmptyStr, reason: reason as std.types.NonEmptyStr } }
           }
         }
       }
@@ -589,26 +536,26 @@ fn roadmap_operator_close_append(
 }
 
 type RoadmapCloseTip
-  = CloseTipAt { expected: RoadmapEventId? }
+  = CloseTipAt { expected: gunbc.roadmap.roadmap_event_log.RoadmapEventId? }
   | CloseTipUnordered
-  | CloseTipRefused { reason: NonEmptyStr }
+  | CloseTipRefused { reason: std.types.NonEmptyStr }
 
-fn roadmap_operator_acceptance_tip(layout: RoadmapEventCarrierLayout, identity: MintedIdentity) -> RoadmapCloseTip {
-  let read = roadmap_events_read(layout: layout, identity: identity)
+fn roadmap_operator_acceptance_tip(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, identity: gunbc.planning.piece.MintedIdentity) -> RoadmapCloseTip {
+  let read = gunbc.roadmap.roadmap_event_carrier.roadmap_events_read(layout: layout, identity: identity)
   match read.result {
-    EventsReadRefused { identity: _, step, reason } => CloseTipRefused { reason: join([step, ": ", reason], "") as NonEmptyStr }
-    EventsRead { identity: _, envelopes: envs } =>
-      roadmap_operator_close_tip_of(tips: roadmap_event_tips(envs: envs))
+    gunbc.roadmap.roadmap_event_carrier.EventsReadRefused { identity: _, step, reason } => CloseTipRefused { reason: join([step, ": ", reason], "") as std.types.NonEmptyStr }
+    gunbc.roadmap.roadmap_event_carrier.EventsRead { identity: _, envelopes: envs } =>
+      roadmap_operator_close_tip_of(tips: gunbc.roadmap.roadmap_event_log.roadmap_event_tips(envs: envs))
   }
 }
 
-fn roadmap_operator_close_tip_of(tips: List<RoadmapEventEnvelope>) -> RoadmapCloseTip {
+fn roadmap_operator_close_tip_of(tips: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>) -> RoadmapCloseTip {
   if count(tips) > 1 {
     CloseTipUnordered
   } else {
     match tips.first() {
-      Absent => CloseTipAt { expected: none }
-      Present { value: only } => CloseTipAt { expected: Present { value: only.id } }
+      std.optional.Absent => CloseTipAt { expected: none }
+      std.optional.Present { value: only } => CloseTipAt { expected: std.optional.Present { value: only.id } }
     }
   }
 }
@@ -616,67 +563,67 @@ fn roadmap_operator_close_tip_of(tips: List<RoadmapEventEnvelope>) -> RoadmapClo
 type OperatorNodeClosedStatus
   = AcceptanceFound
   | AcceptanceAbsent
-  | ClosedStatusUnreadable { reason: NonEmptyStr }
+  | ClosedStatusUnreadable { reason: std.types.NonEmptyStr }
 
-fn roadmap_operator_node_closed(identity: MintedIdentity, history: RoadmapAcceptanceEventHistoryLoad) -> OperatorNodeClosedStatus {
+fn roadmap_operator_node_closed(identity: gunbc.planning.piece.MintedIdentity, history: gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad) -> OperatorNodeClosedStatus {
   match history {
-    RoadmapAcceptanceEventHistoryLoadRefused { detail: d } => ClosedStatusUnreadable { reason: d as NonEmptyStr }
-    RoadmapAcceptanceEventHistoryLoaded { events: events } =>
-      match replay_acceptance_history(events: events) {
-        Absent => ClosedStatusUnreadable { reason: "acceptance history does not replay" as NonEmptyStr }
-        Present { value: state } => if roadmap_operator_node_has_live_receipt(replayed: state, identity: identity) { AcceptanceFound } else { AcceptanceAbsent }
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoadRefused { detail: d } => ClosedStatusUnreadable { reason: d as std.types.NonEmptyStr }
+    gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoaded { events: events } =>
+      match gunbc.roadmap.roadmap_model.replay_acceptance_history(events: events) {
+        std.optional.Absent => ClosedStatusUnreadable { reason: "acceptance history does not replay" as std.types.NonEmptyStr }
+        std.optional.Present { value: state } => if roadmap_operator_node_has_live_receipt(replayed: state, identity: identity) { AcceptanceFound } else { AcceptanceAbsent }
       }
   }
 }
 
-fn roadmap_operator_close_history(layout: RoadmapEventCarrierLayout) -> RoadmapAcceptanceEventHistoryLoad {
+fn roadmap_operator_close_history(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout) -> gunbc.roadmap.roadmap_acceptance_history_carrier.RoadmapAcceptanceEventHistoryLoad {
   roadmap_operator_acceptance_history_load(layout: layout)
 }
 
-fn roadmap_operator_date_from_epoch_secs(secs: EpochSecs) -> Iso8601CivilDate {
-  iso8601_civil_from_days(days: iso8601_floor_div(a: secs, b: iso8601_seconds_per_day()))
+fn roadmap_operator_date_from_epoch_secs(secs: std.types.EpochSecs) -> extdeps.units.iso8601_calendar.Iso8601CivilDate {
+  extdeps.units.iso8601_calendar.iso8601_civil_from_days(days: extdeps.units.iso8601_calendar.iso8601_floor_div(a: secs, b: extdeps.units.iso8601_calendar.iso8601_seconds_per_day()))
 }
 
-fn roadmap_operator_render_civil_date(date: Iso8601CivilDate) -> NonEmptyStr {
-  join([to_string(value: date.year), "-", iso8601_two_digits(n: date.month), "-", iso8601_two_digits(n: date.day)], "") as NonEmptyStr
+fn roadmap_operator_render_civil_date(date: extdeps.units.iso8601_calendar.Iso8601CivilDate) -> std.types.NonEmptyStr {
+  join([to_string(value: date.year), "-", extdeps.units.iso8601_calendar.iso8601_two_digits(n: date.month), "-", extdeps.units.iso8601_calendar.iso8601_two_digits(n: date.day)], "") as std.types.NonEmptyStr
 }
 
 type RoadmapMigrationRefusal
   = InstanceUnregistered { repo_root: String }
   | LogReadRefused { step: String, reason: String }
-  | LogDoesNotReplay { detail: NonEmptyStr }
-  | ManifestLineInvalid { line_index: Nat, detail: NonEmptyStr }
-  | RetiredLaneUnorderable { detail: NonEmptyStr }
+  | LogDoesNotReplay { detail: std.types.NonEmptyStr }
+  | ManifestLineInvalid { line_index: std.nat.Nat, detail: std.types.NonEmptyStr }
+  | RetiredLaneUnorderable { detail: std.types.NonEmptyStr }
   | ManifestDisagrees {
-      wanted: Int, held: Int, problems: List<String>, event_lines: List<String>
+      wanted: Int, held: Int, problems: std.types.List<String>, event_lines: std.types.List<String>
     }
 
 type RoadmapAcceptanceMigrationOutcome
   = MigrationVerified {
       manifest_events: Int, accepted_events: Int, revoked_events: Int,
-      retired_named: Int, held_events: Int, event_lines: List<String>
+      retired_named: Int, held_events: Int, event_lines: std.types.List<String>
     }
   | MigrationRefused { cause: RoadmapMigrationRefusal }
 
 fn roadmap_acceptance_migration_verify(
   repo_root: String, expected_manifest: String, retired_roster: String
 ) -> RoadmapAcceptanceMigrationOutcome {
-  match dashboard_instance_for_repo_root(repo_root: repo_root) {
-    DashboardInstanceRootUnknown { repo_root: r } =>
+  match gunbc.roadmap.roadmap_dashboard_instance.dashboard_instance_for_repo_root(repo_root: repo_root) {
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceRootUnknown { repo_root: r } =>
       MigrationRefused { cause: InstanceUnregistered { repo_root: r } }
-    DashboardInstanceResolved { instance } => roadmap_acceptance_migration_verify_instance(
+    gunbc.roadmap.roadmap_dashboard_instance.DashboardInstanceResolved { instance } => roadmap_acceptance_migration_verify_instance(
       instance: instance, expected_manifest: expected_manifest, retired_roster: retired_roster)
   }
 }
 
 fn roadmap_acceptance_migration_verify_instance(
-  instance: HostDashboardInstance, expected_manifest: String, retired_roster: String
+  instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, expected_manifest: String, retired_roster: String
 ) -> RoadmapAcceptanceMigrationOutcome {
-  let layout = roadmap_event_carrier_layout_for_instance(instance: instance)
-  match roadmap_all_events_after_snapshot_close(read: roadmap_events_read_all(layout: layout)) {
-    AllEventsReadRefused { step, reason } =>
+  let layout = gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)
+  match roadmap_all_events_after_snapshot_close(read: gunbc.roadmap.roadmap_event_carrier.roadmap_events_read_all(layout: layout)) {
+    gunbc.roadmap.roadmap_event_carrier.AllEventsReadRefused { step, reason } =>
       MigrationRefused { cause: LogReadRefused { step: step, reason: reason } }
-    AllEventsRead { envelopes } =>
+    gunbc.roadmap.roadmap_event_carrier.AllEventsRead { envelopes } =>
       match roadmap_operator_acceptance_history_of(envelopes: envelopes) {
         OperatorAcceptanceHistoryRefused { detail: d } =>
           MigrationRefused { cause: LogDoesNotReplay { detail: d } }
@@ -686,10 +633,10 @@ fn roadmap_acceptance_migration_verify_instance(
             RoadmapAcceptanceTailBad { line_index: i, detail: d } =>
               MigrationRefused { cause: ManifestLineInvalid { line_index: i, detail: d } }
             RoadmapAcceptanceTailOk { events: wanted } =>
-              match roadmap_retired_identities_of(envs: envelopes) {
-                RetiredIdentitiesRefused { detail: d } =>
+              match gunbc.roadmap.roadmap_event_log.roadmap_retired_identities_of(envs: envelopes) {
+                gunbc.roadmap.roadmap_event_log.RetiredIdentitiesRefused { detail: d } =>
                   MigrationRefused { cause: RetiredLaneUnorderable { detail: d } }
-                RetiredIdentitiesLoaded { identities: retired } =>
+                gunbc.roadmap.roadmap_event_log.RetiredIdentitiesLoaded { identities: retired } =>
                   roadmap_acceptance_migration_verdict(
                     wanted: wanted, log_events: log_events, envelopes: envelopes,
                     layout: layout, retired: retired, retired_roster: retired_roster)
@@ -699,18 +646,18 @@ fn roadmap_acceptance_migration_verify_instance(
   }
 }
 
-fn roadmap_migration_roster_refusals(supplied: List<String>, model_roster: List<String>) -> List<String> {
-  let blank = count(filter(supplied, n => trim(n) == ""))
+fn roadmap_migration_roster_refusals(supplied: std.types.List<String>, model_roster: std.types.List<String>) -> std.types.List<String> {
+  let blank = count(filter(supplied, n => std.algebra.trim(n) == ""))
   if blank > 0 {
     [join(["the supplied retired roster holds ", to_string(value: blank), " empty of ",
       to_string(value: count(supplied)), " comma-separated entries — a blank name is not a roster entry, and ",
       "dropping it would let \"a,,b\" stand for \"a,b\""], "")]
-  } else if roadmap_cutover_string_lists_agree(left: supplied, right: model_roster) {
-    [] as List<String>
+  } else if gunbc.roadmap.roadmap_event_log.roadmap_cutover_string_lists_agree(left: supplied, right: model_roster) {
+    [] as std.types.List<String>
   } else {
     let omitted = filter(model_roster, n => !any(supplied, s => s == n))
     let added = filter(supplied, s => !any(model_roster, n => n == s))
-    let duplicated = fold(supplied, init: [] as List<String>,
+    let duplicated = fold(supplied, init: [] as std.types.List<String>,
       f: (acc, s) => if any(acc, a => a == s) { acc }
         else if count(filter(supplied, o => o == s)) > 1 { concat(acc, [s]) } else { acc })
     let offenders = concat(
@@ -731,32 +678,32 @@ fn roadmap_migration_roster_refusals(supplied: List<String>, model_roster: List<
 }
 
 fn roadmap_acceptance_migration_verdict(
-  wanted: List<RoadmapAcceptanceEvent>, log_events: List<RoadmapAcceptanceEvent>,
-  envelopes: List<RoadmapEventEnvelope>, layout: RoadmapEventCarrierLayout,
-  retired: List<MintedIdentity>, retired_roster: String
+  wanted: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>, log_events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>,
+  envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout,
+  retired: std.types.List<gunbc.planning.piece.MintedIdentity>, retired_roster: String
 ) -> RoadmapAcceptanceMigrationOutcome {
   let history = roadmap_operator_close_history(layout: layout)
   roadmap_acceptance_migration_decide(
     wanted: wanted, log_events: log_events, envelopes: envelopes,
     closed_identities: map(
       filter(log_events, e =>
-        roadmap_operator_node_closed(identity: roadmap_acceptance_migration_event_identity(e: e), history: history) == AcceptanceFound),
-      e => roadmap_acceptance_migration_event_identity(e: e)),
+        roadmap_operator_node_closed(identity: gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_event_identity(e: e), history: history) == AcceptanceFound),
+      e => gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_event_identity(e: e)),
     retired: retired, retired_roster: retired_roster)
 }
 
 fn roadmap_acceptance_migration_decide(
-  wanted: List<RoadmapAcceptanceEvent>, log_events: List<RoadmapAcceptanceEvent>,
-  envelopes: List<RoadmapEventEnvelope>, closed_identities: List<MintedIdentity>,
-  retired: List<MintedIdentity>, retired_roster: String
+  wanted: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>, log_events: std.types.List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceEvent>,
+  envelopes: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, closed_identities: std.types.List<gunbc.planning.piece.MintedIdentity>,
+  retired: std.types.List<gunbc.planning.piece.MintedIdentity>, retired_roster: String
 ) -> RoadmapAcceptanceMigrationOutcome {
-  let held_ids = map(log_events, e => roadmap_acceptance_migration_identity(e: e))
+  let held_ids = map(log_events, e => gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_identity(e: e))
   let supplied_roster = split(s: retired_roster, delimiter: ",")
-  let model_roster = roadmap_migration_retirement_identities()
+  let model_roster = gunbc.roadmap.roadmap_event_log.roadmap_migration_retirement_identities()
   let roster_refusals = roadmap_migration_roster_refusals(supplied: supplied_roster, model_roster: map(model_roster, n => n as String))
   let not_retired = filter(
-    model_roster, n => !minted_identities_contain(identities: retired, identity: n))
-  let problems = concat(roster_refusals, roadmap_acceptance_migration_problems(
+    model_roster, n => !gunbc.roadmap.roadmap_model.minted_identities_contain(identities: retired, identity: n))
+  let problems = concat(roster_refusals, gunbc.roadmap.roadmap_event_log.roadmap_acceptance_migration_problems(
     wanted: wanted, held: log_events, closed_identities: closed_identities, not_retired: not_retired,
     migration_roster: model_roster))
   let event_lines = map(
@@ -764,7 +711,7 @@ fn roadmap_acceptance_migration_decide(
       AcceptanceRecordedEvent { receipt: _, evidence: _ } => true
       AcceptanceRevokedEvent { receipt: _, disposition: _, revoked_by: _, revoked_on: _, reason: _ } => true
       _ => false }),
-    env => join(["  EVENT ", env.id as String, " ", env.event.identity as String, " ", roadmap_event_kind_word(k: env.event.kind)], ""))
+    env => join(["  EVENT ", env.id as String, " ", env.event.identity as String, " ", gunbc.roadmap.roadmap_event_log.roadmap_event_kind_word(k: env.event.kind)], ""))
   if count(problems) > 0 {
     MigrationRefused {
       cause: ManifestDisagrees {
@@ -775,8 +722,8 @@ fn roadmap_acceptance_migration_decide(
   } else {
     MigrationVerified {
       manifest_events: count(wanted),
-      accepted_events: count(filter(wanted, e => match e { AcceptanceRecorded { receipt: _ } => true AcceptanceRevoked { exact_prior_receipt: _, disposition: _, reason: _, revoked_by: _, revoked_on: _ } => false })),
-      revoked_events: count(filter(wanted, e => match e { AcceptanceRecorded { receipt: _ } => false AcceptanceRevoked { exact_prior_receipt: _, disposition: _, reason: _, revoked_by: _, revoked_on: _ } => true })),
+      accepted_events: count(filter(wanted, e => match e { gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: _ } => true gunbc.roadmap.roadmap_model.AcceptanceRevoked { exact_prior_receipt: _, disposition: _, reason: _, revoked_by: _, revoked_on: _ } => false })),
+      revoked_events: count(filter(wanted, e => match e { gunbc.roadmap.roadmap_model.AcceptanceRecorded { receipt: _ } => false gunbc.roadmap.roadmap_model.AcceptanceRevoked { exact_prior_receipt: _, disposition: _, reason: _, revoked_by: _, revoked_on: _ } => true })),
       retired_named: count(model_roster),
       held_events: count(held_ids),
       event_lines: event_lines

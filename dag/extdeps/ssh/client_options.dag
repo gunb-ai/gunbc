@@ -1,24 +1,19 @@
 module extdeps.ssh.client_options
 
-import std.types { NonEmptyStr, String, Bool, Int, List, Port }
-import std.measure { Second, second, second_count, ByteSize, byte_size }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "man.openbsd.org/ssh_config.5"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.ssh.client_options",
       decl_name: "SshClientOption",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
@@ -52,13 +47,13 @@ type ControlMasterValue
 type ControlPersistValue
   = ControlPersistNo
   | ControlPersistIndefinite
-  | ControlPersistIdle { seconds: Second }
+  | ControlPersistIdle { seconds: std.measure.Second }
 
 type ControlPathValue
   = ControlPathNone
-  | ControlPathSocket { path: NonEmptyStr }
+  | ControlPathSocket { path: std.types.NonEmptyStr }
 
-data openssh_control_path_temporary_suffix_length: ByteSize = byte_size(count: 17)
+data openssh_control_path_temporary_suffix_length: std.measure.ByteSize = std.measure.byte_size(count: 17)
 
 type SshControlCommand
   = SshControlCheck
@@ -71,31 +66,31 @@ fn ssh_control_command_wire(command: SshControlCommand) -> String {
   }
 }
 
-fn shape_openssh_control_command_argv(command: SshControlCommand, control_path: String, destination: NonEmptyStr) -> List<String> {
+fn shape_openssh_control_command_argv(command: SshControlCommand, control_path: String, destination: std.types.NonEmptyStr) -> std.types.List<String> {
   ["ssh", "-F", "none", "-S", control_path, "-O", ssh_control_command_wire(command: command), destination as String]
 }
 
 type SshClientOption
   = StrictHostKeyChecking { value: StrictHostKeyCheckingValue }
-  | UserKnownHostsFile { path: NonEmptyStr }
-  | GlobalKnownHostsFile { path: NonEmptyStr }
-  | KnownHostsCommand { command: NonEmptyStr }
+  | UserKnownHostsFile { path: std.types.NonEmptyStr }
+  | GlobalKnownHostsFile { path: std.types.NonEmptyStr }
+  | KnownHostsCommand { command: std.types.NonEmptyStr }
   | VerifyHostKeyDNS { value: VerifyHostKeyDnsValue }
   | UpdateHostKeys { value: UpdateHostKeysValue }
   | BatchMode { enabled: Bool }
   | ExitOnForwardFailure { enabled: Bool }
-  | ConnectTimeout { seconds: Second }
-  | ServerAliveInterval { seconds: Second }
+  | ConnectTimeout { seconds: std.measure.Second }
+  | ServerAliveInterval { seconds: std.measure.Second }
   | ServerAliveCountMax { count: Int }
-  | ConfigFile { path: NonEmptyStr }
-  | IdentityFile { path: NonEmptyStr }
+  | ConfigFile { path: std.types.NonEmptyStr }
+  | IdentityFile { path: std.types.NonEmptyStr }
   | IdentitiesOnly { enabled: Bool }
-  | IdentityAgent { path: NonEmptyStr }
-  | PreferredAuthentications { methods: NonEmptyStr }
+  | IdentityAgent { path: std.types.NonEmptyStr }
+  | PreferredAuthentications { methods: std.types.NonEmptyStr }
   | PasswordAuthentication { enabled: Bool }
   | KbdInteractiveAuthentication { enabled: Bool }
-  | User { name: NonEmptyStr }
-  | RemotePort { port: Port }
+  | User { name: std.types.NonEmptyStr }
+  | RemotePort { port: std.types.Port }
   | ControlMaster { value: ControlMasterValue }
   | ControlPath { value: ControlPathValue }
   | ControlPersist { value: ControlPersistValue }
@@ -168,7 +163,7 @@ fn control_persist_wire(value: ControlPersistValue) -> String {
   match value {
     ControlPersistNo => "no"
     ControlPersistIndefinite => "yes"
-    ControlPersistIdle { seconds: s } => to_string(second_count(s: s))
+    ControlPersistIdle { seconds: s } => to_string(std.measure.second_count(s: s))
   }
 }
 
@@ -182,8 +177,8 @@ fn ssh_client_option_value(option: SshClientOption) -> String {
     UpdateHostKeys { value: v } => update_host_keys_wire(value: v)
     BatchMode { enabled: e } => if e { "yes" } else { "no" }
     ExitOnForwardFailure { enabled: e } => if e { "yes" } else { "no" }
-    ConnectTimeout { seconds: s } => to_string(second_count(s: s))
-    ServerAliveInterval { seconds: s } => to_string(second_count(s: s))
+    ConnectTimeout { seconds: s } => to_string(std.measure.second_count(s: s))
+    ServerAliveInterval { seconds: s } => to_string(std.measure.second_count(s: s))
     ServerAliveCountMax { count: n } => to_string(n)
     ConfigFile { path: p } => p as String
     IdentityFile { path: p } => p as String
@@ -203,30 +198,30 @@ fn ssh_client_option_value(option: SshClientOption) -> String {
   }
 }
 
-fn serialize_ssh_client_option(option: SshClientOption) -> List<String> {
+fn serialize_ssh_client_option(option: SshClientOption) -> std.types.List<String> {
   ["-o", join([ssh_client_option_keyword(option: option), "=", ssh_client_option_value(option: option)], "")]
 }
 
-fn serialize_ssh_client_options(options: List<SshClientOption>) -> List<String> {
+fn serialize_ssh_client_options(options: std.types.List<SshClientOption>) -> std.types.List<String> {
   flat_map(options, o => serialize_ssh_client_option(option: o))
 }
 
-fn openssh_exclusive_known_hosts_trust_options(known_hosts: NonEmptyStr) -> List<SshClientOption> {
+fn openssh_exclusive_known_hosts_trust_options(known_hosts: std.types.NonEmptyStr) -> std.types.List<SshClientOption> {
   [
     StrictHostKeyChecking { value: StrictYes },
     UserKnownHostsFile { path: known_hosts },
-    GlobalKnownHostsFile { path: "/dev/null" as NonEmptyStr },
-    KnownHostsCommand { command: "none" as NonEmptyStr },
+    GlobalKnownHostsFile { path: "/dev/null" as std.types.NonEmptyStr },
+    KnownHostsCommand { command: "none" as std.types.NonEmptyStr },
     VerifyHostKeyDNS { value: VerifyHostKeyDnsNo },
     UpdateHostKeys { value: UpdateHostKeysNo },
   ]
 }
 
 fn shape_openssh_exec_portable_words_argv(
-  target: NonEmptyStr,
-  options: List<SshClientOption>,
-  words: List<String>,
-) -> List<String> {
+  target: std.types.NonEmptyStr,
+  options: std.types.List<SshClientOption>,
+  words: std.types.List<String>,
+) -> std.types.List<String> {
   concat(
     concat(
       concat(["ssh"], serialize_ssh_client_options(options: options)),
@@ -236,36 +231,36 @@ fn shape_openssh_exec_portable_words_argv(
   )
 }
 
-fn openssh_suppress_ambient_configuration_options() -> List<SshClientOption> {
-  [ConfigFile { path: "none" as NonEmptyStr }]
+fn openssh_suppress_ambient_configuration_options() -> std.types.List<SshClientOption> {
+  [ConfigFile { path: "none" as std.types.NonEmptyStr }]
 }
 
-fn openssh_exact_credential_options(identity_file: NonEmptyStr) -> List<SshClientOption> {
+fn openssh_exact_credential_options(identity_file: std.types.NonEmptyStr) -> std.types.List<SshClientOption> {
   [
     IdentityFile { path: identity_file },
     IdentitiesOnly { enabled: true },
-    IdentityAgent { path: "none" as NonEmptyStr },
-    PreferredAuthentications { methods: "publickey" as NonEmptyStr },
+    IdentityAgent { path: "none" as std.types.NonEmptyStr },
+    PreferredAuthentications { methods: "publickey" as std.types.NonEmptyStr },
     PasswordAuthentication { enabled: false },
     KbdInteractiveAuthentication { enabled: false },
   ]
 }
 
 fn openssh_exact_agent_credential_options(
-  agent_socket: NonEmptyStr,
-  public_selector_file: NonEmptyStr,
-) -> List<SshClientOption> {
+  agent_socket: std.types.NonEmptyStr,
+  public_selector_file: std.types.NonEmptyStr,
+) -> std.types.List<SshClientOption> {
   [
     IdentityAgent { path: agent_socket },
     IdentityFile { path: public_selector_file },
     IdentitiesOnly { enabled: true },
-    PreferredAuthentications { methods: "publickey" as NonEmptyStr },
+    PreferredAuthentications { methods: "publickey" as std.types.NonEmptyStr },
     PasswordAuthentication { enabled: false },
     KbdInteractiveAuthentication { enabled: false },
   ]
 }
 
-fn serialize_ssh_config_file_flag(option: SshClientOption) -> List<String> {
+fn serialize_ssh_config_file_flag(option: SshClientOption) -> std.types.List<String> {
   match option {
     ConfigFile { path: p } => ["-F", p as String]
     StrictHostKeyChecking { value: _ } => serialize_ssh_client_option(option: option)

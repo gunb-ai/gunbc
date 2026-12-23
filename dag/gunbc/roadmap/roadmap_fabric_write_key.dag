@@ -1,18 +1,13 @@
 module gunbc.roadmap.roadmap_fabric_write_key
 
-import std.types { NonEmptyStr }
-import extdeps.crypto.mac { MacKeyId }
-import product.host_identity { HostIdentity }
-import gunbc.secret_provision { SecretRef, fleet_secret_ref, secret_ref_pin_version }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 
-data roadmap_fabric_write_mac_key_secret_ref: SecretRef = secret_ref_pin_version(
-  ref: fleet_secret_ref(secret_id: "roadmap-fabric-write-mac-key"),
+data roadmap_fabric_write_mac_key_secret_ref: extdeps.cloud.gcp.secret_ref.SecretRef = gunbc.secret_provision.secret_ref_pin_version(
+  ref: gunbc.secret_provision.fleet_secret_ref(secret_id: "roadmap-fabric-write-mac-key"),
   version: "1",
 )
 
-data roadmap_fabric_write_mac_key_id: MacKeyId = "roadmap-fabric-write-mac-key/1" as MacKeyId
+data roadmap_fabric_write_mac_key_id: extdeps.crypto.mac.MacKeyId = "roadmap-fabric-write-mac-key/1" as extdeps.crypto.mac.MacKeyId
 
-data roadmap_fabric_write_mac_key_path: NonEmptyStr = "/etc/gunbc-roadmap/roadmap-fabric-write-mac-key"
+data roadmap_fabric_write_mac_key_path: std.types.NonEmptyStr = "/etc/gunbc-roadmap/roadmap-fabric-write-mac-key"
 
-data roadmap_fabric_write_mac_key_custody_host: HostIdentity = operator_host_srv1
+data roadmap_fabric_write_mac_key_custody_host: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_srv1

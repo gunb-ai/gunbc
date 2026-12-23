@@ -1,17 +1,10 @@
 module test.claim.fleet.ken_build_host_gate_witness
 
-import std.types { Bool, Int }
-import std.measure { byte_size_count }
-import gunbc.fleet.fleet_host_identity { operator_host_e2d4b7 }
-import gunbc.serving.serving_reservation { host_memory_reserved }
-import gunbc.serving.serving_host_memory { ServingMemoryRead, ken_strata_engine_memory }
-import gunbc.host.host_memory_observation { host_usable_ram_ceiling_bytes }
-import gunbc.runner.runner_slot_desired { gunbc_runner_slot_memory_max_bytes }
 
 test fn ken_serving_charge_is_read_into_its_ci_seat() -> Bool {
-  match ken_strata_engine_memory.memory_max {
-    ServingMemoryRead { bytes: ceiling, provenance: _ } => match host_memory_reserved(host: operator_host_e2d4b7) {
-      Present { value: reserved } => byte_size_count(b: reserved) as Int == byte_size_count(b: ceiling) as Int
+  match gunbc.serving.serving_host_memory.ken_strata_engine_memory.memory_max {
+    gunbc.serving.serving_host_memory.ServingMemoryRead { bytes: ceiling, provenance: _ } => match gunbc.serving.serving_reservation.host_memory_reserved(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
+      Present { value: reserved } => std.measure.byte_size_count(b: reserved) as Int == std.measure.byte_size_count(b: ceiling) as Int
       Absent => false
     }
     _ => false
@@ -19,23 +12,23 @@ test fn ken_serving_charge_is_read_into_its_ci_seat() -> Bool {
 }
 
 test fn ken_carves_two_build_seats_over_its_serving_charge() -> Bool {
-  match host_memory_reserved(host: operator_host_e2d4b7) {
+  match gunbc.serving.serving_reservation.host_memory_reserved(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
     Absent => false,
     Present { value: serving } => {
-      let usable = byte_size_count(b: host_usable_ram_ceiling_bytes(host: operator_host_e2d4b7)) as Int
-      let charge = byte_size_count(b: serving) as Int
-      usable >= charge && usable - charge >= 2 * gunbc_runner_slot_memory_max_bytes
+      let usable = std.measure.byte_size_count(b: gunbc.host.host_memory_observation.host_usable_ram_ceiling_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)) as Int
+      let charge = std.measure.byte_size_count(b: serving) as Int
+      usable >= charge && usable - charge >= 2 * gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max_bytes
     }
   }
 }
 
 test fn ken_third_build_seat_is_outside_what_serving_leaves() -> Bool {
-  match host_memory_reserved(host: operator_host_e2d4b7) {
+  match gunbc.serving.serving_reservation.host_memory_reserved(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7) {
     Absent => false,
     Present { value: serving } => {
-      let usable = byte_size_count(b: host_usable_ram_ceiling_bytes(host: operator_host_e2d4b7)) as Int
-      let charge = byte_size_count(b: serving) as Int
-      usable >= charge && usable - charge < 3 * gunbc_runner_slot_memory_max_bytes
+      let usable = std.measure.byte_size_count(b: gunbc.host.host_memory_observation.host_usable_ram_ceiling_bytes(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)) as Int
+      let charge = std.measure.byte_size_count(b: serving) as Int
+      usable >= charge && usable - charge < 3 * gunbc.runner.runner_slot_desired.gunbc_runner_slot_memory_max_bytes
     }
   }
 }

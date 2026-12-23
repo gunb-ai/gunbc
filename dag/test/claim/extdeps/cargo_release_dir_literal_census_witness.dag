@@ -1,12 +1,7 @@
 module test.claim.extdeps.cargo_release_dir_literal_census_witness
 
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import std.types { Bool, List, String }
-import std.algebra { trim }
-import extdeps.git
-import extdeps.rust.cargo { cargo_default_release_dir_rel }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 type ReleaseDirLiteralExemption = ReleaseDirLiteralExemption {
   path_prefix: String,
@@ -14,7 +9,7 @@ type ReleaseDirLiteralExemption = ReleaseDirLiteralExemption {
   reason: String,
 }
 
-data release_dir_literal_exemptions: List<ReleaseDirLiteralExemption> = [
+data release_dir_literal_exemptions: std.types.List<ReleaseDirLiteralExemption> = [
   ReleaseDirLiteralExemption { path_prefix: "dag/extdeps/rust/cargo.dag", is_single_file: false, reason: "the layout's home" },
   ReleaseDirLiteralExemption { path_prefix: "dag/test/", is_single_file: false, reason: "witness expected values and fixtures" },
   ReleaseDirLiteralExemption { path_prefix: "src/v2/test/", is_single_file: false, reason: "witness expected values and fixtures" },
@@ -36,18 +31,18 @@ fn grep_line_text(line: String) -> String {
 }
 
 fn is_annotation_line(text: String) -> Bool {
-  trim(s: text).starts_with(prefix: "//")
+  std.algebra.trim(s: text).starts_with(prefix: "//")
 }
 
-fn exempt_path(path: String, exemptions: List<ReleaseDirLiteralExemption>) -> Bool {
+fn exempt_path(path: String, exemptions: std.types.List<ReleaseDirLiteralExemption>) -> Bool {
   filter(exemptions, e => path.starts_with(prefix: e.path_prefix)) != []
 }
 
-fn release_dir_literal_offenders(lines: List<String>, exemptions: List<ReleaseDirLiteralExemption>) -> List<String> {
+fn release_dir_literal_offenders(lines: std.types.List<String>, exemptions: std.types.List<ReleaseDirLiteralExemption>) -> std.types.List<String> {
   filter(lines, l => !is_annotation_line(text: grep_line_text(line: l)) && !exempt_path(path: grep_line_path(line: l), exemptions: exemptions))
 }
 
-fn stale_exemptions(lines: List<String>, exemptions: List<ReleaseDirLiteralExemption>) -> List<String> {
+fn stale_exemptions(lines: std.types.List<String>, exemptions: std.types.List<ReleaseDirLiteralExemption>) -> std.types.List<String> {
   filter(exemptions, e => e.is_single_file && filter(lines, l => grep_line_path(line: l) == e.path_prefix) == [])
     |> map(e => e.path_prefix)
 }
@@ -79,7 +74,7 @@ test fn an_exemption_whose_file_no_longer_spells_it_is_stale() -> Bool {
 }
 
 test fn no_tracked_consumer_respells_the_release_dir() -> Bool {
-  let read = git.Core.GrepFixedLinesInRepo(repository_path: ".", pattern: cargo_default_release_dir_rel, pathspec: "*.dag")
+  let read = extdeps.git.git.Core.GrepFixedLinesInRepo(repository_path: ".", pattern: extdeps.rust.cargo.cargo_default_release_dir_rel, pathspec: "*.dag")
   read.exit_code == 0
     && filter(read.lines, l => grep_line_path(line: l) == "dag/extdeps/rust/cargo.dag") != []
     && release_dir_literal_offenders(lines: read.lines, exemptions: release_dir_literal_exemptions) == []
