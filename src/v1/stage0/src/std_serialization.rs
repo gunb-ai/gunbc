@@ -4,7 +4,6 @@
 use self::VariantEncoding::*;
 use self::VariantNaming::*;
 use self::WireFormat::*;
-pub use crate::std_decl_ref::DeclarationRef;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -49,7 +48,7 @@ impl VariantEncoding {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CoproductWireContract {
-    pub coproduct: Rc<DeclarationRef>,
+    pub coproduct: Rc<crate::std_decl_ref::DeclarationRef>,
     pub encoding: Rc<VariantEncoding>,
 }
 

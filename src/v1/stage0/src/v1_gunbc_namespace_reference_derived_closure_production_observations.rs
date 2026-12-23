@@ -7,33 +7,29 @@ use std::rc::Rc;
 use crate::v1_rt;
 use crate::NonEmptyVec;
 use crate::NonEmptyBTreeSet;
-pub use crate::gunbc_namespace_cut_namespace_reference_derived_closure_admission::{ReferenceDerivedClosureAdmission, assess_reference_binding_observation};
-pub use crate::std_occurrence_binding_candidates::{OccurrenceBindingCandidateInputs, DeclarationExposureGrounding};
-pub use crate::std_occurrence_identity::{OccurrenceTransport, OccurrenceId};
-pub use crate::std_reference_binding_observation::{ReferenceBindingObservation, StructuralObservationSubjectModule, structural_binding_resolution_from_candidates, StructuralBindingResolution, ReferenceBindingProductionGap};
-pub use crate::std_types::{List, NonEmptyStr};
-pub use crate::v1_gunbc_occurrence_binding_parser_walk::{parse_authored_occurrence_binding_source, occurrence_binding_inputs_from_transport, reference_named, declarations_named, references_named, ParsedOccurrenceBindingSource};
+pub use crate::gunbc_namespace_cut_namespace_reference_derived_closure_admission::{ReferenceDerivedClosureAdmission};
+pub use crate::std_occurrence_binding_candidates::{DeclarationExposureGrounding};
+pub use crate::std_reference_binding_observation::{ReferenceBindingObservation, ReferenceBindingProductionGap, StructuralBindingResolution, StructuralObservationSubjectModule};
 use crate::gunbc_namespace_cut_namespace_reference_derived_closure_admission::ReferenceDerivedClosureAdmission::*;
-use crate::std_occurrence_binding_candidates::DeclarationExposureGrounding::{ModuleLocalMemberExposure};
-use crate::std_reference_binding_observation::ReferenceBindingObservation::{SameFileNeighbourObservation, SameFileNeighbourProductionRefused, SiblingBranchObservation, SiblingBranchProductionRefused, LaterDeclarationObservation, LaterDeclarationProductionRefused, DistinctHomonymObservation, DistinctHomonymProductionRefused};
-use crate::std_reference_binding_observation::ReferenceBindingProductionGap::{ReferenceBindingParserTransportRefused, ReferenceBindingNamedReferenceAbsent, ReferenceBindingNamedDeclarationAbsent};
-use crate::std_reference_binding_observation::StructuralBindingResolution::{StructuralBindingProductionRefused};
-use crate::std_reference_binding_observation::StructuralObservationSubjectModule::{SubjectModuleProduced, SubjectModuleProductionRefused};
-use crate::v1_gunbc_occurrence_binding_parser_walk::ParsedOccurrenceBindingSource::{ParsedOccurrenceBindingSourceReady, ParsedOccurrenceBindingSourceRefused};
+use crate::std_occurrence_binding_candidates::DeclarationExposureGrounding::*;
+use crate::std_reference_binding_observation::ReferenceBindingObservation::*;
+use crate::std_reference_binding_observation::ReferenceBindingProductionGap::*;
+use crate::std_reference_binding_observation::StructuralBindingResolution::*;
+use crate::std_reference_binding_observation::StructuralObservationSubjectModule::*;
 use self::NrdfcParsed::*;
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum NrdfcParsed {
     NrdfcParsedReady {
-        transport: Rc<OccurrenceTransport>,
-        inputs: Rc<OccurrenceBindingCandidateInputs>,
-        module_path: NonEmptyStr,
+        transport: Rc<crate::std_occurrence_identity::OccurrenceTransport>,
+        inputs: Rc<crate::std_occurrence_binding_candidates::OccurrenceBindingCandidateInputs>,
+        module_path: crate::std_types::NonEmptyStr,
     },
     NrdfcParsedRefused,
 }
 impl NrdfcParsed {
-    pub fn transport(&self) -> Rc<OccurrenceTransport> {
+    pub fn transport(&self) -> Rc<crate::std_occurrence_identity::OccurrenceTransport> {
         match self {
             NrdfcParsed::NrdfcParsedReady {
                 transport: __val, ..
@@ -41,13 +37,15 @@ impl NrdfcParsed {
             NrdfcParsed::NrdfcParsedRefused => panic!("no transport on unit variant"),
         }
     }
-    pub fn inputs(&self) -> Rc<OccurrenceBindingCandidateInputs> {
+    pub fn inputs(
+        &self,
+    ) -> Rc<crate::std_occurrence_binding_candidates::OccurrenceBindingCandidateInputs> {
         match self {
             NrdfcParsed::NrdfcParsedReady { inputs: __val, .. } => __val.clone(),
             NrdfcParsed::NrdfcParsedRefused => panic!("no inputs on unit variant"),
         }
     }
-    pub fn module_path(&self) -> NonEmptyStr {
+    pub fn module_path(&self) -> crate::std_types::NonEmptyStr {
         match self {
             NrdfcParsed::NrdfcParsedReady {
                 module_path: __val, ..
