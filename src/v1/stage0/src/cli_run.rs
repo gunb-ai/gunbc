@@ -9486,8 +9486,10 @@ fn finish_resolved_graph_assembly(
     });
     resolve_stage_slot_add(|s| s.assembly_registry += registry_started.elapsed().as_nanos());
     let services_started = std::time::Instant::now();
-    let effect_analysis =
-        crate::v1_compiler_infer::effect_analysis_with_key_realization(modules.clone(), item_registry);
+    let effect_analysis = crate::v1_compiler_infer_service::expand_transitive_services(
+        modules.clone(),
+        item_registry,
+    );
     // ONE AUTHORITY FOR THE CAUSE-TO-DIAGNOSTIC MAPPING, called rather than mirrored by hand. This
     // block used to hand-copy `typecheck`'s five-arm `EffectIncompleteness` match,
     // three of its message strings verbatim included -- two sources for one fact, which gunbc.design_argument::minimize_redundancy
@@ -20047,7 +20049,7 @@ pub fn value_to_wire_json(
             v1_interpreter::Value::Map(m) => {
                 let _object = crate::v1_interpreter::claim_json_nesting(1, "")?;
                 let mut obj = serde_json::Map::new();
-                for (k, v) in m.spine().iter() {
+                for (k, v) in m.iter() {
                     let key = match k.value_ref() {
                         Value::Str(s) => s.to_string(),
                         other => {

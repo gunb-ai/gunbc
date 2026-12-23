@@ -1090,770 +1090,6 @@ impl Hash for CanonKey {
     }
 }
 
-// ---------------------------------------------------------------------------------------------
-// MAP KEY ESTABLISHMENT (routed-carrier-key-equality-realization, #17642, interpreter seam).
-//
-// A map's VALUE identity is structural and stays that way: `CanonKey` above answers with
-// `Value::PartialEq` and `value_hash`, and nothing here changes them. What this adds is the
-// relation the map's KEYS are looked up and overwritten by, which for an admitted carrier is the
-// program's DECLARED comparison and hash (v1.compiler.infer key_realization_judgment), not the
-// derived field equality. Rust never becomes an authority for occurrence equality: the declared
-// comparison and hash are EVALUATED, per operation, as the program's own functions.
-//
-// Three states, and the third pair is the point (side-chat ruling 2026-12-08 on this PR):
-//   * `Unbound`     - nobody has ever established this map's key relation. NOT the same as
-//                     Structural: it is absence of an answer, so a later key op must not read it
-//                     as "the program said structural".
-//   * `Structural`  - an ESTABLISHED answer: a declared position named a key type that carries no
-//                     admitted carrier (or the judgment answered NotAdmitted). Structural is never
-//                     a provisional default that later quietly becomes Admitted.
-//   * `Admitted`    - the carrier's declaration identity, the comparison and hash it was admitted
-//                     with, and the bucket index the declared hash keys.
-// Establishment is EMPTY-ONLY and MONOTONE: an established map's realization never changes, a
-// different established identity refuses, and a populated map that is not yet established REFUSES
-// rather than being re-keyed - a structural lookup may already have answered it wrongly, and "no
-// collision from now on" says nothing about that history.
-//
-// `buckets` lives with the admitted state because the two change together: every admitted
-// operation writes a new entries spine AND a new bucket spine. It is not a cache: with
-// `CanonKey`'s hash being structural, the declared hash cannot index `entries`, so candidate
-// discovery would otherwise be a full scan per operation.
-// ---------------------------------------------------------------------------------------------
-
-/// The declared comparison and hash a map key is realized by, plus the bucket index the declared
-/// hash keys. `carrier_identity` is the carrier's DECLARATION identity (`node_declaration_identity`
-/// spelling), never a path and never a leaf spelling.
-#[derive(Debug, Clone)]
-pub(crate) struct AdmittedKeyRealization {
-    pub(crate) carrier_identity: RcStr,
-    /// (module path, function name) of the declared comparison the equality route names.
-    pub(crate) comparison: (RcStr, RcStr),
-    /// (module path, function name) of the hash the admission names.
-    pub(crate) hash: (RcStr, RcStr),
-    /// declared hash -> the ORIGINAL keys inserted under it, insertion-ordered. Original keys are
-    /// what enumeration and serialization answer with; an equivalent key never replaces the
-    /// representative already stored under it.
-    pub(crate) buckets: Rc<HamtMap<u64, im::Vector<Value>>>,
-}
-
-impl AdmittedKeyRealization {
-    /// Identity equality of two admitted realizations: the same carrier established by the same
-    /// declared comparison and hash. Deliberately NOT derived from `buckets`, which is state.
-    pub(crate) fn same_authority(&self, other: &AdmittedKeyRealization) -> bool {
-        self.carrier_identity == other.carrier_identity
-            && self.comparison == other.comparison
-            && self.hash == other.hash
-    }
-}
-
-/// Who has answered "what relation does this map's keys compare by", and with what.
-#[derive(Debug, Clone)]
-pub(crate) enum MapKeyEstablishment {
-    /// No declared position has ever established this map. A key op that can tell its key value is
-    /// a value of an admitted carrier must refuse here rather than answer structurally
-    /// (gunbc.design_argument::fail_closed) - the answer is refused, not defaulted.
-    Unbound,
-    /// Established structural: the declared key type carries no admitted carrier.
-    Structural,
-    /// Established admitted, by the ONE key_realization_judgment's answer.
-    Admitted(Rc<AdmittedKeyRealization>),
-}
-
-/// Which answer was given, as a stable tag for value identity. Deliberately coarse: the declared
-/// comparison/hash pair is authority, not content, and the bucket index is derived evidence.
-fn establishment_tag(e: &MapKeyEstablishment) -> u8 {
-    match e {
-        MapKeyEstablishment::Unbound => 0,
-        MapKeyEstablishment::Structural => 1,
-        MapKeyEstablishment::Admitted(r) => {
-            let mut h: u64 = 0;
-            for part in [
-                r.carrier_identity.as_ref(),
-                r.comparison.0.as_ref(),
-                r.comparison.1.as_ref(),
-                r.hash.0.as_ref(),
-                r.hash.1.as_ref(),
-            ] {
-                h = h
-                    .wrapping_mul(0x100000001b3)
-                    .wrapping_add(part.len() as u64);
-                for b in part.as_bytes() {
-                    h = h.wrapping_mul(0x100000001b3).wrapping_add(*b as u64);
-                }
-            }
-            2 + (h % 254) as u8
-        }
-    }
-}
-
-/// The carrier identity a piece of construction evidence names, for refusal messages only. The
-/// identity is never compared here -- `same_authority` on the established realization is the only
-/// place two admitted realizations are compared.
-fn ev_carrier_identity(ev: &Rc<crate::v1_compiler_infer::MapKeyRealizationEvidence>) -> String {
-    use crate::v1_compiler_infer::MapKeyRealizationEvidence as Ev;
-    match &**ev {
-        Ev::MapKeyEvidenceAdmitted {
-            carrier_identity, ..
-        } => carrier_identity.clone(),
-        Ev::MapKeyEvidenceRefused { carrier, .. } => carrier.clone(),
-        _ => "<none>".to_string(),
-    }
-}
-
-/// A map's persistent value: the structural entry spine, and who established its key relation.
-///
-/// `pub` because `Value::Map` carries one and `Value` is public; the FIELDS stay private and every
-/// operation is `pub(crate)`, so nothing outside this module can read the spine or the establishment
-/// except through the doors the seam owns.
-#[derive(Debug, Clone)]
-pub struct MapCarrier {
-    entries: HamtMap<CanonKey, Value>,
-    /// The establishment is set at most once, at a construction boundary that holds the checker's
-    /// evidence (the map's declared key type), and never afterwards; it lives behind a `RefCell`
-    /// because a map is built as a construction intermediate (`map_insert(m: empty_map(), ..)`)
-    /// whose declared type is not in hand at the primitive that allocates it, only at the typed
-    /// position that receives it. `used` is the answer to "has this map already answered a key
-    /// operation": an intermediate that has answered is not an intermediate any more, and
-    /// establishing its relation after the fact would retroactively change answers already given.
-    establishment: std::cell::RefCell<MapKeyEstablishment>,
-    used: std::cell::Cell<bool>,
-}
-
-impl MapCarrier {
-    /// Read-only ENUMERATION of the structural spine: `len`, `is_empty`, `iter`, `keys`, `values`.
-    ///
-    /// Deliberately NOT a `Deref`. A `Deref` to `HamtMap` would hand every key-resolving method
-    /// (`get`, `contains_key`, `update`, `union`) to any call site that merely wanted a count, and
-    /// on an admitted map each of those answers by the WRONG relation - the bypass this seam exists
-    /// to make impossible. Key-resolving operations go through `op_*` below instead, where the
-    /// established relation is consulted (gunbc.design_argument::consumption: one place decides).
-    #[inline]
-    pub(crate) fn spine(&self) -> &HamtMap<CanonKey, Value> {
-        &self.entries
-    }
-
-    #[inline]
-    pub(crate) fn spine_len(&self) -> usize {
-        self.entries.len()
-    }
-
-    #[inline]
-    pub(crate) fn establishment(&self) -> MapKeyEstablishment {
-        match &*self.establishment.borrow() {
-            MapKeyEstablishment::Unbound => MapKeyEstablishment::Unbound,
-            MapKeyEstablishment::Structural => MapKeyEstablishment::Structural,
-            MapKeyEstablishment::Admitted(r) => MapKeyEstablishment::Admitted(Rc::clone(r)),
-        }
-    }
-
-    /// Whether this map has already answered (or been asked) a key operation. Only a map that has
-    /// not may still have its key relation established.
-    #[inline]
-    pub(crate) fn answered(&self) -> bool {
-        self.used.get()
-    }
-
-    /// Whether this map's operations realize a declared relation by evaluation. The memo's
-    /// entry-equality arm reads this: within one admitted realization structural entry equality is
-    /// conservative, and this is the one place that says so.
-    #[inline]
-    pub(crate) fn is_admitted(&self) -> bool {
-        matches!(
-            &*self.establishment.borrow(),
-            MapKeyEstablishment::Admitted(_)
-        )
-    }
-
-    /// A successor map carrying new entries under the SAME established relation. The one way a
-    /// derived carrier is made, so a persistent update can never silently re-decide the relation.
-    #[inline]
-    pub(crate) fn derived(&self, entries: HamtMap<CanonKey, Value>) -> MapCarrier {
-        MapCarrier {
-            entries,
-            establishment: std::cell::RefCell::new(self.establishment()),
-            used: std::cell::Cell::new(true),
-        }
-    }
-
-    /// Establish the key relation from checker evidence, once.
-    ///
-    /// `Ok(())` covers "already stands exactly like this" (an idempotent re-establishment is not a
-    /// second decision) and "nothing to establish yet" (`NoOpinion`, a generic binder): those maps
-    /// stay unbound. An UNBOUND map is the draft's legacy population: it answers key operations by
-    /// the structural spine and its standing is UNJUDGED -- it is not "established Structural", which
-    /// is a positive decision only a construction boundary can make, and the enrolled free-standing
-    /// and generic-construction controls keep that population visible.
-    ///
-    /// A map that has already answered a key operation, or already holds entries, does not QUALIFY
-    /// for a first establishment (empty-and-unused is necessary, not sufficient): an ADMITTED offer
-    /// then FAILS CLOSED rather than letting the map go on answering an admitted carrier by the
-    /// spine, and a structural offer to a still-unbound map is dropped rather than retroactively
-    /// labelling those legacy answers. A map being offered a DIFFERENT established relation refuses:
-    /// the earlier answers were given by another relation, and re-keying them now would claim the
-    /// later relation had decided them (no re-keying).
-    pub(crate) fn try_establish(
-        &self,
-        ev: Rc<crate::v1_compiler_infer::MapKeyRealizationEvidence>,
-        at: &str,
-    ) -> InterpResult<()> {
-        use crate::v1_compiler_infer::MapKeyRealizationEvidence as Ev;
-        let refused = |reason: &str| InterpError::TypeError {
-            msg: format!(
-                "map key realization refused at {} (carrier {}): {}",
-                at,
-                ev_carrier_identity(&ev),
-                reason
-            ),
-        };
-        match &*ev {
-            Ev::MapKeyEvidenceRefused {
-                at: pos,
-                carrier,
-                reason,
-            } => {
-                // The refusal's position is the NODE the checker was deciding on: its span is what a
-                // reader navigates to, and its kind is what tells them which position that was.
-                return Err(InterpError::TypeError {
-                    msg: format!(
-                        "map key realization refused at {} ({} at {}..{}) (carrier {}): {}",
-                        at,
-                        pos.span.file.as_str(),
-                        pos.span.start,
-                        pos.span.end,
-                        carrier,
-                        reason
-                    ),
-                });
-            }
-            Ev::MapKeyEvidenceNoOpinion { .. } | Ev::MapKeyEvidenceGenericBinder { .. } => {
-                return Ok(());
-            }
-            _ => {}
-        }
-        let want = match &*ev {
-            Ev::MapKeyEvidenceStructural { .. } => MapKeyEstablishment::Structural,
-            Ev::MapKeyEvidenceAdmitted {
-                carrier_identity,
-                comparison,
-                hash,
-            } => {
-                MapKeyEstablishment::Admitted(Rc::new(AdmittedKeyRealization {
-                    carrier_identity: carrier_identity.clone().into(),
-                    // The declared authorities are taken BY IDENTITY from the judgment's own
-                    // DeclarationRefs: module path + declaration name, nothing derived here.
-                    comparison: (
-                        comparison.module_path.clone().into(),
-                        comparison.decl_name.clone().into(),
-                    ),
-                    hash: (
-                        hash.module_path.clone().into(),
-                        hash.decl_name.clone().into(),
-                    ),
-                    buckets: std::rc::Rc::new(HamtMap::new()),
-                }))
-            }
-            _ => unreachable!("handled above"),
-        };
-        // One establishment per map, and it is IDEMPOTENT: the same map crossing two declared
-        // positions, or a generic body instantiated twice at the same key type, is one decision and
-        // not a second one. Agreement is therefore checked before any gate on the map's history.
-        {
-            let cur = self.establishment();
-            let agrees = match (&cur, &want) {
-                (MapKeyEstablishment::Structural, MapKeyEstablishment::Structural) => true,
-                (MapKeyEstablishment::Admitted(a), MapKeyEstablishment::Admitted(b)) => {
-                    a.same_authority(b)
-                }
-                _ => false,
-            };
-            if agrees {
-                return Ok(());
-            }
-        }
-        // A map that has already answered a key operation, or already holds entries, does not qualify
-        // for a FIRST establishment. What the offered relation then does is the ruling's distinction:
-        //  - an ADMITTED offer fails closed. The answers this map has already given were structural,
-        //    and a map whose key type is an admitted carrier must not silently go on answering by
-        //    the spine (a refusal that disagrees with a success elsewhere is recorded as a refusal,
-        //    never as route agreement);
-        //  - a STRUCTURAL offer to a map whose standing is still Unbound is DROPPED, not adopted:
-        //    those answers are legacy and their standing is unjudged, so adopting would claim the
-        //    later evidence had decided them;
-        //  - anything else -- a different relation on a map that already carries one -- refuses.
-        if self.used.get() || !self.entries.is_empty() {
-            return match (&*self.establishment.borrow(), &want) {
-                (MapKeyEstablishment::Unbound, MapKeyEstablishment::Structural) => Ok(()),
-                (_, MapKeyEstablishment::Admitted(_)) => Err(refused(
-                    "this map has already answered a key operation (or already holds entries) by the structural spine, so its admitted key relation cannot be established afterwards",
-                )),
-                _ => Err(refused(
-                    "this map has already answered a key operation, or already holds entries, so its key relation cannot be established afterwards",
-                )),
-            };
-        }
-        let mut cur = self.establishment.borrow_mut();
-        match &*cur {
-            MapKeyEstablishment::Unbound => {
-                *cur = want;
-                Ok(())
-            }
-            _ => Err(refused(
-                "this map's key relation is already established; a map keeps one relation for its lifetime",
-            )),
-        }
-    }
-
-    /// Establish from a map's DECLARED type. A declared type that is not a keyed collection carries
-    /// no opinion, and is not a refusal either: it is evidence about a different thing.
-    pub(crate) fn establish_from_declared_map_type(
-        &self,
-        ctx: &InterpContext,
-        map_type_node: &Rc<Node>,
-        at: &str,
-    ) -> InterpResult<()> {
-        if !crate::v1_compiler_infer_types::node_is_keyed_collection(
-            map_type_node.clone(),
-            ctx.si(),
-        ) {
-            return Ok(());
-        }
-        self.try_establish(
-            crate::v1_compiler_infer::map_key_realization_evidence(map_type_node.clone(), ctx.si()),
-            at,
-        )
-    }
-
-    /// Whether two carriers answer their keys by the SAME established relation. Unbound and
-    /// Structural are distinct answers, so they are never "the same"; two admitted carriers agree
-    /// only on the same carrier identity, comparison and hash (never on their bucket state).
-    pub(crate) fn same_establishment_as(&self, other: &MapCarrier) -> bool {
-        match (
-            &*self.establishment.borrow(),
-            &*other.establishment.borrow(),
-        ) {
-            (MapKeyEstablishment::Unbound, MapKeyEstablishment::Unbound) => true,
-            (MapKeyEstablishment::Structural, MapKeyEstablishment::Structural) => true,
-            (MapKeyEstablishment::Admitted(a), MapKeyEstablishment::Admitted(b)) => {
-                a.same_authority(b)
-            }
-            _ => false,
-        }
-    }
-
-    // ──────────────────────────────────────────────────────────────────────────────────────
-    // THE KEY-OPERATION DOOR. Every key-resolving answer in the seed comes through one of these,
-    // so "which relation decides whether these are the same key" has exactly one answer per map,
-    // taken from its established realization. A structural (or still-unjudged) map answers by the
-    // spine; an ADMITTED map answers by the declared relation, EVALUATED -- Rust holds no key rule
-    // for an admitted carrier (gunbc.design_argument::authority). The admitted arms locate the
-    // candidate bucket with the declared hash, settle it with the declared comparison, and carry
-    // the ORIGINAL keys: an equivalent key never replaces the representative already stored, and
-    // enumeration, serialization and memo readback all answer with that original key.
-    // ──────────────────────────────────────────────────────────────────────────────────────
-
-    /// Evaluating a declared comparison needs the calling environment. A structural map never asks,
-    /// so such a caller may pass `None`; an admitted map asked without one REFUSES rather than
-    /// answering by the spine -- the spine is a different relation.
-    #[inline]
-    fn need_env<'e>(env: Option<&'e Rc<Env>>, op: &str) -> InterpResult<&'e Rc<Env>> {
-        env.ok_or_else(|| InterpError::TypeError {
-            msg: format!(
-                "map {}: an admitted map realizes its key relation by evaluation and needs the calling environment to do it",
-                op
-            ),
-        })
-    }
-
-    /// Evaluate a declared one- or two-argument key authority by IDENTITY through the same
-    /// resolution the corpus's own calls use: the symbol table names the function,
-    /// `lookup_fn_node` returns its declaration, `call_function` runs it. A declared authority that
-    /// is not loaded refuses; it is never re-implemented in Rust.
-    fn declared_call(
-        ctx: &InterpContext,
-        env: &Rc<Env>,
-        f: &(RcStr, RcStr),
-        args: &[Value],
-    ) -> InterpResult<Value> {
-        let qualified = format!("{}.{}", f.0.as_ref(), f.1.as_ref());
-        let fn_node = match ctx.lookup_fn_node(&qualified) {
-            Some(n) => n,
-            None => {
-                return Err(InterpError::NoSuchFunction {
-                    name: format!(
-                        "{} (declared key authority not loaded in this context; it is never re-implemented in the seed)",
-                        qualified
-                    ),
-                });
-            }
-        };
-        let actuals: Vec<(Option<String>, Value)> =
-            args.iter().cloned().map(|v| (None, v)).collect();
-        call_function(ctx, &fn_node, &actuals, env)
-    }
-
-    /// The declared hash of a key, bucketed by the SAME projection the emitted product hashes.
-    ///
-    /// THE CONVENTION IS THE EMITTER'S, NOT THE MAP'S (`v1.compiler.emit_rust
-    /// key_realization_delegating_impls`): the admitted carrier's `Hash` impl renders
-    /// `Hash::hash(&(<hash authority>(self).digest), state)` -- the authority's `digest` TEXT is what
-    /// decides the bucket there. So the interpreter folds that same digest text into its bucket index:
-    /// one authority for "which bucket", across both routes, and the map never reads any other field
-    /// of the returned carrier or invents its own hash of the key. Equal under the declared relation
-    /// implies equal digest (the admission's hash law, checked at the emit) implies the same bucket;
-    /// the converse is not required and exact equality settles every collision.
-    ///
-    /// Anything that is not a `{ digest: String }` carrier is a relation that does not say how to
-    /// bucket this key: a refusal at the operation, never a guess and never a structural fallback.
-    fn admitted_hash_of(
-        ctx: &InterpContext,
-        env: &Rc<Env>,
-        r: &AdmittedKeyRealization,
-        key: &Value,
-    ) -> InterpResult<u64> {
-        let v = Self::declared_call(ctx, env, &r.hash, &[key.clone()]).map_err(|e| {
-            InterpError::TypeError {
-                msg: format!(
-                    "map key hash {}.{} not realizable: {}",
-                    r.hash.0.as_ref(),
-                    r.hash.1.as_ref(),
-                    e
-                ),
-            }
-        })?;
-        // A Record specifically, not a Variant: the emitted side reads the projection as the field
-        // access `(<authority>(self).digest)`, which only a record answers, and the two routes must
-        // accept exactly the same carrier shape.
-        let digest = match &v {
-            Value::Record { .. } => match record_field(ctx, &v, "digest") {
-                Some(Value::Str(ref text)) => Some(text.as_ref().to_string()),
-                _ => None,
-            },
-            _ => None,
-        };
-        match digest {
-            Some(text) => {
-                // FNV-1a over the digest text: a total function of the digest alone, so the bucket
-                // evidence is the declared projection and nothing else about the carrier.
-                let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-                for b in text.as_bytes() {
-                    h = h.wrapping_mul(0x1000_0000_01b3).wrapping_add(*b as u64);
-                }
-                Ok(h)
-            }
-            None => Err(InterpError::TypeError {
-                msg: format!(
-                    "map key hash {}.{} did not answer a {{ digest: String }} carrier (got {}); the admitted hash and the emitted Hash impl share one digest projection, so this map refuses rather than bucketing on a relation it was not given",
-                    r.hash.0.as_ref(),
-                    r.hash.1.as_ref(),
-                    v.type_label()
-                ),
-            }),
-        }
-    }
-
-    /// Settle two keys with the declared comparison. A non-Bool answer refuses; it is never read as
-    /// "not equal".
-    fn admitted_relation_holds(
-        ctx: &InterpContext,
-        env: &Rc<Env>,
-        r: &AdmittedKeyRealization,
-        a: &Value,
-        b: &Value,
-    ) -> InterpResult<bool> {
-        let v =
-            Self::declared_call(ctx, env, &r.comparison, &[a.clone(), b.clone()]).map_err(|e| {
-                InterpError::TypeError {
-                    msg: format!(
-                        "map key comparison {}.{} not realizable: {}",
-                        r.comparison.0.as_ref(),
-                        r.comparison.1.as_ref(),
-                        e
-                    ),
-                }
-            })?;
-        match v {
-            Value::Bool(b) => Ok(b),
-            other => Err(InterpError::TypeError {
-                msg: format!(
-                    "map key comparison {}.{} returned {}, not a Bool",
-                    r.comparison.0.as_ref(),
-                    r.comparison.1.as_ref(),
-                    other.type_label()
-                ),
-            }),
-        }
-    }
-
-    /// A key's spine form, when the spine can hold it at all (a fresh closure has no key identity).
-    #[inline]
-    fn spine_key(key: &Value) -> Option<CanonKey> {
-        CanonKey::new(key.clone())
-    }
-
-    /// Insert or overwrite by the established relation. Overwrite updates the entry already there
-    /// and RETAINS ITS ORIGINAL KEY, matching the emitted `rc_map_insert` / `HashMap::insert` the
-    /// native route realizes.
-    /// WHY THE STRUCTURAL SPINE IS NOT A SECOND ADMISSION AUTHORITY (side-chat concern D.1).
-    /// The declared relation for an admitted carrier is COARSER than structural equality:
-    /// `node_occurrence_eq` (src/v2/std/node.dag) compares kind and edges (label + target) and
-    /// ignores `Edge.declaration`, while `Value::PartialEq` compares every field. So
-    /// structurally-equal implies declared-equal, and contrapositively two keys the declared
-    /// relation DISTINGUISHS can never collide in the spine: no entry the admitted relation
-    /// separates is ever collapsed by `HamtMap<CanonKey, _>`'s structural resolution.
-    ///
-    /// The converse (declared-equal, structurally-distinct keys) is exactly what the spine must NOT
-    /// be allowed to store twice, and it is not: every write resolves its key through `op_insert_value`,
-    /// which settles the candidate bucket with the DECLARED comparison first and updates the entry
-    /// that is already there, retaining its original key. An entry therefore enters the spine only
-    /// after the declared relation has said no other key stands for the same occurrence.
-    ///
-    /// This is a derivation, not an assumption: the enrolled equivalent-key overwrite and
-    /// distinct-occurrence controls (dag/test/fixture/key_realization_lookup.dag and the
-    /// //gunbc/instruments:key-realization-lookup arm) are what make it observable.
-    #[inline]
-    fn admitted_refusal(op: &str) -> InterpError {
-        InterpError::TypeError {
-            msg: format!(
-                "map {op}: this map's key relation is established admitted, and an admitted map never answers a key operation by the structural spine"
-            ),
-        }
-    }
-
-    pub(crate) fn op_insert_value(
-        &self,
-        ctx: &InterpContext,
-        env: Option<&Rc<Env>>,
-        key: &Value,
-        value: Value,
-    ) -> InterpResult<MapCarrier> {
-        match self.establishment() {
-            MapKeyEstablishment::Unbound | MapKeyEstablishment::Structural => {
-                let k = Self::spine_key(key).ok_or_else(|| InterpError::TypeError {
-                    msg: format!(
-                        "map insert: key has no decidable identity (closure/fn/NaN): {}",
-                        key.type_label()
-                    ),
-                })?;
-                self.used.set(true);
-                Ok(self.derived(self.entries.update(k, value)))
-            }
-            MapKeyEstablishment::Admitted(r) => {
-                let r = r.as_ref();
-                let env = Self::need_env(env, "insert")?;
-                let h = Self::admitted_hash_of(ctx, env, r, key)?;
-                self.used.set(true);
-                let chain: Vec<Value> = r
-                    .buckets
-                    .get(&h)
-                    .map(|v| v.iter().cloned().collect())
-                    .unwrap_or_default();
-                let mut existing: Option<CanonKey> = None;
-                for cand in chain.iter() {
-                    if Self::admitted_relation_holds(ctx, env, r, cand, key)? {
-                        existing = Self::spine_key(cand);
-                        break;
-                    }
-                }
-                // The key stored in the spine is the representative: the one already settled by the
-                // declared relation if there is one, else this key. Its VALUE is replaced either way.
-                let stored_key = existing
-                    .clone()
-                    .or_else(|| Self::spine_key(key))
-                    .ok_or_else(|| InterpError::TypeError {
-                        msg: format!(
-                            "map insert: key has no decidable identity (closure/fn/NaN): {}",
-                            key.type_label()
-                        ),
-                    })?;
-                let entries = self.entries.update(stored_key, value);
-                let mut chain_v: Vec<Value> = chain.clone();
-                let already = existing
-                    .map(|ck| {
-                        chain_v
-                            .iter()
-                            .any(|c| Self::spine_key(c).map(|c2| c2 == ck).unwrap_or(false))
-                    })
-                    .unwrap_or(false);
-                if !already {
-                    chain_v.push(key.clone());
-                }
-                let buckets = r.buckets.update(h, im::Vector::from(chain_v));
-                Ok(self.derived_with_buckets(entries, Rc::new(buckets)))
-            }
-        }
-    }
-
-    /// A derived carrier whose admitted realization carries the updated bucket index. The bucket
-    /// index is DERIVED evidence, never observable identity: `same_authority` ignores it, so two
-    /// carriers with the same spine and different bucket state are the same map.
-    fn derived_with_buckets(
-        &self,
-        entries: HamtMap<CanonKey, Value>,
-        buckets: Rc<HamtMap<u64, im::Vector<Value>>>,
-    ) -> MapCarrier {
-        let est = match self.establishment() {
-            MapKeyEstablishment::Admitted(r) => {
-                MapKeyEstablishment::Admitted(Rc::new(AdmittedKeyRealization {
-                    carrier_identity: r.carrier_identity.clone(),
-                    comparison: r.comparison.clone(),
-                    hash: r.hash.clone(),
-                    buckets,
-                }))
-            }
-            other => other,
-        };
-        MapCarrier {
-            entries,
-            establishment: std::cell::RefCell::new(est),
-            used: std::cell::Cell::new(true),
-        }
-    }
-
-    /// Resolve a key by the established relation: the spine's answer, or the declared bucket
-    /// settled by the declared comparison.
-    pub(crate) fn op_lookup_value(
-        &self,
-        ctx: &InterpContext,
-        env: Option<&Rc<Env>>,
-        key: &Value,
-    ) -> InterpResult<Option<Value>> {
-        match self.establishment() {
-            MapKeyEstablishment::Unbound | MapKeyEstablishment::Structural => {
-                // A SUCCESSFUL lookup -- hit or absent -- is an answer the map gave, so it closes
-                // the establishment window (side-chat ruling on #17642, msg_0aabb584: the used bit
-                // was never set here, wrongly permitting construct-unbound -> lookup Absent ->
-                // establish Admitted). A REFUSED op need not set it; this arm never refuses.
-                self.used.set(true);
-                Ok(Self::spine_key(key).and_then(|k| self.entries.get(&k).cloned()))
-            }
-            MapKeyEstablishment::Admitted(r) => {
-                let r = r.as_ref();
-                let env = Self::need_env(env, "lookup")?;
-                let h = Self::admitted_hash_of(ctx, env, r, key)?;
-                let chain: Vec<Value> = r
-                    .buckets
-                    .get(&h)
-                    .map(|v| v.iter().cloned().collect())
-                    .unwrap_or_default();
-                let mut found: Option<Value> = None;
-                for cand in chain.iter() {
-                    if Self::admitted_relation_holds(ctx, env, r, cand, key)? {
-                        if let Some(ck) = Self::spine_key(cand) {
-                            if let Some(v) = self.entries.get(&ck) {
-                                found = Some(v.clone());
-                                break;
-                            }
-                        }
-                    }
-                }
-                // Same discipline on the admitted door: the answer was given by the established
-                // relation, the window closes. Every fallible step above already returned on
-                // refusal, so reaching here means the operation SUCCEEDED.
-                self.used.set(true);
-                Ok(found)
-            }
-        }
-    }
-
-    pub(crate) fn op_contains_value(
-        &self,
-        ctx: &InterpContext,
-        env: Option<&Rc<Env>>,
-        key: &Value,
-    ) -> InterpResult<bool> {
-        Ok(self.op_lookup_value(ctx, env, key)?.is_some())
-    }
-
-    pub(crate) fn op_remove_value(
-        &self,
-        ctx: &InterpContext,
-        env: Option<&Rc<Env>>,
-        key: &Value,
-    ) -> InterpResult<MapCarrier> {
-        match self.establishment() {
-            MapKeyEstablishment::Unbound | MapKeyEstablishment::Structural => {
-                let k = Self::spine_key(key).ok_or_else(|| InterpError::TypeError {
-                    msg: "map remove: key has no decidable identity".to_string(),
-                })?;
-                self.used.set(true);
-                Ok(self.derived(self.entries.without(&k)))
-            }
-            MapKeyEstablishment::Admitted(r) => {
-                let r = r.as_ref();
-                let env = Self::need_env(env, "remove")?;
-                let h = Self::admitted_hash_of(ctx, env, r, key)?;
-                let chain: Vec<Value> = r
-                    .buckets
-                    .get(&h)
-                    .map(|v| v.iter().cloned().collect())
-                    .unwrap_or_default();
-                let mut drop: Option<(CanonKey, usize)> = None;
-                for (i, cand) in chain.iter().enumerate() {
-                    if Self::admitted_relation_holds(ctx, env, r, cand, key)? {
-                        if let Some(ck) = Self::spine_key(cand) {
-                            drop = Some((ck, i));
-                            break;
-                        }
-                    }
-                }
-                let (ck, idx) = match drop {
-                    Some(d) => d,
-                    None => return Ok(self.derived(self.entries.clone())),
-                };
-                self.used.set(true);
-                let mut chain_v: Vec<Value> = chain.clone();
-                chain_v.remove(idx);
-                let buckets = r.buckets.update(h, im::Vector::from(chain_v));
-                Ok(self.derived_with_buckets(self.entries.without(&ck), Rc::new(buckets)))
-            }
-        }
-    }
-
-    /// Overlay union: every overlay key enters through THIS map's door, so a merge cannot introduce
-    /// a second key semantics.
-    pub(crate) fn op_union_value(
-        &self,
-        ctx: &InterpContext,
-        env: Option<&Rc<Env>>,
-        overlay: &MapCarrier,
-    ) -> InterpResult<MapCarrier> {
-        if !self.same_establishment_as(overlay) {
-            return Err(InterpError::TypeError {
-                msg: "map merge: the base and the overlay do not agree on a key relation"
-                    .to_string(),
-            });
-        }
-        let mut cur = MapCarrier {
-            entries: self.entries.clone(),
-            establishment: std::cell::RefCell::new(self.establishment()),
-            used: std::cell::Cell::new(self.used.get()),
-        };
-        for (k, v) in overlay.spine().iter() {
-            let original = k.value_ref().clone();
-            cur = cur.op_insert_value(ctx, env, &original, v.clone())?;
-        }
-        Ok(cur)
-    }
-}
-
-impl MapCarrier {
-    pub(crate) fn unbound(entries: HamtMap<CanonKey, Value>) -> Self {
-        MapCarrier {
-            entries,
-            establishment: std::cell::RefCell::new(MapKeyEstablishment::Unbound),
-            used: std::cell::Cell::new(false),
-        }
-    }
-
-    pub(crate) fn structural(entries: HamtMap<CanonKey, Value>) -> Self {
-        MapCarrier {
-            entries,
-            establishment: std::cell::RefCell::new(MapKeyEstablishment::Structural),
-            used: std::cell::Cell::new(false),
-        }
-    }
-}
-
 pub(crate) fn value_hash_public(v: &Value) -> u64 {
     value_hash(v)
 }
@@ -1919,13 +1155,8 @@ fn value_hash(v: &Value) -> u64 {
             }
             Value::Map(m) => {
                 8u8.hash(&mut h);
-                // Two maps whose entries agree but whose key relations were established
-                // differently are DIFFERENT values (they answer lookups differently), so the tag
-                // enters the hash where equality already discriminates. The bucket index is
-                // derived evidence and deliberately never enters it.
-                establishment_tag(&m.establishment()).hash(&mut h);
                 let mut acc: u64 = 0;
-                for (k, val) in m.spine().iter() {
+                for (k, val) in m.iter() {
                     let mut eh = DefaultHasher::new();
                     value_hash(&k.key).hash(&mut eh);
                     value_hash(val).hash(&mut eh);
@@ -1981,7 +1212,7 @@ pub enum Value {
     Float(f64),
     Str(RcStr),
     List(Rc<RrbVector<Value>>),
-    Map(Rc<MapCarrier>),
+    Map(Rc<HamtMap<CanonKey, Value>>),
     Set(Rc<OrdSet<String>>),
     Record {
         type_name: Symbol,
@@ -2122,18 +1353,7 @@ pub(crate) fn process_termination_label(status: &std::process::ExitStatus) -> St
 }
 
 pub(crate) fn map_value(entries: HamtMap<CanonKey, Value>) -> Value {
-    Value::Map(Rc::new(MapCarrier::unbound(entries)))
-}
-
-/// Wrap a carrier an `op_*` door already produced, so an operation's result keeps the establishment
-/// the operand was established with. There is no other way to build a `Value::Map` that carries a
-/// realization: `map_value` answers Unbound (a construction intermediate, whose standing is unjudged
-/// until a declared position establishes it), and an established map is established ONLY by
-/// `MapCarrier::try_establish` / `establish_from_declared_map_type` at a boundary holding the
-/// checker's evidence -- there is deliberately no `MapCarrier::admitted` constructor, so no caller
-/// can hand a map a relation it was not given.
-pub(crate) fn map_value_from(carrier: MapCarrier) -> Value {
-    Value::Map(Rc::new(carrier))
+    Value::Map(Rc::new(entries))
 }
 
 fn optional_present(value: Value, ctx: &InterpContext) -> Value {
@@ -2257,9 +1477,8 @@ impl fmt::Debug for Value {
             Value::Map(entries) => {
                 // Debug renders in the same canonical order as Display: a debug dump that
                 // differs per process is a host-order path too.
-                let ordered =
-                    canonical_entries(entries.spine().iter().map(|(k, v)| (&k.key, v)).collect())
-                        .map_err(|_| fmt::Error)?;
+                let ordered = canonical_entries(entries.iter().map(|(k, v)| (&k.key, v)).collect())
+                    .map_err(|_| fmt::Error)?;
                 f.debug_tuple("Map").field(&DebugEntries(ordered)).finish()
             }
             Value::Set(members) => f.debug_tuple("Set").field(members).finish(),
@@ -2312,9 +1531,8 @@ impl fmt::Display for Value {
                 // Canonical content order, never `HamtMap` iteration order (which is
                 // per-process RandomState). Keys are reflexive, so no key holds a closure and
                 // the order is total over every renderable map.
-                let ordered =
-                    canonical_entries(entries.spine().iter().map(|(k, v)| (&k.key, v)).collect())
-                        .map_err(|_| fmt::Error)?;
+                let ordered = canonical_entries(entries.iter().map(|(k, v)| (&k.key, v)).collect())
+                    .map_err(|_| fmt::Error)?;
                 write!(f, "{{")?;
                 for (i, (k, v)) in ordered.into_iter().enumerate() {
                     if i > 0 {
@@ -2450,7 +1668,7 @@ impl Drop for Value {
 
 thread_local! {
     static EMPTY_LIST_CARRIER: Rc<RrbVector<Value>> = Rc::new(RrbVector::new());
-    static EMPTY_MAP_CARRIER: Rc<MapCarrier> = Rc::new(MapCarrier::unbound(HamtMap::new()));
+    static EMPTY_MAP_CARRIER: Rc<HamtMap<CanonKey, Value>> = Rc::new(HamtMap::new());
 }
 
 fn empty_list_carrier() -> Rc<RrbVector<Value>> {
@@ -2459,10 +1677,10 @@ fn empty_list_carrier() -> Rc<RrbVector<Value>> {
         .unwrap_or_else(|_| Rc::new(RrbVector::new()))
 }
 
-fn empty_map_carrier() -> Rc<MapCarrier> {
+fn empty_map_carrier() -> Rc<HamtMap<CanonKey, Value>> {
     EMPTY_MAP_CARRIER
         .try_with(Rc::clone)
-        .unwrap_or_else(|_| Rc::new(MapCarrier::unbound(HamtMap::new())))
+        .unwrap_or_else(|_| Rc::new(HamtMap::new()))
 }
 
 const VALUE_DROP_INLINE_DEPTH: u32 = 64;
@@ -2572,18 +1790,15 @@ fn detach_owned_children(value: &mut Value, pending: &mut Vec<Value>, detach_car
         Value::Map(entries) if detach_carriers => {
             if let Some(entries) = Rc::get_mut(entries) {
                 #[cfg(test)]
-                DROP_DETACHED_CARRIER_MEMBERS
-                    .with(|c| c.set(c.get() + entries.spine().len() as u64));
-                let taken = std::mem::replace(entries, MapCarrier::unbound(HamtMap::new()));
-                pending.extend(taken.spine().clone().into_iter().map(|(_, v)| v));
+                DROP_DETACHED_CARRIER_MEMBERS.with(|c| c.set(c.get() + entries.len() as u64));
+                pending.extend(std::mem::take(entries).into_iter().map(|(_, v)| v));
             } else if Rc::strong_count(entries) == 1 {
-                let carrier = std::mem::replace(entries, empty_map_carrier());
+                let carrier = std::mem::replace(entries, Rc::new(HamtMap::new()));
                 match Rc::try_unwrap(carrier) {
                     Ok(owned) => {
                         #[cfg(test)]
-                        DROP_DETACHED_CARRIER_MEMBERS
-                            .with(|c| c.set(c.get() + owned.spine().len() as u64));
-                        pending.extend(owned.spine().clone().into_iter().map(|(_, v)| v));
+                        DROP_DETACHED_CARRIER_MEMBERS.with(|c| c.set(c.get() + owned.len() as u64));
+                        pending.extend(owned.into_iter().map(|(_, v)| v));
                     }
                     Err(restored) => *entries = restored,
                 }
@@ -2625,14 +1840,7 @@ impl PartialEq for Value {
                 (Value::Str(a), Value::Str(b)) => a == b,
                 (Value::Unit, Value::Unit) => true,
                 (Value::List(a), Value::List(b)) => a == b,
-                // Two maps are the same VALUE when their entries agree AND nobody has answered
-                // their key relation differently: an Unbound map is not equal to a Structural one,
-                // and two admitted maps are equal only under the same declared authority. Entry
-                // equality alone would let two identically-shaped empty maps with different
-                // behaviour stand equal (side-chat concern E).
-                (Value::Map(a), Value::Map(b)) => {
-                    Rc::ptr_eq(a, b) || (a.same_establishment_as(b) && a.spine() == b.spine())
-                }
+                (Value::Map(a), Value::Map(b)) => a == b,
                 (Value::Set(a), Value::Set(b)) => a == b,
                 (
                     Value::Variant {
@@ -3847,7 +3055,7 @@ impl CanonicalContent for Value {
             Value::Float(f) => ContentView::Float(*f),
             Value::Str(s) => ContentView::Str(s.as_ref()),
             Value::List(items) => ContentView::List(items.iter().collect()),
-            Value::Map(m) => ContentView::Map(m.spine().iter().map(|(k, v)| (&k.key, v)).collect()),
+            Value::Map(m) => ContentView::Map(m.iter().map(|(k, v)| (&k.key, v)).collect()),
             Value::Set(members) => ContentView::Set(members.iter().map(|m| m.as_str()).collect()),
             Value::Record { type_name, fields } => ContentView::Record {
                 type_name: type_name.0,
@@ -3989,25 +3197,8 @@ fn portable_value_from_ctx_at(
                 PortableValue::List(out)
             }
             Value::Map(m) => {
-                // ADMITTED KEY REALIZATION REFUSES PUBLICATION (ruling E, #17642). A PortableValue
-                // has no slot for a key realization, and the rebuild path (value_from_portable_ctx)
-                // reconstructs a carrier with NO establishment. A published admitted map would come
-                // back unbound: cross-process or memo reuse would serve answers under the host's
-                // derived field-wise equality for keys whose declared comparison owns the answer
-                // (the #17642 red: same names, different occurrence ids). Refusing here covers both
-                // memoization tiers: the in-process eval-call memo verifies args with value_fast_eq,
-                // which keeps realization identities distinct, and the cross-process serve cache
-                // travels through this function, so an admitted map never reaches a form that drops
-                // the realization. The refusal is typed and names the path; nothing silently
-                // downgrades to the legacy relation.
-                if matches!(m.establishment(), MapKeyEstablishment::Admitted(_)) {
-                    return Err(ServeCacheValueNotPortable {
-                        path_into_value: path.clone(),
-                        encountered_kind: "admitted-map-key-realization",
-                    });
-                }
-                let mut out = Vec::with_capacity(m.spine().len());
-                for (k, v) in m.spine().iter() {
+                let mut out = Vec::with_capacity(m.len());
+                for (k, v) in m.iter() {
                     out.push((
                         descend!(".<map-key>".to_string(), &k.key),
                         descend!(".<map-value>".to_string(), v),
@@ -4083,16 +3274,6 @@ fn value_from_portable_ctx(ctx: &InterpContext, portable: &PortableValue) -> Val
                     .collect::<Vec<_>>(),
             ),
             PortableValue::Map(entries) => {
-                // RECONSTRUCTION IS SOUND ONLY BECAUSE PUBLICATION REFUSES ADMITTED MAPS: the
-                // portable_map arm above returns Err for an admitted carrier, so what rebuilds
-                // here is always a map whose keys were never judged by a declared relation (an
-                // unbound/legacy carrier). The rebuilt carrier deliberately has NO establishment:
-                // a map that crosses a declared Map<node_occurrence,_> position may be
-                // re-ESTABLISHED from the checker's evidence at that position, but this
-                // reconstruction never fabricates one. value_from_portable_ctx must stay the
-                // inverse of portable_value_from_ctx's admitted-refusal: if publication ever gains
-                // an admitted encoding, THIS arm must re-establish or refuse, not silently rebuild
-                // unbound.
                 let fields: HamtMap<CanonKey, Value> = entries
                     .iter()
                     .filter_map(|(k, v)| {
@@ -4150,7 +3331,7 @@ struct CrossClaimPureMemo {
     /// on process-global pointer identity, and equality no longer depends on which frame
     /// interned a spelling. Serving the stored `Value` is therefore the SAME value the walk
     /// used to rebuild per consuming frame, at O(1) instead of O(size).
-    map: std::collections::HashMap<(usize, u64, Vec<usize>), Vec<CrossClaimEntry>>,
+    map: std::collections::HashMap<(usize, u64), Vec<CrossClaimEntry>>,
     /// THE SERVED-INSTANCE REGISTRY: the root of every value this tier serves, mapped to the
     /// content digest computed once, at publication, from its portable form. A served value is
     /// handed out by `Rc` clone and retained here for the tier's lifetime, so its root pointer
@@ -4821,14 +4002,7 @@ fn try_cross_claim_pure_memo(
         return None;
     }
     let args_hash = cross_claim_args_hash(ctx, args)?;
-    // The instantiation is part of the served computation's identity (DP-M6 #17729 amendment 3):
-    // two zero-arg calls of the same generic producer at different instantiations must never
-    // share an entry; calls without a key-retention frame keep today's key (empty ids).
-    let memo_key = (
-        Rc::as_ptr(fn_node) as usize,
-        args_hash,
-        key_retention_instantiation_ids(fn_node),
-    );
+    let memo_key = (Rc::as_ptr(fn_node) as usize, args_hash);
     // Hash first, then the argument row itself, so a hash collision cannot alias: each argument
     // is verified by the digest of the served instance it is, or by its full portable form.
     let probes = cross_claim_arg_probes(ctx, args)?;
@@ -4953,11 +4127,7 @@ fn store_cross_claim_pure_memo(
     let Some(args_hash) = cross_claim_args_hash(ctx, args) else {
         return CrossClaimStoreOutcome::RefusedArgsNotHashable;
     };
-    let memo_key = (
-        Rc::as_ptr(fn_node) as usize,
-        args_hash,
-        key_retention_instantiation_ids(fn_node),
-    );
+    let memo_key = (Rc::as_ptr(fn_node) as usize, args_hash);
     let Some(portable_args) = portable_args_from_ctx(ctx, args) else {
         return CrossClaimStoreOutcome::RefusedArgsNotPortable;
     };
@@ -7277,12 +6447,6 @@ const EVAL_RECOMPUTE_KEY_CAP: usize = 4_000_000;
 struct EvalRecomputeKey {
     fn_ptr: usize,
     args: Vec<EvalRecomputeArgKey>,
-    // THE INSTANTIATION IS PART OF THE CALL'S IDENTITY (DP-M6 #17729 amendment 3): two zero-arg
-    // calls of the same generic declaration at different instantiations are different
-    // computations; their substituted-node identities join the key so an established empty map
-    // is never served across realizations. Empty (an unchanged key) for every call without a
-    // recorded key-retention frame.
-    instantiation: Vec<usize>,
 }
 
 #[derive(PartialEq, Eq, Hash, Clone)]
@@ -7319,7 +6483,7 @@ enum EvalRecomputeArgKey {
 enum CompositeWeak {
     List(std::rc::Weak<RrbVector<Value>>),
     Fields(std::rc::Weak<Vec<(Symbol, Value)>>),
-    Map(std::rc::Weak<MapCarrier>),
+    Map(std::rc::Weak<HamtMap<CanonKey, Value>>),
     Set(std::rc::Weak<OrdSet<String>>),
 }
 
@@ -8283,12 +7447,6 @@ pub struct InterpContext {
     // alive by field_binding_names_keepalive; see field_binding_name_cached.
     field_binding_names: std::cell::RefCell<HashMap<usize, Rc<FieldBindingName>>>,
     field_binding_names_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
-    // THE CALL-SITE KEY-RETENTION DEMAND CACHE (DP-M6 #17729): per-declaration results of the one
-    // checker walker `v1_key_retention_demand_for_fn`, memoized per fn_node pointer with the
-    // keepalive discipline of `param_name_cache`. The frame stack itself is a thread-local
-    // (`KEY_RETENTION_FRAMES`, the `CALL_DEPTH` discipline) beside `push_key_retention_frame`.
-    key_retention_demand_cache: std::cell::RefCell<HashMap<usize, Rc<Vec<String>>>>,
-    key_retention_demand_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
     // Same chokepoint, ExprVar arm: eval_var rebuilt the name String from its span
     // (expr_var_name_at) and re-interned it (ctx.sym) per read. The interned Symbol is memoized
     // per ExprVar node pointer, kept alive via var_sym_cache_keepalive as param_name_cache above;
@@ -8777,8 +7935,6 @@ impl InterpContext {
             coproduct_wire_contract_index: std::cell::RefCell::new(None),
             param_name_cache: std::cell::RefCell::new(HashMap::new()),
             param_name_cache_keepalive: std::cell::RefCell::new(Vec::new()),
-            key_retention_demand_cache: std::cell::RefCell::new(HashMap::new()),
-            key_retention_demand_keepalive: std::cell::RefCell::new(Vec::new()),
             match_arm_facts: std::cell::RefCell::new(HashMap::new()),
             match_arm_facts_keepalive: std::cell::RefCell::new(Vec::new()),
             field_binding_names: std::cell::RefCell::new(HashMap::new()),
@@ -9662,10 +8818,6 @@ struct FnParamFacts {
     defaults: Vec<Option<Rc<Node>>>,
     /// A value parameter with no default: a call that does not supply it refuses.
     required: Vec<bool>,
-    /// Each parameter's DECLARED type expression, in declaration order, when it declares one. This
-    /// is the checker's evidence that a map arriving at this position has a particular key type --
-    /// the construction boundary the key realization is established from.
-    param_type_nodes: Vec<Option<Rc<Node>>>,
 }
 
 impl FnParamFacts {
@@ -9707,11 +8859,6 @@ impl FnParamFacts {
             all,
             defaults,
             required,
-            param_type_nodes: fn_node
-                .params
-                .iter()
-                .map(|p| p.children.first().cloned())
-                .collect(),
         }
     }
 }
@@ -9895,29 +9042,6 @@ fn bind_call_arguments(
         }
     }
 
-    // A DECLARED PARAMETER IS A CONSTRUCTION BOUNDARY for a map actual: the callee's declared
-    // parameter type states what the keys of this map ARE, and that is the checker's evidence for
-    // establishing its key realization. Establishment here precedes every key operation the callee
-    // performs (its body has not been entered), it happens at most once (a map that already answered
-    // a key operation, or already holds entries, refuses rather than having its answers re-decided),
-    // and it can never change an established realization: the same evidence is idempotent, different
-    // evidence refuses. Actuals are matched to formals through `formal_binding`, the file's one
-    // authority for that question, so a label naming an underscore-prefixed formal still counts.
-    for (index, name) in cached_params.all.iter().enumerate() {
-        let Some(type_node) = cached_params
-            .param_type_nodes
-            .get(index)
-            .and_then(|t| t.as_ref())
-        else {
-            continue;
-        };
-        let Some(Value::Map(ref carrier)) = formal_binding(&cached_params, &bindings, args, name)
-        else {
-            continue;
-        };
-        carrier.establish_from_declared_map_type(ctx, type_node, name)?;
-    }
-
     Ok((cached_params, bindings))
 }
 
@@ -9951,7 +9075,7 @@ fn call_function_inner(
     args: &[(Option<String>, Value)],
     env: &Rc<Env>,
 ) -> InterpResult<Value> {
-    if let Some(result) = try_v2_std_collection_map_primitive_grounding(ctx, fn_node, args, env) {
+    if let Some(result) = try_v2_std_collection_map_primitive_grounding(ctx, fn_node, args) {
         return result;
     }
     if let Some(result) = try_resolved_declaration_realization(ctx, fn_node, args, env) {
@@ -13512,7 +12636,6 @@ fn try_v2_std_collection_map_primitive_grounding(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
     args: &[(Option<String>, Value)],
-    env: &Rc<Env>,
 ) -> Option<InterpResult<Value>> {
     if !is_v2_std_collection_map_grounded_fn(ctx, fn_node) {
         return None;
@@ -13522,7 +12645,7 @@ fn try_v2_std_collection_map_primitive_grounding(
     if builtin_name == "get" {
         return Some(list_at_as_optional(args, ctx));
     }
-    match eval_builtin(builtin_name, args, ctx, Some(env)) {
+    match eval_builtin(builtin_name, args, ctx) {
         Ok(Some(v)) => Some(Ok(v)),
         Ok(None) => Some(Err(InterpError::TypeError {
             msg: format!(
@@ -13682,7 +12805,7 @@ fn try_resolved_declaration_realization(
         crate::v1_std_core::CallTargetIdentity::RuntimePrimitiveCall {
             primitive_name,
             projected_from,
-        } => match eval_builtin(primitive_name, args, ctx, Some(env)) {
+        } => match eval_builtin(primitive_name, args, ctx) {
             Ok(Some(value)) => Some(Ok(value)),
             Err(error) => Some(Err(error)),
             // The projected declaration serves as the realization only when it HAS one: a
@@ -14343,34 +13466,12 @@ fn eval_call_unshared(
     // `std.algebra.length`. When the declaration is a HOST SEAM there is no body to serve, and the
     // call refuses, located — the answer the emitted build already gives for the same record
     // (`v1_rt::unrealized_host_seam`). One rule, `primitive_call_disposition`.
-    // THE OPERATION BOUNDARY for key types the checker establishes on the operation's own
-    // occurrence: free-standing constructions (`let built = map_insert(m: empty_map(), ...)`)
-    // cross no declared position, so this is where their carriers meet the checker's evidence.
-    {
-        let primitive_spelling: Option<&str> = recorded.primitive.as_ref().map(|(p, _)| p.as_str());
-        if is_map_key_operation_spelling(func_name.as_str())
-            || primitive_spelling.is_some_and(is_map_key_operation_spelling)
-        {
-            let positions: Vec<(Rc<Node>, Value)> = arg_nodes
-                .iter()
-                .filter(|arg_node| !arg_node.children.is_empty())
-                .zip(args.iter())
-                .map(|(arg_node, (_, value))| (arg_node.clone(), value.clone()))
-                .collect();
-            establish_at_operation_boundary(
-                ctx,
-                &positions,
-                func_name.as_str(),
-                primitive_spelling,
-            )?;
-        }
-    }
     let mut projected_declaration: Option<Rc<Node>> = None;
     if lexically_bound_fn.is_none() {
         if let Some((primitive_name, _)) = &recorded.primitive {
             // THE RECORD'S PRIMITIVE ARM: the realization the by-spelling entry reached, entered by
             // the name the checker wrote on this occurrence — never by how the call was spelled.
-            match eval_builtin(primitive_name, &args, ctx, Some(env))? {
+            match eval_builtin(primitive_name, &args, ctx)? {
                 Some(value) => return Ok(value),
                 None => {
                     // The host table declines this primitive for these arguments. The record's own
@@ -14417,13 +13518,6 @@ fn eval_call_unshared(
         }
     };
 
-
-    // THE CALL-SITE HANDOFF (DP-M6 #17729): when the callee's recorded demand names key binders,
-    // its instantiation is recorded HERE -- the one place that has the call node, the callee and
-    // the evaluated arguments together -- and the entry lives for the whole body evaluation that
-    // follows (witness dispatch, allocation memo, pure memo and direct call alike), popping on
-    // every exit through its guard.
-    let _key_retention_frame = push_key_retention_frame(ctx, node, &fn_node)?;
     if let Some(result) = try_witness_evaluation_dispatch(ctx, node, &fn_node, &args, env) {
         return result;
     }
@@ -14464,647 +13558,6 @@ fn eval_call_unshared(
 /// argument names AND values verify equal (Value::eq, the one equality authority) — a collision
 /// degrades to recompute, never a wrong value. Unkeyed calls (closure args) stay unmemoized
 /// and are counted.
-/// Map KEY-operation spellings whose arguments supply keys (PR #17729, operation boundary).
-/// Enumeration/observation (`map_keys`, `sorted_map_keys`, `map_values`, `map_is_empty`,
-/// `map_support_keys`) is deliberately absent: enumerating original keys and transporting a map
-/// execute neither declared authority, and the boundary exists to consume evidence where an
-/// authority can run. `empty_map` is absent because it receives no map: construction evidence
-/// comes from the operation that first touches the map.
-/// THE MAP-KEY OPERATION SPELLINGS, CONSUMED FROM THE CHECKER. The roster lives in
-/// `v1.compiler.infer` (`is_map_key_operation_spelling` in `src/v1/04_infer.dag`), the same one
-/// the demand walker and the emitted write sites read -- no route keeps a second list
-/// (`gunbc.design_argument::single_authority`).
-fn is_map_key_operation_spelling(name: &str) -> bool {
-    crate::v1_compiler_infer::is_map_key_operation_spelling(name.to_string())
-}
-
-fn key_retention_demand_for_call(ctx: &InterpContext, fn_node: &Rc<Node>) -> Rc<Vec<String>> {
-    let key = Rc::as_ptr(fn_node) as usize;
-    if let Some(hit) = ctx.key_retention_demand_cache.borrow().get(&key) {
-        return hit.clone();
-    }
-    let demand = match fn_node.body.clone() {
-        Some(body) => {
-            let owner = ctx
-                .indexes
-                .file_module_paths
-                .get(fn_node.span.file.as_str())
-                .cloned();
-            let fn_decls: im::HashMap<String, Rc<Node>> = match owner.as_deref() {
-                Some(owner_path) => {
-                    let mut built: im::HashMap<String, Rc<Node>> = im::HashMap::new();
-                    if let Some(tm) = ctx.typed_module_for_authored_path(owner_path) {
-                        for item in tm.items.iter() {
-                            if (item.module_item_kind.clone()
-                                == crate::v1_std_core::ParsedModuleItemKind::ModuleItemFunction)
-                            {
-                                let nm =
-                                    crate::v1_std_core::authored_name_at(ctx.si(), item.clone());
-                                built.insert(format!("{}::{}", owner_path, nm), item.clone());
-                            }
-                        }
-                    }
-                    built
-                }
-                None => im::HashMap::new(),
-            };
-            let __walked = crate::v1_compiler_infer::v1_key_retention_demand_for_fn(
-                body.clone(),
-                crate::v1_std_core::item_generic_param_names(fn_node.clone(), ctx.si()),
-                ctx.si(),
-                fn_node.params.clone(),
-                Rc::new(fn_decls.into_iter().map(|(k, v)| (k, v)).collect()),
-                owner.unwrap_or_default(),
-                0,
-                crate::v1_compiler_infer::map_key_retention_collect_let_inits(
-                    body.clone(),
-                    Rc::new(im::HashMap::new()),
-                ),
-            );
-            Rc::new(__walked.iter().cloned().collect())
-        }
-        None => Rc::new(Vec::new()),
-    };
-    ctx.key_retention_demand_keepalive
-        .borrow_mut()
-        .push(fn_node.clone());
-    ctx.key_retention_demand_cache
-        .borrow_mut()
-        .insert(key, demand.clone());
-    demand
-}
-
-fn push_key_retention_frame(
-    ctx: &InterpContext,
-    call_node: &Rc<Node>,
-    fn_node: &Rc<Node>,
-) -> InterpResult<Option<KeyRetentionFrameGuard>> {
-    let demand = key_retention_demand_for_call(ctx, fn_node);
-    if demand.is_empty() {
-        return Ok(None);
-    }
-    let plan: Vec<crate::v1_std_core::ResolvedCallFormal> =
-        match recorded_call_semantics(call_node).as_deref() {
-            Some(crate::v1_std_core::CallSemantics::ResolvedDirectCallSemantics {
-                application_plan,
-                ..
-            }) => application_plan.iter().map(|f| (**f).clone()).collect(),
-            _ => Vec::new(),
-        };
-    let arg_nodes: Vec<Rc<Node>> = call_node.children.iter().cloned().collect();
-    // Why this shape: an argument's annotation can sit at either level of
-    // the (Expression, Identifier) pair the parser records, so read the
-    // unwrapped value node's inferred first, then the node's own — the
-    // emitter's map_key_retention_candidate_type (src/v1/05_emit_rust.dag:7329)
-    // reads the same annotation at both levels before its TypeEnv lookup.
-    let resolve = |node: &Rc<Node>| -> Option<Rc<Node>> {
-        let inner = if node.children.is_empty() {
-            node.clone()
-        } else {
-            crate::v1_std_core::arg_value(node.clone())
-        };
-        inner
-            .inferred
-            .as_deref()
-            .or(node.inferred.as_deref())
-            .and_then(|i| match i {
-                crate::v1_std_core::InferredNode::Resolved { node: ty, .. } => {
-                    // Structural classification of the source_b annotation: an
-                    // annotated node that is a MEMBER tree (a product/declaration
-                    // whose direct children are carried under NamedField
-                    // resolution refs) is not a type tree, and source_b has
-                    // nothing to say about the binder — one rule for every
-                    // non-type node. The checker stamps this shape on a record
-                    // literal whose expected owner is not yet known
-                    // (v1_compiler_infer.rs, the ExprRecordLit resolved_node
-                    // fallback to raw_resolved); the call's instantiation then
-                    // lives only in the plan's per-formal declared_type, which
-                    // source_a pairs against the signature (source_b reads the
-                    // argument's own annotation, which a bare member tree does
-                    // not answer).
-                    if key_retention_is_member_tree(&ty) {
-                        None
-                    } else {
-                        Some(ty.clone())
-                    }
-                }
-                _ => None,
-            })
-    };
-    let mut record: HashMap<String, Rc<Node>> = HashMap::new();
-    let frame_limit = KEY_RETENTION_FRAMES.with(|stack| stack.borrow().len());
-    for binder in demand.iter() {
-        let declared_te = |identity: &str| {
-            fn_node
-                .params
-                .iter()
-                .find(|pp| {
-                    crate::v1_std_core::authored_name_at(ctx.si(), (*pp).clone()) == identity
-                })
-                .and_then(|pp| pp.children.first().cloned())
-        };
-        // Every formal of the call is consulted, not just the first that
-        // pairs the binder: the call's substitution can name the caller-side
-        // binder through any formal (the dt fixture of 12-19: the acc formal
-        // pairs K with an unrelated generic's binder, the entry formal pairs
-        // it with the caller's own K, which a frame answers). Candidates that
-        // name a binder no frame owns stay non-speaking; agreement is over
-        // the set, so candidate order decides nothing.
-        let source_a: Vec<Rc<Node>> = plan
-            .iter()
-            .filter_map(|step| {
-                let declared = declared_te(&step.formal.parameter_identity)?;
-                extract_binder_substitution(&declared, &step.formal.declared_type, binder)
-            })
-            .collect();
-        let source_b: Vec<Rc<Node>> = plan
-            .iter()
-            .filter_map(|step| {
-                let idx = (*step.matched_argument_index.as_ref()?) as usize;
-                let declared = declared_te(&step.formal.parameter_identity)?;
-                let resolved = arg_nodes.get(idx).and_then(&resolve)?;
-                extract_binder_substitution(&declared, &resolved, binder)
-            })
-            .collect();
-        let own_key = declared_te(binder)
-            .as_ref()
-            .and_then(|te| te.declaration.clone())
-            .map(|d| crate::std_decl_ref::declaration_ref_display_key(d))
-            .or_else(|| {
-                fn_node
-                    .params
-                    .iter()
-                    .filter_map(|pp| pp.children.first().cloned())
-                    .find_map(|te| type_param_identity_for(ctx.si(), &te, binder))
-            })
-            .ok_or_else(|| InterpError::TypeError {
-                msg: format!(
-                    "key retention refused at call '{}': demanded key binder '{}' is named as a type parameter nowhere in the declared signature",
-                    fn_node.name, binder
-                ),
-            })?;
-        let mut recorded = false;
-        let mut spoke = false;
-        // Every source that speaks must say the same thing: candidates are
-        // resolved to their frame answers and compared at the identity the
-        // frames key by. Two sources naming different bindings refuse —
-        // never a silent first-wins preference.
-        let mut agreed: Option<Rc<Node>> = None;
-        for node in source_a.into_iter().chain(source_b.into_iter()) {
-            spoke = true;
-            let resolved_candidate: Option<Rc<Node>> = match carried_declaration_ref(&node, 8) {
-                CarriedRef::Ref(reference)
-                    if crate::std_decl_ref::declaration_ref_is_type_parameter(
-                        reference.clone(),
-                    ) =>
-                {
-                    resolve_key_identity_in_frames(&reference, frame_limit)
-                }
-                CarriedRef::Ref(_) | CarriedRef::NoRef => Some(node.clone()),
-                CarriedRef::BoundExhausted => None,
-            };
-            if let Some(resolved) = resolved_candidate {
-                match &agreed {
-                    Some(prev) if !key_retention_type_identity_eq(prev, &resolved, 8) => {
-                        return Err(InterpError::TypeError {
-                            msg: format!(
-                                "key retention refused at call '{}': demanded key binder '{}' of '{}' was bound to disagreeing instantiations by the call's sources",
-                                fn_node.name, binder, fn_node.name
-                            ),
-                        });
-                    }
-                    Some(_) => {}
-                    None => {
-                        record.insert(own_key.clone(), resolved.clone());
-                        recorded = true;
-                        agreed = Some(resolved);
-                    }
-                }
-            }
-        }
-        if !recorded && spoke {
-            return Err(InterpError::TypeError {
-                msg: format!(
-                    "key retention refused at call '{}': demanded key binder '{}' of '{}' delivered candidates that resolve to no concrete instantiation",
-                    fn_node.name, binder, fn_node.name
-                ),
-            });
-        }
-    }
-    if record.is_empty() {
-        return Ok(None);
-    }
-    debug_assert!(!record.is_empty());
-    let fn_ptr = Rc::as_ptr(fn_node) as usize;
-    KEY_RETENTION_FRAMES.with(|stack| {
-        stack.borrow_mut().push((fn_ptr, Rc::new(record)));
-    });
-    KEY_RETENTION_DEPTH.with(|depth| {
-        let next = depth.get() + 1;
-        depth.set(next);
-        KEY_RETENTION_PEAK.with(|peak| peak.set(peak.get().max(next)));
-    });
-    Ok(Some(KeyRetentionFrameGuard))
-}
-
-struct KeyRetentionFrameGuard;
-
-thread_local! {
-    // The instantiation components the memo-key route RECORDED per callee, for the lifetime of
-    // the process (cleared only by the probe reset). The demand-share root evicts the eval-frame
-    // memo map when it closes (#18426), so a post-entry map peek cannot observe what a root
-    // recorded; this accumulator is the production-route witness seam for that fact -- appended
-    // at every key construction, never read by the route itself. Test-gated: an unconditional
-    // per-construction append here would grow without bound in production (P1-1), and no
-    // production code reads it.
-    #[cfg(test)]
-    static KEY_RETENTION_INSTANTIATION_RECORDS: std::cell::RefCell<
-        std::collections::HashMap<usize, Vec<Vec<usize>>>,
-    > = std::cell::RefCell::new(std::collections::HashMap::new());
-    // The instantiation components whose keys actually reached the memo map through
-    // `eval_call_memo_put` (a cap-refused or effect-withheld store is NOT recorded here).
-    // Together with KEY_RETENTION_INSTANTIATION_RECORDS this lets a witness distinguish
-    // "the route constructed distinct keys" from "those keys were also stored". Test-gated for
-    // the same reason: witness-only, unbounded if unconditional.
-    #[cfg(test)]
-    static KEY_RETENTION_MEMO_PUT_KEYS: std::cell::RefCell<
-        std::collections::HashMap<usize, Vec<Vec<usize>>>,
-    > = std::cell::RefCell::new(std::collections::HashMap::new());
-    static KEY_RETENTION_FRAMES: std::cell::RefCell<Vec<(usize, Rc<HashMap<String, Rc<Node>>>)>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-    static KEY_RETENTION_PEAK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    static KEY_RETENTION_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-pub(crate) fn key_retention_frames_peak() -> usize {
-    KEY_RETENTION_PEAK.with(|peak| peak.get())
-}
-
-pub(crate) fn key_retention_probe_reset() {
-    KEY_RETENTION_DEPTH.with(|depth| depth.set(0));
-    KEY_RETENTION_PEAK.with(|peak| peak.set(0));
-    #[cfg(test)]
-    {
-        KEY_RETENTION_INSTANTIATION_RECORDS.with(|records| records.borrow_mut().clear());
-        KEY_RETENTION_MEMO_PUT_KEYS.with(|records| records.borrow_mut().clear());
-    }
-}
-
-/// The instantiation components whose keys were actually STORED in the eval-frame memo
-/// for one callee's node (witness seam; the demand-share root evicts the map on close).
-/// Test-gated: the ledgers it reads exist only under `cfg(test)`.
-#[cfg(test)]
-pub(crate) fn key_retention_memo_put_keys(fn_ptr: usize) -> Vec<Vec<usize>> {
-    KEY_RETENTION_MEMO_PUT_KEYS.with(|records| {
-        records.borrow().get(&fn_ptr).cloned().unwrap_or_default()
-    })
-}
-
-/// The instantiation components the memo-key route recorded for one callee's node, in recording
-/// order. Witnesses read this where the demand-share root has already evicted the memo map.
-/// Test-gated: the ledger it reads exists only under `cfg(test)`.
-#[cfg(test)]
-pub(crate) fn key_retention_instantiation_records(fn_ptr: usize) -> Vec<Vec<usize>> {
-    KEY_RETENTION_INSTANTIATION_RECORDS.with(|records| {
-        records.borrow().get(&fn_ptr).cloned().unwrap_or_default()
-    })
-}
-
-pub(crate) fn key_retention_frames_installed() -> usize {
-    KEY_RETENTION_FRAMES.with(|stack| stack.borrow().len())
-}
-
-impl Drop for KeyRetentionFrameGuard {
-    fn drop(&mut self) {
-        KEY_RETENTION_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
-        KEY_RETENTION_FRAMES.with(|stack| {
-            if stack.borrow_mut().pop().is_none() {
-                panic!("key_retention_frames popped out of order");
-            }
-        });
-    }
-}
-
-fn extract_binder_substitution(
-    declared: &Rc<Node>,
-    substituted: &Rc<Node>,
-    binder: &str,
-) -> Option<Rc<Node>> {
-    if declared.name == binder {
-        return Some(substituted.clone());
-    }
-    if declared.children.len() != substituted.children.len() || declared.children.is_empty() {
-        return None;
-    }
-    for (d, s) in declared.children.iter().zip(substituted.children.iter()) {
-        if let Some(node) = extract_binder_substitution(d, s, binder) {
-            return Some(node);
-        }
-    }
-    None
-}
-
-fn type_param_identity_for(
-    si: Rc<HashMap<String, Rc<crate::v1_std_core::NewlineIndex>>>,
-    te: &Rc<Node>,
-    binder: &str,
-) -> Option<String> {
-    if let CarriedRef::Ref(d) = carried_declaration_ref(te, 8) {
-        if crate::std_decl_ref::declaration_ref_is_type_parameter(d.clone())
-            && crate::v1_std_core::authored_name_at(si.clone(), te.clone()) == binder
-        {
-            return Some(crate::std_decl_ref::declaration_ref_display_key(d));
-        }
-    }
-    te.children
-        .iter()
-        .find_map(|c| type_param_identity_for(si.clone(), c, binder))
-}
-
-#[derive(Debug)]
-pub(crate) enum CarriedRef {
-    Ref(Rc<crate::std_decl_ref::DeclarationRef>),
-    NoRef,
-    BoundExhausted,
-}
-
-fn carried_declaration_ref(n: &Rc<Node>, hops: i64) -> CarriedRef {
-    let mut current = n.clone();
-    let mut hops = hops;
-    loop {
-        if let Some(d) = current.declaration.clone() {
-            return CarriedRef::Ref(d);
-        }
-        if hops <= 0 {
-            return CarriedRef::BoundExhausted;
-        }
-        match current.inferred.as_deref() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: r, .. }) => {
-                current = r.clone();
-                hops -= 1;
-            }
-            _ => return CarriedRef::NoRef,
-        }
-    }
-}
-
-fn key_retention_is_member_tree(node: &Rc<Node>) -> bool {
-    node.children.iter().any(|child| {
-        matches!(
-            carried_declaration_ref(child, 8),
-            CarriedRef::Ref(reference)
-                if matches!(&*reference.field, crate::std_decl_ref::DeclField::NamedField { .. })
-        )
-    })
-}
-
-fn key_retention_type_identity_eq(a: &Rc<Node>, b: &Rc<Node>, fuel: usize) -> bool {
-    if fuel == 0 {
-        return false;
-    }
-    // Compare at the identity the frames already key by — the carried
-    // declaration ref's display key (std_decl_ref::declaration_ref_display_key,
-    // the same key resolve_key_identity_in_frames looks frames up by) when
-    // both sides carry one; else structural over the type-bearing fields
-    // only. NEVER the derived PartialEq: Node folds occurrence_identity,
-    // spans and idents into it, which would compare two copies of the same
-    // type at different sites unequal and refuse spuriously.
-    match (
-        carried_declaration_ref(a, fuel as i64),
-        carried_declaration_ref(b, fuel as i64),
-    ) {
-        (CarriedRef::Ref(x), CarriedRef::Ref(y)) => {
-            crate::std_decl_ref::declaration_ref_display_key(x)
-                == crate::std_decl_ref::declaration_ref_display_key(y)
-        }
-        (CarriedRef::NoRef, CarriedRef::NoRef) => {
-            a.name == b.name
-                && *a.expr_data == *b.expr_data
-                && a.connective == b.connective
-                && a.children.len() == b.children.len()
-                && a
-                    .children
-                    .iter()
-                    .zip(b.children.iter())
-                    .all(|(x, y)| key_retention_type_identity_eq(x, y, fuel - 1))
-        }
-        // One side names an authority the other does not: the sources do
-        // not see the same type.
-        _ => false,
-    }
-}
-
-fn resolve_key_identity_in_frames(
-    reference: &Rc<crate::std_decl_ref::DeclarationRef>,
-    limit: usize,
-) -> Option<Rc<Node>> {
-    let frames = KEY_RETENTION_FRAMES.with(|stack| stack.borrow().clone());
-    let mut position = limit.min(frames.len());
-    let mut current = reference.clone();
-    while position > 0 {
-        position -= 1;
-        let key = crate::std_decl_ref::declaration_ref_display_key(current.clone());
-        if let Some(entry) = frames[position].1.get(&key) {
-            match carried_declaration_ref(entry, 8) {
-                CarriedRef::Ref(carried)
-                    if crate::std_decl_ref::declaration_ref_is_type_parameter(carried.clone()) =>
-                {
-                    current = carried;
-                    continue; // outward from the frame that answered
-                }
-                CarriedRef::Ref(_) | CarriedRef::NoRef => {
-                    return Some(entry.clone());
-                }
-                // An entry that cannot be judged is never an ANSWER; keep walking outward.
-                CarriedRef::BoundExhausted => continue,
-            }
-        }
-    }
-    None
-}
-
-/// THE OPERATION BOUNDARY for key types the checker establishes on the operation's own
-/// occurrence (PR #17729, side-chat step-4 ruling: "where the checker establishes the inferred
-/// key type, consume it"). A map built without crossing a declared position --
-/// `let built = map_insert(m: empty_map(), key: k, value: v)` -- reaches its key operations with
-/// no evidence offered, which is why the claim route answered an admitted key type by the
-/// structural spine while the native route lowered the same source to the admitted authority (the
-/// enrolled expected-red this closes). This hook hands each map argument's CHECKER-RESOLVED type
-/// to the one establishment function the declared positions already use
-/// (`MapCarrier::establish_from_declared_map_type`): no second evidence computation, no Rust-held
-/// key rule, no judgment here -- the checker decides (`gunbc.design_argument::single_authority`).
-/// All gates stay where they live: a non-keyed collection carries no opinion, agreement is
-/// idempotent, an admitted offer to an already-answered map FAILS CLOSED, and a structural offer
-/// to a used unbound map is dropped, not adopted -- the legacy population keeps its unjudged
-/// standing. A key child carrying a type-parameter ref reads the call-site instantiation from
-/// the frame record through the ONE identity walk (`resolve_key_identity_in_frames`); a
-/// DEMANDED write whose binder no frame answers refuses, located.
-fn establish_at_operation_boundary(
-    ctx: &InterpContext,
-    positions: &[(Rc<Node>, Value)],
-    name: &str,
-    primitive: Option<&str>,
-) -> InterpResult<()> {
-    for (arg_node, value) in positions {
-        let Value::Map(carrier) = value else { continue };
-        if carrier.is_admitted() {
-            // Already answered by an admitted relation: the agreement check inside would be
-            // idempotent at best, and re-reading the judgment per hot operation buys nothing.
-            continue;
-        }
-        // The checker resolved the TYPE onto the argument's value expression; a named-argument
-        // wrapper carries it one level in. Read whichever node actually holds the resolution.
-        let mut type_node: Option<Rc<Node>> = None;
-        if let Some(InferredNode::Resolved { node: ty, .. }) = arg_node.inferred.as_deref() {
-            type_node = Some(ty.clone());
-        } else if !arg_node.children.is_empty() {
-            let inner = arg_value(arg_node.clone());
-            if let Some(InferredNode::Resolved { node: ty, .. }) = inner.inferred.as_deref() {
-                type_node = Some(ty.clone());
-            }
-        }
-        // (2) binder->substitution handoff: a key type still naming a generic binder resolves
-        // through the callee frame's recorded instantiation (pushed by the call that entered this
-        // frame) BEFORE it reaches the judgment -- the interpreted reading of the emitted hidden
-        // KeyRetention parameter, decided from the same recorded evidence. A binder no frame
-        // answers stays UNJUDGED (today's standing, never a guessed relation); a judgment that
-        // REFUSES the carrier refuses the operation, located -- the interpreter's earliest point
-        // of contact with the key, mirroring the emitted route's emission-time refusal as closely
-        // as an interpreter can (there is no emission to fail before the op runs).
-        if let Some(ty) = type_node {
-            if !crate::v1_compiler_infer_types::node_is_keyed_collection(ty.clone(), ctx.si()) {
-                continue;
-            }
-            let mut ev =
-                crate::v1_compiler_infer::map_key_realization_evidence(ty.clone(), ctx.si());
-            // THE IDENTITY RECORD (P1-1b round 3): when the key child carries a type-parameter
-            // ref the checker itself stamped, the map's key is a callee binder, and the
-            // checker-established substitution lives in the frame record UNDER THAT DECLARING
-            // IDENTITY. Both routes read the one record through the one walk
-            // (`resolve_key_identity_in_frames`) -- the def site and the call site cannot
-            // disagree, and no spelling is consulted. No frame answers a DEMANDED (write)
-            // operation's binder: located refusal, never a silent unjudged pass; a read keeps
-            // today's unjudged standing (its carrier's realized Eq/Hash decides the read, and
-            // establishment -- not admission -- is what the boundary closes for reads).
-            if let Some(key_child) = ty.children.first() {
-                if let CarriedRef::Ref(carried) = carried_declaration_ref(key_child, 8) {
-                    if crate::std_decl_ref::declaration_ref_is_type_parameter(carried.clone()) {
-                        match resolve_key_identity_in_frames(
-                            &carried,
-                            usize::MAX, // the boundary reads the whole live stack
-                        ) {
-                            Some(concrete) => {
-                                ev = crate::v1_compiler_infer::map_key_evidence_from_key_type(
-                                    concrete,
-                                );
-                            }
-                            None => {
-                                // THE KEY ARGUMENT SPEAKS FOR THE KEY (round 5, control (c)):
-                                // a map whose key child carries a binder no live frame answers
-                                // is a map the CHECKER created inside this body (an empty-map
-                                // construction whose key position carries the CONSTRUCTION's
-                                // own binder ref, never instantiated at any local call). The
-                                // operation's own `key` argument is the checker's recorded
-                                // evidence of what the key IS at this call site: its resolved
-                                // type is read through the same carried-ref chain, and a
-                                // forwarding is answered by the SAME outward walk -- the one
-                                // substitution authority, not a second one. A key argument
-                                // that answers nothing leaves the operation refused (write)
-                                // or unjudged (read), exactly as before.
-                                let key_argument_type = positions
-                                    .iter()
-                                    .find(|(n, _)| n.name == "key")
-                                    .and_then(|(n, _)| {
-                                        if let Some(InferredNode::Resolved { node: ty, .. }) =
-                                            n.inferred.as_deref()
-                                        {
-                                            return Some(ty.clone());
-                                        }
-                                        if !n.children.is_empty() {
-                                            let inner = arg_value(n.clone());
-                                            if let Some(InferredNode::Resolved {
-                                                node: ty, ..
-                                            }) = inner.inferred.as_deref()
-                                            {
-                                                return Some(ty.clone());
-                                            }
-                                        }
-                                        None
-                                    });
-                                let answered = match key_argument_type.as_ref() {
-                                    Some(kty) => match carried_declaration_ref(kty, 8) {
-                                        CarriedRef::Ref(reference)
-                                            if crate::std_decl_ref::declaration_ref_is_type_parameter(
-                                                reference.clone(),
-                                            ) =>
-                                        {
-                                            resolve_key_identity_in_frames(
-                                                &reference,
-                                                usize::MAX,
-                                            )
-                                        }
-                                        CarriedRef::Ref(_) | CarriedRef::NoRef => {
-                                            Some(kty.clone())
-                                        }
-                                        CarriedRef::BoundExhausted => None,
-                                    },
-                                    None => None,
-                                };
-                                match answered {
-                                    Some(concrete) => {
-                                        ev =
-                                            crate::v1_compiler_infer::map_key_evidence_from_key_type(
-                                                concrete,
-                                            );
-                                    }
-                                    // Unanswered here is not reachable in an evaluated program: every
-                                    // key argument the evaluator reaches is checker-resolved
-                                    // (compile.analyses completes before eval), so its annotation
-                                    // answers through a frame or a concrete type -- the control
-                                    // map_write_with_a_checker_annotated_binder_key_answers_the_write
-                                    // pins that route. Nothing to establish from an unanswered
-                                    // binder: leave the operation's realization evidence as the
-                                    // checker set it.
-                                    None => {}
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            match &*ev {
-                crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceAdmitted {
-                    ..
-                } => {
-                    carrier.try_establish(
-                        ev,
-                        &format!(
-                            "operation boundary {name}{}",
-                            primitive.map_or(String::new(), |p| format!(" (primitive {p})"))
-                        ),
-                    )?;
-                }
-                crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceRefused {
-                    carrier: refused_carrier,
-                    reason,
-                    ..
-                } => {
-                    return Err(InterpError::TypeError {
-                        msg: format!(
-                            "map {name}: the checker refuses key realization for carrier {refused_carrier} ({reason}); the operation is refused, not answered by a relation the source never stated"
-                        ),
-                    });
-                }
-                // Structural offers stay DROPPED at an operation (establishment is a declared
-                // position's decision -- adoption here would fork unbound-vs-Structural memo and
-                // union gates); NoOpinion and an unanswered binder carry no opinion.
-                _ => {}
-            }
-        }
-    }
-    Ok(())
-}
-
 fn eval_pure_named_call(
     ctx: &InterpContext,
     call_node: &Rc<Node>,
@@ -15654,7 +14107,7 @@ enum EvalRecomputeFrameKind {
         field_name_hashes: Vec<u64>,
     },
     Map {
-        rc: Rc<MapCarrier>,
+        rc: Rc<HamtMap<CanonKey, Value>>,
         key_hashes: Vec<u64>,
         values: Vec<Value>,
     },
@@ -15990,9 +14443,9 @@ fn eval_recompute_value_hash(
                     match eval_recompute_memo_get(memo, ptr) {
                         Some(ev) => EvalRecomputeStep::Have(ev.content_hash()),
                         _ => {
-                            let mut key_hashes = Vec::with_capacity(m.spine().len());
-                            let mut values = Vec::with_capacity(m.spine().len());
-                            for (k, v) in m.spine().iter() {
+                            let mut key_hashes = Vec::with_capacity(m.len());
+                            let mut values = Vec::with_capacity(m.len());
+                            for (k, v) in m.iter() {
                                 key_hashes.push(eval_recompute_canon_key_hash(k));
                                 values.push(v.clone());
                             }
@@ -16279,7 +14732,7 @@ fn eval_list_evidence_of(
 /// a hash collision recomputes rather than serves a wrong value.
 fn eval_recompute_extend_insert_hash(
     ctx: &InterpContext,
-    parent: &Rc<MapCarrier>,
+    parent: &Rc<HamtMap<CanonKey, Value>>,
     key: &CanonKey,
     value: &Value,
     inserted: &Value,
@@ -16293,21 +14746,8 @@ fn eval_recompute_extend_insert_hash(
     };
     let interner = ctx.symbols.borrow();
     let key_h = eval_recompute_canon_key_hash(key);
-    // The delta below is a STRUCTURAL derivation: it removes the entry the spine resolves for
-    // `key` and adds the new one. An admitted map's insert resolves through the DECLARED relation,
-    // whose representative (and therefore whose entry removal) need not be the one the spine
-    // resolves -- so this derivation is unsound for admitted maps and is refused by name here.
-    // The consequence is bounded: an admitted map simply has no incremental recompute memo, so a
-    // caller that recomputes pays the full recompute. Being refused is a lost optimization; being
-    // offered would be a wrong answer.
-    if !matches!(
-        parent.establishment(),
-        MapKeyEstablishment::Unbound | MapKeyEstablishment::Structural
-    ) {
-        return;
-    }
     let mut sum = eval_recompute_map_sum_from_hash(parent_h.content_hash());
-    if let Some(replaced) = parent.spine().get(key) {
+    if let Some(replaced) = parent.get(key) {
         let Some(replaced_h) = eval_recompute_value_hash(&mut memo, &interner, replaced) else {
             return;
         };
@@ -16396,22 +14836,10 @@ fn eval_recompute_key(
     for (_, v) in args {
         keys.push(eval_recompute_arg_key(&mut memo, &interner, v)?);
     }
-    let key = EvalRecomputeKey {
+    Some(EvalRecomputeKey {
         fn_ptr: Rc::as_ptr(fn_node) as usize,
         args: keys,
-        instantiation: key_retention_instantiation_ids(fn_node),
-    };
-    #[cfg(test)]
-    {
-        KEY_RETENTION_INSTANTIATION_RECORDS.with(|records| {
-        records
-            .borrow_mut()
-            .entry(key.fn_ptr)
-            .or_default()
-            .push(key.instantiation.clone());
-        });
-    }
-    Some(key)
+    })
 }
 
 #[cfg(test)]
@@ -17184,16 +15612,11 @@ fn value_fast_eq(a: &Value, b: &Value) -> bool {
             (Value::List(xs), Value::List(ys)) => {
                 xs.len() == ys.len() && xs.iter().zip(ys.iter()).all(|(x, y)| value_fast_eq(x, y))
             }
-            // Two maps are the same value only when nobody answered their key relation
-            // differently, and entry correspondence is then settled structurally -- the finer
-            // relation, so it can only under-report equality, never over-report it.
             (Value::Map(xm), Value::Map(ym)) => {
-                xm.same_establishment_as(ym)
-                    && xm.spine().len() == ym.spine().len()
+                xm.len() == ym.len()
                     && xm
-                        .spine()
                         .iter()
-                        .all(|(k, v)| ym.spine().get(k).is_some_and(|w| value_fast_eq(v, w)))
+                        .all(|(k, v)| ym.get(k).is_some_and(|w| value_fast_eq(v, w)))
             }
             _ => a == b,
         }
@@ -17258,19 +15681,7 @@ fn eval_call_memo_put(
     }
     m.keepalive_fns.push(fn_node.clone());
     let stored_args: Vec<(Option<String>, Value)> = args.to_vec();
-    #[cfg(test)]
-    let stored_key = (key.fn_ptr, key.instantiation.clone());
     m.map.entry(key).or_default().push((stored_args, value));
-    #[cfg(test)]
-    {
-        KEY_RETENTION_MEMO_PUT_KEYS.with(|records| {
-        records
-            .borrow_mut()
-            .entry(stored_key.0)
-            .or_default()
-            .push(stored_key.1);
-        });
-    }
 }
 
 #[cfg(test)]
@@ -17357,15 +15768,6 @@ fn allocation_keyed_memo_key(
         ids.push(ptr);
         arg_weaks.push(weak);
     }
-    // THE INSTANTIATION IS PART OF THE CALL'S IDENTITY (DP-M6 #17729 amendment 3): two zero-arg
-    // generic constructions of the same declaration at different instantiations are DIFFERENT
-    // computations and must never share a served value (an established empty map carried from the
-    // first realization into the second is exactly the failure this closes). When this call
-    // pushed a key-retention frame, the STRUCTURAL DIGESTS of its substituted nodes join the
-    // key (a 16-hex digest per binder pair -- nothing structural is retained per entry, which
-    // is what keeps a production wet run inside its memory bound); calls with no frame keep
-    // today's key unchanged.
-    ids.extend(key_retention_instantiation_ids(fn_node));
     Some(AllocationKeyedMemoKey {
         key: (fid, ids),
         arg_weaks,
@@ -17400,7 +15802,6 @@ fn value_holds_tree(v: &Value, depth: u32) -> bool {
             .iter()
             .any(|x| value_depth_guarded(|| value_holds_tree(x, depth + 1))),
         Value::Map(m) => m
-            .spine()
             .iter()
             .any(|(_k, x)| value_depth_guarded(|| value_holds_tree(x, depth + 1))),
         Value::Record { fields, .. } | Value::Variant { fields, .. } => fields
@@ -17641,21 +16042,6 @@ fn eval_method_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inte
         .iter()
         .map(|a| eval_expr(&arg_value(a.clone()), env, ctx))
         .collect::<InterpResult<_>>()?;
-    // THE OPERATION BOUNDARY, method spelling: the receiver is the map the checker typed.
-    {
-        if is_map_key_operation_spelling(&method_name) {
-            let mut positions: Vec<(Rc<Node>, Value)> =
-                vec![(method_receiver(node.clone()), receiver_val.clone())];
-            positions.extend(
-                extra_args
-                    .iter()
-                    .cloned()
-                    .zip(args.iter().cloned())
-                    .map(|(arg_node, value)| (arg_node, value)),
-            );
-            establish_at_operation_boundary(ctx, &positions, method_name.as_str(), None)?;
-        }
-    }
 
     if method_name == "lookup" {
         let key = args.first().ok_or_else(|| InterpError::TypeError {
@@ -17922,41 +16308,10 @@ fn eval_record_lit(
         }
     }
 
-    // THE CONSTRUCTION BOUNDARY FOR A RECORD FIELD. A map that a record literal puts into a field of
-    // declared keyed-collection type (`entries: Map<NodeOccurrence, Int>`) is created HERE, so this is
-    // where its key relation is established -- before any key operation, including the first lookup.
-    // The field list comes from the same authority the interpreter already trusts for a named record
-    // literal (`record_field_wire_key` reads the same index to pick a declared wire key), and the KEY
-    // DECLARATION IDENTITY is read off that field's RESOLVED type node, never from a spelled name: the
-    // name locates the record's declaration, the checker decides the key (`gunbc.design_argument::single_authority`).
-    let declared_record_item = if type_name.is_empty() {
-        None
-    } else {
-        lookup_type_item_across_modules(ctx, &type_name)
-    };
     let mut fields: Vec<(Symbol, Value)> = Vec::new();
     for child in node.children.iter() {
         let fname = field_init_node_name_at(child.clone(), ctx.si());
         let fval = eval_expr(&field_init_node_value(child.clone()), env, ctx)?;
-        if let Value::Map(carrier) = &fval {
-            if let Some(item) = &declared_record_item {
-                if let Some(field_decl) = item
-                    .children
-                    .iter()
-                    .find(|f| authored_name_at(ctx.si(), (*f).clone()) == fname)
-                {
-                    if let Some(InferredNode::Resolved { node: field_ty, .. }) =
-                        field_decl.inferred.as_deref()
-                    {
-                        carrier.establish_from_declared_map_type(
-                            ctx,
-                            &field_ty.clone(),
-                            &format!("record field {}.{}", type_name, fname),
-                        )?;
-                    }
-                }
-            }
-        }
         fields.push((ctx.sym(&fname), fval));
     }
     fields.sort_unstable_by_key(|(k, _)| k.0);
@@ -18020,877 +16375,6 @@ pub fn type_declaration_rhs(item: &Rc<Node>) -> Option<Rc<Node>> {
     match item.inferred.as_deref() {
         Some(InferredNode::Resolved { node }) => Some(node.clone()),
         _ => None,
-    }
-}
-
-// CONTROLS ON THE REAL CALL-ENTRY PATH (side-chat P1-1, #17729). The memo-identity tests above
-// push a frame BY HAND, so they cannot see whether the handoff establishes its FIRST frame at
-// all: `push_key_retention_frame` once routed every candidate through the by-binder-name
-// frame resolver (since replaced by the identity walk `resolve_key_identity_in_frames`),
-// which searches only EXISTING frames, so with the thread-local stack empty nothing resolved and
-// no entry was ever installed -- every demanded generic call stayed unjudged from the first hop.
-// These controls drive `evaluate_entry` -- the production entry through `eval_call_unshared`, the
-// one place that records the instantiation -- from an EMPTY stack over the real fixture, and the
-// nested-forwarding entry covers the generic-to-generic hop that depends on the first frame
-// existing. The answers are the same case-for-case assertions the native instrument makes; the
-// stack probe names the mechanism: frames installed during the run, none left after it.
-fn key_retention_instantiation_ids(fn_node: &Rc<Node>) -> Vec<usize> {
-    let fn_ptr = Rc::as_ptr(fn_node) as usize;
-    KEY_RETENTION_FRAMES.with(|stack| {
-        let frames = stack.borrow();
-        match frames.last() {
-            Some((owner, record)) if *owner == fn_ptr => {
-                if record.is_empty() {
-                    return Vec::new();
-                }
-                let entries: Rc<
-                    im::Vector<Rc<crate::v1_compiler_infer::KeyRetentionInstantiationEntry>>,
-                > = Rc::new(
-                    record
-                        .iter()
-                        .map(|(binder, node)| {
-                            Rc::new(crate::v1_compiler_infer::KeyRetentionInstantiationEntry {
-                                binder: binder.clone(),
-                                node: node.clone(),
-                            })
-                        })
-                        .collect::<im::Vector<_>>(),
-                );
-                let identity =
-                    crate::v1_compiler_infer::key_retention_instantiation_identity(entries);
-                vec![v1_rt::str_content_hash(&identity) as usize]
-            }
-            _ => Vec::new(),
-        }
-    })
-}
-
-#[cfg(test)]
-mod key_retention_memo_identity_tests {
-    use std::rc::Rc;
-
-    use im::HashMap;
-
-    use crate::v1_std_core::{make_expr_error_node, no_span, ExprErrorKind, Node};
-
-    use super::{key_retention_instantiation_ids, KEY_RETENTION_FRAMES};
-    use crate::v1_compiler_infer::key_retention_node_hash;
-
-    fn tnode(name: &str, children: Vec<Rc<Node>>) -> Rc<Node> {
-        let mut n = (*make_expr_error_node(
-            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-            ExprErrorKind::InternalExprError,
-            name.to_string(),
-            no_span(),
-        ))
-        .clone();
-        n.name = name.to_string();
-        n.children = Rc::new(children.into_iter().collect::<im::Vector<Rc<Node>>>());
-        Rc::new(n)
-    }
-
-    fn leaf(name: &str) -> Rc<Node> {
-        tnode(name, vec![])
-    }
-
-    #[test]
-    fn equal_instantiations_share_the_identity() {
-        let a = tnode("Col", vec![leaf("Edge"), leaf("String")]);
-        let b = tnode("Col", vec![leaf("Edge"), leaf("String")]);
-        assert_ne!(
-            Rc::as_ptr(&a),
-            Rc::as_ptr(&b),
-            "fixtures must be distinct allocations"
-        );
-        assert_eq!(
-            key_retention_node_hash(a).digest,
-            key_retention_node_hash(b).digest,
-            "one instantiation rendered twice must serve from one memo entry"
-        );
-    }
-
-    #[test]
-    fn child_order_the_checker_considers_significant_splits_the_identity() {
-        let fwd = tnode("Col", vec![leaf("Edge"), leaf("String")]);
-        let swapped = tnode("Col", vec![leaf("String"), leaf("Edge")]);
-        assert_ne!(
-            key_retention_node_hash(fwd).digest,
-            key_retention_node_hash(swapped).digest,
-            "an order-significant permutation must not share a memo entry"
-        );
-    }
-
-    #[test]
-    fn same_leaf_different_declaration_splits_the_identity() {
-        let stamp = |module_path: &str, decl_name: &str| {
-            let mut n = (*leaf("Key")).clone();
-            n.declaration = Some(crate::std_decl_ref::decl_ref(
-                module_path.to_string(),
-                decl_name.to_string(),
-            ));
-            Rc::new(n)
-        };
-        let left = stamp("v2.std.node", "NodeOccurrence");
-        let right = stamp("v2.compiler.emit_info", "NodeOccurrence");
-        let right_again = stamp("v2.compiler.emit_info", "NodeOccurrence");
-        assert_ne!(
-            Rc::as_ptr(&left),
-            Rc::as_ptr(&right),
-            "fixtures must be distinct allocations"
-        );
-        assert_ne!(
-            key_retention_node_hash(left.clone()).digest,
-            key_retention_node_hash(right.clone()).digest,
-            "same leaf, different established declarations are different realizations and must not share a memo entry"
-        );
-        assert_eq!(
-            key_retention_node_hash(right_again).digest,
-            key_retention_node_hash(right).digest,
-            "the same declaration rendered twice must share one memo entry"
-        );
-    }
-
-    #[test]
-    fn resolver_shaped_slots_split_on_the_carried_identity() {
-        let slot = |module_path: &str, decl_name: &str| {
-            let mut inner = (*leaf("Key")).clone();
-            inner.declaration = Some(crate::std_decl_ref::decl_ref(
-                module_path.to_string(),
-                decl_name.to_string(),
-            ));
-            let mut outer = (*leaf("Key")).clone();
-            outer.ident = None;
-            outer.declaration = None;
-            outer.inferred = Some(Rc::new(crate::v1_std_core::InferredNode::Resolved {
-                node: Rc::new(inner),
-            }));
-            Rc::new(outer)
-        };
-        let admitted = slot("v2.std.node", "NodeOccurrence");
-        let not_admitted = slot("v2.compiler.emit_info", "NodeOccurrence");
-        let admitted_again = slot("v2.std.node", "NodeOccurrence");
-        let ev_admitted = crate::v1_compiler_infer::map_key_evidence_from_key_type(admitted.clone());
-        let ev_plain = crate::v1_compiler_infer::map_key_evidence_from_key_type(not_admitted.clone());
-        assert!(
-            matches!(&*ev_admitted, crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceAdmitted { .. }),
-            "the v2.std.node::NodeOccurrence slot must answer Admitted through the carried authority"
-        );
-        assert!(
-            matches!(
-                &*ev_plain,
-                crate::v1_compiler_infer::MapKeyRealizationEvidence::MapKeyEvidenceStructural { .. }
-            ),
-            "the v2.compiler.emit_info::NodeOccurrence slot must answer Structural -- the judgment reads under inferred.Resolved"
-        );
-        assert_ne!(
-            key_retention_node_hash(admitted.clone()).digest,
-            key_retention_node_hash(not_admitted.clone()).digest,
-            "two resolver-shaped slots identical on every outer field but differing under inferred.Resolved must not share a memo entry"
-        );
-        assert_eq!(
-            key_retention_node_hash(admitted_again).digest,
-            key_retention_node_hash(admitted).digest,
-            "one carried identity rendered twice must serve from one memo entry"
-        );
-    }
-
-    #[test]
-    fn binder_substitution_association_splits_the_identity() {
-        let fn_node = leaf("producer");
-        let fn_ptr = Rc::as_ptr(&fn_node) as usize;
-        let edge = leaf("Edge");
-        let text = leaf("String");
-        let mut rec_ab: HashMap<String, Rc<Node>> = HashMap::new();
-        rec_ab.insert("K".to_string(), edge.clone());
-        rec_ab.insert("V".to_string(), text.clone());
-        let mut rec_ba: HashMap<String, Rc<Node>> = HashMap::new();
-        rec_ba.insert("K".to_string(), text.clone());
-        rec_ba.insert("V".to_string(), edge.clone());
-        let ids_for = |record: Rc<HashMap<String, Rc<Node>>>| {
-            KEY_RETENTION_FRAMES.with(|stack| {
-                stack.borrow_mut().push((fn_ptr, record));
-            });
-            let ids = key_retention_instantiation_ids(&fn_node);
-            KEY_RETENTION_FRAMES.with(|stack| {
-                stack.borrow_mut().pop();
-            });
-            ids
-        };
-        assert_ne!(
-            ids_for(Rc::new(rec_ab.clone())),
-            ids_for(Rc::new(rec_ba)),
-            "swapping which binder carries which type is a different instantiation"
-        );
-        assert_eq!(
-            ids_for(Rc::new(rec_ab.clone())),
-            ids_for(Rc::new(rec_ab)),
-            "one binding re-recorded is the same instantiation"
-        );
-        assert!(key_retention_instantiation_ids(&leaf("other")).is_empty());
-    }
-}
-
-#[cfg(test)]
-/// P1-2 controls (node://derived_equality_residual_field_equality): the emitter asks the
-/// key-realization judgment ONLY with the identity the type CARRIES through resolution.
-/// Discriminating pair: the same leaf spelling `NodeOccurrence` (admitted under
-/// `v2.std.node`) under caller module `v2.std.node` answers AdmittedRetention ONLY when
-/// the carried declaration really is `v2.std.node::NodeOccurrence`; carried from another
-/// module it must not borrow the caller module's admission. And a demanded disposition
-/// with NO carried identity REFUSES (NoOpinion) instead of manufacturing
-/// MapKeyStructuralDeclaredNotAdmitted -> OrdinaryInsert.
-mod key_retention_disposition_controls_tests {
-    use std::rc::Rc;
-
-    use crate::std_decl_ref::{DeclField, DeclarationRef};
-    use crate::v1_std_core::{make_expr_error_node, no_span, ExprErrorKind, Node};
-
-    fn carried_leaf(name: &str, owner_module: &str, declared_name: &str) -> Rc<Node> {
-        let mut n = (*make_expr_error_node(
-            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-            ExprErrorKind::InternalExprError,
-            name.to_string(),
-            no_span(),
-        ))
-        .clone();
-        n.name = name.to_string();
-        n.declaration = Some(Rc::new(DeclarationRef {
-            module_path: owner_module.to_string(),
-            decl_name: declared_name.to_string(),
-            field: Rc::new(DeclField::WholeDeclaration),
-        }));
-        Rc::new(n)
-    }
-
-    fn uncarried_leaf(name: &str) -> Rc<Node> {
-        let mut n = (*make_expr_error_node(
-            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
-            ExprErrorKind::InternalExprError,
-            name.to_string(),
-            no_span(),
-        ))
-        .clone();
-        n.name = name.to_string();
-        n.declaration = None;
-        Rc::new(n)
-    }
-
-    fn disposition(ty: Rc<Node>, owner_module: &str) -> String {
-        crate::v1_compiler_emit_rust::map_key_retention_disposition_for_type(
-            ty,
-            Rc::new(im::Vector::new()),
-            "P".to_string(),
-            Rc::new(im::HashMap::new()),
-            owner_module.to_string(),
-        )
-    }
-
-    #[test]
-    fn a_demanded_disposition_with_no_carried_identity_refuses() {
-        // RED hook: fabricating MapKeyStructuralDeclaredNotAdmitted on Absent answers this
-        // with "v1_rt::KeyRetention::OrdinaryInsert"; the fail-closed reading REFUSES.
-        let refused = disposition(uncarried_leaf("Widgety"), "control/disposition");
-        assert!(
-            refused.contains("EMIT REFUSED"),
-            "a demanded disposition with no carried declaration must refuse, got {refused:?}"
-        );
-    }
-
-    #[test]
-    fn the_carried_identity_answers_the_admitted_retention() {
-        // Positive control: the very node the judgment admits, consulted by its OWN identity.
-        let d = disposition(
-            carried_leaf("Whatever", "v2.std.node", "NodeOccurrence"),
-            "control/disposition",
-        );
-        assert_eq!(
-            d, "v1_rt::KeyRetention::AdmittedRetention",
-            "the judgment is asked with the carried identity and admits"
-        );
-    }
-
-    #[test]
-    fn a_foreign_homonym_never_borrows_the_caller_module_admission() {
-        // Discriminating for P1-2: caller module `v2.std.node` + leaf spelling
-        // `NodeOccurrence` answers Admitted in the roster; the TYPE here is carried from
-        // `control/homonym`. Asking the judgment under the caller module and the spelling
-        // (the deleted reading) leaks AdmittedRetention; the carried identity does not.
-        let d = disposition(
-            carried_leaf("NodeOccurrence", "control/homonym", "NodeOccurrence"),
-            "v2.std.node",
-        );
-        assert_eq!(
-            d, "v1_rt::KeyRetention::OrdinaryInsert",
-            "the unadmitted carrier must answer structurally, never through the caller's roster"
-        );
-    }
-}
-
-#[cfg(test)]
-mod key_retention_call_entry_tests {
-    use super::*;
-
-    fn kgr_run(entry: &str) -> (Value, usize) {
-        kgr_run_in_fixture("dag/test/fixture/generic_key_retention.dag", entry)
-    }
-
-    fn kgr_run_in_fixture(fixture_rel: &str, entry: &str) -> (Value, usize) {
-        let mut root = std::env::current_dir().expect("a test process has a working directory");
-        loop {
-            if root.join("dag/gunbc/http_ingress.dag").exists()
-                && root.join("src/v1/04_infer.dag").exists()
-            {
-                break;
-            }
-            root = root
-                .parent()
-                .expect("an ancestor holds the corpus")
-                .to_path_buf();
-        }
-        let roots = crate::cli_run::default_source_roots();
-        let (graph, indices) = crate::cli_run::resolve_entry_graph_demand_acquired(
-            &roots,
-            root.join(fixture_rel)
-                .to_str()
-                .expect("the fixture path is utf-8"),
-        )
-        .unwrap_or_else(|e| panic!("generic_key_retention fixture must resolve: {e}"));
-        assert_eq!(
-            super::key_retention_frames_installed(),
-            0,
-            "the control starts from an EMPTY frame stack -- the first frame must be established by the call-entry path itself"
-        );
-        let ctx = crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
-        super::key_retention_probe_reset();
-        let value = super::evaluate_entry(&ctx, entry, &[])
-            .unwrap_or_else(|e| panic!("kgr entry {entry} must evaluate: {e}"));
-        assert_eq!(
-            super::key_retention_frames_installed(),
-            0,
-            "every installed frame popped with its call -- guards balance on the real path"
-        );
-        (value, super::key_retention_frames_peak())
-    }
-
-    // A DEMANDED CALLEE UNDER A NOT-DEMANDED GENERIC CALLER (round 5, measured): the relay
-    // writes nothing, so it installs no frame; the callee's demand must still be answered. The
-    // checker's unified stamps on the relay's parameters deliver the concrete instantiation at
-    // the callee's call, and the handoff records it -- the frame the callee's own writes read is
-    // installed from the checker's evidence, not a frame chain. If the concrete-recording arm or
-    // its identity keying is deleted, the callee's writes reach the operation boundary with a
-    // binder nothing answers and the located refusal fires: this control goes red, not quiet.
-    #[test]
-    fn demanded_callee_under_a_frameless_generic_caller_is_answered_by_the_checkers_stamp() {
-        // The premise, asserted rather than assumed (P2): the relay is FRAMELESS because
-        // its own body writes nothing -- it carries NO key-retention demand at all. Under
-        // transitive demand propagation a U would otherwise be manufactured here, the
-        // relay would get a frame, and this control would silently stop testing what its
-        // name says. The demand lives ONLY on the demanded sink.
-        assert_eq!(
-            kgr_demand_of("kgr_free_relay"),
-            Vec::<String>::new(),
-            "the frameless relay must carry an EMPTY key-retention demand: it writes nothing itself"
-        );
-        assert_eq!(
-            kgr_demand_of("kgr_sink"),
-            vec!["K2".to_string()],
-            "the demanded sink carries its own binder demand"
-        );
-        let (value, peak) = kgr_run("kgr_relay_without_frame_is_answered_by_the_checkers_stamp");
-        assert!(
-            matches!(value, Value::Bool(true)),
-            "the demanded sink's writes must keep the representative with no frame above it"
-        );
-        assert_eq!(
-            peak, 1,
-            "EXACTLY ONE frame installs across the run -- the sink's own, from the checker's
-             stamped instantiation; a second frame means the relay is not frameless after all"
-        );
-    }
-
-    // THE FIRST FRAME (empty stack, concrete instantiation): the map is built and queried
-    // ENTIRELY inside the demanded generic frame, so a call-entry path that establishes no
-    // entry answers this through the structural spine and the admitted arm fails.
-    #[test]
-    fn the_call_entry_path_establishes_the_first_frame_from_an_empty_stack() {
-        let (value, peak) = kgr_run("kgr_generic_build_and_query_returns_the_stored_value");
-        assert!(
-            matches!(value, Value::Bool(true)),
-            "the positive arm must answer through the frame the call entry established"
-        );
-        assert_eq!(
-            peak, 1,
-            "the call-entry path itself installed exactly one demanded frame from the empty stack"
-        );
-    }
-
-    // NESTED FORWARDING needs the first frame to EXIST: the outer demanded frame records its
-    // instantiation at the entry call, and the inner generic call forwards through it. If the
-    // first push never happened, no second push can nest on it and the peak stays 0 (side-chat
-    // P1-1: with every candidate routed through the frame resolver, an empty stack established NO
-    // first frame and the memo test -- which pushes by hand -- could not see it). The interpreted
-    // route's mixed-record key READS are a located refusal at the operation boundary, so this
-    // control exercises the two-frame establishment through the real call-entry path and leaves
-    // the representative-retention ANSWERS to the native instrument's arms of the same entries.
-    #[test]
-    fn nested_forwarding_reaches_the_inner_frame_from_the_entry_push() {
-        let (value, peak) = kgr_run("kgr_nested_forwarding_completes_both_instantiations");
-        assert!(
-            matches!(value, Value::Bool(true)),
-            "both the outer and the inner demanded instantiation must run to completion"
-        );
-        assert_eq!(
-            peak, 3,
-            "the entry call installed the first frame from the empty stack, and each nested demanded call (inner, dual) nested one more through the recorded chain"
-        );
-        // `kgr_generic_overwrite_keeps_the_original_representative` is NOT run here: on the
-        // interpreted route its map is built under the `empty_map()` host seam, whose resolved
-        // type carries no keyed collection, so the operation boundary keeps the map unjudged
-        // and the later admitted read is the located refusal (the disclosed interpreted-route
-        // population of this node, v2.test.claim.generic_key_retention). Its answer arm lives
-        // on the native instrument, where the same source lowers through the admitted route.
-    }
-
-    // DIFFERENTLY NAMED FORWARDING (side-chat P1-1b, rounds 2-3): the application plan answers
-    // the callee's Q1 with the CALLER's binder P1 -- a DIFFERENT SPELLING, so a concreteness
-    // test comparing the plan node against the callee's own binder mistakes the caller's type
-    // parameter for a concrete type. The chain (entry -> P1/P2 frame -> Q1/Q2 frame -> K1/K2
-    // frame) installs every frame from the empty stack, and the ENTRY ITSELF reads the retained
-    // representative back out of the FORWARDED map (side-chat P1-1b round 3: a control that
-    // discards the forwarded map proves establishment only, never that the recorded disposition
-    // decided the write): lookup must answer the overwrite's value and exactly one entry must
-    // survive, keyed by the stored occurrence's own identity.
-    #[test]
-    fn differently_named_forwarding_reaches_the_inner_frame_from_the_entry_push() {
-        let (value, peak) = kgr_run("kgr_named_forwarding_completes_both_instantiations");
-        assert!(
-            matches!(value, Value::Bool(true)),
-            "the renamed chain must establish every frame AND the forwarded map must answer the retained representative (a lost disposition is the located boundary refusal; a re-keyed overwrite loses the single-entry arm)"
-        );
-        assert_eq!(
-            peak, 3,
-            "the entry call installed the first frame from the empty stack and both renamed hops nested one more through the recorded chain"
-        );
-    }
-
-    // MORE THAN EIGHT FRAMES, EVERY BINDER RENAMED (manager addition, round 3; control (c),
-    // round 5): nine relay frames nest from the empty stack -- one demanded activation per
-    // forwarding hop, nine binder renames -- and the DEEPEST operation runs on a FRESH,
-    // UNADMITTED map built inside the deepest body (no admitted-carrier early exit can bypass
-    // the handoff there), whose retained representative the whole chain must answer. The resolver shipped at the
-    // round-3 head bounded its chase at `if depth > 8 { return None; }` and RESTARTED the scan
-    // from the top of the stack on every recursion -- over ten nested frames it answered nothing
-    // for the deepest binder. The identity walk carries its stack position strictly outward, so
-    // the chain resolves hop by hop with no bound to hit (operator ruling msg_771c34c4: the walk
-    // terminates at the stack's bottom by construction; a cap is a fallback, not a bound).
-    #[test]
-    fn deep_renamed_forwarding_resolves_beyond_the_retired_depth_cap() {
-        let (value, peak) = kgr_run("kgr_deep_forwarding_completes_from_the_entry_push");
-        assert!(
-            matches!(value, Value::Bool(true)),
-            "ten nested renamed frames must resolve outward to the caller's instantiation and keep the representative through all nine hops"
-        );
-        assert_eq!(
-            peak, 9,
-            "all nine renamed relay frames -- one per forwarding hop, the terminal overwrite executing at the bottom of the stack -- installed through the production call-entry push"
-        );
-    }
-
-    // THE HANDOFF DID NOT WIDEN: an instantiation the judgment answers Structural keeps today's
-    // insert (the later key wins), beside the admitted arms above.
-    #[test]
-    fn an_unadmitted_instantiation_keeps_ordinary_behaviour_on_the_interpreted_route() {
-        let (value, peak) = kgr_run("kgr_unadmitted_instantiation_keeps_ordinary_behaviour");
-        assert!(
-            matches!(value, Value::Bool(true)),
-            "the handoff changed nothing where it must not"
-        );
-        assert_eq!(
-            peak, 1,
-            "the frame discipline still installs the generic frame itself"
-        );
-    }
-
-    // CONTROL (a), round 5 amendment (side-chat P1-1): ONE forwarded occurrence under TWO
-    // caller instantiations, both executing THE SAME CALL EXPRESSION -- the single call to
-    // `kgr_store_and_overwrite` in `kgr_one_call_site_relay`'s body. What is observed is the
-    // PRODUCTION instantiation component of THAT callee's eval-call-memo key
-    // (`EvalRecomputeKey::instantiation`, produced by `key_retention_instantiation_ids` from
-    // the frame the production push installed): keyed by the callee definition node found in
-    // the resolved graph, NOT by any test-recomputed hash. Under one call expression the args
-    // component already differs by value, so the only component that can separate the two
-    // entries for this fn_ptr is the resolved instantiation vector. Discriminating in both
-    // directions: delete the instantiation component and no non-empty vector is recorded (the
-    // filter yields nothing); record RAW forwarding entries and the two activations hash the
-    // relay's binder node -- identical vectors, the set collapses to one. The old control read
-    // the allocation-keyed memo across all functions (whose keys carry argument allocation ids
-    // and whose roster never admits this callee) at two DIFFERENT call expressions; it passed
-    // with the instantiation component deleted. This one cannot.
-    #[test]
-    fn two_instantiations_of_one_callee_get_distinct_memo_ids() {
-        let mut root = std::env::current_dir().expect("a test process has a working directory");
-        loop {
-            if root.join("dag/gunbc/http_ingress.dag").exists()
-                && root.join("src/v1/04_infer.dag").exists()
-            {
-                break;
-            }
-            root = root
-                .parent()
-                .expect("an ancestor holds the corpus")
-                .to_path_buf();
-        }
-        let roots = crate::cli_run::default_source_roots();
-        let (graph, indices) = crate::cli_run::resolve_entry_graph_demand_acquired(
-            &roots,
-            root.join("dag/test/fixture/generic_key_retention.dag")
-                .to_str()
-                .expect("the fixture path is utf-8"),
-        )
-        .unwrap_or_else(|e| panic!("generic_key_retention fixture must resolve: {e}"));
-        let ctx = crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
-        super::key_retention_probe_reset();
-        let value = super::evaluate_entry(
-            &ctx,
-            "kgr_two_instantiations_one_call_site_distinct_results",
-            &[],
-        )
-        .unwrap_or_else(|e| panic!("two-instantiations control must evaluate: {e}"));
-        assert!(
-            matches!(value, Value::Bool(true)),
-            "the admitted arm keeps the representative and the plain arm keeps the ordinary insert"
-        );
-        // The callee's DEFINITION node, as the resolved graph holds it -- the very Rc the
-        // production call path hands to `eval_recompute_key` as `fn_node`.
-        let callee_ptr = ctx
-            .modules
-            .iter()
-            .flat_map(|m| m.items.iter())
-            .find(|item| item.name == "kgr_store_and_overwrite" && item.body.is_some())
-            .map(|item| Rc::as_ptr(item) as usize)
-            .expect("the fixture defines kgr_store_and_overwrite as a function item");
-        // The demand-share root that `evaluate_entry` opens evicts the eval-frame memo map
-        // when the entry closes (#18426), so the recorded components are read from the
-        // production-route witness accumulator -- appended at every `EvalRecomputeKey`
-        // construction, reset only by the probe reset, never read by the route itself.
-        let vecs: std::collections::HashSet<Vec<usize>> = super::key_retention_instantiation_records(callee_ptr)
-            .into_iter()
-            .filter(|ids| !ids.is_empty())
-            .collect();
-        // Storage coverage: the map is keyed BY THAT KEY, so distinct recorded keys are
-        // distinct memo ids; separately, every recorded instantiation must also have been
-        // STORED (a key that reached the map through eval_call_memo_put), so this control
-        // covers construction AND storage, not only the key derivation.
-        let stored: std::collections::HashSet<Vec<usize>> = super::key_retention_memo_put_keys(callee_ptr)
-            .into_iter()
-            .filter(|ids| !ids.is_empty())
-            .collect();
-        for ids in &vecs {
-            assert!(
-                stored.contains(ids),
-                "the instantiation {ids:?} was recorded at key construction but never stored under the eval-frame memo (got stored {stored:?})"
-            );
-        }
-        assert!(
-            vecs.len() >= 2,
-            "ONE call expression executed under two caller instantiations must record the production instantiation component (EvalRecomputeKey::instantiation) for THAT callee twice, distinctly; deleting the component empties it and raw (unresolved) forwarding entries collapse the two activations onto one vector (got {vecs:?})"
-        );
-    }
-
-    // CONTROL (b), round 5 (side-chat P1-2): RECURSIVE self-forwarding. The demanded frame
-    // forwards its own binder into a tail-position recursive call; each activation resolves
-    // the carried own-identity through the CALLER activation's entry (the frame installed at
-    // its own entry push) and records the resolved instantiation. The recursion answers itself
-    // through that entry -- no arm skips it, no memo serves a colliding identity -- and the
-    // equality-sensitive lookups below pass only if the representative survived every level.
-    #[test]
-    fn recursive_self_forwarding_keeps_the_representative_from_the_entry_push() {
-        let (value, peak) = kgr_run("kgr_recursive_self_forwarding_keeps_the_representative");
-        assert!(
-            matches!(value, Value::Bool(true)),
-            "the recursive, tail-recursive self-forwarding must keep the representative"
-        );
-        // The entry must EXIST for the recursion to answer itself (peak >= 1): the round-4
-        // skip-on-self-forwarding recorded no entry at all, and every demanded insert in the
-        // body then refused. Exact nesting depth is not observable at this seam -- tail
-        // frame reuse legitimately lets later self-call activations continue inside the
-        // innermost frame (the mechanism the round-4 tail control measured at peak 1) -- so
-        // the claim is the entry's existence plus the equality-sensitive lookups above,
-        // which only pass when every recursion level kept THE representative from the entry.
-        assert!(
-            peak >= 1,
-            "the recursion installed no demanded key-retention entry at all"
-        );
-    }
-
-    // CONTROL (b) TAIL, per activation (side-chat round 5 amendment): every activation --
-    // including the recursive ones -- writes to a FRESH, UNADMITTED map created in its own
-    // body, and each activation's equality-sensitive `kept` verdict folds into the returned
-    // Bool. A recursive activation that failed to resolve its forwarded key through its own
-    // installed record would reach the boundary with a binder no record answers (located
-    // refusal -> the run errors) or answer through the plain structural bridge (re-key ->
-    // `kept` false), and the Bool flips. The peak count is NOT the observation (tail frame
-    // reuse legitimately continues later activations inside the innermost frame); the
-    // observation is per-activation, below the point where any outer insert could have
-    // admitted the map.
-    #[test]
-    fn tail_recursion_per_activation_keeps_the_representative_at_every_activation() {
-        let (value, peak) = kgr_run("kgr_tail_recursion_per_activation_keeps_the_representative");
-        assert!(
-            matches!(value, Value::Bool(true)),
-            "every tail activation kept the representative through ITS OWN resolved record on a fresh unadmitted map"
-        );
-        assert!(
-            peak >= 1,
-            "the recursion installed no demanded key-retention entry at all"
-        );
-    }
-
-    // CONTROL (b) NON-TAIL, per activation (side-chat round 5 amendment: "add ordinary
-    // (non-tail) recursion as its own control"): the self-call runs FIRST and this level's
-    // writes execute AFTER it returns -- the child's frame is popped and this activation's
-    // frame is still installed -- over a fresh unadmitted map built in this body. Same
-    // per-activation fold: a recursive activation whose forwarded key went unresolved flips
-    // the Bool, and no outer activation's insert can have admitted these maps.
-    #[test]
-    fn non_tail_recursion_per_activation_keeps_the_representative_at_every_activation() {
-        let (value, peak) = kgr_run("kgr_non_tail_recursion_per_activation_keeps_the_representative");
-        assert!(
-            matches!(value, Value::Bool(true)),
-            "every non-tail activation kept the representative through ITS OWN resolved record on a fresh unadmitted map"
-        );
-        assert!(
-            peak >= 1,
-            "the recursion installed no demanded key-retention entry at all"
-        );
-    }
-
-    fn kgr_demand_of(entry: &str) -> Vec<String> {
-        kgr_demand_of_in_fixture("dag/test/fixture/generic_key_retention.dag", entry)
-    }
-
-    fn kgr_demand_of_in_fixture(fixture_rel: &str, entry: &str) -> Vec<String> {
-        let mut root = std::env::current_dir().expect("a test process has a working directory");
-        loop {
-            if root.join("dag/gunbc/http_ingress.dag").exists()
-                && root.join("src/v1/04_infer.dag").exists()
-            {
-                break;
-            }
-            root = root
-                .parent()
-                .expect("an ancestor holds the corpus")
-                .to_path_buf();
-        }
-        let roots = crate::cli_run::default_source_roots();
-        let (graph, indices) = crate::cli_run::resolve_entry_graph_demand_acquired(
-            &roots,
-            root.join(fixture_rel)
-                .to_str()
-                .expect("the fixture path is utf-8"),
-        )
-        .unwrap_or_else(|e| panic!("generic_key_retention fixture must resolve: {e}"));
-        let ctx = crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Hermetic);
-        let fn_node = ctx
-            .lookup_fn(entry)
-            .unwrap_or_else(|| panic!("kgr fixture fn {entry} must exist"))
-            .clone();
-        let demand = super::key_retention_demand_for_call(&ctx, &fn_node);
-        demand.iter().cloned().collect()
-    }
-
-    #[test]
-    fn list_element_generic_with_string_keyed_method_write_gets_no_retention_demand() {
-        let (value, _peak) = kgr_run(
-            "kgr_string_keyed_write_under_list_element_generic_keeps_ordinary_behaviour",
-        );
-        assert!(
-            matches!(value, Value::Bool(true)),
-            "the String-keyed write must answer through the ordinary bridge with the stored value"
-        );
-        let demands = kgr_demand_of("kgr_string_keyed_write_under_list_element");
-        assert!(
-            demands.is_empty(),
-            "neither the List<T> element nor the fn(T) -> Bool parameter may lend T to a String-keyed map write: demand {demands:?}"
-        );
-    }
-
-    #[test]
-    fn generic_keyed_method_write_keeps_the_binder_demand() {
-        let demands = kgr_demand_of("kgr_store_and_overwrite");
-        assert_eq!(
-            demands,
-            vec!["K".to_string()],
-            "the genuine generic method-write on a Map<K, Int> keeps its binder demand"
-        );
-    }
-
-    #[test]
-    fn a_map_payload_on_a_string_keyed_write_lends_no_binder_demand() {
-        // P1-3 control: the Map<P, Int> RIDES the write as the value of a String-keyed
-        // insert. Payload never carries the written key, so P must not appear. RED hook:
-        // letting the value operand speak again (the deleted every-child fold) makes P a
-        // demanded binder.
-        assert_eq!(
-            kgr_demand_of("kgr_payload_map_under_string_keyed_write"),
-            Vec::<String>::new(),
-            "a Map<P, Int> supplied only as the VALUE of a String-keyed insert lends no P demand"
-        );
-    }
-
-    #[test]
-    fn a_permuted_named_write_still_demands_its_key_binder() {
-        // P1-3 control: named arguments authored out of position (value: before key: before
-        // m:). Operands are selected by RESOLVED correspondence, so the binder demand is
-        // exactly Q. RED hook: authored-index-1 guessing reads the value operand and the
-        // demand lands wrong (empty, or on v's binder).
-        assert_eq!(
-            kgr_demand_of("kgr_permuted_named_write"),
-            vec!["Q".to_string()],
-            "permuted named arguments must not defeat the key-binder demand"
-        );
-    }
-
-    #[test]
-    fn a_permuted_named_map_payload_still_lends_no_binder_demand() {
-        // P1-3 control, both directions at once: permuted named call AND a map-valued
-        // payload. Neither the reordering nor the payload may manufacture a P demand.
-        assert_eq!(
-            kgr_demand_of("kgr_payload_map_permuted_named_write"),
-            Vec::<String>::new(),
-            "a permuted named call still refuses to let the map payload lend P"
-        );
-    }
-
-    #[test]
-    fn entry_list_key_keeps_the_demand_and_the_write_answers() {
-        let (value, _peak) = kgr_run("kgr_entries_put_keeps_the_entry_key_demand");
-        assert!(
-            matches!(value, Value::Bool(true)),
-            "the entry-record first field must reach the map write as the key"
-        );
-        let demands = kgr_demand_of("kgr_entries_put");
-        assert_eq!(
-            demands,
-            vec!["K".to_string()],
-            "a key carried through a List of entry records keeps its demand"
-        );
-    }
-
-    #[test]
-    fn unrelated_product_under_string_keyed_write_gets_no_retention_demand() {
-        let (value, peak) = kgr_run("kgr_payload_value_write_keeps_ordinary_behaviour");
-        assert!(
-            matches!(value, Value::Bool(true)),
-            "the Payload value must answer through the ordinary bridge and the tail loop must answer through ordinary eligibility"
-        );
-        let demands = kgr_demand_of("kgr_payload_value_write");
-        assert!(
-            demands.is_empty(),
-            "a two-field product whose first argument happens to be generic may never lend its binder to a String-keyed write: demand {demands:?}"
-        );
-        let (caller_value, caller_peak) =
-            kgr_run("kgr_payload_generic_caller_answers_through_the_ordinary_bridge");
-        assert!(
-            matches!(caller_value, Value::Bool(true)),
-            "the write must answer through the ordinary bridge even when the payload arrives from a generic caller: {caller_value:?}"
-        );
-        let caller_demands = kgr_demand_of("kgr_payload_write_under_generic_caller");
-        assert!(
-            caller_demands.is_empty(),
-            "the generic caller must not inherit a key demand from an unrelated two-field payload parameter: demand {caller_demands:?}"
-        );
-        assert_eq!(
-            peak, 0,
-            "the payload write and its tail loop kept ordinary execution: no hidden retention parameter, so no retention frame is installed and ordinary tail-call eligibility is unchanged"
-        );
-        assert_eq!(
-            caller_peak, 0,
-            "the payload write from a generic caller installs no retention frame either"
-        );
-    }
-
-    #[test]
-    fn map_write_with_a_checker_annotated_binder_key_answers_the_write() {
-        // Positive control for the deleted operation-boundary arm: the map's key TYPE carries the
-        // callee binder's ref and no frame answers it (the fn is undemanded), yet the key ARGUMENT
-        // carries the checker's resolved annotation (List<Int> flows through the relay and
-        // unify_generics into the list_head result), so the write must ANSWER and the map must
-        // work -- no refusal anywhere. This observation is the construction argument's witness:
-        // an evaluated program never reaches the arm, so the arm came out (manager ruling,
-        // 2026-12-19).
-        let (value, peak) = kgr_run("kgr_unanswered_key_write_probe");
-        assert!(
-            matches!(value, Value::Bool(true)),
-            "the key-argument annotation must answer the binder-keyed write: {value:?}"
-        );
-        assert_eq!(
-            peak, 0,
-            "an undemanded write installs no retention frame: the answer came from the checker's stamp"
-        );
-    }
-
-    #[test]
-
-    fn entry_record_only_carries_the_key_demand() {
-        let (value, _peak) = kgr_run("kgr_entry_only_put_arises_and_answers");
-        assert!(
-            matches!(value, Value::Bool(true)),
-            "the entry record's key field must reach the map write and answer"
-        );
-        let demands = kgr_demand_of("kgr_entry_only_put");
-        assert_eq!(
-            demands,
-            vec!["K".to_string()],
-            "with no generic map parameter in sight, only the entry record may carry the key demand"
-        );
-        assert!(
-            _peak >= 1,
-            "the entry record's key demand must be consequential: the call entry installed no retention frame"
-        );
-    }
-
-    #[test]
-    fn foreign_entry_declaration_with_the_same_leaf_lends_no_key() {
-        let (value, peak) = kgr_run_in_fixture(
-            "dag/test/fixture/generic_key_retention_foreign.dag",
-            "kgr_foreign_entry_only_put_lends_no_key",
-        );
-        assert!(
-            matches!(value, Value::Bool(true)),
-            "the foreign write must answer through the ordinary bridge: {value:?}"
-        );
-        let demands = kgr_demand_of_in_fixture(
-            "dag/test/fixture/generic_key_retention_foreign.dag",
-            "kgr_foreign_entry_only_put",
-        );
-        assert!(
-            demands.is_empty(),
-            "a locally declared product that only shares MapIntroductionEntry's leaf name may never lend its binder: demand {demands:?}"
-        );
-        assert_eq!(
-            peak, 0,
-            "the foreign entry write installs no retention frame"
-        );
-    }
-
-    #[test]
-    fn genuine_entry_used_only_as_a_value_lends_no_key() {
-        let (value, peak) =
-            kgr_run("kgr_genuine_entry_value_only_string_write_keeps_ordinary_behaviour");
-        assert!(
-            matches!(value, Value::Bool(true)),
-            "the String-keyed write must answer with the entry's value through the ordinary bridge: {value:?}"
-        );
-        let demands = kgr_demand_of("kgr_genuine_entry_value_only_string_write");
-        assert!(
-            demands.is_empty(),
-            "a genuine entry record whose key never reaches the map write may lend nothing to a String-keyed write: demand {demands:?}"
-        );
-        assert_eq!(
-            peak, 0,
-            "the value-only entry write installs no retention frame"
-        );
     }
 }
 
@@ -19726,7 +17210,7 @@ macro_rules! v1_algebra_method_arms {
                 None => match free_monoid_to_vec(&$receiver) {
                     Some(items) => Ok(Value::Int(items.len() as i64)),
                     None => match &$receiver {
-                        Value::Map(m) => Ok(Value::Int(m.spine().len() as i64)),
+                        Value::Map(m) => Ok(Value::Int(m.len() as i64)),
                         _ => Err(InterpError::TypeError {
                             msg: format!("cannot get length of {}", $receiver.type_label()),
                         }),
@@ -19742,7 +17226,7 @@ macro_rules! v1_algebra_method_arms {
                 None => match free_monoid_to_vec(&$receiver) {
                     Some(items) => Ok(Value::Bool(items.is_empty())),
                     None => match &$receiver {
-                        Value::Map(m) => Ok(Value::Bool(m.spine().is_empty())),
+                        Value::Map(m) => Ok(Value::Bool(m.is_empty())),
                         _ => Err(InterpError::TypeError {
                             msg: format!("cannot check is_empty of {}", $receiver.type_label()),
                         }),
@@ -19814,7 +17298,10 @@ macro_rules! v1_algebra_method_arms {
                     let key = $args.first().ok_or_else(|| InterpError::TypeError {
                         msg: "contains requires a key argument".to_string(),
                     })?;
-                    m.op_contains_value($ctx, Some($env), key).map(Value::Bool)
+                    match CanonKey::new(key.clone()) {
+                        Some(ck) => Ok(Value::Bool(m.contains_key(&ck))),
+                        None => Ok(Value::Bool(false)),
+                    }
                 }
                 Value::Str(s) => {
                     let sub = expect_str($args.first(), "contains")?;
@@ -19883,19 +17370,19 @@ macro_rules! v1_algebra_method_arms {
             // `v2.compiler.eval`, after which per-builtin arms stop being hand-Rust here.
             arm "method_call.map_keys" { "map_keys" } => {
                 let m = expect_map(&$receiver, "map_keys")?;
-                let keys: Vec<Value> = m.spine().keys().map(|k| k.key.clone()).collect();
+                let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
                 Ok(list_value((keys)))
             },
 
             arm "method_call.sorted_map_keys" { "sorted_map_keys" } => {
                 let m = expect_map(&$receiver, "sorted_map_keys")?;
-                let keys: Vec<Value> = m.spine().keys().map(|k| k.key.clone()).collect();
+                let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
                 Ok(list_value((sorted_map_keys_in_emitted_order(keys, "sorted_map_keys")?)))
             },
 
             arm "method_call.map_values" { "map_values" } => {
                 let m = expect_map(&$receiver, "map_values")?;
-                let vals: Vec<Value> = m.spine().values().cloned().collect();
+                let vals: Vec<Value> = m.values().cloned().collect();
                 Ok(list_value((vals)))
             },
 
@@ -19904,12 +17391,15 @@ macro_rules! v1_algebra_method_arms {
                 let key = $args.first().ok_or_else(|| InterpError::TypeError {
                     msg: "map_contains_key requires a key argument".to_string(),
                 })?;
-                m.op_contains_value($ctx, Some($env), key).map(Value::Bool)
+                match CanonKey::new(key.clone()) {
+                    Some(ck) => Ok(Value::Bool(m.contains_key(&ck))),
+                    None => Ok(Value::Bool(false)),
+                }
             },
 
             arm "method_call.map_is_empty" { "map_is_empty" } => {
                 let m = expect_map(&$receiver, "map_is_empty")?;
-                Ok(Value::Bool(m.spine().is_empty()))
+                Ok(Value::Bool(m.is_empty()))
             },
 
             arm "method_call.insert" { "insert" | "map_insert" } => {
@@ -19922,26 +17412,21 @@ macro_rules! v1_algebra_method_arms {
                         })
                     }
                 };
-                let ck = CanonKey::new(key.clone()).ok_or_else(|| InterpError::TypeError {
+                let ck = CanonKey::new(key).ok_or_else(|| InterpError::TypeError {
                     msg: "insert key is not a valid map key (closure/fn/NaN)".to_string(),
                 })?;
                 let mut counters = $ctx.mutation_counters.borrow_mut();
                 counters.map_insert_calls += 1;
                 drop(counters);
-                let inserted = map_value_from(m.op_insert_value($ctx, Some($env), &key, val.clone())?);
-                // The recompute hint is derived evidence about the STRUCTURAL spine. An admitted
-                // map's insert hash is the declared relation's fact, never this one, so the hint is
-                // not offered for it (deriving it would make the spine a second key authority).
-                if !m.is_admitted() {
-                    eval_recompute_extend_insert_hash($ctx, &m, &ck, &val, &inserted);
-                }
+                let inserted = map_value(m.update(ck.clone(), val.clone()));
+                eval_recompute_extend_insert_hash($ctx, &m, &ck, &val, &inserted);
                 Ok(inserted)
             },
 
             arm "method_call.merge" { "merge" } => {
                 let base = expect_map(&$receiver, "merge")?;
                 let overlay = expect_map($args.first().unwrap_or(&Value::Null), "merge")?;
-                Ok(map_value_from(base.op_union_value($ctx, Some($env), &overlay)?))
+                Ok(map_value((*overlay).clone().union((*base).clone())))
             },
 
             arm "method_call.replace" { "replace" } => {
@@ -25935,21 +23420,17 @@ fn rest_output_declared_field_names(op_node: &Rc<Node>, ctx: &InterpContext) -> 
 /// AUTHORED name at the root and `decode_json_by_declared_type` does the same for a nested record it
 /// built, so the authored name the declaration carries is what finds the presented value at either
 /// depth.
-fn mapped_member(
-    mapped: &Value,
-    authored: &str,
-    ctx: &InterpContext,
-    env: Option<&Rc<Env>>,
-) -> InterpResult<Option<Value>> {
+fn mapped_member<'a>(mapped: &'a Value, authored: &str, ctx: &InterpContext) -> Option<&'a Value> {
     match mapped {
-        Value::Record { fields, .. } => Ok(fields
+        Value::Record { fields, .. } => fields
             .iter()
             .find(|(name, _)| ctx.resolve(*name) == authored)
-            .map(|(_, value)| value.clone())),
-        // Resolving a member BY KEY is a semantic key operation, so it goes through the carrier's
-        // one realization-aware door and never through the structural spine directly (ruling D).
-        Value::Map(entries) => entries.op_lookup_value(ctx, env, &str_value(authored)),
-        _ => Ok(None),
+            .map(|(_, value)| value),
+        Value::Map(entries) => {
+            let key = CanonKey::new(str_value(authored))?;
+            entries.get(&key)
+        }
+        _ => None,
     }
 }
 
@@ -26064,21 +23545,13 @@ fn rest_declared_type_uninhabited_members(
             format!("{path}.{member_name}")
         };
         let nullable = rest_declared_member_is_nullable(member, ctx);
-        // A diagnostic walk reads only a member relation it can actually resolve. A map this host
-        // presented is built by this host and is never admitted; were it ever admitted, the walk
-        // has no key relation to read a member by, and it STOPS rather than guessing -- the rule
-        // this wall already states about shapes it has not been told how to read.
-        let found_member = match mapped_member(value, &member_name, ctx, None) {
-            Ok(found) => found,
-            Err(_) => return,
-        };
-        match found_member {
+        match mapped_member(value, &member_name, ctx) {
             None if nullable => {}
             None => out.push(RestMemberPath::Declared(member_path)),
             Some(Value::Null) if nullable => {}
             Some(Value::Null) => out.push(RestMemberPath::Declared(member_path)),
             Some(presented) => {
-                rest_declared_field_uninhabited_members(member, &presented, &member_path, ctx, out)
+                rest_declared_field_uninhabited_members(member, presented, &member_path, ctx, out)
             }
         }
     }
@@ -26123,18 +23596,13 @@ fn rest_declared_uninhabited_member_paths(
         let member_name = authored_name_at(ctx.si(), child.clone());
         // The root itself stays `rest_payload_null_fields`' decision, in its own un-dotted wording;
         // this walk starts BELOW it, and a member it is already going to refuse adds nothing here.
-        let Some(presented) = mapped_member(mapped, &member_name, ctx, None)
-            .ok()
-            .flatten()
-        else {
-            // Unresolvable key relation is "cannot read this shape", the same answer as an absent
-            // member for a walk whose only job is to report members it DID read as null.
+        let Some(presented) = mapped_member(mapped, &member_name, ctx) else {
             continue;
         };
         if matches!(presented, Value::Null) {
             continue;
         }
-        rest_declared_field_uninhabited_members(child, &presented, &member_name, ctx, &mut out);
+        rest_declared_field_uninhabited_members(child, presented, &member_name, ctx, &mut out);
     }
     out
 }
@@ -28488,9 +25956,8 @@ fn eval_builtin(
     name: &str,
     args: &[(Option<String>, Value)],
     ctx: &InterpContext,
-    env: Option<&Rc<Env>>,
 ) -> InterpResult<Option<Value>> {
-    eval_builtin_inner(name, args, ctx, env)
+    eval_builtin_inner(name, args, ctx)
 }
 
 /// Handler bodies for free-call builtin dispatch. Roster authority is
@@ -28506,7 +25973,7 @@ fn eval_builtin(
 /// inline format capture (`"{name} requires ..."`), unreachable by token substitution; binding
 /// it inside THIS definition gives it the arms' hygiene context.
 macro_rules! v1_builtin_arms {
-    ($cb:ident, $name:ident, $positional:ident, $ctx:ident, $env:ident) => {{
+    ($cb:ident, $name:ident, $positional:ident, $ctx:ident) => {{
         #[allow(unused_variables)]
         let name = $name;
         $cb! {
@@ -28970,10 +26437,8 @@ macro_rules! v1_builtin_arms {
                         let mut counters = $ctx.mutation_counters.borrow_mut();
                         counters.map_insert_calls += 1;
                         drop(counters);
-                        let inserted = map_value_from(m.op_insert_value($ctx, $env, k, (*v).clone())?);
-                        if !m.is_admitted() {
-                            eval_recompute_extend_insert_hash($ctx, m, &ck, v, &inserted);
-                        }
+                        let inserted = map_value(m.update(ck.clone(), (*v).clone()));
+                        eval_recompute_extend_insert_hash($ctx, m, &ck, v, &inserted);
                         Ok(Some(inserted))
                     }
                     None => Err(InterpError::TypeError {
@@ -28996,7 +26461,7 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.map_keys" { "map_keys" } => match $positional.first() {
                 Some(Value::Map(m)) => {
-                    let keys: Vec<Value> = m.spine().keys().map(|k| k.key.clone()).collect();
+                    let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
                     Ok(Some(list_value((keys))))
                 }
                 _ => Ok(None),
@@ -29004,7 +26469,7 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.sorted_map_keys" { "sorted_map_keys" } => match $positional.first() {
                 Some(Value::Map(m)) => {
-                    let keys: Vec<Value> = m.spine().keys().map(|k| k.key.clone()).collect();
+                    let keys: Vec<Value> = m.keys().map(|k| k.key.clone()).collect();
                     Ok(Some(list_value((sorted_map_keys_in_emitted_order(keys, "sorted_map_keys")?))))
                 }
                 _ => Ok(None),
@@ -29012,19 +26477,22 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.map_values" { "map_values" } => match $positional.first() {
                 Some(Value::Map(m)) => {
-                    let vals: Vec<Value> = m.spine().values().cloned().collect();
+                    let vals: Vec<Value> = m.values().cloned().collect();
                     Ok(Some(list_value((vals))))
                 }
                 _ => Ok(None),
             },
 
             arm "free_call.map_contains_key" { "map_contains_key" | "map_has" } => match $positional.as_slice() {
-                [Value::Map(m), k] => m.op_contains_value($ctx, $env, k).map(|b| Some(Value::Bool(b))),
+                [Value::Map(m), k] => match CanonKey::new((*k).clone()) {
+                    Some(ck) => Ok(Some(Value::Bool(m.contains_key(&ck)))),
+                    None => Ok(Some(Value::Bool(false))),
+                },
                 _ => Ok(None),
             },
 
             arm "free_call.map_is_empty" { "map_is_empty" } => match $positional.as_slice() {
-                [Value::Map(m)] => Ok(Some(Value::Bool(m.spine().is_empty()))),
+                [Value::Map(m)] => Ok(Some(Value::Bool(m.is_empty()))),
                 _ => Ok(None),
             },
 
@@ -29035,7 +26503,7 @@ macro_rules! v1_builtin_arms {
 
             arm "free_call.map_merge" { "map_merge" } => match $positional.as_slice() {
                 [Value::Map(base), Value::Map(overlay)] => {
-                    base.op_union_value($ctx, $env, overlay).map(|c| Some(map_value_from(c)))
+                    Ok(Some(map_value((**overlay).clone().union((**base).clone()))))
                 }
                 _ => Ok(None),
             },
@@ -29581,11 +27049,10 @@ fn eval_builtin_inner(
     name: &str,
     args: &[(Option<String>, Value)],
     ctx: &InterpContext,
-    env: Option<&Rc<Env>>,
 ) -> InterpResult<Option<Value>> {
     let positional: Vec<&Value> = args.iter().map(|(_, v)| v).collect();
     note_opaque_host_call_reach(name);
-    v1_builtin_arms!(v1_builtin_dispatch, name, positional, ctx, env)
+    v1_builtin_arms!(v1_builtin_dispatch, name, positional, ctx)
 }
 
 fn apply_closure(
@@ -29827,7 +27294,7 @@ pub fn performance_receipt_from_witness(
 pub(crate) fn native_len(val: &Value) -> Option<i64> {
     match val {
         Value::List(items) => Some(items.len() as i64),
-        Value::Map(m) => Some(m.spine().len() as i64),
+        Value::Map(m) => Some(m.len() as i64),
         Value::Set(s) => Some(s.len() as i64),
         // Method-call `.length()` on a native `Value::Str` must not fall through to
         // `free_monoid_to_vec` (one `Value` per codepoint). JSON parsing alone calls
@@ -30334,12 +27801,12 @@ fn raw_map_lookup(
     ctx: &InterpContext,
 ) -> InterpResult<RawMapLookup> {
     match map {
-        // Resolving a key in a map is the carrier's operation, not the spine's: the one place the
-        // seed decides whether two keys are the same key.
-        Value::Map(m) => Ok(RawMapLookup::NeedsWrap(
-            m.op_lookup_value(ctx, Some(env), key)?
-                .unwrap_or(Value::Null),
-        )),
+        Value::Map(m) => match CanonKey::new(key.clone()) {
+            Some(ck) => Ok(RawMapLookup::NeedsWrap(
+                m.get(&ck).cloned().unwrap_or(Value::Null),
+            )),
+            None => Ok(RawMapLookup::NeedsWrap(Value::Null)),
+        },
         Value::Record { fields, .. } | Value::Variant { fields, .. } => {
             let lookup_sym = ctx.sym("lookup");
             match fields_get(fields, lookup_sym) {
@@ -30372,7 +27839,7 @@ fn raw_map_lookup(
     }
 }
 
-fn expect_map(val: &Value, context: &str) -> InterpResult<Rc<MapCarrier>> {
+fn expect_map(val: &Value, context: &str) -> InterpResult<Rc<HamtMap<CanonKey, Value>>> {
     match val {
         Value::Map(m) => Ok(m.clone()),
         _ => Err(InterpError::TypeError {
@@ -33316,7 +30783,7 @@ mod value_str_rc_semantic_parity_tests {
             panic!("expected Map");
         };
         let ck = CanonKey::new(k2).expect("lookup key");
-        assert_eq!(stored.spine().get(&ck), Some(&str_value("v")));
+        assert_eq!(stored.get(&ck), Some(&str_value("v")));
     }
 
     #[test]
@@ -34053,7 +31520,7 @@ mod push_hash_extension_tests {
     fn push(ctx: &InterpContext, xs: &Rc<RrbVector<Value>>, item: Value, i: i64) -> Value {
         let receiver = Value::List(xs.clone());
         if i % 2 == 0 {
-            eval_builtin("list_push", &[(None, receiver), (None, item)], ctx, None)
+            eval_builtin("list_push", &[(None, receiver), (None, item)], ctx)
                 .expect("free list_push evaluates")
                 .expect("free list_push is a builtin")
         } else {
@@ -34112,17 +31579,18 @@ mod push_hash_extension_tests {
 
     /// THROUGH THE PRODUCTION ARMS: even `i` is the free `map_insert` (`eval_builtin`), odd is the
     /// method `insert`, so deleting the extension from either arm turns the property red.
-    fn insert(ctx: &InterpContext, m: &Rc<MapCarrier>, k: Value, v: Value, i: u64) -> Value {
+    fn insert(
+        ctx: &InterpContext,
+        m: &Rc<HamtMap<CanonKey, Value>>,
+        k: Value,
+        v: Value,
+        i: u64,
+    ) -> Value {
         let receiver = Value::Map(m.clone());
         if i % 2 == 0 {
-            eval_builtin(
-                "map_insert",
-                &[(None, receiver), (None, k), (None, v)],
-                ctx,
-                None,
-            )
-            .expect("free map_insert evaluates")
-            .expect("free map_insert is a builtin")
+            eval_builtin("map_insert", &[(None, receiver), (None, k), (None, v)], ctx)
+                .expect("free map_insert evaluates")
+                .expect("free map_insert is a builtin")
         } else {
             eval_algebra_method_inner("insert", receiver, &[k, v], &Env::empty(), ctx)
                 .expect("method insert evaluates")
@@ -34135,7 +31603,7 @@ mod push_hash_extension_tests {
     #[test]
     fn inserted_map_hash_is_the_full_fold_under_insert_and_overwrite() {
         let ctx = test_ctx();
-        let empty = map_value(HamtMap::new());
+        let empty = Value::Map(Rc::new(HamtMap::new()));
         let Value::Map(ref rc0) = empty.clone() else {
             unreachable!()
         };
@@ -34173,10 +31641,7 @@ mod push_hash_extension_tests {
             let Value::Map(ref rc) = acc.clone() else {
                 unreachable!()
             };
-            if rc
-                .spine()
-                .contains_key(&CanonKey::new(key.clone()).expect("key"))
-            {
+            if rc.contains_key(&CanonKey::new(key.clone()).expect("key")) {
                 overwrites += 1;
             }
             acc = insert(&ctx, &rc, key, value, i);
@@ -34219,7 +31684,7 @@ mod push_hash_extension_tests {
                 list_value(vec![Value::Int(i), str_value(format!("e{i}"))]),
             );
         }
-        let shared = map_value(big);
+        let shared = Value::Map(Rc::new(big));
         let t1 = record(
             &ctx,
             vec![("entries", shared.clone()), ("hits", Value::Int(1))],
@@ -34261,7 +31726,7 @@ mod push_hash_extension_tests {
             }
             record(
                 &ctx,
-                vec![("entries", map_value(m)), ("hits", Value::Int(0))],
+                vec![("entries", Value::Map(Rc::new(m))), ("hits", Value::Int(0))],
             )
         };
         let (a, b, c) = (deep(63), deep(63), deep(-1));
@@ -34311,8 +31776,7 @@ mod value_depth_walker_tests {
         cross_representation_numeric_straddle, free_monoid_symbol_value_to_dotted_string,
         fresh_ctx, json_to_value, list_value, map_value, optional_absent, portable_value_digest,
         portable_value_eq, portable_value_from_ctx_at, portable_value_size_bytes, value_fast_eq,
-        value_from_portable_ctx, value_hash, CanonKey, ExecutionMode, InterpContext, MapCarrier,
-        Value,
+        value_from_portable_ctx, value_hash, CanonKey, InterpContext, Value,
     };
 
     const DEPTH: usize = 262_144;
@@ -34415,7 +31879,7 @@ mod value_depth_walker_tests {
                 CanonKey::new(Value::Int(level as i64)).expect("reflexive key"),
                 value,
             );
-            let carrier = Rc::new(MapCarrier::unbound(entries));
+            let carrier = Rc::new(entries);
             weaks.push(Rc::downgrade(&carrier));
             value = Value::Map(carrier);
         }
@@ -36113,7 +33577,6 @@ mod key_evidence_producer_tests {
             "list_push",
             &[(None, xs.clone()), (None, Value::Int(9))],
             &ctx,
-            None,
         )
         .expect("push builtin")
         .expect("list_push is a known builtin");
@@ -36135,7 +33598,6 @@ mod key_evidence_producer_tests {
             "list_push",
             &[(None, unkeyed.clone()), (None, Value::Int(3))],
             &ctx,
-            None,
         )
         .expect("push builtin")
         .expect("list_push is a known builtin");
@@ -36233,7 +33695,6 @@ mod key_evidence_producer_tests {
             "list_concat",
             &[(None, left.clone()), (None, right.clone())],
             &ctx,
-            None,
         )
         .expect("concat builtin")
         .expect("list_concat is a known builtin");
@@ -36255,20 +33716,15 @@ mod key_evidence_producer_tests {
         let mut by_push = ints(&[3]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, by_push.clone())]);
         for k in [4i64, 5, 7] {
-            by_push = eval_builtin(
-                "list_push",
-                &[(None, by_push), (None, Value::Int(k))],
-                &ctx,
-                None,
-            )
-            .expect("push chain")
-            .expect("list_push is a known builtin");
+            by_push = eval_builtin("list_push", &[(None, by_push), (None, Value::Int(k))], &ctx)
+                .expect("push chain")
+                .expect("list_push is a known builtin");
         }
         let half_a = ints(&[3, 4]);
         let half_b = ints(&[5, 7]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, half_a.clone())]);
         let _ = eval_recompute_key(&ctx, &node(), &[(None, half_b.clone())]);
-        let by_concat = eval_builtin("list_concat", &[(None, half_a), (None, half_b)], &ctx, None)
+        let by_concat = eval_builtin("list_concat", &[(None, half_a), (None, half_b)], &ctx)
             .expect("concat")
             .expect("list_concat is a known builtin");
         let drop_source = ints(&[0, 3, 4, 5, 7]);
@@ -36629,7 +34085,6 @@ mod suffix_witness_tests {
             "list_concat",
             &[(None, fresh_left.clone()), (None, paid.clone())],
             &ctx,
-            None,
         )
         .expect("concat builtin")
         .expect("list_concat is a known builtin");
@@ -36639,12 +34094,7 @@ mod suffix_witness_tests {
         assert_carried_evidence_equals_fresh_derivation(&ctx, &joined_op, &[1, 2, 3, 5, 6]);
         // The unpaid side LONGER than the paid one stays the ordinary derivation's job.
         let long_fresh = ints(&[7, 8, 9, 10]);
-        let not_carried = eval_builtin(
-            "list_concat",
-            &[(None, paid), (None, long_fresh)],
-            &ctx,
-            None,
-        )
+        let not_carried = eval_builtin("list_concat", &[(None, paid), (None, long_fresh)], &ctx)
             .expect("concat builtin")
             .expect("list_concat is a known builtin");
         assert!(
@@ -36654,12 +34104,7 @@ mod suffix_witness_tests {
         // Neither side paid for: nothing is entered.
         let a = ints(&[1]);
         let b = ints(&[2]);
-        let child = eval_builtin(
-            "list_concat",
-            &[(None, a), (None, b)],
-            &ctx,
-            None,
-        )
+        let child = eval_builtin("list_concat", &[(None, a), (None, b)], &ctx)
             .expect("concat builtin")
             .expect("list_concat is a known builtin");
         assert!(!has_entry(&ctx, &child), "an unkeyed lineage was entered");
@@ -37080,182 +34525,6 @@ mod allocation_keyed_memo_test {
         let (_e, hits, _m, _st, _stores, _cap, _budget, _np, _bytes) =
             ctx.allocation_keyed_memo_counts();
         assert!(hits >= 8, "the survivors' serves are counted as hits");
-    }
-}
-
-#[cfg(test)]
-mod admitted_map_reuse_controls {
-    use super::witness_carrier::*;
-    use super::*;
-    use crate::std_decl_ref::{DeclField, DeclarationRef};
-    use crate::v1_compiler_infer::MapKeyRealizationEvidence as Ev;
-
-    fn ref_(module: &str, name: &str) -> Rc<DeclarationRef> {
-        Rc::new(DeclarationRef {
-            module_path: module.into(),
-            decl_name: name.into(),
-            field: Rc::new(DeclField::WholeDeclaration),
-        })
-    }
-
-    fn admitted_evidence(carrier: &str) -> Rc<Ev> {
-        Rc::new(Ev::MapKeyEvidenceAdmitted {
-            carrier_identity: carrier.to_string(),
-            comparison: ref_("control/realization", &format!("{carrier}_equals")),
-            hash: ref_("control/realization", &format!("{carrier}_hash")),
-        })
-    }
-
-    fn empty_admitted(carrier: &str) -> Value {
-        let v = map_value(im::HashMap::new());
-        let Value::Map(carrier_value) = &v else {
-            unreachable!("map_value yields a map carrier")
-        };
-        carrier_value
-            .try_establish(admitted_evidence(carrier), "control")
-            .expect("empty + unused establishes");
-        v
-    }
-
-    #[test]
-    fn two_empty_maps_at_different_realization_authorities_are_not_fast_equal() {
-        let a = empty_admitted("alpha");
-        let b = empty_admitted("beta");
-        let a2 = empty_admitted("alpha");
-        assert!(
-            !value_fast_eq(&a, &b),
-            "different authorities must not fast-equal"
-        );
-        assert!(
-            value_fast_eq(&a, &a2),
-            "the same authority on empty carriers must fast-equal"
-        );
-    }
-
-    #[test]
-    fn the_eval_call_memo_never_serves_across_realization_identities() {
-        let ctx = test_ctx();
-        set_eval_call_memo_enabled(&ctx, true);
-        let fn_node = node();
-        let alpha = empty_admitted("alpha");
-        let args = vec![(None, alpha.clone())];
-        let key = eval_recompute_key(&ctx, &fn_node, &args)
-            .expect("derivation key for an established map");
-        eval_call_memo_put(&ctx, &fn_node, key.clone(), &args, Value::Int(1));
-        let same = empty_admitted("alpha");
-        let served = eval_call_memo_get(&ctx, &key, &[(None, same)]);
-        assert!(
-            matches!(served, Some(Value::Int(1))),
-            "the same authority must serve the recorded result"
-        );
-        let beta = empty_admitted("beta");
-        let served = eval_call_memo_get(&ctx, &key, &[(None, beta)]);
-        assert!(
-            served.is_none(),
-            "a different realization identity must not be served"
-        );
-    }
-
-    #[test]
-    fn an_admitted_map_refuses_portable_publication_by_name() {
-        let ctx = test_ctx();
-        let admitted = empty_admitted("alpha");
-        let err = portable_value_from_ctx_at(&ctx, &admitted, &mut String::new())
-            .expect_err("admitted maps refuse publication");
-        assert_eq!(err.encountered_kind, "admitted-map-key-realization");
-        assert_eq!(err.path_into_value, "");
-        let nested = list_value(vec![empty_admitted("alpha")]);
-        let err = portable_value_from_ctx_at(&ctx, &nested, &mut String::new())
-            .expect_err("a nested admitted map refuses too");
-        assert_eq!(err.encountered_kind, "admitted-map-key-realization");
-        assert_eq!(err.path_into_value, "[0]");
-    }
-
-    #[test]
-    fn cross_claim_store_and_lookup_refuse_an_admitted_map_argument() {
-        let ctx = test_ctx();
-        let args = vec![(None, empty_admitted("alpha"))];
-        assert!(
-            portable_args_from_ctx(&ctx, &args).is_none(),
-            "the store must refuse an admitted map argument"
-        );
-        assert!(
-            cross_claim_arg_probes(&ctx, &args).is_none(),
-            "the lookup must refuse an admitted map argument"
-        );
-        let plain = map_value(im::HashMap::new());
-        let args = vec![(None, plain)];
-        assert!(
-            portable_args_from_ctx(&ctx, &args).is_some(),
-            "an unbound map still publishes"
-        );
-        assert!(
-            cross_claim_arg_probes(&ctx, &args).is_some(),
-            "and still probes"
-        );
-    }
-
-    #[test]
-    fn a_portable_round_trip_preserves_answers_for_published_maps() {
-        let ctx = test_ctx();
-        let mut entries = im::HashMap::new();
-        for i in 0..4i64 {
-            let key = Value::Str(RcStr::from(format!("krc-round-trip-{i}")));
-            entries.insert(CanonKey::new(key).expect("string key"), Value::Int(i * 10));
-        }
-        let m = map_value(entries);
-        let portable = portable_value_from_ctx(&ctx, &m).expect("unbound map publishes");
-        let rebuilt = value_from_portable_ctx(&ctx, &portable);
-        assert!(value_fast_eq(&m, &rebuilt), "round trip preserves answers");
-    }
-
-    #[test]
-    fn an_unused_empty_map_admits_establishment_before_any_answer() {
-        let ctx = test_ctx();
-        let _ = ctx;
-        let v = map_value(im::HashMap::new());
-        let Value::Map(carrier) = &v else {
-            unreachable!("map_value yields a map carrier")
-        };
-        carrier
-            .try_establish(admitted_evidence("window_open"), "control")
-            .expect("a map that has answered nothing qualifies for admitted establishment");
-        assert!(carrier.is_admitted());
-    }
-
-    #[test]
-    fn a_queried_empty_map_refuses_later_admission_through_the_real_lookup_door() {
-        let ctx = test_ctx();
-        let v = map_value(im::HashMap::new());
-        let Value::Map(carrier) = &v else {
-            unreachable!("map_value yields a map carrier")
-        };
-        let miss = carrier.op_lookup_value(&ctx, None, &Value::Int(1)).expect(
-            "an absent lookup on a spine map SUCCEEDS (it answers absent, it does not refuse)",
-        );
-        assert!(miss.is_none(), "the queried empty map answers absent");
-        assert!(
-            carrier
-                .try_establish(admitted_evidence("window_closed"), "control")
-                .is_err(),
-            "a map that already answered -- even absent -- is out of the establishment window"
-        );
-        let v2 = map_value(im::HashMap::new());
-        let Value::Map(carrier2) = &v2 else {
-            unreachable!("map_value yields a map carrier")
-        };
-        assert!(
-            !carrier2
-                .op_contains_value(&ctx, None, &Value::Int(1))
-                .expect("an absent contains on a spine map succeeds"),
-            "the contains door answers absent"
-        );
-        assert!(
-            carrier2
-                .try_establish(admitted_evidence("window_closed_contains"), "control")
-                .is_err(),
-            "the contains door closes the window too"
-        );
     }
 }
 
