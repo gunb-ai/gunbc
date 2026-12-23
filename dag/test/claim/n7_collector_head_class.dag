@@ -171,3 +171,108 @@ test fn nhc_cross_module_helper_stays_unbound_holds() -> Bool {
     _ => false
   }
 }
+
+data nhc_record_ctor_source: String = "module probe.n7\ntype Point {\n  p: std.types.Bool\n}\nfn k() -> std.types.Bool { Point { p: true } }\n"
+
+data nhc_field_type_path_source: String = "module probe.n7\ntype Row {\n  h: std.content_hash.Fnv1a64Structural\n}\n"
+
+data nhc_variant_payload_path_source: String = "module probe.n7\ntype Shape\n  = Circle { d: std.content_hash.Fnv1a64Structural }\n"
+
+data nhc_alias_target_path_source: String = "module probe.n7\ntype DigestAlias = std.content_hash.Fnv1a64Structural\n"
+
+data nhc_single_arm_variant_source: String = "module probe.n7\ntype Shape\n  = Circle\nfn k() -> std.types.Bool { Circle }\n"
+
+data nhc_generic_coproduct_source: String = "module probe.n7\ntype Result = Ok { value: std.types.Bool } | Err { value: std.types.Bool }\nfn k() -> std.types.Bool { Ok }\nfn j() -> std.types.Bool { Err }\n"
+
+fn nhc_parse_accepts(text: String) -> Bool {
+  match v2.compiler.tokenize.tokenize_prepared(text: text, file: ^nhc_probe_file, prepared: v2.compiler.program_assembly.dag_prepared_lex()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: stream, diagnostics: _ } =>
+      match v2.compiler.program_assembly.dag_prepared_grammar() {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Accepted { value: grammar, diagnostics: _ } =>
+          match v2.compiler.parse.parse_module_prepared(tokens: stream, prepared: grammar) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } => false
+            v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+              match v2.compiler.normalize.normalize_with(parse_tree: artifact.tree, source: v2.compiler.normalize.NormalizeWithIsolatedAllocator, spans: v2.compiler.parse.parse_artifact_span_index(artifact: artifact)) {
+                v2.std.diagnostic.Rejected { diagnostics: _ } => false
+                v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => true
+              }
+          }
+      }
+  }
+}
+
+test fn nhc_record_ctor_fixture_parses() -> Bool {
+  nhc_parse_accepts(text: nhc_record_ctor_source)
+}
+
+test fn nhc_field_type_path_fixture_parses() -> Bool {
+  nhc_parse_accepts(text: nhc_field_type_path_source)
+}
+
+test fn nhc_variant_payload_path_fixture_parses() -> Bool {
+  nhc_parse_accepts(text: nhc_variant_payload_path_source)
+}
+
+test fn nhc_alias_target_path_fixture_parses() -> Bool {
+  nhc_parse_accepts(text: nhc_alias_target_path_source)
+}
+
+test fn nhc_single_arm_variant_fixture_parses() -> Bool {
+  nhc_parse_accepts(text: nhc_single_arm_variant_source)
+}
+
+test fn nhc_generic_coproduct_fixture_parses() -> Bool {
+  nhc_parse_accepts(text: nhc_generic_coproduct_source)
+}
+
+test fn nhc_record_ctor_head_is_not_sent_to_acquisition() -> Bool {
+  match nhc_site_head_binding(text: nhc_record_ctor_source, name: "Point") {
+    std.optional.Absent => true
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadLexicallyUnbound } => false
+    std.optional.Present { value: _ } => true
+  }
+}
+
+test fn nhc_field_type_path_head_is_lexically_unbound() -> Bool {
+  match nhc_site_head_binding(text: nhc_field_type_path_source, name: "Fnv1a64Structural") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadLexicallyUnbound } => true
+    _ => false
+  }
+}
+
+test fn nhc_variant_payload_path_head_is_lexically_unbound() -> Bool {
+  match nhc_site_head_binding(text: nhc_variant_payload_path_source, name: "Fnv1a64Structural") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadLexicallyUnbound } => true
+    _ => false
+  }
+}
+
+test fn nhc_alias_target_path_head_is_lexically_unbound() -> Bool {
+  match nhc_site_head_binding(text: nhc_alias_target_path_source, name: "Fnv1a64Structural") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadLexicallyUnbound } => true
+    _ => false
+  }
+}
+
+test fn nhc_single_arm_variant_stays_root_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_single_arm_variant_source, name: "Circle") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootConstructor } => true
+    _ => false
+  }
+}
+
+test fn nhc_generic_coproduct_first_arm_is_root_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_generic_coproduct_source, name: "Ok") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootConstructor } => true
+    _ => false
+  }
+}
+
+test fn nhc_generic_coproduct_second_arm_is_root_constructor() -> Bool {
+  match nhc_site_head_binding(text: nhc_generic_coproduct_source, name: "Err") {
+    std.optional.Present { value: v2.compiler.reference_site_collector.HeadBoundAtRootConstructor } => true
+    _ => false
+  }
+}
