@@ -46,7 +46,7 @@ type ActuatorToolchainHostObservation {
 }
 
 data srv1_actuator_toolchain_observation: ActuatorToolchainHostObservation = ActuatorToolchainHostObservation {
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+  host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
   satisfied: true,
 }
 
@@ -54,7 +54,7 @@ data srv1_install_window_load: Int = 13
 data srv2_install_window_load: Int = 13
 
 data srv2_actuator_toolchain_observation: ActuatorToolchainHostObservation = ActuatorToolchainHostObservation {
-  host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
+  host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9,
   satisfied: true,
 }
 
@@ -73,11 +73,11 @@ data live_srv3_actuator_reach_facts: OsInstallActuatorReachFacts = OsInstallActu
 }
 
 data srv3_os_install_actuator_tie_break_policy: OsInstallActuatorTieBreakPolicy = OperatorHostPreference {
-  order: [gunbc.fleet.fleet_host_identity.operator_host_srv1, gunbc.fleet.fleet_host_identity.operator_host_srv2],
+  order: [gunbc.fleet.fleet_host_identity.operator_host_dc8318, gunbc.fleet.fleet_host_identity.operator_host_c7e1f9],
 }
 
 fn host_identity_is_actuator_candidate(identity: product.host_identity.HostIdentity) -> Bool {
-  identity == gunbc.fleet.fleet_host_identity.operator_host_srv1 || identity == gunbc.fleet.fleet_host_identity.operator_host_srv2
+  identity == gunbc.fleet.fleet_host_identity.operator_host_dc8318 || identity == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9
 }
 
 fn host_identity_on_operator_lan(identity: product.host_identity.HostIdentity) -> Bool {
@@ -85,9 +85,9 @@ fn host_identity_on_operator_lan(identity: product.host_identity.HostIdentity) -
 }
 
 fn reach_fact_for_host(facts: OsInstallActuatorReachFacts, identity: product.host_identity.HostIdentity) -> Bool {
-  if identity == gunbc.fleet.fleet_host_identity.operator_host_srv1 {
+  if identity == gunbc.fleet.fleet_host_identity.operator_host_dc8318 {
     facts.srv1_reaches_target_bmc
-  } else if identity == gunbc.fleet.fleet_host_identity.operator_host_srv2 {
+  } else if identity == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 {
     facts.srv2_reaches_target_bmc
   } else {
     false
@@ -156,9 +156,9 @@ fn os_install_actuator_requirement_install_media_realizable(candidate: gunbc.fle
 }
 
 fn install_window_load_for_host(identity: product.host_identity.HostIdentity) -> Int {
-  if identity == gunbc.fleet.fleet_host_identity.operator_host_srv1 {
+  if identity == gunbc.fleet.fleet_host_identity.operator_host_dc8318 {
     srv1_install_window_load
-  } else if identity == gunbc.fleet.fleet_host_identity.operator_host_srv2 {
+  } else if identity == gunbc.fleet.fleet_host_identity.operator_host_c7e1f9 {
     srv2_install_window_load
   } else {
     0
@@ -372,7 +372,7 @@ fn srv3_os_install_actuator_host_selected_because_requirements_and_policy() -> B
     && match srv3_os_install_actuator_tie_break_policy {
       OperatorHostPreference { order: order } =>
         match order.first() {
-          std.optional.Present { value: host } => host == gunbc.fleet.fleet_host_identity.operator_host_srv1
+          std.optional.Present { value: host } => host == gunbc.fleet.fleet_host_identity.operator_host_dc8318
           std.optional.Absent => false
         }
       LeastLoadedHost => false

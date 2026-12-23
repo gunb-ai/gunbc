@@ -4,12 +4,12 @@ module test.claim.fleet.gpu_power_cap_boot_state_witness
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn the_installed_unit_caps_the_workstation_card_by_uuid_and_not_the_max_q() -> Bool {
-  match gunbc.fleet.gpu_power_cap_boot_state.cap_boot_unit_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  match gunbc.fleet.gpu_power_cap_boot_state.cap_boot_unit_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Absent => false
     std.optional.Present { value: u } =>
       gunbc.fleet.gpu_power_cap_boot_state.srv1_power_cap_boot_units.length() == 1
-        && gunbc.fleet.gpu_power_cap_boot_state.installed_unit_addresses_board(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, board: gunbc.fleet.fleet_asset_identity.gpu_board_01)
-        && !gunbc.fleet.gpu_power_cap_boot_state.installed_unit_addresses_board(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, board: gunbc.fleet.fleet_asset_identity.gpu_board_04)
+        && gunbc.fleet.gpu_power_cap_boot_state.installed_unit_addresses_board(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, board: gunbc.fleet.fleet_asset_identity.gpu_board_01)
+        && !gunbc.fleet.gpu_power_cap_boot_state.installed_unit_addresses_board(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, board: gunbc.fleet.fleet_asset_identity.gpu_board_04)
         && u.cap_commands.length() == 1
         && match u.cap_commands.first() {
           std.optional.Absent => false
@@ -21,21 +21,21 @@ test fn the_installed_unit_caps_the_workstation_card_by_uuid_and_not_the_max_q()
             && !c.line.tolerates_failure
             && !c.line.runs_with_full_privileges
         }
-        && match gunbc.fleet.gpu_power_cap_boot_state.device_uuid_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, board: gunbc.fleet.fleet_asset_identity.gpu_board_01) {
+        && match gunbc.fleet.gpu_power_cap_boot_state.device_uuid_of(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, board: gunbc.fleet.fleet_asset_identity.gpu_board_01) {
           std.optional.Absent => false
           std.optional.Present { value: uuid } => match gunbc.fleet.gpu_power_cap_boot_state.boot_unit_addresses(unit: u, gpu_uuid: uuid) {
             std.optional.Absent => false
             std.optional.Present { value: c } => std.measure.watt_count(w: c.target_watts) == 300
           }
         }
-        && match gunbc.fleet.gpu_power_cap_boot_state.device_uuid_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, board: gunbc.fleet.fleet_asset_identity.gpu_board_04) {
+        && match gunbc.fleet.gpu_power_cap_boot_state.device_uuid_of(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, board: gunbc.fleet.fleet_asset_identity.gpu_board_04) {
           std.optional.Absent => true
           std.optional.Present { value: uuid } => match gunbc.fleet.gpu_power_cap_boot_state.boot_unit_addresses(unit: u, gpu_uuid: uuid) {
             std.optional.Absent => true
             std.optional.Present { value: _ } => false
           }
         }
-        && match gunbc.fleet.gpu_power_cap_boot_state.device_uuid_of(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, board: gunbc.fleet.fleet_asset_identity.gpu_board_05) {
+        && match gunbc.fleet.gpu_power_cap_boot_state.device_uuid_of(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, board: gunbc.fleet.fleet_asset_identity.gpu_board_05) {
           std.optional.Absent => true
           std.optional.Present { value: _ } => false
         }
@@ -52,7 +52,7 @@ fn line(text: std.types.NonEmptyStr, tolerates: Bool, privileged: Bool) -> gunbc
 
 fn unit_with(pre: gunbc.fleet.gpu_power_cap_boot_state.BootCommandLine, cap: gunbc.fleet.gpu_power_cap_boot_state.BootCapCommand) -> gunbc.fleet.gpu_power_cap_boot_state.PowerCapBootUnit {
   gunbc.fleet.gpu_power_cap_boot_state.PowerCapBootUnit {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     unit_path: "/etc/systemd/system/a-fixture.service" as std.types.NonEmptyStr,
     content_sha256: "0" as std.types.NonEmptyStr,
     description: "fixture" as std.types.NonEmptyStr,
@@ -71,7 +71,7 @@ fn unit_with(pre: gunbc.fleet.gpu_power_cap_boot_state.BootCommandLine, cap: gun
 }
 
 test fn the_installed_unit_can_fail_and_no_line_runs_privileged() -> Bool {
-  let installed = match gunbc.fleet.gpu_power_cap_boot_state.cap_boot_unit_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1) {
+  let installed = match gunbc.fleet.gpu_power_cap_boot_state.cap_boot_unit_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318) {
     std.optional.Absent => false
     std.optional.Present { value: u } => gunbc.fleet.gpu_power_cap_boot_state.unit_lines_can_fail(unit: u) && !gunbc.fleet.gpu_power_cap_boot_state.unit_lines_run_with_full_privileges(unit: u)
       && u.pre_commands.length() == 2 && u.cap_commands.length() == 1
@@ -97,8 +97,8 @@ test fn the_installed_unit_can_fail_and_no_line_runs_privileged() -> Bool {
 }
 
 test fn the_units_own_record_and_its_journals_claim_stay_apart() -> Bool {
-  let claims = gunbc.fleet.gpu_power_cap_boot_state.cap_application_claims_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
-  let u = gunbc.fleet.gpu_power_cap_boot_state.cap_boot_unit_for(host: gunbc.fleet.fleet_host_identity.operator_host_srv1)
+  let claims = gunbc.fleet.gpu_power_cap_boot_state.cap_application_claims_on(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
+  let u = gunbc.fleet.gpu_power_cap_boot_state.cap_boot_unit_for(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318)
   claims.length() == 1
     && match claims.first() {
       std.optional.Absent => false
@@ -140,13 +140,13 @@ test fn agreeing_numbers_do_not_become_an_act_this_module_didnt_record() -> Bool
     }
   }
   max_q_reports_300
-    && !gunbc.fleet.gpu_power_cap_boot_state.installed_unit_addresses_board(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, board: gunbc.fleet.fleet_asset_identity.gpu_board_04)
-    && gunbc.fleet.gpu_power_cap_boot_state.installed_unit_addresses_board(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, board: gunbc.fleet.fleet_asset_identity.gpu_board_01)
+    && !gunbc.fleet.gpu_power_cap_boot_state.installed_unit_addresses_board(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, board: gunbc.fleet.fleet_asset_identity.gpu_board_04)
+    && gunbc.fleet.gpu_power_cap_boot_state.installed_unit_addresses_board(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, board: gunbc.fleet.fleet_asset_identity.gpu_board_01)
 }
 
 test fn a_unit_that_pins_the_clock_refuses_its_own_line() -> Bool {
   let clock_unit = gunbc.fleet.gpu_power_cap_boot_state.PowerCapBootUnit {
-    host: gunbc.fleet.fleet_host_identity.operator_host_srv1,
+    host: gunbc.fleet.fleet_host_identity.operator_host_dc8318,
     unit_path: "/etc/systemd/system/gpu-cap-clock@fixture.service" as std.types.NonEmptyStr,
     content_sha256: "fixture: authored for the witness; no host read" as std.types.NonEmptyStr,
     description: "fixture unit that pins the SM clock beside the cap" as std.types.NonEmptyStr,
@@ -243,7 +243,7 @@ test fn the_hand_applied_caps_reach_every_card_at_the_minimum_the_cards_report()
           gunbc.fleet.gpu_power_cap_boot_state.SmClockUnlocked { why: _ } => false
         }
   }
-  match gunbc.fleet.gpu_power_cap_boot_state.hand_applied_cap_mechanisms_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv4).first() {
+  match gunbc.fleet.gpu_power_cap_boot_state.hand_applied_cap_mechanisms_on(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230).first() {
     std.optional.Absent => false
     std.optional.Present { value: m } =>
       std.measure.watt_count(w: m.target_watts) == 30
@@ -265,7 +265,7 @@ test fn the_hand_applied_caps_reach_every_card_at_the_minimum_the_cards_report()
 }
 
 test fn srv3_cap_is_a_drop_in_on_the_serving_engine_running_before_its_start() -> Bool {
-  match gunbc.fleet.gpu_power_cap_boot_state.hand_applied_cap_mechanisms_on(host: gunbc.fleet.fleet_host_identity.operator_host_srv3).first() {
+  match gunbc.fleet.gpu_power_cap_boot_state.hand_applied_cap_mechanisms_on(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a).first() {
     std.optional.Absent => false
     std.optional.Present { value: m } =>
       std.measure.watt_count(w: m.target_watts) == 40
@@ -294,14 +294,14 @@ test fn srv3_cap_is_a_drop_in_on_the_serving_engine_running_before_its_start() -
 
 test fn a_reported_mechanism_never_answers_the_question_a_transcription_answers() -> Bool {
   gunbc.fleet.gpu_power_cap_boot_state.hand_applied_cap_mechanisms.length() == 3
-    && nothing_transcribed_on(gunbc.fleet.fleet_host_identity.operator_host_srv3)
-    && nothing_transcribed_on(gunbc.fleet.fleet_host_identity.operator_host_srv4)
+    && nothing_transcribed_on(gunbc.fleet.fleet_host_identity.operator_host_74c35a)
+    && nothing_transcribed_on(gunbc.fleet.fleet_host_identity.operator_host_ab7230)
     && nothing_transcribed_on(gunbc.fleet.fleet_host_identity.operator_host_e2d4b7)
     && nothing_transcribed_on(gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
-    && host_caps_every_card_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv3, watts: std.measure.watt(count: 40))
-    && host_caps_every_card_at(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, watts: std.measure.watt(count: 30))
+    && host_caps_every_card_at(host: gunbc.fleet.fleet_host_identity.operator_host_74c35a, watts: std.measure.watt(count: 40))
+    && host_caps_every_card_at(host: gunbc.fleet.fleet_host_identity.operator_host_ab7230, watts: std.measure.watt(count: 30))
     && host_caps_every_card_at(host: gunbc.fleet.fleet_host_identity.operator_host_e2d4b7, watts: std.measure.watt(count: 100))
-    && no_host_wide_cap_read(gunbc.fleet.fleet_host_identity.operator_host_srv1)
+    && no_host_wide_cap_read(gunbc.fleet.fleet_host_identity.operator_host_dc8318)
     && no_host_wide_cap_read(gunbc.fleet.fleet_host_identity.operator_host_6ce85c)
 }
 

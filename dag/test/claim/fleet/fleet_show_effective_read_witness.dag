@@ -79,7 +79,7 @@ fn live_derived_width_or_fail(host: product.host_identity.HostIdentity, k: fn(In
 
 test fn witness_srv1_slice_cap_infinity_drifts_against_pool_budget() -> Bool {
   let read = gunbc.fleet.fleet_show_effective_read.runner_slice_cap_live_read_typed(row: gunbc.fleet.fleet_show_effective_read.gunbc_srv1_runner_slice_cap_fixture_row)
-  live_derived_width_or_fail(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, k: w =>
+  live_derived_width_or_fail(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, k: w =>
     match gunbc.fleet.fleet_show_effective_read.slice_property_memory_max_verdict(
       read: read,
       property: extdeps.systemd.systemd_memory_max_property,
@@ -92,11 +92,11 @@ test fn witness_srv1_slice_cap_infinity_drifts_against_pool_budget() -> Bool {
 
 test fn witness_srv2_slice_cap_drifts_from_its_ruled_zero_declaration() -> Bool {
   let read = gunbc.fleet.fleet_show_effective_read.runner_slice_cap_live_read_typed(row: gunbc.fleet.fleet_show_effective_read.gunbc_srv2_runner_slice_cap_fixture_row)
-  let declared_zero_width = match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+  let declared_zero_width = match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
     gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: n } => n == 0
     gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false
   }
-  let declared_cap = match gunbc.runner.runner_slot_allocation.gunbc_committed_host_runner_slot_allocation(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+  let declared_cap = match gunbc.runner.runner_slot_allocation.gunbc_committed_host_runner_slot_allocation(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
     gunbc.runner.runner_slot_allocation.HostSlotAllocationAdmitted { allocation: a } => std.measure.byte_size_count(b: a.runner_slice_cap)
     gunbc.runner.runner_slot_allocation.HostSlotAllocationWidthUnresolved { host: _, cause: _ } => 0 - 1
   }
@@ -128,7 +128,7 @@ test fn witness_srv1_01_per_slot_infinity_drifts() -> Bool {
   let read = gunbc.runner.runner_unit_live_read.runner_unit_live_read_typed(row: gunbc.runner.runner_unit_live_read.gunbc_srv1_runner_unit_live_read_fixture)
   let target = gunbc.host.host_converge.PerSlotMemoryCap {
     dropin_path: gunbc.host.host_converge.gunbc_runner_per_slot_dropin_path,
-    instance_glob: gunbc.host.host_converge.runner_instance_glob(host: gunbc.fleet.fleet_host_identity.operator_host_srv1),
+    instance_glob: gunbc.host.host_converge.runner_instance_glob(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318),
     property: extdeps.systemd.systemd_memory_max_property,
     bytes_value: per_slot_cap_wire(),
   }
@@ -141,7 +141,7 @@ test fn witness_srv1_01_per_slot_infinity_drifts() -> Bool {
 test fn witness_srv1_width_drifts_from_declared_count_after_recarve() -> Bool {
   match gunbc.fleet.fleet_show_effective_read.runner_width_live_read_typed(row: gunbc.fleet.fleet_show_effective_read.gunbc_srv1_runner_width_fixture_row) {
     std.optional.Present { value: read } =>
-      live_derived_width_or_fail(host: gunbc.fleet.fleet_host_identity.operator_host_srv1, k: w =>
+      live_derived_width_or_fail(host: gunbc.fleet.fleet_host_identity.operator_host_dc8318, k: w =>
         gunbc.fleet.fleet_show_effective_read.runner_width_converge_verdict(observed: read.active_count, desired: w)
           == gunbc.host.host_converge.Drifted)
     std.upsert_decision.Absent => false
@@ -151,7 +151,7 @@ test fn witness_srv1_width_drifts_from_declared_count_after_recarve() -> Bool {
 test fn witness_srv2_width_drifts_from_its_ruled_zero_count() -> Bool {
   match gunbc.fleet.fleet_show_effective_read.runner_width_live_read_typed(row: gunbc.fleet.fleet_show_effective_read.gunbc_srv2_runner_width_fixture_row) {
     std.optional.Present { value: read } =>
-      match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+      match gunbc.runner.runner_slot_allocation.gunbc_runner_committed_width(host: gunbc.fleet.fleet_host_identity.operator_host_c7e1f9) {
         gunbc.runner.runner_slot_allocation.RunnerWidthUnresolved { cause: _ } => false
         gunbc.runner.runner_slot_allocation.RunnerWidthDerived { slots: declared } =>
           declared == 0
