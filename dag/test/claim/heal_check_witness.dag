@@ -120,8 +120,26 @@ data heal_gate_sha1_slice_identity: String = "da39a3ee5e6b4b0d3255bfef95601890af
 
 data heal_gate_candidate_binary: String = "candidate-gunbc-under-heal-gate"
 
+data heal_gate_unknown_line_label: String = "notes"
+
 fn gate_verb_output(checkout: String, carried: String) -> String {
   concat(concat(concat(concat(concat(gunbc.heal_check.heal_build_slice_checkout_label, " "), checkout), "\n"), concat(concat(gunbc.heal_check.heal_build_slice_carried_label, " "), carried)), "\n")
+}
+
+fn gate_verb_line_text(label: String, identity: String) -> String {
+  concat(concat(label, " "), identity)
+}
+
+fn gate_verb_output_line(label: String, identity: String) -> String {
+  concat(gate_verb_line_text(label: label, identity: identity), "\n")
+}
+
+fn gate_verb_trailing_field_output(identity: String) -> String {
+  concat(gate_verb_output_line(label: gunbc.heal_check.heal_build_slice_checkout_label, identity: concat(identity, " extra")), gate_verb_output_line(label: gunbc.heal_check.heal_build_slice_carried_label, identity: identity))
+}
+
+fn gate_verb_unknown_line_output(identity: String, note: String) -> String {
+  concat(concat(gate_verb_output(checkout: identity, carried: identity), gate_verb_line_text(label: note, identity: identity)), "\n")
 }
 
 test fn the_build_slice_gate_proceeds_when_the_candidate_matches_the_checkout() -> Bool {
@@ -170,7 +188,7 @@ test fn the_build_slice_gate_refuses_when_the_verb_cannot_be_spawned() -> Bool {
 test fn the_build_slice_gate_refuses_when_the_checkout_cannot_be_confirmed() -> Bool {
   match gunbc.heal_check.heal_binary_admit_of(
     binary: heal_gate_candidate_binary,
-    run: gunbc.heal_check.HealRan { exit_code: 0, stdout: concat(gunbc.heal_check.heal_build_slice_checkout_label, " only"), stderr: "" },
+    run: gunbc.heal_check.HealRan { exit_code: 0, stdout: gate_verb_output_line(label: gunbc.heal_check.heal_build_slice_checkout_label, identity: heal_gate_slice_checkout), stderr: "" },
   ) {
     gunbc.heal_check.HealBinaryProceed { identity: _ } => false
     gunbc.heal_check.HealBinaryRefused { cause: c, carried: cc, checkout: ck } =>
@@ -216,5 +234,35 @@ test fn the_build_slice_gate_refuses_a_duplicate_checkout_line() -> Bool {
     gunbc.heal_check.HealBinaryProceed { identity: _ } => false
     gunbc.heal_check.HealBinaryRefused { cause: c, carried: cc, checkout: ck } =>
       c == gunbc.heal_check.heal_slice_duplicate_line_cause && cc == "" && ck == ""
+  }
+}
+
+test fn the_build_slice_gate_refuses_a_line_with_a_trailing_field() -> Bool {
+  match gunbc.heal_check.heal_binary_admit_of(
+    binary: heal_gate_candidate_binary,
+    run: gunbc.heal_check.HealRan {
+      exit_code: 0,
+      stdout: gate_verb_trailing_field_output(identity: heal_gate_slice_checkout),
+      stderr: "",
+    },
+  ) {
+    gunbc.heal_check.HealBinaryProceed { identity: _ } => false
+    gunbc.heal_check.HealBinaryRefused { cause: c, carried: cc, checkout: ck } =>
+      c == concat(gunbc.heal_check.heal_slice_line_shape_cause, gate_verb_line_text(label: gunbc.heal_check.heal_build_slice_checkout_label, identity: concat(heal_gate_slice_checkout, " extra"))) && cc == "" && ck == ""
+  }
+}
+
+test fn the_build_slice_gate_refuses_an_unknown_line() -> Bool {
+  match gunbc.heal_check.heal_binary_admit_of(
+    binary: heal_gate_candidate_binary,
+    run: gunbc.heal_check.HealRan {
+      exit_code: 0,
+      stdout: gate_verb_unknown_line_output(identity: heal_gate_slice_checkout, note: heal_gate_unknown_line_label),
+      stderr: "",
+    },
+  ) {
+    gunbc.heal_check.HealBinaryProceed { identity: _ } => false
+    gunbc.heal_check.HealBinaryRefused { cause: c, carried: cc, checkout: ck } =>
+      c == concat(gunbc.heal_check.heal_slice_unknown_line_cause, gate_verb_line_text(label: heal_gate_unknown_line_label, identity: heal_gate_slice_checkout)) && cc == "" && ck == ""
   }
 }
