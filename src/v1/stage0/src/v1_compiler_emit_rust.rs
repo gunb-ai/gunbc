@@ -6571,58 +6571,49 @@ pub fn phantom_zst_marker_owed_names(markers: Rc<Vec<Rc<PhantomZstMarker>>>) -> 
 pub fn emitted_carrier_bindings(
     typed: Rc<ResolvedGraph>,
     emit_info: Rc<EmitGraphInfo>,
-) -> Rc<Vec<Rc<EmittedCarrierBinding>>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for tm in typed.modules.clone().iter().cloned() {
-            __result.extend(
-                (*{
-                    let scope = crate::v1_compiler_emit::module_emit_scope(tm.clone());
-                    let module_name = crate::v1_compiler_infer_env::authored_name(
+) -> Rc<HashMap<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>> {
+    typed.modules.clone().iter().cloned().fold(
+        v1_rt::rc_empty_map::<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>(),
+        |acc: Rc<HashMap<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>>, tm: Rc<TypedModule>| {
+            let scope = crate::v1_compiler_emit::module_emit_scope(tm.clone());
+            let module_name = crate::v1_compiler_infer_env::authored_name(
+                scope.type_env.clone(),
+                tm.module.clone(),
+            );
+            let carriers = Rc::new({
+                let mut __result = Vec::new();
+                for name in Rc::new({
+                    let mut __result = Vec::new();
+                    for m in collect_phantom_zst_markers(
+                        tm.items.clone(),
                         scope.type_env.clone(),
-                        tm.module.clone(),
-                    );
-                    Rc::new({
-                        let mut __result = Vec::new();
-                        for name in Rc::new({
-                            let mut __result = Vec::new();
-                            for m in collect_phantom_zst_markers(
-                                tm.items.clone(),
-                                scope.type_env.clone(),
-                                emit_info.clone(),
-                            )
-                            .iter()
-                            .cloned()
-                            {
-                                __result.extend(
-                                    (*phantom_zst_marker_owed_name(m.clone())).iter().cloned(),
-                                );
-                            }
-                            __result
-                        })
-                        .iter()
-                        .cloned()
-                        {
-                            __result.push(Rc::new(
-                                crate::v1_compiler_emit_core_support::EmittedCarrierBinding {
-                                    module: module_name.clone(),
-                                    symbol: name.clone(),
-                                    identity: v1_rt::concat(
-                                        "phantom zst marker ".to_string(),
-                                        name.clone(),
-                                    ),
-                                },
-                            ));
-                        }
-                        __result
-                    })
+                        emit_info.clone(),
+                    )
+                    .iter()
+                    .cloned()
+                    {
+                        __result.extend((*phantom_zst_marker_owed_name(m.clone())).iter().cloned());
+                    }
+                    __result
                 })
                 .iter()
-                .cloned(),
-            );
-        }
-        __result
-    })
+                .cloned()
+                {
+                    __result.push(Rc::new(
+                        crate::v1_compiler_emit_core_support::EmittedCarrierBinding {
+                            symbol: name.clone(),
+                            identity: v1_rt::concat(
+                                "phantom zst marker ".to_string(),
+                                name.clone(),
+                            ),
+                        },
+                    ));
+                }
+                __result
+            });
+            v1_rt::rc_map_insert(acc, module_name.clone(), carriers.clone())
+        },
+    )
 }
 
 pub fn rust_phantom_zst_marker_item(marker: Rc<PhantomZstMarker>) -> String {

@@ -892,7 +892,6 @@ pub struct EmittedSymbolOwners {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EmittedCarrierBinding {
-    pub module: String,
     pub symbol: String,
     pub identity: String,
 }
@@ -926,7 +925,7 @@ pub fn emitted_symbol_bindings_for_item(
 
 pub fn emitted_symbol_collision_diagnostics(
     typed: Rc<ResolvedGraph>,
-    carriers: Rc<Vec<Rc<EmittedCarrierBinding>>>,
+    carriers: Rc<HashMap<String, Rc<Vec<Rc<EmittedCarrierBinding>>>>>,
 ) -> Rc<Vec<Rc<ErrorNode>>> {
     Rc::new({
         let mut __result = Vec::new();
@@ -955,7 +954,10 @@ let result = tm.items.clone().iter().cloned().fold(Rc::new(EmittedSymbolOwners {
     diagnostics: inner.diagnostics.clone(),
 }),
 }));
-let with_carriers = Rc::new({ let mut __result = Vec::new(); for cb in carriers.iter().cloned() { if (cb.module.clone() == module_name.clone()) { __result.push(cb); } } __result }).iter().cloned().fold(result.clone(), |acc: Rc<EmittedSymbolOwners>, carrier: Rc<EmittedCarrierBinding>| match v1_rt::map_get(&acc.owners.clone(), carrier.symbol.clone()) {
+let with_carriers = match v1_rt::map_get(&carriers.clone(), module_name.clone()) {
+    Some(found) => found,
+    std::option::Option::None => Rc::new(vec![]),
+}.iter().cloned().fold(result.clone(), |acc: Rc<EmittedSymbolOwners>, carrier: Rc<EmittedCarrierBinding>| match v1_rt::map_get(&acc.owners.clone(), carrier.symbol.clone()) {
     Some(owner) => if (owner.clone() == carrier.identity.clone()) {
             acc.clone()
         } else {

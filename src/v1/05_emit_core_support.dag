@@ -332,7 +332,6 @@ type EmittedSymbolOwners {
 }
 
 type EmittedCarrierBinding {
-  module: String
   symbol: String
   identity: String
 }
@@ -350,7 +349,7 @@ fn emitted_symbol_bindings_for_item(item: v1.std.core.Node, source_indices: Map<
   }
 }
 
-fn emitted_symbol_collision_diagnostics(typed: v1.compiler.infer_items.ResolvedGraph, carriers: List<EmittedCarrierBinding>) -> List<v1.std.core.ErrorNode> {
+fn emitted_symbol_collision_diagnostics(typed: v1.compiler.infer_items.ResolvedGraph, carriers: Map<String, List<EmittedCarrierBinding>>) -> List<v1.std.core.ErrorNode> {
   typed.modules |> flat_map(tm => {
     let source_indices = tm.type_env.source_indices
     let module_name = v1.std.core.authored_name_at(source_indices: source_indices, node: tm.module)
@@ -379,7 +378,11 @@ fn emitted_symbol_collision_diagnostics(typed: v1.compiler.infer_items.ResolvedG
         }
       })
     })
-    let with_carriers = carriers |> filter(cb => cb.module == module_name) |> fold(init: result, f: fn(acc, carrier) {
+    let module_carriers = match map_get(carriers, module_name) {
+      Present { value: found } => found
+      Absent => []
+    }
+    let with_carriers = module_carriers |> fold(init: result, f: fn(acc, carrier) {
       match map_get(acc.owners, carrier.symbol) {
         Present { value: owner } =>
           if owner == carrier.identity {
