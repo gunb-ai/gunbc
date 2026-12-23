@@ -331,68 +331,29 @@ pub(crate) fn floor_ts() -> String {
     format!("{h:02}:{m:02}:{s:02}.{millis:03}")
 }
 
-pub fn floor_prepared_subject_exclusions() -> Vec<String> {
-    vec![
-        // MUST-NOT-RESOLVE PROBES. Every module under dag/test/probe/ declares in its header that
-        // it must not resolve: each is a designed refusal, consumed BY CLASS AND SUBJECT through
-        // `gunbc.compile_diagnostic_census` `census_of(source: probe_source(name))` -- the source
-        // text handed to the compiler by a fixture (gunbc.design_argument::guarantee_ladder), never a module in a closure.
-        // They stayed out of the prepared subject before gunbc#11256 only by accident: no
-        // importer, no gate prefix. The touched-entry seed (`module_seeds_from_touched_entry_files`)
-        // seeds the authored module of every edited non-data, non-test-fn declaration, so a PR
-        // that edits a probe (gunbc#11343 at 76923b733, run 34874099243:
-        // `[floor-phase] phase=touched-entry-compile-subject seeds=6 modules=[...,
-        // "test.probe.bare_string_from_boundary_probe"]` while
-        // `phase=interface-changed-consumers ... consumers_added=0`) pulled its designed refusal
-        // into Strict preparation as a blocker. This row is applied AFTER the seed walk, so the
-        // seed still prints (as `TouchedEntryExcludedFromPreparation`, a typed row rather than a
-        // vanished seed), and `ExclusionOrphansImporter` refuses the day anything imports one.
-        "test/probe/".to_string(),
-        // THE FLEET HEALTH FORBIDDEN PROGRAM. test.fixture.health_read_only.mutation_probe is the
-        // program the no-mutation witness derives its findings from, consumed PARSE-ONLY: its
-        // callees are undeclared spellings by design, so it must never resolve. Nothing imports it,
-        // so it stayed out of preparation by that accident alone until gunbc#12761's widened
-        // subject prepared it and it refused. Its designed refusal is asserted by class and subject
-        // in test.claim.fleet.health_read_only_fixture_refusal_witness.
-        "test/fixture/health_read_only/".to_string(),
-        "test/manual/ownership_movable.dag".to_string(),
-        // WET RECEIPT, AND IT HAS NO CI CONSUMER TODAY — stated plainly rather than dressed up
-        // as an enrollment. case4_expansion_carrier_splices dispatches a real jq through
-        // jq.Process.RunWithStdin, which carries no mock_response, so the hermetic floor refuses
-        // it and one refusing member fails the run. Mocking is not the repair: the witness exists
-        // to prove that a REAL jq exits 0 only on two argv words rather than one concatenated
-        // one, and a mocked dispatch passes it without any process running.
-        //
-        // The first attempt at this fix added rows to gunbc.ci.ci_layer_roots
-        // (witness_exclusion_frontier + bin_witness_wet_entries) and asserted they would take
-        // effect. They did not: run_required_floor consults THIS list and nothing else, the CI
-        // receipt was an unchanged modules_excluded=2, and the wet batches those rosters feed
-        // were deleted with the old floor. Adding a row to a roster with no live consumer is
-        // specification-without-execution, so both rows were reverted rather than left standing.
-        //
-        // What this exclusion buys is a green floor; what it does NOT buy is coverage. The claim
-        // sits at UNEXECUTED-IN-CI with a local recipe recorded in the design note (§15), and
-        // re-enrolls when a wet lane exists again — which required_floor.dag deliberately defers
-        // until it can be "asked against a live consumer".
-        "test/manual/process_argv_expansion_receipt.dag".to_string(),
-        // Wet receipt for command_runner's transport-agnostic run site (the LocalExec/SshExec
-        // match collapsed onto command_over_transport). Excluded for the same reason as the line
-        // above and not a new class: hermetic evaluation replays an operation's declared
-        // mock_response and never constructs an argv, so "the words reached the process unsplit"
-        // is not observable hermetically. Enrolling it would assert the mock rather than the
-        // behaviour -- specification without execution.
-        "test/manual/command_runner_local_argv_receipt.dag".to_string(),
-        // A ROW HERE MAY NOT NAME A MODULE ANYTHING IMPORTS. An exclusion is not "skip this
-        // witness": prepare_repository_closure drops the path from the prepared graph, so an
-        // importer cannot resolve and the whole subject refuses. That constraint is enforced --
-        // `assemble_prepared_subject_closure` refuses with cause=ExclusionOrphansImporter, naming
-        // the row beside each importer -- rather than asked for here.
-        //
-        // A row may also not be the way a CHANGED witness gets out of running. The floor admits a
-        // changed witness regardless of any exclusion (cause=ChangedWitnessOutsidePreparedSubject),
-        // which is what stops this list being an escape hatch a witness can opt into on the commit
-        // that introduces it. A corpus-priced assertion therefore is not authored as a witness at
-        // all; v2.lens.complexity_accumulator_copy.corpus_census was the worked example (it was
-        // retired on 2026-11-10 with the census machinery).
-    ]
+pub fn floor_prepared_subject_exclusions() -> Result<Vec<String>, String> {
+    /// THE FLOOR'S PREPARED-SUBJECT EXCLUSIONS, READ FROM THEIR ONE AUTHORITY: `gunbc.ci.ci_layer_roots`
+    /// `floor_prepared_subject_exclusion_frontier`, through `floor_prepared_subject_exclusion_patterns`.
+    /// The hand list that stood here is gone and nothing stands beside it. A roster that cannot be
+    /// read is a REFUSAL rather than an empty exclusion set: an empty set would prepare the subject
+    /// with the designed must-not-resolve probes and the offline manual receipts in it, which is the
+    /// failure each row exists to prevent. The list shrinks only by rows deleting in the authority.
+    /// `ExecutionMode::Wet` is the mode every host read of a `.dag` authority here uses, including
+    /// `floor_diff_context` in this file; this read performs no host effect.
+    const ENTRY: &str = "dag/gunbc/ci/ci_layer_roots.dag";
+    const FUNCTION: &str = "floor_prepared_subject_exclusion_patterns";
+    let (_graph, ctx, _subject) = load_entry_for_functions(
+        &EntrySession::per_entry(&default_source_roots()),
+        ProgramEntry::Path(ENTRY),
+        &[FUNCTION],
+        v1_interpreter::ExecutionMode::Wet,
+        None,
+        None,
+    )
+    .map_err(|e| format!("cause=FloorPreparedSubjectExclusionsUnevaluable entry={ENTRY} — {e}"))?;
+    let roster = v1_interpreter::evaluate_entry(&ctx, FUNCTION, &[]).map_err(|e| {
+        format!("cause=FloorPreparedSubjectExclusionsUnevaluable function={FUNCTION} — {e}")
+    })?;
+    v1_interpreter::expect_str_list(Some(&roster), "floor_prepared_subject_exclusion_patterns")
+        .map_err(|e| format!("cause=FloorPreparedSubjectExclusionsMalformed — {e}"))
 }
