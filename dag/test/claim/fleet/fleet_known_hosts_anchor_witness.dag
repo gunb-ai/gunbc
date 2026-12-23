@@ -8,43 +8,43 @@ fn attempt(raw: String) -> gunbc.fleet.fleet_known_hosts_anchor.FleetSshAttemptI
   }
 }
 
-fn row(host: product.host_identity.HostIdentity, endpoint: String, key: String) -> gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
-  row_at(host: host, address: gunbc.fleet.fleet_host_key_enrollment.fleet_name_at_ssh_port(labels: [endpoint as extdeps.dns.domain_name.DnsLabel]), key: key)
+fn row(host: product.host_identity.HostIdentity, endpoint: String, key: String) -> gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
+  row_at(host: host, address: gunbc.fleet.fleet_host_keys.fleet_name_at_ssh_port(labels: [endpoint as extdeps.dns.domain_name.DnsLabel]), key: key)
 }
 
-fn row_at(host: product.host_identity.HostIdentity, address: extdeps.network.endpoint.SocketAddress, key: String) -> gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
-  gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
+fn row_at(host: product.host_identity.HostIdentity, address: extdeps.network.endpoint.SocketAddress, key: String) -> gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
+  gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
     host: host,
     address: address,
     key_type: "ssh-ed25519",
     public_key_base64: key,
     sha256_fingerprint: concat("SHA256:", key),
-    provenance: gunbc.fleet.fleet_host_key_enrollment.ScannedFirstContact { scanned_from: "synthetic fixture" as std.types.NonEmptyStr },
+    provenance: gunbc.fleet.fleet_host_keys.ScannedFirstContact { scanned_from: "synthetic fixture" as std.types.NonEmptyStr },
   }
 }
 
 fn fixture_pre_anchor_host() -> product.host_identity.HostIdentity { test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticWitnessPreAnchorFixture) }
 
 fn fixture_lease_address() -> extdeps.network.endpoint.SocketAddress {
-  gunbc.fleet.fleet_host_key_enrollment.fleet_name_at_ssh_port(labels: ["witness-fixture-lease" as extdeps.dns.domain_name.DnsLabel])
+  gunbc.fleet.fleet_host_keys.fleet_name_at_ssh_port(labels: ["witness-fixture-lease" as extdeps.dns.domain_name.DnsLabel])
 }
 
 fn fixture_hop_context() -> gunbc.fleet.fleet_known_hosts_anchor.FirstContactHopContext {
   gunbc.fleet.fleet_known_hosts_anchor.FirstContactHopContext {
-    hop_rows: [ gunbc.fleet.fleet_host_key_enrollment.LanEndpointHostKey {
+    hop_rows: [ gunbc.fleet.fleet_host_keys.LanEndpointHostKey {
       host: fixture_pre_anchor_host(),
       key_type: "ssh-ed25519",
       public_key_base64: "AAAAfixturehopkey",
       sha256_fingerprint: "SHA256:fixturehopkey",
-      provenance: gunbc.fleet.fleet_host_key_enrollment.ScannedFirstContact { scanned_from: "witness fixture" as std.types.NonEmptyStr },
+      provenance: gunbc.fleet.fleet_host_keys.ScannedFirstContact { scanned_from: "witness fixture" as std.types.NonEmptyStr },
     } ],
-    lease_row: Present { value: gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
+    lease_row: Present { value: gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
       host: fixture_pre_anchor_host(),
       address: fixture_lease_address(),
       key_type: "ssh-ed25519",
       public_key_base64: "AAAAfixturehopkey",
       sha256_fingerprint: "SHA256:fixturehopkey",
-      provenance: gunbc.fleet.fleet_host_key_enrollment.ScannedFirstContact { scanned_from: "witness fixture" as std.types.NonEmptyStr },
+      provenance: gunbc.fleet.fleet_host_keys.ScannedFirstContact { scanned_from: "witness fixture" as std.types.NonEmptyStr },
     } },
   }
 }
@@ -53,20 +53,20 @@ fn fixture_other_host() -> product.host_identity.HostIdentity { test.fixture.mac
 
 fn fixture_mismatched_hop_context() -> gunbc.fleet.fleet_known_hosts_anchor.FirstContactHopContext {
   gunbc.fleet.fleet_known_hosts_anchor.FirstContactHopContext {
-    hop_rows: [ gunbc.fleet.fleet_host_key_enrollment.LanEndpointHostKey {
+    hop_rows: [ gunbc.fleet.fleet_host_keys.LanEndpointHostKey {
       host: fixture_pre_anchor_host(),
       key_type: "ssh-ed25519",
       public_key_base64: "AAAAfixturehopkey",
       sha256_fingerprint: "SHA256:fixturehopkey",
-      provenance: gunbc.fleet.fleet_host_key_enrollment.ScannedFirstContact { scanned_from: "witness fixture" as std.types.NonEmptyStr },
+      provenance: gunbc.fleet.fleet_host_keys.ScannedFirstContact { scanned_from: "witness fixture" as std.types.NonEmptyStr },
     } ],
-    lease_row: Present { value: gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
+    lease_row: Present { value: gunbc.fleet.fleet_host_keys.KnownHostKeyRow {
       host: fixture_other_host(),
       address: fixture_lease_address(),
       key_type: "ssh-ed25519",
       public_key_base64: "AAAAfixturehopkey",
       sha256_fingerprint: "SHA256:fixturehopkey",
-      provenance: gunbc.fleet.fleet_host_key_enrollment.ScannedFirstContact { scanned_from: "witness fixture" as std.types.NonEmptyStr },
+      provenance: gunbc.fleet.fleet_host_keys.ScannedFirstContact { scanned_from: "witness fixture" as std.types.NonEmptyStr },
     } },
   }
 }
@@ -78,15 +78,15 @@ test fn a_lease_row_from_another_host_does_not_resolve() -> Bool {
   }
 }
 
-fn forward_rows() -> std.types.List<gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow> {
+fn forward_rows() -> std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow> {
   [row(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticA), endpoint: "alpha", key: "AAAA"), row(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticB), endpoint: "bravo", key: "BBBB"), row(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticC), endpoint: "charlie", key: "CCCC")]
 }
 
-fn reversed_rows() -> std.types.List<gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow> {
+fn reversed_rows() -> std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow> {
   [row(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticC), endpoint: "charlie", key: "CCCC"), row(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticB), endpoint: "bravo", key: "BBBB"), row(host: test.fixture.machine_identity.fixture_handle(key: test.fixture.machine_identity.SyntheticA), endpoint: "alpha", key: "AAAA")]
 }
 
-fn identities_agree(left: std.types.List<gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow>, right: std.types.List<gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow>) -> Bool {
+fn identities_agree(left: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>, right: std.types.List<gunbc.fleet.fleet_host_keys.KnownHostKeyRow>) -> Bool {
   match std.content_hash.compare_content_hash(
     left: gunbc.fleet.fleet_known_hosts_anchor.canonical_known_hosts_identity(rows: left),
     right: gunbc.fleet.fleet_known_hosts_anchor.canonical_known_hosts_identity(rows: right),
@@ -183,17 +183,17 @@ test fn w_the_fleet_path_is_the_generalized_path_at_the_fleet_registry() -> Bool
 
 test fn the_hop_rows_join_the_verification_registry() -> Bool {
   all(gunbc.fleet.fleet_known_hosts_anchor.first_contact_known_host_rows(), r =>
-    any(gunbc.fleet.fleet_known_hosts_anchor.known_hosts_file_rows(), k => gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: k) == gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: r)))
+    any(gunbc.fleet.fleet_known_hosts_anchor.known_hosts_file_rows(), k => gunbc.fleet.fleet_host_keys.known_host_row_field(k: k) == gunbc.fleet.fleet_host_keys.known_host_row_field(k: r)))
     && !any(gunbc.fleet.fleet_known_hosts_anchor.first_contact_known_host_rows(), r =>
-      any(gunbc.fleet.fleet_known_hosts_anchor.fleet_known_hosts_rows(), k => gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: k) == gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: r)))
+      any(gunbc.fleet.fleet_known_hosts_anchor.fleet_known_hosts_rows(), k => gunbc.fleet.fleet_host_keys.known_host_row_field(k: k) == gunbc.fleet.fleet_host_keys.known_host_row_field(k: r)))
 }
 
 test fn butch_is_anchored_not_hopped() -> Bool {
-  gunbc.fleet.fleet_host_key_enrollment.first_contact_lan_keys == []
+  gunbc.fleet.fleet_host_keys.first_contact_lan_keys == []
     && match gunbc.fleet.fleet_known_hosts_anchor.anchored_host_key_row(host: gunbc.fleet.fleet_host_identity.operator_host_3598aa) {
       Present { value: r } =>
-        r.public_key_base64 == gunbc.fleet.fleet_host_key_enrollment.srv14_first_contact_key.public_key_base64
-          && r.sha256_fingerprint == gunbc.fleet.fleet_host_key_enrollment.srv14_first_contact_key.sha256_fingerprint
+        r.public_key_base64 == gunbc.fleet.fleet_host_keys.srv14_first_contact_key.public_key_base64
+          && r.sha256_fingerprint == gunbc.fleet.fleet_host_keys.srv14_first_contact_key.sha256_fingerprint
       Absent => false
     }
 }
