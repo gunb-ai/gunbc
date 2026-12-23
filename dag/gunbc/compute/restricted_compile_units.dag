@@ -1,6 +1,5 @@
 module gunbc.compute.restricted_compile_units
 
-
 data restricted_compile_socket_unit_name: std.types.NonEmptyStr = "gunbc-compile.socket"
 data restricted_compile_service_template_name: std.types.NonEmptyStr = "gunbc-compile@.service"
 data restricted_compile_slice_unit_name: std.types.NonEmptyStr = "gunbcbuild.slice"
@@ -123,8 +122,6 @@ data restricted_compile_cc_program: std.types.NonEmptyStr = "/usr/bin/gcc"
 
 data restricted_compile_least_free_disk_floor: std.measure.ByteSize = std.measure.byte_size(count: 2600000000)
 
-data restricted_compile_slow_commands: Int = 3
-
 fn restricted_compile_cpu_ceiling() -> std.measure.HardwareThreadCount {
   restricted_compile_cpu_ceiling_of(budgets: map(gunbc.compute.remote_build_hosts.remote_build_restricted_compile_intended_hosts(), h => gunbc.compute.restricted_compile_capacity.restricted_compile_cpu_budget_for(host: h)))
 }
@@ -147,7 +144,7 @@ fn restricted_compile_limit_maximums() -> gunbc.compute.restricted_compile_capac
     memory: gunbc.compute.restricted_compile_capacity.RestrictedCompileMemoryLimit { granules: std.measure.measure_fit_count_floor(capacity: gunbc.roadmap.roadmap_dashboard_instance.compute_build_memory_ceiling_default, each: std.measure.byte_size(count: gunbc.compute.restricted_compile_capacity.restricted_compile_memory_granule_bytes)) },
     cpu: restricted_compile_cpu_ceiling(),
     tasks: 4096,
-    stop_seconds: std.measure.second_count(s: gunbc.compute.unit_bounds.compute_unit_stop_timeout) as Int,
+    stop_seconds: std.measure.second_count(s: gunbc.compute.unit_timeouts.compute_unit_stop_timeout) as Int,
     free_disk_floor: restricted_compile_least_free_disk_floor,
   }
 }
@@ -159,14 +156,6 @@ fn restricted_compile_limits_within_maximums(limits: gunbc.compute.restricted_co
     && limits.tasks > 0 && limits.tasks <= max.tasks
     && limits.stop_seconds > 0 && limits.stop_seconds <= max.stop_seconds
     && std.measure.byte_size_count(b: limits.free_disk_floor) >= std.measure.byte_size_count(b: max.free_disk_floor)
-}
-
-fn restricted_compile_command_seconds_maximum() -> Int {
-  ((gunbc.compute.compute_seat_term.compute_reservation_term_seconds as Int) - (gunbc.compute.unit_bounds.compute_unit_lease_margin() as Int)) / restricted_compile_slow_commands
-}
-
-fn restricted_compile_command_seconds_admitted(command_seconds: Int) -> Bool {
-  command_seconds > 0 && command_seconds <= restricted_compile_command_seconds_maximum()
 }
 
 data restricted_compile_approved_bundles: RestrictedCompileApprovedBundles? = std.optional.Present { value: RestrictedCompileApprovedBundles {
@@ -254,7 +243,7 @@ fn restricted_compile_slots_admitted(slots: std.nat.Nat) -> Bool {
 }
 
 fn restricted_compile_transfer_seconds(limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int) -> Int {
-  restricted_compile_slow_commands * command_seconds + limits.stop_seconds
+  gunbc.compute.compute_seat_term.restricted_compile_slow_commands * command_seconds + limits.stop_seconds
 }
 
 data restricted_compile_command_line_special: std.types.List<String> = [" ", "\t", "\n", "$", "%", "\"", "'", "\\", ";"]
@@ -884,7 +873,7 @@ type RestrictedCompileUnitsRendering
 fn restricted_compile_unit_texts(bundle: RestrictedCompileBundle, limits: gunbc.compute.restricted_compile_capacity.RestrictedCompileLimits, command_seconds: Int, slots: std.nat.Nat) -> RestrictedCompileUnitsRendering {
   if !restricted_compile_limits_within_maximums(limits: limits) {
     RestrictedCompileUnitsRefused { reason: "a limit is zero or above its maximum (restricted_compile_limit_maximums)" }
-  } else if !restricted_compile_command_seconds_admitted(command_seconds: command_seconds) {
+  } else if !gunbc.compute.compute_seat_term.restricted_compile_command_seconds_admitted(command_seconds: command_seconds) {
     RestrictedCompileUnitsRefused { reason: concat("the per-command time is zero or above its maximum (restricted_compile_command_seconds_maximum): ", to_string(value: command_seconds)) }
   } else if !restricted_compile_slots_admitted(slots: slots) {
     RestrictedCompileUnitsRefused { reason: "the count of builds at once is zero (restricted_compile_concurrency_of)" }

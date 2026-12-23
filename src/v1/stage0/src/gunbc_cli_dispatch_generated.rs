@@ -24,11 +24,16 @@ pub enum Commands {
         /// Module imports are resolved transitively from these roots.
         #[arg(long = "source-root")]
         source_roots: Vec<String>,
+        /// Write the emission here. A request that names it compiles on this host, as
+        /// before; without it the compile is a check: on a remote-build serving host by
+        /// default, or here with --local, and no file is written.
         #[arg(long)]
-        output_dir: String,
-        /// Target language: rust, python, go, dag, or + separated set such as rust+dag
-        #[arg(long, default_value = "rust")]
-        target: String,
+        output_dir: Option<String>,
+        /// Target language: rust, python, go, dag, or + separated set such as rust+dag.
+        /// Unnamed: rust here; a remote check emits dag (gunbc.compute.restricted_compile_units
+        /// restricted_compile_entry_command), and any other target refuses it.
+        #[arg(long)]
+        target: Option<String>,
         #[arg(long, default_value = "strict")]
         dependency_pool_index: String,
         /// Entry `.dag` file: compile only this module and its transitive imports
@@ -43,6 +48,23 @@ pub enum Commands {
         /// Location of the repository's generated demand projection (gunbc.whole_corpus_compile_demand_projection).
         #[arg(long)]
         measured_root_demands: Option<String>,
+        /// Check here instead of on a remote-build serving host. Without --output-dir
+        /// a compile is a remote check by default: one --entry under dag/, over
+        /// --source-root dag --source-root src/v2, emitting dag, and anything else
+        /// refuses rather than running here. Also here: --output-dir, a run under
+        /// GITHUB_ACTIONS=true, or under GUNBC_WORKSPACE_ROOT (a served or deployed unit).
+        #[arg(long)]
+        local: bool,
+        /// Pin a remote request -- a //test/claim pattern, a declared-operation label
+        /// such as //gunbc/instruments:clippy, or a `gunbc compile` check -- to one
+        /// remote-build host. The remote client reads the pin
+        /// (gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster
+        /// host is pinned, an admitted measuring host is pinned as measuring, and any
+        /// other name refuses with the roster. Without it the client walks the roster.
+        /// Refused where the request runs here: --local, --wet, --record,
+        /// --fixture-store or --output-dir.
+        #[arg(long)]
+        host: Option<String>,
     },
     /// Execute a .dag program directly (interpreter)
     Run {
@@ -187,12 +209,14 @@ pub enum Commands {
         /// local-provider entry admits a declared row yet.
         #[arg(long)]
         local: bool,
-        /// Pin a remote request -- a //test/claim pattern, or a declared-operation label
-        /// such as //gunbc/instruments:clippy -- to one remote-build host. The remote
-        /// client reads the pin (gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster
+        /// Pin a remote request -- a //test/claim pattern, a declared-operation label
+        /// such as //gunbc/instruments:clippy, or a `gunbc compile` check -- to one
+        /// remote-build host. The remote client reads the pin
+        /// (gunbc.compute.remote_build remote_build_host_pin): a dispatch-roster
         /// host is pinned, an admitted measuring host is pinned as measuring, and any
         /// other name refuses with the roster. Without it the client walks the roster.
-        /// Refused with --local, --wet, --record or --fixture-store, which run here.
+        /// Refused where the request runs here: --local, --wet, --record,
+        /// --fixture-store or --output-dir.
         #[arg(long)]
         host: Option<String>,
     },
@@ -202,12 +226,14 @@ pub trait CliDispatchHost {
     fn retained_host_kernel(
         &self,
         source_roots: Vec<String>,
-        output_dir: String,
-        target: String,
+        output_dir: Option<String>,
+        target: Option<String>,
         dependency_pool_index: String,
         entry: Option<String>,
         repository: Option<String>,
         measured_root_demands: Option<String>,
+        local: bool,
+        host: Option<String>,
     ) -> !;
     fn run_verb(
         &self,
@@ -253,6 +279,8 @@ pub fn dispatch<H: CliDispatchHost>(
                 entry,
                 repository,
                 measured_root_demands,
+                local,
+                host,
             },
             _,
         ) => __gunbc_dispatch_executor_0.retained_host_kernel(
@@ -263,6 +291,8 @@ pub fn dispatch<H: CliDispatchHost>(
             entry,
             repository,
             measured_root_demands,
+            local,
+            host,
         ),
         (
             Commands::Run {
