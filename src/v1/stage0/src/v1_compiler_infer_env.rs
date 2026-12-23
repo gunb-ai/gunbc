@@ -640,12 +640,6 @@ pub fn bare_occurrence_binding(
     }
 }
 
-pub fn global_bare_candidate_eq_shape(n: Rc<Node>) -> Rc<Node> {
-    let mut __shape: Node = (*n).clone();
-    __shape.body = None;
-    Rc::new(__shape)
-}
-
 pub fn global_bare_candidates_contain(
     candidates: Rc<Vec<Rc<GlobalBareCandidate>>>,
     resolved: Rc<Node>,
@@ -653,9 +647,7 @@ pub fn global_bare_candidates_contain(
     {
         let mut __found = false;
         for c in candidates.iter().cloned() {
-            if (global_bare_candidate_eq_shape(c.binding.resolved.clone())
-                == global_bare_candidate_eq_shape(resolved.clone()))
-            {
+            if (c.binding.resolved.clone() == resolved.clone()) {
                 __found = true;
                 break;
             }
@@ -700,9 +692,7 @@ pub fn symbol_index_track_global_bare(
             binding: existing,
             ..
         }) => {
-            if (global_bare_candidate_eq_shape(existing.resolved.clone())
-                == global_bare_candidate_eq_shape(binding.resolved.clone()))
-            {
+            if (existing.resolved.clone() == binding.resolved.clone()) {
                 global_bare.clone()
             } else {
                 v1_rt::rc_map_insert(

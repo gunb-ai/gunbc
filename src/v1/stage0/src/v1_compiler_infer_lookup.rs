@@ -280,18 +280,6 @@ pub fn census_declaration_identity(
     }
 }
 
-pub fn data_value_annotation_is_arrow(n: Rc<Node>) -> bool {
-    match n.type_annotation.clone() {
-        Some(ann) => (ann.connective.clone() == Connective::Arrow),
-        std::option::Option::None => match n.inferred.clone().as_deref().cloned() {
-            Some(crate::v1_std_core::InferredNode::Resolved { node: t, .. }) => {
-                (t.connective.clone() == Connective::Arrow)
-            }
-            _ => false,
-        },
-    }
-}
-
 pub fn callable_kind_admits(node: Rc<Node>, admit_data_values: bool) -> bool {
     if (node.connective.clone() == Connective::Disj) {
         false
@@ -303,9 +291,7 @@ pub fn callable_kind_admits(node: Rc<Node>, admit_data_values: bool) -> bool {
                 crate::v1_compiler_infer_items::ItemKind::TypeItem => false,
                 crate::v1_compiler_infer_items::ItemKind::ServiceItem => false,
                 crate::v1_compiler_infer_items::ItemKind::ResourceItem => false,
-                crate::v1_compiler_infer_items::ItemKind::DataItem => {
-                    (admit_data_values.clone() && data_value_annotation_is_arrow(node.clone()))
-                }
+                crate::v1_compiler_infer_items::ItemKind::DataItem => admit_data_values,
                 crate::v1_compiler_infer_items::ItemKind::FnItem => true,
                 crate::v1_compiler_infer_items::ItemKind::OtherItem => true,
             }
@@ -495,7 +481,7 @@ pub fn qualified_owner_callable_candidates(
             v1_rt::concat(v1_rt::concat(owner.clone(), ".".to_string()), leaf.clone()),
         ) {
             Some(node) => {
-                if (callable_kind_admits(node.clone(), false)
+                if (callable_kind_admits(node.clone(), true)
                     && (((node.params.clone().len() as i64) > 0)
                         || (node.inferred.clone() != std::option::Option::None)))
                 {
@@ -1137,27 +1123,17 @@ pub fn global_bare_callable_node(type_env: Rc<TypeEnv>, name: String) -> Option<
         if crate::std_algebra::algebra_method_template_name(name.clone()) {
             return std::option::Option::None;
         }
-        match crate::v1_compiler_infer_env::lookup_binding_by_name(type_env.clone(), name.clone()) {
+        match crate::v1_compiler_infer_env::lookup_binding_by_name(type_env, name.clone()) {
             Some(binding) => {
-                if callable_kind_admits(binding.resolved.clone(), true) {
+                if (((binding.resolved.params.clone().len() as i64) > 0)
+                    || (binding.resolved.inferred.clone() != std::option::Option::None))
+                {
                     Some(binding.resolved.clone())
                 } else {
                     std::option::Option::None
                 }
             }
-            std::option::Option::None => match crate::v1_compiler_infer_env::symbol_index_lookup(
-                type_env.symbol_index.clone(),
-                name.clone(),
-            ) {
-                Some(node) => {
-                    if callable_kind_admits(node.clone(), true) {
-                        Some(node.clone())
-                    } else {
-                        std::option::Option::None
-                    }
-                }
-                std::option::Option::None => std::option::Option::None,
-            },
+            std::option::Option::None => std::option::Option::None,
         }
     }
 }

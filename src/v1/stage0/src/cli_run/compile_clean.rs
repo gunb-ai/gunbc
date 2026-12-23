@@ -212,7 +212,6 @@ pub(crate) fn compile_clean_diagnostic_histogram_key(
         CallPositionalDeficit { parameter, .. } => parameter.clone(), None;
         CallArgumentDuplicate { argument, .. } => argument.clone(), None;
         CallNamedArgOnFunctionValue { argument, .. } => argument.clone(), None;
-        DataValueAppliedAsCall { name, .. } => name.clone(), None;
         TypeArgumentArityMismatch { type_name, .. } => type_name.clone(), None;
         TypeArgumentKindMismatch { type_name, .. } => type_name.clone(), None;
         TypeParameterInValuePosition { name, .. } => name.clone(), None;
