@@ -197,12 +197,40 @@ def scan_svc(repo, svc_decls, paths, name_filter=None, modules=None):
             rows.append([rel, S, S, mod, "SVC", "SVC-QUALIFY", "DECLARATION", ";".join(map(str, lns)), ""])
     return rows
 
+def pre_import_class(repo, rev, rel, name, mod):
+    # fierce-dove-781 authority rule: at the pre-#18431 rev, does an import settle the read?
+    out = subprocess.run(["git", "-C", repo, "show", f"{rev}:{rel}"],
+                         capture_output=True, text=True)
+    if out.returncode != 0:
+        return "FILE-NEW-SINCE-BASE", ""
+    imps = []; buf = None
+    for l in out.stdout.split("\n"):
+        ls = l.strip()
+        if buf is not None:
+            buf += " " + ls
+            if "}" in ls: imps.append(buf); buf = None
+        elif ls.startswith("import "):
+            if "{" in ls and "}" not in ls: buf = ls
+            else: imps.append(ls)
+    for i in imps:
+        m = re.match(r'import\s+([\w.]+)(?:\s*\{\s*([^}]*)\})?', i)
+        if not m: continue
+        ppath, names = m.group(1), m.group(2)
+        if names is not None:
+            if name in [x.strip() for x in names.split(",") if x.strip()]:
+                return "NAME_IMPORT", i
+        else:
+            if ppath == mod or ppath == mod.rsplit(".", 1)[0]:
+                return "PARENT_IMPORT", i
+    return "NONE", ""
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--only", default="cast,svc")
     ap.add_argument("--names", default=None)
+    ap.add_argument("--authority-base", default="05ddea727be8")
     a = ap.parse_args()
     nf = None
     if a.names:
@@ -218,8 +246,13 @@ def main():
         rows += scan_svc(a.repo, svc, paths, nf, modules=all_modules(a.repo))
     with open(a.out, "w", newline="") as fh:
         w = csv.writer(fh)
-        w.writerow(["file", "name", "written", "decl_module", "position", "status", "authority", "lines", "notes"])
+        w.writerow(["file", "name", "written", "decl_module", "position", "status", "authority", "lines", "notes", "pre_import_class", "pre_import_line"])
         for r in sorted(rows):
+            if r[5] in ("CAST-QUALIFY", "SVC-QUALIFY"):
+                cls, line = pre_import_class(a.repo, a.authority_base, r[0], r[2], r[3])
+                r = r + [cls, line]
+            else:
+                r = r + ["-", ""]
             w.writerow(r)
     from collections import Counter
     c = Counter(r[4] + "|" + r[5] for r in rows)
