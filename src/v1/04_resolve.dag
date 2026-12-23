@@ -454,7 +454,7 @@ fn is_user_generic_use_site(n: v1.std.core.Node, env: v1.compiler.infer_env.Type
   else {
     let decl = resolve_generic_use_decl(env: env, n: n)
     if decl.params |> count > 0 {
-      if std.types.is_container_type(name: n.name) || v1.compiler.infer_types.node_is_keyed_algebra_spelling(n: n, source_indices: env.source_indices) { false }
+      if std.types.is_container_type(name: n.name) || (n.return_cardinality == v1.std.core.CardOptional && v1.compiler.infer_types.node_is_element_collection(n: n, source_indices: env.source_indices)) || v1.compiler.infer_types.node_is_keyed_algebra_spelling(n: n, source_indices: env.source_indices) { false }
       else if decl.inferred != none { true }
       else { true }
     } else { false }

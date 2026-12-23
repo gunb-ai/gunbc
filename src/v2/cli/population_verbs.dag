@@ -336,12 +336,9 @@ fn population_member_verdict(view: v2.cli.shared_input_view.SharedInputView, nam
   let lexed_view = v2.cli.shared_input_view.shared_input_lex(view: view, name: name)
   match v2.cli.shared_input_view.shared_input_lex_of(view: lexed_view, name: name) {
     std.optional.Present { value: v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } } =>
-      match v2.compiler.parse.parse_module_prepared(tokens: v2.std.compilers.lexing.lex_artifact_semantic_tokens(artifact: artifact), prepared: view.env.grammar) {
-        v2.std.diagnostic.Rejected { diagnostics: d } => MemberParseStep { view: lexed_view, verdict: v2.compiler.module_acquisition.MemberParseRefused { cause: v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)), at: v2.compiler.module_acquisition.acquisition_refusal_at(d: d, content: member.content) } }
-        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => MemberParseStep { view: lexed_view, verdict: v2.compiler.module_acquisition.MemberParses {} }
-      }
+      MemberParseStep { view: lexed_view, verdict: v2.compiler.module_acquisition.member_parse_from_outcome(file: member.file, content: member.content, outcome: v2.compiler.parse.parse_module_prepared(tokens: v2.std.compilers.lexing.lex_artifact_semantic_tokens(artifact: artifact), prepared: view.env.grammar)) }
     std.optional.Present { value: v2.std.diagnostic.Rejected { diagnostics: d } } =>
-      MemberParseStep { view: lexed_view, verdict: v2.compiler.module_acquisition.MemberParseRefused { cause: v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)), at: v2.compiler.module_acquisition.acquisition_refusal_at(d: d, content: member.content) } }
+      MemberParseStep { view: lexed_view, verdict: v2.compiler.module_acquisition.member_parse_from_outcome(file: member.file, content: member.content, outcome: v2.std.diagnostic.Rejected { diagnostics: d }) }
     std.optional.Absent => MemberParseStep { view: lexed_view, verdict: v2.compiler.module_acquisition.MemberParseRefused { cause: "the shared view holds no token for the module it read", at: std.optional.Absent } }
   }
 }

@@ -1,153 +1,137 @@
 module test.claim.front_end_input_parse_consumer
 
-import std.types { Bool, Int, List, Map, String }
-import std.algebra { empty_map, fold_list, map_insert }
-import std.optional { Absent, Present }
-import v2.cli.population_verbs { PopulationBegun, PopulationDeclarationDuplicated, PopulationParse, ReportCounts, parse_verdict_reuse_off, population_member_verdict, population_parse_begin, population_parse_go, population_parse_member_release }
-import v2.cli.repository_layout { repository_storage_layout }
-import v2.cli.shared_input_view {
-  SharedInputFilePresent,
-  SharedInputPresent,
-  SharedInputView,
-  shared_input_census_phase_tag_count,
-  shared_input_declare,
-  shared_input_read,
-  shared_input_read_of,
-  shared_input_retained_files,
-  shared_input_retained_lexes,
-  shared_input_retained_sources,
-  shared_input_view_empty,
-  shared_input_view_tags,
-}
-import v2.compiler.module_acquisition { AcquiredFromFile, AcquiredModule, AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, MemberParse, MemberParseRefused, MemberParses, SourceRootBinding, acquisition_env }
-import v2.compiler.source_authority { ModuleFileRef, module_file_key }
-import v2.std.cross_tree.import_model { DagTree }
+data fixture_sample: std.types.List<std.types.String> = ["test.claim.fe_inputs_alpha"]
 
-data fixture_sample: List<String> = ["test.claim.fe_inputs_alpha"]
+data fixture_population_root: std.types.String = "dag"
 
-data fixture_population_root: String = "dag"
+data fixture_supplied_name: std.types.String = "test.claim.fe_inputs_supplied_unparseable"
 
-data fixture_supplied_name: String = "test.claim.fe_inputs_supplied_unparseable"
+data fixture_supplied_relative: std.types.String = "test/claim/fe_inputs_supplied_unparseable.dag"
 
-data fixture_supplied_relative: String = "test/claim/fe_inputs_supplied_unparseable.dag"
+data fixture_supplied_content: std.types.String = "module test.claim.fe_inputs_supplied_unparseable\n\nfn broken() -> std.types.Int {\n"
+data fixture_import_name: std.types.String = "test.claim.fe_inputs_authored_import"
 
-data fixture_supplied_content: String = "module test.claim.fe_inputs_supplied_unparseable\n\nfn broken() -> Int {\n"
+data fixture_import_relative: std.types.String = "test/claim/fe_inputs_authored_import.dag"
 
-data fixture_roster_root: String = "test_fe_fixture"
+data fixture_import_content: std.types.String = "module test.claim.fe_inputs_authored_import\n\nimport std.types { Bool }\n"
 
-data fixture_fe_row_alpha: String = "gunbc.rung_drop.fe_alpha_row"
+data fixture_authored_import_cause: std.types.String = "authored_import_forbidden"
 
-data fixture_fe_row_beta: String = "gunbc.rung_drop.fe_beta_row"
+data fixture_roster_root: std.types.String = "test_fe_fixture"
 
-data fixture_fe_roster_name: String = "gunbc.rung_drop.roster"
+data fixture_fe_row_alpha: std.types.String = "gunbc.rung_drop.fe_alpha_row"
 
-data fixture_fe_alpha_relative: String = "gunbc/rung_drop/fe_alpha_row.dag"
+data fixture_fe_row_beta: std.types.String = "gunbc.rung_drop.fe_beta_row"
 
-data fixture_fe_beta_relative: String = "gunbc/rung_drop/fe_beta_row.dag"
+data fixture_fe_roster_name: std.types.String = "gunbc.rung_drop.roster"
 
-data fixture_fe_single_row: String = "gunbc.guarantee_stall.fe_single_row"
+data fixture_fe_alpha_relative: std.types.String = "gunbc/rung_drop/fe_alpha_row.dag"
 
-data fixture_fe_guarantee_roster: String = "gunbc.guarantee_stall.roster"
+data fixture_fe_beta_relative: std.types.String = "gunbc/rung_drop/fe_beta_row.dag"
 
-data fixture_fe_single_relative: String = "gunbc/guarantee_stall/fe_single_row.dag"
+data fixture_fe_single_row: std.types.String = "gunbc.guarantee_stall.fe_single_row"
 
-fn bindings_at(root: String) -> List<SourceRootBinding> {
-  [SourceRootBinding { tree: DagTree {}, host_directory: root }]
+data fixture_fe_guarantee_roster: std.types.String = "gunbc.guarantee_stall.roster"
+
+data fixture_fe_single_relative: std.types.String = "gunbc/guarantee_stall/fe_single_row.dag"
+
+fn bindings_at(root: std.types.String) -> std.types.List<v2.compiler.module_acquisition.SourceRootBinding> {
+  [v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.DagTree {}, host_directory: root }]
 }
 
-fn with_env_at(root: String, f: fn(AcquisitionEnv) -> Bool) -> Bool {
-  match acquisition_env(layout: repository_storage_layout(), bindings: bindings_at(root)) {
-    AcquisitionEnvReady { env: env } => f(env)
-    AcquisitionEnvUnprepared { diagnostics: _ } => false
+fn with_env_at(root: std.types.String, f: fn(v2.compiler.module_acquisition.AcquisitionEnv) -> std.types.Bool) -> std.types.Bool {
+  match v2.compiler.module_acquisition.acquisition_env(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: bindings_at(root)) {
+    v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } => f(env)
+    v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } => false
   }
 }
 
-fn with_env(f: fn(AcquisitionEnv) -> Bool) -> Bool {
+fn with_env(f: fn(v2.compiler.module_acquisition.AcquisitionEnv) -> std.types.Bool) -> std.types.Bool {
   with_env_at(root: fixture_population_root, f: f)
 }
 
-fn begin_tally(f: fn(PopulationParse) -> Bool) -> Bool {
-  match population_parse_begin(classes: [], receipts: ReportCounts, reuse: parse_verdict_reuse_off()) {
-    PopulationBegun { tally: tally } => f(tally)
-    PopulationDeclarationDuplicated { keys: _ } => false
+fn begin_tally(f: fn(v2.cli.population_verbs.PopulationParse) -> std.types.Bool) -> std.types.Bool {
+  match v2.cli.population_verbs.population_parse_begin(classes: [], receipts: v2.cli.population_verbs.ReportCounts, reuse: v2.cli.population_verbs.parse_verdict_reuse_off()) {
+    v2.cli.population_verbs.PopulationBegun { tally: tally } => f(tally)
+    v2.cli.population_verbs.PopulationDeclarationDuplicated { keys: _ } => false
   }
 }
 
-fn is_refused_verdict(verdict: MemberParse) -> Bool {
+fn is_refused_verdict(verdict: v2.compiler.module_acquisition.MemberParse) -> std.types.Bool {
   match verdict {
-    MemberParseRefused { cause: _, at: _ } => true
-    MemberParses => false
+    v2.compiler.module_acquisition.MemberParseRefused { cause: _, at: _ } => true
+    v2.compiler.module_acquisition.MemberParses => false
   }
 }
 
-test fn parse_walk_reads_and_lexes_each_declared_member_exactly_once_holds() -> Bool {
+test fn parse_walk_reads_and_lexes_each_declared_member_exactly_once_holds() -> std.types.Bool {
   with_env(fn(env) {
     begin_tally(fn(tally) {
-      let step = population_parse_go(view: shared_input_declare(view: shared_input_view_empty(env: env), names: fixture_sample), pending: fixture_sample, tally: tally)
+      let step = v2.cli.population_verbs.population_parse_go(view: v2.cli.shared_input_view.shared_input_declare(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), names: fixture_sample), pending: fixture_sample, tally: tally)
       step.tally.parsed == 1
-        && shared_input_census_phase_tag_count(view: step.view, allowed: ["read"]) == 1
-        && shared_input_census_phase_tag_count(view: step.view, allowed: ["tokenize"]) == 1
-        && shared_input_retained_sources(view: step.view) == 0
-        && shared_input_retained_lexes(view: step.view) == 0
+        && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: step.view, allowed: ["read"]) == 1
+        && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: step.view, allowed: ["tokenize"]) == 1
+        && v2.cli.shared_input_view.shared_input_retained_sources(view: step.view) == 0
+        && v2.cli.shared_input_view.shared_input_retained_lexes(view: step.view) == 0
     })
   })
 }
 
-test fn parse_consumer_reparse_after_release_is_counted_and_equal_holds() -> Bool {
+test fn parse_consumer_reparse_after_release_is_counted_and_equal_holds() -> std.types.Bool {
   with_env(fn(env) {
     begin_tally(fn(tally) {
-      let first = population_parse_go(view: shared_input_declare(view: shared_input_view_empty(env: env), names: fixture_sample), pending: fixture_sample, tally: tally)
-      let second = population_parse_go(view: first.view, pending: fixture_sample, tally: first.tally)
+      let first = v2.cli.population_verbs.population_parse_go(view: v2.cli.shared_input_view.shared_input_declare(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), names: fixture_sample), pending: fixture_sample, tally: tally)
+      let second = v2.cli.population_verbs.population_parse_go(view: first.view, pending: fixture_sample, tally: first.tally)
       first.tally.parsed == 1
         && second.tally.parsed == 2
-        && shared_input_census_phase_tag_count(view: first.view, allowed: ["read"]) == 1
-        && shared_input_census_phase_tag_count(view: second.view, allowed: ["read"]) == 2
-        && shared_input_census_phase_tag_count(view: second.view, allowed: ["tokenize"]) == 2
-        && shared_input_retained_sources(view: second.view) == 0
-        && shared_input_retained_lexes(view: second.view) == 0
+        && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: first.view, allowed: ["read"]) == 1
+        && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: second.view, allowed: ["read"]) == 2
+        && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: second.view, allowed: ["tokenize"]) == 2
+        && v2.cli.shared_input_view.shared_input_retained_sources(view: second.view) == 0
+        && v2.cli.shared_input_view.shared_input_retained_lexes(view: second.view) == 0
     })
   })
 }
 
-fn fe_alpha_key() -> String {
-  module_file_key(file: ModuleFileRef { tree: DagTree {}, relative_path: fixture_fe_alpha_relative })
+fn fe_alpha_key() -> std.types.String {
+  v2.compiler.source_authority.module_file_key(file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.DagTree {}, relative_path: fixture_fe_alpha_relative })
 }
 
-fn fe_beta_key() -> String {
-  module_file_key(file: ModuleFileRef { tree: DagTree {}, relative_path: fixture_fe_beta_relative })
+fn fe_beta_key() -> std.types.String {
+  v2.compiler.source_authority.module_file_key(file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.DagTree {}, relative_path: fixture_fe_beta_relative })
 }
 
-fn fe_single_key() -> String {
-  module_file_key(file: ModuleFileRef { tree: DagTree {}, relative_path: fixture_fe_single_relative })
+fn fe_single_key() -> std.types.String {
+  v2.compiler.source_authority.module_file_key(file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.DagTree {}, relative_path: fixture_fe_single_relative })
 }
 
-fn key_phase_count(view: SharedInputView, name: String, phase: String) -> Int {
-  fold_list(xs: shared_input_view_tags(view: view, name: name), empty: 0, cons: fn(acc, tag) { if tag == phase { acc + 1 } else { acc } })
+fn key_phase_count(view: v2.cli.shared_input_view.SharedInputView, name: std.types.String, phase: std.types.String) -> std.types.Int {
+  std.algebra.fold_list(xs: v2.cli.shared_input_view.shared_input_view_tags(view: view, name: name), empty: 0, cons: fn(acc, tag) { if tag == phase { acc + 1 } else { acc } })
 }
 
-fn nothing_resides(view: SharedInputView) -> Bool {
-  shared_input_retained_sources(view: view) == 0
-    && shared_input_retained_files(view: view) == 0
-    && shared_input_retained_lexes(view: view) == 0
+fn nothing_resides(view: v2.cli.shared_input_view.SharedInputView) -> std.types.Bool {
+  v2.cli.shared_input_view.shared_input_retained_sources(view: view) == 0
+    && v2.cli.shared_input_view.shared_input_retained_files(view: view) == 0
+    && v2.cli.shared_input_view.shared_input_retained_lexes(view: view) == 0
 }
 
-fn name_set(names: List<String>) -> Map<String, Bool> {
-  fold_list(xs: names, empty: empty_map(), cons: fn(acc, name) { map_insert(m: acc, key: name, value: true) })
+fn name_set(names: std.types.List<std.types.String>) -> std.types.Map<std.types.String, std.types.Bool> {
+  std.algebra.fold_list(xs: names, empty: std.algebra.empty_map(), cons: fn(acc, name) { std.algebra.map_insert(m: acc, key: name, value: true) })
 }
 
-fn release_member(view: SharedInputView, name: String, pending: List<String>, consumed: List<String>, f: fn(SharedInputView) -> Bool) -> Bool {
-  match shared_input_read_of(view: view, name: name) {
-    SharedInputPresent { member: member } =>
-      f(population_parse_member_release(view: view, name: name, member: member, pending_names: name_set(names: pending), consumed: name_set(names: consumed)))
+fn release_member(view: v2.cli.shared_input_view.SharedInputView, name: std.types.String, pending: std.types.List<std.types.String>, consumed: std.types.List<std.types.String>, f: fn(v2.cli.shared_input_view.SharedInputView) -> std.types.Bool) -> std.types.Bool {
+  match v2.cli.shared_input_view.shared_input_read_of(view: view, name: name) {
+    v2.cli.shared_input_view.SharedInputPresent { member: member } =>
+      f(v2.cli.population_verbs.population_parse_member_release(view: view, name: name, member: member, pending_names: name_set(names: pending), consumed: name_set(names: consumed)))
     _ => false
   }
 }
 
-test fn the_parse_walk_serves_derived_roster_siblings_from_held_bytes_holds() -> Bool {
+test fn the_parse_walk_serves_derived_roster_siblings_from_held_bytes_holds() -> std.types.Bool {
   with_env_at(root: fixture_roster_root, f: fn(env) {
     begin_tally(fn(tally) {
       let names = [fixture_fe_single_row, fixture_fe_guarantee_roster]
-      let step = population_parse_go(view: shared_input_declare(view: shared_input_view_empty(env: env), names: names), pending: names, tally: tally)
+      let step = v2.cli.population_verbs.population_parse_go(view: v2.cli.shared_input_view.shared_input_declare(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), names: names), pending: names, tally: tally)
       step.tally.parsed == 2
         && key_phase_count(view: step.view, name: fixture_fe_single_row, phase: "read") == 1
         && key_phase_count(view: step.view, name: fixture_fe_guarantee_roster, phase: "read") == 1
@@ -161,15 +145,15 @@ test fn the_parse_walk_serves_derived_roster_siblings_from_held_bytes_holds() ->
   })
 }
 
-test fn a_roster_demanded_first_leaves_its_rows_to_be_served_from_retained_bytes_holds() -> Bool {
+test fn a_roster_demanded_first_leaves_its_rows_to_be_served_from_retained_bytes_holds() -> std.types.Bool {
   with_env_at(root: fixture_roster_root, f: fn(env) {
     let names = [fixture_fe_roster_name, fixture_fe_row_beta, fixture_fe_row_alpha]
-    let view = shared_input_declare(view: shared_input_view_empty(env: env), names: names)
-    let roster_view = shared_input_read(view: view, name: fixture_fe_roster_name)
+    let view = v2.cli.shared_input_view.shared_input_declare(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), names: names)
+    let roster_view = v2.cli.shared_input_view.shared_input_read(view: view, name: fixture_fe_roster_name)
     release_member(view: roster_view, name: fixture_fe_roster_name, pending: names, consumed: [], f: fn(released) {
-      let beta_view = shared_input_read(view: released, name: fixture_fe_row_beta)
+      let beta_view = v2.cli.shared_input_view.shared_input_read(view: released, name: fixture_fe_row_beta)
       release_member(view: beta_view, name: fixture_fe_row_beta, pending: names, consumed: [fixture_fe_roster_name], f: fn(after_beta) {
-        let alpha_view = shared_input_read(view: after_beta, name: fixture_fe_row_alpha)
+        let alpha_view = v2.cli.shared_input_view.shared_input_read(view: after_beta, name: fixture_fe_row_alpha)
         release_member(view: alpha_view, name: fixture_fe_row_alpha, pending: names, consumed: [fixture_fe_roster_name, fixture_fe_row_beta], f: fn(done) {
           key_phase_count(view: done, name: fe_alpha_key(), phase: "read") == 1
             && key_phase_count(view: done, name: fe_beta_key(), phase: "read") == 1
@@ -178,7 +162,7 @@ test fn a_roster_demanded_first_leaves_its_rows_to_be_served_from_retained_bytes
             && key_phase_count(view: done, name: fixture_fe_row_alpha, phase: "read") == 1
             && key_phase_count(view: done, name: fixture_fe_row_beta, phase: "read") == 1
             && key_phase_count(view: done, name: fixture_fe_roster_name, phase: "read") == 1
-            && shared_input_census_phase_tag_count(view: done, allowed: ["tokenize"]) == 0
+            && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: done, allowed: ["tokenize"]) == 0
             && nothing_resides(view: done)
         })
       })
@@ -186,65 +170,90 @@ test fn a_roster_demanded_first_leaves_its_rows_to_be_served_from_retained_bytes
   })
 }
 
-test fn a_walk_that_never_demands_the_unseen_sibling_still_leaves_nothing_resident_holds() -> Bool {
+test fn a_walk_that_never_demands_the_unseen_sibling_still_leaves_nothing_resident_holds() -> std.types.Bool {
   with_env_at(root: fixture_roster_root, f: fn(env) {
     let names = [fixture_fe_row_alpha, fixture_fe_roster_name]
-    let view = shared_input_declare(view: shared_input_view_empty(env: env), names: names)
-    let alpha_view = shared_input_read(view: view, name: fixture_fe_row_alpha)
+    let view = v2.cli.shared_input_view.shared_input_declare(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), names: names)
+    let alpha_view = v2.cli.shared_input_view.shared_input_read(view: view, name: fixture_fe_row_alpha)
     release_member(view: alpha_view, name: fixture_fe_row_alpha, pending: names, consumed: [], f: fn(released) {
-      let roster_view = shared_input_read(view: released, name: fixture_fe_roster_name)
+      let roster_view = v2.cli.shared_input_view.shared_input_read(view: released, name: fixture_fe_roster_name)
       release_member(view: roster_view, name: fixture_fe_roster_name, pending: names, consumed: [fixture_fe_row_alpha], f: fn(done) {
         key_phase_count(view: done, name: fe_beta_key(), phase: "read") == 1
           && key_phase_count(view: done, name: fe_alpha_key(), phase: "derived_row_read") == 1
           && key_phase_count(view: done, name: fe_alpha_key(), phase: "file_reuse") == 0
-          && shared_input_census_phase_tag_count(view: done, allowed: ["tokenize"]) == 0
+          && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: done, allowed: ["tokenize"]) == 0
           && nothing_resides(view: done)
       })
     })
   })
 }
 
-test fn a_release_keeps_only_the_siblings_still_owed_by_the_pending_list_holds() -> Bool {
+test fn a_release_keeps_only_the_siblings_still_owed_by_the_pending_list_holds() -> std.types.Bool {
   with_env_at(root: fixture_roster_root, f: fn(env) {
     let names = [fixture_fe_roster_name, fixture_fe_row_beta]
-    let view = shared_input_declare(view: shared_input_view_empty(env: env), names: names)
-    let roster_view = shared_input_read(view: view, name: fixture_fe_roster_name)
+    let view = v2.cli.shared_input_view.shared_input_declare(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), names: names)
+    let roster_view = v2.cli.shared_input_view.shared_input_read(view: view, name: fixture_fe_roster_name)
     release_member(view: roster_view, name: fixture_fe_roster_name, pending: names, consumed: [], f: fn(released) {
-      let beta_view = shared_input_read(view: released, name: fixture_fe_row_beta)
+      let beta_view = v2.cli.shared_input_view.shared_input_read(view: released, name: fixture_fe_row_beta)
       release_member(view: beta_view, name: fixture_fe_row_beta, pending: names, consumed: [fixture_fe_roster_name], f: fn(done) {
         key_phase_count(view: done, name: fe_beta_key(), phase: "read") == 1
           && key_phase_count(view: done, name: fe_beta_key(), phase: "file_reuse") == 1
           && key_phase_count(view: done, name: fe_alpha_key(), phase: "read") == 1
           && key_phase_count(view: done, name: fe_alpha_key(), phase: "file_reuse") == 0
-          && shared_input_census_phase_tag_count(view: done, allowed: ["tokenize"]) == 0
+          && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: done, allowed: ["tokenize"]) == 0
           && nothing_resides(view: done)
       })
     })
   })
 }
 
-test fn parse_refusal_from_view_tokens_carries_its_typed_cause_and_site_holds() -> Bool {
+test fn parse_refusal_from_view_tokens_carries_its_typed_cause_and_site_holds() -> std.types.Bool {
   with_env(fn(env) {
-    let refused_file = ModuleFileRef { tree: DagTree {}, relative_path: fixture_supplied_relative }
-    let key = module_file_key(file: refused_file)
-    let view = SharedInputView {
+    let refused_file = v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.DagTree {}, relative_path: fixture_supplied_relative }
+    let key = v2.compiler.source_authority.module_file_key(file: refused_file)
+    let view = v2.cli.shared_input_view.SharedInputView {
       env: env,
-      demanded: map_insert(m: empty_map(), key: key, value: true),
-      reads: empty_map(),
-      file_reads: map_insert(m: empty_map(), key: key, value: SharedInputFilePresent { file: refused_file, content: fixture_supplied_content }),
-      lexes: empty_map(),
-      tags: empty_map(),
+      demanded: std.algebra.map_insert(m: std.algebra.empty_map(), key: key, value: true),
+      reads: std.algebra.empty_map(),
+      file_reads: std.algebra.map_insert(m: std.algebra.empty_map(), key: key, value: v2.cli.shared_input_view.SharedInputFilePresent { file: refused_file, content: fixture_supplied_content }),
+      lexes: std.algebra.empty_map(),
+      tags: std.algebra.empty_map(),
     }
-    let member = AcquiredModule { name: fixture_supplied_name, file: refused_file, host_directory: fixture_population_root, content: fixture_supplied_content, requests: [], test_markers: [], origin: AcquiredFromFile }
-    match population_member_verdict(view: view, name: key, member: member) {
+    let member = v2.compiler.module_acquisition.AcquiredModule { name: fixture_supplied_name, file: refused_file, host_directory: fixture_population_root, content: fixture_supplied_content, requests: [], test_markers: [], origin: v2.compiler.module_acquisition.AcquiredFromFile }
+    match v2.cli.population_verbs.population_member_verdict(view: view, name: key, member: member) {
       step => match step.verdict {
-        MemberParseRefused { cause: cause, at: at } =>
+        v2.compiler.module_acquisition.MemberParseRefused { cause: cause, at: at } =>
           cause != ""
-            && match at { Absent => false, Present { value: _ } => true }
-            && shared_input_census_phase_tag_count(view: step.view, allowed: ["tokenize"]) == 1
-            && is_refused_verdict(population_member_verdict(view: step.view, name: key, member: member).verdict)
-            && shared_input_census_phase_tag_count(view: step.view, allowed: ["tokenize"]) == 1
-        MemberParses => false
+            && match at { std.optional.Absent => false, std.optional.Present { value: _ } => true }
+            && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: step.view, allowed: ["tokenize"]) == 1
+            && is_refused_verdict(v2.cli.population_verbs.population_member_verdict(view: step.view, name: key, member: member).verdict)
+            && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: step.view, allowed: ["tokenize"]) == 1
+        v2.compiler.module_acquisition.MemberParses => false
+      }
+    }
+  })
+}
+
+test fn the_parse_arm_refuses_an_authored_import_member_with_the_shared_cause_holds() -> std.types.Bool {
+  with_env(fn(env) {
+    let import_file = v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.DagTree {}, relative_path: fixture_import_relative }
+    let key = v2.compiler.source_authority.module_file_key(file: import_file)
+    let view = v2.cli.shared_input_view.SharedInputView {
+      env: env,
+      demanded: std.algebra.map_insert(m: std.algebra.empty_map(), key: key, value: true),
+      reads: std.algebra.empty_map(),
+      file_reads: std.algebra.map_insert(m: std.algebra.empty_map(), key: key, value: v2.cli.shared_input_view.SharedInputFilePresent { file: import_file, content: fixture_import_content }),
+      lexes: std.algebra.empty_map(),
+      tags: std.algebra.empty_map(),
+    }
+    let member = v2.compiler.module_acquisition.AcquiredModule { name: fixture_import_name, file: import_file, host_directory: fixture_population_root, content: fixture_import_content, requests: [], test_markers: [], origin: v2.compiler.module_acquisition.AcquiredFromFile }
+    match v2.cli.population_verbs.population_member_verdict(view: view, name: key, member: member) {
+      step => match step.verdict {
+        v2.compiler.module_acquisition.MemberParseRefused { cause: cause, at: at } =>
+          cause == fixture_authored_import_cause
+            && match at { std.optional.Absent => true, std.optional.Present { value: _ } => false }
+            && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: step.view, allowed: ["tokenize"]) == 1
+        v2.compiler.module_acquisition.MemberParses => false
       }
     }
   })

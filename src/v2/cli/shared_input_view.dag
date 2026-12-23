@@ -1,89 +1,76 @@
 module v2.cli.shared_input_view
 
-import std.types { Bool, Int, List, Map }
-import std.algebra { string_contains, Cons, fold_list, is_empty, length, list_append, empty_map, map_insert, map_lookup, map_support_keys }
-import std.optional { Absent, Optional, Present }
-import std.annotation_reference { annotation_reference_marker }
-import v2.compiler.live_resolution_context { LiveContextLoad, RetainedInput, live_context_census_bump, live_context_load_phase_tags, retained_input }
-import v2.compiler.module_acquisition { AcquisitionEnv, AcquiredModule, AcquiredDerivedRoster, HeldSourceRead, PopulationHeldInput, PopulationMemberRead, held_source_read_of, PopulationMemberRefused, acquisition_probe, acquisition_witness, population_held, population_member_held }
-import v2.compiler.source_authority { ModuleFileAbsent, ModuleFileRef, ModuleFileRefused, derived_roster_named, module_file, module_file_key }
-import v2.compiler.tokenize { tokenize_artifact_prepared }
-import v2.std.compilers.lexing { LexArtifact, lex_artifact_semantic_tokens }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.node { symbol_intern_lexeme }
-import v2.std.text { String }
-
 type SharedInputRead
-  = SharedInputPresent { member: AcquiredModule }
-  | SharedInputAbsent { cause: String }
+  = SharedInputPresent { member: v2.compiler.module_acquisition.AcquiredModule }
+  | SharedInputAbsent { cause: v2.std.text.String }
   | SharedInputUndemanded
 
 type SharedInputFileRead
-  = SharedInputFilePresent { file: ModuleFileRef, content: String }
-  | SharedInputFileMissing { cause: String }
-  | SharedInputFileRefused { cause: String }
+  = SharedInputFilePresent { file: v2.compiler.source_authority.ModuleFileRef, content: v2.std.text.String }
+  | SharedInputFileMissing { cause: v2.std.text.String }
+  | SharedInputFileRefused { cause: v2.std.text.String }
   | SharedInputFileUndemanded
 
 type SharedInputView {
-  env: AcquisitionEnv
-  demanded: Map<String, Bool>
-  reads: Map<String, SharedInputRead>
-  file_reads: Map<String, SharedInputFileRead>
-  lexes: Map<String, Outcome<LexArtifact>>
-  tags: Map<String, List<String>>
+  env: v2.compiler.module_acquisition.AcquisitionEnv
+  demanded: std.types.Map<v2.std.text.String, std.types.Bool>
+  reads: std.types.Map<v2.std.text.String, SharedInputRead>
+  file_reads: std.types.Map<v2.std.text.String, SharedInputFileRead>
+  lexes: std.types.Map<v2.std.text.String, v2.std.diagnostic.Outcome<v2.std.compilers.lexing.LexArtifact>>
+  tags: std.types.Map<v2.std.text.String, std.types.List<v2.std.text.String>>
 }
 
-fn shared_input_view_empty(env: AcquisitionEnv) -> SharedInputView {
-  SharedInputView { env: env, demanded: empty_map(), reads: empty_map(), file_reads: empty_map(), lexes: empty_map(), tags: empty_map() }
+fn shared_input_view_empty(env: v2.compiler.module_acquisition.AcquisitionEnv) -> SharedInputView {
+  SharedInputView { env: env, demanded: std.algebra.empty_map(), reads: std.algebra.empty_map(), file_reads: std.algebra.empty_map(), lexes: std.algebra.empty_map(), tags: std.algebra.empty_map() }
 }
 
-fn shared_input_declare(view: SharedInputView, names: List<String>) -> SharedInputView {
-  let widened = fold_list(xs: names, empty: view.demanded, cons: fn(acc, n) { map_insert(m: acc, key: n, value: true) })
+fn shared_input_declare(view: SharedInputView, names: std.types.List<v2.std.text.String>) -> SharedInputView {
+  let widened = std.algebra.fold_list(xs: names, empty: view.demanded, cons: fn(acc, n) { std.algebra.map_insert(m: acc, key: n, value: true) })
   SharedInputView { env: view.env, demanded: widened, reads: view.reads, file_reads: view.file_reads, lexes: view.lexes, tags: view.tags }
 }
 
-fn shared_input_demanded(view: SharedInputView, name: String) -> Bool {
-  match map_lookup(m: view.demanded, key: name) {
-    Present { value: _ } => true
-    Absent => false
+fn shared_input_demanded(view: SharedInputView, name: v2.std.text.String) -> std.types.Bool {
+  match std.algebra.map_lookup(m: view.demanded, key: name) {
+    std.optional.Present { value: _ } => true
+    std.optional.Absent => false
   }
 }
 
-fn shared_input_held(view: SharedInputView) -> Map<String, HeldSourceRead> {
-  let from_reads = fold_list(xs: map_support_keys(m: view.reads), empty: [], cons: fn(acc, name) {
-    match map_lookup(m: view.reads, key: name) {
-      Present { value: SharedInputPresent { member: member } } => Cons { head: PopulationHeldInput { file: member.file, content: member.content }, tail: acc }
+fn shared_input_held(view: SharedInputView) -> std.types.Map<v2.std.text.String, v2.compiler.module_acquisition.HeldSourceRead> {
+  let from_reads = std.algebra.fold_list(xs: std.algebra.map_support_keys(m: view.reads), empty: [], cons: fn(acc, name) {
+    match std.algebra.map_lookup(m: view.reads, key: name) {
+      std.optional.Present { value: SharedInputPresent { member: member } } => std.algebra.Cons { head: v2.compiler.module_acquisition.PopulationHeldInput { file: member.file, content: member.content }, tail: acc }
       _ => acc
     }
   })
-  let from_files = fold_list(xs: map_support_keys(m: view.file_reads), empty: [], cons: fn(acc, key) {
-    match map_lookup(m: view.file_reads, key: key) {
-      Present { value: SharedInputFilePresent { file: file, content: content } } => Cons { head: PopulationHeldInput { file: file, content: content }, tail: acc }
+  let from_files = std.algebra.fold_list(xs: std.algebra.map_support_keys(m: view.file_reads), empty: [], cons: fn(acc, key) {
+    match std.algebra.map_lookup(m: view.file_reads, key: key) {
+      std.optional.Present { value: SharedInputFilePresent { file: file, content: content } } => std.algebra.Cons { head: v2.compiler.module_acquisition.PopulationHeldInput { file: file, content: content }, tail: acc }
       _ => acc
     }
   })
-  population_held(inputs: list_append(left: from_reads, right: from_files))
+  v2.compiler.module_acquisition.population_held(inputs: std.algebra.list_append(left: from_reads, right: from_files))
 }
 
-fn shared_input_held_for(view: SharedInputView, name: String) -> Map<String, HeldSourceRead> {
-  match derived_roster_named(layout: view.env.layout, module: name) {
-    Present { value: _ } => shared_input_held(view: view)
-    Absent =>
-      match module_file(layout: view.env.layout, name: name) {
+fn shared_input_held_for(view: SharedInputView, name: v2.std.text.String) -> std.types.Map<v2.std.text.String, v2.compiler.module_acquisition.HeldSourceRead> {
+  match v2.compiler.source_authority.derived_roster_named(layout: view.env.layout, module: name) {
+    std.optional.Present { value: _ } => shared_input_held(view: view)
+    std.optional.Absent =>
+      match v2.compiler.source_authority.module_file(layout: view.env.layout, name: name) {
         v2.compiler.source_authority.ModuleFileDerived { file: file } =>
-          match map_lookup(m: view.file_reads, key: module_file_key(file: file)) {
-            Present { value: SharedInputFilePresent { file: kept, content: content } } =>
-              map_insert(m: empty_map(), key: module_file_key(file: kept), value: held_source_read_of(file: kept, content: content))
-            _ => empty_map()
+          match std.algebra.map_lookup(m: view.file_reads, key: v2.compiler.source_authority.module_file_key(file: file)) {
+            std.optional.Present { value: SharedInputFilePresent { file: kept, content: content } } =>
+              std.algebra.map_insert(m: std.algebra.empty_map(), key: v2.compiler.source_authority.module_file_key(file: kept), value: v2.compiler.module_acquisition.held_source_read_of(file: kept, content: content))
+            _ => std.algebra.empty_map()
           }
-        v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } => empty_map()
+        v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } => std.algebra.empty_map()
       }
   }
 }
 
 type SharedInputRows {
-  reads: Map<String, SharedInputFileRead>
-  tags: Map<String, List<String>>
+  reads: std.types.Map<v2.std.text.String, SharedInputFileRead>
+  tags: std.types.Map<v2.std.text.String, std.types.List<v2.std.text.String>>
 }
 
 fn shared_input_adopt_rows(view: SharedInputView, next: SharedInputRead) -> SharedInputRows {
@@ -91,16 +78,16 @@ fn shared_input_adopt_rows(view: SharedInputView, next: SharedInputRead) -> Shar
   match next {
     SharedInputPresent { member: member } =>
       match member.origin {
-        AcquiredDerivedRoster { inputs: _, siblings: siblings } =>
-          fold_list(xs: siblings, empty: untouched, cons: fn(acc, sibling) {
-            let key = module_file_key(file: sibling.read.file)
+        v2.compiler.module_acquisition.AcquiredDerivedRoster { inputs: _, siblings: siblings } =>
+          std.algebra.fold_list(xs: siblings, empty: untouched, cons: fn(acc, sibling) {
+            let key = v2.compiler.source_authority.module_file_key(file: sibling.read.file)
             if sibling.fresh {
               SharedInputRows {
-                reads: map_insert(m: acc.reads, key: key, value: SharedInputFilePresent { file: sibling.read.file, content: sibling.read.content }),
-                tags: live_context_census_bump(census: acc.tags, module: key, phase: "read"),
+                reads: std.algebra.map_insert(m: acc.reads, key: key, value: SharedInputFilePresent { file: sibling.read.file, content: sibling.read.content }),
+                tags: v2.compiler.live_resolution_context.live_context_census_bump(census: acc.tags, module: key, phase: "read"),
               }
             } else {
-              SharedInputRows { reads: acc.reads, tags: live_context_census_bump(census: acc.tags, module: key, phase: "derived_row_read") }
+              SharedInputRows { reads: acc.reads, tags: v2.compiler.live_resolution_context.live_context_census_bump(census: acc.tags, module: key, phase: "derived_row_read") }
             }
           })
         _ => untouched
@@ -109,78 +96,78 @@ fn shared_input_adopt_rows(view: SharedInputView, next: SharedInputRead) -> Shar
   }
 }
 
-fn shared_input_read(view: SharedInputView, name: String) -> SharedInputView {
-  match map_lookup(m: view.reads, key: name) {
-    Present { value: _ } => view
-    Absent =>
+fn shared_input_read(view: SharedInputView, name: v2.std.text.String) -> SharedInputView {
+  match std.algebra.map_lookup(m: view.reads, key: name) {
+    std.optional.Present { value: _ } => view
+    std.optional.Absent =>
       if !shared_input_demanded(view: view, name: name) {
-        SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: SharedInputUndemanded), file_reads: view.file_reads, lexes: view.lexes, tags: view.tags }
+        SharedInputView { env: view.env, demanded: view.demanded, reads: std.algebra.map_insert(m: view.reads, key: name, value: SharedInputUndemanded), file_reads: view.file_reads, lexes: view.lexes, tags: view.tags }
       } else {
         let held = shared_input_held_for(view: view, name: name)
-        let got = population_member_held(layout: view.env.layout, bindings: view.env.bindings, name: name, held: held)
+        let got = v2.compiler.module_acquisition.population_member_held(layout: view.env.layout, bindings: view.env.bindings, name: name, held: held)
         let next = match got {
-          PopulationMemberRefused { cause: cause } => SharedInputAbsent { cause: cause }
-          PopulationMemberRead { member: member } => SharedInputPresent { member: member }
+          v2.compiler.module_acquisition.PopulationMemberRefused { cause: cause } => SharedInputAbsent { cause: cause }
+          v2.compiler.module_acquisition.PopulationMemberRead { member: member } => SharedInputPresent { member: member }
         }
         let rows = shared_input_adopt_rows(view: view, next: next)
-        let reused = live_context_census_bump(census: rows.tags, module: name, phase: "read")
+        let reused = v2.compiler.live_resolution_context.live_context_census_bump(census: rows.tags, module: name, phase: "read")
         let tagged = match next {
           SharedInputPresent { member: member } =>
             match member.origin {
               AcquiredFromFile =>
-                match map_lookup(m: view.file_reads, key: module_file_key(file: member.file)) {
-                  Present { value: SharedInputFilePresent { file: _, content: _ } } => live_context_census_bump(census: reused, module: module_file_key(file: member.file), phase: "file_reuse")
+                match std.algebra.map_lookup(m: view.file_reads, key: v2.compiler.source_authority.module_file_key(file: member.file)) {
+                  std.optional.Present { value: SharedInputFilePresent { file: _, content: _ } } => v2.compiler.live_resolution_context.live_context_census_bump(census: reused, module: v2.compiler.source_authority.module_file_key(file: member.file), phase: "file_reuse")
                   _ => reused
                 }
               _ => reused
             }
           _ => reused
         }
-        SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: next), file_reads: rows.reads, lexes: view.lexes, tags: tagged }
+        SharedInputView { env: view.env, demanded: view.demanded, reads: std.algebra.map_insert(m: view.reads, key: name, value: next), file_reads: rows.reads, lexes: view.lexes, tags: tagged }
       }
   }
 }
 
-fn shared_input_read_of(view: SharedInputView, name: String) -> SharedInputRead {
-  match map_lookup(m: view.reads, key: name) {
-    Present { value: r } => r
-    Absent => SharedInputUndemanded
+fn shared_input_read_of(view: SharedInputView, name: v2.std.text.String) -> SharedInputRead {
+  match std.algebra.map_lookup(m: view.reads, key: name) {
+    std.optional.Present { value: r } => r
+    std.optional.Absent => SharedInputUndemanded
   }
 }
 
 type SharedInputCandidateFacts {
-  marker: Bool
-  target: Bool
+  marker: std.types.Bool
+  target: std.types.Bool
 }
 
-fn shared_input_candidate_facts(content: String, constructors: List<String>) -> SharedInputCandidateFacts {
+fn shared_input_candidate_facts(content: v2.std.text.String, constructors: std.types.List<v2.std.text.String>) -> SharedInputCandidateFacts {
   SharedInputCandidateFacts {
-    marker: string_contains(s: content, pattern: annotation_reference_marker) && string_contains(s: content, pattern: "::"),
-    target: fold_list(xs: constructors, empty: false, cons: fn(acc, name) { if acc { true } else { string_contains(s: content, pattern: name) } }),
+    marker: std.algebra.string_contains(s: content, pattern: std.annotation_reference.annotation_reference_marker) && std.algebra.string_contains(s: content, pattern: "::"),
+    target: std.algebra.fold_list(xs: constructors, empty: false, cons: fn(acc, name) { if acc { true } else { std.algebra.string_contains(s: content, pattern: name) } }),
   }
 }
 
 type SharedInputScan {
   view: SharedInputView
-  candidate: Bool
-  has_marker: Bool
-  has_target: Bool
+  candidate: std.types.Bool
+  has_marker: std.types.Bool
+  has_target: std.types.Bool
   read: SharedInputRead
 }
 
-fn shared_input_walk_scan(view: SharedInputView, name: String, constructors: List<String>) -> SharedInputScan {
-  match map_lookup(m: view.reads, key: name) {
-    Present { value: SharedInputPresent { member: m } } =>
+fn shared_input_walk_scan(view: SharedInputView, name: v2.std.text.String, constructors: std.types.List<v2.std.text.String>) -> SharedInputScan {
+  match std.algebra.map_lookup(m: view.reads, key: name) {
+    std.optional.Present { value: SharedInputPresent { member: m } } =>
       let f = shared_input_candidate_facts(content: m.content, constructors: constructors)
       SharedInputScan { view: view, candidate: f.marker || f.target, has_marker: f.marker, has_target: f.target, read: SharedInputPresent { member: m } }
-    Present { value: SharedInputAbsent { cause: cause } } =>
+    std.optional.Present { value: SharedInputAbsent { cause: cause } } =>
       SharedInputScan { view: view, candidate: false, has_marker: false, has_target: false, read: SharedInputAbsent { cause: cause } }
-    Present { value: SharedInputUndemanded } =>
+    std.optional.Present { value: SharedInputUndemanded } =>
       SharedInputScan { view: view, candidate: false, has_marker: false, has_target: false, read: SharedInputUndemanded }
-    Absent =>
+    std.optional.Absent =>
       if !shared_input_demanded(view: view, name: name) {
         SharedInputScan {
-          view: SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: SharedInputUndemanded), file_reads: view.file_reads, lexes: view.lexes, tags: view.tags },
+          view: SharedInputView { env: view.env, demanded: view.demanded, reads: std.algebra.map_insert(m: view.reads, key: name, value: SharedInputUndemanded), file_reads: view.file_reads, lexes: view.lexes, tags: view.tags },
           candidate: false,
           has_marker: false,
           has_target: false,
@@ -188,23 +175,23 @@ fn shared_input_walk_scan(view: SharedInputView, name: String, constructors: Lis
         }
       } else {
         let held = shared_input_held_for(view: view, name: name)
-        let got = population_member_held(layout: view.env.layout, bindings: view.env.bindings, name: name, held: held)
+        let got = v2.compiler.module_acquisition.population_member_held(layout: view.env.layout, bindings: view.env.bindings, name: name, held: held)
         match got {
-          PopulationMemberRefused { cause: cause } =>
+          v2.compiler.module_acquisition.PopulationMemberRefused { cause: cause } =>
             SharedInputScan {
-              view: SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: SharedInputAbsent { cause: cause }), file_reads: view.file_reads, lexes: view.lexes, tags: live_context_census_bump(census: view.tags, module: name, phase: "read") },
+              view: SharedInputView { env: view.env, demanded: view.demanded, reads: std.algebra.map_insert(m: view.reads, key: name, value: SharedInputAbsent { cause: cause }), file_reads: view.file_reads, lexes: view.lexes, tags: v2.compiler.live_resolution_context.live_context_census_bump(census: view.tags, module: name, phase: "read") },
               candidate: false,
               has_marker: false,
               has_target: false,
               read: SharedInputAbsent { cause: cause }
             }
-          PopulationMemberRead { member: member } =>
+          v2.compiler.module_acquisition.PopulationMemberRead { member: member } =>
             let f = shared_input_candidate_facts(content: member.content, constructors: constructors)
             let rows = shared_input_adopt_rows(view: view, next: SharedInputPresent { member: member })
-            let tagged = live_context_census_bump(census: rows.tags, module: name, phase: "read")
+            let tagged = v2.compiler.live_resolution_context.live_context_census_bump(census: rows.tags, module: name, phase: "read")
             if f.marker || f.target {
               SharedInputScan {
-                view: SharedInputView { env: view.env, demanded: view.demanded, reads: map_insert(m: view.reads, key: name, value: SharedInputPresent { member: member }), file_reads: rows.reads, lexes: view.lexes, tags: tagged },
+                view: SharedInputView { env: view.env, demanded: view.demanded, reads: std.algebra.map_insert(m: view.reads, key: name, value: SharedInputPresent { member: member }), file_reads: rows.reads, lexes: view.lexes, tags: tagged },
                 candidate: true,
                 has_marker: f.marker,
                 has_target: f.target,
@@ -224,51 +211,51 @@ fn shared_input_walk_scan(view: SharedInputView, name: String, constructors: Lis
   }
 }
 
-fn shared_input_lex(view: SharedInputView, name: String) -> SharedInputView {
-  match map_lookup(m: view.lexes, key: name) {
-    Present { value: _ } => view
-    Absent =>
-      match map_lookup(m: view.reads, key: name) {
-        Present { value: SharedInputPresent { member: m } } =>
-          let art = tokenize_artifact_prepared(text: m.content, file: symbol_intern_lexeme(lexeme: module_file_key(file: m.file)), prepared: view.env.lex)
-          SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, file_reads: view.file_reads, lexes: map_insert(m: view.lexes, key: name, value: art), tags: live_context_census_bump(census: view.tags, module: name, phase: "tokenize") }
+fn shared_input_lex(view: SharedInputView, name: v2.std.text.String) -> SharedInputView {
+  match std.algebra.map_lookup(m: view.lexes, key: name) {
+    std.optional.Present { value: _ } => view
+    std.optional.Absent =>
+      match std.algebra.map_lookup(m: view.reads, key: name) {
+        std.optional.Present { value: SharedInputPresent { member: m } } =>
+          let art = v2.compiler.tokenize.tokenize_artifact_prepared(text: m.content, file: v2.std.node.symbol_intern_lexeme(lexeme: v2.compiler.source_authority.module_file_key(file: m.file)), prepared: view.env.lex)
+          SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, file_reads: view.file_reads, lexes: std.algebra.map_insert(m: view.lexes, key: name, value: art), tags: v2.compiler.live_resolution_context.live_context_census_bump(census: view.tags, module: name, phase: "tokenize") }
         _ =>
-          match map_lookup(m: view.file_reads, key: name) {
-            Present { value: SharedInputFilePresent { file: f, content: c } } =>
-              let art = tokenize_artifact_prepared(text: c, file: symbol_intern_lexeme(lexeme: module_file_key(file: f)), prepared: view.env.lex)
-              SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, file_reads: view.file_reads, lexes: map_insert(m: view.lexes, key: name, value: art), tags: live_context_census_bump(census: view.tags, module: name, phase: "tokenize") }
+          match std.algebra.map_lookup(m: view.file_reads, key: name) {
+            std.optional.Present { value: SharedInputFilePresent { file: f, content: c } } =>
+              let art = v2.compiler.tokenize.tokenize_artifact_prepared(text: c, file: v2.std.node.symbol_intern_lexeme(lexeme: v2.compiler.source_authority.module_file_key(file: f)), prepared: view.env.lex)
+              SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, file_reads: view.file_reads, lexes: std.algebra.map_insert(m: view.lexes, key: name, value: art), tags: v2.compiler.live_resolution_context.live_context_census_bump(census: view.tags, module: name, phase: "tokenize") }
             _ => view
           }
       }
   }
 }
 
-fn shared_input_lex_of(view: SharedInputView, name: String) -> Optional<Outcome<LexArtifact>> {
-  map_lookup(m: view.lexes, key: name)
+fn shared_input_lex_of(view: SharedInputView, name: v2.std.text.String) -> std.optional.Optional<v2.std.diagnostic.Outcome<v2.std.compilers.lexing.LexArtifact>> {
+  std.algebra.map_lookup(m: view.lexes, key: name)
 }
 
-fn shared_input_file_read(view: SharedInputView, host_directory: String, file: ModuleFileRef) -> SharedInputView {
-  let key = module_file_key(file: file)
-  match map_lookup(m: view.file_reads, key: key) {
-    Present { value: _ } => view
-    Absent =>
-      let next = match acquisition_probe(host_directory: host_directory, file: file) {
+fn shared_input_file_read(view: SharedInputView, host_directory: v2.std.text.String, file: v2.compiler.source_authority.ModuleFileRef) -> SharedInputView {
+  let key = v2.compiler.source_authority.module_file_key(file: file)
+  match std.algebra.map_lookup(m: view.file_reads, key: key) {
+    std.optional.Present { value: _ } => view
+    std.optional.Absent =>
+      let next = match v2.compiler.module_acquisition.acquisition_probe(host_directory: host_directory, file: file) {
         ModuleFilePresent { file: probed, content: content } => SharedInputFilePresent { file: probed, content: content }
-        ModuleFileAbsent { file: missed } => SharedInputFileMissing { cause: concat("the file ", module_file_key(file: missed), " is absent") }
-        ModuleFileRefused { file: _, cause: cause } => SharedInputFileRefused { cause: cause }
+        v2.compiler.source_authority.ModuleFileAbsent { file: missed } => SharedInputFileMissing { cause: concat("the file ", v2.compiler.source_authority.module_file_key(file: missed), " is absent") }
+        v2.compiler.source_authority.ModuleFileRefused { file: _, cause: cause } => SharedInputFileRefused { cause: cause }
       }
-      SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, file_reads: map_insert(m: view.file_reads, key: key, value: next), lexes: view.lexes, tags: live_context_census_bump(census: view.tags, module: key, phase: "read") }
+      SharedInputView { env: view.env, demanded: view.demanded, reads: view.reads, file_reads: std.algebra.map_insert(m: view.file_reads, key: key, value: next), lexes: view.lexes, tags: v2.compiler.live_resolution_context.live_context_census_bump(census: view.tags, module: key, phase: "read") }
   }
 }
 
-fn shared_input_file_read_of(view: SharedInputView, key: String) -> SharedInputFileRead {
-  match map_lookup(m: view.file_reads, key: key) {
-    Present { value: r } => r
-    Absent => SharedInputFileUndemanded
+fn shared_input_file_read_of(view: SharedInputView, key: v2.std.text.String) -> SharedInputFileRead {
+  match std.algebra.map_lookup(m: view.file_reads, key: key) {
+    std.optional.Present { value: r } => r
+    std.optional.Absent => SharedInputFileUndemanded
   }
 }
 
-fn shared_input_file_cause(read: SharedInputFileRead) -> String {
+fn shared_input_file_cause(read: SharedInputFileRead) -> v2.std.text.String {
   match read {
     SharedInputFilePresent { file: _, content: _ } => ""
     SharedInputFileMissing { cause: cause } => cause
@@ -277,29 +264,29 @@ fn shared_input_file_cause(read: SharedInputFileRead) -> String {
   }
 }
 
-fn shared_input_file_read_keys(view: SharedInputView) -> List<String> {
-  map_support_keys(m: view.file_reads)
+fn shared_input_file_read_keys(view: SharedInputView) -> std.types.List<v2.std.text.String> {
+  std.algebra.map_support_keys(m: view.file_reads)
 }
 
-fn shared_input_read_keys(view: SharedInputView) -> List<String> {
-  map_support_keys(m: view.reads)
+fn shared_input_read_keys(view: SharedInputView) -> std.types.List<v2.std.text.String> {
+  std.algebra.map_support_keys(m: view.reads)
 }
 
-fn shared_input_lex_keys(view: SharedInputView) -> List<String> {
-  map_support_keys(m: view.lexes)
+fn shared_input_lex_keys(view: SharedInputView) -> std.types.List<v2.std.text.String> {
+  std.algebra.map_support_keys(m: view.lexes)
 }
 
-fn shared_input_retained_sources(view: SharedInputView) -> Int {
-  fold_list(xs: shared_input_read_keys(view: view), empty: 0, cons: fn(acc, name) {
+fn shared_input_retained_sources(view: SharedInputView) -> std.types.Int {
+  std.algebra.fold_list(xs: shared_input_read_keys(view: view), empty: 0, cons: fn(acc, name) {
     match shared_input_member_of(view: view, name: name) {
-      Present { value: _ } => acc + 1
-      Absent => acc
+      std.optional.Present { value: _ } => acc + 1
+      std.optional.Absent => acc
     }
   })
 }
 
-fn shared_input_retained_files(view: SharedInputView) -> Int {
-  fold_list(xs: shared_input_file_read_keys(view: view), empty: 0, cons: fn(acc, key) {
+fn shared_input_retained_files(view: SharedInputView) -> std.types.Int {
+  std.algebra.fold_list(xs: shared_input_file_read_keys(view: view), empty: 0, cons: fn(acc, key) {
     match shared_input_file_read_of(view: view, key: key) {
       SharedInputFilePresent { file: _, content: _ } => acc + 1
       _ => acc
@@ -307,95 +294,95 @@ fn shared_input_retained_files(view: SharedInputView) -> Int {
   })
 }
 
-fn shared_input_retained_lexes(view: SharedInputView) -> Int {
-  length(xs: shared_input_lex_keys(view: view))
+fn shared_input_retained_lexes(view: SharedInputView) -> std.types.Int {
+  std.algebra.length(xs: shared_input_lex_keys(view: view))
 }
 
-fn shared_input_census_tags(view: SharedInputView) -> Int {
-  fold_list(xs: map_support_keys(m: view.tags), empty: 0, cons: fn(acc, name) { acc + length(xs: shared_input_view_tags(view: view, name: name)) })
+fn shared_input_census_tags(view: SharedInputView) -> std.types.Int {
+  std.algebra.fold_list(xs: std.algebra.map_support_keys(m: view.tags), empty: 0, cons: fn(acc, name) { acc + std.algebra.length(xs: shared_input_view_tags(view: view, name: name)) })
 }
 
-fn shared_input_member_of(view: SharedInputView, name: String) -> Optional<AcquiredModule> {
-  match map_lookup(m: view.reads, key: name) {
-    Present { value: SharedInputPresent { member: m } } => Present { value: m }
-    _ => Absent
+fn shared_input_member_of(view: SharedInputView, name: v2.std.text.String) -> std.optional.Optional<v2.compiler.module_acquisition.AcquiredModule> {
+  match std.algebra.map_lookup(m: view.reads, key: name) {
+    std.optional.Present { value: SharedInputPresent { member: m } } => std.optional.Present { value: m }
+    _ => std.optional.Absent
   }
 }
 
-fn shared_input_view_tags(view: SharedInputView, name: String) -> List<String> {
-  match map_lookup(m: view.tags, key: name) {
-    Present { value: t } => t
-    Absent => []
+fn shared_input_view_tags(view: SharedInputView, name: v2.std.text.String) -> std.types.List<v2.std.text.String> {
+  match std.algebra.map_lookup(m: view.tags, key: name) {
+    std.optional.Present { value: t } => t
+    std.optional.Absent => []
   }
 }
 
-fn shared_input_tag_is_phase(tag: String, allowed: List<String>) -> Bool {
-  fold_list(xs: allowed, empty: false, cons: fn(acc, a) { if a == tag { true } else { acc } })
+fn shared_input_tag_is_phase(tag: v2.std.text.String, allowed: std.types.List<v2.std.text.String>) -> std.types.Bool {
+  std.algebra.fold_list(xs: allowed, empty: false, cons: fn(acc, a) { if a == tag { true } else { acc } })
 }
 
-fn shared_input_census_phase_tag_count(view: SharedInputView, allowed: List<String>) -> Int {
-  fold_list(xs: map_support_keys(m: view.tags), empty: 0, cons: fn(acc, name) {
-    fold_list(xs: shared_input_view_tags(view: view, name: name), empty: acc, cons: fn(inner, tag) {
+fn shared_input_census_phase_tag_count(view: SharedInputView, allowed: std.types.List<v2.std.text.String>) -> std.types.Int {
+  std.algebra.fold_list(xs: std.algebra.map_support_keys(m: view.tags), empty: 0, cons: fn(acc, name) {
+    std.algebra.fold_list(xs: shared_input_view_tags(view: view, name: name), empty: acc, cons: fn(inner, tag) {
       if shared_input_tag_is_phase(tag: tag, allowed: allowed) { inner + 1 } else { inner }
     })
   })
 }
 
-fn shared_input_phase_tags(view: SharedInputView, load: LiveContextLoad, name: String) -> List<String> {
-  list_append(left: shared_input_view_tags(view: view, name: name), right: live_context_load_phase_tags(load: load, module: name))
+fn shared_input_phase_tags(view: SharedInputView, load: v2.compiler.live_resolution_context.LiveContextLoad, name: v2.std.text.String) -> std.types.List<v2.std.text.String> {
+  std.algebra.list_append(left: shared_input_view_tags(view: view, name: name), right: v2.compiler.live_resolution_context.live_context_load_phase_tags(load: load, module: name))
 }
 
-fn shared_input_phase_count(view: SharedInputView, load: LiveContextLoad, name: String, phase: String) -> Int {
-  fold_list(xs: shared_input_phase_tags(view: view, load: load, name: name), empty: 0, cons: fn(acc, t) { if t == phase { acc + 1 } else { acc } })
+fn shared_input_phase_count(view: SharedInputView, load: v2.compiler.live_resolution_context.LiveContextLoad, name: v2.std.text.String, phase: v2.std.text.String) -> std.types.Int {
+  std.algebra.fold_list(xs: shared_input_phase_tags(view: view, load: load, name: name), empty: 0, cons: fn(acc, t) { if t == phase { acc + 1 } else { acc } })
 }
 
-fn shared_input_retained_inputs(view: SharedInputView) -> Map<String, RetainedInput> {
-  fold_list(xs: map_support_keys(m: view.lexes), empty: empty_map(), cons: fn(acc, name) {
+fn shared_input_retained_inputs(view: SharedInputView) -> std.types.Map<v2.std.text.String, v2.compiler.live_resolution_context.RetainedInput> {
+  std.algebra.fold_list(xs: std.algebra.map_support_keys(m: view.lexes), empty: std.algebra.empty_map(), cons: fn(acc, name) {
     match shared_input_member_of(view: view, name: name) {
-      Absent => acc
-      Present { value: member } =>
-        let witness = acquisition_witness(module: member)
-        match map_lookup(m: view.lexes, key: name) {
-          Present { value: Accepted { value: artifact, diagnostics: ds } } =>
-            map_insert(m: acc, key: name, value: retained_input(source_root: witness.source_root, file_key: witness.artifact.file_path, tokens: Accepted { value: lex_artifact_semantic_tokens(artifact: artifact), diagnostics: ds }))
-          Present { value: Rejected { diagnostics: ds } } =>
-            map_insert(m: acc, key: name, value: retained_input(source_root: witness.source_root, file_key: witness.artifact.file_path, tokens: Rejected { diagnostics: ds }))
-          Absent => acc
+      std.optional.Absent => acc
+      std.optional.Present { value: member } =>
+        let witness = v2.compiler.module_acquisition.acquisition_witness(module: member)
+        match std.algebra.map_lookup(m: view.lexes, key: name) {
+          std.optional.Present { value: v2.std.diagnostic.Accepted { value: artifact, diagnostics: ds } } =>
+            std.algebra.map_insert(m: acc, key: name, value: v2.compiler.live_resolution_context.retained_input(source_root: witness.source_root, file_key: witness.artifact.file_path, tokens: v2.std.diagnostic.Accepted { value: v2.std.compilers.lexing.lex_artifact_semantic_tokens(artifact: artifact), diagnostics: ds }))
+          std.optional.Present { value: v2.std.diagnostic.Rejected { diagnostics: ds } } =>
+            std.algebra.map_insert(m: acc, key: name, value: v2.compiler.live_resolution_context.retained_input(source_root: witness.source_root, file_key: witness.artifact.file_path, tokens: v2.std.diagnostic.Rejected { diagnostics: ds }))
+          std.optional.Absent => acc
         }
     }
   })
 }
 
-fn shared_input_retain(view: SharedInputView, keep: List<String>) -> SharedInputView {
+fn shared_input_retain(view: SharedInputView, keep: std.types.List<v2.std.text.String>) -> SharedInputView {
   SharedInputView {
     env: view.env,
     demanded: view.demanded,
-    reads: fold_list(xs: keep, empty: empty_map(), cons: fn(acc, k) { match map_lookup(m: view.reads, key: k) { Present { value: r } => map_insert(m: acc, key: k, value: r) Absent => acc } }),
-    file_reads: fold_list(xs: keep, empty: empty_map(), cons: fn(acc, k) { match map_lookup(m: view.file_reads, key: k) { Present { value: r } => map_insert(m: acc, key: k, value: r) Absent => acc } }),
-    lexes: fold_list(xs: keep, empty: empty_map(), cons: fn(acc, k) { match map_lookup(m: view.lexes, key: k) { Present { value: a } => map_insert(m: acc, key: k, value: a) Absent => acc } }),
-    tags: fold_list(xs: keep, empty: empty_map(), cons: fn(acc, k) { match map_lookup(m: view.tags, key: k) { Present { value: t } => map_insert(m: acc, key: k, value: t) Absent => acc } }),
+    reads: std.algebra.fold_list(xs: keep, empty: std.algebra.empty_map(), cons: fn(acc, k) { match std.algebra.map_lookup(m: view.reads, key: k) { std.optional.Present { value: r } => std.algebra.map_insert(m: acc, key: k, value: r) std.optional.Absent => acc } }),
+    file_reads: std.algebra.fold_list(xs: keep, empty: std.algebra.empty_map(), cons: fn(acc, k) { match std.algebra.map_lookup(m: view.file_reads, key: k) { std.optional.Present { value: r } => std.algebra.map_insert(m: acc, key: k, value: r) std.optional.Absent => acc } }),
+    lexes: std.algebra.fold_list(xs: keep, empty: std.algebra.empty_map(), cons: fn(acc, k) { match std.algebra.map_lookup(m: view.lexes, key: k) { std.optional.Present { value: a } => std.algebra.map_insert(m: acc, key: k, value: a) std.optional.Absent => acc } }),
+    tags: std.algebra.fold_list(xs: keep, empty: std.algebra.empty_map(), cons: fn(acc, k) { match std.algebra.map_lookup(m: view.tags, key: k) { std.optional.Present { value: t } => std.algebra.map_insert(m: acc, key: k, value: t) std.optional.Absent => acc } }),
   }
 }
 
-fn shared_input_release_reads(view: SharedInputView, key: String) -> Map<String, SharedInputRead> {
-  fold_list(xs: map_support_keys(m: view.reads), empty: empty_map(), cons: fn(acc, k) {
-    if k == key { acc } else { match map_lookup(m: view.reads, key: k) { Present { value: r } => map_insert(m: acc, key: k, value: r) Absent => acc } }
+fn shared_input_release_reads(view: SharedInputView, key: v2.std.text.String) -> std.types.Map<v2.std.text.String, SharedInputRead> {
+  std.algebra.fold_list(xs: std.algebra.map_support_keys(m: view.reads), empty: std.algebra.empty_map(), cons: fn(acc, k) {
+    if k == key { acc } else { match std.algebra.map_lookup(m: view.reads, key: k) { std.optional.Present { value: r } => std.algebra.map_insert(m: acc, key: k, value: r) std.optional.Absent => acc } }
   })
 }
 
-fn shared_input_release_file_reads(view: SharedInputView, key: String) -> Map<String, SharedInputFileRead> {
-  fold_list(xs: map_support_keys(m: view.file_reads), empty: empty_map(), cons: fn(acc, k) {
-    if k == key { acc } else { match map_lookup(m: view.file_reads, key: k) { Present { value: r } => map_insert(m: acc, key: k, value: r) Absent => acc } }
+fn shared_input_release_file_reads(view: SharedInputView, key: v2.std.text.String) -> std.types.Map<v2.std.text.String, SharedInputFileRead> {
+  std.algebra.fold_list(xs: std.algebra.map_support_keys(m: view.file_reads), empty: std.algebra.empty_map(), cons: fn(acc, k) {
+    if k == key { acc } else { match std.algebra.map_lookup(m: view.file_reads, key: k) { std.optional.Present { value: r } => std.algebra.map_insert(m: acc, key: k, value: r) std.optional.Absent => acc } }
   })
 }
 
-fn shared_input_release_lexes(view: SharedInputView, key: String) -> Map<String, Outcome<LexArtifact>> {
-  fold_list(xs: map_support_keys(m: view.lexes), empty: empty_map(), cons: fn(acc, k) {
-    if k == key { acc } else { match map_lookup(m: view.lexes, key: k) { Present { value: a } => map_insert(m: acc, key: k, value: a) Absent => acc } }
+fn shared_input_release_lexes(view: SharedInputView, key: v2.std.text.String) -> std.types.Map<v2.std.text.String, v2.std.diagnostic.Outcome<v2.std.compilers.lexing.LexArtifact>> {
+  std.algebra.fold_list(xs: std.algebra.map_support_keys(m: view.lexes), empty: std.algebra.empty_map(), cons: fn(acc, k) {
+    if k == key { acc } else { match std.algebra.map_lookup(m: view.lexes, key: k) { std.optional.Present { value: a } => std.algebra.map_insert(m: acc, key: k, value: a) std.optional.Absent => acc } }
   })
 }
 
-fn shared_input_release(view: SharedInputView, key: String) -> SharedInputView {
+fn shared_input_release(view: SharedInputView, key: v2.std.text.String) -> SharedInputView {
   SharedInputView {
     env: view.env,
     demanded: view.demanded,
@@ -406,11 +393,11 @@ fn shared_input_release(view: SharedInputView, key: String) -> SharedInputView {
   }
 }
 
-fn shared_input_bound_keys(view: SharedInputView, loaded: List<String>) -> List<String> {
-  list_append(left: map_support_keys(m: view.lexes), right: loaded)
+fn shared_input_bound_keys(view: SharedInputView, loaded: std.types.List<v2.std.text.String>) -> std.types.List<v2.std.text.String> {
+  std.algebra.list_append(left: std.algebra.map_support_keys(m: view.lexes), right: loaded)
 }
 
-fn shared_input_member_cause(read: SharedInputRead) -> String {
+fn shared_input_member_cause(read: SharedInputRead) -> v2.std.text.String {
   match read {
     SharedInputAbsent { cause: cause } => cause
     SharedInputUndemanded => "not named by the front-end input decider, so it was not read"

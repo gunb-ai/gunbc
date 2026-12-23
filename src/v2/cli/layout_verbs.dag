@@ -1,122 +1,97 @@
 module v2.cli.layout_verbs
 
-import std.types { Bool, Int, List }
-import std.algebra { Cons, fold_list, length, list_head, list_map, skip, string_contains }
-import std.optional { Absent, Present }
-import std.integer { int_to_decimal_string }
-import gunbc.source_layout_namespaces { layout_namespaces }
-import gunbc.source_root_read { SourceRootPathsRead, SourceRootPathsRefused, SourceRootWalkTask, source_root_child_path, source_root_walk }
-import v2.cli.population_verbs { PopulationReport }
-import v2.cli.repository_layout { repository_storage_layout }
-import v2.cli.shared_input_view {
-  SharedInputFileMissing,
-  SharedInputFilePresent,
-  SharedInputFileRefused,
-  SharedInputFileUndemanded,
-  SharedInputView,
-  shared_input_file_cause,
-  shared_input_file_read,
-  shared_input_file_read_of,
-  shared_input_release,
-  shared_input_view_empty,
-}
-import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, SourceRootBinding, acquisition_env, acquisition_header_reader }
-import v2.compiler.module_header { module_header_read }
-import v2.compiler.source_authority { LayoutFileHeader, LayoutHolds, LayoutRefused, LayoutVerdict, ModuleFileRef, layout_check, layout_verdict_holds, layout_verdict_text, module_file_key }
-import v2.std.text { String }
-
 type TreeFiles
-  = TreeFilesListed { files: List<ModuleFileRef> }
-  | TreeFilesRefused { path: String, kind: String, cause: String }
+  = TreeFilesListed { files: std.types.List<v2.compiler.source_authority.ModuleFileRef> }
+  | TreeFilesRefused { path: v2.std.text.String, kind: v2.std.text.String, cause: v2.std.text.String }
 
 type LayoutHeaders
-  = LayoutGathered { view: SharedInputView, headers: List<LayoutFileHeader> }
-  | LayoutHeadersRefused { cause: String }
+  = LayoutGathered { view: v2.cli.shared_input_view.SharedInputView, headers: std.types.List<v2.compiler.source_authority.LayoutFileHeader> }
+  | LayoutHeadersRefused { cause: v2.std.text.String }
 
-fn tree_relative_path(directory: String, path: String) -> String {
-  substring(s: path, start: string_length(s: source_root_child_path(directory: directory, name: "")), end: string_length(s: path))
+fn tree_relative_path(directory: v2.std.text.String, path: v2.std.text.String) -> v2.std.text.String {
+  substring(s: path, start: string_length(s: gunbc.source_root_read.source_root_child_path(directory: directory, name: "")), end: string_length(s: path))
 }
 
-fn tree_files(binding: SourceRootBinding) -> TreeFiles {
-  match source_root_walk(
-    pending: [SourceRootWalkTask { path: binding.host_directory, root: true, origin: binding.host_directory }],
+fn tree_files(binding: v2.compiler.module_acquisition.SourceRootBinding) -> TreeFiles {
+  match gunbc.source_root_read.source_root_walk(
+    pending: [gunbc.source_root_read.SourceRootWalkTask { path: binding.host_directory, root: true, origin: binding.host_directory }],
     paths: [],
     suffix: ".dag"
   ) {
-    SourceRootPathsRefused { path: path, kind: kind, cause: cause } => TreeFilesRefused { path: path, kind: kind, cause: cause }
-    SourceRootPathsRead { paths: paths } =>
+    gunbc.source_root_read.SourceRootPathsRefused { path: path, kind: kind, cause: cause } => TreeFilesRefused { path: path, kind: kind, cause: cause }
+    gunbc.source_root_read.SourceRootPathsRead { paths: paths } =>
       TreeFilesListed {
-        files: list_map(xs: paths, f: fn(walked) {
-          ModuleFileRef { tree: binding.tree, relative_path: tree_relative_path(directory: binding.host_directory, path: walked.path) }
+        files: std.algebra.list_map(xs: paths, f: fn(walked) {
+          v2.compiler.source_authority.ModuleFileRef { tree: binding.tree, relative_path: tree_relative_path(directory: binding.host_directory, path: walked.path) }
         })
       }
   }
 }
 
-fn layout_headers_go(view: SharedInputView, env: AcquisitionEnv, host_directory: String, pending: List<ModuleFileRef>, acc: List<LayoutFileHeader>) -> LayoutHeaders {
-  match list_head(xs: pending) {
-    Absent => LayoutGathered { view: view, headers: acc }
-    Present { value: file } =>
-      let key = module_file_key(file: file)
-      let read_view = shared_input_file_read(view: view, host_directory: host_directory, file: file)
-      match shared_input_file_read_of(view: read_view, key: key) {
-        SharedInputFilePresent { file: _, content: content } =>
+fn layout_headers_go(view: v2.cli.shared_input_view.SharedInputView, env: v2.compiler.module_acquisition.AcquisitionEnv, host_directory: v2.std.text.String, pending: std.types.List<v2.compiler.source_authority.ModuleFileRef>, acc: std.types.List<v2.compiler.source_authority.LayoutFileHeader>) -> LayoutHeaders {
+  match std.algebra.list_head(xs: pending) {
+    std.optional.Absent => LayoutGathered { view: view, headers: acc }
+    std.optional.Present { value: file } =>
+      let key = v2.compiler.source_authority.module_file_key(file: file)
+      let read_view = v2.cli.shared_input_view.shared_input_file_read(view: view, host_directory: host_directory, file: file)
+      match v2.cli.shared_input_view.shared_input_file_read_of(view: read_view, key: key) {
+        v2.cli.shared_input_view.SharedInputFilePresent { file: _, content: content } =>
           layout_headers_go(
-            view: shared_input_release(view: read_view, key: key),
+            view: v2.cli.shared_input_view.shared_input_release(view: read_view, key: key),
             env: env,
             host_directory: host_directory,
-            pending: skip(xs: pending, n: 1),
-            acc: Cons { head: LayoutFileHeader { file: file, declared: module_header_read(reader: acquisition_header_reader(env: env), file: key, content: content) }, tail: acc }
+            pending: std.algebra.skip(xs: pending, n: 1),
+            acc: std.algebra.Cons { head: v2.compiler.source_authority.LayoutFileHeader { file: file, declared: v2.compiler.module_header.module_header_read(reader: v2.compiler.module_acquisition.acquisition_header_reader(env: env), file: key, content: content) }, tail: acc }
           )
-        SharedInputFileMissing { cause: _ } =>
+        v2.cli.shared_input_view.SharedInputFileMissing { cause: _ } =>
           LayoutHeadersRefused { cause: concat(key, ": the walk listed the file and it is absent") }
-        SharedInputFileRefused { cause: cause } => LayoutHeadersRefused { cause: concat(key, ": ", cause) }
-        SharedInputFileUndemanded => LayoutHeadersRefused { cause: concat(key, ": ", shared_input_file_cause(read: SharedInputFileUndemanded)) }
+        v2.cli.shared_input_view.SharedInputFileRefused { cause: cause } => LayoutHeadersRefused { cause: concat(key, ": ", cause) }
+        v2.cli.shared_input_view.SharedInputFileUndemanded => LayoutHeadersRefused { cause: concat(key, ": ", v2.cli.shared_input_view.shared_input_file_cause(read: v2.cli.shared_input_view.SharedInputFileUndemanded)) }
       }
   }
 }
 
-fn layout_bindings_headers(view: SharedInputView, env: AcquisitionEnv, pending: List<SourceRootBinding>, acc: List<LayoutFileHeader>) -> LayoutHeaders {
-  match list_head(xs: pending) {
-    Absent => LayoutGathered { view: view, headers: acc }
-    Present { value: binding } =>
+fn layout_bindings_headers(view: v2.cli.shared_input_view.SharedInputView, env: v2.compiler.module_acquisition.AcquisitionEnv, pending: std.types.List<v2.compiler.module_acquisition.SourceRootBinding>, acc: std.types.List<v2.compiler.source_authority.LayoutFileHeader>) -> LayoutHeaders {
+  match std.algebra.list_head(xs: pending) {
+    std.optional.Absent => LayoutGathered { view: view, headers: acc }
+    std.optional.Present { value: binding } =>
       match tree_files(binding: binding) {
         TreeFilesRefused { path: path, kind: kind, cause: cause } =>
           LayoutHeadersRefused { cause: concat("could not walk ", path, ": ", kind, ": ", cause) }
         TreeFilesListed { files: files } =>
           match layout_headers_go(view: view, env: env, host_directory: binding.host_directory, pending: files, acc: acc) {
             LayoutHeadersRefused { cause: cause } => LayoutHeadersRefused { cause: cause }
-            LayoutGathered { view: gathered, headers: headers } => layout_bindings_headers(view: gathered, env: env, pending: skip(xs: pending, n: 1), acc: headers)
+            LayoutGathered { view: gathered, headers: headers } => layout_bindings_headers(view: gathered, env: env, pending: std.algebra.skip(xs: pending, n: 1), acc: headers)
           }
       }
   }
 }
 
-fn layout_verdict_detail(verdict: LayoutVerdict) -> String {
+fn layout_verdict_detail(verdict: v2.compiler.source_authority.LayoutVerdict) -> v2.std.text.String {
   match verdict {
-    LayoutHolds => "the layout holds"
-    LayoutRefused { refusals: refusals } =>
-      concat("the layout does not hold: ", int_to_decimal_string(value: length(xs: refusals)), " refusal(s), each on its own line of the report")
+    v2.compiler.source_authority.LayoutHolds => "the layout holds"
+    v2.compiler.source_authority.LayoutRefused { refusals: refusals } =>
+      concat("the layout does not hold: ", std.integer.int_to_decimal_string(value: std.algebra.length(xs: refusals)), " refusal(s), each on its own line of the report")
   }
 }
 
-fn layout_report(verdict: LayoutVerdict) -> PopulationReport {
-  PopulationReport { text: layout_verdict_text(verdict: verdict), held: layout_verdict_holds(verdict: verdict), detail: layout_verdict_detail(verdict: verdict) }
+fn layout_report(verdict: v2.compiler.source_authority.LayoutVerdict) -> v2.cli.population_verbs.PopulationReport {
+  v2.cli.population_verbs.PopulationReport { text: v2.compiler.source_authority.layout_verdict_text(verdict: verdict), held: v2.compiler.source_authority.layout_verdict_holds(verdict: verdict), detail: layout_verdict_detail(verdict: verdict) }
 }
 
-fn check_layout(bindings: List<SourceRootBinding>) -> PopulationReport {
-  match acquisition_env(layout: repository_storage_layout(), bindings: bindings) {
-    AcquisitionEnvUnprepared { diagnostics: _ } =>
-      PopulationReport { text: "", held: false, detail: "the dag grammar did not prepare; no module header was read" }
-    AcquisitionEnvReady { env: env } => check_layout_prepared(env: env, bindings: bindings)
+fn check_layout(bindings: std.types.List<v2.compiler.module_acquisition.SourceRootBinding>) -> v2.cli.population_verbs.PopulationReport {
+  match v2.compiler.module_acquisition.acquisition_env(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: bindings) {
+    v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } =>
+      v2.cli.population_verbs.PopulationReport { text: "", held: false, detail: "the dag grammar did not prepare; no module header was read" }
+    v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } => check_layout_prepared(env: env, bindings: bindings)
   }
 }
 
-fn check_layout_prepared(env: AcquisitionEnv, bindings: List<SourceRootBinding>) -> PopulationReport {
-  match layout_bindings_headers(view: shared_input_view_empty(env: env), env: env, pending: bindings, acc: []) {
+fn check_layout_prepared(env: v2.compiler.module_acquisition.AcquisitionEnv, bindings: std.types.List<v2.compiler.module_acquisition.SourceRootBinding>) -> v2.cli.population_verbs.PopulationReport {
+  match layout_bindings_headers(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), env: env, pending: bindings, acc: []) {
     LayoutHeadersRefused { cause: cause } =>
-      PopulationReport { text: cause, held: false, detail: concat("the layout could not be observed: ", cause) }
+      v2.cli.population_verbs.PopulationReport { text: cause, held: false, detail: concat("the layout could not be observed: ", cause) }
     LayoutGathered { headers: headers } =>
-      layout_report(verdict: layout_check(layout: repository_storage_layout(), namespaces: layout_namespaces(), headers: headers))
+      layout_report(verdict: v2.compiler.source_authority.layout_check(layout: v2.cli.repository_layout.repository_storage_layout(), namespaces: gunbc.source_layout_namespaces.layout_namespaces(), headers: headers))
   }
 }

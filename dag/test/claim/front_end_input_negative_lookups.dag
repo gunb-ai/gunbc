@@ -1,51 +1,42 @@
 module test.claim.front_end_input_negative_lookups
 
-import std.types { Bool, Int, List, String }
-import std.algebra { string_contains }
-import std.optional { Absent, Present }
-import v2.cli.repository_layout { repository_storage_layout }
-import v2.cli.shared_input_view { SharedInputAbsent, SharedInputFileMissing, SharedInputFileUndemanded, SharedInputUndemanded, shared_input_census_phase_tag_count, shared_input_declare, shared_input_file_cause, shared_input_file_read, shared_input_file_read_of, shared_input_lex_of, shared_input_member_cause, shared_input_member_of, shared_input_read, shared_input_read_of, shared_input_retained_files, shared_input_view_empty }
-import v2.compiler.module_acquisition { AcquisitionEnv, AcquisitionEnvReady, AcquisitionEnvUnprepared, PopulationMemberRead, PopulationMemberRefused, SourceRootBinding, acquisition_env, population_member }
-import v2.compiler.source_authority { ModuleFileDerived, ModuleFileRef, ModuleNameUnderivable, module_file, module_file_key }
-import v2.std.cross_tree.import_model { V2Tree }
+data fixture_absent_name: std.types.String = "v2.std.not_in_the_bound_trees"
 
-data fixture_absent_name: String = "v2.std.not_in_the_bound_trees"
+data fixture_present_name: std.types.String = "v2.std.determinism"
 
-data fixture_present_name: String = "v2.std.determinism"
+data fixture_witness_root: std.types.String = "src/v2"
 
-data fixture_witness_root: String = "src/v2"
+data fixture_undemanded_cause: std.types.String = "not named by the front-end input decider, so it was not read"
 
-data fixture_undemanded_cause: String = "not named by the front-end input decider, so it was not read"
-
-fn bindings() -> List<SourceRootBinding> {
-  [SourceRootBinding { tree: V2Tree {}, host_directory: fixture_witness_root }]
+fn bindings() -> std.types.List<v2.compiler.module_acquisition.SourceRootBinding> {
+  [v2.compiler.module_acquisition.SourceRootBinding { tree: v2.std.cross_tree.import_model.V2Tree {}, host_directory: fixture_witness_root }]
 }
 
-fn with_env(f: fn(AcquisitionEnv) -> Bool) -> Bool {
-  match acquisition_env(layout: repository_storage_layout(), bindings: bindings()) {
-    AcquisitionEnvReady { env: env } => f(env)
-    AcquisitionEnvUnprepared { diagnostics: _ } => false
+fn with_env(f: fn(v2.compiler.module_acquisition.AcquisitionEnv) -> std.types.Bool) -> std.types.Bool {
+  match v2.compiler.module_acquisition.acquisition_env(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: bindings()) {
+    v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } => f(env)
+    v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } => false
   }
 }
 
-fn authority_cause(name: String) -> String {
-  match population_member(layout: repository_storage_layout(), bindings: bindings(), name: name) {
-    PopulationMemberRefused { cause: cause } => cause
-    PopulationMemberRead { member: _ } => ""
+fn authority_cause(name: std.types.String) -> std.types.String {
+  match v2.compiler.module_acquisition.population_member(layout: v2.cli.repository_layout.repository_storage_layout(), bindings: bindings(), name: name) {
+    v2.compiler.module_acquisition.PopulationMemberRefused { cause: cause } => cause
+    v2.compiler.module_acquisition.PopulationMemberRead { member: _ } => ""
   }
 }
 
-test fn undemanded_module_refuses_with_its_typed_cause_and_never_rereads_holds() -> Bool {
+test fn undemanded_module_refuses_with_its_typed_cause_and_never_rereads_holds() -> std.types.Bool {
   with_env(fn(env) {
-    let view = shared_input_view_empty(env: env)
-    match shared_input_read_of(view: view, name: fixture_present_name) {
-      SharedInputUndemanded =>
-        let after = shared_input_read(view: view, name: fixture_present_name)
-        match shared_input_read_of(view: after, name: fixture_present_name) {
-          SharedInputUndemanded =>
-            shared_input_member_cause(read: SharedInputUndemanded) == fixture_undemanded_cause
-              && shared_input_census_phase_tag_count(view: after, allowed: ["read", "tokenize"]) == 0
-              && match shared_input_lex_of(view: after, name: fixture_present_name) { Absent => true, _ => false }
+    let view = v2.cli.shared_input_view.shared_input_view_empty(env: env)
+    match v2.cli.shared_input_view.shared_input_read_of(view: view, name: fixture_present_name) {
+      v2.cli.shared_input_view.SharedInputUndemanded =>
+        let after = v2.cli.shared_input_view.shared_input_read(view: view, name: fixture_present_name)
+        match v2.cli.shared_input_view.shared_input_read_of(view: after, name: fixture_present_name) {
+          v2.cli.shared_input_view.SharedInputUndemanded =>
+            v2.cli.shared_input_view.shared_input_member_cause(read: v2.cli.shared_input_view.SharedInputUndemanded) == fixture_undemanded_cause
+              && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: after, allowed: ["read", "tokenize"]) == 0
+              && match v2.cli.shared_input_view.shared_input_lex_of(view: after, name: fixture_present_name) { std.optional.Absent => true, _ => false }
           _ => false
         }
       _ => false
@@ -53,40 +44,40 @@ test fn undemanded_module_refuses_with_its_typed_cause_and_never_rereads_holds()
   })
 }
 
-test fn absent_module_refuses_with_the_source_authority_cause_holds() -> Bool {
+test fn absent_module_refuses_with_the_source_authority_cause_holds() -> std.types.Bool {
   with_env(fn(env) {
-    let view = shared_input_read(view: shared_input_declare(view: shared_input_view_empty(env: env), names: [fixture_absent_name]), name: fixture_absent_name)
-    match shared_input_read_of(view: view, name: fixture_absent_name) {
-      SharedInputAbsent { cause: cause } =>
+    let view = v2.cli.shared_input_view.shared_input_read(view: v2.cli.shared_input_view.shared_input_declare(view: v2.cli.shared_input_view.shared_input_view_empty(env: env), names: [fixture_absent_name]), name: fixture_absent_name)
+    match v2.cli.shared_input_view.shared_input_read_of(view: view, name: fixture_absent_name) {
+      v2.cli.shared_input_view.SharedInputAbsent { cause: cause } =>
         cause != ""
           && cause == authority_cause(name: fixture_absent_name)
-          && shared_input_census_phase_tag_count(view: view, allowed: ["tokenize"]) == 0
-          && match shared_input_member_of(view: view, name: fixture_absent_name) { Absent => true, _ => false }
+          && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: view, allowed: ["tokenize"]) == 0
+          && match v2.cli.shared_input_view.shared_input_member_of(view: view, name: fixture_absent_name) { std.optional.Absent => true, _ => false }
       _ => false
     }
   })
 }
 
-test fn absent_file_lookup_refuses_typed_and_is_counted_never_hidden_holds() -> Bool {
+test fn absent_file_lookup_refuses_typed_and_is_counted_never_hidden_holds() -> std.types.Bool {
   with_env(fn(env) {
-    match module_file(layout: repository_storage_layout(), name: fixture_absent_name) {
-      ModuleFileDerived { file: file } => {
-        let key = module_file_key(file: file)
-        let before = shared_input_view_empty(env: env)
-        let read_view = shared_input_file_read(view: before, host_directory: fixture_witness_root, file: file)
-        match shared_input_file_read_of(view: before, key: key) {
-          SharedInputFileUndemanded =>
-            shared_input_file_cause(read: SharedInputFileUndemanded) == fixture_undemanded_cause
-              && match shared_input_file_read_of(view: read_view, key: key) {
-                SharedInputFileMissing { cause: cause } => string_contains(s: cause, pattern: key)
+    match v2.compiler.source_authority.module_file(layout: v2.cli.repository_layout.repository_storage_layout(), name: fixture_absent_name) {
+      v2.compiler.source_authority.ModuleFileDerived { file: file } => {
+        let key = v2.compiler.source_authority.module_file_key(file: file)
+        let before = v2.cli.shared_input_view.shared_input_view_empty(env: env)
+        let read_view = v2.cli.shared_input_view.shared_input_file_read(view: before, host_directory: fixture_witness_root, file: file)
+        match v2.cli.shared_input_view.shared_input_file_read_of(view: before, key: key) {
+          v2.cli.shared_input_view.SharedInputFileUndemanded =>
+            v2.cli.shared_input_view.shared_input_file_cause(read: v2.cli.shared_input_view.SharedInputFileUndemanded) == fixture_undemanded_cause
+              && match v2.cli.shared_input_view.shared_input_file_read_of(view: read_view, key: key) {
+                v2.cli.shared_input_view.SharedInputFileMissing { cause: cause } => std.algebra.string_contains(s: cause, pattern: key)
                 _ => false
               }
-              && shared_input_census_phase_tag_count(view: read_view, allowed: ["read"]) == 1
-              && shared_input_retained_files(view: read_view) == 0
+              && v2.cli.shared_input_view.shared_input_census_phase_tag_count(view: read_view, allowed: ["read"]) == 1
+              && v2.cli.shared_input_view.shared_input_retained_files(view: read_view) == 0
           _ => false
         }
       }
-      ModuleNameUnderivable { name: _, cause: _ } => false
+      v2.compiler.source_authority.ModuleNameUnderivable { name: _, cause: _ } => false
     }
   })
 }

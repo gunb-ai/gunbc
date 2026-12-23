@@ -731,7 +731,7 @@ fn member_parse_at(file: v2.compiler.source_authority.ModuleFileRef, content: St
   match v2.compiler.parse.prepare_grammar(grammar: v2.extdeps.languages.dag.dag_language_model().grammar) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => "grammar-unprepared"
     v2.std.diagnostic.Accepted { value: prepared, diagnostics: _ } =>
-      match v2.compiler.module_acquisition.acquisition_parsed(
+      match v2.compiler.module_acquisition.acquisition_parse(
         env: v2.compiler.module_acquisition.acquisition_env_over(
           layout: v2.cli.repository_layout.repository_storage_layout(),
           bindings: [],
@@ -741,15 +741,31 @@ fn member_parse_at(file: v2.compiler.source_authority.ModuleFileRef, content: St
         file: file,
         content: content
       ) {
-        v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "parses"
-        v2.std.diagnostic.Rejected { diagnostics: d } =>
-          concat("refused:", v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)), match v2.compiler.module_acquisition.acquisition_refusal_at(d: d, content: content) { std.optional.Present { value: locus } => concat("@", locus)  std.optional.Absent => "" })
+        v2.compiler.module_acquisition.MemberParses => "parses"
+        v2.compiler.module_acquisition.MemberParseRefused { cause: cause, at: at } => concat("refused:", cause, match at { std.optional.Present { value: locus } => concat("@", locus)  std.optional.Absent => "" })
       }
   }
 }
 
 test fn a_well_formed_member_parses() -> Bool {
   member_parse_text(content: "module v2.test.subject\nfn subject() -> Bool { true }\n") == "parses"
+}
+
+test fn population_refuses_authored_imports_on_both_roots() -> Bool {
+  let content = "module test.subject\nimport std.types { Bool }\nfn subject() -> Bool { true }\n"
+  member_parse_text(content: content) == "refused:authored_import_forbidden" &&
+    member_parse_at(file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.DagTree {}, relative_path: "test/fixture/other.dag" }, content: content) == "refused:authored_import_forbidden"
+}
+
+test fn population_admits_import_specimens_only_at_their_declared_paths() -> Bool {
+  let path = "test/fixture/import_view_union/wrapper.dag"
+  let content = "module test.fixture.import_view_union.wrapper\nimport std.types { Bool }\n"
+  member_parse_at(file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.DagTree {}, relative_path: path }, content: content) == "parses" &&
+    member_parse_at(file: v2.compiler.source_authority.ModuleFileRef { tree: v2.std.cross_tree.import_model.V2Tree {}, relative_path: path }, content: content) == "refused:authored_import_forbidden"
+}
+
+test fn population_preserves_import_text_in_a_string() -> Bool {
+  member_parse_text(content: "module test.subject\ndata source: String = \"import std.types { Bool }\"\n") == "parses"
 }
 
 test fn roadmap_comment_positions_are_refused() -> Bool {

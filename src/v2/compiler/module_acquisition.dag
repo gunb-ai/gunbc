@@ -698,6 +698,25 @@ fn acquisition_refusal_at(d: v2.std.diagnostic.NonEmptyDiagnostics, content: Str
   }
 }
 
+fn member_parse_from_outcome(file: v2.compiler.source_authority.ModuleFileRef, content: String, outcome: v2.std.diagnostic.Outcome<v2.compiler.parse.ParseArtifact>) -> MemberParse {
+  match outcome {
+    v2.std.diagnostic.Rejected { diagnostics: d } => MemberParseRefused { cause: v2.std.node.symbol_lexeme(sym: v2.std.diagnostic.diagnostics_fatal_reason(d: d)), at: acquisition_refusal_at(d: d, content: content) }
+    v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+      match v2.lens.reference_deps.collect_import_decl_nodes(n: artifact.tree, acc: std.algebra.Empty) {
+        std.algebra.Empty => MemberParses {}
+        std.algebra.Cons { head: _, tail: _ } =>
+          if gunbc.parse_verdict_schema.parse_verdict_import_specimen(key: v2.compiler.source_authority.module_file_key(file: file)) {
+            MemberParses {}
+          } else {
+            MemberParseRefused { cause: "authored_import_forbidden", at: std.optional.Absent }
+          }
+      }
+  }
+}
+
+fn acquisition_parse(env: AcquisitionEnv, file: v2.compiler.source_authority.ModuleFileRef, content: String) -> MemberParse {
+  member_parse_from_outcome(file: file, content: content, outcome: acquisition_parsed(env: env, file: file, content: content))
+}
 
 type AcquisitionMarkedDeclaration {
   name: String
