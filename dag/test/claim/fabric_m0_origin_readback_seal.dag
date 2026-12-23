@@ -1,30 +1,14 @@
 module test.claim.fabric_m0_origin_readback_seal
 
-import std.optional { Absent }
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, CensusDeltaCmp, CensusCmp, CensusMeasure, CensusSelector,
-  inline_fixture_module, single_module_fixture,
-  row_count, row_census_pair, rows_all, row_located_blocking_eq, census_relation_total_blocking_delta,
-  selector_all_blocking, selector_located, selector_filtered, severity_blocking, class_is, subject_any,
-  cmp_eq, cmp_at_least, measure_occurrences,
-  delta_cmp_at_least, delta_cmp_at_most, delta_cmp_eq,
-}
-
-fn located_row(source: String, diagnostic_class: String, subject_name: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: source)),
-    selector: selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: severity_blocking()),
+fn located_row(source: String, diagnostic_class: String, subject_name: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
     cmp: cmp,
     k: k,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 }
-
-
-
 
 fn origin_reading_probe_source(body: String) -> String {
   "module probe_fabric_m0_axis\nimport std.types { NonEmptyStr }\nimport gunbc.fabric.fabric_m0_origin_readback { OriginReading, OriginReadingOutcome, OriginReadingTaken, read_origin_staged_file }\nimport std.content_hash { Sha256Digest, Sha256DigestHex }\nfn subject(p: NonEmptyStr) -> OriginReadingOutcome {\n  "
@@ -35,27 +19,23 @@ data forged_reading_source: String = "OriginReadingTaken { reading: OriginReadin
 
 data sanctioned_body: String = "read_origin_staged_file(staged_path: p)"
 
-test data a_forged_origin_reading_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: origin_reading_probe_source(body: forged_reading_source), diagnostic_class: "SoleConstructorViolation", subject_name: "OriginReading", cmp: cmp_eq(), k: 1)
-
+test data a_forged_origin_reading_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: origin_reading_probe_source(body: forged_reading_source), diagnostic_class: "SoleConstructorViolation", subject_name: "OriginReading", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
 data forged_manifest_read_source: String = "module probe_fabric_m0_forged_manifest_read\nimport gunbc.fabric.fabric_m0_origin_readback { OriginReading }\nimport gunbc.fabric.fabric_m0_commit { ManifestReadbackObservation, ManifestRead }\nimport std.content_hash { Sha256Digest, Sha256DigestHex }\nfn forged() -> ManifestReadbackObservation {\n  ManifestRead { reading: OriginReading { observed_digest: Sha256Digest { hex: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" as Sha256DigestHex } } }\n}\n"
 
-test data a_forged_manifest_read_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: forged_manifest_read_source, diagnostic_class: "SoleConstructorViolation", subject_name: "OriginReading", cmp: cmp_eq(), k: 1)
-
+test data a_forged_manifest_read_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: forged_manifest_read_source, diagnostic_class: "SoleConstructorViolation", subject_name: "OriginReading", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
 data forged_readback_confirmed_source: String = "module probe_fabric_m0_forged_confirmed\nimport gunbc.fabric.fabric_m0_origin_readback { OriginReading }\nimport gunbc.fabric.fabric_m0_completion { OriginReadback, ReadbackConfirmed }\nimport std.content_hash { Sha256Digest, Sha256DigestHex }\nfn forged() -> OriginReadback {\n  ReadbackConfirmed { reading: OriginReading { observed_digest: Sha256Digest { hex: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" as Sha256DigestHex } } }\n}\n"
 
-test data a_forged_confirmed_readback_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: forged_readback_confirmed_source, diagnostic_class: "SoleConstructorViolation", subject_name: "OriginReading", cmp: cmp_eq(), k: 1)
-
+test data a_forged_confirmed_readback_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: forged_readback_confirmed_source, diagnostic_class: "SoleConstructorViolation", subject_name: "OriginReading", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
 data wrapper_proxy_source: String = "module probe_fabric_m0_wrapper_proxy\nimport test.claim.fabric_m0_commit_witness { witness_reading }\nimport gunbc.fabric.fabric_m0_commit { ManifestReadbackObservation, ManifestRead }\nimport std.content_hash { Sha256Digest, Sha256DigestHex }\nfn forged() -> ManifestReadbackObservation {\n  ManifestRead { reading: witness_reading(d: Sha256Digest { hex: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" as Sha256DigestHex }) }\n}\n"
 
+test data the_deleted_wrapper_proxy_route_no_longer_compiles: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: wrapper_proxy_source, diagnostic_class: "MissingExport", subject_name: "witness_reading", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
-test data the_deleted_wrapper_proxy_route_no_longer_compiles: CompileFixtureRow =
-  located_row(source: wrapper_proxy_source, diagnostic_class: "MissingExport", subject_name: "witness_reading", cmp: cmp_eq(), k: 1)
-
-test data the_sanctioned_read_route_draws_no_violation: CompileFixtureRow =
-  located_row(source: origin_reading_probe_source(body: sanctioned_body), diagnostic_class: "SoleConstructorViolation", subject_name: "OriginReading", cmp: cmp_eq(), k: 0)
+test data the_sanctioned_read_route_draws_no_violation: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: origin_reading_probe_source(body: sanctioned_body), diagnostic_class: "SoleConstructorViolation", subject_name: "OriginReading", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)

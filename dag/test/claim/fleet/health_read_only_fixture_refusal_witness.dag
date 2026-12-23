@@ -1,34 +1,21 @@
 module test.claim.fleet.health_read_only_fixture_refusal_witness
 
-import std.types { String, Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, CensusDeltaCmp, CensusCmp, CensusMeasure, CensusSelector,
-  inline_fixture_module, single_module_fixture,
-  row_count, row_census_pair, rows_all, row_located_blocking_eq, census_relation_total_blocking_delta,
-  selector_all_blocking, selector_located, selector_filtered, severity_blocking, class_is, subject_any,
-  cmp_eq, cmp_at_least, measure_occurrences,
-  delta_cmp_at_least, delta_cmp_at_most, delta_cmp_eq,
-}
-
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data mutation_probe_source: String = "module test.fixture.health_read_only.mutation_probe\n\nimport std.types { Bool, NonEmptyStr, String }\n\nfn fixture_probe_entry(bmc_host: NonEmptyStr) -> Bool {\n  fixture_probe_creates_account(bmc_host: bmc_host)\n    && fixture_probe_service_call_mutation(bmc_host: bmc_host)\n    && fixture_probe_runs_host_shell(bmc_host: bmc_host)\n}\n\nfn fixture_probe_creates_account(bmc_host: NonEmptyStr) -> Bool {\n  CreateAccount(bmc_host: bmc_host, netrc_file: \"netrc\", request_body_file: \"body.json\").success\n}\n\nfn fixture_probe_service_call_mutation(bmc_host: NonEmptyStr) -> Bool {\n  redfish.Http.SetAccountPassword(bmc_host: bmc_host, netrc_file: \"netrc\", account_id: \"root\", request_body_file: \"body.json\").success\n}\n\nfn fixture_probe_runs_host_shell(bmc_host: NonEmptyStr) -> Bool {\n  ssh_session_exec(target: SshShell { ssh_host: bmc_host }, command: \"reboot\").success\n}\n"
 
-test data the_fixture_still_refuses_on_its_undeclared_account_callee: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: mutation_probe_source)),
-    selector: selector_located(diagnostic_class: "InternalError", subject_name: "function:CreateAccount", severity: severity_blocking()),
-    cmp: cmp_at_least(), k: 1,
-    measure: measure_occurrences()
+test data the_fixture_still_refuses_on_its_undeclared_account_callee: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: mutation_probe_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "InternalError", subject_name: "function:CreateAccount", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )
 
-
-test data the_fixture_still_refuses_on_its_undeclared_shell_provider: CompileFixtureRow =
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: mutation_probe_source)),
-    selector: selector_located(diagnostic_class: "UnresolvedType", subject_name: "SshShell", severity: severity_blocking()),
-    cmp: cmp_at_least(), k: 1,
-    measure: measure_occurrences()
+test data the_fixture_still_refuses_on_its_undeclared_shell_provider: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: mutation_probe_source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: "UnresolvedType", subject_name: "SshShell", severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1,
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences()
   )

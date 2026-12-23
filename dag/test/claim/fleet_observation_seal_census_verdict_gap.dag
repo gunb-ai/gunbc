@@ -1,19 +1,13 @@
 module test.claim.fleet_observation_seal_census_verdict_gap
 
-import gunbc.compile_census_probe { blocking_subject_census, census_ran, census_verdict, census_verdict_all, CensusVerdict, census_exit}
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus }
-import std.process { ProcessExit }
-import std.types { String, Bool, Int }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-fn seal_violations(source: String, subject: String) -> CompileDiagnosticCensus {
-  blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
+fn seal_violations(source: String, subject: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
+  gunbc.compile_census_probe.blocking_subject_census(source: source, wanted_class: "SoleConstructorViolation", wanted_subject: subject)
 }
 
-fn arm_ran(source: String) -> CensusVerdict {
-  census_ran(census: seal_violations(source: source, subject: "SoleConstructorViolation"))
+fn arm_ran(source: String) -> gunbc.compile_census_probe.CensusVerdict {
+  gunbc.compile_census_probe.census_ran(census: seal_violations(source: source, subject: "SoleConstructorViolation"))
 }
 
 data forged_commit_proof_source: String = "module probe_fleet_obs_forged_commit\nimport std.durable_transfer { LocalCommitStanding, LocallyCommitted }\nimport gunbc.fleet_observation.capture_chunk { DurableCommitProof, CapturePersistenceRefusal }\nimport std.content_hash { ContentHash, content_hash_of_value }\nfn forged() -> LocalCommitStanding<DurableCommitProof, CapturePersistenceRefusal> {\n  LocallyCommitted { proof: DurableCommitProof { committed_content: content_hash_of_value(value: \"nothing-was-ever-stored\") } }\n}\n"
@@ -32,8 +26,8 @@ data sanctioned_reach_source: String = "module probe_fleet_obs_sanctioned_reach\
 
 data sanctioned_silence_source: String = "module probe_fleet_obs_sanctioned_silence\nimport gunbc.fleet_observation.capture_chunk { SourceStreamRange }\nimport gunbc.fleet_observation.observation_envelope { SourceByteFact, ObservationEnvelope, source_byte_fact }\nfn sanctioned(e: ObservationEnvelope, r: SourceStreamRange) -> SourceByteFact {\n  source_byte_fact(envelope: e, requested: r)\n}\n"
 
-test fn every_probe_in_this_file_actually_compiled() -> ProcessExit {
-  census_verdict_all(verdicts: [
+test fn every_probe_in_this_file_actually_compiled() -> std.process.ProcessExit {
+  gunbc.compile_census_probe.census_verdict_all(verdicts: [
     arm_ran(source: forged_commit_proof_source),
     arm_ran(source: forged_continuity_reach_source),
     arm_ran(source: forged_committed_chunk_source),

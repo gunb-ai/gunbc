@@ -1,23 +1,12 @@
 module test.claim.generic_arity_n_descent_witness
 
-import std.types { NonEmptyStr }
-
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, CensusDeltaCmp, CensusCmp, CensusMeasure, CensusSelector,
-  inline_fixture_module, single_module_fixture,
-  row_count, row_census_pair, rows_all, row_located_blocking_eq, census_relation_total_blocking_delta,
-  selector_all_blocking, selector_located, selector_filtered, severity_blocking, class_is, subject_any,
-  cmp_eq, cmp_at_least, measure_occurrences,
-  delta_cmp_at_least, delta_cmp_at_most, delta_cmp_eq,
-}
-
-fn total_row(source: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: source)),
-    selector: selector_all_blocking(),
+fn total_row(source: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
     cmp: cmp,
     k: k,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 }
 
@@ -51,68 +40,53 @@ data gan_ctl_pair_second_source: String = "module arity_probe_mod\n\nimport std.
 data gan_ctl_box_second_source: String = "module arity_probe_mod\n\nimport std.algebra \{ FreeMonoid, list_head, FinitelySupportedFunction, map_lookup, map_insert \}\nimport std.optional \{ Optional \}\n\ntype ApPair<A, B> \{ first: A second: B \}\ntype ApBox<A, B> = ApBoth \{ first: A second: B \} | ApNone\n\nfn ap_int(x: Int) -> Int \{ x \}\nfn ap_str(x: String) -> String \{ x \}\nfn ap_second_of<A, B>(p: ApPair<A, B>) -> B \{ p.second \}\nfn ap_fsf_look<K, V>(f: FinitelySupportedFunction<K, V>, k: K) -> V? \{ f.get(k) \}\nfn ap_box_of<A, B>(p: ApPair<A, B>) -> ApBox<A, B> \{ ApBoth \{ first: p.first, second: p.second \} \}\n\nfn ap_f(pr: ApPair<String, String>) -> String \{\n  match ap_box_of(p: pr) \{ ApBoth \{ first: a, second: b \} => ap_str(x: b) ApNone => \"\" \}\n\}\n"
 data gan_ctl_declaration_actual_source: String = "module arity_probe_mod\n\nimport std.optional \{ Present, Absent \}\n\ntype ApOutcome<R, C> = ApEstablished \{ receipt: R \} | ApRefused \{ cause: C \}\ntype ApReceipt = ApFirst \{ n: Int \} | ApSecond \{ n: Int \}\n\nfn ap_receipt_of<R, C>(o: ApOutcome<R, C>) -> R? \{\n  match o \{ ApEstablished \{ receipt: r \} => Present \{ value: r \} ApRefused \{ cause: _ \} => none \}\n\}\n\nfn ap_f(xs: List<ApOutcome<ApReceipt, Int>>) -> Bool \{\n  match xs.last() \{\n    Absent => false\n    Present \{ value: o \} =>\n      match ap_receipt_of(o: o) \{\n        Absent => false\n        Present \{ value: r \} => match r \{ ApFirst \{ n: _ \} => true ApSecond \{ n: _ \} => false \}\n      \}\n  \}\n\}\n"
 
-test data arity_n_red_lookup: CompileFixtureRow =
-  total_row(source: gan_red_lookup_source, cmp: cmp_at_least(), k: 1)
+test data arity_n_red_lookup: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  total_row(source: gan_red_lookup_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
+test data arity_n_red_lookup_field: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  total_row(source: gan_red_lookup_field_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test data arity_n_red_lookup_field: CompileFixtureRow =
-  total_row(source: gan_red_lookup_field_source, cmp: cmp_at_least(), k: 1)
+test data arity_n_ctl_head_mismatch_user_map: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  total_row(source: gan_red_user_map_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
+test data arity_n_red_user_fsf: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  total_row(source: gan_red_user_fsf_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test data arity_n_ctl_head_mismatch_user_map: CompileFixtureRow =
-  total_row(source: gan_red_user_map_source, cmp: cmp_at_least(), k: 1)
+test data arity_n_ctl_head_mismatch_insert: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  total_row(source: gan_red_insert_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
+test data arity_n_red_pair_second: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  total_row(source: gan_red_pair_second_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test data arity_n_red_user_fsf: CompileFixtureRow =
-  total_row(source: gan_red_user_fsf_source, cmp: cmp_at_least(), k: 1)
+test data arity_n_ctl_lookup: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  total_row(source: gan_ctl_lookup_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
+test data arity_n_ctl_insert: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  total_row(source: gan_ctl_insert_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
-test data arity_n_ctl_head_mismatch_insert: CompileFixtureRow =
-  total_row(source: gan_red_insert_source, cmp: cmp_at_least(), k: 1)
+test data arity_n_ctl_pair: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  total_row(source: gan_ctl_pair_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
+test data arity_n_ctl_user_map: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  total_row(source: gan_ctl_user_map_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
-test data arity_n_red_pair_second: CompileFixtureRow =
-  total_row(source: gan_red_pair_second_source, cmp: cmp_at_least(), k: 1)
+test data arity_n_ctl_list: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  total_row(source: gan_ctl_list_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
+test data arity_n_ctl_brand_slot: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  total_row(source: gan_ctl_brand_slot_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
-test data arity_n_ctl_lookup: CompileFixtureRow =
-  total_row(source: gan_ctl_lookup_source, cmp: cmp_eq(), k: 0)
+test data arity_n_red_box_second: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  total_row(source: gan_red_box_second_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
+test data arity_n_ctl_user_fsf: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  total_row(source: gan_ctl_user_fsf_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
-test data arity_n_ctl_insert: CompileFixtureRow =
-  total_row(source: gan_ctl_insert_source, cmp: cmp_eq(), k: 0)
+test data arity_n_ctl_pair_second: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  total_row(source: gan_ctl_pair_second_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
+test data arity_n_ctl_box_second: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  total_row(source: gan_ctl_box_second_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
-test data arity_n_ctl_pair: CompileFixtureRow =
-  total_row(source: gan_ctl_pair_source, cmp: cmp_eq(), k: 0)
-
-
-test data arity_n_ctl_user_map: CompileFixtureRow =
-  total_row(source: gan_ctl_user_map_source, cmp: cmp_eq(), k: 0)
-
-
-test data arity_n_ctl_list: CompileFixtureRow =
-  total_row(source: gan_ctl_list_source, cmp: cmp_eq(), k: 0)
-
-
-test data arity_n_ctl_brand_slot: CompileFixtureRow =
-  total_row(source: gan_ctl_brand_slot_source, cmp: cmp_eq(), k: 0)
-
-
-test data arity_n_red_box_second: CompileFixtureRow =
-  total_row(source: gan_red_box_second_source, cmp: cmp_at_least(), k: 1)
-
-
-test data arity_n_ctl_user_fsf: CompileFixtureRow =
-  total_row(source: gan_ctl_user_fsf_source, cmp: cmp_eq(), k: 0)
-
-
-test data arity_n_ctl_pair_second: CompileFixtureRow =
-  total_row(source: gan_ctl_pair_second_source, cmp: cmp_eq(), k: 0)
-
-
-test data arity_n_ctl_box_second: CompileFixtureRow =
-  total_row(source: gan_ctl_box_second_source, cmp: cmp_eq(), k: 0)
-
-test data arity_n_ctl_declaration_actual_binds_no_variant: CompileFixtureRow =
-  total_row(source: gan_ctl_declaration_actual_source, cmp: cmp_eq(), k: 0)
+test data arity_n_ctl_declaration_actual_binds_no_variant: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  total_row(source: gan_ctl_declaration_actual_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)

@@ -1,46 +1,34 @@
 module test.claim.fabric.fabric_storage_seal_witness
 
-import std.types { Bool, Int, String, NonEmptyStr }
-import std.process { ProcessExit }
-
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, CensusDeltaCmp, CensusCmp, CensusMeasure, CensusSelector,
-  inline_fixture_module, single_module_fixture,
-  row_count, row_census_pair, rows_all, row_located_blocking_eq, census_relation_total_blocking_delta,
-  selector_all_blocking, selector_located, selector_filtered, severity_blocking, class_is, subject_any,
-  cmp_eq, cmp_at_least, measure_occurrences,
-  delta_cmp_at_least, delta_cmp_at_most, delta_cmp_eq, subject_is
-}
-
-fn located_row(source: String, diagnostic_class: String, subject_name: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: source)),
-    selector: selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: severity_blocking()),
+fn located_row(source: String, diagnostic_class: String, subject_name: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
     cmp: cmp,
     k: k,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 }
 
-fn seal_row(source: String, subject: String, k: Int) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: source)),
-    selector: selector_filtered(
-      class_is("SoleConstructorViolation"),
-      subject_is(subject),
-      severity_blocking(),
+fn seal_row(source: String, subject: String, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_filtered(
+      gunbc.instruments.multi_module_compile_fixture.class_is("SoleConstructorViolation"),
+      gunbc.instruments.multi_module_compile_fixture.subject_is(subject),
+      gunbc.instruments.multi_module_compile_fixture.severity_blocking(),
     ),
-    cmp: cmp_eq(),
+    cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(),
     k: k,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 }
 
-fn blocking_delta_row(hostile: String, safe: String, cmp: CensusDeltaCmp, k: Int) -> CompileFixtureRow {
-  row_census_pair(
-    fixture: single_module_fixture(inline_fixture_module(content: hostile)),
+fn blocking_delta_row(hostile: String, safe: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusDeltaCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_census_pair(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: hostile)),
     source_b: safe,
-    relation: census_relation_total_blocking_delta(cmp: cmp, k: k),
+    relation: gunbc.instruments.multi_module_compile_fixture.census_relation_total_blocking_delta(cmp: cmp, k: k),
   )
 }
 
@@ -116,142 +104,114 @@ data local_files_store_path: String = "module probe_local_files_store_path\nimpo
 
 data local_files_baseline: String = "module probe_local_files_baseline\nimport std.types { NonEmptyStr, String }\nimport gunbc.fabric.fabric_storage_client { FabricStorageLocalFiles }\nimport gunbc.fabric.fabric_storage_file_store { fabric_storage_file_root }\nimport gunbc.workspace_allocation_store { WorkspaceAllocationStore, workspace_allocation_store }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
 
-test data a_forged_workspace_allocation_literal_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: workspace_allocation_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceAllocationStore", cmp: cmp_eq(), k: 1)
+test data a_forged_workspace_allocation_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: workspace_allocation_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceAllocationStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
+test data a_forged_workspace_allocation_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: workspace_allocation_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceAllocationStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
-test data a_forged_workspace_allocation_cast_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: workspace_allocation_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceAllocationStore", cmp: cmp_eq(), k: 1)
-
-
-test data the_lawful_workspace_allocation_mint_is_admitted: CompileFixtureRow =
-  rows_all(rows: [
-    blocking_delta_row(hostile: workspace_allocation_lawful, safe: workspace_allocation_baseline, cmp: delta_cmp_at_most(), k: 0),
+test data the_lawful_workspace_allocation_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    blocking_delta_row(hostile: workspace_allocation_lawful, safe: workspace_allocation_baseline, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
     seal_row(source: workspace_allocation_lawful, subject: "WorkspaceAllocationStore", k: 0),
   ])
 
+test data a_forged_workspace_metrics_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: workspace_metrics_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceMetricsStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
-test data a_forged_workspace_metrics_literal_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: workspace_metrics_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceMetricsStore", cmp: cmp_eq(), k: 1)
+test data a_forged_workspace_metrics_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: workspace_metrics_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceMetricsStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
-
-test data a_forged_workspace_metrics_cast_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: workspace_metrics_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceMetricsStore", cmp: cmp_eq(), k: 1)
-
-
-test data the_lawful_workspace_metrics_mint_is_admitted: CompileFixtureRow =
-  rows_all(rows: [
-    blocking_delta_row(hostile: workspace_metrics_lawful, safe: workspace_metrics_baseline, cmp: delta_cmp_at_most(), k: 0),
+test data the_lawful_workspace_metrics_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    blocking_delta_row(hostile: workspace_metrics_lawful, safe: workspace_metrics_baseline, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
     seal_row(source: workspace_metrics_lawful, subject: "WorkspaceMetricsStore", k: 0),
   ])
 
+test data a_forged_workspace_milestone_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: workspace_milestone_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceMilestoneStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
-test data a_forged_workspace_milestone_literal_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: workspace_milestone_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceMilestoneStore", cmp: cmp_eq(), k: 1)
+test data a_forged_workspace_milestone_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: workspace_milestone_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceMilestoneStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
-
-test data a_forged_workspace_milestone_cast_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: workspace_milestone_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceMilestoneStore", cmp: cmp_eq(), k: 1)
-
-
-test data the_lawful_workspace_milestone_mint_is_admitted: CompileFixtureRow =
-  rows_all(rows: [
-    blocking_delta_row(hostile: workspace_milestone_lawful, safe: workspace_milestone_baseline, cmp: delta_cmp_at_most(), k: 0),
+test data the_lawful_workspace_milestone_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    blocking_delta_row(hostile: workspace_milestone_lawful, safe: workspace_milestone_baseline, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
     seal_row(source: workspace_milestone_lawful, subject: "WorkspaceMilestoneStore", k: 0),
   ])
 
+test data a_forged_workspace_release_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: workspace_release_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceReleaseStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
-test data a_forged_workspace_release_literal_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: workspace_release_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceReleaseStore", cmp: cmp_eq(), k: 1)
+test data a_forged_workspace_release_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: workspace_release_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceReleaseStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
-
-test data a_forged_workspace_release_cast_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: workspace_release_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceReleaseStore", cmp: cmp_eq(), k: 1)
-
-
-test data the_lawful_workspace_release_mint_is_admitted: CompileFixtureRow =
-  rows_all(rows: [
-    blocking_delta_row(hostile: workspace_release_lawful, safe: workspace_release_baseline, cmp: delta_cmp_at_most(), k: 0),
+test data the_lawful_workspace_release_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    blocking_delta_row(hostile: workspace_release_lawful, safe: workspace_release_baseline, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
     seal_row(source: workspace_release_lawful, subject: "WorkspaceReleaseStore", k: 0),
   ])
 
+test data a_forged_workspace_acquisition_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: workspace_acquisition_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceAcquisitionStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
-test data a_forged_workspace_acquisition_literal_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: workspace_acquisition_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceAcquisitionStore", cmp: cmp_eq(), k: 1)
+test data a_forged_workspace_acquisition_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: workspace_acquisition_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceAcquisitionStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
-
-test data a_forged_workspace_acquisition_cast_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: workspace_acquisition_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceAcquisitionStore", cmp: cmp_eq(), k: 1)
-
-
-test data the_lawful_workspace_acquisition_mint_is_admitted: CompileFixtureRow =
-  rows_all(rows: [
-    blocking_delta_row(hostile: workspace_acquisition_lawful, safe: workspace_acquisition_baseline, cmp: delta_cmp_at_most(), k: 0),
+test data the_lawful_workspace_acquisition_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    blocking_delta_row(hostile: workspace_acquisition_lawful, safe: workspace_acquisition_baseline, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
     seal_row(source: workspace_acquisition_lawful, subject: "WorkspaceAcquisitionStore", k: 0),
   ])
 
+test data a_forged_workspace_gateway_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: workspace_gateway_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceGatewayStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
-test data a_forged_workspace_gateway_literal_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: workspace_gateway_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceGatewayStore", cmp: cmp_eq(), k: 1)
+test data a_forged_workspace_gateway_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: workspace_gateway_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceGatewayStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
-
-test data a_forged_workspace_gateway_cast_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: workspace_gateway_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "WorkspaceGatewayStore", cmp: cmp_eq(), k: 1)
-
-
-test data the_lawful_workspace_gateway_mint_is_admitted: CompileFixtureRow =
-  rows_all(rows: [
-    blocking_delta_row(hostile: workspace_gateway_lawful, safe: workspace_gateway_baseline, cmp: delta_cmp_at_most(), k: 0),
+test data the_lawful_workspace_gateway_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    blocking_delta_row(hostile: workspace_gateway_lawful, safe: workspace_gateway_baseline, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
     seal_row(source: workspace_gateway_lawful, subject: "WorkspaceGatewayStore", k: 0),
   ])
 
+test data a_forged_tailnet_door_cutover_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: tailnet_door_cutover_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "TailnetDoorCutoverStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
-test data a_forged_tailnet_door_cutover_literal_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: tailnet_door_cutover_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "TailnetDoorCutoverStore", cmp: cmp_eq(), k: 1)
+test data a_forged_tailnet_door_cutover_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: tailnet_door_cutover_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "TailnetDoorCutoverStore", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
-
-test data a_forged_tailnet_door_cutover_cast_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: tailnet_door_cutover_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "TailnetDoorCutoverStore", cmp: cmp_eq(), k: 1)
-
-
-test data the_lawful_tailnet_door_cutover_mint_is_admitted: CompileFixtureRow =
-  rows_all(rows: [
-    blocking_delta_row(hostile: tailnet_door_cutover_lawful, safe: tailnet_door_cutover_baseline, cmp: delta_cmp_at_most(), k: 0),
+test data the_lawful_tailnet_door_cutover_mint_is_admitted: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.rows_all(rows: [
+    blocking_delta_row(hostile: tailnet_door_cutover_lawful, safe: tailnet_door_cutover_baseline, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0),
     seal_row(source: tailnet_door_cutover_lawful, subject: "TailnetDoorCutoverStore", k: 0),
   ])
 
+test data the_same_record_without_the_seal_is_constructed: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: file_root_unsealed_analogue, diagnostic_class: "SoleConstructorViolation", subject_name: "OpsAnalogue", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
-test data the_same_record_without_the_seal_is_constructed: CompileFixtureRow =
-  located_row(source: file_root_unsealed_analogue, diagnostic_class: "SoleConstructorViolation", subject_name: "OpsAnalogue", cmp: cmp_eq(), k: 0)
+test data a_forged_file_root_literal_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: file_root_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "FabricStorageOperations", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
+test data a_forged_file_root_cast_is_refused_at_compile: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: file_root_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "FabricStorageOperations", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
-test data a_forged_file_root_literal_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: file_root_literal, diagnostic_class: "SoleConstructorViolation", subject_name: "FabricStorageOperations", cmp: cmp_eq(), k: 1)
+test data the_deleted_path_mint_is_no_longer_reachable_from_any_module: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: file_root_path_mint, diagnostic_class: "MissingExport", subject_name: "fabric_storage_file_root", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
+test data the_lawful_fabric_store_mint_is_reachable: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  blocking_delta_row(hostile: file_root_lawful_mint, safe: file_root_baseline, cmp: gunbc.instruments.multi_module_compile_fixture.delta_cmp_at_most(), k: 0)
 
-test data a_forged_file_root_cast_is_refused_at_compile: CompileFixtureRow =
-  located_row(source: file_root_cast, diagnostic_class: "SoleConstructorViolation", subject_name: "FabricStorageOperations", cmp: cmp_eq(), k: 1)
-
-
-test data the_deleted_path_mint_is_no_longer_reachable_from_any_module: CompileFixtureRow =
-  located_row(source: file_root_path_mint, diagnostic_class: "MissingExport", subject_name: "fabric_storage_file_root", cmp: cmp_eq(), k: 1)
-
-
-test data the_lawful_fabric_store_mint_is_reachable: CompileFixtureRow =
-  blocking_delta_row(hostile: file_root_lawful_mint, safe: file_root_baseline, cmp: delta_cmp_at_most(), k: 0)
-
-
-test data the_local_files_binding_no_longer_takes_a_path_mint: CompileFixtureRow =
-  located_row(source: local_files_store_path, diagnostic_class: "MissingExport", subject_name: "fabric_storage_file_root", cmp: cmp_eq(), k: 1)
-
+test data the_local_files_binding_no_longer_takes_a_path_mint: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: local_files_store_path, diagnostic_class: "MissingExport", subject_name: "fabric_storage_file_root", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
 data put_fold_import: String = "module probe_put_fold_import\nimport gunbc.fabric.fabric_storage_file_store { fabric_storage_put_from_create }\nfn f() -> Int {\n  1\n}\n"
 
 data put_lawful_import: String = "module probe_put_lawful_import\nimport gunbc.fabric.fabric_storage_file_store { fabric_storage_file_put }\nfn f() -> Int {\n  1\n}\n"
 
-test data the_outcome_taking_put_fold_is_not_exported: CompileFixtureRow =
-  located_row(source: put_fold_import, diagnostic_class: "MissingExport", subject_name: "fabric_storage_put_from_create", cmp: cmp_eq(), k: 1)
+test data the_outcome_taking_put_fold_is_not_exported: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: put_fold_import, diagnostic_class: "MissingExport", subject_name: "fabric_storage_put_from_create", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 1)
 
-
-test data the_lawful_put_is_exported: CompileFixtureRow =
-  located_row(source: put_lawful_import, diagnostic_class: "MissingExport", subject_name: "fabric_storage_file_put", cmp: cmp_eq(), k: 0)
+test data the_lawful_put_is_exported: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: put_lawful_import, diagnostic_class: "MissingExport", subject_name: "fabric_storage_file_put", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)

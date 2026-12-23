@@ -1,15 +1,5 @@
 module test.claim.fleet.fleet_converge_launch_scope_non_interference_report_gap
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  CompileDiagnosticCensusRow,
-  census_blocking_rows,
-  census_total_count,
-}
-import std.types { String, Bool, Int, List, NonEmptyStr }
-
 fn launch_environment_probe_source(
   slots: String,
   activation: String,
@@ -35,13 +25,13 @@ fn launch_environment_probe_source(
   ], "")
 }
 
-data clean_census: CompileDiagnosticCensus = compile_dag_diagnostic_census(
+data clean_census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus = compile_dag_diagnostic_census(
   launch_environment_probe_source(
     slots: "", activation: "", caps: "", fabric: "", all_once: "", all_terminal: "", all_emission: "", sentinel: "",
   ),
 )
 
-data foreign_axis_census: CompileDiagnosticCensus = compile_dag_diagnostic_census(
+data foreign_axis_census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus = compile_dag_diagnostic_census(
   launch_environment_probe_source(
       slots: ", observed_slots: []",
       activation: ", observed_activation_readiness: [], observed_unit_standings: []",
@@ -54,35 +44,35 @@ data foreign_axis_census: CompileDiagnosticCensus = compile_dag_diagnostic_censu
   ),
 )
 
-fn census_rows_or_empty(census: CompileDiagnosticCensus) -> List<CompileDiagnosticCensusRow> {
+fn census_rows_or_empty(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus) -> std.types.List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow> {
   match census {
-    CensusObserved { rows: rows } => rows
-    CensusNotRunnable { cause: _ } => []
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => rows
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => []
   }
 }
 
-fn census_ran(census: CompileDiagnosticCensus) -> Bool {
+fn census_ran(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus) -> Bool {
   match census {
-    CensusObserved { rows: _ } => true
-    CensusNotRunnable { cause: _ } => false
+    gunbc.compile_diagnostic_census.CensusObserved { rows: _ } => true
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => false
   }
 }
 
-fn blocking_count(census: CompileDiagnosticCensus) -> Int {
-  census_total_count(rows: census_blocking_rows(rows: census_rows_or_empty(census: census)))
+fn blocking_count(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus) -> Int {
+  gunbc.compile_diagnostic_census.census_total_count(rows: gunbc.compile_diagnostic_census.census_blocking_rows(rows: census_rows_or_empty(census: census)))
 }
 
-fn row_identity(row: CompileDiagnosticCensusRow) -> String {
+fn row_identity(row: gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow) -> String {
   join([row.diagnostic_class as String, "|", row.subject_name, "|", to_string(row.blocking)], "")
 }
 
-fn diagnostic_identities(census: CompileDiagnosticCensus) -> List<String> {
+fn diagnostic_identities(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus) -> std.types.List<String> {
   map(census_rows_or_empty(census: census), row => row_identity(row: row))
 }
 
 fn only_expected_identity_differs(
-  clean: CompileDiagnosticCensus,
-  refused: CompileDiagnosticCensus,
+  clean: gunbc.compile_diagnostic_census.CompileDiagnosticCensus,
+  refused: gunbc.compile_diagnostic_census.CompileDiagnosticCensus,
   expected_a: String,
   expected_b: String,
   expected_c: String,
@@ -102,7 +92,7 @@ fn only_expected_identity_differs(
   )
 }
 
-fn identity_count(census: CompileDiagnosticCensus, wanted: String) -> Int {
+fn identity_count(census: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, wanted: String) -> Int {
   fold(
     census_rows_or_empty(census: census),
     init: 0,

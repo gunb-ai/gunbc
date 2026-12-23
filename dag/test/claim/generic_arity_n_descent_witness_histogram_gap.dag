@@ -1,61 +1,58 @@
 module test.claim.generic_arity_n_descent_witness_histogram_gap
 
-import gunbc.compile_diagnostic_census { CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable, census_blocking_rows, census_rows_of_class, census_total_count, census_blocking_histograms_equal, census_count_at_key }
-import std.types { NonEmptyStr }
-
-fn gan_census(source: String) -> CompileDiagnosticCensus {
+fn gan_census(source: String) -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
   compile_dag_diagnostic_census(source)
 }
 
-fn gan_same_blocking(base: CompileDiagnosticCensus, other: CompileDiagnosticCensus) -> Bool {
+fn gan_same_blocking(base: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, other: gunbc.compile_diagnostic_census.CompileDiagnosticCensus) -> Bool {
   match base {
-    CensusObserved { rows: b } => match other {
-      CensusObserved { rows: o } => census_blocking_histograms_equal(a: b, b: o)
-      CensusNotRunnable { cause: _ } => false
+    gunbc.compile_diagnostic_census.CensusObserved { rows: b } => match other {
+      gunbc.compile_diagnostic_census.CensusObserved { rows: o } => gunbc.compile_diagnostic_census.census_blocking_histograms_equal(a: b, b: o)
+      gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => false
     }
-    CensusNotRunnable { cause: _ } => false
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => false
   }
 }
 
-fn gan_added_at(red: List<CompileDiagnosticCensusRow>, green: List<CompileDiagnosticCensusRow>, class: String, subject: String) -> Int {
-  census_count_at_key(rows: red, diagnostic_class: class, subject_name: subject, blocking: true) - census_count_at_key(rows: green, diagnostic_class: class, subject_name: subject, blocking: true)
+fn gan_added_at(red: List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow>, green: List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow>, class: String, subject: String) -> Int {
+  gunbc.compile_diagnostic_census.census_count_at_key(rows: red, diagnostic_class: class, subject_name: subject, blocking: true) - gunbc.compile_diagnostic_census.census_count_at_key(rows: green, diagnostic_class: class, subject_name: subject, blocking: true)
 }
 
-fn gan_added_total(red: List<CompileDiagnosticCensusRow>, green: List<CompileDiagnosticCensusRow>) -> Int {
-  census_total_count(rows: census_blocking_rows(rows: red)) - census_total_count(rows: census_blocking_rows(rows: green))
+fn gan_added_total(red: List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow>, green: List<gunbc.compile_diagnostic_census.CompileDiagnosticCensusRow>) -> Int {
+  gunbc.compile_diagnostic_census.census_total_count(rows: gunbc.compile_diagnostic_census.census_blocking_rows(rows: red)) - gunbc.compile_diagnostic_census.census_total_count(rows: gunbc.compile_diagnostic_census.census_blocking_rows(rows: green))
 }
 
 fn gan_param_subject(param: String) -> String {
   "direct call argument for parameter '" + param + "'"
 }
 
-fn gan_refused_arg(green: CompileDiagnosticCensus, red: CompileDiagnosticCensus, param: String) -> Bool {
+fn gan_refused_arg(green: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, red: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, param: String) -> Bool {
   match green {
-    CensusObserved { rows: g } => match red {
-      CensusObserved { rows: r } =>
+    gunbc.compile_diagnostic_census.CensusObserved { rows: g } => match red {
+      gunbc.compile_diagnostic_census.CensusObserved { rows: r } =>
         (gan_added_total(red: r, green: g) == 1)
           && (gan_added_at(red: r, green: g, class: "DeclaredTypeNotInhabited", subject: gan_param_subject(param: param)) == 1)
-      CensusNotRunnable { cause: _ } => false
+      gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => false
     }
-    CensusNotRunnable { cause: _ } => false
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => false
   }
 }
 
-fn gan_refused_arg_with_mismatch(green: CompileDiagnosticCensus, red: CompileDiagnosticCensus, param: String, got: String) -> Bool {
+fn gan_refused_arg_with_mismatch(green: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, red: gunbc.compile_diagnostic_census.CompileDiagnosticCensus, param: String, got: String) -> Bool {
   match green {
-    CensusObserved { rows: g } => match red {
-      CensusObserved { rows: r } =>
+    gunbc.compile_diagnostic_census.CensusObserved { rows: g } => match red {
+      gunbc.compile_diagnostic_census.CensusObserved { rows: r } =>
         (gan_added_total(red: r, green: g) == 2)
           && (gan_added_at(red: r, green: g, class: "TypeMismatch", subject: got) == 1)
           && (gan_added_at(red: r, green: g, class: "DeclaredTypeNotInhabited", subject: gan_param_subject(param: param)) == 1)
-      CensusNotRunnable { cause: _ } => false
+      gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => false
     }
-    CensusNotRunnable { cause: _ } => false
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => false
   }
 }
 
-fn gan_unobserved() -> CompileDiagnosticCensus {
-  CensusNotRunnable { cause: "no census" as NonEmptyStr }
+fn gan_unobserved() -> gunbc.compile_diagnostic_census.CompileDiagnosticCensus {
+  gunbc.compile_diagnostic_census.CensusNotRunnable { cause: "no census" as std.types.NonEmptyStr }
 }
 
 data gan_fx_cas_base: String = "module arity_probe_mod\n\nimport std.content_hash \{ ContentHash \}\nimport std.durable_compare_and_set \{ CasSlotVersion, CasGeneration \}\nimport gunbc.roadmap.roadmap_event_log \{ RoadmapEventId \}\n\nfn ap_k(x: Int) -> Int \{ x \}\n"
@@ -133,7 +130,7 @@ test fn arity_n_else_pair_formal_mapbox_actual() -> Bool {
 
 fn gan_blocking_count(source: String) -> Int {
   match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => count(census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => -1
+    gunbc.compile_diagnostic_census.CensusObserved { rows: rows } => count(gunbc.compile_diagnostic_census.census_blocking_rows(rows: rows))
+    gunbc.compile_diagnostic_census.CensusNotRunnable { cause: _ } => -1
   }
 }

@@ -1,62 +1,45 @@
 module test.claim.file_hold_plan_refusal_probe_witness
 
-import std.types { String, Bool, Int, List }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, CensusDeltaCmp, CensusCmp, CensusMeasure, CensusSelector,
-  inline_fixture_module, single_module_fixture,
-  row_count, row_census_pair, rows_all, row_located_blocking_eq, census_relation_total_blocking_delta,
-  selector_all_blocking, selector_located, selector_filtered, severity_blocking, class_is, subject_any,
-  cmp_eq, cmp_at_least, measure_occurrences,
-  delta_cmp_at_least, delta_cmp_at_most, delta_cmp_eq,
-}
-
-fn located_row(source: String, diagnostic_class: String, subject_name: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: source)),
-    selector: selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: severity_blocking()),
+fn located_row(source: String, diagnostic_class: String, subject_name: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_located(diagnostic_class: diagnostic_class, subject_name: subject_name, severity: gunbc.instruments.multi_module_compile_fixture.severity_blocking()),
     cmp: cmp,
     k: k,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 }
 
-fn total_row(source: String, cmp: CensusCmp, k: Int) -> CompileFixtureRow {
-  row_count(
-    fixture: single_module_fixture(inline_fixture_module(content: source)),
-    selector: selector_all_blocking(),
+fn total_row(source: String, cmp: gunbc.instruments.multi_module_compile_fixture.CensusCmp, k: Int) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  gunbc.instruments.multi_module_compile_fixture.row_count(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(content: source)),
+    selector: gunbc.instruments.multi_module_compile_fixture.selector_all_blocking(),
     cmp: cmp,
     k: k,
-    measure: measure_occurrences(),
+    measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences(),
   )
 }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.ReadsLiveTree
 
 data harness_control_source: String = "module probe_file_hold_plan_harness_control\nimport std.types { String }\nimport gunbc.durable_exclusive_hold_file_store { hold_held_tag }\nfn tag() -> String { hold_held_tag }\n"
 
 data probe_file_hold_plan_forged_probe_source: String = "module test.probe.file_hold_plan_forged_probe\n\nimport std.types { NonEmptyStr, Int }\nimport extdeps.currency.currency { Usd }\nimport std.measure { money_amount_micro }\nimport extdeps.accounting.budget { Appropriation }\nimport extdeps.accounting.encumbrance { EncumbranceLedger }\nimport product.fabric.budget { MoneyAccount, MoneyOutcome, AccountAdvanced }\nimport product.fabric.execution { ReservationRef }\nimport gunbc.fabric.fabric_control_plane { CellHoldEnd, end_cell_hold, commit_hold_end, free_cell_slot }\nimport gunbc.fabric.fabric_allocation_store { FabricAllocationStore }\nimport std.durable_compare_and_set { ExpectSlotGeneration, cas_generation, cas_generation_first }\nimport std.durable_exclusive_hold { DurableHoldOwnerRef, DurableHoldReleaseRef, DurableHoldHeld, DurableHoldFree, hold_fence_of }\nimport gunbc.durable_exclusive_hold_file_store { FileHoldAcquirePlan, FileHoldReleasePlan, hold_slot_payload, file_hold_ref }\n\nfn forged_acquire_plan_over_a_forged_free_observation(root: NonEmptyStr) -> FileHoldAcquirePlan {\n  FileHoldAcquirePlan {\n    root: root,\n    slot_key: \"srv3-06\",\n    owner: \"forger\" as DurableHoldOwnerRef,\n    expected: ExpectSlotGeneration { generation: 4 },\n    held_payload: hold_slot_payload(state: DurableHoldHeld { owner: \"forger\" as DurableHoldOwnerRef }),\n  }\n}\n\nfn forged_release_plan_for_a_forged_held_observation(root: NonEmptyStr) -> FileHoldReleasePlan {\n  FileHoldReleasePlan {\n    root: root,\n    slot_key: \"srv3-06\",\n    owner: \"A\" as DurableHoldOwnerRef,\n    generation: 4,\n    free_payload: hold_slot_payload(state: DurableHoldFree { released_by: \"forged release\" as DurableHoldReleaseRef }),\n  }\n}\n\nfn authored_account() -> MoneyAccount {\n  MoneyAccount {\n    account: \"fleet-ci\",\n    currency: Usd,\n    ledger: EncumbranceLedger { appropriation: Appropriation { ceiling: money_amount_micro(count: 1) }, entries: [] },\n    leases: [],\n  }\n}\n\nfn free_the_cell_with_an_authored_advanced_account(store: FabricAllocationStore, reservation: ReservationRef, generation: Int) -> CellHoldEnd {\n  end_cell_hold(\n    store: store,\n    slot_key: \"srv3-06\",\n    reservation: reservation,\n    acquired_fence: hold_fence_of(hold: file_hold_ref(root: store.root, slot_key: \"srv3-06\"), generation: (match cas_generation(n: generation) { Present { value: g } => g  Absent => cas_generation_first() })),\n    money: AccountAdvanced { account: authored_account() },\n    reason: \"no money transition ran\",\n  )\n}\n\nfn commit_a_genuine_plan_with_an_authored_outcome(store: FabricAllocationStore, plan: FileHoldReleasePlan) -> CellHoldEnd {\n  commit_hold_end(store: store, plan: plan, money: AccountAdvanced { account: authored_account() })\n}\n\nfn free_a_genuine_plan_with_an_authored_account(store: FabricAllocationStore, plan: FileHoldReleasePlan) -> CellHoldEnd {\n  free_cell_slot(store: store, plan: plan, account: authored_account())\n}\n"
 
-test data the_harness_runs_and_a_clean_source_over_the_hold_store_is_clean: CompileFixtureRow =
-  total_row(source: harness_control_source, cmp: cmp_eq(), k: 0)
+test data the_harness_runs_and_a_clean_source_over_the_hold_store_is_clean: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  total_row(source: harness_control_source, cmp: gunbc.instruments.multi_module_compile_fixture.cmp_eq(), k: 0)
 
+test data a_forged_acquire_plan_cannot_be_authored_outside_the_live_read_mint: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: probe_file_hold_plan_forged_probe_source, diagnostic_class: "SoleConstructorViolation", subject_name: "FileHoldAcquirePlan", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test data a_forged_acquire_plan_cannot_be_authored_outside_the_live_read_mint: CompileFixtureRow =
-  located_row(source: probe_file_hold_plan_forged_probe_source, diagnostic_class: "SoleConstructorViolation", subject_name: "FileHoldAcquirePlan", cmp: cmp_at_least(), k: 1)
+test data a_forged_release_plan_cannot_be_authored_outside_the_live_read_mint: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: probe_file_hold_plan_forged_probe_source, diagnostic_class: "SoleConstructorViolation", subject_name: "FileHoldReleasePlan", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
+test data end_cell_hold_refuses_a_caller_with_an_authored_money_outcome_from_outside: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: probe_file_hold_plan_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "end_cell_hold", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-test data a_forged_release_plan_cannot_be_authored_outside_the_live_read_mint: CompileFixtureRow =
-  located_row(source: probe_file_hold_plan_forged_probe_source, diagnostic_class: "SoleConstructorViolation", subject_name: "FileHoldReleasePlan", cmp: cmp_at_least(), k: 1)
+test data commit_hold_end_refuses_a_caller_with_an_authored_money_outcome_from_outside: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: probe_file_hold_plan_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "commit_hold_end", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
 
-
-test data end_cell_hold_refuses_a_caller_with_an_authored_money_outcome_from_outside: CompileFixtureRow =
-  located_row(source: probe_file_hold_plan_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "end_cell_hold", cmp: cmp_at_least(), k: 1)
-
-
-test data commit_hold_end_refuses_a_caller_with_an_authored_money_outcome_from_outside: CompileFixtureRow =
-  located_row(source: probe_file_hold_plan_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "commit_hold_end", cmp: cmp_at_least(), k: 1)
-
-
-test data free_cell_slot_refuses_a_caller_with_an_authored_account_from_outside: CompileFixtureRow =
-  located_row(source: probe_file_hold_plan_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "free_cell_slot", cmp: cmp_at_least(), k: 1)
+test data free_cell_slot_refuses_a_caller_with_an_authored_account_from_outside: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  located_row(source: probe_file_hold_plan_forged_probe_source, diagnostic_class: "ConstructorCallAdmissionRefused", subject_name: "free_cell_slot", cmp: gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), k: 1)
