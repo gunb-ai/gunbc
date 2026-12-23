@@ -3335,8 +3335,8 @@ fn toolchain_axis_from_cargo(
     build_location: &Path,
     rustc_identity: &str,
 ) -> Result<String, String> {
-    let cargo_identity = probe_cargo_identity(cargo, build_location)?;
-    Ok(format!("{rustc_identity}; cargo {cargo_identity}"))
+    let _cargo_identity = probe_cargo_identity(cargo, build_location)?;
+    Ok(format!("{rustc_identity}"))
 }
 
 /// The same axis with the cargo binary named by the caller: production reaches it only through
