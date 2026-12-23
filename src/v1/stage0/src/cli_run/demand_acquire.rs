@@ -1393,9 +1393,9 @@ fn custom_root_census_walk(
             if !acquired.is_derived() {
                 read_set_record_consumed(&rel, &content);
             }
-            let Some(name) = extract_module_path(&content).filter(|declared| {
-                super::source_layout_lookup::module_name_is_wellformed(declared)
-            }) else {
+            let Some(name) = extract_module_path(&content)
+                .map(|declared| declared.trim_end_matches(';').to_string())
+            else {
                 if population == CustomRootPopulation::ClaimSources
                     && path.starts_with(super::claim_root_of(&anchored))
                 {
