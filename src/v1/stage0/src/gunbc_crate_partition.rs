@@ -12,22 +12,11 @@ use self::PartitionR4ValidityVerdict::*;
 use self::ResolvePartitionOutcome::*;
 use self::ResolvePartitionRefusalCause::*;
 use self::Stage0PartitionCrateKind::*;
-use crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance::*;
-use crate::gunbc_rust_emitted_edge::EmittedEdgeTarget::{
-    EmittedCrateRootTarget, EmittedModuleTarget,
-};
-pub use crate::gunbc_rust_emitted_edge::{EmittedEdge, EmittedEdgeProvenance, EmittedEdgeTarget};
-pub use crate::std_algebra::{
-    collection_concat_shape, collection_count_shape, collection_map_shape, list_push, map_lookup,
-};
-use crate::std_decl_ref::DeclField::WholeDeclaration;
+pub use crate::gunbc_rust_emitted_edge::EmittedEdge;
+use crate::std_decl_ref::DeclField::*;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
-pub use crate::std_graph::{
-    build_adjacency_views, graph_has_multi_node_scc, graph_reverse_reachable_members_from_views,
-    graph_strongly_connected_components, CallGraph, CallGraphAdjacencyViews, GraphEdge,
-};
-pub use crate::std_optional::{optional_present, Optional};
-pub use crate::std_types::{brand, Bool, List, NonEmptyStr};
+pub use crate::std_graph::{CallGraph, CallGraphAdjacencyViews};
+pub use crate::std_types::NonEmptyStr;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -49,10 +38,12 @@ pub struct ModuleDagEdge {
 #[serde(tag = "_variant")]
 pub enum PartitionProvenance {
     HandExplicit,
-    PolicyDerived { policy: Rc<DeclarationRef> },
+    PolicyDerived {
+        policy: Rc<crate::std_decl_ref::DeclarationRef>,
+    },
 }
 impl PartitionProvenance {
-    pub fn policy(&self) -> Rc<DeclarationRef> {
+    pub fn policy(&self) -> Rc<crate::std_decl_ref::DeclarationRef> {
         match self {
             PartitionProvenance::HandExplicit => panic!("no policy on unit variant"),
             PartitionProvenance::PolicyDerived { policy: __val, .. } => __val.clone(),
@@ -171,7 +162,7 @@ pub enum EmittedEdgeRefusal {
     EmitterReverseEdge {
         from: ModuleId,
         to: ModuleId,
-        provenance: EmittedEdgeProvenance,
+        provenance: crate::gunbc_rust_emitted_edge::EmittedEdgeProvenance,
     },
     EmittedEdgeEndpointOutsideDag {
         from: String,
@@ -276,11 +267,11 @@ pub fn emitted_target_reach(
             }
             __result
         });
-        let forward_as_reverse = Rc::new(CallGraph {
+        let forward_as_reverse = Rc::new(crate::std_graph::CallGraph {
             edges: Rc::new({
                 let mut __result = Vec::new();
                 for edge in edges.iter().cloned() {
-                    __result.push(Rc::new(GraphEdge {
+                    __result.push(Rc::new(crate::std_graph::GraphEdge {
                         caller: edge.to.clone(),
                         callee: edge.from.clone(),
                     }));
@@ -489,7 +480,7 @@ pub fn resolve_partition_over(
 }
 
 pub fn policy_partition_resolver_ref() -> Rc<DeclarationRef> {
-    Rc::new(DeclarationRef {
+    Rc::new(crate::std_decl_ref::DeclarationRef {
         module_path: "gunbc.crate_partition".to_string(),
         decl_name: "policy_partition_assignment_over".to_string(),
         field: Rc::new(DeclField::WholeDeclaration),
@@ -497,11 +488,11 @@ pub fn policy_partition_resolver_ref() -> Rc<DeclarationRef> {
 }
 
 pub fn partition_call_graph(edges: Rc<Vec<Rc<ModuleDagEdge>>>) -> Rc<CallGraph> {
-    Rc::new(CallGraph {
+    Rc::new(crate::std_graph::CallGraph {
         edges: Rc::new({
             let mut __result = Vec::new();
             for edge in edges.iter().cloned() {
-                __result.push(Rc::new(GraphEdge {
+                __result.push(Rc::new(crate::std_graph::GraphEdge {
                     caller: edge.from.clone(),
                     callee: edge.to.clone(),
                 }));
@@ -749,7 +740,7 @@ pub fn assignment_unit_graph_has_cycle(
                 .iter()
                 .cloned()
             {
-                __result.push(Rc::new(GraphEdge {
+                __result.push(Rc::new(crate::std_graph::GraphEdge {
                     caller: e.from.clone(),
                     callee: e.to.clone(),
                 }));
@@ -779,7 +770,7 @@ pub fn assignment_unit_graph_has_cycle(
                         }
                     },
                 ),
-            Rc::new(CallGraph {
+            Rc::new(crate::std_graph::CallGraph {
                 edges: unit_edges.clone(),
             }),
         )

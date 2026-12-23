@@ -116,7 +116,10 @@ fn base16_decode_any(hex: String) -> std.integer.QualifiedOctets? {
   } else {
     match base16_decode_any_from(hex: hex, i: 0, len: len, acc: []) {
       std.optional.Absent => none
-      std.optional.Present { value: members } => std.optional.Present { value: std.integer.qualified_octets(members: members) }
+      std.optional.Present { value: decoded } => {
+        let members: std.types.List<Int> = decoded
+        std.optional.Present { value: std.integer.qualified_octets(members: members) }
+      }
     }
   }
 }
