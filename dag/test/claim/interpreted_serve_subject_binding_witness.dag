@@ -4,10 +4,11 @@ import gunbc.instruments.interpreted_serve_parity_probe {
   subject_spec, SubjectSpec, interpreted_serve_probe_subject_of,
   interpreted_serve_probe_subject_binding_rows,
   interpreted_serve_probe_bound_subject_paths,
+  interpreted_serve_probe_subject_refusal,
 }
 import gunbc.roadmap.roadmap_serve { roadmap_serve_route_specs, RoadmapServeHandler }
 import extdeps.http.server { ServedRouteSpec }
-import std.algebra { Cons, Empty, length, list_at_optional }
+import std.algebra { Cons, Empty, length, list_at_optional, string_contains }
 import std.optional { Optional, Present, Absent }
 import std.types { String, Bool, Int, List }
 
@@ -44,6 +45,10 @@ fn unmounted_request() -> String {
 
 fn served_body(key: String, subject: String) -> String {
   join(["\"", key, "\": \"", subject, "\""], "")
+}
+
+fn refusal_for(template: String) -> String {
+  interpreted_serve_probe_subject_refusal(template: template)
 }
 
 fn row_of(template: String, path: String) -> String {
@@ -193,4 +198,11 @@ test fn the_row_and_the_bound_paths_are_one_derivation_never_two() -> Bool {
             && path_at(paths: paths, index: 0) == path
       }
   }
+}
+
+test fn a_template_the_reader_has_no_subject_spec_for_refuses_in_words_naming_the_template() -> Bool {
+  let template = unmounted_request()
+  let refusal = refusal_for(template: template)
+  string_contains(s: refusal, pattern: template)
+    && string_contains(s: refusal, pattern: "no subject can be read for ")
 }
