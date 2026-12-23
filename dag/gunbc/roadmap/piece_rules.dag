@@ -1,0 +1,66 @@
+module gunbc.roadmap.piece_rules
+
+
+type Row {
+  id: String
+  state: String
+  needs: std.types.List<String>
+  checks: Int
+  changed: Bool
+}
+
+fn current(expected: String, actual: String, expected_main: String, main: String) -> Bool {
+  expected != "" && expected == actual && expected_main != "" && expected_main == main
+}
+
+fn readable(plan: Bool, log: Bool, prs: Bool) -> Bool { plan && log && prs }
+
+fn reachable(rows: std.types.List<Row>, roots: std.types.List<String>, id: String, budget: Int) -> Bool {
+  if count(roots) == 0 { false } else if any(roots, root => root == id) { true }
+  else if budget <= 0 { false }
+  else {
+    let parents = map(filter(rows, r => any(r.needs, n => n == id)), r => r.id)
+    any(parents, parent => reachable(rows: rows, roots: roots, id: parent, budget: budget - 1))
+  }
+}
+
+fn obstruction(rows: std.types.List<Row>, id: String, limit: Int) -> std.types.List<String> {
+  match filter(rows, r => r.id == id).first() {
+    Absent => [id]
+    Present { value: d } => if d.state == "accepted" { [] }
+    else if limit < 1 || d.changed || (d.state != "finished" && d.state != "judging") { [id] }
+    else {
+      let outside = fold(d.needs, init: [], f: (acc, n) => concat(acc, obstruction(rows: rows, id: n, limit: limit - 1)))
+      if count(outside) == 0 { [] } else { concat([id], outside) }
+    }
+  }
+}
+
+fn blockers(rows: std.types.List<Row>, roots: std.types.List<String>, id: String, limit: Int) -> std.types.List<String> {
+  match filter(rows, r => r.id == id).first() {
+    Absent => ["NotInPlan", id]
+    Present { value: r } => if r.state != "open" && !(r.changed && (r.state == "started" || r.state == "finished" || r.state == "judging")) { ["NotOpen", id] }
+    else if !reachable(rows: rows, roots: roots, id: id, budget: count(rows)) { ["NotActive", id] }
+    else if r.checks == 0 { ["RequirementsUnset", id] }
+    else {
+      let stopped = fold(r.needs, init: [], f: (acc, n) => concat(acc, obstruction(rows: rows, id: n, limit: limit)))
+      if count(stopped) == 0 { [] } else { concat(["DependencyNotReady"], stopped) }
+    }
+  }
+}
+
+fn lease_valid(principal: String, expected_token: String, token: String, now: Int, expires: Int) -> Bool {
+  principal == "acceptor" && expected_token != "" && expected_token == token && now >= 0 && now < expires
+}
+
+fn fixed(saved_name: String, name: String, saved_digest: String, digest: String, supplied_digest: String) -> Bool {
+  saved_name != "" && saved_name == name && saved_digest != "" && saved_digest == digest && digest == supplied_digest
+}
+
+fn acceptable(principal: String, expected_token: String, token: String, now: Int, expires: Int, saved_name: String, name: String, saved_digest: String, digest: String, supplied_digest: String, tests: std.types.List<String>, results: std.types.List<extdeps.languages.json.emit.JsonValue>, on_main: Bool, complete: Bool, red_exists: Bool) -> Bool {
+  lease_valid(principal: principal, expected_token: expected_token, token: token, now: now, expires: expires)
+    && fixed(saved_name: saved_name, name: name, saved_digest: saved_digest, digest: digest, supplied_digest: supplied_digest)
+    && on_main && complete && red_exists && count(tests) > 0 && count(results) == count(tests)
+    && !any(tests, name => name == "" || count(filter(results, t => gunbc.roadmap.piece_history.text(doc: t, key: "name") == name
+      && gunbc.roadmap.piece_history.yes(doc: t, key: "failed_without_change") && gunbc.roadmap.piece_history.yes(doc: t, key: "passed_on_main"))) != 1)
+}

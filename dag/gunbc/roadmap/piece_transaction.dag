@@ -1,0 +1,91 @@
+module gunbc.roadmap.piece_transaction
+
+
+type Response { status: Int, body: String }
+
+fn error(status: Int, reason: String) -> Response {
+  Response { status: status, body: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [gunbc.roadmap.piece_history.string_member(key: "error", value: reason)])) }
+}
+
+fn write_event(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, envelope: gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope) -> Bool {
+  let path = gunbc.roadmap.roadmap_event_carrier.roadmap_event_file_relative(identity: envelope.event.identity, id: envelope.id)
+  let directory = gunbc.roadmap.roadmap_event_carrier.roadmap_event_identity_dir(layout: layout, identity: envelope.event.identity)
+  let made = gunbc.roadmap.roadmap_event_carrier.carrier_exec_program(program: layout.directory_program, workdir: layout.worktree as String, args: ["-d", directory])
+  if !gunbc.roadmap.roadmap_event_carrier.carrier_exec_succeeded(e: made) { false }
+  else {
+    let result = extdeps.filesystem.filesystem_io.Filesystem.Write(path: join([layout.worktree as String, "/", path], ""), content: gunbc.roadmap.roadmap_event_log.roadmap_event_wire_text(env: envelope))
+    result.success
+  }
+}
+
+fn command(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, args: std.types.List<String>) -> Bool {
+  gunbc.roadmap.roadmap_event_carrier.carrier_exec_succeeded(e: gunbc.roadmap.roadmap_event_carrier.carrier_exec(layout: layout, workdir: layout.worktree as String, args: args))
+}
+
+fn publish(ctx: gunbc.roadmap.piece_recorder.Context, events: std.types.List<gunbc.roadmap.roadmap_event_log.RoadmapEventEnvelope>, token: String, baseline: extdeps.languages.json.emit.JsonValue) -> Response {
+  let layout = ctx.layout
+  let snapshot = ctx.snapshot
+  if count(events) == 0 || any(events, e => !write_event(layout: layout, envelope: e)) { error(status: 503, reason: "event staging failed") }
+  else if !command(layout: layout, args: ["add", "--", gunbc.roadmap.roadmap_event_carrier.roadmap_events_dir_segment])
+    || !command(layout: layout, args: extdeps.git.shape_git_commit_message_args(message: "Record automatic piece transition")) {
+    error(status: 503, reason: "cannot commit event batch")
+  } else {
+    match gunbc.roadmap.piece_store.inventory(layout: layout, baseline: baseline) {
+      gunbc.roadmap.piece_store.ListingFailed { reason } => error(status: 503, reason: reason)
+      gunbc.roadmap.piece_store.Listed { pulls } => {
+        let before = extdeps.languages.json.emit.serialize_json_array(elements: map(snapshot.pulls, pr => gunbc.roadmap.piece_snapshot.pull_json(pr: pr)))
+        let after = extdeps.languages.json.emit.serialize_json_array(elements: map(pulls, pr => gunbc.roadmap.piece_snapshot.pull_json(pr: pr)))
+        if before != after || gunbc.roadmap.piece_store.main_tip(layout: layout) != snapshot.main { error(status: 409, reason: "PR inventory or main changed") }
+        else if !command(layout: layout, args: ["push", "-q", concat("--force-with-lease=refs/heads/roadmap-events:", snapshot.head), layout.remote, "HEAD:refs/heads/roadmap-events"]) { error(status: 409, reason: "conditional publication failed, refresh log") }
+        else { Response { status: 200, body: extdeps.languages.json.emit.serialize_json(v: extdeps.languages.json.emit.json_object(members: [
+          extdeps.languages.json.emit.json_kv(key: "ok", value: extdeps.languages.json.emit.json_bool(b: true)), gunbc.roadmap.piece_history.string_member(key: "token", value: token)
+        ])) } }
+      }
+    }
+  }
+}
+
+fn in_snapshot(layout: gunbc.roadmap.roadmap_event_carrier.RoadmapEventCarrierLayout, baseline: extdeps.languages.json.emit.JsonValue, request: extdeps.languages.json.emit.JsonValue?, probe_store: String, revision: std.types.CommitSha, principal: String) -> Response {
+  match gunbc.roadmap.piece_store.load(layout: layout, baseline: baseline) {
+    gunbc.roadmap.piece_snapshot.Unavailable { reason } => error(status: 503, reason: reason)
+    gunbc.roadmap.piece_snapshot.Loaded { snapshot } => if !command(layout: layout, args: ["diff", "--quiet", revision as String, snapshot.main, "--", "dag/gunbc/planning"]) { error(status: 503, reason: "plan revision unavailable or stale") } else { match request {
+      Absent => Response { status: 200, body: extdeps.languages.json.emit.serialize_json(v: gunbc.roadmap.piece_snapshot.document(snapshot: snapshot)) }
+      Present { value: event } => match extdeps.clock.clock_unix_millis_read() {
+        extdeps.clock.ClockUnixMillisRefused { detail } => error(status: 503, reason: detail)
+        extdeps.clock.ClockUnixMillisObserved { millis } => match gunbc.clock_read.clock_now_probed_at() {
+          Absent => error(status: 503, reason: "clock unavailable")
+          Present { value: at } => {
+            let day = gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_date_from_epoch_secs(secs: extdeps.clock.epoch_secs_of_millis(millis: millis))
+            let ctx = gunbc.roadmap.piece_recorder.Context { layout: layout, snapshot: snapshot, request: event, principal: principal, now: millis as Int, at: at as String,
+              day: gunbc.roadmap.roadmap_operator_acceptance.roadmap_operator_render_civil_date(date: day), probe_store: probe_store }
+            match gunbc.roadmap.piece_recorder.record(ctx: ctx) {
+              gunbc.roadmap.piece_recorder.Refuse { reason } => error(status: 409, reason: reason)
+              gunbc.roadmap.piece_recorder.Append { events, token } => publish(ctx: ctx, events: events, token: token, baseline: baseline)
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+}
+
+fn execute(instance: gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance, request: extdeps.languages.json.emit.JsonValue?, revision: std.types.CommitSha, principal: String) -> Response {
+  let path = concat(instance.instance_root as String, "/piece-cutover.json")
+  let contents = extdeps.filesystem.filesystem_io.Filesystem.Read(path: path)
+  if !contents.success { error(status: 503, reason: "cutover inventory unreadable") }
+  else { match extdeps.languages.json.parse.parse_json_document(s: contents.content) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: _ } => error(status: 503, reason: "invalid cutover inventory")
+    extdeps.languages.json.parse.JsonDocumentParsed { value: baseline } => match gunbc.roadmap.roadmap_event_carrier.roadmap_event_private_snapshot(layout: gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance(instance: instance)) {
+      gunbc.roadmap.roadmap_event_carrier.CarrierSnapshotRefused { reason } => error(status: 503, reason: reason)
+      gunbc.roadmap.roadmap_event_carrier.CarrierSnapshotReady { layout } => {
+        let result = in_snapshot(layout: layout, baseline: baseline, request: request, probe_store: concat(instance.instance_root as String, "/piece-probes.git"), revision: revision, principal: principal)
+        match gunbc.roadmap.roadmap_event_carrier.carrier_snapshot_close_failure(close: gunbc.roadmap.roadmap_event_carrier.roadmap_event_snapshot_close(layout: layout)) {
+          Present { value: why } => error(status: 503, reason: why)
+          Absent => result
+        }
+      }
+    }
+  } }
+}

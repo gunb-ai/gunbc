@@ -1,0 +1,48 @@
+module test.claim.roadmap.roadmap_acceptance_review_witness
+
+
+fn evidence(digest: String, red: Bool, on_main: Bool, expires: Int, principal: String) -> Bool {
+  let test = extdeps.languages.json.emit.json_object(members: [
+    gunbc.roadmap.piece_history.string_member(key: "name", value: "proof"),
+    extdeps.languages.json.emit.json_kv(key: "failed_without_change", value: extdeps.languages.json.emit.json_bool(b: red)),
+    extdeps.languages.json.emit.json_kv(key: "passed_on_main", value: extdeps.languages.json.emit.json_bool(b: true)),
+  ])
+  gunbc.roadmap.piece_rules.acceptable(principal: principal, expected_token: "lease", token: "lease", now: 12, expires: expires, saved_name: "work", name: "work", saved_digest: "fixed", digest: digest, supplied_digest: "fixed", tests: ["proof"], results: [test], on_main: on_main, complete: true, red_exists: true)
+}
+
+test fn a_changed_digest_refuses_acceptance() -> Bool {
+  !evidence(digest: "changed", red: true, on_main: true, expires: 13, principal: "acceptor")
+}
+
+test fn no_failed_control_refuses_acceptance() -> Bool {
+  !evidence(digest: "fixed", red: false, on_main: true, expires: 13, principal: "acceptor")
+}
+
+test fn passing_off_main_refuses_acceptance() -> Bool {
+  !evidence(digest: "fixed", red: true, on_main: false, expires: 13, principal: "acceptor")
+}
+
+test fn expiry_is_exclusive() -> Bool {
+  !evidence(digest: "fixed", red: true, on_main: true, expires: 12, principal: "acceptor")
+}
+
+test fn session_roles_cannot_judge() -> Bool {
+  !any(["manager", "planner", "worker"], role => evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: role))
+}
+
+test fn rejection_reopens_then_new_evidence_can_pass() -> Bool {
+  let h = gunbc.roadmap.piece_history.transition(h: gunbc.roadmap.piece_history.empty(state: "judging"), action: "piece_rejected", body: extdeps.languages.json.emit.JsonNull)
+  h.state == "started" && evidence(digest: "fixed", red: true, on_main: true, expires: 13, principal: "acceptor")
+}
+
+test fn every_source_is_required() -> Bool {
+  !gunbc.roadmap.piece_rules.readable(plan: false, log: true, prs: true)
+    && !gunbc.roadmap.piece_rules.readable(plan: true, log: false, prs: true)
+    && !gunbc.roadmap.piece_rules.readable(plan: true, log: true, prs: false)
+}
+
+test fn a_prior_acceptance_remains_accepted() -> Bool {
+  let e = test.claim.roadmap.roadmap_claim_balance_witness.cb_acceptance(identity: gunbc.planning.piece.minted(s: "rn_EQ541PUU87YG6UNNKICF57IXK4"), parent: none, at: "2026-12-10T10:00:00Z")
+  let h = gunbc.roadmap.piece_history.history(events: [e])
+  h.state == "accepted"
+}
