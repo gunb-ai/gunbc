@@ -415,16 +415,16 @@ type RedfishHttpErrorStatus = Int where range(min: 400, max: 599)
 
 type RedfishAccountServiceLockoutServed sole_constructor {
   account_lockout_threshold: RedfishAccountServicePropertyCount
-  account_lockout_duration: Optional<RedfishAccountServicePropertyCount>
-  account_lockout_counter_reset_after: Optional<std.nat.Nat>
-  account_lockout_counter_reset_enabled: Optional<Bool>
+  account_lockout_duration: std.optional.Optional<RedfishAccountServicePropertyCount>
+  account_lockout_counter_reset_after: std.optional.Optional<std.nat.Nat>
+  account_lockout_counter_reset_enabled: std.optional.Optional<Bool>
 }
 
 type RedfishAccountLockoutThresholdReading
   = AccountIsNeverLockedByServedThreshold
   | AccountLocksAfter { failed_attempts: Int where range(min: 1, max: 4294967295) }
 
-fn redfish_account_lockout_counter_reset_window(served: RedfishAccountServiceLockoutServed) -> Optional<std.measure.Second> {
+fn redfish_account_lockout_counter_reset_window(served: RedfishAccountServiceLockoutServed) -> std.optional.Optional<std.measure.Second> {
   match served.account_lockout_counter_reset_after {
     std.optional.Present { value: secs } => std.optional.Present { value: std.measure.second(count: secs) }
     std.optional.Absent => std.optional.Absent {  }
@@ -437,9 +437,9 @@ type RedfishAccountServiceLockoutServedVerdict
 
 fn redfish_account_service_lockout_served(
   account_lockout_threshold: RedfishAccountServicePropertyCount,
-  account_lockout_duration: Optional<RedfishAccountServicePropertyCount>,
-  account_lockout_counter_reset_after: Optional<std.nat.Nat>,
-  account_lockout_counter_reset_enabled: Optional<Bool>,
+  account_lockout_duration: std.optional.Optional<RedfishAccountServicePropertyCount>,
+  account_lockout_counter_reset_after: std.optional.Optional<std.nat.Nat>,
+  account_lockout_counter_reset_enabled: std.optional.Optional<Bool>,
 ) -> RedfishAccountServiceLockoutServedVerdict {
   match account_lockout_counter_reset_after {
     std.optional.Present { value: secs } =>
