@@ -99,13 +99,25 @@ fn argument_literal_key(arg: v1.std.core.Node, source_indices: Map<String, v1.st
   }
 }
 
+fn binding_is_local_value(kind: v1.std.core.VarBindingKind?) -> Bool {
+  match kind {
+    Present { value: k } => match k {
+      v1.std.core.LocalValueBinding => true
+      v1.std.core.MatchBoundBinding => true
+      _ => false
+    }
+    Absent => false
+  }
+}
+
 fn argument_key(arg: v1.std.core.Node, walk: DirectCallWalk, source_indices: Map<String, v1.std.core.NewlineIndex>) -> ArgumentKey {
   match arg.expr_data {
-    v1.std.core.ExprVar { binding_kind: Present { value: v1.std.core.LocalValueBinding } } =>
-      ArgumentKeyed { text: argument_binder_key(walk: walk, name: v1.std.core.authored_name_at(source_indices: source_indices, node: arg)) }
-    v1.std.core.ExprVar { binding_kind: Present { value: v1.std.core.MatchBoundBinding } } =>
-      ArgumentKeyed { text: argument_binder_key(walk: walk, name: v1.std.core.authored_name_at(source_indices: source_indices, node: arg)) }
-    v1.std.core.ExprVar { binding_kind: _ } => ArgumentUnkeyed { cause: "an argument names something other than a local value" }
+    v1.std.core.ExprVar { binding_kind: kind } =>
+      if binding_is_local_value(kind: kind) {
+        ArgumentKeyed { text: argument_binder_key(walk: walk, name: v1.std.core.authored_name_at(source_indices: source_indices, node: arg)) }
+      } else {
+        ArgumentUnkeyed { cause: "an argument names something other than a local value" }
+      }
     v1.std.core.ExprFieldAccess { summary: _ } =>
       match argument_key(arg: v1.std.core.field_access_base(texpr: arg), walk: walk, source_indices: source_indices) {
         ArgumentKeyed { text: base } => ArgumentKeyed { text: concat("f", base, demand_key_segment(s: v1.std.core.authored_name_at(source_indices: source_indices, node: arg))) }

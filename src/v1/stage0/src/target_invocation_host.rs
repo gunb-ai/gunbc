@@ -438,6 +438,7 @@ fn run_producer(producer: TargetProducer, label: &str) -> InvocationOutcome {
             &crate::gunbc_stage0_stage0_cargo_manifest::stage0_package_root(),
         ),
         TargetProducer::CardinalityRealization => run_cardinality_realization(),
+        TargetProducer::RepeatedDirectCallReport => run_repeated_direct_call_report(),
         TargetProducer::SelfHostBehavioralEquivalence => run_cli_wire_census(
             "self-host-behavioral-equivalence",
             "dag/gunbc/instruments/self_host_behavioral_equivalence_take.dag",
@@ -828,6 +829,84 @@ fn native_claim_child_deadline_from_binding(
         other => Err(ungrounded(format!(
             "native_claim_child_deadline_count expected a positive Int, got {other:?}"
         ))),
+    }
+}
+
+/// Judge every module under the declared roots once and print each finding. A module is `judged`,
+/// `blocked` (its own closure does not compile) or `unattempted`; the observation holds only when
+/// none is unattempted.
+fn run_repeated_direct_call_report() -> InvocationOutcome {
+    use crate::v1_interpreter::RepeatedDirectCallFinding as Finding;
+    const LABEL: &str = "repeated-direct-call-report";
+    let refused = |message: String| InvocationOutcome {
+        termination: InvocationTermination::InvocationRefused,
+        message: format!("{LABEL}: refused: {message}"),
+    };
+    if let Err(e) = std::env::set_current_dir(cli_run::workspace_root()) {
+        return refused(format!("could not anchor at the workspace root: {e}"));
+    }
+    let roots = crate::instrument_registry_generated::repeated_direct_call_report_source_roots();
+    let subject = match cli_run::repeated_direct_call_subject(&roots) {
+        Ok(subject) => subject,
+        Err(e) => return refused(e),
+    };
+    let (mut same_region, mut some_paths, mut undecided) = (0usize, 0usize, 0usize);
+    let coverage = cli_run::judge_each_module_once(&roots, &subject, &mut |ctx, admit| {
+        for finding in crate::v1_interpreter::repeated_direct_call_findings(ctx, admit) {
+            match finding {
+                Finding::Repeated {
+                    callee,
+                    first,
+                    again,
+                    same_region: true,
+                } => {
+                    same_region += 1;
+                    println!("REPEATED\t{callee}\t{again}\t{first}");
+                }
+                Finding::Repeated {
+                    callee,
+                    first,
+                    again,
+                    same_region: false,
+                } => {
+                    some_paths += 1;
+                    println!("REPEATED-ON-SOME-PATHS\t{callee}\t{again}\t{first}");
+                }
+                Finding::Undecided {
+                    callee,
+                    site,
+                    cause,
+                } => {
+                    undecided += 1;
+                    println!("UNDECIDED\t{callee}\t{site}\t{cause}");
+                }
+            }
+        }
+    });
+    let coverage = match coverage {
+        Ok(coverage) => coverage,
+        Err(e) => return refused(e),
+    };
+    for (file, cause) in coverage.blocked.iter() {
+        println!("BLOCKED\t{file}\t{cause}");
+    }
+    for file in coverage.unattempted.iter() {
+        println!("UNATTEMPTED\t{file}");
+    }
+    InvocationOutcome {
+        termination: if coverage.unattempted.is_empty() {
+            InvocationTermination::InvocationObservationHeld
+        } else {
+            InvocationTermination::InvocationSubjectUnreached
+        },
+        message: format!(
+            "{LABEL}: subject={} judged={} blocked={} unattempted={} repeated={same_region} \
+             repeated_on_some_paths={some_paths} undecided={undecided}",
+            subject.len(),
+            coverage.judged,
+            coverage.blocked.len(),
+            coverage.unattempted.len(),
+        ),
     }
 }
 
@@ -7745,6 +7824,7 @@ mod registry_rows_identity_tests {
             | TargetProducer::SelfHostBehavioralEquivalence
             | TargetProducer::SelfHostFrontier
             | TargetProducer::CardinalityRealization
+            | TargetProducer::RepeatedDirectCallReport
             | TargetProducer::DeclaredOperation { .. } => (None, None, None),
         };
         (format!("{kind}Producer"), entry, function, fixture)

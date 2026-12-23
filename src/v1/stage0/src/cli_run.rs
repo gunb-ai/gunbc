@@ -129,6 +129,7 @@ mod entry_resolve;
 pub mod pre_entry_phase;
 pub use entry_resolve::resolve_virtual_entry_compile_closure;
 pub(crate) use entry_resolve::*;
+pub use entry_resolve::{judge_each_module_once, repeated_direct_call_subject, ModuleCoverage};
 
 pub use entry_resolve::{
     process_shared_index_or_refuse, resolve_entry_graph, resolve_entry_with_index,

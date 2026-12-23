@@ -26639,34 +26639,6 @@ pub fn provenance_callee_sig(
     }
 }
 
-pub fn descent_pattern_bound_names(pattern: Rc<MatchPattern>) -> Rc<Vec<String>> {
-    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
-        match (*pattern.clone()).clone() {
-            crate::v1_std_core::MatchPattern::Bind {
-                declaration: declaration,
-                ..
-            } => Rc::new(vec![declaration.name.clone()]),
-            crate::v1_std_core::MatchPattern::VariantPattern {
-                field_bindings: bindings,
-                ..
-            } => Rc::new({
-                let mut __result = Vec::new();
-                for fb in bindings.iter().cloned() {
-                    __result.extend(
-                        (*descent_pattern_bound_names(crate::v1_std_core::field_binding_pattern(
-                            fb.clone(),
-                        )))
-                        .iter()
-                        .cloned(),
-                    );
-                }
-                __result
-            }),
-            _ => Rc::new(vec![]),
-        }
-    })
-}
-
 pub fn descent_ctx_shadowing_names(
     ctx: Rc<DescentContext>,
     names: Rc<Vec<String>>,
@@ -27106,7 +27078,7 @@ match matching.clone() {
                     ctx.clone()
                 },
 };
-let annotated_body = annotate_descent(crate::v1_std_core::arm_body(arm_node.clone()), descent_ctx_shadowing_names(arm_ctx.clone(), descent_pattern_bound_names(crate::v1_std_core::arm_pattern(arm_node.clone()))));
+let annotated_body = annotate_descent(crate::v1_std_core::arm_body(arm_node.clone()), descent_ctx_shadowing_names(arm_ctx.clone(), crate::v1_std_core::pattern_bound_names(crate::v1_std_core::arm_pattern(arm_node.clone()))));
 crate::v1_std_core::make_arm_node(arm_node.occurrence_identity.clone(), crate::v1_std_core::arm_pattern(arm_node.clone()), crate::v1_std_core::arm_guard(arm_node.clone()), annotated_body.clone(), arm_node.span.clone())
 });
                     }

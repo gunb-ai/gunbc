@@ -2872,6 +2872,32 @@ pub fn arm_pattern(n: Rc<Node>) -> Rc<MatchPattern> {
     }
 }
 
+pub fn pattern_bound_names(pattern: Rc<MatchPattern>) -> Rc<Vec<String>> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        match (*pattern.clone()).clone() {
+            crate::v1_std_core::MatchPattern::Bind {
+                declaration: declaration,
+                ..
+            } => Rc::new(vec![declaration.name.clone()]),
+            crate::v1_std_core::MatchPattern::VariantPattern {
+                field_bindings: bindings,
+                ..
+            } => Rc::new({
+                let mut __result = Vec::new();
+                for fb in bindings.iter().cloned() {
+                    __result.extend(
+                        (*pattern_bound_names(field_binding_pattern(fb.clone())))
+                            .iter()
+                            .cloned(),
+                    );
+                }
+                __result
+            }),
+            _ => Rc::new(vec![]),
+        }
+    })
+}
+
 pub fn arm_guard(n: Rc<Node>) -> Option<Rc<Node>> {
     if ((n.children.clone().len() as i64) == 2) {
         n.children.clone().first().cloned()

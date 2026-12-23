@@ -2195,6 +2195,90 @@ pub fn whole_tree_strict_sources(
     })
 }
 
+/// What `judge_each_module_once` reached: `blocked` names a module whose own closure refuses, with
+/// the first line of the refusal; `unattempted` names one the run stopped before.
+pub struct ModuleCoverage {
+    pub judged: usize,
+    pub blocked: Vec<(String, String)>,
+    pub unattempted: Vec<String>,
+}
+
+/// The `.dag` files under `roots`, less the ones the floor declares deliberately unresolvable.
+pub fn repeated_direct_call_subject(roots: &[String]) -> Result<Vec<String>, String> {
+    let excluded = floor_prepared_subject_exclusions()?;
+    let index = try_process_shared_index(roots)?;
+    let mut files: Vec<String> = index
+        .source_files
+        .values()
+        .map(|s| workspace_relative_repo_path(&s.path))
+        .filter(|f| !excluded.iter().any(|x| f.contains(x.as_str())))
+        .collect();
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
+/// Resolve each of `subject` that no earlier closure already covered, and hand `judge` the context
+/// with the modules it has not seen. Typed modules are shared through the index, so a module is
+/// typechecked once however many closures hold it.
+pub fn judge_each_module_once(
+    roots: &[String],
+    subject: &[String],
+    judge: &mut dyn FnMut(&InterpContext, &dyn Fn(&str) -> bool),
+) -> Result<ModuleCoverage, String> {
+    let index = try_process_shared_index(roots)?;
+    let wanted: HashSet<&str> = subject.iter().map(String::as_str).collect();
+    let mut judged: HashSet<String> = HashSet::new();
+    let mut blocked = Vec::new();
+    for file in subject {
+        if judged.contains(file) {
+            continue;
+        }
+        let resolved = load_sources_for_entry_with_pool(&index, file)
+            .map_err(ResolveFailure::from)
+            .and_then(|sources| {
+                resolved_graph_from_sources_with_index(
+                    &index,
+                    sources,
+                    ResolvedGraphMemoShare::Ephemeral,
+                )
+            });
+        index.entry_closure_sources.borrow_mut().clear();
+        let (graph, source_indices, _) = match resolved {
+            Ok(resolved) => resolved,
+            Err(failure) => {
+                let message = failure.into_message();
+                blocked.push((
+                    file.clone(),
+                    message.lines().next().unwrap_or_default().to_string(),
+                ));
+                continue;
+            }
+        };
+        let fresh: HashSet<String> = graph
+            .modules
+            .iter()
+            .map(|m| workspace_relative_repo_path(&m.module.span.file))
+            .filter(|f| wanted.contains(f.as_str()) && !judged.contains(f))
+            .collect();
+        let ctx = InterpContext::new(&graph, source_indices, ExecutionMode::Hermetic);
+        judge(&ctx, &|f| fresh.contains(&workspace_relative_repo_path(f)));
+        judged.extend(fresh);
+        eprintln!(
+            "[judge-each-module-once] judged={} blocked={} of={}",
+            judged.len(),
+            blocked.len(),
+            subject.len()
+        );
+    }
+    blocked.retain(|(file, _)| !judged.contains(file));
+    Ok(ModuleCoverage {
+        judged: judged.len(),
+        blocked,
+        unattempted: Vec::new(),
+    })
+}
+
 pub(crate) fn resolve_entry_file_under_roots(
     source_roots: &[String],
     entry: &str,
