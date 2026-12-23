@@ -35,15 +35,13 @@
 
 use crate::native_product_wire_generated::{
     NATIVE_PRODUCT_COMMITTED_MARKER, NATIVE_PRODUCT_EXECUTABLE_NAME, NATIVE_PRODUCT_KEY_VARIABLE,
-    NATIVE_PRODUCT_MANIFEST_NAME, NATIVE_PRODUCT_PUBLICATION_EVENT,
+    NATIVE_PRODUCT_LOCAL_EMISSION_NAME, NATIVE_PRODUCT_MANIFEST_NAME,
+    NATIVE_PRODUCT_PUBLICATION_EVENT, NATIVE_PRODUCT_RECEIPT_NAME,
     NATIVE_PRODUCT_RESTORE_ENTRY_PATH, NATIVE_PRODUCT_RESTORE_FUNCTION,
     NATIVE_PRODUCT_ROOT_VARIABLE, NATIVE_PRODUCT_STORE_DIRECTORY_NAME,
 };
 use sha2::Digest;
 use std::path::{Path, PathBuf};
-
-const LOCAL_EMISSION: &str = "emission.json";
-const RECEIPT: &str = "receipt.jsonl";
 
 /// The axes in declared order, each already a SHA-256 hex digest of its own preimage.
 #[derive(Debug, Clone)]
@@ -461,7 +459,7 @@ pub(super) fn probe_entry(
         {
             continue;
         }
-        let emission_path = candidate.path().join(LOCAL_EMISSION);
+        let emission_path = candidate.path().join(NATIVE_PRODUCT_LOCAL_EMISSION_NAME);
         if !emission_path.symlink_metadata().is_ok_and(|m| m.is_file()) {
             continue;
         }
@@ -723,19 +721,10 @@ pub(super) fn record_outcome(
     if let Ok(mut f) = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(root.join(RECEIPT))
+        .open(root.join(NATIVE_PRODUCT_RECEIPT_NAME))
     {
         let _ = writeln!(f, "{line}");
     }
-}
-
-pub(super) fn event_may_publish(event: Option<&str>) -> bool {
-    event == Some(NATIVE_PRODUCT_PUBLICATION_EVENT)
-}
-
-/// Publication is admitted only for a protected writer whose red+restore COMPLETED.
-pub(super) fn publication_admitted(red_completed: bool, event: Option<&str>) -> bool {
-    red_completed && event_may_publish(event)
 }
 
 /// Commit atomically: write a private sibling, rename into place. An existing entry is left as it
@@ -768,8 +757,11 @@ pub(super) fn commit(
         std::fs::copy(executable, staging.join(NATIVE_PRODUCT_EXECUTABLE_NAME))
             .map_err(|e| format!("copying executable: {e}"))?;
         if let Some(inputs) = &manifest.inputs {
-            std::fs::write(staging.join(LOCAL_EMISSION), &inputs.emission)
-                .map_err(|e| format!("writing local emission: {e}"))?;
+            std::fs::write(
+                staging.join(NATIVE_PRODUCT_LOCAL_EMISSION_NAME),
+                &inputs.emission,
+            )
+            .map_err(|e| format!("writing local emission: {e}"))?;
         }
         let text = serde_json::to_string_pretty(manifest)
             .map_err(|e| format!("serializing manifest: {e}"))?;
@@ -827,6 +819,8 @@ pub(super) fn serve_workspace_verification(
 
 #[cfg(test)]
 mod tests {
+    use crate::native_product_wire_generated::native_product_publication_admitted;
+
     use super::*;
 
     fn serve_manifest(closure: &str) -> Manifest {
@@ -1076,17 +1070,23 @@ mod tests {
     // Deleting the publish rule makes this red: a skipped red or a pull-request run never publishes.
     #[test]
     fn only_a_completed_red_on_the_merge_queue_publishes() {
-        assert!(publication_admitted(
+        assert!(native_product_publication_admitted(
             true,
             Some(NATIVE_PRODUCT_PUBLICATION_EVENT)
         ));
-        assert!(!publication_admitted(
+        assert!(!native_product_publication_admitted(
             false,
             Some(NATIVE_PRODUCT_PUBLICATION_EVENT)
         ));
-        assert!(!publication_admitted(true, Some("pull_request")));
-        assert!(!publication_admitted(true, Some("workflow_dispatch")));
-        assert!(!publication_admitted(true, None));
+        assert!(!native_product_publication_admitted(
+            true,
+            Some("pull_request")
+        ));
+        assert!(!native_product_publication_admitted(
+            true,
+            Some("workflow_dispatch")
+        ));
+        assert!(!native_product_publication_admitted(true, None));
     }
 
     // An entry whose manifest does not record the red is refused rather than served.
@@ -1416,12 +1416,12 @@ mod tests {
                 "different workspace bytes in {path}"
             );
         }
-        let saved = std::fs::read(product.join(LOCAL_EMISSION)).unwrap();
-        std::fs::remove_file(product.join(LOCAL_EMISSION)).unwrap();
+        let saved = std::fs::read(product.join(NATIVE_PRODUCT_LOCAL_EMISSION_NAME)).unwrap();
+        std::fs::remove_file(product.join(NATIVE_PRODUCT_LOCAL_EMISSION_NAME)).unwrap();
         assert!(probe().is_none());
-        std::fs::write(product.join(LOCAL_EMISSION), b"{}").unwrap();
+        std::fs::write(product.join(NATIVE_PRODUCT_LOCAL_EMISSION_NAME), b"{}").unwrap();
         assert!(probe().is_none());
-        std::fs::write(product.join(LOCAL_EMISSION), saved).unwrap();
+        std::fs::write(product.join(NATIVE_PRODUCT_LOCAL_EMISSION_NAME), saved).unwrap();
         assert!(probe_entry(&store, &workspace, &roots, "another.dag").is_none());
         assert!(probe_entry(&store, &workspace, &[], entry).is_none());
         std::fs::write(fixture.join("unrelated.txt"), "still current").unwrap();
@@ -1603,7 +1603,7 @@ mod tests {
         };
         assert_eq!(cause, "auth");
         record_outcome(&store, "e", &k, "miss", Some(cause), None);
-        let text = std::fs::read_to_string(root.join(RECEIPT)).unwrap();
+        let text = std::fs::read_to_string(root.join(NATIVE_PRODUCT_RECEIPT_NAME)).unwrap();
         assert_eq!(text.lines().count(), 1);
         assert!(text.contains("\"cause\":\"auth\"") && text.contains("\"outcome\":\"miss\""));
     }

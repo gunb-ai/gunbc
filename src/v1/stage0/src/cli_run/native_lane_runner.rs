@@ -54,7 +54,9 @@ use std::process::Command;
 // The restored executable is written with `std::fs::write` (0644) and then made executable; the mode is
 // set via `Permissions::from_mode`, which the unix `PermissionsExt` trait provides. The seed compiler is a
 // unix program (this module already uses `std::os::unix` elsewhere).
-use crate::native_product_wire_generated::NATIVE_PRODUCT_EVENT_VARIABLE;
+use crate::native_product_wire_generated::{
+    NATIVE_PRODUCT_EVENT_VARIABLE, NATIVE_PRODUCT_RECEIPT_NAME,
+};
 use std::os::unix::fs::PermissionsExt;
 
 /// THE FAULT-EXPERIMENT INPUT, joined to `gunbc.emitted_subject_build_gate`
@@ -907,7 +909,7 @@ fn prepare_emitted_compiler_for_entry(
         let resolve =
             || super::emission::prepare(&request, super::IndexResidency::SharedProcessPool);
         let (prepared, reads) = if store.is_some()
-            && super::native_product_cache::event_may_publish(
+            && crate::native_product_wire_generated::native_product_event_may_publish(
                 std::env::var(NATIVE_PRODUCT_EVENT_VARIABLE).ok().as_deref(),
             ) {
             let (result, reads) = super::demand_acquire::with_read_facts(resolve);
@@ -1453,7 +1455,7 @@ fn prepare_emitted_compiler_for_entry(
 
     // Publication needs a protected writer AND a completed red+restore: a skipped experiment or a
     // pull-request miss builds and runs its controls but never publishes evidence it did not earn.
-    let publish = super::native_product_cache::publication_admitted(
+    let publish = crate::native_product_wire_generated::native_product_publication_admitted(
         red_completed,
         std::env::var(NATIVE_PRODUCT_EVENT_VARIABLE).ok().as_deref(),
     );
@@ -7113,9 +7115,9 @@ mod native_served_fixture {
         let mut lines = Vec::new();
         for path in root
             .parent()
-            .map(|p| p.join("receipt.jsonl"))
+            .map(|p| p.join(NATIVE_PRODUCT_RECEIPT_NAME))
             .into_iter()
-            .chain(std::iter::once(root.join("receipt.jsonl")))
+            .chain(std::iter::once(root.join(NATIVE_PRODUCT_RECEIPT_NAME)))
         {
             if let Ok(text) = std::fs::read_to_string(&path) {
                 lines.extend(text.lines().map(|line| line.to_string()));

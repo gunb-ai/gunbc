@@ -122,9 +122,11 @@ test fn the_seed_reads_the_publication_words_from_the_projection() -> Bool {
   let lane = file_source(path: lane_runner_source_path())
   string_contains(s: lane, pattern: "native_product_wire_generated::native_product_event_may_publish(")
     && string_contains(s: lane, pattern: "native_product_wire_generated::native_product_publication_admitted(")
-    && string_contains(s: cache, pattern: "native_product_wire_generated::native_product_publication_admitted(")
+    && string_contains(s: cache, pattern: "native_product_wire_generated::native_product_publication_admitted")
     && !string_contains(s: cache, pattern: "fn event_may_publish")
     && !string_contains(s: cache, pattern: "fn publication_admitted")
+    && !string_contains(s: cache, pattern: "fn native_product_event_may_publish")
+    && !string_contains(s: cache, pattern: "fn native_product_publication_admitted")
     && !string_contains(s: cache, pattern: "merge_group")
 }
 
@@ -135,7 +137,7 @@ test fn the_projection_holds_the_publication_decision() -> Bool {
     pattern: "pub(crate) fn native_product_event_may_publish(event: Option<&str>) -> bool {\n    event == Some(NATIVE_PRODUCT_PUBLICATION_EVENT)\n}\n")
     && string_contains(
       s: rendering,
-      pattern: "pub(crate) fn native_product_publication_admitted(\n    red_completed: bool,\n    event: Option<&str>,\n) -> bool {\n    red_completed && native_product_event_may_publish(event)\n}\n")
+      pattern: "/// Publication is admitted only for a protected writer whose red+restore COMPLETED.\npub(crate) fn native_product_publication_admitted(\n    red_completed: bool,\n    event: Option<&str>,\n) -> bool {\n    red_completed && native_product_event_may_publish(event)\n}\n")
 }
 
 test fn the_seed_has_no_hand_spelling_of_a_publication_word() -> Bool {
