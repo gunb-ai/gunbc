@@ -297,20 +297,6 @@ fn corpus_admission() -> v2.compiler.name_resolve.Admission {
   }
 }
 
-fn corpus_target_model() -> v2.std.compilers.target_model.TargetModel {
-  let base = v2.extdeps.languages.rust.rust_target_model()
-  v2.std.compilers.target_model.TargetModel {
-    primitive_realizations: base.primitive_realizations,
-    produced_decl_support: base.produced_decl_support,
-    bundle: base.bundle,
-    lex: base.lex,
-    binding_spellings: corpus_binding_spellings(),
-    token_class_emit_transforms: base.token_class_emit_transforms,
-    authority_source_text: base.authority_source_text,
-    runtime_row: base.runtime_row
-  }
-}
-
 fn corpus_binding_spellings() -> std.types.Map<v2.std.node.Symbol, String> {
   let m1 = std.algebra.map_insert(
     v2.extdeps.languages.rust.rust_binding_spellings(),
@@ -370,22 +356,4 @@ fn corpus_target_model_with(
     authority_source_text: base.authority_source_text,
     runtime_row: base.runtime_row
   }
-}
-
-fn corpus_probe_print(outcome: v2.std.diagnostic.Outcome<v2.compiler.self_host.candidate_generation.RustEmissionCandidate>) -> Void {
-  match outcome {
-    v2.std.diagnostic.Accepted { value: candidate, diagnostics: _ } => {
-      std.text.print_line(line: "PREFIX_NOT_CORPUS_EMITTED:")
-      std.text.print_line(line: candidate.source.carried)
-    }
-    v2.std.diagnostic.Rejected { diagnostics: d } => {
-      std.text.print_line(line: "PREFIX_NOT_CORPUS_REFUSED:")
-      std.text.print_line(line: v2.std.diagnostic.diagnostics_fatal(d: d).reason)
-    }
-  }
-}
-
-pub fn main_prefix_not_corpus_probe() -> Void {
-  corpus_probe_print(outcome: corpus_emission_with_spellings(spellings: corpus_binding_spellings()))
-  corpus_probe_print(outcome: corpus_emission_with_spellings(spellings: v2.extdeps.languages.rust.rust_binding_spellings()))
 }
