@@ -1,0 +1,117 @@
+--- /home/briansrls/.worktrees/gunbc/deep-hawk-342-evidence/dh342_sweep_v2_body.sh	2026-12-23 17:14:33.614672741 +0000
++++ /home/briansrls/.worktrees/gunbc/deep-hawk-342-evidence/tSW3_batch1.sh	2026-12-23 17:09:04.209155451 +0000
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env bash
+-# tSW3_batch1.sh v2 - batch-1 executed RED->GREEN resolve turn (deep-hawk-342).
++# tSW3_batch1.sh v3 - batch-1 executed RED->GREEN resolve turn (deep-hawk-342).
+ # v2 per stern msg_f8f35713: fixed subshell/timeout form; binary = gunbc (same as sunny-
+ # crane's recorded runs: his method msg said `gunbc compile --entry <E> --source-root dag
+ # --source-root src/v2 --target dag --output-dir <dir>`; the log line "gunbc compile:
+@@ -45,16 +45,31 @@
+ test -e "$DIFFD" && { echo "REFUSE diffdir exists"; exit 28; }
+ 
+ timeout 2400 cargo build --manifest-path "$W/Cargo.toml" \
+-  -p gunbc --bin gunbc > "$LOGD/${STEP_LABEL}_build_${TS}.log" 2>&1
++  -p v1-compiler --bin gunbc --release > "$LOGD/${STEP_LABEL}_build_${TS}.log" 2>&1
+ BUILD_RC=$?
+ echo "BUILD_RC=$BUILD_RC"
+ tail -12 "$LOGD/${STEP_LABEL}_build_${TS}.log"
+ [ "$BUILD_RC" = 0 ] || { echo "VERDICT=STOP_BUILD"; exit 31; }
+-BIN="$CARGO_TARGET_DIR/debug/gunbc"
++BIN="$CARGO_TARGET_DIR/release/gunbc"
+ test -f "$BIN" || { echo "VERDICT=STOP_BIN_ABSENT"; exit 32; }
+ sha256sum "$BIN" | tee "$LOGD/${STEP_LABEL}_binsha_${TS}.txt"
+ 
+-DIAG_RE="unresolved type '|type mismatch: |value does not inhabit|cannot be judged|cannot be resolved|not found in scope|effect summary incomplete"
++# version gate on the CLEAN tree, before any edit (stern msg_12631d06 #2)
++VER_OUT=$("$BIN" --version 2>&1 | head -1)
++[ "$VER_OUT" = "gunbc $EXPECTED_HEAD" ] || { echo "VERDICT=STOP_VERSION_MISMATCH actual=\"$VER_OUT\" expected=\"gunbc $EXPECTED_HEAD\""; exit 39; }
++echo "VERSION_OK \"$VER_OUT\" tree_clean=1"
++
++# input integrity vs published table (launcher verifies only the script)
++SHAS="$EV/dh342_tSW3_shas.txt"
++test -f "$SHAS" || { echo "REFUSE sha table missing"; exit 21; }
++for rel in notes/dh342_SW3_batch1_names.txt notes/dh342_SW3_batch1_files.txt notes/dh342_SW3_expected_before.txt notes/sweep_skip.txt notes/dh342_SW_reader_v2_full.csv sw_qualify_edits.py; do
++  want=$(awk -v r="$rel" '$2==r {print $1}' "$SHAS")
++  got=$(timeout 10 sha256sum "$EV/$rel" 2>/dev/null | cut -d' ' -f1)
++  { [ -n "$want" ] && [ "$got" = "$want" ]; } || { echo "REFUSE input_sha rel=$rel actual=$got expected=$want"; exit 21; }
++done
++echo "INPUT_SHAS_VERIFIED count=6"
++
++DIAG_RE="unresolved type '|type mismatch: |value does not inhabit|cannot be judged|cannot be resolved|not found in scope|effect summary incomplete|undefined variable"
+ ENTRIES="dag/gunbc/generated_artifact_production.dag dag/gunbc/whole_corpus_compile_demand_projection.dag"
+ 
+ run_compile() { # $1=phase(PRE|POST) $2=entry ; echoes rc
+@@ -66,7 +81,8 @@
+       --source-root src/v2 --target dag --output-dir "$OUTD" ) \
+       > "$LOGD/${STEP_LABEL}_${PH}_${TAG}_${TS}.log" 2>&1
+   RC=$?
+-  grep -E "$DIAG_RE" "$LOGD/${STEP_LABEL}_${PH}_${TAG}_${TS}.log" | sort -u \
++  grep -E "$DIAG_RE" "$LOGD/${STEP_LABEL}_${PH}_${TAG}_${TS}.log" \
++    | sed -E 's/(:[0-9]+):[0-9]+/\1/g' | sort -u \
+     > "$LOGD/${STEP_LABEL}_${PH}_diag_${TAG}_${TS}.txt"
+   echo "${PH}_RC entry=$E rc=$RC diag=$(wc -l < "$LOGD/${STEP_LABEL}_${PH}_diag_${TAG}_${TS}.txt")"
+   return $RC
+@@ -75,24 +91,25 @@
+ declare -A RC_PRE RC_POST
+ for E in $ENTRIES; do
+   run_compile PRE "$E"; RC_PRE[$E]=$?
+-  [ "${RC_PRE[$E]}" = 124 ] && { echo "VERDICT=STOP_TIMEOUT_PRE entry=$E"; exit 35; }
++  [ "${RC_PRE[$E]}" = 124 ] || [ "${RC_PRE[$E]}" = 125 ] && { echo "VERDICT=STOP_TIMEOUT_PRE entry=$E"; exit 35; }
+ done
+ 
+-# NO_RED: every batch name must appear in BOTH BEFORE sets (recorded runs show all eight
+-# at both entries; expected file lists them, one per line, format: ENTRY<space>NAME)
+-FAIL_NO_RED=0
++# NO_RED (stern msg_12631d06 #3): per pair report UNWITNESSED, not fatal. Fatal only
++# when NO batch name appears in EITHER BEFORE set (this turn observed nothing).
++WITNESSED_ANY=0
+ for E in $ENTRIES; do
+   TAG=$(basename "$E" .dag)
+   BF="$LOGD/${STEP_LABEL}_PRE_diag_${TAG}_${TS}.txt"
+   while read -r EXE ENAME; do
+     [ "$EXE" = "$E" ] || continue
+-    if ! grep -q "unresolved type '$ENAME'" "$BF"; then
+-      echo "NO_RED entry=$E name=$ENAME absent from BEFORE"
+-      FAIL_NO_RED=1
++    if grep -q "unresolved type '$ENAME'" "$BF"; then
++      WITNESSED_ANY=1
++    else
++      echo "UNWITNESSED entry=$E name=$ENAME (not in BEFORE of this turn; not a fix claim)"
+     fi
+   done < "$EXPECTED"
+ done
+-[ "$FAIL_NO_RED" = 0 ] || { echo "VERDICT=NO_RED"; exit 33; }
++[ "$WITNESSED_ANY" = 1 ] || { echo "VERDICT=NO_RED no batch name at either entry"; exit 33; }
+ 
+ python3 "$EV/sw_qualify_edits.py" --repo "$W" --csv "$CSV" --names "$NAMES" \
+   --skip "$SKIP" --diffdir "$DIFFD" --apply > "$LOGD/${STEP_LABEL}_apply_${TS}.log" 2>&1
+@@ -107,12 +124,14 @@
+ 
+ for E in $ENTRIES; do
+   run_compile POST "$E"; RC_POST[$E]=$?
+-  [ "${RC_POST[$E]}" = 124 ] && { echo "VERDICT=STOP_TIMEOUT_POST entry=$E"; exit 36; }
++  [ "${RC_POST[$E]}" = 124 ] || [ "${RC_POST[$E]}" = 125 ] && { echo "VERDICT=STOP_TIMEOUT_POST entry=$E"; exit 36; }
+ done
+ 
+ for E in $ENTRIES; do
+-  echo "RC_AGREE entry=$E pre=${RC_PRE[$E]} post=${RC_POST[$E]}"
+-  [ "${RC_PRE[$E]}" = "${RC_POST[$E]}" ] || { echo "VERDICT=STOP_RC_DIFF entry=$E"; exit 34; }
++  echo "RC_AGREE entry=$E pre=${RC_PRE[$E]} post=${RC_POST[$E]} (accepted: post==pre or post==0)"
++  if [ "${RC_POST[$E]}" != "${RC_PRE[$E]}" ] && [ "${RC_POST[$E]}" != "0" ]; then
++    echo "VERDICT=STOP_RC_DIFF entry=$E"; exit 34
++  fi
+ done
+ 
+ BATCH_RE=$(paste -sd'|' "$NAMES")
+@@ -129,6 +148,8 @@
+ NEW=$(comm -13 "$TD/before_set" "$TD/after_set" | wc -l)
+ GONE=$(comm -23 "$TD/before_set" "$TD/after_set" | wc -l)
+ echo "DIAG_SETS before=$(wc -l < "$TD/before_set") after=$(wc -l < "$TD/after_set") new=$NEW resolved=$GONE"
+-comm -13 "$TD/before_set" "$TD/after_set" | head -10
+-if [ "$NEW" = 0 ]; then echo "VERDICT=GREEN"; else echo "VERDICT=RED_NEW_DIAG"; exit 38; fi
++if [ "$NEW" = 0 ]; then echo "VERDICT=GREEN"; exit 0; fi
++echo "VERDICT=RED_NEW_DIAG; full new list follows (hidden-behind-dropped-module names may appear legitimately)"
++comm -13 "$TD/before_set" "$TD/after_set" | while IFS= read -r line; do echo "NEW| $line"; done
++exit 38
+ exit 0
