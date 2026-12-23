@@ -2857,7 +2857,10 @@ fn cargo_segments_hit_semantic_key(table: &toml::Table) -> bool {
             .iter()
             .any(|(key, value)| segment_hits(key) || value_hits(value))
     }
-    table_hits(table)
+    // The table/array walk recurses on INPUT-shaped values, so it runs under the value-depth
+    // guard like every other Value walker in this crate (gunbc.recurring_failure_mode
+    // recursion_over_value_depth_uncounted_by_the_call_limit; enforced by build.rs).
+    crate::v1_interpreter::value_depth_guarded(|| table_hits(table))
 }
 
 /// Decoded variable names declared by the file's TOP-LEVEL `[env]` table (exact `env`,
@@ -2895,9 +2898,11 @@ fn cargo_env_relative_declarations(table: &toml::Table) -> Vec<String> {
                             .to_ascii_lowercase()
                     })
                     .any(|segment| segment == "relative")
-                    || relative_in(value)
+                    || crate::v1_interpreter::value_depth_guarded(|| relative_in(value))
             }),
-            toml::Value::Array(items) => items.iter().any(relative_in),
+            toml::Value::Array(items) => items
+                .iter()
+                .any(|item| crate::v1_interpreter::value_depth_guarded(|| relative_in(item))),
             _ => false,
         }
     }
