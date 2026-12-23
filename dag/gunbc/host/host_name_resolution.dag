@@ -1,6 +1,5 @@
 module gunbc.host.host_name_resolution
 
-
 type Zone sole_constructor {
   suffix: extdeps.dns.domain_name.DomainName
 }
@@ -430,7 +429,7 @@ fn srv2_lan_name_under(zone_wire: String) -> HostNameResolutionAdmission {
     }
     std.optional.Present { value: zone } =>
       match extdeps.dns.resolver.resolvable_name_admit(spelling: extdeps.dns.domain_name.domain_name_wire(name: extdeps.dns.domain_name.host_name_joined_with_zone(
-        host: fleet_lan_name(machine: gunbc.hostname_allocation.fleet_machine_srv2),
+        host: gunbc.hostname_allocation.fleet_lan_name(machine: gunbc.hostname_allocation.fleet_machine_srv2),
         zone: zone.suffix,
       ).name)) {
         extdeps.dns.resolver.ResolvableNameAdmitted { name: n } =>
@@ -457,10 +456,6 @@ fn srv2_lan_name_under(zone_wire: String) -> HostNameResolutionAdmission {
 
 fn srv2_lan_name() -> HostNameResolutionAdmission {
   srv2_lan_name_under(zone_wire: lan_zone_wire)
-}
-
-fn fleet_lan_name(machine: gunbc.hostname_allocation.HostnameAllocation) -> extdeps.dns.domain_name.DnsLabel {
-  gunbc.hostname_allocation.allocated_canonical_hostname(allocation: machine)
 }
 
 type MediaShareNameCutover {
