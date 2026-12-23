@@ -1,41 +1,23 @@
 module gunbc.fleet.fleet_convergence_verdict
 
-import std.types { String, NonEmptyStr, Bool, Int, List }
-import product.host_identity { HostIdentity }
-import std.upsert_decision {
-  ObservationVerdict,
-  Converged,
-  Absent,
-  Drifted,
-  Conflict,
-  Inaccessible,
-  UnknownRefused,
-}
-import gunbc.host.host_phase_status {
-  HostPhaseCellStatus,
-  host_phase_cells_for_enrollment,
-  host_phase_cell_verdict,
-}
-import gunbc.fleet.fleet_enrollment { HostEnrollmentIntent }
-import gunbc.fleet.fleet_converge_cli { ConvergeCliReceipt, converge_cli_receipt_converged }
 
 type RequiredCellStanding
-  = CellConverged { host: HostIdentity, phase_label: String }
-  | CellUnobserved { host: HostIdentity, phase_label: String }
-  | CellUnreachable { host: HostIdentity, phase_label: String }
-  | CellDrifted { host: HostIdentity, phase_label: String }
-  | CellConflict { host: HostIdentity, phase_label: String }
+  = CellConverged { host: product.host_identity.HostIdentity, phase_label: String }
+  | CellUnobserved { host: product.host_identity.HostIdentity, phase_label: String }
+  | CellUnreachable { host: product.host_identity.HostIdentity, phase_label: String }
+  | CellDrifted { host: product.host_identity.HostIdentity, phase_label: String }
+  | CellConflict { host: product.host_identity.HostIdentity, phase_label: String }
 
-fn required_cell_standing(c: HostPhaseCellStatus) -> RequiredCellStanding {
+fn required_cell_standing(c: gunbc.host.host_phase_status.HostPhaseCellStatus) -> RequiredCellStanding {
   let host = c.cell.host
   let label = c.cell.phase_label
-  match host_phase_cell_verdict(c: c) {
-    Converged => CellConverged { host: host, phase_label: label }
-    Absent => CellUnobserved { host: host, phase_label: label }
-    UnknownRefused => CellUnobserved { host: host, phase_label: label }
-    Inaccessible => CellUnreachable { host: host, phase_label: label }
-    Drifted => CellDrifted { host: host, phase_label: label }
-    Conflict => CellConflict { host: host, phase_label: label }
+  match gunbc.host.host_phase_status.host_phase_cell_verdict(c: c) {
+    std.upsert_decision.Converged => CellConverged { host: host, phase_label: label }
+    std.upsert_decision.Absent => CellUnobserved { host: host, phase_label: label }
+    std.upsert_decision.UnknownRefused => CellUnobserved { host: host, phase_label: label }
+    std.upsert_decision.Inaccessible => CellUnreachable { host: host, phase_label: label }
+    std.upsert_decision.Drifted => CellDrifted { host: host, phase_label: label }
+    std.upsert_decision.Conflict => CellConflict { host: host, phase_label: label }
   }
 }
 
@@ -50,22 +32,22 @@ fn cell_standing_is_converged(s: RequiredCellStanding) -> Bool {
 }
 
 type HostKnobStanding
-  = KnobConverged { host: HostIdentity }
-  | KnobNotConverged { host: HostIdentity, reason: String }
-  | KnobUnobserved { host: HostIdentity }
+  = KnobConverged { host: product.host_identity.HostIdentity }
+  | KnobNotConverged { host: product.host_identity.HostIdentity, reason: String }
+  | KnobUnobserved { host: product.host_identity.HostIdentity }
 
-fn host_knob_standing(host: HostIdentity, receipts: List<ConvergeCliReceipt>) -> HostKnobStanding {
+fn host_knob_standing(host: product.host_identity.HostIdentity, receipts: std.types.List<gunbc.fleet.fleet_converge_cli.ConvergeCliReceipt>) -> HostKnobStanding {
   let mine = filter(receipts, r => r.host == (host as String))
   match mine.first() {
     Present { value: r } => match mine.skip(n: 1).first() {
       Present { value: _ } => KnobNotConverged { host: host, reason: "ambiguous: multiple converge receipts claim this one host identity — a collision to investigate, never a pick" }
-      Absent => if converge_cli_receipt_converged(r: r) {
+      std.upsert_decision.Absent => if gunbc.fleet.fleet_converge_cli.converge_cli_receipt_converged(r: r) {
         KnobConverged { host: host }
       } else {
         KnobNotConverged { host: host, reason: "converge receipt present but not converged" }
       }
     }
-    Absent => KnobUnobserved { host: host }
+    std.upsert_decision.Absent => KnobUnobserved { host: host }
   }
 }
 
@@ -78,19 +60,19 @@ fn host_knob_standing_is_converged(s: HostKnobStanding) -> Bool {
 }
 
 type HostConvergenceStanding {
-  host: HostIdentity
+  host: product.host_identity.HostIdentity
   knob: HostKnobStanding
-  cells: List<RequiredCellStanding>
+  cells: std.types.List<RequiredCellStanding>
 }
 
 fn host_convergence_standing(
-  intent: HostEnrollmentIntent,
-  receipts: List<ConvergeCliReceipt>,
+  intent: gunbc.fleet.fleet_enrollment.HostEnrollmentIntent,
+  receipts: std.types.List<gunbc.fleet.fleet_converge_cli.ConvergeCliReceipt>,
 ) -> HostConvergenceStanding {
   HostConvergenceStanding {
     host: intent.host,
     knob: host_knob_standing(host: intent.host, receipts: receipts),
-    cells: map(host_phase_cells_for_enrollment(intent: intent), c => required_cell_standing(c: c)),
+    cells: map(gunbc.host.host_phase_status.host_phase_cells_for_enrollment(intent: intent), c => required_cell_standing(c: c)),
   }
 }
 
@@ -101,18 +83,18 @@ fn host_standing_is_converged(s: HostConvergenceStanding) -> Bool {
 
 type FleetConvergenceVerdict
   = FleetConverged { host_count: Int }
-  | FleetNotConverged { standings: List<HostConvergenceStanding> }
+  | FleetNotConverged { standings: std.types.List<HostConvergenceStanding> }
 
 fn fleet_convergence_verdict(
-  enrollments: List<HostEnrollmentIntent>,
-  receipts: List<ConvergeCliReceipt>,
+  enrollments: std.types.List<gunbc.fleet.fleet_enrollment.HostEnrollmentIntent>,
+  receipts: std.types.List<gunbc.fleet.fleet_converge_cli.ConvergeCliReceipt>,
 ) -> FleetConvergenceVerdict {
   fleet_convergence_verdict_of_admitted(enrollments: enrollments, receipts: receipts)
 }
 
 fn fleet_convergence_verdict_of_admitted(
-  enrollments: List<HostEnrollmentIntent>,
-  receipts: List<ConvergeCliReceipt>,
+  enrollments: std.types.List<gunbc.fleet.fleet_enrollment.HostEnrollmentIntent>,
+  receipts: std.types.List<gunbc.fleet.fleet_converge_cli.ConvergeCliReceipt>,
 ) -> FleetConvergenceVerdict {
   let standings = map(enrollments, e => host_convergence_standing(intent: e, receipts: receipts))
   if length(standings) > 0
@@ -123,7 +105,7 @@ fn fleet_convergence_verdict_of_admitted(
   }
 }
 
-fn fleet_unobserved_cell_count(standings: List<HostConvergenceStanding>) -> Int {
+fn fleet_unobserved_cell_count(standings: std.types.List<HostConvergenceStanding>) -> Int {
   fold(standings, init: 0, f: fn(acc, s) {
     acc + fold(s.cells, init: 0, f: fn(a, c) {
       match c {

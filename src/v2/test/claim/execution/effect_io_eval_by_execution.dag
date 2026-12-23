@@ -1,90 +1,9 @@
 module v2.test.claim.execution.effect_io_eval_by_execution
 
 
-import std.types { List, Map }
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.compiler.eval {
-  EvalContext,
-  TestClaimEvalSubject,
-  TestClaimRun,
-  effect_io_roundtrip_transform,
-  eval_context_with_effect_io,
-  eval_context_with_semantics,
-  eval_diagnostic,
-  eval_test_claim_subject,
-  eval_with_context,
-  inputs_root_only,
-  run_test_claim
-}
-import v2.compiler.infer { InferredFacts, InferredTree }
-import v2.extdeps.runtimes.v2_effect_io_pure {
-  FileResourceBackend,
-  effect_io_pure_empty_fixture_store,
-  effect_io_pure_unit_type_node
-}
-import v2.test.lens_common.infer_fixture {
-  claim_inferred_facts_from_nodes,
-  claim_inferred_tree
-}
-import v2.std.cardinality { RankingComponent }
 
-import std.optional {
-  Optional,
-  Present,
-  Absent,
-  optional_present,
-  optional_absent
-}
-import v2.std.diagnostic {
-  Accepted,
-  None,
-  Outcome,
-  Rejected,
-  diagnostics_singleton
-}
-import v2.std.node { node_same_occurrence,
-  Atom,
-  ComputationNode,
-  Edge,
-  Authored,
-  Node,
-  Positional,
-  Symbol,
-  Transform,
-  TypeNode,
-  Value,
-}
-import v2.std.runtime { runtime_value_equality, RuntimeValuesEqual,
-  BindInterpreter,
-  BranchInterpreter,
-  ControlTransfer,
-  EnvironmentBindingKey,
-  EvaluationEnvironment,
-  InterpretationAlgebra,
-  InterpretationStructureWitness,
-  LoopInterpreter,
-  RuntimePrimitive,
-  RuntimePrimitiveValue,
-  RuntimeValue,
-  TransformInterpreter,
-  ValueInterpreter
-}
-import v2.std.verification {
-  BoolWitness,
-  BoolWitnessClaim,
-  EqualsClaim,
-  ManualAnchorAbsent,
-  TestClaim,
-  TestClassification,
-  Tier1,
-  UnifiedTestClaim,
-  Unit,
-  manual_claim_anchor
-}
-import v2.std.witness { Holds, Violates, Witness }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 fn effect_io_eval_termination_proof() -> v2.std.cardinality.LexicographicDescent {
   v2.std.cardinality.LexicographicDescent {
@@ -93,89 +12,89 @@ fn effect_io_eval_termination_proof() -> v2.std.cardinality.LexicographicDescent
   }
 }
 
-fn effect_io_eval_literal_value() -> RuntimeValue {
-  RuntimePrimitive {
-    value: RuntimePrimitiveValue {
-      primitive_type: effect_io_pure_unit_type_node(),
+fn effect_io_eval_literal_value() -> v2.std.runtime.RuntimeValue {
+  v2.std.runtime.RuntimePrimitive {
+    value: v2.std.runtime.RuntimePrimitiveValue {
+      primitive_type: v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_unit_type_node(),
       bytes: []
     }
   }
 }
 
-data effect_io_eval_locator_literal: Node = Node {
-  kind: ComputationNode { behavior: Value },
+data effect_io_eval_locator_literal: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data effect_io_eval_payload_literal: Node = Node {
-  kind: ComputationNode { behavior: Value },
+data effect_io_eval_payload_literal: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.ComputationNode { behavior: v2.std.node.Value },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
-data effect_io_eval_roundtrip_node: Node = effect_io_roundtrip_transform(
+data effect_io_eval_roundtrip_node: v2.std.node.Node = v2.compiler.eval.effect_io_roundtrip_transform(
   locator: effect_io_eval_locator_literal,
   payload: effect_io_eval_payload_literal
 )
 
-fn effect_io_eval_allocate_literal(node: Node, _env: EvaluationEnvironment) -> Outcome<RuntimeValue> {
-  Accepted { value: effect_io_eval_literal_value(), diagnostics: None }
+fn effect_io_eval_allocate_literal(node: v2.std.node.Node, _env: v2.std.runtime.EvaluationEnvironment) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  v2.std.diagnostic.Accepted { value: effect_io_eval_literal_value(), diagnostics: v2.std.diagnostic.None }
 }
 
 fn effect_io_eval_reject_primitive(
-  node: Node,
-  _args: List<RuntimeValue>,
-  _env: EvaluationEnvironment
-) -> Outcome<RuntimeValue> {
-  Rejected {
-    diagnostics: diagnostics_singleton(
-      d: eval_diagnostic(reason: ^effect_io_eval_primitive_rejected, node: node)
+  node: v2.std.node.Node,
+  _args: std.types.List<v2.std.runtime.RuntimeValue>,
+  _env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.RuntimeValue> {
+  v2.std.diagnostic.Rejected {
+    diagnostics: v2.std.diagnostic.diagnostics_singleton(
+      d: v2.compiler.eval.eval_diagnostic(reason: ^effect_io_eval_primitive_rejected, node: node)
     )
   }
 }
 
 fn effect_io_eval_reject_branch(
-  node: Node,
-  _value: RuntimeValue,
-  _env: EvaluationEnvironment
-) -> Outcome<Node> {
-  Rejected {
-    diagnostics: diagnostics_singleton(
-      d: eval_diagnostic(reason: ^effect_io_eval_primitive_rejected, node: node)
+  node: v2.std.node.Node,
+  _value: v2.std.runtime.RuntimeValue,
+  _env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  v2.std.diagnostic.Rejected {
+    diagnostics: v2.std.diagnostic.diagnostics_singleton(
+      d: v2.compiler.eval.eval_diagnostic(reason: ^effect_io_eval_primitive_rejected, node: node)
     )
   }
 }
 
-fn effect_io_eval_step_loop(node: Node, _env: EvaluationEnvironment) -> Outcome<ControlTransfer> {
-  Rejected {
-    diagnostics: diagnostics_singleton(
-      d: eval_diagnostic(reason: ^effect_io_eval_primitive_rejected, node: node)
+fn effect_io_eval_step_loop(node: v2.std.node.Node, _env: v2.std.runtime.EvaluationEnvironment) -> v2.std.diagnostic.Outcome<v2.std.runtime.ControlTransfer> {
+  v2.std.diagnostic.Rejected {
+    diagnostics: v2.std.diagnostic.diagnostics_singleton(
+      d: v2.compiler.eval.eval_diagnostic(reason: ^effect_io_eval_primitive_rejected, node: node)
     )
   }
 }
 
 fn effect_io_eval_bind_value(
-  _key: EnvironmentBindingKey,
-  _value: RuntimeValue,
-  env: EvaluationEnvironment
-) -> Outcome<EvaluationEnvironment> {
-  Accepted { value: env, diagnostics: None }
+  _key: v2.std.runtime.EnvironmentBindingKey,
+  _value: v2.std.runtime.RuntimeValue,
+  env: v2.std.runtime.EvaluationEnvironment
+) -> v2.std.diagnostic.Outcome<v2.std.runtime.EvaluationEnvironment> {
+  v2.std.diagnostic.Accepted { value: env, diagnostics: v2.std.diagnostic.None }
 }
 
-fn effect_io_eval_interpretation() -> InterpretationAlgebra {
-  InterpretationAlgebra {
-    value: ValueInterpreter { allocate_literal: effect_io_eval_allocate_literal, identity: ^effect_io_eval_allocate_literal },
-    transform: TransformInterpreter { call_primitive: effect_io_eval_reject_primitive, identity: ^effect_io_eval_reject_primitive },
-    branch: BranchInterpreter { choose_branch: effect_io_eval_reject_branch, identity: ^effect_io_eval_reject_branch },
-    loop: LoopInterpreter { step_loop: effect_io_eval_step_loop, identity: ^effect_io_eval_step_loop },
-    bind: BindInterpreter { bind_value: effect_io_eval_bind_value, identity: ^effect_io_eval_bind_value },
+fn effect_io_eval_interpretation() -> v2.std.runtime.InterpretationAlgebra {
+  v2.std.runtime.InterpretationAlgebra {
+    value: v2.std.runtime.ValueInterpreter { allocate_literal: effect_io_eval_allocate_literal, identity: ^effect_io_eval_allocate_literal },
+    transform: v2.std.runtime.TransformInterpreter { call_primitive: effect_io_eval_reject_primitive, identity: ^effect_io_eval_reject_primitive },
+    branch: v2.std.runtime.BranchInterpreter { choose_branch: effect_io_eval_reject_branch, identity: ^effect_io_eval_reject_branch },
+    loop: v2.std.runtime.LoopInterpreter { step_loop: effect_io_eval_step_loop, identity: ^effect_io_eval_step_loop },
+    bind: v2.std.runtime.BindInterpreter { bind_value: effect_io_eval_bind_value, identity: ^effect_io_eval_bind_value },
     match: MatchInterpreter { choose_arm: runtime_reject_match_arm, identity: ^runtime_reject_match_arm }
   }
 }
 
-fn effect_io_eval_structure_witness() -> InterpretationStructureWitness {
-  InterpretationStructureWitness {
+fn effect_io_eval_structure_witness() -> v2.std.runtime.InterpretationStructureWitness {
+  v2.std.runtime.InterpretationStructureWitness {
     allocate_literal: ^effect_io_eval_allocate_literal,
     call_primitive: ^effect_io_eval_reject_primitive,
     choose_branch: ^effect_io_eval_reject_branch,
@@ -185,88 +104,88 @@ fn effect_io_eval_structure_witness() -> InterpretationStructureWitness {
   }
 }
 
-fn effect_io_eval_context_bound() -> EvalContext {
-  eval_context_with_effect_io(
+fn effect_io_eval_context_bound() -> v2.compiler.eval.EvalContext {
+  v2.compiler.eval.eval_context_with_effect_io(
     runtime_identity: ^effect_io_eval_runtime_id,
     interpretation: effect_io_eval_interpretation(),
     structure_witness: effect_io_eval_structure_witness(),
-    backend: FileResourceBackend,
-    store: effect_io_pure_empty_fixture_store(backend: FileResourceBackend)
+    backend: v2.extdeps.runtimes.v2_effect_io_pure.FileResourceBackend,
+    store: v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_empty_fixture_store(backend: v2.extdeps.runtimes.v2_effect_io_pure.FileResourceBackend)
   )
 }
 
-fn effect_io_eval_context_unbound() -> EvalContext {
-  eval_context_with_semantics(
+fn effect_io_eval_context_unbound() -> v2.compiler.eval.EvalContext {
+  v2.compiler.eval.eval_context_with_semantics(
     runtime_identity: ^effect_io_eval_runtime_id,
     interpretation: effect_io_eval_interpretation(),
     structure_witness: effect_io_eval_structure_witness()
   )
 }
 
-fn effect_io_eval_facts_for(node: Node) -> InferredFacts {
-  claim_inferred_facts_from_nodes(
+fn effect_io_eval_facts_for(node: v2.std.node.Node) -> v2.compiler.inferred_tree.InferredFacts {
+  v2.test.lens_common.infer_fixture.claim_inferred_facts_from_nodes(
     resolved: node,
-    algebra: effect_io_pure_unit_type_node(),
-    descent: Holds { value: effect_io_eval_termination_proof() }
+    algebra: v2.extdeps.runtimes.v2_effect_io_pure.effect_io_pure_unit_type_node(),
+    descent: v2.std.witness.Holds { value: effect_io_eval_termination_proof() }
   )
 }
 
-fn effect_io_eval_fact_lookup(node: Node) -> Optional<InferredFacts> {
-  if node_same_occurrence(a: node, b: effect_io_eval_roundtrip_node) {
-    optional_present(value: effect_io_eval_facts_for(node: effect_io_eval_roundtrip_node))
-  } else if node_same_occurrence(a: node, b: effect_io_eval_locator_literal) {
-    optional_present(value: effect_io_eval_facts_for(node: effect_io_eval_locator_literal))
-  } else if node_same_occurrence(a: node, b: effect_io_eval_payload_literal) {
-    optional_present(value: effect_io_eval_facts_for(node: effect_io_eval_payload_literal))
+fn effect_io_eval_fact_lookup(node: v2.std.node.Node) -> std.optional.Optional<v2.compiler.inferred_tree.InferredFacts> {
+  if v2.std.node.node_same_occurrence(a: node, b: effect_io_eval_roundtrip_node) {
+    std.optional.optional_present(value: effect_io_eval_facts_for(node: effect_io_eval_roundtrip_node))
+  } else if v2.std.node.node_same_occurrence(a: node, b: effect_io_eval_locator_literal) {
+    std.optional.optional_present(value: effect_io_eval_facts_for(node: effect_io_eval_locator_literal))
+  } else if v2.std.node.node_same_occurrence(a: node, b: effect_io_eval_payload_literal) {
+    std.optional.optional_present(value: effect_io_eval_facts_for(node: effect_io_eval_payload_literal))
   } else {
-    optional_absent()
+    std.optional.optional_absent()
   }
 }
 
-fn effect_io_eval_tree() -> InferredTree {
-  InferredTree {
+fn effect_io_eval_tree() -> v2.compiler.inferred_tree.InferredTree {
+  v2.compiler.inferred_tree.InferredTree {
     root: effect_io_eval_roundtrip_node,
     facts: PartialFunction { lookup: effect_io_eval_fact_lookup }
   }
 }
 
 test fn effect_io_eval_roundtrip_holds() -> Bool {
-  match eval_with_context(
+  match v2.compiler.eval.eval_with_context(
     tree: effect_io_eval_tree(),
     context: effect_io_eval_context_bound(),
-    inputs: inputs_root_only(root: effect_io_eval_roundtrip_node)
+    inputs: v2.compiler.eval.inputs_root_only(root: effect_io_eval_roundtrip_node)
   ) {
-    Accepted { value: v, diagnostics: None } => (runtime_value_equality(a: v, b: effect_io_eval_literal_value()) == RuntimeValuesEqual)
+    v2.std.diagnostic.Accepted { value: v, diagnostics: v2.std.diagnostic.None } => (v2.std.runtime.runtime_value_equality(a: v, b: effect_io_eval_literal_value()) == v2.std.runtime.RuntimeValuesEqual)
     _ => false
   }
 }
 
 test fn effect_io_eval_unbound_fail_closed_holds() -> Bool {
-  match eval_with_context(
+  match v2.compiler.eval.eval_with_context(
     tree: effect_io_eval_tree(),
     context: effect_io_eval_context_unbound(),
-    inputs: inputs_root_only(root: effect_io_eval_roundtrip_node)
+    inputs: v2.compiler.eval.inputs_root_only(root: effect_io_eval_roundtrip_node)
   ) {
-    Rejected { diagnostics: d } => d.head.reason == ^effect_io_eval_primitive_rejected
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } => d.head.reason == ^effect_io_eval_primitive_rejected
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
-data claim_effect_io_eval_roundtrip: TestClaim = EqualsClaim {
+data claim_effect_io_eval_roundtrip: v2.std.verification.TestClaim = v2.std.verification.EqualsClaim {
   label: "V4-EFFECTS-IO: eval yields ReadResource→WriteResource round-trip through handler binding",
-  anchor: manual_claim_anchor(anchor: ManualAnchorAbsent),
+  anchor: v2.std.verification.manual_claim_anchor(anchor: v2.std.verification.ManualAnchorAbsent),
   lhs: effect_io_eval_roundtrip_node,
   rhs: effect_io_eval_payload_literal,
-  classification: TestClassification { tier: Tier1, layer: Unit }
+  classification: v2.std.verification.TestClassification { tier: v2.std.verification.Tier1, layer: v2.std.verification.Unit }
 }
 
-data subject_effect_io_eval_roundtrip: TestClaimEvalSubject<Node> = eval_test_claim_subject(
+data subject_effect_io_eval_roundtrip: v2.compiler.eval.TestClaimEvalSubject<v2.std.node.Node> = v2.compiler.eval.eval_test_claim_subject(
   claim: claim_effect_io_eval_roundtrip,
   context: effect_io_eval_context_bound(),
   tree: effect_io_eval_tree(),
   evaluator_pin: ^effect_io_eval_pin
 )
 
-data run_effect_io_eval_roundtrip: TestClaimRun<Node, RuntimeValue> = run_test_claim(
+data run_effect_io_eval_roundtrip: v2.compiler.eval.TestClaimRun<v2.std.node.Node, v2.std.runtime.RuntimeValue> = v2.compiler.eval.run_test_claim(
   subject: subject_effect_io_eval_roundtrip
 )

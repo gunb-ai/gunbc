@@ -1,14 +1,8 @@
 module v2.test.claim.long.qualified_record_literal_parse
 
-import std.live_tree { LiveTreeDisposition }
-import extdeps.filesystem.filesystem_io
-import v2.compiler.normalize { normalize }
-import v2.compiler.parse { grammar_validate_and_analyze, parse_production }
-import v2.compiler.tokenize { tokenize }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data qrl_subject: Symbol = ^qualified_record_literal_probe_subject
 
@@ -21,20 +15,20 @@ fn qrl_cause(source_text: String) -> Symbol {
   match lm.grammar {
     VoidGrammar => ^language_grammar_unavailable
     ModeledGrammar { root: root } =>
-      match grammar_validate_and_analyze(root: root, at: at) {
+      match v2.compiler.parse.grammar_validate_and_analyze(root: root, at: at) {
         Rejected { diagnostics: _ } => ^language_grammar_rejected
         Accepted { value: modeled, diagnostics: _ } =>
-          match tokenize(text: source_text, file: qrl_subject, rules: lm.lex) {
+          match v2.compiler.tokenize.tokenize(text: source_text, file: qrl_subject, rules: lm.lex) {
             Rejected { diagnostics: _ } => ^source_tokenization_rejected
             Accepted { value: stream, diagnostics: _ } =>
-              match parse_production(
+              match v2.compiler.parse.parse_production(
                 tokens: token_stream_remaining(stream: stream),
                 modeled: modeled,
                 production_name: modeled.validated.root.start
               ) {
                 Rejected { diagnostics: _ } => ^source_parse_rejected
                 Accepted { value: artifact, diagnostics: _ } =>
-                  match normalize(parse_tree: artifact.tree) {
+                  match v2.compiler.normalize.normalize(parse_tree: artifact.tree) {
                     Rejected { diagnostics: _ } => ^source_normalization_rejected
                     Accepted { value: _, diagnostics: _ } => ^source_analysis_established
                   }

@@ -1,27 +1,21 @@
 module gunbc.fleet.fleet_generation_execution
 
-import std.types { String, NonEmptyStr, Int }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_ci_runner_principal, grounded_posix_principal_name }
-import gunbc.fleet.fleet_generation_publication { fleet_generation_native_publication_script }
-import extdeps.exec.command { ArgvCommand }
-import extdeps.sudo.elevation { sudo_elevate_as_command }
-import extdeps.languages.bash.invocation { bash_program }
 
 data fleet_generation_directory: String = "/var/lib/gunbc/fleet-converge"
 data fleet_generation_lock: String = concat(fleet_generation_directory, "/plan_generation.lock")
 
-fn fleet_generation_path(host: NonEmptyStr) -> String {
+fn fleet_generation_path(host: std.types.NonEmptyStr) -> String {
   join([fleet_generation_directory, "/plan_generation.", host as String], "")
 }
 
-fn fleet_generation_writer() -> NonEmptyStr {
-  grounded_posix_principal_name(p: fleet_posix_ci_runner_principal())
+fn fleet_generation_writer() -> std.types.NonEmptyStr {
+  gunbc.fleet.fleet_posix_accounts.grounded_posix_principal_name(p: gunbc.fleet.fleet_posix_accounts.fleet_posix_ci_runner_principal())
 }
 
-fn fleet_generation_publication_as_owner(action: NonEmptyStr, host: NonEmptyStr,
-  prior: Int, planned: Int, bundle: NonEmptyStr) -> ArgvCommand {
-  sudo_elevate_as_command(user: fleet_generation_writer(), command: [
-    bash_program().invocation as String, "-c", fleet_generation_native_publication_script,
+fn fleet_generation_publication_as_owner(action: std.types.NonEmptyStr, host: std.types.NonEmptyStr,
+  prior: Int, planned: Int, bundle: std.types.NonEmptyStr) -> extdeps.exec.command.ArgvCommand {
+  extdeps.sudo.elevation.sudo_elevate_as_command(user: fleet_generation_writer(), command: [
+    extdeps.languages.bash.invocation.bash_program().invocation as String, "-c", gunbc.fleet.fleet_generation_publication.fleet_generation_native_publication_script,
     "fleet-generation-publication", action as String, fleet_generation_path(host: host),
     to_string(prior), to_string(planned), bundle as String,
   ])

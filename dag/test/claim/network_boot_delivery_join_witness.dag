@@ -1,224 +1,101 @@
 module test.claim.network_boot_delivery_join_witness
 
-import std.types { Bool, EpochMs, NonEmptyStr, String }
-import std.algebra { FreeSemigroup }
-import std.content_hash { ContentHash, content_hash_of_value, content_hash_equal }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.crypto.mac { MacKeyId }
-import extdeps.uri { Uri, Https, Tftp }
-import extdeps.toolchain.types { Architecture, Aarch64, X86_64, Wasm32 }
-import extdeps.provisioning.dhcp_client_arch { DhcpProcessorArchitecture, BiosX86, HttpBootArm64, UefiArm64, UefiX86_64 }
-import extdeps.provisioning.network_boot { NativeDhcpBootOptions, UefiHttpBoot, UefiPxe }
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import product.placement_supply { SiteIdentity }
-import gunbc.machine_intake.subject {
-  AssemblyManifest,
-  ComponentIdentity,
-  DimmComponent,
-  FirmwareEntry,
-  FirmwareManifest,
-  IntakeAttemptId,
-  MachineIntakeSubject,
-  UnitKey,
-  qualification_subject_of,
-}
-import gunbc.machine_intake.access { BootDeliveryTarget, ControllerAddressedTarget }
-import gunbc.network_boot_delivery {
-  ArchitectureChainloader,
-  BootControlObserved,
-  BootstrapTrustUnestablished,
-  ClientBootModeObserved,
-  ClientBootModePredecessor,
-  ClientBootModeUnobserved,
-  ControlledNetworkBootstrap,
-  EstablishedProductionTrust,
-  EstablishedControlledNetwork,
-  DhcpFilenameHint,
-  FleetBootServiceEstablished,
-  FleetBootServicePredecessor,
-  FleetBootServiceReceipt,
-  FleetBootServiceStanding,
-  FleetBootServiceUnestablished,
-  GlobalHttpsEndpointReachable,
-  GlobalHttpsEndpointUnreachable,
-  NetworkBootBootArtifacts,
-  NetworkBootBootControlReceipt,
-  NetworkBootBootSourceOverride,
-  NetworkBootClientBootMode,
-  NetworkBootDeliveryArchitectureRefused,
-  ClientArchitectureNotAdmitted,
-  TicketNotAdmittedOnEdge,
-  TicketArchitectureNotAdmitted,
-  NetworkBootDeliveryClientModeRefused,
-  NetworkBootDeliveryEstablished,
-  NetworkBootDeliveryEvidenceRefused,
-  NetworkBootDeliveryManifestRefused,
-  NetworkBootDeliverySiteUnestablished,
-  NetworkBootDeliverySiteMismatch,
-  SiteEdgeSite,
-  ClientObservationSite,
-  NetworkBootDeliveryTargetMismatch,
-  NetworkBootDeliveryTrustUnestablished,
-  NetworkBootDeliveryUnestablished,
-  ManifestJoinExpired,
-  ManifestJoinWrongTarget,
-  ManifestJoinNotYetValid,
-  ManifestJoinWrongAttempt,
-  FirmwareHttpsTrustForOtherEndpoint,
-  SecureBootTrustForOtherTarget,
-  SecureBootTrustForOtherChainloader,
-  ControlledNetworkTrustForOtherSite,
-  RouteArtifactOrigin,
-  RouteBundleServedFrom,
-  ManifestUnsignedIdentity,
-  ManifestVerificationMac,
-  ManifestVerificationRefused,
-  NetworkBootJoinInputs,
-  NetworkBootServingInfrastructure,
-  ObservedClientBootModeReceipt,
-  ObservedDhcpPxeClient,
-  ProductionTrustedBootstrap,
-  FirmwareHttpsTrusted,
-  SecureBootChainloaderTrusted,
-  FirmwareHttpsAndSecureBootTrusted,
-  FirmwareHttpsTrustObservation,
-  SecureBootChainloaderTrustObservation,
-  ControlledNetworkTrustObservation,
-  BootBundleAvailabilityReceipt,
-  BootBundleAvailabilityStanding,
-  BootBundleAvailable,
-  BootBundleUnobserved,
-  BootBundleRefused,
-  BootBundleRoot,
-  BootBundleReadBackServedOtherBytes,
-  NetworkBootDeliveryBundleRefused,
-  BootBundleInitrd,
-  ManifestJoinBundleDigestDisagrees,
-  NetworkBootDeliveryTrustRefused,
-  NetworkBootDeliveryRouteMismatch,
-  FirmwareHttpsDoesNotAuthenticateTftpChainloader,
-  RouteTftpRoot,
-  RouteBrokerEndpoint,
-  BootstrapTrustStanding,
-  SignedBootManifestAbsent,
-  SignedBootManifestIdentified,
-  SignedBootManifestVerificationRefused,
-  SignedBootManifestVerified,
-  SignedBootManifestIdentity,
-  SignedBootManifestStanding,
-  SiteAnsweredDhcp,
-  SiteBootstrapDiscovery,
-  SiteDiscoveryUnobserved,
-  ManifestJoinChainloaderDigestDisagrees,
-  ManifestJoinWrongSigningKey,
-  ManifestJoinWrongFirmwareClass,
-  SitePxeEdge,
-  SitePxeEdgeClientArchitectureNotAdmitted,
-  SitePxeEdgeEstablished,
-  SitePxeEdgeReceipt,
-  SitePxeEdgeStanding,
-  SitePxeEdgeUnestablished,
-  bootstrap_trust_standing,
-  join_network_boot_delivery,
-  site_pxe_edge_standing,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-data unit: UnitKey = UnitKey { kind: BoardUnitKey, value: "BRD-PXE-FABRIC-0A" }
+data unit: gunbc.machine_intake.subject.UnitKey = gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: "BRD-PXE-FABRIC-0A" }
 
-data assembly: AssemblyManifest = AssemblyManifest {
+data assembly: gunbc.machine_intake.subject.AssemblyManifest = gunbc.machine_intake.subject.AssemblyManifest {
   chassis_part_number: "CH-PXE-0A",
-  components: [ComponentIdentity { kind: DimmComponent, slot: "A1", identity: "SPD-PXE-0A" }],
+  components: [gunbc.machine_intake.subject.ComponentIdentity { kind: gunbc.machine_intake.subject.DimmComponent, slot: "A1", identity: "SPD-PXE-0A" }],
 }
 
-data firmware_manifest: FirmwareManifest = FirmwareManifest {
-  entries: [FirmwareEntry { component: "bmc", version: "0.0.1" }],
+data firmware_manifest: gunbc.machine_intake.subject.FirmwareManifest = gunbc.machine_intake.subject.FirmwareManifest {
+  entries: [gunbc.machine_intake.subject.FirmwareEntry { component: "bmc", version: "0.0.1" }],
   configuration_digests: [],
 }
 
-data attempt: IntakeAttemptId = "intake-pxe-fabric-0a" as IntakeAttemptId
+data attempt: gunbc.machine_intake.subject.IntakeAttemptId = "intake-pxe-fabric-0a" as gunbc.machine_intake.subject.IntakeAttemptId
 
-data intake_subject: MachineIntakeSubject = MachineIntakeSubject {
-  subject: qualification_subject_of(unit_key: unit, assembly: assembly, firmware: firmware_manifest),
+data intake_subject: gunbc.machine_intake.subject.MachineIntakeSubject = gunbc.machine_intake.subject.MachineIntakeSubject {
+  subject: gunbc.machine_intake.subject.qualification_subject_of(unit_key: unit, assembly: assembly, firmware: firmware_manifest),
   attempt_id: attempt,
 }
 
-data target: BootDeliveryTarget = ControllerAddressedTarget {
+data target: gunbc.machine_intake.access.BootDeliveryTarget = gunbc.machine_intake.access.ControllerAddressedTarget {
   subject: intake_subject,
-  endpoint: BmcControllerEndpoint { host: "192.168.9.10" },
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint { host: "192.168.9.10" },
 }
 
-data other_target: BootDeliveryTarget = ControllerAddressedTarget {
+data other_target: gunbc.machine_intake.access.BootDeliveryTarget = gunbc.machine_intake.access.ControllerAddressedTarget {
   subject: intake_subject,
-  endpoint: BmcControllerEndpoint { host: "192.168.9.11" },
+  endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint { host: "192.168.9.11" },
 }
 
 
-data onboarding_site: SiteIdentity = "onboarding-segment" as SiteIdentity
+data onboarding_site: product.placement_supply.SiteIdentity = "onboarding-segment" as product.placement_supply.SiteIdentity
 
-data foreign_site: SiteIdentity = "other-site" as SiteIdentity
+data foreign_site: product.placement_supply.SiteIdentity = "other-site" as product.placement_supply.SiteIdentity
 
-data edge_tftp: Uri = Uri { scheme: Tftp, locator: "192.0.2.10/snponly.efi" }
+data edge_tftp: extdeps.uri.Uri = extdeps.uri.Uri { scheme: extdeps.uri.Tftp, locator: "192.0.2.10/snponly.efi" }
 
-data artifact: ContentHash = content_hash_of_value(value: "pxe-fabric-root-fixture")
+data artifact: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "pxe-fabric-root-fixture")
 
-data obs: DeclarationRef = DeclarationRef {
+data obs: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef {
   module_path: "test.claim.network_boot_delivery_join_witness",
   decl_name: "obs",
-  field: WholeDeclaration,
+  field: std.decl_ref.WholeDeclaration,
 }
 
-data fleet_broker: Uri = Uri { scheme: Https, locator: "boot.example.test/manifest" }
+data fleet_broker: extdeps.uri.Uri = extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "boot.example.test/manifest" }
 
-data fleet_origin: Uri = Uri { scheme: Https, locator: "boot-origin.example.test" }
+data fleet_origin: extdeps.uri.Uri = extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "boot-origin.example.test" }
 
-data chainloader_fixture: ContentHash = content_hash_of_value(value: "ipxe-aarch64-fixture")
+data chainloader_fixture: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "ipxe-aarch64-fixture")
 
-fn fleet_ok() -> FleetBootServiceStanding {
-  FleetBootServiceEstablished {
-    receipt: FleetBootServiceReceipt {
+fn fleet_ok() -> gunbc.network_boot_delivery.FleetBootServiceStanding {
+  gunbc.network_boot_delivery.FleetBootServiceEstablished {
+    receipt: gunbc.network_boot_delivery.FleetBootServiceReceipt {
       https_boot_endpoint: fleet_broker,
       origin_custom_domain: fleet_origin,
-      signing_key_identity: "boot-manifest-key-0" as MacKeyId,
+      signing_key_identity: "boot-manifest-key-0" as extdeps.crypto.mac.MacKeyId,
       observation: obs,
       observed_at: 1788000000000,
     },
   }
 }
 
-fn reachable_edge(discovery: SiteBootstrapDiscovery) -> SitePxeEdge {
-  SitePxeEdge {
-    site: "onboarding-segment" as SiteIdentity,
+fn reachable_edge(discovery: gunbc.network_boot_delivery.SiteBootstrapDiscovery) -> gunbc.network_boot_delivery.SitePxeEdge {
+  gunbc.network_boot_delivery.SitePxeEdge {
+    site: "onboarding-segment" as product.placement_supply.SiteIdentity,
     discovery: discovery,
-    bootstrap_transports: FreeSemigroup { head: ArchitectureChainloader {
-      architecture: Aarch64,
-      filename_hint: DhcpFilenameHint { filename: "snponly.efi" },
-      chainloader_digest: content_hash_of_value(value: "ipxe-aarch64-fixture"),
+    bootstrap_transports: std.algebra.FreeSemigroup { head: gunbc.network_boot_delivery.ArchitectureChainloader {
+      architecture: extdeps.toolchain.types.Aarch64,
+      filename_hint: gunbc.network_boot_delivery.DhcpFilenameHint { filename: "snponly.efi" },
+      chainloader_digest: std.content_hash.content_hash_of_value(value: "ipxe-aarch64-fixture"),
       tftp_root: edge_tftp,
     }, tail: [] },
-    global_endpoint_reachability: GlobalHttpsEndpointReachable { broker_endpoint: fleet_broker, artifact_origin: fleet_origin, observation: obs, observed_at: 1788000000000 },
+    global_endpoint_reachability: gunbc.network_boot_delivery.GlobalHttpsEndpointReachable { broker_endpoint: fleet_broker, artifact_origin: fleet_origin, observation: obs, observed_at: 1788000000000 },
   }
 }
 
-fn site_ok() -> SitePxeEdgeStanding {
-  site_pxe_edge_standing(
-    edge: reachable_edge(discovery: SiteAnsweredDhcp { direction: NativeDhcpBootOptions }),
-    client_architecture: Aarch64,
+fn site_ok() -> gunbc.network_boot_delivery.SitePxeEdgeStanding {
+  gunbc.network_boot_delivery.site_pxe_edge_standing(
+    edge: reachable_edge(discovery: gunbc.network_boot_delivery.SiteAnsweredDhcp { direction: extdeps.provisioning.network_boot.NativeDhcpBootOptions }),
+    client_architecture: extdeps.toolchain.types.Aarch64,
     observation: obs,
     observed_at: 1788000000000,
   )
 }
 
-fn client_ok() -> ClientBootModeObserved {
-  ClientBootModeObserved {
-    receipt: ObservedClientBootModeReceipt {
+fn client_ok() -> gunbc.network_boot_delivery.ClientBootModeObserved {
+  gunbc.network_boot_delivery.ClientBootModeObserved {
+    receipt: gunbc.network_boot_delivery.ObservedClientBootModeReceipt {
       target: target,
       site: onboarding_site,
-      client: ObservedDhcpPxeClient {
+      client: gunbc.network_boot_delivery.ObservedDhcpPxeClient {
         vendor_class: "PXEClient:Arch:00011:UNDI:003016",
-        arch: UefiArm64,
+        arch: extdeps.provisioning.dhcp_client_arch.UefiArm64,
       },
       observation: obs,
       observed_at: 1788000000000,
@@ -226,9 +103,9 @@ fn client_ok() -> ClientBootModeObserved {
   }
 }
 
-fn control_ok() -> BootControlObserved {
-  BootControlObserved {
-    receipt: NetworkBootBootControlReceipt {
+fn control_ok() -> gunbc.network_boot_delivery.BootControlObserved {
+  gunbc.network_boot_delivery.BootControlObserved {
+    receipt: gunbc.network_boot_delivery.NetworkBootBootControlReceipt {
       target: target,
       observation: obs,
       observed_at: 1788000000000,
@@ -236,12 +113,12 @@ fn control_ok() -> BootControlObserved {
   }
 }
 
-fn https_trust_obs() -> FirmwareHttpsTrustObservation {
-  FirmwareHttpsTrustObservation { endpoint: fleet_broker, observation: obs, observed_at: 1788000000000 }
+fn https_trust_obs() -> gunbc.network_boot_delivery.FirmwareHttpsTrustObservation {
+  gunbc.network_boot_delivery.FirmwareHttpsTrustObservation { endpoint: fleet_broker, observation: obs, observed_at: 1788000000000 }
 }
 
-fn secure_boot_trust_obs() -> SecureBootChainloaderTrustObservation {
-  SecureBootChainloaderTrustObservation {
+fn secure_boot_trust_obs() -> gunbc.network_boot_delivery.SecureBootChainloaderTrustObservation {
+  gunbc.network_boot_delivery.SecureBootChainloaderTrustObservation {
     target: target,
     chainloader_digest: chainloader_fixture,
     observation: obs,
@@ -249,20 +126,20 @@ fn secure_boot_trust_obs() -> SecureBootChainloaderTrustObservation {
   }
 }
 
-fn controlled_trust_obs() -> ControlledNetworkTrustObservation {
-  ControlledNetworkTrustObservation { site: onboarding_site, observation: obs, observed_at: 1788000000000 }
+fn controlled_trust_obs() -> gunbc.network_boot_delivery.ControlledNetworkTrustObservation {
+  gunbc.network_boot_delivery.ControlledNetworkTrustObservation { site: onboarding_site, observation: obs, observed_at: 1788000000000 }
 }
 
-fn production_trust() -> BootstrapTrustStanding {
-  bootstrap_trust_standing(
+fn production_trust() -> gunbc.network_boot_delivery.BootstrapTrustStanding {
+  gunbc.network_boot_delivery.bootstrap_trust_standing(
     firmware_https: Absent,
     secure_boot_chainloader: Present { value: secure_boot_trust_obs() },
     isolated_onboarding_network: Absent,
   )
 }
 
-fn bundle_receipt(kernel: ContentHash, initrd: ContentHash, root: ContentHash) -> BootBundleAvailabilityReceipt {
-  BootBundleAvailabilityReceipt {
+fn bundle_receipt(kernel: std.content_hash.ContentHash, initrd: std.content_hash.ContentHash, root: std.content_hash.ContentHash) -> gunbc.network_boot_delivery.BootBundleAvailabilityReceipt {
+  gunbc.network_boot_delivery.BootBundleAvailabilityReceipt {
     kernel_digest: kernel,
     initrd_digest: initrd,
     root_digest: root,
@@ -272,40 +149,40 @@ fn bundle_receipt(kernel: ContentHash, initrd: ContentHash, root: ContentHash) -
   }
 }
 
-fn bundle_ok() -> BootBundleAvailabilityStanding {
-  BootBundleAvailable {
+fn bundle_ok() -> gunbc.network_boot_delivery.BootBundleAvailabilityStanding {
+  gunbc.network_boot_delivery.BootBundleAvailable {
     receipt: bundle_receipt(
-      kernel: content_hash_of_value(value: "kernel-fixture"),
-      initrd: content_hash_of_value(value: "initrd-fixture"),
+      kernel: std.content_hash.content_hash_of_value(value: "kernel-fixture"),
+      initrd: std.content_hash.content_hash_of_value(value: "initrd-fixture"),
       root: artifact,
     ),
   }
 }
 
-fn controlled_trust() -> BootstrapTrustStanding {
-  bootstrap_trust_standing(
+fn controlled_trust() -> gunbc.network_boot_delivery.BootstrapTrustStanding {
+  gunbc.network_boot_delivery.bootstrap_trust_standing(
     firmware_https: Absent,
     secure_boot_chainloader: Absent,
     isolated_onboarding_network: Present { value: controlled_trust_obs() },
   )
 }
 
-fn manifest_ok() -> SignedBootManifestStanding {
-  SignedBootManifestVerified {
-    identity: SignedBootManifestIdentity {
+fn manifest_ok() -> gunbc.network_boot_delivery.SignedBootManifestStanding {
+  gunbc.network_boot_delivery.SignedBootManifestVerified {
+    identity: gunbc.network_boot_delivery.SignedBootManifestIdentity {
       target_unit: unit,
       attempt_id: attempt,
       nonce: "nonce-0a",
-      architecture: Aarch64,
-      boot_mode: UefiPxe { tftp_root: edge_tftp },
-      chainloader_digest: content_hash_of_value(value: "ipxe-aarch64-fixture"),
-      kernel_digest: content_hash_of_value(value: "kernel-fixture"),
-      initrd_digest: content_hash_of_value(value: "initrd-fixture"),
+      architecture: extdeps.toolchain.types.Aarch64,
+      boot_mode: extdeps.provisioning.network_boot.UefiPxe { tftp_root: edge_tftp },
+      chainloader_digest: std.content_hash.content_hash_of_value(value: "ipxe-aarch64-fixture"),
+      kernel_digest: std.content_hash.content_hash_of_value(value: "kernel-fixture"),
+      initrd_digest: std.content_hash.content_hash_of_value(value: "initrd-fixture"),
       root_digest: artifact,
       kernel_cmdline: "console=ttyAMA0",
       not_before: 1788000000000,
       expiry: 1788003600000,
-      signing_key_identity: "boot-manifest-key-0" as MacKeyId,
+      signing_key_identity: "boot-manifest-key-0" as extdeps.crypto.mac.MacKeyId,
       callback_identity: "intake-callback-0",
     },
     observation: obs,
@@ -313,8 +190,8 @@ fn manifest_ok() -> SignedBootManifestStanding {
   }
 }
 
-fn complete_inputs() -> NetworkBootJoinInputs {
-  NetworkBootJoinInputs {
+fn complete_inputs() -> gunbc.network_boot_delivery.NetworkBootJoinInputs {
+  gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
@@ -329,144 +206,144 @@ fn complete_inputs() -> NetworkBootJoinInputs {
 }
 
 test fn four_receipts_join_to_established() -> Bool {
-  match join_network_boot_delivery(inputs: complete_inputs()) {
-    NetworkBootDeliveryEstablished { evidence: e } =>
-      content_hash_equal(left: e.manifest.identity.root_digest, right: artifact)
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: complete_inputs()) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: e } =>
+      std.content_hash.content_hash_equal(left: e.manifest.identity.root_digest, right: artifact)
       && (e.site.edge.site as String) == (onboarding_site as String)
       && (e.fleet.signing_key_identity as String) == "boot-manifest-key-0"
       && (e.manifest.identity.kernel_cmdline as String) == "console=ttyAMA0"
       && e.manifest.observed_at == 1788000000000
-      && content_hash_equal(left: e.bundle.root_digest, right: artifact)
+      && std.content_hash.content_hash_equal(left: e.bundle.root_digest, right: artifact)
       && e.bundle.served_from == fleet_origin
       && match e.trust {
-        EstablishedProductionTrust { grounds: g } =>
+        gunbc.network_boot_delivery.EstablishedProductionTrust { grounds: g } =>
           match g {
-            SecureBootChainloaderTrusted { secure_boot_chainloader: sb } =>
-              content_hash_equal(left: sb.chainloader_digest, right: e.manifest.identity.chainloader_digest)
-            FirmwareHttpsTrusted { firmware_https: _ } => false
-            FirmwareHttpsAndSecureBootTrusted { firmware_https: _, secure_boot_chainloader: _ } => false
+            gunbc.network_boot_delivery.SecureBootChainloaderTrusted { secure_boot_chainloader: sb } =>
+              std.content_hash.content_hash_equal(left: sb.chainloader_digest, right: e.manifest.identity.chainloader_digest)
+            gunbc.network_boot_delivery.FirmwareHttpsTrusted { firmware_https: _ } => false
+            gunbc.network_boot_delivery.FirmwareHttpsAndSecureBootTrusted { firmware_https: _, secure_boot_chainloader: _ } => false
           }
-        EstablishedControlledNetwork { evidence: _ } => false
+        gunbc.network_boot_delivery.EstablishedControlledNetwork { evidence: _ } => false
       }
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn missing_fleet_unestablishes_serving() -> Bool {
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
     artifact_digest: artifact,
     trust: production_trust(),
-    fleet: FleetBootServiceUnestablished,
+    fleet: gunbc.network_boot_delivery.FleetBootServiceUnestablished,
     site: site_ok(),
     client: client_ok(),
     boot_control: control_ok(),
     manifest: manifest_ok(),
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliveryUnestablished { missing: m } => m |> any(x => x == NetworkBootServingInfrastructure)
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: m } => m |> any(x => x == gunbc.network_boot_delivery.NetworkBootServingInfrastructure)
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn missing_site_is_not_missing_fleet_serving() -> Bool {
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
     artifact_digest: artifact,
     trust: production_trust(),
     fleet: fleet_ok(),
-    site: SitePxeEdgeUnestablished,
+    site: gunbc.network_boot_delivery.SitePxeEdgeUnestablished,
     client: client_ok(),
     boot_control: control_ok(),
     manifest: manifest_ok(),
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliverySiteUnestablished => true
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => true
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn mismatched_chainloader_architecture_does_not_establish() -> Bool {
-  match site_pxe_edge_standing(
-    edge: SitePxeEdge {
-      site: "onboarding-segment" as SiteIdentity,
-      discovery: SiteAnsweredDhcp { direction: NativeDhcpBootOptions },
-      bootstrap_transports: FreeSemigroup { head: ArchitectureChainloader {
-        architecture: Wasm32,
-        filename_hint: DhcpFilenameHint { filename: "snponly.efi" },
-        chainloader_digest: content_hash_of_value(value: "ipxe-wrong-arch-fixture"),
+  match gunbc.network_boot_delivery.site_pxe_edge_standing(
+    edge: (gunbc.network_boot_delivery.SitePxeEdge {
+      site: "onboarding-segment" as product.placement_supply.SiteIdentity,
+      discovery: (gunbc.network_boot_delivery.SiteAnsweredDhcp { direction: extdeps.provisioning.network_boot.NativeDhcpBootOptions }),
+      bootstrap_transports: (std.algebra.FreeSemigroup { head: (gunbc.network_boot_delivery.ArchitectureChainloader {
+        architecture: extdeps.toolchain.types.Wasm32,
+        filename_hint: (gunbc.network_boot_delivery.DhcpFilenameHint { filename: "snponly.efi" }),
+        chainloader_digest: std.content_hash.content_hash_of_value(value: "ipxe-wrong-arch-fixture"),
         tftp_root: edge_tftp,
-      }, tail: [] },
-      global_endpoint_reachability: GlobalHttpsEndpointReachable { broker_endpoint: fleet_broker, artifact_origin: fleet_origin, observation: obs, observed_at: 1788000000000 },
-    },
-    client_architecture: Aarch64,
+      }), tail: [] }),
+      global_endpoint_reachability: (gunbc.network_boot_delivery.GlobalHttpsEndpointReachable { broker_endpoint: fleet_broker, artifact_origin: fleet_origin, observation: obs, observed_at: 1788000000000 }),
+    }),
+    client_architecture: extdeps.toolchain.types.Aarch64,
     observation: obs,
     observed_at: 1788000000000,
   ) {
-    SitePxeEdgeClientArchitectureNotAdmitted { architecture: a } => a == Aarch64
-    SitePxeEdgeEstablished { receipt: _ } => false
-    SitePxeEdgeUnestablished => false
+    gunbc.network_boot_delivery.SitePxeEdgeClientArchitectureNotAdmitted { architecture: a } => a == extdeps.toolchain.types.Aarch64
+    gunbc.network_boot_delivery.SitePxeEdgeEstablished { receipt: _ } => false
+    gunbc.network_boot_delivery.SitePxeEdgeUnestablished => false
   }
 }
 
 test fn unknown_architecture_does_not_establish() -> Bool {
-  match site_pxe_edge_standing(
-    edge: reachable_edge(discovery: SiteAnsweredDhcp { direction: NativeDhcpBootOptions }),
-    client_architecture: X86_64,
+  match gunbc.network_boot_delivery.site_pxe_edge_standing(
+    edge: reachable_edge(discovery: (gunbc.network_boot_delivery.SiteAnsweredDhcp { direction: extdeps.provisioning.network_boot.NativeDhcpBootOptions })),
+    client_architecture: extdeps.toolchain.types.X86_64,
     observation: obs,
     observed_at: 1788000000000,
   ) {
-    SitePxeEdgeClientArchitectureNotAdmitted { architecture: a } => a == X86_64
-    SitePxeEdgeEstablished { receipt: _ } => false
-    SitePxeEdgeUnestablished => false
+    gunbc.network_boot_delivery.SitePxeEdgeClientArchitectureNotAdmitted { architecture: a } => a == extdeps.toolchain.types.X86_64
+    gunbc.network_boot_delivery.SitePxeEdgeEstablished { receipt: _ } => false
+    gunbc.network_boot_delivery.SitePxeEdgeUnestablished => false
   }
 }
 
 test fn site_architecture_refusal_is_located_on_the_join() -> Bool {
-  let site = site_pxe_edge_standing(
-    edge: reachable_edge(discovery: SiteAnsweredDhcp { direction: NativeDhcpBootOptions }),
-    client_architecture: X86_64,
+  let site = gunbc.network_boot_delivery.site_pxe_edge_standing(
+    edge: reachable_edge(discovery: gunbc.network_boot_delivery.SiteAnsweredDhcp { direction: extdeps.provisioning.network_boot.NativeDhcpBootOptions }),
+    client_architecture: extdeps.toolchain.types.X86_64,
     observation: obs,
     observed_at: 1788000000000,
   )
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
@@ -478,62 +355,62 @@ test fn site_architecture_refusal_is_located_on_the_join() -> Bool {
     boot_control: control_ok(),
     manifest: manifest_ok(),
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliveryArchitectureRefused { cause: ClientArchitectureNotAdmitted { architecture: a } } => a == X86_64
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: gunbc.network_boot_delivery.ClientArchitectureNotAdmitted { architecture: a } } => a == extdeps.toolchain.types.X86_64
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn unreachable_origin_does_not_establish_site() -> Bool {
-  match site_pxe_edge_standing(
-    edge: SitePxeEdge {
-      site: "onboarding-segment" as SiteIdentity,
-      discovery: SiteAnsweredDhcp { direction: NativeDhcpBootOptions },
-      bootstrap_transports: FreeSemigroup { head: ArchitectureChainloader {
-        architecture: Aarch64,
-        filename_hint: DhcpFilenameHint { filename: "snponly.efi" },
-        chainloader_digest: content_hash_of_value(value: "ipxe-aarch64-fixture"),
+  match gunbc.network_boot_delivery.site_pxe_edge_standing(
+    edge: (gunbc.network_boot_delivery.SitePxeEdge {
+      site: "onboarding-segment" as product.placement_supply.SiteIdentity,
+      discovery: (gunbc.network_boot_delivery.SiteAnsweredDhcp { direction: extdeps.provisioning.network_boot.NativeDhcpBootOptions }),
+      bootstrap_transports: (std.algebra.FreeSemigroup { head: (gunbc.network_boot_delivery.ArchitectureChainloader {
+        architecture: extdeps.toolchain.types.Aarch64,
+        filename_hint: (gunbc.network_boot_delivery.DhcpFilenameHint { filename: "snponly.efi" }),
+        chainloader_digest: std.content_hash.content_hash_of_value(value: "ipxe-aarch64-fixture"),
         tftp_root: edge_tftp,
-      }, tail: [] },
-      global_endpoint_reachability: GlobalHttpsEndpointUnreachable,
-    },
-    client_architecture: Aarch64,
+      }), tail: [] }),
+      global_endpoint_reachability: gunbc.network_boot_delivery.GlobalHttpsEndpointUnreachable,
+    }),
+    client_architecture: extdeps.toolchain.types.Aarch64,
     observation: obs,
     observed_at: 1788000000000,
   ) {
-    SitePxeEdgeUnestablished => true
-    SitePxeEdgeEstablished { receipt: _ } => false
-    SitePxeEdgeClientArchitectureNotAdmitted { architecture: _ } => false
+    gunbc.network_boot_delivery.SitePxeEdgeUnestablished => true
+    gunbc.network_boot_delivery.SitePxeEdgeEstablished { receipt: _ } => false
+    gunbc.network_boot_delivery.SitePxeEdgeClientArchitectureNotAdmitted { architecture: _ } => false
   }
 }
 
 test fn unobserved_discovery_does_not_establish_site() -> Bool {
-  match site_pxe_edge_standing(
-    edge: reachable_edge(discovery: SiteDiscoveryUnobserved),
-    client_architecture: Aarch64,
+  match gunbc.network_boot_delivery.site_pxe_edge_standing(
+    edge: reachable_edge(discovery: gunbc.network_boot_delivery.SiteDiscoveryUnobserved),
+    client_architecture: extdeps.toolchain.types.Aarch64,
     observation: obs,
     observed_at: 1788000000000,
   ) {
-    SitePxeEdgeUnestablished => true
-    SitePxeEdgeEstablished { receipt: _ } => false
-    SitePxeEdgeClientArchitectureNotAdmitted { architecture: _ } => false
+    gunbc.network_boot_delivery.SitePxeEdgeUnestablished => true
+    gunbc.network_boot_delivery.SitePxeEdgeEstablished { receipt: _ } => false
+    gunbc.network_boot_delivery.SitePxeEdgeClientArchitectureNotAdmitted { architecture: _ } => false
   }
 }
 
 test fn wrong_target_boot_control_unestablishes_override() -> Bool {
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
@@ -542,8 +419,8 @@ test fn wrong_target_boot_control_unestablishes_override() -> Bool {
     fleet: fleet_ok(),
     site: site_ok(),
     client: client_ok(),
-    boot_control: BootControlObserved {
-      receipt: NetworkBootBootControlReceipt {
+    boot_control: gunbc.network_boot_delivery.BootControlObserved {
+      receipt: gunbc.network_boot_delivery.NetworkBootBootControlReceipt {
         target: other_target,
         observation: obs,
         observed_at: 1788000000000,
@@ -551,25 +428,25 @@ test fn wrong_target_boot_control_unestablishes_override() -> Bool {
     },
     manifest: manifest_ok(),
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliveryTargetMismatch { axis: axis } => axis == NetworkBootBootSourceOverride
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: axis } => axis == gunbc.network_boot_delivery.NetworkBootBootSourceOverride
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn manifest_for_other_unit_unestablishes_artifacts() -> Bool {
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
@@ -579,44 +456,44 @@ test fn manifest_for_other_unit_unestablishes_artifacts() -> Bool {
     site: site_ok(),
     client: client_ok(),
     boot_control: control_ok(),
-    manifest: SignedBootManifestVerified {
-      identity: SignedBootManifestIdentity {
-        target_unit: UnitKey { kind: BoardUnitKey, value: "BRD-OTHER-UNIT" },
+    manifest: gunbc.network_boot_delivery.SignedBootManifestVerified {
+      identity: gunbc.network_boot_delivery.SignedBootManifestIdentity {
+        target_unit: gunbc.machine_intake.subject.UnitKey { kind: BoardUnitKey, value: "BRD-OTHER-UNIT" },
         attempt_id: attempt,
         nonce: "nonce-0a",
-        architecture: Aarch64,
-        boot_mode: UefiPxe { tftp_root: edge_tftp },
-        chainloader_digest: content_hash_of_value(value: "ipxe-aarch64-fixture"),
-        kernel_digest: content_hash_of_value(value: "kernel-fixture"),
-        initrd_digest: content_hash_of_value(value: "initrd-fixture"),
+        architecture: extdeps.toolchain.types.Aarch64,
+        boot_mode: extdeps.provisioning.network_boot.UefiPxe { tftp_root: edge_tftp },
+        chainloader_digest: std.content_hash.content_hash_of_value(value: "ipxe-aarch64-fixture"),
+        kernel_digest: std.content_hash.content_hash_of_value(value: "kernel-fixture"),
+        initrd_digest: std.content_hash.content_hash_of_value(value: "initrd-fixture"),
         root_digest: artifact,
         kernel_cmdline: "console=ttyAMA0",
         not_before: 1788000000000,
         expiry: 1788003600000,
-        signing_key_identity: "boot-manifest-key-0" as MacKeyId,
+        signing_key_identity: "boot-manifest-key-0" as extdeps.crypto.mac.MacKeyId,
         callback_identity: "intake-callback-0",
       },
       observation: obs,
       observed_at: 1788000000000,
     },
   }
-  let wrong_unit = match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliveryManifestRefused { cause: ManifestJoinWrongTarget } => true
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
+  let wrong_unit = match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: gunbc.network_boot_delivery.ManifestJoinWrongTarget } => true
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
   }
-  let absent_inputs = NetworkBootJoinInputs {
+  let absent_inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
@@ -626,28 +503,28 @@ test fn manifest_for_other_unit_unestablishes_artifacts() -> Bool {
     site: site_ok(),
     client: client_ok(),
     boot_control: control_ok(),
-    manifest: SignedBootManifestAbsent,
+    manifest: gunbc.network_boot_delivery.SignedBootManifestAbsent,
   }
-  let absent = match join_network_boot_delivery(inputs: absent_inputs) {
-    NetworkBootDeliveryUnestablished { missing: m } => m |> any(x => x == NetworkBootBootArtifacts)
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  let absent = match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: absent_inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: m } => m |> any(x => x == gunbc.network_boot_delivery.NetworkBootBootArtifacts)
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
   wrong_unit && absent
 }
 
 test fn unsigned_manifest_identity_does_not_establish_artifacts() -> Bool {
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
@@ -657,47 +534,47 @@ test fn unsigned_manifest_identity_does_not_establish_artifacts() -> Bool {
     site: site_ok(),
     client: client_ok(),
     boot_control: control_ok(),
-    manifest: SignedBootManifestIdentified {
-      identity: SignedBootManifestIdentity {
+    manifest: gunbc.network_boot_delivery.SignedBootManifestIdentified {
+      identity: gunbc.network_boot_delivery.SignedBootManifestIdentity {
         target_unit: unit,
         attempt_id: attempt,
         nonce: "nonce-0a",
-        architecture: Aarch64,
-        boot_mode: UefiPxe { tftp_root: edge_tftp },
-        chainloader_digest: content_hash_of_value(value: "ipxe-aarch64-fixture"),
-        kernel_digest: content_hash_of_value(value: "kernel-fixture"),
-        initrd_digest: content_hash_of_value(value: "initrd-fixture"),
+        architecture: extdeps.toolchain.types.Aarch64,
+        boot_mode: extdeps.provisioning.network_boot.UefiPxe { tftp_root: edge_tftp },
+        chainloader_digest: std.content_hash.content_hash_of_value(value: "ipxe-aarch64-fixture"),
+        kernel_digest: std.content_hash.content_hash_of_value(value: "kernel-fixture"),
+        initrd_digest: std.content_hash.content_hash_of_value(value: "initrd-fixture"),
         root_digest: artifact,
         kernel_cmdline: "console=ttyAMA0",
         not_before: 1788000000000,
         expiry: 1788003600000,
-        signing_key_identity: "boot-manifest-key-0" as MacKeyId,
+        signing_key_identity: "boot-manifest-key-0" as extdeps.crypto.mac.MacKeyId,
         callback_identity: "intake-callback-0",
       },
       observation: obs,
       observed_at: 1788000000000,
     },
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliveryManifestRefused { cause: ManifestUnsignedIdentity } => true
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: gunbc.network_boot_delivery.ManifestUnsignedIdentity } => true
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
   }
 }
 
 test fn verification_refused_manifest_is_located_on_artifacts() -> Bool {
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
@@ -707,33 +584,33 @@ test fn verification_refused_manifest_is_located_on_artifacts() -> Bool {
     site: site_ok(),
     client: client_ok(),
     boot_control: control_ok(),
-    manifest: SignedBootManifestVerificationRefused {
+    manifest: gunbc.network_boot_delivery.SignedBootManifestVerificationRefused {
       observation: obs,
       observed_at: 1788000000000,
-      class: ManifestVerificationMac,
+      class: gunbc.network_boot_delivery.ManifestVerificationMac,
     },
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliveryManifestRefused { cause: ManifestVerificationRefused { class: ManifestVerificationMac, observation: o } } =>
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: gunbc.network_boot_delivery.ManifestVerificationRefused { class: gunbc.network_boot_delivery.ManifestVerificationMac, observation: o } } =>
       (o.decl_name as String) == (obs.decl_name as String)
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
   }
 }
 
 test fn expired_verified_manifest_does_not_establish_artifacts() -> Bool {
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
@@ -743,47 +620,47 @@ test fn expired_verified_manifest_does_not_establish_artifacts() -> Bool {
     site: site_ok(),
     client: client_ok(),
     boot_control: control_ok(),
-    manifest: SignedBootManifestVerified {
-      identity: SignedBootManifestIdentity {
+    manifest: gunbc.network_boot_delivery.SignedBootManifestVerified {
+      identity: gunbc.network_boot_delivery.SignedBootManifestIdentity {
         target_unit: unit,
         attempt_id: attempt,
         nonce: "nonce-0a",
-        architecture: Aarch64,
-        boot_mode: UefiPxe { tftp_root: edge_tftp },
-        chainloader_digest: content_hash_of_value(value: "ipxe-aarch64-fixture"),
-        kernel_digest: content_hash_of_value(value: "kernel-fixture"),
-        initrd_digest: content_hash_of_value(value: "initrd-fixture"),
+        architecture: extdeps.toolchain.types.Aarch64,
+        boot_mode: extdeps.provisioning.network_boot.UefiPxe { tftp_root: edge_tftp },
+        chainloader_digest: std.content_hash.content_hash_of_value(value: "ipxe-aarch64-fixture"),
+        kernel_digest: std.content_hash.content_hash_of_value(value: "kernel-fixture"),
+        initrd_digest: std.content_hash.content_hash_of_value(value: "initrd-fixture"),
         root_digest: artifact,
         kernel_cmdline: "console=ttyAMA0",
         not_before: 1788000000000,
         expiry: 1788003600000,
-        signing_key_identity: "boot-manifest-key-0" as MacKeyId,
+        signing_key_identity: "boot-manifest-key-0" as extdeps.crypto.mac.MacKeyId,
         callback_identity: "intake-callback-0",
       },
       observation: obs,
       observed_at: 1788003600000,
     },
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliveryManifestRefused { cause: ManifestJoinExpired { expiry: _, observed_at: _ } } => true
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: gunbc.network_boot_delivery.ManifestJoinExpired { expiry: _, observed_at: _ } } => true
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
   }
 }
 
 test fn unobserved_client_unestablishes_client_mode() -> Bool {
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
@@ -791,29 +668,29 @@ test fn unobserved_client_unestablishes_client_mode() -> Bool {
     trust: production_trust(),
     fleet: fleet_ok(),
     site: site_ok(),
-    client: ClientBootModeUnobserved,
+    client: gunbc.network_boot_delivery.ClientBootModeUnobserved,
     boot_control: control_ok(),
     manifest: manifest_ok(),
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliveryUnestablished { missing: m } => m |> any(x => x == NetworkBootClientBootMode)
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: m } => m |> any(x => x == gunbc.network_boot_delivery.NetworkBootClientBootMode)
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn http_boot_arm64_client_is_client_mode_refused() -> Bool {
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
@@ -821,13 +698,13 @@ test fn http_boot_arm64_client_is_client_mode_refused() -> Bool {
     trust: production_trust(),
     fleet: fleet_ok(),
     site: site_ok(),
-    client: ClientBootModeObserved {
-      receipt: ObservedClientBootModeReceipt {
+    client: gunbc.network_boot_delivery.ClientBootModeObserved {
+      receipt: gunbc.network_boot_delivery.ObservedClientBootModeReceipt {
         target: target,
         site: onboarding_site,
-        client: ObservedDhcpPxeClient {
+        client: gunbc.network_boot_delivery.ObservedDhcpPxeClient {
           vendor_class: "HTTPClient:Arch:00013",
-          arch: HttpBootArm64,
+          arch: extdeps.provisioning.dhcp_client_arch.HttpBootArm64,
         },
         observation: obs,
         observed_at: 1788000000000,
@@ -836,123 +713,123 @@ test fn http_boot_arm64_client_is_client_mode_refused() -> Bool {
     boot_control: control_ok(),
     manifest: manifest_ok(),
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliveryClientModeRefused { arch: HttpBootArm64 } => true
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: extdeps.provisioning.dhcp_client_arch.HttpBootArm64 } => true
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn controlled_network_is_not_production_trust() -> Bool {
   match controlled_trust() {
-    ControlledNetworkBootstrap { evidence: e } =>
+    gunbc.network_boot_delivery.ControlledNetworkBootstrap { evidence: e } =>
       (e.observation.decl_name as String) == (obs.decl_name as String)
       && match production_trust() {
-        ProductionTrustedBootstrap { grounds: g } =>
+        gunbc.network_boot_delivery.ProductionTrustedBootstrap { grounds: g } =>
           match g {
-            SecureBootChainloaderTrusted { secure_boot_chainloader: _ } => true
-            FirmwareHttpsTrusted { firmware_https: _ } => false
-            FirmwareHttpsAndSecureBootTrusted { firmware_https: _, secure_boot_chainloader: _ } => false
+            gunbc.network_boot_delivery.SecureBootChainloaderTrusted { secure_boot_chainloader: _ } => true
+            gunbc.network_boot_delivery.FirmwareHttpsTrusted { firmware_https: _ } => false
+            gunbc.network_boot_delivery.FirmwareHttpsAndSecureBootTrusted { firmware_https: _, secure_boot_chainloader: _ } => false
           }
-        ControlledNetworkBootstrap { evidence: _ } => false
-        BootstrapTrustUnestablished => false
+        gunbc.network_boot_delivery.ControlledNetworkBootstrap { evidence: _ } => false
+        gunbc.network_boot_delivery.BootstrapTrustUnestablished => false
       }
-    ProductionTrustedBootstrap { grounds: _ } => false
-    BootstrapTrustUnestablished => false
+    gunbc.network_boot_delivery.ProductionTrustedBootstrap { grounds: _ } => false
+    gunbc.network_boot_delivery.BootstrapTrustUnestablished => false
   }
 }
 
 test fn neither_trust_input_is_unestablished() -> Bool {
-  match bootstrap_trust_standing(
+  match gunbc.network_boot_delivery.bootstrap_trust_standing(
     firmware_https: Absent,
     secure_boot_chainloader: Absent,
     isolated_onboarding_network: Absent,
   ) {
-    BootstrapTrustUnestablished => true
-    ProductionTrustedBootstrap { grounds: _ } => false
-    ControlledNetworkBootstrap { evidence: _ } => false
+    gunbc.network_boot_delivery.BootstrapTrustUnestablished => true
+    gunbc.network_boot_delivery.ProductionTrustedBootstrap { grounds: _ } => false
+    gunbc.network_boot_delivery.ControlledNetworkBootstrap { evidence: _ } => false
   }
 }
 
 test fn firmware_https_is_production_even_on_isolated_network() -> Bool {
-  match bootstrap_trust_standing(
+  match gunbc.network_boot_delivery.bootstrap_trust_standing(
     firmware_https: Present { value: https_trust_obs() },
     secure_boot_chainloader: Absent,
     isolated_onboarding_network: Present { value: controlled_trust_obs() },
   ) {
-    ProductionTrustedBootstrap { grounds: _ } => true
-    ControlledNetworkBootstrap { evidence: _ } => false
-    BootstrapTrustUnestablished => false
+    gunbc.network_boot_delivery.ProductionTrustedBootstrap { grounds: _ } => true
+    gunbc.network_boot_delivery.ControlledNetworkBootstrap { evidence: _ } => false
+    gunbc.network_boot_delivery.BootstrapTrustUnestablished => false
   }
 }
 
 test fn both_grounds_present_names_both() -> Bool {
-  match bootstrap_trust_standing(
+  match gunbc.network_boot_delivery.bootstrap_trust_standing(
     firmware_https: Present { value: https_trust_obs() },
     secure_boot_chainloader: Present { value: secure_boot_trust_obs() },
     isolated_onboarding_network: Absent,
   ) {
-    ProductionTrustedBootstrap { grounds: g } =>
+    gunbc.network_boot_delivery.ProductionTrustedBootstrap { grounds: g } =>
       match g {
-        FirmwareHttpsAndSecureBootTrusted { firmware_https: h, secure_boot_chainloader: sb } =>
+        gunbc.network_boot_delivery.FirmwareHttpsAndSecureBootTrusted { firmware_https: h, secure_boot_chainloader: sb } =>
           (h.observation.decl_name as String) == (obs.decl_name as String)
           && (sb.observation.decl_name as String) == (obs.decl_name as String)
-        FirmwareHttpsTrusted { firmware_https: _ } => false
-        SecureBootChainloaderTrusted { secure_boot_chainloader: _ } => false
+        gunbc.network_boot_delivery.FirmwareHttpsTrusted { firmware_https: _ } => false
+        gunbc.network_boot_delivery.SecureBootChainloaderTrusted { secure_boot_chainloader: _ } => false
       }
-    ControlledNetworkBootstrap { evidence: _ } => false
-    BootstrapTrustUnestablished => false
+    gunbc.network_boot_delivery.ControlledNetworkBootstrap { evidence: _ } => false
+    gunbc.network_boot_delivery.BootstrapTrustUnestablished => false
   }
 }
 
 test fn secure_boot_ground_is_not_https_ground() -> Bool {
-  match bootstrap_trust_standing(
+  match gunbc.network_boot_delivery.bootstrap_trust_standing(
     firmware_https: Absent,
     secure_boot_chainloader: Present { value: secure_boot_trust_obs() },
     isolated_onboarding_network: Absent,
   ) {
-    ProductionTrustedBootstrap { grounds: g } =>
+    gunbc.network_boot_delivery.ProductionTrustedBootstrap { grounds: g } =>
       match g {
-        SecureBootChainloaderTrusted { secure_boot_chainloader: _ } => true
-        FirmwareHttpsTrusted { firmware_https: _ } => false
-        FirmwareHttpsAndSecureBootTrusted { firmware_https: _, secure_boot_chainloader: _ } => false
+        gunbc.network_boot_delivery.SecureBootChainloaderTrusted { secure_boot_chainloader: _ } => true
+        gunbc.network_boot_delivery.FirmwareHttpsTrusted { firmware_https: _ } => false
+        gunbc.network_boot_delivery.FirmwareHttpsAndSecureBootTrusted { firmware_https: _, secure_boot_chainloader: _ } => false
       }
-    ControlledNetworkBootstrap { evidence: _ } => false
-    BootstrapTrustUnestablished => false
+    gunbc.network_boot_delivery.ControlledNetworkBootstrap { evidence: _ } => false
+    gunbc.network_boot_delivery.BootstrapTrustUnestablished => false
   }
 }
 
 test fn forged_established_edge_wrong_chainloader_arch_does_not_join() -> Bool {
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
     artifact_digest: artifact,
     trust: production_trust(),
     fleet: fleet_ok(),
-    site: SitePxeEdgeEstablished {
-      receipt: SitePxeEdgeReceipt {
-        edge: SitePxeEdge {
-          site: "onboarding-segment" as SiteIdentity,
-          discovery: SiteAnsweredDhcp { direction: NativeDhcpBootOptions },
-          bootstrap_transports: FreeSemigroup { head: ArchitectureChainloader {
-            architecture: Wasm32,
-            filename_hint: DhcpFilenameHint { filename: "snponly.efi" },
-            chainloader_digest: content_hash_of_value(value: "ipxe-aarch64-fixture"),
+    site: gunbc.network_boot_delivery.SitePxeEdgeEstablished {
+      receipt: gunbc.network_boot_delivery.SitePxeEdgeReceipt {
+        edge: gunbc.network_boot_delivery.SitePxeEdge {
+          site: "onboarding-segment" as product.placement_supply.SiteIdentity,
+          discovery: gunbc.network_boot_delivery.SiteAnsweredDhcp { direction: extdeps.provisioning.network_boot.NativeDhcpBootOptions },
+          bootstrap_transports: std.algebra.FreeSemigroup { head: gunbc.network_boot_delivery.ArchitectureChainloader {
+            architecture: extdeps.toolchain.types.Wasm32,
+            filename_hint: gunbc.network_boot_delivery.DhcpFilenameHint { filename: "snponly.efi" },
+            chainloader_digest: std.content_hash.content_hash_of_value(value: "ipxe-aarch64-fixture"),
             tftp_root: edge_tftp,
           }, tail: [] },
-          global_endpoint_reachability: GlobalHttpsEndpointReachable { broker_endpoint: fleet_broker, artifact_origin: fleet_origin, observation: obs, observed_at: 1788000000000 },
+          global_endpoint_reachability: gunbc.network_boot_delivery.GlobalHttpsEndpointReachable { broker_endpoint: fleet_broker, artifact_origin: fleet_origin, observation: obs, observed_at: 1788000000000 },
         },
         observation: obs,
         observed_at: 1788000000000,
@@ -962,44 +839,44 @@ test fn forged_established_edge_wrong_chainloader_arch_does_not_join() -> Bool {
     boot_control: control_ok(),
     manifest: manifest_ok(),
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliveryArchitectureRefused { cause: TicketNotAdmittedOnEdge { architecture: a } } => a == Aarch64
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: gunbc.network_boot_delivery.TicketNotAdmittedOnEdge { architecture: a } } => a == extdeps.toolchain.types.Aarch64
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn ticket_architecture_not_admitted_on_edge_is_located() -> Bool {
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
     artifact_digest: artifact,
     trust: production_trust(),
     fleet: fleet_ok(),
-    site: SitePxeEdgeEstablished {
-      receipt: SitePxeEdgeReceipt {
-        edge: SitePxeEdge {
-          site: "onboarding-segment" as SiteIdentity,
-          discovery: SiteAnsweredDhcp { direction: NativeDhcpBootOptions },
-          bootstrap_transports: FreeSemigroup { head: ArchitectureChainloader {
-            architecture: X86_64,
-            filename_hint: DhcpFilenameHint { filename: "snponly.efi" },
-            chainloader_digest: content_hash_of_value(value: "ipxe-aarch64-fixture"),
+    site: gunbc.network_boot_delivery.SitePxeEdgeEstablished {
+      receipt: gunbc.network_boot_delivery.SitePxeEdgeReceipt {
+        edge: gunbc.network_boot_delivery.SitePxeEdge {
+          site: "onboarding-segment" as product.placement_supply.SiteIdentity,
+          discovery: gunbc.network_boot_delivery.SiteAnsweredDhcp { direction: extdeps.provisioning.network_boot.NativeDhcpBootOptions },
+          bootstrap_transports: std.algebra.FreeSemigroup { head: gunbc.network_boot_delivery.ArchitectureChainloader {
+            architecture: extdeps.toolchain.types.X86_64,
+            filename_hint: gunbc.network_boot_delivery.DhcpFilenameHint { filename: "snponly.efi" },
+            chainloader_digest: std.content_hash.content_hash_of_value(value: "ipxe-aarch64-fixture"),
             tftp_root: edge_tftp,
           }, tail: [] },
-          global_endpoint_reachability: GlobalHttpsEndpointReachable { broker_endpoint: fleet_broker, artifact_origin: fleet_origin, observation: obs, observed_at: 1788000000000 },
+          global_endpoint_reachability: gunbc.network_boot_delivery.GlobalHttpsEndpointReachable { broker_endpoint: fleet_broker, artifact_origin: fleet_origin, observation: obs, observed_at: 1788000000000 },
         },
         observation: obs,
         observed_at: 1788000000000,
@@ -1009,44 +886,44 @@ test fn ticket_architecture_not_admitted_on_edge_is_located() -> Bool {
     boot_control: control_ok(),
     manifest: manifest_ok(),
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliveryArchitectureRefused { cause: TicketNotAdmittedOnEdge { architecture: a } } => a == Aarch64
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: gunbc.network_boot_delivery.TicketNotAdmittedOnEdge { architecture: a } } => a == extdeps.toolchain.types.Aarch64
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn ticket_architecture_not_admitted_for_delivery_is_located() -> Bool {
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
     artifact_digest: artifact,
     trust: production_trust(),
     fleet: fleet_ok(),
-    site: SitePxeEdgeEstablished {
-      receipt: SitePxeEdgeReceipt {
-        edge: SitePxeEdge {
-          site: "onboarding-segment" as SiteIdentity,
-          discovery: SiteAnsweredDhcp { direction: NativeDhcpBootOptions },
-          bootstrap_transports: FreeSemigroup { head: ArchitectureChainloader {
-            architecture: Aarch64,
-            filename_hint: DhcpFilenameHint { filename: "snponly.efi" },
-            chainloader_digest: content_hash_of_value(value: "ipxe-aarch64-fixture"),
+    site: gunbc.network_boot_delivery.SitePxeEdgeEstablished {
+      receipt: gunbc.network_boot_delivery.SitePxeEdgeReceipt {
+        edge: gunbc.network_boot_delivery.SitePxeEdge {
+          site: "onboarding-segment" as product.placement_supply.SiteIdentity,
+          discovery: gunbc.network_boot_delivery.SiteAnsweredDhcp { direction: extdeps.provisioning.network_boot.NativeDhcpBootOptions },
+          bootstrap_transports: std.algebra.FreeSemigroup { head: gunbc.network_boot_delivery.ArchitectureChainloader {
+            architecture: extdeps.toolchain.types.Aarch64,
+            filename_hint: gunbc.network_boot_delivery.DhcpFilenameHint { filename: "snponly.efi" },
+            chainloader_digest: std.content_hash.content_hash_of_value(value: "ipxe-aarch64-fixture"),
             tftp_root: edge_tftp,
           }, tail: [] },
-          global_endpoint_reachability: GlobalHttpsEndpointReachable { broker_endpoint: fleet_broker, artifact_origin: fleet_origin, observation: obs, observed_at: 1788000000000 },
+          global_endpoint_reachability: gunbc.network_boot_delivery.GlobalHttpsEndpointReachable { broker_endpoint: fleet_broker, artifact_origin: fleet_origin, observation: obs, observed_at: 1788000000000 },
         },
         observation: obs,
         observed_at: 1788000000000,
@@ -1054,103 +931,103 @@ test fn ticket_architecture_not_admitted_for_delivery_is_located() -> Bool {
     },
     client: client_ok(),
     boot_control: control_ok(),
-    manifest: SignedBootManifestVerified {
-      identity: SignedBootManifestIdentity {
+    manifest: gunbc.network_boot_delivery.SignedBootManifestVerified {
+      identity: gunbc.network_boot_delivery.SignedBootManifestIdentity {
         target_unit: unit,
         attempt_id: attempt,
         nonce: "nonce-0a",
-        architecture: Wasm32,
-        boot_mode: UefiPxe { tftp_root: edge_tftp },
-        chainloader_digest: content_hash_of_value(value: "ipxe-aarch64-fixture"),
-        kernel_digest: content_hash_of_value(value: "kernel-fixture"),
-        initrd_digest: content_hash_of_value(value: "initrd-fixture"),
+        architecture: extdeps.toolchain.types.Wasm32,
+        boot_mode: extdeps.provisioning.network_boot.UefiPxe { tftp_root: edge_tftp },
+        chainloader_digest: std.content_hash.content_hash_of_value(value: "ipxe-aarch64-fixture"),
+        kernel_digest: std.content_hash.content_hash_of_value(value: "kernel-fixture"),
+        initrd_digest: std.content_hash.content_hash_of_value(value: "initrd-fixture"),
         root_digest: artifact,
         kernel_cmdline: "console=ttyAMA0",
         not_before: 1788000000000,
         expiry: 1788003600000,
-        signing_key_identity: "boot-manifest-key-0" as MacKeyId,
+        signing_key_identity: "boot-manifest-key-0" as extdeps.crypto.mac.MacKeyId,
         callback_identity: "intake-callback-0",
       },
       observation: obs,
       observed_at: 1788000000000,
     },
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliveryArchitectureRefused { cause: TicketArchitectureNotAdmitted { architecture: a } } => a == Wasm32
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: gunbc.network_boot_delivery.TicketArchitectureNotAdmitted { architecture: a } } => a == extdeps.toolchain.types.Wasm32
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn established_edge_chainloader_digest_must_match_ticket() -> Bool {
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
     artifact_digest: artifact,
     trust: controlled_trust(),
     fleet: fleet_ok(),
-    site: SitePxeEdgeEstablished {
-      receipt: SitePxeEdgeReceipt {
-        edge: reachable_edge(discovery: SiteAnsweredDhcp { direction: NativeDhcpBootOptions }),
+    site: gunbc.network_boot_delivery.SitePxeEdgeEstablished {
+      receipt: gunbc.network_boot_delivery.SitePxeEdgeReceipt {
+        edge: reachable_edge(discovery: gunbc.network_boot_delivery.SiteAnsweredDhcp { direction: extdeps.provisioning.network_boot.NativeDhcpBootOptions }),
         observation: obs,
         observed_at: 1788000000000,
       },
     },
     client: client_ok(),
     boot_control: control_ok(),
-    manifest: SignedBootManifestVerified {
-      identity: SignedBootManifestIdentity {
+    manifest: gunbc.network_boot_delivery.SignedBootManifestVerified {
+      identity: gunbc.network_boot_delivery.SignedBootManifestIdentity {
         target_unit: unit,
         attempt_id: attempt,
         nonce: "nonce-0a",
-        architecture: Aarch64,
-        boot_mode: UefiPxe { tftp_root: edge_tftp },
-        chainloader_digest: content_hash_of_value(value: "ipxe-other-bytes"),
-        kernel_digest: content_hash_of_value(value: "kernel-fixture"),
-        initrd_digest: content_hash_of_value(value: "initrd-fixture"),
+        architecture: extdeps.toolchain.types.Aarch64,
+        boot_mode: extdeps.provisioning.network_boot.UefiPxe { tftp_root: edge_tftp },
+        chainloader_digest: std.content_hash.content_hash_of_value(value: "ipxe-other-bytes"),
+        kernel_digest: std.content_hash.content_hash_of_value(value: "kernel-fixture"),
+        initrd_digest: std.content_hash.content_hash_of_value(value: "initrd-fixture"),
         root_digest: artifact,
         kernel_cmdline: "console=ttyAMA0",
         not_before: 1788000000000,
         expiry: 1788003600000,
-        signing_key_identity: "boot-manifest-key-0" as MacKeyId,
+        signing_key_identity: "boot-manifest-key-0" as extdeps.crypto.mac.MacKeyId,
         callback_identity: "intake-callback-0",
       },
       observation: obs,
       observed_at: 1788000000000,
     },
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliveryManifestRefused { cause: ManifestJoinChainloaderDigestDisagrees } => true
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: gunbc.network_boot_delivery.ManifestJoinChainloaderDigestDisagrees } => true
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
   }
 }
 
 test fn fleet_signing_key_must_match_ticket() -> Bool {
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
@@ -1160,77 +1037,77 @@ test fn fleet_signing_key_must_match_ticket() -> Bool {
     site: site_ok(),
     client: client_ok(),
     boot_control: control_ok(),
-    manifest: SignedBootManifestVerified {
-      identity: SignedBootManifestIdentity {
+    manifest: gunbc.network_boot_delivery.SignedBootManifestVerified {
+      identity: gunbc.network_boot_delivery.SignedBootManifestIdentity {
         target_unit: unit,
         attempt_id: attempt,
         nonce: "nonce-0a",
-        architecture: Aarch64,
-        boot_mode: UefiPxe { tftp_root: edge_tftp },
-        chainloader_digest: content_hash_of_value(value: "ipxe-aarch64-fixture"),
-        kernel_digest: content_hash_of_value(value: "kernel-fixture"),
-        initrd_digest: content_hash_of_value(value: "initrd-fixture"),
+        architecture: extdeps.toolchain.types.Aarch64,
+        boot_mode: extdeps.provisioning.network_boot.UefiPxe { tftp_root: edge_tftp },
+        chainloader_digest: std.content_hash.content_hash_of_value(value: "ipxe-aarch64-fixture"),
+        kernel_digest: std.content_hash.content_hash_of_value(value: "kernel-fixture"),
+        initrd_digest: std.content_hash.content_hash_of_value(value: "initrd-fixture"),
         root_digest: artifact,
         kernel_cmdline: "console=ttyAMA0",
         not_before: 1788000000000,
         expiry: 1788003600000,
-        signing_key_identity: "boot-manifest-key-other" as MacKeyId,
+        signing_key_identity: "boot-manifest-key-other" as extdeps.crypto.mac.MacKeyId,
         callback_identity: "intake-callback-0",
       },
       observation: obs,
       observed_at: 1788000000000,
     },
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliveryManifestRefused { cause: ManifestJoinWrongSigningKey } => true
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: gunbc.network_boot_delivery.ManifestJoinWrongSigningKey } => true
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
   }
 }
 
 test fn unestablished_trust_does_not_join() -> Bool {
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
     artifact_digest: artifact,
-    trust: BootstrapTrustUnestablished,
+    trust: gunbc.network_boot_delivery.BootstrapTrustUnestablished,
     fleet: fleet_ok(),
     site: site_ok(),
     client: client_ok(),
     boot_control: control_ok(),
     manifest: manifest_ok(),
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliveryTrustUnestablished => true
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => true
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn controlled_network_trust_can_establish() -> Bool {
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
@@ -1242,31 +1119,31 @@ test fn controlled_network_trust_can_establish() -> Bool {
     boot_control: control_ok(),
     manifest: manifest_ok(),
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliveryEstablished { evidence: e } =>
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: e } =>
       match e.trust {
-        EstablishedControlledNetwork { evidence: ev } =>
+        gunbc.network_boot_delivery.EstablishedControlledNetwork { evidence: ev } =>
           (ev.observation.decl_name as String) == (obs.decl_name as String)
           && (e.manifest.identity.callback_identity as String) == "intake-callback-0"
-        EstablishedProductionTrust { grounds: _ } => false
+        gunbc.network_boot_delivery.EstablishedProductionTrust { grounds: _ } => false
       }
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn foreign_site_edge_does_not_join() -> Bool {
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: foreign_site,
     bundle: bundle_ok(),
@@ -1278,33 +1155,33 @@ test fn foreign_site_edge_does_not_join() -> Bool {
     boot_control: control_ok(),
     manifest: manifest_ok(),
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliverySiteMismatch { axis: SiteEdgeSite, expected: exp, observed: obs_site } =>
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: gunbc.network_boot_delivery.SiteEdgeSite, expected: exp, observed: obs_site } =>
       (exp as String) == (foreign_site as String) && (obs_site as String) == (onboarding_site as String)
-    NetworkBootDeliverySiteMismatch { axis: ClientObservationSite, expected: _, observed: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: gunbc.network_boot_delivery.ClientObservationSite, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn frozen_srv4_plan_as_client_observation_names_the_client_axis() -> Bool {
-  let frozen = DeclarationRef {
+  let frozen = std.decl_ref.DeclarationRef {
     module_path: "gunbc.bmc.bmc_netboot_serve",
     decl_name: "srv4_bmc_netboot_serve_plan",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
-  let client = ClientBootModePredecessor { observation: frozen }
-  let inputs = NetworkBootJoinInputs {
+  let client = gunbc.network_boot_delivery.ClientBootModePredecessor { observation: frozen }
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
@@ -1316,32 +1193,32 @@ test fn frozen_srv4_plan_as_client_observation_names_the_client_axis() -> Bool {
     boot_control: control_ok(),
     manifest: manifest_ok(),
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliveryEvidenceRefused { axis: axis, observation: o } =>
-      axis == NetworkBootClientBootMode && (o.decl_name as String) == "srv4_bmc_netboot_serve_plan"
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: axis, observation: o } =>
+      axis == gunbc.network_boot_delivery.NetworkBootClientBootMode && (o.decl_name as String) == "srv4_bmc_netboot_serve_plan"
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn frozen_srv4_plan_observation_cannot_establish_delivery() -> Bool {
-  let frozen = DeclarationRef {
+  let frozen = std.decl_ref.DeclarationRef {
     module_path: "gunbc.bmc.bmc_netboot_serve",
     decl_name: "srv4_bmc_netboot_serve_plan",
-    field: WholeDeclaration,
+    field: std.decl_ref.WholeDeclaration,
   }
-  let fleet = FleetBootServicePredecessor { observation: frozen }
-  let inputs = NetworkBootJoinInputs {
+  let fleet = gunbc.network_boot_delivery.FleetBootServicePredecessor { observation: frozen }
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
@@ -1353,26 +1230,26 @@ test fn frozen_srv4_plan_observation_cannot_establish_delivery() -> Bool {
     boot_control: control_ok(),
     manifest: manifest_ok(),
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliveryEvidenceRefused { axis: axis, observation: o } =>
-      axis == NetworkBootServingInfrastructure && (o.decl_name as String) == "srv4_bmc_netboot_serve_plan"
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: axis, observation: o } =>
+      axis == gunbc.network_boot_delivery.NetworkBootServingInfrastructure && (o.decl_name as String) == "srv4_bmc_netboot_serve_plan"
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn http_boot_ticket_does_not_join_uefi_arm64_client() -> Bool {
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
@@ -1382,47 +1259,47 @@ test fn http_boot_ticket_does_not_join_uefi_arm64_client() -> Bool {
     site: site_ok(),
     client: client_ok(),
     boot_control: control_ok(),
-    manifest: SignedBootManifestVerified {
-      identity: SignedBootManifestIdentity {
+    manifest: gunbc.network_boot_delivery.SignedBootManifestVerified {
+      identity: gunbc.network_boot_delivery.SignedBootManifestIdentity {
         target_unit: unit,
         attempt_id: attempt,
         nonce: "nonce-0a",
-        architecture: Aarch64,
-        boot_mode: UefiHttpBoot,
-        chainloader_digest: content_hash_of_value(value: "ipxe-aarch64-fixture"),
-        kernel_digest: content_hash_of_value(value: "kernel-fixture"),
-        initrd_digest: content_hash_of_value(value: "initrd-fixture"),
+        architecture: extdeps.toolchain.types.Aarch64,
+        boot_mode: extdeps.provisioning.network_boot.UefiHttpBoot,
+        chainloader_digest: std.content_hash.content_hash_of_value(value: "ipxe-aarch64-fixture"),
+        kernel_digest: std.content_hash.content_hash_of_value(value: "kernel-fixture"),
+        initrd_digest: std.content_hash.content_hash_of_value(value: "initrd-fixture"),
         root_digest: artifact,
         kernel_cmdline: "console=ttyAMA0",
         not_before: 1788000000000,
         expiry: 1788003600000,
-        signing_key_identity: "boot-manifest-key-0" as MacKeyId,
+        signing_key_identity: "boot-manifest-key-0" as extdeps.crypto.mac.MacKeyId,
         callback_identity: "intake-callback-0",
       },
       observation: obs,
       observed_at: 1788000000000,
     },
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliveryManifestRefused { cause: ManifestJoinWrongFirmwareClass } => true
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: gunbc.network_boot_delivery.ManifestJoinWrongFirmwareClass } => true
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn foreign_client_observation_site_names_the_client_axis() -> Bool {
-  let inputs = NetworkBootJoinInputs {
+  let inputs = gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
@@ -1430,13 +1307,13 @@ test fn foreign_client_observation_site_names_the_client_axis() -> Bool {
     trust: production_trust(),
     fleet: fleet_ok(),
     site: site_ok(),
-    client: ClientBootModeObserved {
-      receipt: ObservedClientBootModeReceipt {
+    client: gunbc.network_boot_delivery.ClientBootModeObserved {
+      receipt: gunbc.network_boot_delivery.ObservedClientBootModeReceipt {
         target: target,
         site: foreign_site,
-        client: ObservedDhcpPxeClient {
+        client: gunbc.network_boot_delivery.ObservedDhcpPxeClient {
           vendor_class: "PXEClient:Arch:00011:UNDI:003016",
-          arch: UefiArm64,
+          arch: extdeps.provisioning.dhcp_client_arch.UefiArm64,
         },
         observation: obs,
         observed_at: 1788000000000,
@@ -1445,27 +1322,27 @@ test fn foreign_client_observation_site_names_the_client_axis() -> Bool {
     boot_control: control_ok(),
     manifest: manifest_ok(),
   }
-  match join_network_boot_delivery(inputs: inputs) {
-    NetworkBootDeliverySiteMismatch { axis: ClientObservationSite, expected: exp, observed: obs_site } =>
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs) {
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: gunbc.network_boot_delivery.ClientObservationSite, expected: exp, observed: obs_site } =>
       (exp as String) == (onboarding_site as String) && (obs_site as String) == (foreign_site as String)
-    NetworkBootDeliverySiteMismatch { axis: SiteEdgeSite, expected: _, observed: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: gunbc.network_boot_delivery.SiteEdgeSite, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
-fn inputs_varying(trust: BootstrapTrustStanding, site: SitePxeEdgeStanding, bundle: BootBundleAvailabilityStanding) -> NetworkBootJoinInputs {
-  NetworkBootJoinInputs {
+fn inputs_varying(trust: gunbc.network_boot_delivery.BootstrapTrustStanding, site: gunbc.network_boot_delivery.SitePxeEdgeStanding, bundle: gunbc.network_boot_delivery.BootBundleAvailabilityStanding) -> gunbc.network_boot_delivery.NetworkBootJoinInputs {
+  gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle,
@@ -1479,150 +1356,150 @@ fn inputs_varying(trust: BootstrapTrustStanding, site: SitePxeEdgeStanding, bund
   }
 }
 
-fn site_reaching(broker: Uri, origin: Uri, tftp: Uri) -> SitePxeEdgeStanding {
-  site_pxe_edge_standing(
-    edge: SitePxeEdge {
+fn site_reaching(broker: extdeps.uri.Uri, origin: extdeps.uri.Uri, tftp: extdeps.uri.Uri) -> gunbc.network_boot_delivery.SitePxeEdgeStanding {
+  gunbc.network_boot_delivery.site_pxe_edge_standing(
+    edge: gunbc.network_boot_delivery.SitePxeEdge {
       site: onboarding_site,
-      discovery: SiteAnsweredDhcp { direction: NativeDhcpBootOptions },
-      bootstrap_transports: FreeSemigroup { head: ArchitectureChainloader {
-        architecture: Aarch64,
-        filename_hint: DhcpFilenameHint { filename: "snponly.efi" },
+      discovery: gunbc.network_boot_delivery.SiteAnsweredDhcp { direction: extdeps.provisioning.network_boot.NativeDhcpBootOptions },
+      bootstrap_transports: std.algebra.FreeSemigroup { head: gunbc.network_boot_delivery.ArchitectureChainloader {
+        architecture: extdeps.toolchain.types.Aarch64,
+        filename_hint: gunbc.network_boot_delivery.DhcpFilenameHint { filename: "snponly.efi" },
         chainloader_digest: chainloader_fixture,
         tftp_root: tftp,
       }, tail: [] },
-      global_endpoint_reachability: GlobalHttpsEndpointReachable {
+      global_endpoint_reachability: gunbc.network_boot_delivery.GlobalHttpsEndpointReachable {
         broker_endpoint: broker,
         artifact_origin: origin,
         observation: obs,
         observed_at: 1788000000000,
       },
     },
-    client_architecture: Aarch64,
+    client_architecture: extdeps.toolchain.types.Aarch64,
     observation: obs,
     observed_at: 1788000000000,
   )
 }
 
 test fn uefi_pxe_with_firmware_https_only_is_not_production_trusted() -> Bool {
-  let https_only = bootstrap_trust_standing(
+  let https_only = gunbc.network_boot_delivery.bootstrap_trust_standing(
     firmware_https: Present { value: https_trust_obs() },
     secure_boot_chainloader: Absent,
     isolated_onboarding_network: Absent,
   )
-  match join_network_boot_delivery(inputs: inputs_varying(trust: https_only, site: site_ok(), bundle: bundle_ok())) {
-    NetworkBootDeliveryTrustRefused { cause: FirmwareHttpsDoesNotAuthenticateTftpChainloader } => true
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs_varying(trust: https_only, site: site_ok(), bundle: bundle_ok())) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: gunbc.network_boot_delivery.FirmwareHttpsDoesNotAuthenticateTftpChainloader } => true
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn reaching_a_different_https_endpoint_does_not_establish() -> Bool {
-  let elsewhere = Uri { scheme: Https, locator: "other-broker.example.test/manifest" }
-  match join_network_boot_delivery(inputs: inputs_varying(
+  let elsewhere = extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "other-broker.example.test/manifest" }
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs_varying(
     trust: production_trust(),
     site: site_reaching(broker: elsewhere, origin: fleet_origin, tftp: edge_tftp),
     bundle: bundle_ok(),
   )) {
-    NetworkBootDeliveryRouteMismatch { axis: RouteBrokerEndpoint, expected: e, observed: o } =>
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: gunbc.network_boot_delivery.RouteBrokerEndpoint, expected: e, observed: o } =>
       e == fleet_broker && o == elsewhere
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
   }
 }
 
 test fn manifest_tftp_root_other_than_the_site_edge_refuses() -> Bool {
-  let other_tftp = Uri { scheme: Tftp, locator: "198.51.100.7/snponly.efi" }
-  match join_network_boot_delivery(inputs: inputs_varying(
+  let other_tftp = extdeps.uri.Uri { scheme: extdeps.uri.Tftp, locator: "198.51.100.7/snponly.efi" }
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs_varying(
     trust: production_trust(),
     site: site_reaching(broker: fleet_broker, origin: fleet_origin, tftp: other_tftp),
     bundle: bundle_ok(),
   )) {
-    NetworkBootDeliveryRouteMismatch { axis: RouteTftpRoot, expected: e, observed: o } =>
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: gunbc.network_boot_delivery.RouteTftpRoot, expected: e, observed: o } =>
       e == edge_tftp && o == other_tftp
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
   }
 }
 
 test fn verified_manifest_without_published_bundle_does_not_establish() -> Bool {
-  match join_network_boot_delivery(inputs: inputs_varying(trust: production_trust(), site: site_ok(), bundle: BootBundleUnobserved)) {
-    NetworkBootDeliveryUnestablished { missing: m } => m |> any(x => x == NetworkBootBootArtifacts)
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs_varying(trust: production_trust(), site: site_ok(), bundle: gunbc.network_boot_delivery.BootBundleUnobserved)) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: m } => m |> any(x => x == gunbc.network_boot_delivery.NetworkBootBootArtifacts)
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn single_bundle_digest_mismatch_names_the_member() -> Bool {
-  let wrong_initrd = BootBundleAvailable {
+  let wrong_initrd = gunbc.network_boot_delivery.BootBundleAvailable {
     receipt: bundle_receipt(
-      kernel: content_hash_of_value(value: "kernel-fixture"),
-      initrd: content_hash_of_value(value: "initrd-stale-object"),
+      kernel: std.content_hash.content_hash_of_value(value: "kernel-fixture"),
+      initrd: std.content_hash.content_hash_of_value(value: "initrd-stale-object"),
       root: artifact,
     ),
   }
-  match join_network_boot_delivery(inputs: inputs_varying(trust: production_trust(), site: site_ok(), bundle: wrong_initrd)) {
-    NetworkBootDeliveryManifestRefused { cause: ManifestJoinBundleDigestDisagrees { member: BootBundleInitrd } } => true
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs_varying(trust: production_trust(), site: site_ok(), bundle: wrong_initrd)) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: gunbc.network_boot_delivery.ManifestJoinBundleDigestDisagrees { member: gunbc.network_boot_delivery.BootBundleInitrd } } => true
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
-fn inputs_with_manifest(manifest: SignedBootManifestStanding) -> NetworkBootJoinInputs {
-  NetworkBootJoinInputs {
+fn inputs_with_manifest(manifest: gunbc.network_boot_delivery.SignedBootManifestStanding) -> gunbc.network_boot_delivery.NetworkBootJoinInputs {
+  gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
@@ -1636,22 +1513,22 @@ fn inputs_with_manifest(manifest: SignedBootManifestStanding) -> NetworkBootJoin
   }
 }
 
-fn manifest_verified(attempt_id: IntakeAttemptId, verified_at: EpochMs) -> SignedBootManifestStanding {
-  SignedBootManifestVerified {
-    identity: SignedBootManifestIdentity {
+fn manifest_verified(attempt_id: gunbc.machine_intake.subject.IntakeAttemptId, verified_at: std.types.EpochMs) -> gunbc.network_boot_delivery.SignedBootManifestStanding {
+  gunbc.network_boot_delivery.SignedBootManifestVerified {
+    identity: gunbc.network_boot_delivery.SignedBootManifestIdentity {
       target_unit: unit,
       attempt_id: attempt_id,
       nonce: "nonce-0a",
-      architecture: Aarch64,
-      boot_mode: UefiPxe { tftp_root: edge_tftp },
+      architecture: extdeps.toolchain.types.Aarch64,
+      boot_mode: extdeps.provisioning.network_boot.UefiPxe { tftp_root: edge_tftp },
       chainloader_digest: chainloader_fixture,
-      kernel_digest: content_hash_of_value(value: "kernel-fixture"),
-      initrd_digest: content_hash_of_value(value: "initrd-fixture"),
+      kernel_digest: std.content_hash.content_hash_of_value(value: "kernel-fixture"),
+      initrd_digest: std.content_hash.content_hash_of_value(value: "initrd-fixture"),
       root_digest: artifact,
       kernel_cmdline: "console=ttyAMA0",
       not_before: 1788000000000,
       expiry: 1788003600000,
-      signing_key_identity: "boot-manifest-key-0" as MacKeyId,
+      signing_key_identity: "boot-manifest-key-0" as extdeps.crypto.mac.MacKeyId,
       callback_identity: "intake-callback-0",
     },
     observation: obs,
@@ -1660,36 +1537,36 @@ fn manifest_verified(attempt_id: IntakeAttemptId, verified_at: EpochMs) -> Signe
 }
 
 test fn firmware_https_ground_for_another_endpoint_is_refused() -> Bool {
-  let elsewhere = Uri { scheme: Https, locator: "other-broker.example.test/manifest" }
-  let trust = bootstrap_trust_standing(
-    firmware_https: Present { value: FirmwareHttpsTrustObservation { endpoint: elsewhere, observation: obs, observed_at: 1788000000000 } },
+  let elsewhere = extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "other-broker.example.test/manifest" }
+  let trust = gunbc.network_boot_delivery.bootstrap_trust_standing(
+    firmware_https: Present { value: gunbc.network_boot_delivery.FirmwareHttpsTrustObservation { endpoint: elsewhere, observation: obs, observed_at: 1788000000000 } },
     secure_boot_chainloader: Present { value: secure_boot_trust_obs() },
     isolated_onboarding_network: Absent,
   )
-  match join_network_boot_delivery(inputs: inputs_varying(trust: trust, site: site_ok(), bundle: bundle_ok())) {
-    NetworkBootDeliveryTrustRefused { cause: FirmwareHttpsTrustForOtherEndpoint { expected: e, observed: o } } =>
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs_varying(trust: trust, site: site_ok(), bundle: bundle_ok())) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: gunbc.network_boot_delivery.FirmwareHttpsTrustForOtherEndpoint { expected: e, observed: o } } =>
       e == fleet_broker && o == elsewhere
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn secure_boot_ground_for_another_target_is_refused() -> Bool {
-  let trust = bootstrap_trust_standing(
+  let trust = gunbc.network_boot_delivery.bootstrap_trust_standing(
     firmware_https: Absent,
     secure_boot_chainloader: Present {
-      value: SecureBootChainloaderTrustObservation {
+      value: gunbc.network_boot_delivery.SecureBootChainloaderTrustObservation {
         target: other_target,
         chainloader_digest: chainloader_fixture,
         observation: obs,
@@ -1698,251 +1575,251 @@ test fn secure_boot_ground_for_another_target_is_refused() -> Bool {
     },
     isolated_onboarding_network: Absent,
   )
-  match join_network_boot_delivery(inputs: inputs_varying(trust: trust, site: site_ok(), bundle: bundle_ok())) {
-    NetworkBootDeliveryTrustRefused { cause: SecureBootTrustForOtherTarget } => true
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs_varying(trust: trust, site: site_ok(), bundle: bundle_ok())) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: gunbc.network_boot_delivery.SecureBootTrustForOtherTarget } => true
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn secure_boot_ground_for_another_chainloader_is_refused() -> Bool {
-  let trust = bootstrap_trust_standing(
+  let trust = gunbc.network_boot_delivery.bootstrap_trust_standing(
     firmware_https: Absent,
     secure_boot_chainloader: Present {
-      value: SecureBootChainloaderTrustObservation {
+      value: gunbc.network_boot_delivery.SecureBootChainloaderTrustObservation {
         target: target,
-        chainloader_digest: content_hash_of_value(value: "ipxe-other-build"),
+        chainloader_digest: std.content_hash.content_hash_of_value(value: "ipxe-other-build"),
         observation: obs,
         observed_at: 1788000000000,
       },
     },
     isolated_onboarding_network: Absent,
   )
-  match join_network_boot_delivery(inputs: inputs_varying(trust: trust, site: site_ok(), bundle: bundle_ok())) {
-    NetworkBootDeliveryTrustRefused { cause: SecureBootTrustForOtherChainloader } => true
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs_varying(trust: trust, site: site_ok(), bundle: bundle_ok())) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: gunbc.network_boot_delivery.SecureBootTrustForOtherChainloader } => true
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn controlled_network_ground_for_another_site_is_refused() -> Bool {
-  let trust = bootstrap_trust_standing(
+  let trust = gunbc.network_boot_delivery.bootstrap_trust_standing(
     firmware_https: Absent,
     secure_boot_chainloader: Absent,
     isolated_onboarding_network: Present {
-      value: ControlledNetworkTrustObservation { site: foreign_site, observation: obs, observed_at: 1788000000000 },
+      value: gunbc.network_boot_delivery.ControlledNetworkTrustObservation { site: foreign_site, observation: obs, observed_at: 1788000000000 },
     },
   )
-  match join_network_boot_delivery(inputs: inputs_varying(trust: trust, site: site_ok(), bundle: bundle_ok())) {
-    NetworkBootDeliveryTrustRefused { cause: ControlledNetworkTrustForOtherSite { expected: e, observed: o } } =>
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs_varying(trust: trust, site: site_ok(), bundle: bundle_ok())) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: gunbc.network_boot_delivery.ControlledNetworkTrustForOtherSite { expected: e, observed: o } } =>
       (e as String) == (onboarding_site as String) && (o as String) == (foreign_site as String)
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn reaching_a_different_artifact_origin_does_not_establish() -> Bool {
-  let elsewhere = Uri { scheme: Https, locator: "other-origin.example.test" }
-  match join_network_boot_delivery(inputs: inputs_varying(
+  let elsewhere = extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "other-origin.example.test" }
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs_varying(
     trust: production_trust(),
     site: site_reaching(broker: fleet_broker, origin: elsewhere, tftp: edge_tftp),
     bundle: bundle_ok(),
   )) {
-    NetworkBootDeliveryRouteMismatch { axis: RouteArtifactOrigin, expected: e, observed: o } =>
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: gunbc.network_boot_delivery.RouteArtifactOrigin, expected: e, observed: o } =>
       e == fleet_origin && o == elsewhere
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
   }
 }
 
 test fn bundle_read_back_from_another_origin_does_not_establish() -> Bool {
-  let elsewhere = Uri { scheme: Https, locator: "mirror.example.test" }
-  let bundle = BootBundleAvailable {
-    receipt: BootBundleAvailabilityReceipt {
-      kernel_digest: content_hash_of_value(value: "kernel-fixture"),
-      initrd_digest: content_hash_of_value(value: "initrd-fixture"),
+  let elsewhere = extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "mirror.example.test" }
+  let bundle = gunbc.network_boot_delivery.BootBundleAvailable {
+    receipt: gunbc.network_boot_delivery.BootBundleAvailabilityReceipt {
+      kernel_digest: std.content_hash.content_hash_of_value(value: "kernel-fixture"),
+      initrd_digest: std.content_hash.content_hash_of_value(value: "initrd-fixture"),
       root_digest: artifact,
       served_from: elsewhere,
       publication_observation: obs,
       readback_observation: obs,
     },
   }
-  match join_network_boot_delivery(inputs: inputs_varying(trust: production_trust(), site: site_ok(), bundle: bundle)) {
-    NetworkBootDeliveryRouteMismatch { axis: RouteBundleServedFrom, expected: e, observed: o } =>
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs_varying(trust: production_trust(), site: site_ok(), bundle: bundle)) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: gunbc.network_boot_delivery.RouteBundleServedFrom, expected: e, observed: o } =>
       e == fleet_origin && o == elsewhere
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
   }
 }
 
 test fn manifest_verified_before_not_before_is_refused() -> Bool {
-  match join_network_boot_delivery(inputs: inputs_with_manifest(manifest: manifest_verified(attempt_id: attempt, verified_at: 1787999999999))) {
-    NetworkBootDeliveryManifestRefused { cause: ManifestJoinNotYetValid { not_before: nb, observed_at: at } } =>
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs_with_manifest(manifest: manifest_verified(attempt_id: attempt, verified_at: 1787999999999))) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: gunbc.network_boot_delivery.ManifestJoinNotYetValid { not_before: nb, observed_at: at } } =>
       nb == 1788000000000 && at == 1787999999999
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn manifest_for_another_attempt_is_refused() -> Bool {
-  match join_network_boot_delivery(inputs: inputs_with_manifest(manifest: manifest_verified(attempt_id: "intake-pxe-fabric-0a-other" as IntakeAttemptId, verified_at: 1788000000000))) {
-    NetworkBootDeliveryManifestRefused { cause: ManifestJoinWrongAttempt } => true
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs_with_manifest(manifest: manifest_verified(attempt_id: "intake-pxe-fabric-0a-other" as gunbc.machine_intake.subject.IntakeAttemptId, verified_at: 1788000000000))) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: gunbc.network_boot_delivery.ManifestJoinWrongAttempt } => true
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn bundle_read_back_serving_other_bytes_is_refused_not_missing() -> Bool {
-  let stale = BootBundleRefused { member: BootBundleRoot, cause: BootBundleReadBackServedOtherBytes, observation: obs }
-  match join_network_boot_delivery(inputs: inputs_varying(trust: production_trust(), site: site_ok(), bundle: stale)) {
-    NetworkBootDeliveryBundleRefused { member: BootBundleRoot, cause: BootBundleReadBackServedOtherBytes, observation: _ } => true
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  let stale = gunbc.network_boot_delivery.BootBundleRefused { member: gunbc.network_boot_delivery.BootBundleRoot, cause: gunbc.network_boot_delivery.BootBundleReadBackServedOtherBytes, observation: obs }
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: inputs_varying(trust: production_trust(), site: site_ok(), bundle: stale)) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: gunbc.network_boot_delivery.BootBundleRoot, cause: gunbc.network_boot_delivery.BootBundleReadBackServedOtherBytes, observation: _ } => true
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
-data x86_shim_fixture: ContentHash = content_hash_of_value(value: "shim-amd64-fixture")
+data x86_shim_fixture: std.content_hash.ContentHash = std.content_hash.content_hash_of_value(value: "shim-amd64-fixture")
 
-fn dual_edge() -> SitePxeEdge {
-  SitePxeEdge {
+fn dual_edge() -> gunbc.network_boot_delivery.SitePxeEdge {
+  gunbc.network_boot_delivery.SitePxeEdge {
     site: onboarding_site,
-    discovery: SiteAnsweredDhcp { direction: NativeDhcpBootOptions },
-    bootstrap_transports: FreeSemigroup {
-      head: ArchitectureChainloader {
-        architecture: Aarch64,
-        filename_hint: DhcpFilenameHint { filename: "snponly.efi" },
+    discovery: gunbc.network_boot_delivery.SiteAnsweredDhcp { direction: extdeps.provisioning.network_boot.NativeDhcpBootOptions },
+    bootstrap_transports: std.algebra.FreeSemigroup {
+      head: gunbc.network_boot_delivery.ArchitectureChainloader {
+        architecture: extdeps.toolchain.types.Aarch64,
+        filename_hint: gunbc.network_boot_delivery.DhcpFilenameHint { filename: "snponly.efi" },
         chainloader_digest: chainloader_fixture,
         tftp_root: edge_tftp,
       },
       tail: [
-        ArchitectureChainloader {
-          architecture: X86_64,
-          filename_hint: DhcpFilenameHint { filename: "bootx64.efi" },
+        gunbc.network_boot_delivery.ArchitectureChainloader {
+          architecture: extdeps.toolchain.types.X86_64,
+          filename_hint: gunbc.network_boot_delivery.DhcpFilenameHint { filename: "bootx64.efi" },
           chainloader_digest: x86_shim_fixture,
           tftp_root: edge_tftp,
         },
       ],
     },
-    global_endpoint_reachability: GlobalHttpsEndpointReachable { broker_endpoint: fleet_broker, artifact_origin: fleet_origin, observation: obs, observed_at: 1788000000000 },
+    global_endpoint_reachability: gunbc.network_boot_delivery.GlobalHttpsEndpointReachable { broker_endpoint: fleet_broker, artifact_origin: fleet_origin, observation: obs, observed_at: 1788000000000 },
   }
 }
 
-fn client_of(arch: DhcpProcessorArchitecture, vendor_class: NonEmptyStr) -> ClientBootModeObserved {
-  ClientBootModeObserved {
-    receipt: ObservedClientBootModeReceipt {
+fn client_of(arch: extdeps.provisioning.dhcp_client_arch.DhcpProcessorArchitecture, vendor_class: std.types.NonEmptyStr) -> gunbc.network_boot_delivery.ClientBootModeObserved {
+  gunbc.network_boot_delivery.ClientBootModeObserved {
+    receipt: gunbc.network_boot_delivery.ObservedClientBootModeReceipt {
       target: target,
       site: onboarding_site,
-      client: ObservedDhcpPxeClient { vendor_class: vendor_class, arch: arch },
+      client: gunbc.network_boot_delivery.ObservedDhcpPxeClient { vendor_class: vendor_class, arch: arch },
       observation: obs,
       observed_at: 1788000000000,
     },
   }
 }
 
-fn x86_manifest(architecture: Architecture, chainloader: ContentHash) -> SignedBootManifestStanding {
-  SignedBootManifestVerified {
-    identity: SignedBootManifestIdentity {
+fn x86_manifest(architecture: extdeps.toolchain.types.Architecture, chainloader: std.content_hash.ContentHash) -> gunbc.network_boot_delivery.SignedBootManifestStanding {
+  gunbc.network_boot_delivery.SignedBootManifestVerified {
+    identity: gunbc.network_boot_delivery.SignedBootManifestIdentity {
       target_unit: unit,
       attempt_id: attempt,
       nonce: "nonce-x86",
       architecture: architecture,
-      boot_mode: UefiPxe { tftp_root: edge_tftp },
+      boot_mode: extdeps.provisioning.network_boot.UefiPxe { tftp_root: edge_tftp },
       chainloader_digest: chainloader,
-      kernel_digest: content_hash_of_value(value: "kernel-fixture"),
-      initrd_digest: content_hash_of_value(value: "initrd-fixture"),
+      kernel_digest: std.content_hash.content_hash_of_value(value: "kernel-fixture"),
+      initrd_digest: std.content_hash.content_hash_of_value(value: "initrd-fixture"),
       root_digest: artifact,
       kernel_cmdline: "console=ttyS1,115200",
       not_before: 1788000000000,
       expiry: 1788003600000,
-      signing_key_identity: "boot-manifest-key-0" as MacKeyId,
+      signing_key_identity: "boot-manifest-key-0" as extdeps.crypto.mac.MacKeyId,
       callback_identity: "intake-callback-0",
     },
     observation: obs,
@@ -1950,15 +1827,15 @@ fn x86_manifest(architecture: Architecture, chainloader: ContentHash) -> SignedB
   }
 }
 
-fn x86_inputs(client: ClientBootModeObserved, manifest: SignedBootManifestStanding) -> NetworkBootJoinInputs {
-  NetworkBootJoinInputs {
+fn x86_inputs(client: gunbc.network_boot_delivery.ClientBootModeObserved, manifest: gunbc.network_boot_delivery.SignedBootManifestStanding) -> gunbc.network_boot_delivery.NetworkBootJoinInputs {
+  gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
     artifact_digest: artifact,
     trust: controlled_trust(),
     fleet: fleet_ok(),
-    site: site_pxe_edge_standing(edge: dual_edge(), client_architecture: X86_64, observation: obs, observed_at: 1788000000000),
+    site: gunbc.network_boot_delivery.site_pxe_edge_standing(edge: dual_edge(), client_architecture: extdeps.toolchain.types.X86_64, observation: obs, observed_at: 1788000000000),
     client: client,
     boot_control: control_ok(),
     manifest: manifest,
@@ -1966,107 +1843,107 @@ fn x86_inputs(client: ClientBootModeObserved, manifest: SignedBootManifestStandi
 }
 
 test fn an_x86_uefi_client_joins_to_established() -> Bool {
-  match join_network_boot_delivery(inputs: x86_inputs(client: client_of(arch: UefiX86_64, vendor_class: "PXEClient:Arch:00007:UNDI:003016"), manifest: x86_manifest(architecture: X86_64, chainloader: x86_shim_fixture))) {
-    NetworkBootDeliveryEstablished { evidence: e } =>
-      e.client.client.arch == UefiX86_64
-        && e.manifest.identity.architecture == X86_64
-        && content_hash_equal(left: e.manifest.identity.chainloader_digest, right: x86_shim_fixture)
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: x86_inputs(client: client_of(arch: extdeps.provisioning.dhcp_client_arch.UefiX86_64, vendor_class: "PXEClient:Arch:00007:UNDI:003016"), manifest: x86_manifest(architecture: extdeps.toolchain.types.X86_64, chainloader: x86_shim_fixture))) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: e } =>
+      e.client.client.arch == extdeps.provisioning.dhcp_client_arch.UefiX86_64
+        && e.manifest.identity.architecture == extdeps.toolchain.types.X86_64
+        && std.content_hash.content_hash_equal(left: e.manifest.identity.chainloader_digest, right: x86_shim_fixture)
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn the_arm64_client_on_a_dual_edge_still_joins_on_the_ipxe_digest() -> Bool {
-  match join_network_boot_delivery(inputs: NetworkBootJoinInputs {
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: (gunbc.network_boot_delivery.NetworkBootJoinInputs {
     target: target,
     expected_site: onboarding_site,
     bundle: bundle_ok(),
     artifact_digest: artifact,
     trust: production_trust(),
     fleet: fleet_ok(),
-    site: site_pxe_edge_standing(edge: dual_edge(), client_architecture: Aarch64, observation: obs, observed_at: 1788000000000),
+    site: gunbc.network_boot_delivery.site_pxe_edge_standing(edge: dual_edge(), client_architecture: extdeps.toolchain.types.Aarch64, observation: obs, observed_at: 1788000000000),
     client: client_ok(),
     boot_control: control_ok(),
     manifest: manifest_ok(),
-  }) {
-    NetworkBootDeliveryEstablished { evidence: e } => content_hash_equal(left: e.manifest.identity.chainloader_digest, right: chainloader_fixture)
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  })) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: e } => std.content_hash.content_hash_equal(left: e.manifest.identity.chainloader_digest, right: chainloader_fixture)
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn an_x86_client_with_an_arm64_ticket_is_refused() -> Bool {
-  match join_network_boot_delivery(inputs: x86_inputs(client: client_of(arch: UefiX86_64, vendor_class: "PXEClient:Arch:00007:UNDI:003016"), manifest: x86_manifest(architecture: Aarch64, chainloader: chainloader_fixture))) {
-    NetworkBootDeliveryManifestRefused { cause: ManifestJoinWrongFirmwareClass } => true
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: x86_inputs(client: client_of(arch: extdeps.provisioning.dhcp_client_arch.UefiX86_64, vendor_class: "PXEClient:Arch:00007:UNDI:003016"), manifest: x86_manifest(architecture: extdeps.toolchain.types.Aarch64, chainloader: chainloader_fixture))) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: gunbc.network_boot_delivery.ManifestJoinWrongFirmwareClass } => true
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn an_x86_ticket_naming_another_shim_digest_is_refused() -> Bool {
-  match join_network_boot_delivery(inputs: x86_inputs(client: client_of(arch: UefiX86_64, vendor_class: "PXEClient:Arch:00007:UNDI:003016"), manifest: x86_manifest(architecture: X86_64, chainloader: content_hash_of_value(value: "some-other-shim")))) {
-    NetworkBootDeliveryManifestRefused { cause: ManifestJoinChainloaderDigestDisagrees } => true
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryClientModeRefused { arch: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: x86_inputs(client: client_of(arch: extdeps.provisioning.dhcp_client_arch.UefiX86_64, vendor_class: "PXEClient:Arch:00007:UNDI:003016"), manifest: x86_manifest(architecture: extdeps.toolchain.types.X86_64, chainloader: std.content_hash.content_hash_of_value(value: "some-other-shim")))) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: gunbc.network_boot_delivery.ManifestJoinChainloaderDigestDisagrees } => true
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }
 
 test fn a_bios_x86_client_is_client_mode_refused() -> Bool {
-  match join_network_boot_delivery(inputs: x86_inputs(client: client_of(arch: BiosX86, vendor_class: "PXEClient:Arch:00000:UNDI:002001"), manifest: x86_manifest(architecture: X86_64, chainloader: x86_shim_fixture))) {
-    NetworkBootDeliveryClientModeRefused { arch: a } => a == BiosX86
-    NetworkBootDeliveryEstablished { evidence: _ } => false
-    NetworkBootDeliveryUnestablished { missing: _ } => false
-    NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
-    NetworkBootDeliveryArchitectureRefused { cause: _ } => false
-    NetworkBootDeliveryTargetMismatch { axis: _ } => false
-    NetworkBootDeliveryManifestRefused { cause: _ } => false
-    NetworkBootDeliverySiteUnestablished => false
-    NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
-    NetworkBootDeliveryTrustUnestablished => false
-    NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
-    NetworkBootDeliveryTrustRefused { cause: _ } => false
-    NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
+  match gunbc.network_boot_delivery.join_network_boot_delivery(inputs: x86_inputs(client: client_of(arch: extdeps.provisioning.dhcp_client_arch.BiosX86, vendor_class: "PXEClient:Arch:00000:UNDI:002001"), manifest: x86_manifest(architecture: extdeps.toolchain.types.X86_64, chainloader: x86_shim_fixture))) {
+    gunbc.network_boot_delivery.NetworkBootDeliveryClientModeRefused { arch: a } => a == extdeps.provisioning.dhcp_client_arch.BiosX86
+    gunbc.network_boot_delivery.NetworkBootDeliveryEstablished { evidence: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryUnestablished { missing: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryEvidenceRefused { axis: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryArchitectureRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTargetMismatch { axis: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryManifestRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliverySiteMismatch { axis: _, expected: _, observed: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustUnestablished => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryBundleRefused { member: _, cause: _, observation: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryTrustRefused { cause: _ } => false
+    gunbc.network_boot_delivery.NetworkBootDeliveryRouteMismatch { axis: _, expected: _, observed: _ } => false
   }
 }

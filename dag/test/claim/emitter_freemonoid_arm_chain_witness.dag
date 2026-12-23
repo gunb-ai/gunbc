@@ -1,23 +1,17 @@
 module test.claim.emitter_freemonoid_arm_chain_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
-test data nested_field_arm_and_its_successor_both_reach_the_emitted_chain: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module fmchain\n\nimport std.types { List, Int }\n\nfn drop_last(xs: List<Int>) -> List<Int> {\n  match xs {\n    Empty => Empty\n    Cons { head: _, tail: Empty } => Empty\n    Cons { head: h, tail: t } => Cons { head: h, tail: drop_last(xs: t) }\n  }\n}\n")), "src/fmchain.rs", ["__fm.len() == 1", "Rc::new(__fm.skip(1))", "drop_last(t.clone())"], [])
+test data nested_field_arm_and_its_successor_both_reach_the_emitted_chain: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fmchain\n\nimport std.types { List, Int }\n\nfn drop_last(xs: List<Int>) -> List<Int> {\n  match xs {\n    Empty => Empty\n    Cons { head: _, tail: Empty } => Empty\n    Cons { head: h, tail: t } => Cons { head: h, tail: drop_last(xs: t) }\n  }\n}\n")), "src/fmchain.rs", ["__fm.len() == 1", "Rc::new(__fm.skip(1))", "drop_last(t.clone())"], [])
 
-test data the_ordinary_two_arm_shape_still_lowers_natively: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module fmplain\n\nimport std.types { List, Int }\n\nfn head_or_zero(xs: List<Int>) -> Int {\n  match xs {\n    Empty => 0\n    Cons { head: h, tail: _ } => h\n  }\n}\n")), "src/fmplain.rs", ["__fm.is_empty()"], ["compile_error!"])
+test data the_ordinary_two_arm_shape_still_lowers_natively: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fmplain\n\nimport std.types { List, Int }\n\nfn head_or_zero(xs: List<Int>) -> Int {\n  match xs {\n    Empty => 0\n    Cons { head: h, tail: _ } => h\n  }\n}\n")), "src/fmplain.rs", ["__fm.is_empty()"], ["compile_error!"])
 
-test data a_refutable_head_sub_pattern_refuses_rather_than_becoming_a_wildcard: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module fmhead\n\nimport std.types { List, Int }\n\ntype Box\n  = Zero\n  | One { v: Int }\n\nfn first_one(xs: List<Box>) -> Int {\n  match xs {\n    Empty => 0\n    Cons { head: One { v: n }, tail: _ } => n\n    Cons { head: _, tail: _ } => 0\n  }\n}\n")), "src/fmhead.rs", ["compile_error!", "will not lower"], ["__fm.is_empty()"])
+test data a_refutable_head_sub_pattern_refuses_rather_than_becoming_a_wildcard: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fmhead\n\nimport std.types { List, Int }\n\ntype Box\n  = Zero\n  | One { v: Int }\n\nfn first_one(xs: List<Box>) -> Int {\n  match xs {\n    Empty => 0\n    Cons { head: One { v: n }, tail: _ } => n\n    Cons { head: _, tail: _ } => 0\n  }\n}\n")), "src/fmhead.rs", ["compile_error!", "will not lower"], ["__fm.is_empty()"])
 
-test data a_guarded_arm_refuses_rather_than_running_unguarded: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module fmguard\n\nimport std.types { List, Int }\n\nfn big_head(xs: List<Int>) -> Int {\n  match xs {\n    Empty => 0\n    Cons { head: h, tail: _ } if h > 10 => h\n    Cons { head: _, tail: _ } => 0\n  }\n}\n")), "src/fmguard.rs", ["compile_error!", "will not lower"], ["__fm.is_empty()"])
+test data a_guarded_arm_refuses_rather_than_running_unguarded: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fmguard\n\nimport std.types { List, Int }\n\nfn big_head(xs: List<Int>) -> Int {\n  match xs {\n    Empty => 0\n    Cons { head: h, tail: _ } if h > 10 => h\n    Cons { head: _, tail: _ } => 0\n  }\n}\n")), "src/fmguard.rs", ["compile_error!", "will not lower"], ["__fm.is_empty()"])
 
-test data the_one_element_arm_answers_only_for_length_one: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module("module fmcard\n\nimport std.types { List, Int }\n\nfn exactly_one(xs: List<Int>) -> Int? {\n  match xs {\n    Empty => none\n    Cons { head: only, tail: Empty } => Present { value: only }\n    _ => none\n  }\n}\n")), "src/fmcard.rs", ["__fm.len() == 1", "(*__fm)[0].clone()"], [])
+test data the_one_element_arm_answers_only_for_length_one: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module("module fmcard\n\nimport std.types { List, Int }\n\nfn exactly_one(xs: List<Int>) -> Int? {\n  match xs {\n    Empty => none\n    Cons { head: only, tail: Empty } => Present { value: only }\n    _ => none\n  }\n}\n")), "src/fmcard.rs", ["__fm.len() == 1", "(*__fm)[0].clone()"], [])

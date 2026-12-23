@@ -1,133 +1,64 @@
 module product.node_power_envelope
 
-import std.types { Bool, EpochMs, Int, List, NonEmptyStr, String }
-import extdeps.power.eighty_plus { EfficiencyRating, Plus80, Bronze, Silver, Gold, Platinum, Titanium }
-import std.nat { Nat, nat_ceil_div, nat_ceil_div_by_succ, nat_saturating_sub }
-import std.measure {
-  Hertz,
-  hertz_count,
-  Bandwidth,
-  Celsius,
-  ByteSize,
-  MegatransfersPerSecond,
-  Milliwatt,
-  Percent,
-  Permille,
-  permille,
-  Watt,
-  bandwidth_count,
-  bit_width_count,
-  bits_per_byte,
-  byte_size,
-  byte_size_count,
-  celsius_count,
-  mega_factor,
-  milliampere_count,
-  millivolt_count,
-  megatransfers_per_second,
-  megatransfers_per_second_count,
-  milliwatt,
-  milliwatt_count,
-  percent,
-  percent_count,
-  permille_count,
-  watt,
-  watt_count,
-}
-import extdeps.external_authority {
-  CitedFigureStanding,
-  ExternalAuthority,
-  ObservedReceipt,
-  CitedToAuthority, ObservedByReceipt,
-  TranscribedUncited,
-}
-import extdeps.cited_field { FromCitedFigure, NeedsReading, RowField }
-import extdeps.memory.jedec { ddr4_normal_refresh_band, ddr4_extended_refresh_band, Ddr4RefreshBand }
-import std.measure { nanosecond_count }
-import extdeps.cpu.types { CpuModelCatalogRow, CpuUsagePower, cpu_model_catalog_row_eq }
-import product.dimm_class_power_bound {
-  AmbiguousTightestClassBounds,
-  ExactlyOneClassBound,
-  NoCoveringClassBound,
-  dram_class_power_bound_for,
-}
-import extdeps.memory.types {
-  DramClassPowerBound,
-  DramCurrentProfile,
-  DramPartCurrentEvidence,
-  DramModuleCatalogRow,
-  dram_chips_per_rank,
-  dram_generation_ddr4,
-  dram_generation_eq,
-  dram_data_word_width,
-  dram_module_catalog_row_eq,
-}
-import extdeps.cpu.ampere_altra_platform_hw_design.platform { dimms_per_channel_count }
-import gunbc.memory_provisioning {
-  FullChannel,
-  MemoryChannelGeometry,
-  PartialChannel,
-  PopulationOption,
-}
 
 type MemoryElectricalContext {
-  geometry: MemoryChannelGeometry
-  max_data_rate: MegatransfersPerSecond
+  geometry: gunbc.memory_provisioning.MemoryChannelGeometry
+  max_data_rate: std.measure.MegatransfersPerSecond
   two_dpc_ceilings: TwoDpcRateCeilingTable
 }
 
 type TwoDpcRateCeiling {
-  min_rank_count: Nat
-  ceiling: MegatransfersPerSecond
+  min_rank_count: std.nat.Nat
+  ceiling: std.measure.MegatransfersPerSecond
 }
 
 type TwoDpcRateCeilingTable {
-  rows: List<TwoDpcRateCeiling>
-  evidence: CitedFigureStanding
+  rows: std.types.List<TwoDpcRateCeiling>
+  evidence: extdeps.external_authority.CitedFigureStanding
 }
 
 data altra_two_dpc_ceilings: TwoDpcRateCeilingTable = TwoDpcRateCeilingTable {
   rows: [],
-  evidence: TranscribedUncited {
-    read_obligation: "Ampere Customer Connect AVL issue 1.15 and Altra PCB Layout Guidelines (HTTP 403): rank-dependent 2DPC operating rate" as NonEmptyStr,
+  evidence: extdeps.external_authority.TranscribedUncited {
+    read_obligation: "Ampere Customer Connect AVL issue 1.15 and Altra PCB Layout Guidelines (HTTP 403): rank-dependent 2DPC operating rate" as std.types.NonEmptyStr,
   },
 }
 
-fn populated_dimms_per_channel(population: PopulationOption) -> Nat {
+fn populated_dimms_per_channel(population: gunbc.memory_provisioning.PopulationOption) -> std.nat.Nat {
   match population.coverage {
-    FullChannel { topology: t } => dimms_per_channel_count(topology: t)
-    PartialChannel { channels_populated: _, channels_dark: _ } => 1
+    gunbc.memory_provisioning.FullChannel { topology: t } => extdeps.cpu.ampere_altra_platform_hw_design.platform.dimms_per_channel_count(topology: t)
+    gunbc.memory_provisioning.PartialChannel { channels_populated: _, channels_dark: _ } => 1
   }
 }
 
-fn min_nat(a: Nat, b: Nat) -> Nat {
+fn min_nat(a: std.nat.Nat, b: std.nat.Nat) -> std.nat.Nat {
   if a < b { a } else { b }
 }
 
-fn min_rate(a: MegatransfersPerSecond, b: MegatransfersPerSecond) -> MegatransfersPerSecond {
-  megatransfers_per_second(
-    count: min_nat(a: megatransfers_per_second_count(r: a), b: megatransfers_per_second_count(r: b)),
+fn min_rate(a: std.measure.MegatransfersPerSecond, b: std.measure.MegatransfersPerSecond) -> std.measure.MegatransfersPerSecond {
+  std.measure.megatransfers_per_second(
+    count: min_nat(a: std.measure.megatransfers_per_second_count(r: a), b: std.measure.megatransfers_per_second_count(r: b)),
   )
 }
 
 type ChannelClockUnresolvedCause
   = RankSpecificRateMissing
-  | RankSpecificRateUncited { read_obligation: NonEmptyStr }
+  | RankSpecificRateUncited { read_obligation: std.types.NonEmptyStr }
 
 type ChannelClock
-  = ChannelClockAdmitted { rate: MegatransfersPerSecond }
+  = ChannelClockAdmitted { rate: std.measure.MegatransfersPerSecond }
   | ChannelClockUnresolved {
-      dimms_per_channel: Nat
-      rank_count: Nat
-      platform_max: MegatransfersPerSecond
+      dimms_per_channel: std.nat.Nat
+      rank_count: std.nat.Nat
+      platform_max: std.measure.MegatransfersPerSecond
       cause: ChannelClockUnresolvedCause
     }
 
 fn apply_rank_ceiling_row(
-  acc: MegatransfersPerSecond?,
+  acc: std.measure.MegatransfersPerSecond?,
   row: TwoDpcRateCeiling,
-  rank_count: Nat,
-) -> MegatransfersPerSecond? {
+  rank_count: std.nat.Nat,
+) -> std.measure.MegatransfersPerSecond? {
   if rank_count >= row.min_rank_count {
     match acc {
       Absent => Present { value: row.ceiling }
@@ -140,8 +71,8 @@ fn apply_rank_ceiling_row(
 
 fn rank_specific_2dpc_clock(
   table: TwoDpcRateCeilingTable,
-  platform_max: MegatransfersPerSecond,
-  rank_count: Nat,
+  platform_max: std.measure.MegatransfersPerSecond,
+  rank_count: std.nat.Nat,
 ) -> ChannelClock {
   let matched = fold(table.rows, init: none, f: fn(acc, row) {
     apply_rank_ceiling_row(acc: acc, row: row, rank_count: rank_count)
@@ -154,15 +85,15 @@ fn rank_specific_2dpc_clock(
       cause: RankSpecificRateMissing,
     }
     Present { value: ceiling } => match table.evidence {
-      TranscribedUncited { read_obligation: obligation } => ChannelClockUnresolved {
+      extdeps.external_authority.TranscribedUncited { read_obligation: obligation } => ChannelClockUnresolved {
         dimms_per_channel: 2,
         rank_count: rank_count,
         platform_max: platform_max,
         cause: RankSpecificRateUncited { read_obligation: obligation },
       }
-      CitedToAuthority { authority: _ } =>
+      extdeps.external_authority.CitedToAuthority { authority: _ } =>
         ChannelClockAdmitted { rate: min_rate(a: ceiling, b: platform_max) }
-      ObservedByReceipt { observed: _ } =>
+      extdeps.external_authority.ObservedByReceipt { observed: _ } =>
         ChannelClockAdmitted { rate: min_rate(a: ceiling, b: platform_max) }
     }
   }
@@ -170,8 +101,8 @@ fn rank_specific_2dpc_clock(
 
 fn cited_channel_clock(
   context: MemoryElectricalContext,
-  dimms_per_channel: Nat,
-  rank_count: Nat,
+  dimms_per_channel: std.nat.Nat,
+  rank_count: std.nat.Nat,
 ) -> ChannelClock {
   if dimms_per_channel <= 1 {
     ChannelClockAdmitted { rate: context.max_data_rate }
@@ -184,26 +115,26 @@ fn cited_channel_clock(
   }
 }
 
-fn dram_channel_bus_bytes() -> ByteSize {
-  byte_size(count: bit_width_count(b: dram_data_word_width) / bits_per_byte())
+fn dram_channel_bus_bytes() -> std.measure.ByteSize {
+  std.measure.byte_size(count: std.measure.bit_width_count(b: extdeps.memory.types.dram_data_word_width) / std.measure.bits_per_byte())
 }
 
-fn rank_interleave_percent(rank_count: Nat) -> Percent {
-  if rank_count >= 2 { percent(count: 100) } else { percent(count: 90) }
+fn rank_interleave_percent(rank_count: std.nat.Nat) -> std.measure.Percent {
+  if rank_count >= 2 { std.measure.percent(count: 100) } else { std.measure.percent(count: 90) }
 }
 
 type MemoryBandwidthReading
-  = MemoryBandwidthDerived { bandwidth: Bandwidth }
+  = MemoryBandwidthDerived { bandwidth: std.measure.Bandwidth }
   | MemoryBandwidthUnresolved {
-      dimms_per_channel: Nat
-      rank_count: Nat
-      platform_max: MegatransfersPerSecond
+      dimms_per_channel: std.nat.Nat
+      rank_count: std.nat.Nat
+      platform_max: std.measure.MegatransfersPerSecond
       cause: ChannelClockUnresolvedCause
     }
 
 fn memory_bandwidth(
   context: MemoryElectricalContext,
-  population: PopulationOption,
+  population: gunbc.memory_provisioning.PopulationOption,
 ) -> MemoryBandwidthReading {
   let module = population.module
   let dpc = populated_dimms_per_channel(population: population)
@@ -222,14 +153,14 @@ fn memory_bandwidth(
     ChannelClockAdmitted { rate: er } => {
       let rated = min_nat(
         a: module.data_rate_mts,
-        b: megatransfers_per_second_count(r: er),
+        b: std.measure.megatransfers_per_second_count(r: er),
       )
-      let interleaved = rated * percent_count(p: rank_interleave_percent(rank_count: module.rank_count)) / 100
+      let interleaved = rated * std.measure.percent_count(p: rank_interleave_percent(rank_count: module.rank_count)) / 100
       MemoryBandwidthDerived {
-        bandwidth: Bandwidth {
+        bandwidth: std.measure.Bandwidth {
           count: interleaved
-            * mega_factor()
-            * byte_size_count(b: dram_channel_bus_bytes())
+            * std.measure.mega_factor()
+            * std.measure.byte_size_count(b: dram_channel_bus_bytes())
             * context.geometry.channels,
         },
       }
@@ -238,17 +169,17 @@ fn memory_bandwidth(
 }
 
 type DimmActivation
-  = ActivationNotEstablished { read_obligation: NonEmptyStr }
-  | ActivationEstablished { duty: Permille, standing: CitedFigureStanding }
+  = ActivationNotEstablished { read_obligation: std.types.NonEmptyStr }
+  | ActivationEstablished { duty: std.measure.Permille, standing: extdeps.external_authority.CitedFigureStanding }
 
 type DimmTraffic {
-  read: Bandwidth
-  write: Bandwidth
+  read: std.measure.Bandwidth
+  write: std.measure.Bandwidth
   activation: DimmActivation
 }
 
 type DramCaseTemperature {
-  tcase: Celsius
+  tcase: std.measure.Celsius
 }
 
 type DimmLoad {
@@ -257,53 +188,53 @@ type DimmLoad {
 }
 
 type DimmPowerEvidence {
-  parts: List<DramPartCurrentEvidence>
-  class_bounds: List<DramClassPowerBound>
+  parts: std.types.List<extdeps.memory.types.DramPartCurrentEvidence>
+  class_bounds: std.types.List<extdeps.memory.types.DramClassPowerBound>
 }
 
 type DimmPowerRefusalCause
-  = NoPartEvidenceAndNoClassBound { part_number: NonEmptyStr }
-  | AmbiguousPartEvidence { part_number: NonEmptyStr, candidate_count: Nat }
-  | TrafficExceedsModulePeak { demanded: Bandwidth, peak: Bandwidth }
-  | TemperatureBeyondExtendedBand { tcase: Celsius, extended_band_authority: ExternalAuthority }
-  | RefreshBandLimitObservedOnly { tcase: Celsius, observed: ObservedReceipt }
-  | RefreshBandLimitUnestablished { tcase: Celsius, read_obligation: NonEmptyStr }
-  | RefreshBandUnread { read_obligation: NonEmptyStr }
-  | UnsupportedDramGeneration { part_number: NonEmptyStr }
-  | ActivationDutyOutOfRange { duty: Permille }
-  | ModulePeakBandwidthZero { part_number: NonEmptyStr }
-  | AmbiguousClassBound { part_number: NonEmptyStr, candidate_count: Nat }
-  | UncitedPartEvidenceAndNoClassBound { part_number: NonEmptyStr, read_obligation: NonEmptyStr }
-  | ActivationDutyUnestablished { read_obligation: NonEmptyStr }
+  = NoPartEvidenceAndNoClassBound { part_number: std.types.NonEmptyStr }
+  | AmbiguousPartEvidence { part_number: std.types.NonEmptyStr, candidate_count: std.nat.Nat }
+  | TrafficExceedsModulePeak { demanded: std.measure.Bandwidth, peak: std.measure.Bandwidth }
+  | TemperatureBeyondExtendedBand { tcase: std.measure.Celsius, extended_band_authority: extdeps.external_authority.ExternalAuthority }
+  | RefreshBandLimitObservedOnly { tcase: std.measure.Celsius, observed: extdeps.external_authority.ObservedReceipt }
+  | RefreshBandLimitUnestablished { tcase: std.measure.Celsius, read_obligation: std.types.NonEmptyStr }
+  | RefreshBandUnread { read_obligation: std.types.NonEmptyStr }
+  | UnsupportedDramGeneration { part_number: std.types.NonEmptyStr }
+  | ActivationDutyOutOfRange { duty: std.measure.Permille }
+  | ModulePeakBandwidthZero { part_number: std.types.NonEmptyStr }
+  | AmbiguousClassBound { part_number: std.types.NonEmptyStr, candidate_count: std.nat.Nat }
+  | UncitedPartEvidenceAndNoClassBound { part_number: std.types.NonEmptyStr, read_obligation: std.types.NonEmptyStr }
+  | ActivationDutyUnestablished { read_obligation: std.types.NonEmptyStr }
 
 type DimmPowerReading
-  = DimmPowerFromPartCurrents { power: Milliwatt, grounds: DimmPowerGrounds }
-  | DimmPowerFromClassBound { power: Milliwatt, grounds: DimmPowerGrounds }
+  = DimmPowerFromPartCurrents { power: std.measure.Milliwatt, grounds: DimmPowerGrounds }
+  | DimmPowerFromClassBound { power: std.measure.Milliwatt, grounds: DimmPowerGrounds }
   | DimmPowerRefused { cause: DimmPowerRefusalCause }
 
 type SelectedRefreshBand
-  = NormalBand { normal_standing: CitedFigureStanding }
+  = NormalBand { normal_standing: extdeps.external_authority.CitedFigureStanding }
   | ExtendedBand {
-      multiplier: Nat
-      normal_standing: CitedFigureStanding
-      extended_standing: CitedFigureStanding
+      multiplier: std.nat.Nat
+      normal_standing: extdeps.external_authority.CitedFigureStanding
+      extended_standing: extdeps.external_authority.CitedFigureStanding
     }
 
-fn band_multiplier(band: SelectedRefreshBand) -> Nat {
+fn band_multiplier(band: SelectedRefreshBand) -> std.nat.Nat {
   match band {
     NormalBand { normal_standing: _ } => 1
     ExtendedBand { multiplier: m, normal_standing: _, extended_standing: _ } => m
   }
 }
 
-fn band_normal_standing(band: SelectedRefreshBand) -> CitedFigureStanding {
+fn band_normal_standing(band: SelectedRefreshBand) -> extdeps.external_authority.CitedFigureStanding {
   match band {
     NormalBand { normal_standing: n } => n
     ExtendedBand { multiplier: _, normal_standing: n, extended_standing: _ } => n
   }
 }
 
-fn band_extended_standing(band: SelectedRefreshBand) -> CitedFigureStanding? {
+fn band_extended_standing(band: SelectedRefreshBand) -> extdeps.external_authority.CitedFigureStanding? {
   match band {
     NormalBand { normal_standing: _ } => Absent
     ExtendedBand { multiplier: _, normal_standing: _, extended_standing: e } => Present { value: e }
@@ -311,13 +242,13 @@ fn band_extended_standing(band: SelectedRefreshBand) -> CitedFigureStanding? {
 }
 
 type DimmPowerGrounds {
-  profile_or_class: CitedFigureStanding
-  normal_band: CitedFigureStanding
-  extended_band: CitedFigureStanding?
-  activation: CitedFigureStanding?
+  profile_or_class: extdeps.external_authority.CitedFigureStanding
+  normal_band: extdeps.external_authority.CitedFigureStanding
+  extended_band: extdeps.external_authority.CitedFigureStanding?
+  activation: extdeps.external_authority.CitedFigureStanding?
 }
 
-fn grounds_of(base: CitedFigureStanding, band: SelectedRefreshBand, activation: CitedFigureStanding?) -> DimmPowerGrounds {
+fn grounds_of(base: extdeps.external_authority.CitedFigureStanding, band: SelectedRefreshBand, activation: extdeps.external_authority.CitedFigureStanding?) -> DimmPowerGrounds {
   DimmPowerGrounds {
     profile_or_class: base,
     normal_band: band_normal_standing(band: band),
@@ -328,31 +259,31 @@ fn grounds_of(base: CitedFigureStanding, band: SelectedRefreshBand, activation: 
 
 type RefreshBandReading
   = RefreshBandSelected { band: SelectedRefreshBand }
-  | RefreshBandBeyondSpecification { tcase: Celsius, extended_standing: CitedFigureStanding }
-  | RefreshBandNotRead { read_obligation: NonEmptyStr }
+  | RefreshBandBeyondSpecification { tcase: std.measure.Celsius, extended_standing: extdeps.external_authority.CitedFigureStanding }
+  | RefreshBandNotRead { read_obligation: std.types.NonEmptyStr }
 
 fn refresh_band_for(case_temperature: DramCaseTemperature) -> RefreshBandReading {
-  refresh_band_from_rows(case_temperature: case_temperature, normal_row: ddr4_normal_refresh_band, extended_row: ddr4_extended_refresh_band)
+  refresh_band_from_rows(case_temperature: case_temperature, normal_row: extdeps.memory.jedec.ddr4_normal_refresh_band, extended_row: extdeps.memory.jedec.ddr4_extended_refresh_band)
 }
 
 fn refresh_band_from_rows(
   case_temperature: DramCaseTemperature,
-  normal_row: RowField<Ddr4RefreshBand>,
-  extended_row: RowField<Ddr4RefreshBand>,
+  normal_row: extdeps.cited_field.RowField<extdeps.memory.jedec.Ddr4RefreshBand>,
+  extended_row: extdeps.cited_field.RowField<extdeps.memory.jedec.Ddr4RefreshBand>,
 ) -> RefreshBandReading {
   match normal_row {
-    NeedsReading { read_obligation: o } => RefreshBandNotRead { read_obligation: o }
-    FromCitedFigure { value: normal, standing: ns } =>
-      if celsius_count(c: case_temperature.tcase) <= celsius_count(c: normal.upper_tcase) {
+    extdeps.cited_field.NeedsReading { read_obligation: o } => RefreshBandNotRead { read_obligation: o }
+    extdeps.cited_field.FromCitedFigure { value: normal, standing: ns } =>
+      if std.measure.celsius_count(c: case_temperature.tcase) <= std.measure.celsius_count(c: normal.upper_tcase) {
         RefreshBandSelected { band: NormalBand { normal_standing: ns } }
       } else {
         match extended_row {
-          NeedsReading { read_obligation: o } => RefreshBandNotRead { read_obligation: o }
-          FromCitedFigure { value: extended, standing: es } =>
-            if celsius_count(c: case_temperature.tcase) <= celsius_count(c: extended.upper_tcase) {
+          extdeps.cited_field.NeedsReading { read_obligation: o } => RefreshBandNotRead { read_obligation: o }
+          extdeps.cited_field.FromCitedFigure { value: extended, standing: es } =>
+            if std.measure.celsius_count(c: case_temperature.tcase) <= std.measure.celsius_count(c: extended.upper_tcase) {
               RefreshBandSelected {
                 band: ExtendedBand {
-                  multiplier: nanosecond_count(n: normal.refresh_interval) / nanosecond_count(n: extended.refresh_interval),
+                  multiplier: std.measure.nanosecond_count(n: normal.refresh_interval) / std.measure.nanosecond_count(n: extended.refresh_interval),
                   normal_standing: ns,
                   extended_standing: es,
                 },
@@ -365,59 +296,59 @@ fn refresh_band_from_rows(
   }
 }
 
-fn module_peak_bandwidth(module: DramModuleCatalogRow) -> Bandwidth {
-  Bandwidth { count: module.data_rate_mts * mega_factor() * byte_size_count(b: dram_channel_bus_bytes()) }
+fn module_peak_bandwidth(module: extdeps.memory.types.DramModuleCatalogRow) -> std.measure.Bandwidth {
+  std.measure.Bandwidth { count: module.data_rate_mts * std.measure.mega_factor() * std.measure.byte_size_count(b: dram_channel_bus_bytes()) }
 }
 
 fn dimm_power_from_currents(
-  module: DramModuleCatalogRow,
-  profile: DramCurrentProfile,
+  module: extdeps.memory.types.DramModuleCatalogRow,
+  profile: extdeps.memory.types.DramCurrentProfile,
   traffic: DimmTraffic,
-  activate_duty: Permille,
-  refresh_multiplier: Nat,
-) -> Milliwatt? {
-  let peak = bandwidth_count(b: module_peak_bandwidth(module: module))
-  match nat_ceil_div(a: bandwidth_count(b: traffic.read) * 1000, b: peak) {
+  activate_duty: std.measure.Permille,
+  refresh_multiplier: std.nat.Nat,
+) -> std.measure.Milliwatt? {
+  let peak = std.measure.bandwidth_count(b: module_peak_bandwidth(module: module))
+  match std.nat.nat_ceil_div(a: std.measure.bandwidth_count(b: traffic.read) * 1000, b: peak) {
     Absent => Absent
     Present { value: read_nat } =>
-      match nat_ceil_div(a: bandwidth_count(b: traffic.write) * 1000, b: peak) {
+      match std.nat.nat_ceil_div(a: std.measure.bandwidth_count(b: traffic.write) * 1000, b: peak) {
         Absent => Absent
-        Present { value: write_nat } => Present { value: dimm_power_over_shares(module: module, profile: profile, activate_duty: activate_duty, refresh_multiplier: refresh_multiplier, read_share: permille(count: read_nat), write_share: permille(count: write_nat)) }
+        Present { value: write_nat } => Present { value: dimm_power_over_shares(module: module, profile: profile, activate_duty: activate_duty, refresh_multiplier: refresh_multiplier, read_share: std.measure.permille(count: read_nat), write_share: std.measure.permille(count: write_nat)) }
       }
   }
 }
 
 fn dimm_power_over_shares(
-  module: DramModuleCatalogRow,
-  profile: DramCurrentProfile,
-  activate_duty: Permille,
-  refresh_multiplier: Nat,
-  read_share: Permille,
-  write_share: Permille,
-) -> Milliwatt {
-  let active_dies = dram_chips_per_rank(module: module)
+  module: extdeps.memory.types.DramModuleCatalogRow,
+  profile: extdeps.memory.types.DramCurrentProfile,
+  activate_duty: std.measure.Permille,
+  refresh_multiplier: std.nat.Nat,
+  read_share: std.measure.Permille,
+  write_share: std.measure.Permille,
+) -> std.measure.Milliwatt {
+  let active_dies = extdeps.memory.types.dram_chips_per_rank(module: module)
   let all_dies = active_dies * module.rank_count
-  let idd3n = milliampere_count(i: profile.idd3n)
+  let idd3n = std.measure.milliampere_count(i: profile.idd3n)
   let background = all_dies * idd3n
-  let activate = per_mille_ceil(a: active_dies * nat_saturating_sub(a: milliampere_count(i: profile.idd0), b: idd3n) * permille_count(p: activate_duty))
-  let read = per_mille_ceil(a: active_dies * nat_saturating_sub(a: milliampere_count(i: profile.idd4r), b: idd3n) * permille_count(p: read_share))
-  let write = per_mille_ceil(a: active_dies * nat_saturating_sub(a: milliampere_count(i: profile.idd4w), b: idd3n) * permille_count(p: write_share))
+  let activate = per_mille_ceil(a: active_dies * std.nat.nat_saturating_sub(a: std.measure.milliampere_count(i: profile.idd0), b: idd3n) * std.measure.permille_count(p: activate_duty))
+  let read = per_mille_ceil(a: active_dies * std.nat.nat_saturating_sub(a: std.measure.milliampere_count(i: profile.idd4r), b: idd3n) * std.measure.permille_count(p: read_share))
+  let write = per_mille_ceil(a: active_dies * std.nat.nat_saturating_sub(a: std.measure.milliampere_count(i: profile.idd4w), b: idd3n) * std.measure.permille_count(p: write_share))
   let refresh = per_mille_ceil(
-    a: all_dies * nat_saturating_sub(a: milliampere_count(i: profile.idd5b), b: idd3n)
-      * permille_count(p: profile.refresh_duty) * refresh_multiplier,
+    a: all_dies * std.nat.nat_saturating_sub(a: std.measure.milliampere_count(i: profile.idd5b), b: idd3n)
+      * std.measure.permille_count(p: profile.refresh_duty) * refresh_multiplier,
   )
   let total_ma = background + activate + read + write + refresh
-  milliwatt(
-    count: per_mille_ceil(a: total_ma * millivolt_count(v: profile.supply))
-      + milliwatt_count(w: profile.buffer_overhead),
+  std.measure.milliwatt(
+    count: per_mille_ceil(a: total_ma * std.measure.millivolt_count(v: profile.supply))
+      + std.measure.milliwatt_count(w: profile.buffer_overhead),
   )
 }
 
-fn per_mille_ceil(a: Nat) -> Nat {
-  nat_ceil_div_by_succ(a: a, divisor_prev: 999)
+fn per_mille_ceil(a: std.nat.Nat) -> std.nat.Nat {
+  std.nat.nat_ceil_div_by_succ(a: a, divisor_prev: 999)
 }
 
-fn dimm_power_from_class_bound(bound: DramClassPowerBound, band: SelectedRefreshBand) -> DimmPowerReading {
+fn dimm_power_from_class_bound(bound: extdeps.memory.types.DramClassPowerBound, band: SelectedRefreshBand) -> DimmPowerReading {
   DimmPowerFromClassBound {
     power: match band {
       NormalBand { normal_standing: _ } => bound.normal_milliwatts
@@ -428,16 +359,16 @@ fn dimm_power_from_class_bound(bound: DramClassPowerBound, band: SelectedRefresh
 }
 
 fn dimm_power_from_class_selection(
-  module: DramModuleCatalogRow,
+  module: extdeps.memory.types.DramModuleCatalogRow,
   evidence: DimmPowerEvidence,
   band: SelectedRefreshBand,
-  uncited_obligation: NonEmptyStr?,
+  uncited_obligation: std.types.NonEmptyStr?,
 ) -> DimmPowerReading {
-  match dram_class_power_bound_for(bounds: evidence.class_bounds, module: module) {
-    ExactlyOneClassBound { bound: bound } => dimm_power_from_class_bound(bound: bound, band: band)
-    AmbiguousTightestClassBounds { candidate_count: n } =>
+  match product.dimm_class_power_bound.dram_class_power_bound_for(bounds: evidence.class_bounds, module: module) {
+    product.dimm_class_power_bound.ExactlyOneClassBound { bound: bound } => dimm_power_from_class_bound(bound: bound, band: band)
+    product.dimm_class_power_bound.AmbiguousTightestClassBounds { candidate_count: n } =>
       DimmPowerRefused { cause: AmbiguousClassBound { part_number: module.part_number, candidate_count: n } }
-    NoCoveringClassBound =>
+    product.dimm_class_power_bound.NoCoveringClassBound =>
       match uncited_obligation {
         Present { value: o } =>
           DimmPowerRefused { cause: UncitedPartEvidenceAndNoClassBound { part_number: module.part_number, read_obligation: o } }
@@ -447,8 +378,8 @@ fn dimm_power_from_class_selection(
 }
 
 fn dimm_power_from_part(
-  module: DramModuleCatalogRow,
-  part: DramPartCurrentEvidence,
+  module: extdeps.memory.types.DramModuleCatalogRow,
+  part: extdeps.memory.types.DramPartCurrentEvidence,
   load: DimmLoad,
   band: SelectedRefreshBand,
 ) -> DimmPowerReading {
@@ -456,15 +387,15 @@ fn dimm_power_from_part(
     ActivationNotEstablished { read_obligation: o } =>
       DimmPowerRefused { cause: ActivationDutyUnestablished { read_obligation: o } }
     ActivationEstablished { duty: d, standing: g } =>
-      if permille_count(p: d) > 1000 {
+      if std.measure.permille_count(p: d) > 1000 {
         DimmPowerRefused { cause: ActivationDutyOutOfRange { duty: d } }
       } else {
       match g {
-        TranscribedUncited { read_obligation: o } =>
+        extdeps.external_authority.TranscribedUncited { read_obligation: o } =>
           DimmPowerRefused { cause: ActivationDutyUnestablished { read_obligation: o } }
-        CitedToAuthority { authority: _ } =>
+        extdeps.external_authority.CitedToAuthority { authority: _ } =>
           part_currents_reading(module: module, part: part, load: load, band: band, duty: d, activation: g)
-        ObservedByReceipt { observed: _ } =>
+        extdeps.external_authority.ObservedByReceipt { observed: _ } =>
           part_currents_reading(module: module, part: part, load: load, band: band, duty: d, activation: g)
       }
       }
@@ -472,12 +403,12 @@ fn dimm_power_from_part(
 }
 
 fn part_currents_reading(
-  module: DramModuleCatalogRow,
-  part: DramPartCurrentEvidence,
+  module: extdeps.memory.types.DramModuleCatalogRow,
+  part: extdeps.memory.types.DramPartCurrentEvidence,
   load: DimmLoad,
   band: SelectedRefreshBand,
-  duty: Permille,
-  activation: CitedFigureStanding,
+  duty: std.measure.Permille,
+  activation: extdeps.external_authority.CitedFigureStanding,
 ) -> DimmPowerReading {
   match dimm_power_from_currents(module: module, profile: part.profile, traffic: load.traffic, activate_duty: duty, refresh_multiplier: band_multiplier(band: band)) {
     Absent => DimmPowerRefused { cause: ModulePeakBandwidthZero { part_number: module.part_number } }
@@ -490,32 +421,32 @@ fn part_currents_reading(
 }
 
 fn dimm_power(
-  module: DramModuleCatalogRow,
+  module: extdeps.memory.types.DramModuleCatalogRow,
   evidence: DimmPowerEvidence,
   load: DimmLoad,
 ) -> DimmPowerReading {
-  dimm_power_over_bands(module: module, evidence: evidence, load: load, normal_row: ddr4_normal_refresh_band, extended_row: ddr4_extended_refresh_band)
+  dimm_power_over_bands(module: module, evidence: evidence, load: load, normal_row: extdeps.memory.jedec.ddr4_normal_refresh_band, extended_row: extdeps.memory.jedec.ddr4_extended_refresh_band)
 }
 
 fn dimm_power_over_bands(
-  module: DramModuleCatalogRow,
+  module: extdeps.memory.types.DramModuleCatalogRow,
   evidence: DimmPowerEvidence,
   load: DimmLoad,
-  normal_row: RowField<Ddr4RefreshBand>,
-  extended_row: RowField<Ddr4RefreshBand>,
+  normal_row: extdeps.cited_field.RowField<extdeps.memory.jedec.Ddr4RefreshBand>,
+  extended_row: extdeps.cited_field.RowField<extdeps.memory.jedec.Ddr4RefreshBand>,
 ) -> DimmPowerReading {
-  let matches = filter(evidence.parts, e => dram_module_catalog_row_eq(a: e.subject, b: module))
-  let demanded = bandwidth_count(b: load.traffic.read) + bandwidth_count(b: load.traffic.write)
-  if !dram_generation_eq(a: module.generation, b: dram_generation_ddr4) {
+  let matches = filter(evidence.parts, e => extdeps.memory.types.dram_module_catalog_row_eq(a: e.subject, b: module))
+  let demanded = std.measure.bandwidth_count(b: load.traffic.read) + std.measure.bandwidth_count(b: load.traffic.write)
+  if !extdeps.memory.types.dram_generation_eq(a: module.generation, b: extdeps.memory.types.dram_generation_ddr4) {
     DimmPowerRefused { cause: UnsupportedDramGeneration { part_number: module.part_number } }
   } else if count(matches) > 1 {
     DimmPowerRefused {
       cause: AmbiguousPartEvidence { part_number: module.part_number, candidate_count: count(matches) },
     }
-  } else if demanded > bandwidth_count(b: module_peak_bandwidth(module: module)) {
+  } else if demanded > std.measure.bandwidth_count(b: module_peak_bandwidth(module: module)) {
     DimmPowerRefused {
       cause: TrafficExceedsModulePeak {
-        demanded: Bandwidth { count: demanded },
+        demanded: std.measure.Bandwidth { count: demanded },
         peak: module_peak_bandwidth(module: module),
       },
     }
@@ -523,11 +454,11 @@ fn dimm_power_over_bands(
     match refresh_band_from_rows(case_temperature: load.case_temperature, normal_row: normal_row, extended_row: extended_row) {
       RefreshBandBeyondSpecification { tcase: t, extended_standing: es } =>
         match es {
-          CitedToAuthority { authority: a } =>
+          extdeps.external_authority.CitedToAuthority { authority: a } =>
             DimmPowerRefused { cause: TemperatureBeyondExtendedBand { tcase: t, extended_band_authority: a } }
-          ObservedByReceipt { observed: ob } =>
+          extdeps.external_authority.ObservedByReceipt { observed: ob } =>
             DimmPowerRefused { cause: RefreshBandLimitObservedOnly { tcase: t, observed: ob } }
-          TranscribedUncited { read_obligation: o } =>
+          extdeps.external_authority.TranscribedUncited { read_obligation: o } =>
             DimmPowerRefused { cause: RefreshBandLimitUnestablished { tcase: t, read_obligation: o } }
         }
       RefreshBandNotRead { read_obligation: o } =>
@@ -538,11 +469,11 @@ fn dimm_power_over_bands(
             dimm_power_from_class_selection(module: module, evidence: evidence, band: band, uncited_obligation: Absent)
           Present { value: part } =>
             match part.standing {
-              TranscribedUncited { read_obligation: o } =>
+              extdeps.external_authority.TranscribedUncited { read_obligation: o } =>
                 dimm_power_from_class_selection(module: module, evidence: evidence, band: band, uncited_obligation: Present { value: o })
-              CitedToAuthority { authority: _ } =>
+              extdeps.external_authority.CitedToAuthority { authority: _ } =>
                 dimm_power_from_part(module: module, part: part, load: load, band: band)
-              ObservedByReceipt { observed: _ } =>
+              extdeps.external_authority.ObservedByReceipt { observed: _ } =>
                 dimm_power_from_part(module: module, part: part, load: load, band: band)
             }
         }
@@ -551,11 +482,11 @@ fn dimm_power_over_bands(
 }
 
 type MemoryPowerReading
-  = MemoryPowerDerived { power: Watt, grounds: DimmPowerGrounds }
+  = MemoryPowerDerived { power: std.measure.Watt, grounds: DimmPowerGrounds }
   | MemoryPowerRefused { cause: DimmPowerRefusalCause }
 
 fn memory_power(
-  population: PopulationOption,
+  population: gunbc.memory_provisioning.PopulationOption,
   evidence: DimmPowerEvidence,
   load: DimmLoad,
 ) -> MemoryPowerReading {
@@ -563,12 +494,12 @@ fn memory_power(
     DimmPowerRefused { cause: c } => MemoryPowerRefused { cause: c }
     DimmPowerFromPartCurrents { power: p, grounds: g } =>
       MemoryPowerDerived {
-        power: watt(count: per_mille_ceil(a: milliwatt_count(w: p) * population.dimm_count)),
+        power: std.measure.watt(count: per_mille_ceil(a: std.measure.milliwatt_count(w: p) * population.dimm_count)),
         grounds: g,
       }
     DimmPowerFromClassBound { power: p, grounds: g } =>
       MemoryPowerDerived {
-        power: watt(count: per_mille_ceil(a: milliwatt_count(w: p) * population.dimm_count)),
+        power: std.measure.watt(count: per_mille_ceil(a: std.measure.milliwatt_count(w: p) * population.dimm_count)),
         grounds: g,
       }
   }
@@ -576,36 +507,36 @@ fn memory_power(
 
 type CpuLoad
   = CpuDesignWorstCase
-  | CpuRatedUsageWorkload { usage: CpuUsagePower }
-  | CpuPartialUtilisation { utilisation: Permille }
-  | CpuDesignWorstCaseAtClockCeiling { ceiling: Hertz }
-  | CpuRatedUsageAtClockCeiling { usage: CpuUsagePower, ceiling: Hertz }
+  | CpuRatedUsageWorkload { usage: extdeps.cpu.types.CpuUsagePower }
+  | CpuPartialUtilisation { utilisation: std.measure.Permille }
+  | CpuDesignWorstCaseAtClockCeiling { ceiling: std.measure.Hertz }
+  | CpuRatedUsageAtClockCeiling { usage: extdeps.cpu.types.CpuUsagePower, ceiling: std.measure.Hertz }
 
 type CpuPowerReading
-  = CpuPowerDerived { watts: Watt, standing: CitedFigureStanding }
-  | CpuPowerRefused { utilisation: Permille, read_obligation: NonEmptyStr }
-  | CpuUsageEvidenceForeign { cpu_model: NonEmptyStr, usage_model: NonEmptyStr }
+  = CpuPowerDerived { watts: std.measure.Watt, standing: extdeps.external_authority.CitedFigureStanding }
+  | CpuPowerRefused { utilisation: std.measure.Permille, read_obligation: std.types.NonEmptyStr }
+  | CpuUsageEvidenceForeign { cpu_model: std.types.NonEmptyStr, usage_model: std.types.NonEmptyStr }
   | CpuPowerScaledToClock {
-      bound: Watt
-      expected: Watt
-      ceiling: Hertz
-      anchor_standing: CitedFigureStanding
-      law_standing: CitedFigureStanding
+      bound: std.measure.Watt
+      expected: std.measure.Watt
+      ceiling: std.measure.Hertz
+      anchor_standing: extdeps.external_authority.CitedFigureStanding
+      law_standing: extdeps.external_authority.CitedFigureStanding
     }
 
-fn capped_watts(watts: Watt, cap: Watt?) -> Watt {
+fn capped_watts(watts: std.measure.Watt, cap: std.measure.Watt?) -> std.measure.Watt {
   match cap {
     Absent => watts
-    Present { value: c } => if watt_count(w: c) < watt_count(w: watts) { c } else { watts }
+    Present { value: c } => if std.measure.watt_count(w: c) < std.measure.watt_count(w: watts) { c } else { watts }
   }
 }
 
-fn cpu_power(cpu: CpuModelCatalogRow, load: CpuLoad, cap: Watt?) -> CpuPowerReading {
+fn cpu_power(cpu: extdeps.cpu.types.CpuModelCatalogRow, load: CpuLoad, cap: std.measure.Watt?) -> CpuPowerReading {
   match load {
     CpuDesignWorstCase =>
       CpuPowerDerived { watts: capped_watts(watts: cpu.tdp_watts, cap: cap), standing: cpu.tdp_standing }
     CpuRatedUsageWorkload { usage: u } =>
-      if cpu_model_catalog_row_eq(a: cpu, b: u.subject) {
+      if extdeps.cpu.types.cpu_model_catalog_row_eq(a: cpu, b: u.subject) {
         CpuPowerDerived { watts: capped_watts(watts: u.watts, cap: cap), standing: u.standing }
       } else {
         CpuUsageEvidenceForeign { cpu_model: cpu.model_number, usage_model: u.subject.model_number }
@@ -613,11 +544,11 @@ fn cpu_power(cpu: CpuModelCatalogRow, load: CpuLoad, cap: Watt?) -> CpuPowerRead
     CpuPartialUtilisation { utilisation: m } =>
       CpuPowerRefused {
         utilisation: m,
-        read_obligation: "a cited per-utilisation power curve for this CPU (Ampere datasheet or a bench measurement): none is held, so partial load is not interpolated" as NonEmptyStr,
+        read_obligation: "a cited per-utilisation power curve for this CPU (Ampere datasheet or a bench measurement): none is held, so partial load is not interpolated" as std.types.NonEmptyStr,
       }
     CpuDesignWorstCaseAtClockCeiling { ceiling: c } => cpu_power_at_clock_ceiling(cpu: cpu, ceiling: c, cap: cap)
     CpuRatedUsageAtClockCeiling { usage: u, ceiling: c } =>
-      if cpu_model_catalog_row_eq(a: cpu, b: u.subject) {
+      if extdeps.cpu.types.cpu_model_catalog_row_eq(a: cpu, b: u.subject) {
         cpu_power_scaled_from(cpu: cpu, anchor: u.watts, anchor_standing: u.standing, ceiling: c, cap: cap)
       } else {
         CpuUsageEvidenceForeign { cpu_model: cpu.model_number, usage_model: u.subject.model_number }
@@ -625,38 +556,38 @@ fn cpu_power(cpu: CpuModelCatalogRow, load: CpuLoad, cap: Watt?) -> CpuPowerRead
   }
 }
 
-data cpu_clock_law_static_share_bound: Percent = percent(30)
-data cpu_clock_law_static_share_expected: Percent = percent(15)
+data cpu_clock_law_static_share_bound: std.measure.Percent = std.measure.percent(30)
+data cpu_clock_law_static_share_expected: std.measure.Percent = std.measure.percent(15)
 
-data cpu_clock_power_law_standing: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "a loaded package-power reading at the clock ceiling on the host itself -- every core busy, the ceiling holding, the package power read from the processor's own sensor (Altra: the apm_xgene hwmon 'CPU power'; EPYC: the amd_energy / RAPL package counter) -- which replaces both figures of the law for that host" as NonEmptyStr,
+data cpu_clock_power_law_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "a loaded package-power reading at the clock ceiling on the host itself -- every core busy, the ceiling holding, the package power read from the processor's own sensor (Altra: the apm_xgene hwmon 'CPU power'; EPYC: the amd_energy / RAPL package counter) -- which replaces both figures of the law for that host" as std.types.NonEmptyStr,
 }
 
-fn cpu_clock_megahertz(h: Hertz) -> Nat {
-  hertz_count(h: h) / 1000000
+fn cpu_clock_megahertz(h: std.measure.Hertz) -> std.nat.Nat {
+  std.measure.hertz_count(h: h) / 1000000
 }
 
-fn cpu_power_at_clock_ceiling(cpu: CpuModelCatalogRow, ceiling: Hertz, cap: Watt?) -> CpuPowerReading {
+fn cpu_power_at_clock_ceiling(cpu: extdeps.cpu.types.CpuModelCatalogRow, ceiling: std.measure.Hertz, cap: std.measure.Watt?) -> CpuPowerReading {
   cpu_power_scaled_from(cpu: cpu, anchor: cpu.tdp_watts, anchor_standing: cpu.tdp_standing, ceiling: ceiling, cap: cap)
 }
 
-fn cpu_power_scaled_from(cpu: CpuModelCatalogRow, anchor: Watt, anchor_standing: CitedFigureStanding, ceiling: Hertz, cap: Watt?) -> CpuPowerReading {
+fn cpu_power_scaled_from(cpu: extdeps.cpu.types.CpuModelCatalogRow, anchor: std.measure.Watt, anchor_standing: extdeps.external_authority.CitedFigureStanding, ceiling: std.measure.Hertz, cap: std.measure.Watt?) -> CpuPowerReading {
   let nominal = cpu_clock_megahertz(h: cpu.nominal_sustained_per_thread_hz)
   let f = cpu_clock_megahertz(h: ceiling)
   if f >= nominal {
     CpuPowerDerived { watts: capped_watts(watts: anchor, cap: cap), standing: anchor_standing }
   } else {
-    let design_milliwatts = watt_count(w: anchor) * 1000
-    let s = percent_count(p: cpu_clock_law_static_share_bound)
-    let bound_numerator = design_milliwatts * (s * nominal + nat_saturating_sub(a: 100, b: s) * f)
-    let bound_milliwatts = nat_ceil_div_by_succ(a: bound_numerator, divisor_prev: nat_saturating_sub(a: 100 * nominal, b: 1))
-    let e = percent_count(p: cpu_clock_law_static_share_expected)
+    let design_milliwatts = std.measure.watt_count(w: anchor) * 1000
+    let s = std.measure.percent_count(p: cpu_clock_law_static_share_bound)
+    let bound_numerator = design_milliwatts * (s * nominal + std.nat.nat_saturating_sub(a: 100, b: s) * f)
+    let bound_milliwatts = std.nat.nat_ceil_div_by_succ(a: bound_numerator, divisor_prev: std.nat.nat_saturating_sub(a: 100 * nominal, b: 1))
+    let e = std.measure.percent_count(p: cpu_clock_law_static_share_expected)
     let nominal_cubed = nominal * nominal * nominal
-    let expected_numerator = design_milliwatts * (e * nominal_cubed + nat_saturating_sub(a: 100, b: e) * f * f * f)
-    let expected_milliwatts = nat_ceil_div_by_succ(a: expected_numerator, divisor_prev: nat_saturating_sub(a: 100 * nominal_cubed, b: 1))
+    let expected_numerator = design_milliwatts * (e * nominal_cubed + std.nat.nat_saturating_sub(a: 100, b: e) * f * f * f)
+    let expected_milliwatts = std.nat.nat_ceil_div_by_succ(a: expected_numerator, divisor_prev: std.nat.nat_saturating_sub(a: 100 * nominal_cubed, b: 1))
     CpuPowerScaledToClock {
-      bound: capped_watts(watts: watt(count: nat_ceil_div_by_succ(a: bound_milliwatts, divisor_prev: 999)), cap: cap),
-      expected: capped_watts(watts: watt(count: nat_ceil_div_by_succ(a: expected_milliwatts, divisor_prev: 999)), cap: cap),
+      bound: capped_watts(watts: std.measure.watt(count: std.nat.nat_ceil_div_by_succ(a: bound_milliwatts, divisor_prev: 999)), cap: cap),
+      expected: capped_watts(watts: std.measure.watt(count: std.nat.nat_ceil_div_by_succ(a: expected_milliwatts, divisor_prev: 999)), cap: cap),
       ceiling: ceiling,
       anchor_standing: anchor_standing,
       law_standing: cpu_clock_power_law_standing,
@@ -664,67 +595,67 @@ fn cpu_power_scaled_from(cpu: CpuModelCatalogRow, anchor: Watt, anchor_standing:
   }
 }
 
-fn efficiency_percent(e: EfficiencyRating) -> Percent {
+fn efficiency_percent(e: extdeps.power.eighty_plus.EfficiencyRating) -> std.measure.Percent {
   match e {
-    Plus80 => percent(count: 80)
-    Bronze => percent(count: 85)
-    Silver => percent(count: 88)
-    Gold => percent(count: 90)
-    Platinum => percent(count: 92)
-    Titanium => percent(count: 94)
+    extdeps.power.eighty_plus.Plus80 => std.measure.percent(count: 80)
+    extdeps.power.eighty_plus.Bronze => std.measure.percent(count: 85)
+    extdeps.power.eighty_plus.Silver => std.measure.percent(count: 88)
+    extdeps.power.eighty_plus.Gold => std.measure.percent(count: 90)
+    extdeps.power.eighty_plus.Platinum => std.measure.percent(count: 92)
+    extdeps.power.eighty_plus.Titanium => std.measure.percent(count: 94)
   }
 }
 
 type MemoryPopulationEvidence
-  = PopulationModuleRead { population: PopulationOption }
+  = PopulationModuleRead { population: gunbc.memory_provisioning.PopulationOption }
   | PopulationModuleUnread {
-      stick_capacity: ByteSize
-      dimm_count: Nat
-      read_obligation: NonEmptyStr
+      stick_capacity: std.measure.ByteSize
+      dimm_count: std.nat.Nat
+      read_obligation: std.types.NonEmptyStr
     }
 
 type NodeElectricalInputs {
-  label: NonEmptyStr
-  sockets: Nat
-  cpu: CpuModelCatalogRow
+  label: std.types.NonEmptyStr
+  sockets: std.nat.Nat
+  cpu: extdeps.cpu.types.CpuModelCatalogRow
   context: MemoryElectricalContext
   memory: MemoryPopulationEvidence
   dimm_load: DimmLoad
   dimm_evidence: DimmPowerEvidence
   cpu_load: CpuLoad
-  cpu_power_cap: Watt?
-  board_idle_draw: Watt
-  psu_rated_output: Watt
-  psu_efficiency: EfficiencyRating
+  cpu_power_cap: std.measure.Watt?
+  board_idle_draw: std.measure.Watt
+  psu_rated_output: std.measure.Watt
+  psu_efficiency: extdeps.power.eighty_plus.EfficiencyRating
 }
 
 type DrawRefusalCause
   = MemoryModuleUnread {
-      stick_capacity: ByteSize
-      dimm_count: Nat
-      read_obligation: NonEmptyStr
+      stick_capacity: std.measure.ByteSize
+      dimm_count: std.nat.Nat
+      read_obligation: std.types.NonEmptyStr
     }
   | MemoryPowerUnresolved { cause: DimmPowerRefusalCause }
-  | CpuPowerUnresolved { utilisation: Permille, read_obligation: NonEmptyStr }
-  | CpuUsageEvidenceForeignToCpu { cpu_model: NonEmptyStr, usage_model: NonEmptyStr }
+  | CpuPowerUnresolved { utilisation: std.measure.Permille, read_obligation: std.types.NonEmptyStr }
+  | CpuUsageEvidenceForeignToCpu { cpu_model: std.types.NonEmptyStr, usage_model: std.types.NonEmptyStr }
 
 type NodeDrawStandings {
   memory: DimmPowerGrounds
-  cpu: CitedFigureStanding
-  board_idle: CitedFigureStanding
-  psu_efficiency: CitedFigureStanding
+  cpu: extdeps.external_authority.CitedFigureStanding
+  board_idle: extdeps.external_authority.CitedFigureStanding
+  psu_efficiency: extdeps.external_authority.CitedFigureStanding
 }
 
-data board_idle_draw_standing: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "a cited or bench-measured idle draw for this baseboard: the caller declares it, this repository cites no row" as NonEmptyStr,
+data board_idle_draw_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "a cited or bench-measured idle draw for this baseboard: the caller declares it, this repository cites no row" as std.types.NonEmptyStr,
 }
 
-data psu_efficiency_table_standing: CitedFigureStanding = TranscribedUncited {
-  read_obligation: "the 80 PLUS specification load-point table: one figure per rating is a simplification, optimistic for a lightly loaded node" as NonEmptyStr,
+data psu_efficiency_table_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "the 80 PLUS specification load-point table: one figure per rating is a simplification, optimistic for a lightly loaded node" as std.types.NonEmptyStr,
 }
 
 type NodeDrawReading
-  = NodeDrawDerived { dc_load: Watt, wall_draw: Watt, standings: NodeDrawStandings }
+  = NodeDrawDerived { dc_load: std.measure.Watt, wall_draw: std.measure.Watt, standings: NodeDrawStandings }
   | NodeDrawRefused { cause: DrawRefusalCause }
 
 fn memory_evidence_refusal(memory: MemoryPopulationEvidence) -> DrawRefusalCause? {
@@ -744,11 +675,11 @@ fn cpu_draw_watts(inputs: NodeElectricalInputs) -> CpuPowerReading {
     CpuUsageEvidenceForeign { cpu_model: c, usage_model: u } =>
       CpuUsageEvidenceForeign { cpu_model: c, usage_model: u }
     CpuPowerDerived { watts: w, standing: g } =>
-      CpuPowerDerived { watts: watt(count: watt_count(w: w) * inputs.sockets), standing: g }
+      CpuPowerDerived { watts: std.measure.watt(count: std.measure.watt_count(w: w) * inputs.sockets), standing: g }
     CpuPowerScaledToClock { bound: b, expected: x, ceiling: c, anchor_standing: d, law_standing: l } =>
       CpuPowerScaledToClock {
-        bound: watt(count: watt_count(w: b) * inputs.sockets),
-        expected: watt(count: watt_count(w: x) * inputs.sockets),
+        bound: std.measure.watt(count: std.measure.watt_count(w: b) * inputs.sockets),
+        expected: std.measure.watt(count: std.measure.watt_count(w: x) * inputs.sockets),
         ceiling: c,
         anchor_standing: d,
         law_standing: l,
@@ -756,21 +687,21 @@ fn cpu_draw_watts(inputs: NodeElectricalInputs) -> CpuPowerReading {
   }
 }
 
-fn wall_from_dc(dc: Watt, efficiency: EfficiencyRating) -> Watt {
-  watt(count: watt_count(w: dc) * 100 / percent_count(p: efficiency_percent(e: efficiency)))
+fn wall_from_dc(dc: std.measure.Watt, efficiency: extdeps.power.eighty_plus.EfficiencyRating) -> std.measure.Watt {
+  std.measure.watt(count: std.measure.watt_count(w: dc) * 100 / std.measure.percent_count(p: efficiency_percent(e: efficiency)))
 }
 
 fn node_draw_with_cpu(
   inputs: NodeElectricalInputs,
-  cpu: Watt,
-  cpu_standing: CitedFigureStanding,
-  mem: Watt,
+  cpu: std.measure.Watt,
+  cpu_standing: extdeps.external_authority.CitedFigureStanding,
+  mem: std.measure.Watt,
   memory_grounds: DimmPowerGrounds,
 ) -> NodeDrawReading {
-  let dc = watt(
-    count: watt_count(w: cpu)
-      + watt_count(w: mem) * inputs.sockets
-      + watt_count(w: inputs.board_idle_draw),
+  let dc = std.measure.watt(
+    count: std.measure.watt_count(w: cpu)
+      + std.measure.watt_count(w: mem) * inputs.sockets
+      + std.measure.watt_count(w: inputs.board_idle_draw),
   )
   NodeDrawDerived {
     dc_load: dc,
@@ -809,22 +740,22 @@ fn node_draw(inputs: NodeElectricalInputs) -> NodeDrawReading {
 }
 
 type PsuAdequacy
-  = PsuAdequate { dc_load: Watt, rated: Watt, headroom: Watt }
-  | PsuUndersized { dc_load: Watt, rated: Watt, shortfall: Watt }
+  = PsuAdequate { dc_load: std.measure.Watt, rated: std.measure.Watt, headroom: std.measure.Watt }
+  | PsuUndersized { dc_load: std.measure.Watt, rated: std.measure.Watt, shortfall: std.measure.Watt }
   | PsuUndecidable { cause: DrawRefusalCause }
 
-fn psu_adequacy_for_load(load: Watt, rated: Watt) -> PsuAdequacy {
-  if watt_count(w: load) <= watt_count(w: rated) {
+fn psu_adequacy_for_load(load: std.measure.Watt, rated: std.measure.Watt) -> PsuAdequacy {
+  if std.measure.watt_count(w: load) <= std.measure.watt_count(w: rated) {
     PsuAdequate {
       dc_load: load,
       rated: rated,
-      headroom: watt(count: watt_count(w: rated) - watt_count(w: load)),
+      headroom: std.measure.watt(count: std.measure.watt_count(w: rated) - std.measure.watt_count(w: load)),
     }
   } else {
     PsuUndersized {
       dc_load: load,
       rated: rated,
-      shortfall: watt(count: watt_count(w: load) - watt_count(w: rated)),
+      shortfall: std.measure.watt(count: std.measure.watt_count(w: load) - std.measure.watt_count(w: rated)),
     }
   }
 }
@@ -842,10 +773,10 @@ fn psu_adequacy(inputs: NodeElectricalInputs) -> NodePsuAdequacy {
 }
 
 type WallPowerReading
-  = WallPowerDerived { watts: Watt, standings: NodeDrawStandings }
-  | WallPowerMeasured { watts: Watt, host: NonEmptyStr, observed_at: EpochMs }
+  = WallPowerDerived { watts: std.measure.Watt, standings: NodeDrawStandings }
+  | WallPowerMeasured { watts: std.measure.Watt, host: std.types.NonEmptyStr, observed_at: std.types.EpochMs }
 
-fn reading_watts(reading: WallPowerReading) -> Watt {
+fn reading_watts(reading: WallPowerReading) -> std.measure.Watt {
   match reading {
     WallPowerDerived { watts: w, standings: _ } => w
     WallPowerMeasured { watts: w, host: _, observed_at: _ } => w
@@ -853,9 +784,9 @@ fn reading_watts(reading: WallPowerReading) -> Watt {
 }
 
 type EnvelopeDivergence
-  = EnvelopeAgrees { watts: Watt }
-  | DerivationReadsHigh { derived: Watt, measured: Watt, excess: Watt }
-  | DerivationReadsLow { derived: Watt, measured: Watt, shortfall: Watt }
+  = EnvelopeAgrees { watts: std.measure.Watt }
+  | DerivationReadsHigh { derived: std.measure.Watt, measured: std.measure.Watt, excess: std.measure.Watt }
+  | DerivationReadsLow { derived: std.measure.Watt, measured: std.measure.Watt, shortfall: std.measure.Watt }
   | DivergenceNotComparable
 
 fn envelope_divergence(derived: WallPowerReading, measured: WallPowerReading) -> EnvelopeDivergence {
@@ -865,19 +796,19 @@ fn envelope_divergence(derived: WallPowerReading, measured: WallPowerReading) ->
       match measured {
         WallPowerDerived { watts: _, standings: _ } => DivergenceNotComparable
         WallPowerMeasured { watts: m, host: _, observed_at: _ } =>
-          if watt_count(w: d) == watt_count(w: m) {
+          if std.measure.watt_count(w: d) == std.measure.watt_count(w: m) {
             EnvelopeAgrees { watts: d }
-          } else if watt_count(w: d) > watt_count(w: m) {
+          } else if std.measure.watt_count(w: d) > std.measure.watt_count(w: m) {
             DerivationReadsHigh {
               derived: d,
               measured: m,
-              excess: watt(count: watt_count(w: d) - watt_count(w: m)),
+              excess: std.measure.watt(count: std.measure.watt_count(w: d) - std.measure.watt_count(w: m)),
             }
           } else {
             DerivationReadsLow {
               derived: d,
               measured: m,
-              shortfall: watt(count: watt_count(w: m) - watt_count(w: d)),
+              shortfall: std.measure.watt(count: std.measure.watt_count(w: m) - std.measure.watt_count(w: d)),
             }
           }
       }
@@ -896,11 +827,11 @@ fn derived_wall_power(inputs: NodeElectricalInputs) -> DerivedWallPower {
   }
 }
 
-fn node_memory_capacity(inputs: NodeElectricalInputs) -> ByteSize {
+fn node_memory_capacity(inputs: NodeElectricalInputs) -> std.measure.ByteSize {
   match inputs.memory {
     PopulationModuleRead { population: p } =>
-      byte_size(count: byte_size_count(b: p.total_bytes) * inputs.sockets)
+      std.measure.byte_size(count: std.measure.byte_size_count(b: p.total_bytes) * inputs.sockets)
     PopulationModuleUnread { stick_capacity: c, dimm_count: n, read_obligation: _ } =>
-      byte_size(count: byte_size_count(b: c) * n * inputs.sockets)
+      std.measure.byte_size(count: std.measure.byte_size_count(b: c) * n * inputs.sockets)
   }
 }

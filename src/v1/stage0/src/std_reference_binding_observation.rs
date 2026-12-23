@@ -5,28 +5,8 @@ use self::ReferenceBindingObservation::*;
 use self::ReferenceBindingProductionGap::*;
 use self::StructuralBindingResolution::*;
 use self::StructuralObservationSubjectModule::*;
-use crate::std_occurrence_binding_candidates::AuthoredOrderIndexRefusal::*;
-use crate::std_occurrence_binding_candidates::DeclarationExposureIndexRefusal::*;
-use crate::std_occurrence_binding_candidates::OccurrenceCandidateIndexBuild::{
-    OccurrenceCandidateIndexAuthoredOrderRefused, OccurrenceCandidateIndexDeclarationBucketRefused,
-    OccurrenceCandidateIndexExposureRefused, OccurrenceCandidateIndexModulePathRefused,
-    OccurrenceCandidateIndexReady, OccurrenceCandidateIndexTransportRefused,
-};
-use crate::std_occurrence_binding_candidates::OccurrenceModulePathIndexRefusal::*;
-pub use crate::std_occurrence_binding_candidates::{
-    candidate_occurrence_ids_for_reference, occurrence_candidate_index_build,
-    AuthoredOrderIndexRefusal, DeclarationExposureIndexRefusal, OccurrenceBindingCandidateInputs,
-    OccurrenceCandidateIndexBuild, OccurrenceModulePathIndexRefusal,
-};
-use crate::std_occurrence_binding_resolve::OccurrenceReferenceBindingOutcome::*;
-pub use crate::std_occurrence_binding_resolve::{
-    resolve_reference_occurrence_binding_validated, OccurrenceReferenceBindingOutcome,
-};
-use crate::std_occurrence_identity::OccurrenceTransportRefusal::*;
-pub use crate::std_occurrence_identity::{
-    OccurrenceId, OccurrenceTransport, OccurrenceTransportRefusal, ReferenceOccurrence,
-};
-pub use crate::std_types::{Bool, FilePath, List};
+pub use crate::std_occurrence_binding_candidates::OccurrenceBindingCandidateInputs;
+pub use crate::std_occurrence_identity::{OccurrenceTransport, ReferenceOccurrence};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -38,22 +18,23 @@ use std::rc::Rc;
 #[serde(tag = "_variant")]
 pub enum StructuralBindingResolution {
     StructuralBindingResolved {
-        binding_outcome: Rc<OccurrenceReferenceBindingOutcome>,
+        binding_outcome:
+            Rc<crate::std_occurrence_binding_resolve::OccurrenceReferenceBindingOutcome>,
     },
     StructuralBindingIndexTransportRefused {
-        refusal: Rc<OccurrenceTransportRefusal>,
+        refusal: Rc<crate::std_occurrence_identity::OccurrenceTransportRefusal>,
     },
     StructuralBindingIndexModulePathRefused {
-        refusal: Rc<OccurrenceModulePathIndexRefusal>,
+        refusal: Rc<crate::std_occurrence_binding_candidates::OccurrenceModulePathIndexRefusal>,
     },
     StructuralBindingIndexExposureRefused {
-        refusal: Rc<DeclarationExposureIndexRefusal>,
+        refusal: Rc<crate::std_occurrence_binding_candidates::DeclarationExposureIndexRefusal>,
     },
     StructuralBindingIndexAuthoredOrderRefused {
-        refusal: Rc<AuthoredOrderIndexRefusal>,
+        refusal: Rc<crate::std_occurrence_binding_candidates::AuthoredOrderIndexRefusal>,
     },
     StructuralBindingIndexDeclarationBucketRefused {
-        occurrence: OccurrenceId,
+        occurrence: crate::std_occurrence_identity::OccurrenceId,
     },
     StructuralBindingProductionRefused {
         gap: ReferenceBindingProductionGap,
@@ -81,43 +62,43 @@ pub enum StructuralObservationSubjectModule {
 #[serde(tag = "_variant")]
 pub enum ReferenceBindingObservation {
     SameFileNeighbourObservation {
-        neighbour: OccurrenceId,
+        neighbour: crate::std_occurrence_identity::OccurrenceId,
         resolution: Rc<StructuralBindingResolution>,
     },
     SameFileNeighbourProductionRefused {
         gap: ReferenceBindingProductionGap,
     },
     SiblingBranchObservation {
-        own_branch_declaration: OccurrenceId,
-        sibling_branch_declaration: OccurrenceId,
+        own_branch_declaration: crate::std_occurrence_identity::OccurrenceId,
+        sibling_branch_declaration: crate::std_occurrence_identity::OccurrenceId,
         resolution: Rc<StructuralBindingResolution>,
     },
     SiblingBranchProductionRefused {
         gap: ReferenceBindingProductionGap,
     },
     LaterDeclarationObservation {
-        later_declaration: OccurrenceId,
+        later_declaration: crate::std_occurrence_identity::OccurrenceId,
         resolution: Rc<StructuralBindingResolution>,
     },
     LaterDeclarationProductionRefused {
         gap: ReferenceBindingProductionGap,
     },
     DistinctHomonymObservation {
-        first_declaration: OccurrenceId,
-        second_declaration: OccurrenceId,
+        first_declaration: crate::std_occurrence_identity::OccurrenceId,
+        second_declaration: crate::std_occurrence_identity::OccurrenceId,
         resolution: Rc<StructuralBindingResolution>,
     },
     DistinctHomonymProductionRefused {
         gap: ReferenceBindingProductionGap,
     },
     RepeatedMentionDependencyObservation {
-        provider_file: FilePath,
-        projected_dependencies: Rc<Vec<FilePath>>,
+        provider_file: crate::std_types::FilePath,
+        projected_dependencies: Rc<Vec<crate::std_types::FilePath>>,
     },
     UnrelatedLoadedFileObservation {
-        provider_file: FilePath,
-        unrelated_loaded_file: FilePath,
-        projected_dependencies: Rc<Vec<FilePath>>,
+        provider_file: crate::std_types::FilePath,
+        unrelated_loaded_file: crate::std_types::FilePath,
+        projected_dependencies: Rc<Vec<crate::std_types::FilePath>>,
     },
 }
 

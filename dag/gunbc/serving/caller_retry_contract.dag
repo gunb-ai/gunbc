@@ -1,12 +1,5 @@
 module gunbc.serving.caller_retry_contract
 
-import std.types { String, NonEmptyStr, List }
-import std.nat { Nat }
-import std.algebra { length }
-import gunbc.serving.caller_backlog {
-  persist_before_offer_basis, retriable_refusal_basis, stable_turn_identity_basis, idempotent_retry_basis,
-  no_expiry_on_long_wait_basis, durable_cancellation_basis, no_double_execution_basis,
-}
 
 type DurableRetryProperty
   = PersistBeforeOffer
@@ -17,21 +10,21 @@ type DurableRetryProperty
   | DurableCancellation
   | NoDoubleExecution
 
-fn durable_retry_property_wire(p: DurableRetryProperty) -> NonEmptyStr {
+fn durable_retry_property_wire(p: DurableRetryProperty) -> std.types.NonEmptyStr {
   match p {
-    PersistBeforeOffer => "persist-before-offer" as NonEmptyStr
-    RetriableRefusal => "retriable-refusal" as NonEmptyStr
-    StableTurnIdentity => "stable-turn-identity" as NonEmptyStr
-    IdempotentRetryDuplicateSuppression => "idempotent-retry" as NonEmptyStr
-    NoExpiryOnLongWait => "no-expiry-on-long-wait" as NonEmptyStr
-    DurableCancellation => "durable-cancellation" as NonEmptyStr
-    NoDoubleExecution => "no-double-execution" as NonEmptyStr
+    PersistBeforeOffer => "persist-before-offer" as std.types.NonEmptyStr
+    RetriableRefusal => "retriable-refusal" as std.types.NonEmptyStr
+    StableTurnIdentity => "stable-turn-identity" as std.types.NonEmptyStr
+    IdempotentRetryDuplicateSuppression => "idempotent-retry" as std.types.NonEmptyStr
+    NoExpiryOnLongWait => "no-expiry-on-long-wait" as std.types.NonEmptyStr
+    DurableCancellation => "durable-cancellation" as std.types.NonEmptyStr
+    NoDoubleExecution => "no-double-execution" as std.types.NonEmptyStr
   }
 }
 
 type DurableRetryPropertyStanding
-  = RetryPropertyEstablished { basis: NonEmptyStr }
-  | RetryPropertyUnestablished { obligation: NonEmptyStr }
+  = RetryPropertyEstablished { basis: std.types.NonEmptyStr }
+  | RetryPropertyUnestablished { obligation: std.types.NonEmptyStr }
 
 type DurableRetryPropertyRow {
   property: DurableRetryProperty
@@ -40,57 +33,57 @@ type DurableRetryPropertyRow {
 
 type CallerBacklogStanding
   = DurableCallerBacklog
-  | ExternalRetryObligation { unmet: List<DurableRetryProperty> }
-  | CallerBacklogRosterMalformed { duplicated: List<DurableRetryProperty> }
+  | ExternalRetryObligation { unmet: std.types.List<DurableRetryProperty> }
+  | CallerBacklogRosterMalformed { duplicated: std.types.List<DurableRetryProperty> }
 
 fn durable_retry_property_eq(a: DurableRetryProperty, b: DurableRetryProperty) -> Bool {
   durable_retry_property_wire(p: a) as String == durable_retry_property_wire(p: b) as String
 }
 
-fn caller_backlog_standing(rows: List<DurableRetryPropertyRow>) -> CallerBacklogStanding {
-  let duplicated = filter(durable_retry_properties, p => length(filter(rows, r => durable_retry_property_eq(a: r.property, b: p))) > 1)
+fn caller_backlog_standing(rows: std.types.List<DurableRetryPropertyRow>) -> CallerBacklogStanding {
+  let duplicated = filter(durable_retry_properties, p => std.algebra.length(filter(rows, r => durable_retry_property_eq(a: r.property, b: p))) > 1)
   let unmet = filter(durable_retry_properties, p => !any(rows, r => durable_retry_property_eq(a: r.property, b: p) && match r.standing {
     RetryPropertyEstablished { basis: _ } => true
     RetryPropertyUnestablished { obligation: _ } => false
   }))
-  if length(duplicated) > 0 {
+  if std.algebra.length(duplicated) > 0 {
     CallerBacklogRosterMalformed { duplicated: duplicated }
-  } else if length(unmet) == 0 {
+  } else if std.algebra.length(unmet) == 0 {
     DurableCallerBacklog
   } else {
     ExternalRetryObligation { unmet: unmet }
   }
 }
 
-data durable_retry_properties: List<DurableRetryProperty> = [
+data durable_retry_properties: std.types.List<DurableRetryProperty> = [
   PersistBeforeOffer, RetriableRefusal, StableTurnIdentity, IdempotentRetryDuplicateSuppression,
   NoExpiryOnLongWait, DurableCancellation, NoDoubleExecution,
 ]
 
-data modeled_caller_retry_rows: List<DurableRetryPropertyRow> = [
-  DurableRetryPropertyRow { property: PersistBeforeOffer, standing: RetryPropertyEstablished { basis: persist_before_offer_basis } },
-  DurableRetryPropertyRow { property: RetriableRefusal, standing: RetryPropertyEstablished { basis: retriable_refusal_basis } },
-  DurableRetryPropertyRow { property: StableTurnIdentity, standing: RetryPropertyEstablished { basis: stable_turn_identity_basis } },
-  DurableRetryPropertyRow { property: IdempotentRetryDuplicateSuppression, standing: RetryPropertyEstablished { basis: idempotent_retry_basis } },
-  DurableRetryPropertyRow { property: NoExpiryOnLongWait, standing: RetryPropertyEstablished { basis: no_expiry_on_long_wait_basis } },
-  DurableRetryPropertyRow { property: DurableCancellation, standing: RetryPropertyEstablished { basis: durable_cancellation_basis } },
-  DurableRetryPropertyRow { property: NoDoubleExecution, standing: RetryPropertyEstablished { basis: no_double_execution_basis } },
+data modeled_caller_retry_rows: std.types.List<DurableRetryPropertyRow> = [
+  DurableRetryPropertyRow { property: PersistBeforeOffer, standing: RetryPropertyEstablished { basis: gunbc.serving.caller_backlog.persist_before_offer_basis } },
+  DurableRetryPropertyRow { property: RetriableRefusal, standing: RetryPropertyEstablished { basis: gunbc.serving.caller_backlog.retriable_refusal_basis } },
+  DurableRetryPropertyRow { property: StableTurnIdentity, standing: RetryPropertyEstablished { basis: gunbc.serving.caller_backlog.stable_turn_identity_basis } },
+  DurableRetryPropertyRow { property: IdempotentRetryDuplicateSuppression, standing: RetryPropertyEstablished { basis: gunbc.serving.caller_backlog.idempotent_retry_basis } },
+  DurableRetryPropertyRow { property: NoExpiryOnLongWait, standing: RetryPropertyEstablished { basis: gunbc.serving.caller_backlog.no_expiry_on_long_wait_basis } },
+  DurableRetryPropertyRow { property: DurableCancellation, standing: RetryPropertyEstablished { basis: gunbc.serving.caller_backlog.durable_cancellation_basis } },
+  DurableRetryPropertyRow { property: NoDoubleExecution, standing: RetryPropertyEstablished { basis: gunbc.serving.caller_backlog.no_double_execution_basis } },
 ]
 
 fn modeled_caller_backlog() -> CallerBacklogStanding {
   caller_backlog_standing(rows: modeled_caller_retry_rows)
 }
 
-data serving_route_caller_retry_rows: List<DurableRetryPropertyRow> = [
-  DurableRetryPropertyRow { property: PersistBeforeOffer, standing: RetryPropertyUnestablished { obligation: "the belt worker's placement is the operator endpoint, which takes no seat, so its durable turn reaches no caller_backlog fold (gunbc.harness.harness_seat harness_bind_seat refuses it); established only once the belt places a durable turn on a fleet seat" as NonEmptyStr } },
+data serving_route_caller_retry_rows: std.types.List<DurableRetryPropertyRow> = [
+  DurableRetryPropertyRow { property: PersistBeforeOffer, standing: RetryPropertyUnestablished { obligation: "the belt worker's placement is the operator endpoint, which takes no seat, so its durable turn reaches no caller_backlog fold (gunbc.harness.harness_seat harness_bind_seat refuses it); established only once the belt places a durable turn on a fleet seat" as std.types.NonEmptyStr } },
   DurableRetryPropertyRow { property: RetriableRefusal, standing: RetryPropertyUnestablished {
-    obligation: "a pending placement exits with the same status as a refusal (gunbc.harness.harness_cli harness_placement_pending_exit), so a belt reading the exit cannot tell come-back-later from terminal; the typed arm gunbc.serving.caller_backlog caller_retry_disposition is read inside the bind, not at the exit" as NonEmptyStr } },
-  DurableRetryPropertyRow { property: StableTurnIdentity, standing: RetryPropertyUnestablished { obligation: "the belt worker's placement is the operator endpoint, which takes no seat, so its durable turn reaches no caller_backlog fold (gunbc.harness.harness_seat harness_bind_seat refuses it); established only once the belt places a durable turn on a fleet seat" as NonEmptyStr } },
-  DurableRetryPropertyRow { property: IdempotentRetryDuplicateSuppression, standing: RetryPropertyUnestablished { obligation: "the belt worker's placement is the operator endpoint, which takes no seat, so its durable turn reaches no caller_backlog fold (gunbc.harness.harness_seat harness_bind_seat refuses it); established only once the belt places a durable turn on a fleet seat" as NonEmptyStr } },
-  DurableRetryPropertyRow { property: NoExpiryOnLongWait, standing: RetryPropertyUnestablished { obligation: "the belt worker's placement is the operator endpoint, which takes no seat, so its durable turn reaches no caller_backlog fold (gunbc.harness.harness_seat harness_bind_seat refuses it); established only once the belt places a durable turn on a fleet seat" as NonEmptyStr } },
+    obligation: "a pending placement exits with the same status as a refusal (gunbc.harness.harness_cli harness_placement_pending_exit), so a belt reading the exit cannot tell come-back-later from terminal; the typed arm gunbc.serving.caller_backlog caller_retry_disposition is read inside the bind, not at the exit" as std.types.NonEmptyStr } },
+  DurableRetryPropertyRow { property: StableTurnIdentity, standing: RetryPropertyUnestablished { obligation: "the belt worker's placement is the operator endpoint, which takes no seat, so its durable turn reaches no caller_backlog fold (gunbc.harness.harness_seat harness_bind_seat refuses it); established only once the belt places a durable turn on a fleet seat" as std.types.NonEmptyStr } },
+  DurableRetryPropertyRow { property: IdempotentRetryDuplicateSuppression, standing: RetryPropertyUnestablished { obligation: "the belt worker's placement is the operator endpoint, which takes no seat, so its durable turn reaches no caller_backlog fold (gunbc.harness.harness_seat harness_bind_seat refuses it); established only once the belt places a durable turn on a fleet seat" as std.types.NonEmptyStr } },
+  DurableRetryPropertyRow { property: NoExpiryOnLongWait, standing: RetryPropertyUnestablished { obligation: "the belt worker's placement is the operator endpoint, which takes no seat, so its durable turn reaches no caller_backlog fold (gunbc.harness.harness_seat harness_bind_seat refuses it); established only once the belt places a durable turn on a fleet seat" as std.types.NonEmptyStr } },
   DurableRetryPropertyRow { property: DurableCancellation, standing: RetryPropertyUnestablished {
-    obligation: "a turn withdrawn by its caller has no durable record a later retry would honour on this route: no entry point calls gunbc.serving.caller_backlog cancel_work_durable, though the rebind and commit folds already refuse cancelled work" as NonEmptyStr } },
-  DurableRetryPropertyRow { property: NoDoubleExecution, standing: RetryPropertyUnestablished { obligation: "the belt worker's placement is the operator endpoint, which takes no seat, so its durable turn reaches no caller_backlog fold (gunbc.harness.harness_seat harness_bind_seat refuses it); established only once the belt places a durable turn on a fleet seat" as NonEmptyStr } },
+    obligation: "a turn withdrawn by its caller has no durable record a later retry would honour on this route: no entry point calls gunbc.serving.caller_backlog cancel_work_durable, though the rebind and commit folds already refuse cancelled work" as std.types.NonEmptyStr } },
+  DurableRetryPropertyRow { property: NoDoubleExecution, standing: RetryPropertyUnestablished { obligation: "the belt worker's placement is the operator endpoint, which takes no seat, so its durable turn reaches no caller_backlog fold (gunbc.harness.harness_seat harness_bind_seat refuses it); established only once the belt places a durable turn on a fleet seat" as std.types.NonEmptyStr } },
 ]
 
 fn caller_backlog_wire(s: CallerBacklogStanding) -> String {

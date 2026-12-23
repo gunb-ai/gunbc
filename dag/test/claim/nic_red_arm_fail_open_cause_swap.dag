@@ -1,38 +1,25 @@
 module test.claim.nic_red_arm_fail_open_cause_swap
 
-import v2.std.subject_evidence {
-  EvidenceInstrumentRefused,
-  EvidenceSubjectCompleted,
-  EvidenceSubjectUnreached
-}
-import gunbc.instruments.namespace_import_closure_behavioral_transport {
-  NicCrateBuilds,
-  NicCrateDoesNotBuild,
-  NicEmitRunDidNotSucceed,
-  NicScratchDirNotMade,
-  nic_arm_builds,
-  nic_arm_refuses
-}
 
 test fn a_broken_bench_and_a_genuine_refusal_agree_on_the_old_predicate() -> Bool {
-  let bench_broken = nic_arm_builds(evidence: EvidenceInstrumentRefused { cause: NicScratchDirNotMade })
-  let genuine_refusal = nic_arm_builds(evidence: EvidenceSubjectCompleted { outcome: NicCrateDoesNotBuild })
+  let bench_broken = gunbc.instruments.namespace_import_closure_behavioral_transport.nic_arm_builds(evidence: v2.std.subject_evidence.EvidenceInstrumentRefused { cause: gunbc.instruments.namespace_import_closure_behavioral_transport.NicScratchDirNotMade })
+  let genuine_refusal = gunbc.instruments.namespace_import_closure_behavioral_transport.nic_arm_builds(evidence: v2.std.subject_evidence.EvidenceSubjectCompleted { outcome: gunbc.instruments.namespace_import_closure_behavioral_transport.NicCrateDoesNotBuild })
   bench_broken == genuine_refusal
 }
 
 test fn red_arm_refuses_a_broken_bench() -> Bool {
-  !nic_arm_refuses(evidence: EvidenceInstrumentRefused { cause: NicScratchDirNotMade })
+  !gunbc.instruments.namespace_import_closure_behavioral_transport.nic_arm_refuses(evidence: v2.std.subject_evidence.EvidenceInstrumentRefused { cause: gunbc.instruments.namespace_import_closure_behavioral_transport.NicScratchDirNotMade })
 }
 
 test fn red_arm_passes_a_genuine_refusal() -> Bool {
-  nic_arm_refuses(evidence: EvidenceSubjectCompleted { outcome: NicCrateDoesNotBuild })
+  gunbc.instruments.namespace_import_closure_behavioral_transport.nic_arm_refuses(evidence: v2.std.subject_evidence.EvidenceSubjectCompleted { outcome: gunbc.instruments.namespace_import_closure_behavioral_transport.NicCrateDoesNotBuild })
 }
 
 test fn red_arm_rejects_a_building_crate() -> Bool {
-  !nic_arm_refuses(evidence: EvidenceSubjectCompleted { outcome: NicCrateBuilds })
+  !gunbc.instruments.namespace_import_closure_behavioral_transport.nic_arm_refuses(evidence: v2.std.subject_evidence.EvidenceSubjectCompleted { outcome: gunbc.instruments.namespace_import_closure_behavioral_transport.NicCrateBuilds })
 }
 
 test fn a_failed_emit_run_satisfies_neither_arm() -> Bool {
-  let unreached = EvidenceSubjectUnreached { cause: NicEmitRunDidNotSucceed }
-  !nic_arm_refuses(evidence: unreached) && !nic_arm_builds(evidence: unreached)
+  let unreached = v2.std.subject_evidence.EvidenceSubjectUnreached { cause: gunbc.instruments.namespace_import_closure_behavioral_transport.NicEmitRunDidNotSucceed }
+  !gunbc.instruments.namespace_import_closure_behavioral_transport.nic_arm_refuses(evidence: unreached) && !gunbc.instruments.namespace_import_closure_behavioral_transport.nic_arm_builds(evidence: unreached)
 }

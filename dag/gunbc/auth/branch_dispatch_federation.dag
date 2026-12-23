@@ -1,88 +1,49 @@
 module gunbc.auth.branch_dispatch_federation
 
-import std.integer { int_to_decimal_string }
-import std.types { Bool, Int, List, Map, NonEmptyStr, String, Timestamp, CommitSha }
-import std.optional { Present, Absent }
-import extdeps.github.workflow_runs { GitHubWorkflowRunId, github_workflow_run_id_wire_text, github_workflow_run_id_from_wire_text, github_workflow_run_id_of_wire, WorkflowRun, Completed }
-import gunbc.fleet.fleet_converge_run_name { mode_of_run_title }
-import gunbc.generated_artifact { artifact_path, FleetConvergeYamlArtifact }
-import std.human_intervention { EveryProvision, EveryOperatorRequest }
-import extdeps.cloud.gcp.gcp { ServiceAccountEmail, WifProvider, wif_provider_resource, wif_pool_resource }
-import extdeps.cloud.gcp.iam { GcpIamBindingCell, IamCondition }
-import gunbc.auth.github_gcp_federation { fleet_secrets_project_number, github_wif_issuer_uri, federated_service_account_member }
-import gunbc.auth.oidc_claim_pins {
-  OidcClaimPin, oidc_equals, claim_pins_attribute_condition, workflow_dispatch_event_name, fleet_converge_workflow_claim_pins,
-}
-import gunbc.repo.repo_identity { gunbc_default_branch_name }
-import gunbc.auth.dedicated_federation_provision { DedicatedFederation, RunScopedImpersonation }
-import gunbc.auth.gcp_secret_access { secret_accessor_grant, SecretAccessGrant }
-import gunbc.fleet.fleet_ssh_access { fleet_automation_ssh_privkey_secret }
-import gunbc.gcp.gcp_estate_observation { fleet_cloud_convergence_sa_email }
-import gunbc.gcp.gcp_estate_observation { role_iam_workload_identity_user }
-import gunbc.fleet.hetzner_cloud_acquisition { hetzner_cloud_api_grants }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.fleet.fleet_enrollment {
-  NoRunScopedFederation,
-  RunScopedFederationNames,
-  host_run_scoped_federation,
-  hosts_with_run_scoped_federation,
-}
-import product.host_identity { HostIdentity }
-import gunbc.auth.managed_host_boot_federation {
-  provisioned_federation_of, boot_federation_for, boot_federation_service_account_member,
-}
-import gunbc.auth.authorization_pattern_selection {
-  PrivilegedEffect, ApiSurface, WorkloadIdentityStanding, WorkloadIdentityBindable, WorkloadIdentityUnbindable,
-  MintsNoCredential, ReversibleByReapply, NoBillingConsequence, NoWitnessDischarge,
-  AuthorizationPattern, FederatedScopedGrant, OperatorApprovedCapability, HumanOnlyStep, OperatorOwnSession,
-  AuthorizationPatternSelection, PatternSelected, ManualStepRequired, NoAdmissiblePattern,
-  PatternSelectionNeedsEvidence, PatternSelectionNeedsPolicy, PatternSelectionRefused,
-  select_authorization_pattern,
-}
 
-data branch_dispatch_wif_pool_id: NonEmptyStr = "github-fleet-converge-dispatch"
+data branch_dispatch_wif_pool_id: std.types.NonEmptyStr = "github-fleet-converge-dispatch"
 
-data branch_dispatch_wif_provider_id: NonEmptyStr = "gh-fleet-converge-dispatch-oidc"
+data branch_dispatch_wif_provider_id: std.types.NonEmptyStr = "gh-fleet-converge-dispatch-oidc"
 
-data branch_dispatch_attribute_mapping: Map<String, String> = {
+data branch_dispatch_attribute_mapping: std.types.Map<String, String> = {
   "google.subject": "assertion.sub",
   "attribute.repository_id": "assertion.repository_id",
   "attribute.run": "assertion.run_id + '-' + assertion.run_attempt"
 }
 
-fn branch_dispatch_claim_pins() -> List<OidcClaimPin> {
+fn branch_dispatch_claim_pins() -> std.types.List<gunbc.auth.oidc_claim_pins.OidcClaimPin> {
   concat(
-    filter(fleet_converge_workflow_claim_pins(), p => (p.claim as String) == "repository_id" || (p.claim as String) == "repository_owner_id"),
-    [oidc_equals(claim: "event_name", value: workflow_dispatch_event_name)],
+    filter(gunbc.auth.oidc_claim_pins.fleet_converge_workflow_claim_pins(), p => (p.claim as String) == "repository_id" || (p.claim as String) == "repository_owner_id"),
+    [gunbc.auth.oidc_claim_pins.oidc_equals(claim: "event_name", value: gunbc.auth.oidc_claim_pins.workflow_dispatch_event_name)],
   )
 }
 
 fn branch_dispatch_attribute_condition() -> String {
-  claim_pins_attribute_condition(pins: branch_dispatch_claim_pins())
+  gunbc.auth.oidc_claim_pins.claim_pins_attribute_condition(pins: branch_dispatch_claim_pins())
 }
 
-fn branch_dispatch_provider() -> WifProvider {
-  WifProvider {
+fn branch_dispatch_provider() -> extdeps.cloud.gcp.gcp.WifProvider {
+  extdeps.cloud.gcp.gcp.WifProvider {
     name: branch_dispatch_wif_provider_id,
     pool: branch_dispatch_wif_pool_id,
-    issuer_uri: github_wif_issuer_uri,
-    attribute_mapping: Present { value: branch_dispatch_attribute_mapping },
-    attribute_condition: Present { value: branch_dispatch_attribute_condition() },
+    issuer_uri: gunbc.auth.github_gcp_federation.github_wif_issuer_uri,
+    attribute_mapping: std.optional.Present { value: branch_dispatch_attribute_mapping },
+    attribute_condition: std.optional.Present { value: branch_dispatch_attribute_condition() },
   }
 }
 
 fn branch_dispatch_provider_resource() -> String {
-  wif_provider_resource(project_number: fleet_secrets_project_number, provider: branch_dispatch_provider())
+  extdeps.cloud.gcp.gcp.wif_provider_resource(project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number, provider: branch_dispatch_provider())
 }
 
-fn branch_run_key(run_id: GitHubWorkflowRunId, run_attempt: Int) -> String {
-  join([github_workflow_run_id_wire_text(id: run_id), "-", to_string(run_attempt)], "")
+fn branch_run_key(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, run_attempt: Int) -> String {
+  join([extdeps.github.workflow_runs.github_workflow_run_id_wire_text(id: run_id), "-", to_string(run_attempt)], "")
 }
 
-fn branch_run_principal_set(run_id: GitHubWorkflowRunId, run_attempt: Int) -> String {
+fn branch_run_principal_set(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, run_attempt: Int) -> String {
   join([
     "principalSet://iam.googleapis.com/",
-    wif_pool_resource(project_number: fleet_secrets_project_number, pool_id: branch_dispatch_wif_pool_id as String),
+    extdeps.cloud.gcp.gcp.wif_pool_resource(project_number: gunbc.auth.github_gcp_federation.fleet_secrets_project_number, pool_id: branch_dispatch_wif_pool_id as String),
     "/attribute.run/", branch_run_key(run_id: run_id, run_attempt: run_attempt),
   ], "")
 }
@@ -93,49 +54,49 @@ data branch_run_expiry_expression_prefix: String = "request.time < timestamp('"
 
 data branch_run_expiry_expression_suffix: String = "')"
 
-fn branch_run_impersonation_cell(run_id: GitHubWorkflowRunId, run_attempt: Int, expires_at: Timestamp) -> GcpIamBindingCell {
-  GcpIamBindingCell {
-    role: role_iam_workload_identity_user,
+fn branch_run_impersonation_cell(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, run_attempt: Int, expires_at: std.types.Timestamp) -> extdeps.cloud.gcp.iam.GcpIamBindingCell {
+  extdeps.cloud.gcp.iam.GcpIamBindingCell {
+    role: gunbc.gcp.gcp_estate_observation.role_iam_workload_identity_user,
     member: branch_run_principal_set(run_id: run_id, run_attempt: run_attempt),
-    condition: Present { value: IamCondition {
+    condition: std.optional.Present { value: extdeps.cloud.gcp.iam.IamCondition {
       title: concat(branch_run_grant_condition_title_prefix, branch_run_key(run_id: run_id, run_attempt: run_attempt)),
-      description: Present { value: "One approved fleet-converge branch run attempt; granted by gunbc.auth.branch_run_grant after operator approval." },
+      description: std.optional.Present { value: "One approved fleet-converge branch run attempt; granted by gunbc.auth.branch_run_grant after operator approval." },
       expression: join([branch_run_expiry_expression_prefix, expires_at as String, branch_run_expiry_expression_suffix], ""),
     } },
   }
 }
 
-data branch_run_key_variable: NonEmptyStr = "BRANCH_RUN_KEY"
+data branch_run_key_variable: std.types.NonEmptyStr = "BRANCH_RUN_KEY"
 
 type RunScopedMainRoute = MainUsesGrantedAccount | MainUsesFleetIdentity | MainUsesSelectedSource
 
 type RunScopedMode {
-  mode: NonEmptyStr
-  account_id: NonEmptyStr
+  mode: std.types.NonEmptyStr
+  account_id: std.types.NonEmptyStr
   main_route: RunScopedMainRoute
 }
 
-fn run_scoped_account_id(m: RunScopedMode) -> NonEmptyStr {
+fn run_scoped_account_id(m: RunScopedMode) -> std.types.NonEmptyStr {
   m.account_id
 }
 
-data runner_host_file_observe_mode_name: NonEmptyStr = "runner_host_file_observe"
-data runner_host_file_converge_mode_name: NonEmptyStr = "runner_host_file_converge"
+data runner_host_file_observe_mode_name: std.types.NonEmptyStr = "runner_host_file_observe"
+data runner_host_file_converge_mode_name: std.types.NonEmptyStr = "runner_host_file_converge"
 
-fn host_run_scoped_modes() -> List<RunScopedMode> {
+fn host_run_scoped_modes() -> std.types.List<RunScopedMode> {
   fold(
-    hosts_with_run_scoped_federation(),
+    gunbc.fleet.fleet_enrollment.hosts_with_run_scoped_federation(),
     init: [],
     f: (acc, intent) =>
       match intent.run_scoped_federation {
-        NoRunScopedFederation => acc
-        RunScopedFederationNames { mode: m, label: _, service_account_id: id, service_account: _, display_name: _ } =>
+        gunbc.fleet.fleet_enrollment.NoRunScopedFederation => acc
+        gunbc.fleet.fleet_enrollment.RunScopedFederationNames { mode: m, label: _, service_account_id: id, service_account: _, display_name: _ } =>
           concat(acc, [RunScopedMode { mode: m, account_id: id, main_route: MainUsesSelectedSource }])
       }
   )
 }
 
-fn run_scoped_modes() -> List<RunScopedMode> {
+fn run_scoped_modes() -> std.types.List<RunScopedMode> {
   concat(
     [RunScopedMode { mode: "hetzner_cloud_server_read", account_id: hetzner_cloud_control_service_account_id, main_route: MainUsesGrantedAccount }],
     concat(
@@ -155,18 +116,18 @@ fn run_scoped_mode_named(mode: String) -> RunScopedMode? {
 }
 
 fn run_scoped_mode_eligible(mode: String, branch: String) -> RunScopedMode? {
-  run_scoped_mode_eligible_on(mode: mode, on_reviewed_main: branch == (gunbc_default_branch_name as String))
+  run_scoped_mode_eligible_on(mode: mode, on_reviewed_main: branch == (gunbc.repo.repo_identity.gunbc_default_branch_name as String))
 }
 
 fn run_scoped_mode_eligible_on(mode: String, on_reviewed_main: Bool) -> RunScopedMode? {
   match run_scoped_mode_named(mode: mode) {
-    Absent => none
-    Present { value: m } => match m.main_route {
-      MainUsesGrantedAccount => Present { value: m }
-      MainUsesFleetIdentity => if on_reviewed_main { none } else { Present { value: m } }
+    std.optional.Absent => none
+    std.optional.Present { value: m } => match m.main_route {
+      MainUsesGrantedAccount => std.optional.Present { value: m }
+      MainUsesFleetIdentity => if on_reviewed_main { none } else { std.optional.Present { value: m } }
       MainUsesSelectedSource =>
         match select_boot_credential_source(on_reviewed_main: on_reviewed_main) {
-          BootCredentialSourceSelected { source: RunScopedApprovedGrant } => Present { value: m }
+          BootCredentialSourceSelected { source: RunScopedApprovedGrant } => std.optional.Present { value: m }
           BootCredentialSourceSelected { source: ReviewedMainDedicatedFederation } => none
           BootCredentialSourceRefused { cause: _ } => none
         }
@@ -175,151 +136,151 @@ fn run_scoped_mode_eligible_on(mode: String, on_reviewed_main: Bool) -> RunScope
 }
 
 type BranchRunKey {
-  run_id: GitHubWorkflowRunId
+  run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId
   run_attempt: Int
 }
 
 fn parse_branch_run_key(key: String) -> BranchRunKey? {
   let parts = key.split(delimiter: "-")
   if parts.length() != 2 { none } else {
-    match github_workflow_run_id_from_wire_text(text: match parts.first() { Present { value: h } => h  Absent => "" }) {
-      Absent => none
-      Present { value: id } => match parse_int(s: match parts.last() { Present { value: t } => t  Absent => "" }) {
-        Absent => none
-        Present { value: attempt } => if attempt > 0 { Present { value: BranchRunKey { run_id: id, run_attempt: attempt } } } else { none }
+    match extdeps.github.workflow_runs.github_workflow_run_id_from_wire_text(text: match parts.first() { std.optional.Present { value: h } => h  std.optional.Absent => "" }) {
+      std.optional.Absent => none
+      std.optional.Present { value: id } => match parse_int(s: match parts.last() { std.optional.Present { value: t } => t  std.optional.Absent => "" }) {
+        std.optional.Absent => none
+        std.optional.Present { value: attempt } => if attempt > 0 { std.optional.Present { value: BranchRunKey { run_id: id, run_attempt: attempt } } } else { none }
       }
     }
   }
 }
 
 type BranchRunFacts {
-  run_id: GitHubWorkflowRunId
+  run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId
   run_attempt: Int
   mode: String
   branch: String
-  head_sha: CommitSha
+  head_sha: std.types.CommitSha
   dispatched_by: String
-  created_at: Timestamp
+  created_at: std.types.Timestamp
 }
 
 type BranchRunReading
   = BranchRunAdmitted { facts: BranchRunFacts }
-  | BranchRunRefused { reason: NonEmptyStr }
+  | BranchRunRefused { reason: std.types.NonEmptyStr }
 
-fn judge_branch_run(run_id: GitHubWorkflowRunId, run_attempt: Int, run: WorkflowRun) -> BranchRunReading {
-  let path = match run.path { Present { value: p } => p  Absent => "" }
-  if github_workflow_run_id_of_wire(n: run.id) != run_id {
-    BranchRunRefused { reason: concat("GitHub answered about another run: ", int_to_decimal_string(value: run.id)) as NonEmptyStr }
+fn judge_branch_run(run_id: extdeps.github.workflow_runs.GitHubWorkflowRunId, run_attempt: Int, run: extdeps.github.workflow_runs.WorkflowRun) -> BranchRunReading {
+  let path = match run.path { std.optional.Present { value: p } => p  std.optional.Absent => "" }
+  if extdeps.github.workflow_runs.github_workflow_run_id_of_wire(n: run.id) != run_id {
+    BranchRunRefused { reason: concat("GitHub answered about another run: ", std.integer.int_to_decimal_string(value: run.id)) as std.types.NonEmptyStr }
   } else if run.run_attempt != run_attempt {
-    BranchRunRefused { reason: join(["the run is at attempt ", to_string(run.run_attempt), ", not the attempt asked about (", to_string(run_attempt), ")"], "") as NonEmptyStr }
-  } else if path != artifact_path(a: FleetConvergeYamlArtifact) {
-    BranchRunRefused { reason: concat("the run is not a fleet-converge run: ", path) as NonEmptyStr }
-  } else if run.event != workflow_dispatch_event_name {
-    BranchRunRefused { reason: concat("the run was not dispatched: ", run.event) as NonEmptyStr }
-  } else if (run.status == Completed) {
-    BranchRunRefused { reason: "the run has already completed" as NonEmptyStr }
+    BranchRunRefused { reason: join(["the run is at attempt ", to_string(run.run_attempt), ", not the attempt asked about (", to_string(run_attempt), ")"], "") as std.types.NonEmptyStr }
+  } else if path != gunbc.generated_artifact.artifact_path(a: gunbc.generated_artifact.FleetConvergeYamlArtifact) {
+    BranchRunRefused { reason: concat("the run is not a fleet-converge run: ", path) as std.types.NonEmptyStr }
+  } else if run.event != gunbc.auth.oidc_claim_pins.workflow_dispatch_event_name {
+    BranchRunRefused { reason: concat("the run was not dispatched: ", run.event) as std.types.NonEmptyStr }
+  } else if (run.status == extdeps.github.workflow_runs.Completed) {
+    BranchRunRefused { reason: "the run has already completed" as std.types.NonEmptyStr }
   } else {
     BranchRunAdmitted { facts: BranchRunFacts {
       run_id: run_id,
       run_attempt: run_attempt,
-      mode: mode_of_run_title(title: match run.display_title { Present { value: t } => t  Absent => "" }),
-      branch: match run.head_branch { Present { value: b } => b  Absent => "(no branch)" },
+      mode: gunbc.fleet.fleet_converge_run_name.mode_of_run_title(title: match run.display_title { std.optional.Present { value: t } => t  std.optional.Absent => "" }),
+      branch: match run.head_branch { std.optional.Present { value: b } => b  std.optional.Absent => "(no branch)" },
       head_sha: run.head_sha,
-      dispatched_by: match run.triggering_actor { Present { value: u } => u.login as String  Absent => "(unknown)" },
+      dispatched_by: match run.triggering_actor { std.optional.Present { value: u } => u.login as String  std.optional.Absent => "(unknown)" },
       created_at: run.created_at,
     } }
   }
 }
 
-data hetzner_cloud_control_service_account_id: NonEmptyStr = "hetzner-cloud-control"
+data hetzner_cloud_control_service_account_id: std.types.NonEmptyStr = "hetzner-cloud-control"
 
-data hetzner_cloud_control_service_account: ServiceAccountEmail = "hetzner-cloud-control@gunbai-secrets.iam.gserviceaccount.com"
+data hetzner_cloud_control_service_account: extdeps.cloud.gcp.gcp.ServiceAccountEmail = "hetzner-cloud-control@gunbai-secrets.iam.gserviceaccount.com"
 
-fn hetzner_cloud_control_federation() -> DedicatedFederation {
-  DedicatedFederation {
+fn hetzner_cloud_control_federation() -> gunbc.auth.dedicated_federation_provision.DedicatedFederation {
+  gunbc.auth.dedicated_federation_provision.DedicatedFederation {
     label: "hetzner cloud control (approved branch runs)",
     pool_id: branch_dispatch_wif_pool_id,
     pool_display_name: "Fleet converge (branch runs)",
     provider_id: branch_dispatch_wif_provider_id,
     attribute_mapping: branch_dispatch_attribute_mapping,
     attribute_condition: branch_dispatch_attribute_condition(),
-    impersonation: RunScopedImpersonation,
+    impersonation: gunbc.auth.dedicated_federation_provision.RunScopedImpersonation,
     service_account: hetzner_cloud_control_service_account,
     service_account_id: hetzner_cloud_control_service_account_id,
     service_account_display_name: "Hetzner Cloud control (WIF-only, run-scoped, no keys)",
-    service_account_member: federated_service_account_member(email: hetzner_cloud_control_service_account),
-    secret_grants: hetzner_cloud_api_grants(),
+    service_account_member: gunbc.auth.github_gcp_federation.federated_service_account_member(email: hetzner_cloud_control_service_account),
+    secret_grants: gunbc.fleet.hetzner_cloud_acquisition.hetzner_cloud_api_grants(),
   }
 }
 
-data fleet_plan_run_scoped_service_account_id: NonEmptyStr = "fleet-cloud-convergence"
+data fleet_plan_run_scoped_service_account_id: std.types.NonEmptyStr = "fleet-cloud-convergence"
 
-data fleet_apply_run_scoped_service_account_id: NonEmptyStr = "fleet-apply-run"
+data fleet_apply_run_scoped_service_account_id: std.types.NonEmptyStr = "fleet-apply-run"
 
-data fleet_apply_run_scoped_service_account: ServiceAccountEmail = "fleet-apply-run@gunbai-secrets.iam.gserviceaccount.com"
+data fleet_apply_run_scoped_service_account: extdeps.cloud.gcp.gcp.ServiceAccountEmail = "fleet-apply-run@gunbai-secrets.iam.gserviceaccount.com"
 
-fn fleet_run_scoped_federation(label: String, account_id: NonEmptyStr, email: ServiceAccountEmail, display: String, grants: List<SecretAccessGrant>) -> DedicatedFederation {
-  DedicatedFederation {
+fn fleet_run_scoped_federation(label: String, account_id: std.types.NonEmptyStr, email: extdeps.cloud.gcp.gcp.ServiceAccountEmail, display: String, grants: std.types.List<gunbc.auth.gcp_secret_access.SecretAccessGrant>) -> gunbc.auth.dedicated_federation_provision.DedicatedFederation {
+  gunbc.auth.dedicated_federation_provision.DedicatedFederation {
     label: label,
     pool_id: branch_dispatch_wif_pool_id,
     pool_display_name: "Fleet converge (branch runs)",
     provider_id: branch_dispatch_wif_provider_id,
     attribute_mapping: branch_dispatch_attribute_mapping,
     attribute_condition: branch_dispatch_attribute_condition(),
-    impersonation: RunScopedImpersonation,
+    impersonation: gunbc.auth.dedicated_federation_provision.RunScopedImpersonation,
     service_account: email,
     service_account_id: account_id,
     service_account_display_name: display,
-    service_account_member: federated_service_account_member(email: email),
+    service_account_member: gunbc.auth.github_gcp_federation.federated_service_account_member(email: email),
     secret_grants: grants,
   }
 }
 
-fn host_run_scoped_federations() -> List<DedicatedFederation> {
+fn host_run_scoped_federations() -> std.types.List<gunbc.auth.dedicated_federation_provision.DedicatedFederation> {
   fold(
-    hosts_with_run_scoped_federation(),
+    gunbc.fleet.fleet_enrollment.hosts_with_run_scoped_federation(),
     init: [],
     f: (acc, intent) =>
       match intent.run_scoped_federation {
-        NoRunScopedFederation => acc
-        RunScopedFederationNames { mode: _, label: label, service_account_id: id, service_account: email, display_name: display } =>
-          match provisioned_federation_of(s: boot_federation_for(host: intent.host)) {
-            Present { value: federation } =>
+        gunbc.fleet.fleet_enrollment.NoRunScopedFederation => acc
+        gunbc.fleet.fleet_enrollment.RunScopedFederationNames { mode: _, label: label, service_account_id: id, service_account: email, display_name: display } =>
+          match gunbc.auth.managed_host_boot_federation.provisioned_federation_of(s: gunbc.auth.managed_host_boot_federation.boot_federation_for(host: intent.host)) {
+            std.optional.Present { value: federation } =>
               concat(
                 acc,
                 [fleet_run_scoped_federation(label: label, account_id: id, email: email, display: display, grants: federation.secret_grants)],
               )
-            Absent => acc
+            std.optional.Absent => acc
           }
       }
   )
 }
 
-fn host_run_scoped_boot_federation(host: HostIdentity) -> DedicatedFederation? {
-  match host_run_scoped_federation(host: host) {
-    Present { value: RunScopedFederationNames { mode: _, label: _, service_account_id: id, service_account: _, display_name: _ } } =>
+fn host_run_scoped_boot_federation(host: product.host_identity.HostIdentity) -> gunbc.auth.dedicated_federation_provision.DedicatedFederation? {
+  match gunbc.fleet.fleet_enrollment.host_run_scoped_federation(host: host) {
+    std.optional.Present { value: gunbc.fleet.fleet_enrollment.RunScopedFederationNames { mode: _, label: _, service_account_id: id, service_account: _, display_name: _ } } =>
       filter(host_run_scoped_federations(), minted => (minted.service_account_id as String) == (id as String)).first()
-    _ => Absent
+    _ => std.optional.Absent
   }
 }
 
-fn fleet_plan_run_scoped_federation() -> DedicatedFederation {
-  fleet_run_scoped_federation(label: "fleet plan (approved branch runs)", account_id: fleet_plan_run_scoped_service_account_id, email: fleet_cloud_convergence_sa_email, display: "Fleet cloud convergence (WIF-only, no keys)", grants: [])
+fn fleet_plan_run_scoped_federation() -> gunbc.auth.dedicated_federation_provision.DedicatedFederation {
+  fleet_run_scoped_federation(label: "fleet plan (approved branch runs)", account_id: fleet_plan_run_scoped_service_account_id, email: gunbc.gcp.gcp_estate_observation.fleet_cloud_convergence_sa_email, display: "Fleet cloud convergence (WIF-only, no keys)", grants: [])
 }
 
-fn fleet_apply_run_scoped_federation() -> DedicatedFederation {
-  fleet_run_scoped_federation(label: "fleet apply (approved branch runs)", account_id: fleet_apply_run_scoped_service_account_id, email: fleet_apply_run_scoped_service_account, display: "Fleet apply (run-scoped, WIF-only, no keys)", grants: [secret_accessor_grant(target: fleet_automation_ssh_privkey_secret)])
+fn fleet_apply_run_scoped_federation() -> gunbc.auth.dedicated_federation_provision.DedicatedFederation {
+  fleet_run_scoped_federation(label: "fleet apply (approved branch runs)", account_id: fleet_apply_run_scoped_service_account_id, email: fleet_apply_run_scoped_service_account, display: "Fleet apply (run-scoped, WIF-only, no keys)", grants: [gunbc.auth.gcp_secret_access.secret_accessor_grant(target: gunbc.fleet.fleet_ssh_access.fleet_automation_ssh_privkey_secret)])
 }
 
-fn fleet_run_scoped_new_federations() -> List<DedicatedFederation> {
+fn fleet_run_scoped_new_federations() -> std.types.List<gunbc.auth.dedicated_federation_provision.DedicatedFederation> {
   [fleet_apply_run_scoped_federation()]
 }
 
-fn run_scoped_federations() -> List<DedicatedFederation> {
+fn run_scoped_federations() -> std.types.List<gunbc.auth.dedicated_federation_provision.DedicatedFederation> {
   concat(concat([hetzner_cloud_control_federation(), fleet_plan_run_scoped_federation()], fleet_run_scoped_new_federations()), host_run_scoped_federations())
 }
 
-fn run_scoped_federation_named(account_id: String) -> DedicatedFederation? {
+fn run_scoped_federation_named(account_id: String) -> gunbc.auth.dedicated_federation_provision.DedicatedFederation? {
   filter(run_scoped_federations(), f => (f.service_account_id as String) == account_id).first()
 }
 
@@ -329,83 +290,83 @@ type BootCredentialSource
 
 type BootCredentialStanding
   = BootCredentialSourceSelected { source: BootCredentialSource }
-  | BootCredentialSourceRefused { cause: NonEmptyStr }
+  | BootCredentialSourceRefused { cause: std.types.NonEmptyStr }
 
 data boot_credential_source_emit_refused_poison: String = "__GUNBC_BOOT_CREDENTIAL_SOURCE_REFUSED__"
 
-fn dedicated_boot_workload_identity() -> WorkloadIdentityStanding {
-  match provisioned_federation_of(s: boot_federation_for(host: operator_host_mtcollins1)) {
-    Present { value: f } => WorkloadIdentityBindable { member: boot_federation_service_account_member(f: f) as NonEmptyStr }
-    Absent => WorkloadIdentityUnbindable {
-      cause: "no admitted boot federation, so no dedicated identity to bind" as NonEmptyStr,
+fn dedicated_boot_workload_identity() -> gunbc.auth.authorization_pattern_selection.WorkloadIdentityStanding {
+  match gunbc.auth.managed_host_boot_federation.provisioned_federation_of(s: gunbc.auth.managed_host_boot_federation.boot_federation_for(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)) {
+    std.optional.Present { value: f } => gunbc.auth.authorization_pattern_selection.WorkloadIdentityBindable { member: gunbc.auth.managed_host_boot_federation.boot_federation_service_account_member(f: f) as std.types.NonEmptyStr }
+    std.optional.Absent => gunbc.auth.authorization_pattern_selection.WorkloadIdentityUnbindable {
+      cause: "no admitted boot federation, so no dedicated identity to bind" as std.types.NonEmptyStr,
     }
   }
 }
 
-fn boot_credential_effect(on_reviewed_main: Bool) -> PrivilegedEffect {
-  PrivilegedEffect {
-    subject: "the boot job's one credential seam: federate as the dedicated boot account on reviewed main; otherwise wait for this run's grant and federate as the run-scoped boot account. Both accounts hold only the admitted boot federation's pinned fleet-key and BMC versions" as NonEmptyStr,
-    frequency: if on_reviewed_main { EveryProvision } else { EveryOperatorRequest },
-    reversibility: ReversibleByReapply,
-    surface: ApiSurface,
+fn boot_credential_effect(on_reviewed_main: Bool) -> gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+  gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
+    subject: "the boot job's one credential seam: federate as the dedicated boot account on reviewed main; otherwise wait for this run's grant and federate as the run-scoped boot account. Both accounts hold only the admitted boot federation's pinned fleet-key and BMC versions" as std.types.NonEmptyStr,
+    frequency: if on_reviewed_main { std.human_intervention.EveryProvision } else { std.human_intervention.EveryOperatorRequest },
+    reversibility: gunbc.auth.authorization_pattern_selection.ReversibleByReapply,
+    surface: gunbc.auth.authorization_pattern_selection.ApiSurface,
     workload_identity: if on_reviewed_main {
       dedicated_boot_workload_identity()
     } else {
-      WorkloadIdentityUnbindable {
-        cause: "the dedicated boot pool's attribute condition admits only refs/heads/main; a branch run cannot bind that identity" as NonEmptyStr,
+      gunbc.auth.authorization_pattern_selection.WorkloadIdentityUnbindable {
+        cause: "the dedicated boot pool's attribute condition admits only refs/heads/main; a branch run cannot bind that identity" as std.types.NonEmptyStr,
       }
     },
-    minted_reach: MintsNoCredential,
-    billing: NoBillingConsequence,
-    witness_discharge: NoWitnessDischarge,
+    minted_reach: gunbc.auth.authorization_pattern_selection.MintsNoCredential,
+    billing: gunbc.auth.authorization_pattern_selection.NoBillingConsequence,
+    witness_discharge: gunbc.auth.authorization_pattern_selection.NoWitnessDischarge,
   }
 }
 
-fn boot_credential_effect_on_reviewed_main() -> PrivilegedEffect {
+fn boot_credential_effect_on_reviewed_main() -> gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
   boot_credential_effect(on_reviewed_main: true)
 }
 
-fn boot_credential_effect_off_reviewed_main() -> PrivilegedEffect {
+fn boot_credential_effect_off_reviewed_main() -> gunbc.auth.authorization_pattern_selection.PrivilegedEffect {
   boot_credential_effect(on_reviewed_main: false)
 }
 
-fn boot_credential_source_from_pattern(on_reviewed_main: Bool, p: AuthorizationPattern) -> BootCredentialStanding {
+fn boot_credential_source_from_pattern(on_reviewed_main: Bool, p: gunbc.auth.authorization_pattern_selection.AuthorizationPattern) -> BootCredentialStanding {
   match p {
-    FederatedScopedGrant =>
+    gunbc.auth.authorization_pattern_selection.FederatedScopedGrant =>
       if on_reviewed_main {
         BootCredentialSourceSelected { source: ReviewedMainDedicatedFederation }
       } else {
-        BootCredentialSourceRefused { cause: "FederatedScopedGrant is the reviewed-main dedicated identity; a branch run cannot bind it" as NonEmptyStr }
+        BootCredentialSourceRefused { cause: "FederatedScopedGrant is the reviewed-main dedicated identity; a branch run cannot bind it" as std.types.NonEmptyStr }
       }
-    OperatorApprovedCapability =>
+    gunbc.auth.authorization_pattern_selection.OperatorApprovedCapability =>
       if on_reviewed_main {
-        BootCredentialSourceRefused { cause: "OperatorApprovedCapability is the run-scoped grant; reviewed main uses the dedicated identity" as NonEmptyStr }
+        BootCredentialSourceRefused { cause: "OperatorApprovedCapability is the run-scoped grant; reviewed main uses the dedicated identity" as std.types.NonEmptyStr }
       } else {
         BootCredentialSourceSelected { source: RunScopedApprovedGrant }
       }
-    HumanOnlyStep { step: _ } => BootCredentialSourceRefused { cause: "the selection named a human-only step, which no workflow credential can perform" as NonEmptyStr }
-    OperatorOwnSession => BootCredentialSourceRefused { cause: "the selection named the operator's own session, which a workflow run does not hold" as NonEmptyStr }
-    AdministratorEdge => BootCredentialSourceRefused { cause: "the selection named the administrator edge, which a boot credential does not use" as NonEmptyStr }
-    ApprovedConvergenceGrant => BootCredentialSourceRefused { cause: "the selection named a convergence-inherited approval, which no boot credential source realizes" as NonEmptyStr }
-    ApprovedRuleGrant => BootCredentialSourceRefused { cause: "the selection named an approved-rule grant, which holds no credential and so realizes no boot credential source" as NonEmptyStr }
+    gunbc.auth.authorization_pattern_selection.HumanOnlyStep { step: _ } => BootCredentialSourceRefused { cause: "the selection named a human-only step, which no workflow credential can perform" as std.types.NonEmptyStr }
+    gunbc.auth.authorization_pattern_selection.OperatorOwnSession => BootCredentialSourceRefused { cause: "the selection named the operator's own session, which a workflow run does not hold" as std.types.NonEmptyStr }
+    AdministratorEdge => BootCredentialSourceRefused { cause: "the selection named the administrator edge, which a boot credential does not use" as std.types.NonEmptyStr }
+    ApprovedConvergenceGrant => BootCredentialSourceRefused { cause: "the selection named a convergence-inherited approval, which no boot credential source realizes" as std.types.NonEmptyStr }
+    ApprovedRuleGrant => BootCredentialSourceRefused { cause: "the selection named an approved-rule grant, which holds no credential and so realizes no boot credential source" as std.types.NonEmptyStr }
   }
 }
 
-fn boot_credential_source_from_selection(on_reviewed_main: Bool, s: AuthorizationPatternSelection) -> BootCredentialStanding {
+fn boot_credential_source_from_selection(on_reviewed_main: Bool, s: gunbc.auth.authorization_pattern_selection.AuthorizationPatternSelection) -> BootCredentialStanding {
   match s {
-    PatternSelected { pattern: p, receipt: _ } => boot_credential_source_from_pattern(on_reviewed_main: on_reviewed_main, p: p)
-    ManualStepRequired { step: _, receipt: _ } => BootCredentialSourceRefused { cause: "authorization selection requires a manual step" as NonEmptyStr }
-    NoAdmissiblePattern { causes: _, scope: _ } => BootCredentialSourceRefused { cause: "authorization selection found no admissible pattern" as NonEmptyStr }
-    PatternSelectionNeedsEvidence { needs: _ } => BootCredentialSourceRefused { cause: "authorization selection needs evidence it does not have" as NonEmptyStr }
-    PatternSelectionNeedsPolicy { survivors: _ } => BootCredentialSourceRefused { cause: "authorization selection left several survivors and no policy to choose" as NonEmptyStr }
-    PatternSelectionRefused { defects: _ } => BootCredentialSourceRefused { cause: "authorization selection refused the effect" as NonEmptyStr }
+    gunbc.auth.authorization_pattern_selection.PatternSelected { pattern: p, receipt: _ } => boot_credential_source_from_pattern(on_reviewed_main: on_reviewed_main, p: p)
+    gunbc.auth.authorization_pattern_selection.ManualStepRequired { step: _, receipt: _ } => BootCredentialSourceRefused { cause: "authorization selection requires a manual step" as std.types.NonEmptyStr }
+    gunbc.auth.authorization_pattern_selection.NoAdmissiblePattern { causes: _, scope: _ } => BootCredentialSourceRefused { cause: "authorization selection found no admissible pattern" as std.types.NonEmptyStr }
+    gunbc.auth.authorization_pattern_selection.PatternSelectionNeedsEvidence { needs: _ } => BootCredentialSourceRefused { cause: "authorization selection needs evidence it does not have" as std.types.NonEmptyStr }
+    gunbc.auth.authorization_pattern_selection.PatternSelectionNeedsPolicy { survivors: _ } => BootCredentialSourceRefused { cause: "authorization selection left several survivors and no policy to choose" as std.types.NonEmptyStr }
+    gunbc.auth.authorization_pattern_selection.PatternSelectionRefused { defects: _ } => BootCredentialSourceRefused { cause: "authorization selection refused the effect" as std.types.NonEmptyStr }
   }
 }
 
 fn select_boot_credential_source(on_reviewed_main: Bool) -> BootCredentialStanding {
-  boot_credential_source_from_selection(on_reviewed_main: on_reviewed_main, s: select_authorization_pattern(e: boot_credential_effect(on_reviewed_main: on_reviewed_main)))
+  boot_credential_source_from_selection(on_reviewed_main: on_reviewed_main, s: gunbc.auth.authorization_pattern_selection.select_authorization_pattern(e: boot_credential_effect(on_reviewed_main: on_reviewed_main)))
 }
 
-fn run_scoped_modes_with_route(route: RunScopedMainRoute) -> List<RunScopedMode> {
+fn run_scoped_modes_with_route(route: RunScopedMainRoute) -> std.types.List<RunScopedMode> {
   filter(run_scoped_modes(), m => m.main_route == route)
 }

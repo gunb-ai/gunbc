@@ -1,128 +1,113 @@
 module test.claim.html_roundtrip
-import test.fixture.markup_render { render_html, render_markup, render_jsx }
 
-import std.live_tree { LiveTreeDisposition }
-import std.markup { Fragment, Element, FragmentText, attr, MarkupBracket }
-import extdeps.languages.html {
-  serialize_html_source,
-  serialize_html_source_with,
-  ingest_html_source,
-  ingest_html_source_with,
-  IngestedNode,
-  IngestRejected,
-  html_medium_lossless,
-  canonical_html_spellings,
-}
-import extdeps.communication.medium { Lossless, Lossy }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn roundtrip_core_node() -> Fragment {
-  Element {
+fn roundtrip_core_node() -> std.markup.Fragment {
+  std.markup.Element {
     tag: "div",
     attributes: [],
     children: [
-      Element {
+      std.markup.Element {
         tag: "p",
         attributes: [],
-        children: [FragmentText { content: "hello & world" }],
+        children: [std.markup.FragmentText { content: "hello & world" }],
       },
-      Element {
+      std.markup.Element {
         tag: "a",
-        attributes: [attr(name: "href", value: "https://example.com" )],
-        children: [FragmentText { content: "link" }],
+        attributes: [std.markup.attr(name: "href", value: "https://example.com" )],
+        children: [std.markup.FragmentText { content: "link" }],
       },
     ],
   }
 }
 
 test fn witness_roundtrip_core() -> Bool {
-  match ingest_html_source(src: render_html(serialize_html_source(node: roundtrip_core_node()))) {
-    IngestedNode { node } => node == roundtrip_core_node()
-    IngestRejected { reason: _ } => false
+  match extdeps.languages.html.ingest_html_source(src: test.fixture.markup_render.render_html(extdeps.languages.html.serialize_html_source(node: roundtrip_core_node()))) {
+    extdeps.languages.html.IngestedNode { node } => node == roundtrip_core_node()
+    extdeps.languages.html.IngestRejected { reason: _ } => false
   }
 }
 
-fn perturbed_spellings() -> MarkupBracket {
-  MarkupBracket {
-    tag_open: canonical_html_spellings.tag_open,
-    end_tag_open: canonical_html_spellings.end_tag_open,
-    tag_close: canonical_html_spellings.tag_close,
-    attr_sep: canonical_html_spellings.attr_sep,
+fn perturbed_spellings() -> std.markup.MarkupBracket {
+  std.markup.MarkupBracket {
+    tag_open: extdeps.languages.html.canonical_html_spellings.tag_open,
+    end_tag_open: extdeps.languages.html.canonical_html_spellings.end_tag_open,
+    tag_close: extdeps.languages.html.canonical_html_spellings.tag_close,
+    attr_sep: extdeps.languages.html.canonical_html_spellings.attr_sep,
     attr_assign: ":=",
-    attr_quote: canonical_html_spellings.attr_quote,
+    attr_quote: extdeps.languages.html.canonical_html_spellings.attr_quote,
   }
 }
 
-fn perturbed_node() -> Fragment {
-  Element {
+fn perturbed_node() -> std.markup.Fragment {
+  std.markup.Element {
     tag: "a",
-    attributes: [attr(name: "href", value: "/about" )],
-    children: [FragmentText { content: "plain text" }],
+    attributes: [std.markup.attr(name: "href", value: "/about" )],
+    children: [std.markup.FragmentText { content: "plain text" }],
   }
 }
 
 test fn witness_roundtrip_under_perturbed_rows() -> Bool {
   let sp = perturbed_spellings()
-  match ingest_html_source_with(src: render_html(serialize_html_source_with(node: perturbed_node(), sp: sp)), sp: sp) {
-    IngestedNode { node } => node == perturbed_node()
-    IngestRejected { reason: _ } => false
+  match extdeps.languages.html.ingest_html_source_with(src: test.fixture.markup_render.render_html(extdeps.languages.html.serialize_html_source_with(node: perturbed_node(), sp: sp)), sp: sp) {
+    extdeps.languages.html.IngestedNode { node } => node == perturbed_node()
+    extdeps.languages.html.IngestRejected { reason: _ } => false
   }
 }
 
-fn attr_node() -> Fragment {
-  Element {
+fn attr_node() -> std.markup.Fragment {
+  std.markup.Element {
     tag: "a",
-    attributes: [attr(name: "href", value: "https://example.com" )],
-    children: [FragmentText { content: "click" }],
+    attributes: [std.markup.attr(name: "href", value: "https://example.com" )],
+    children: [std.markup.FragmentText { content: "click" }],
   }
 }
 
 test fn witness_ingest_reads_attr_assign_row() -> Bool {
-  let emitted_perturbed = render_html(serialize_html_source_with(node: attr_node(), sp: perturbed_spellings()))
-  match ingest_html_source(src: emitted_perturbed) {
-    IngestedNode { node } => !(node == attr_node())
-    IngestRejected { reason: _ } => false
+  let emitted_perturbed = test.fixture.markup_render.render_html(extdeps.languages.html.serialize_html_source_with(node: attr_node(), sp: perturbed_spellings()))
+  match extdeps.languages.html.ingest_html_source(src: emitted_perturbed) {
+    extdeps.languages.html.IngestedNode { node } => !(node == attr_node())
+    extdeps.languages.html.IngestRejected { reason: _ } => false
   }
 }
 
 test fn witness_core_advertised_lossless() -> Bool {
   let node = roundtrip_core_node()
-  let m = html_medium_lossless(node: node)
+  let m = extdeps.languages.html.html_medium_lossless(node: node)
   match m.fidelity {
-    Lossless => m.carried == node
-    Lossy => false
+    extdeps.communication.medium.Lossless => m.carried == node
+    extdeps.communication.medium.Lossy => false
   }
 }
 
 test fn witness_frontier_unsafe_href_rejected() -> Bool {
-  let serialized = render_html(serialize_html_source(node: Element {
+  let serialized = test.fixture.markup_render.render_html(extdeps.languages.html.serialize_html_source(node: std.markup.Element {
     tag: "a",
-    attributes: [attr(name: "href", value: "javascript:alert(1)" )],
-    children: [FragmentText { content: "x" }],
+    attributes: [std.markup.attr(name: "href", value: "javascript:alert(1)" )],
+    children: [std.markup.FragmentText { content: "x" }],
   }))
-  match ingest_html_source(src: serialized) {
-    IngestRejected { reason: _ } => true
-    IngestedNode { node: _ } => false
+  match extdeps.languages.html.ingest_html_source(src: serialized) {
+    extdeps.languages.html.IngestRejected { reason: _ } => true
+    extdeps.languages.html.IngestedNode { node: _ } => false
   }
 }
 
-fn adjacent_text_node() -> Fragment {
-  Element {
+fn adjacent_text_node() -> std.markup.Fragment {
+  std.markup.Element {
     tag: "span",
     attributes: [],
     children: [
-      FragmentText { content: "a" },
-      FragmentText { content: "b" },
+      std.markup.FragmentText { content: "a" },
+      std.markup.FragmentText { content: "b" },
     ],
   }
 }
 
 test fn witness_frontier_not_roundtripped() -> Bool {
-  match ingest_html_source(src: render_html(serialize_html_source(node: adjacent_text_node()))) {
-    IngestedNode { node } => !(node == adjacent_text_node())
-    IngestRejected { reason: _ } => false
+  match extdeps.languages.html.ingest_html_source(src: test.fixture.markup_render.render_html(extdeps.languages.html.serialize_html_source(node: adjacent_text_node()))) {
+    extdeps.languages.html.IngestedNode { node } => !(node == adjacent_text_node())
+    extdeps.languages.html.IngestRejected { reason: _ } => false
   }
 }
 

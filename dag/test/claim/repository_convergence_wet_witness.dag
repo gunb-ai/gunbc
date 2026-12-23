@@ -1,17 +1,7 @@
 module test.claim.repository_convergence_wet_witness
 
-import std.types { String, Bool, FilePath, GitRef }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
-import gunbc.live_deploy.repository_convergence { repository_converge_wet }
-import extdeps.shell
-import extdeps.shell.exec
-import extdeps.git
-import gunbc.git_workdir_free_route { run_git_argv_workdir_free, git_workdir_free_succeeded }
-import extdeps.filesystem.filesystem_io { Filesystem }
-import std.algebra { trim }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 type ScratchRepository {
   root: String
@@ -22,79 +12,79 @@ type ScratchRepository {
 }
 
 fn scratch_repository(already_candidate: Bool) -> ScratchRepository? {
-  let dir = shell.Mktemp.Dir()
+  let dir = extdeps.shell.shell.Mktemp.Dir()
   let root = dir.path as String
   let remote = concat(root, "/remote.git")
   let repo = concat(root, "/repo")
   let linked = concat(root, "/linked")
-  let repo_path = repo as FilePath
-  let bare = run_git_argv_workdir_free(
-    argv: shape_git_init_bare_in_parent_args(parent: root, leaf: "remote.git"),
+  let repo_path = repo as std.types.FilePath
+  let bare = gunbc.git_workdir_free_route.run_git_argv_workdir_free(
+    argv: extdeps.git.shape_git_init_bare_in_parent_args(parent: root, leaf: "remote.git"),
   )
-  let init = run_git_argv_workdir_free(
-    argv: shape_git_init_in_parent_args(parent: root, leaf: "repo"),
+  let init = gunbc.git_workdir_free_route.run_git_argv_workdir_free(
+    argv: extdeps.git.shape_git_init_in_parent_args(parent: root, leaf: "repo"),
   )
-  let email = git.Core.ConfigLocalSetInRepo(repo: repo_path, key: "user.email", value: "witness@example.invalid")
-  let name = git.Core.ConfigLocalSetInRepo(repo: repo_path, key: "user.name", value: "witness")
-  let wrote_old = Filesystem.Write(path: concat(repo, "/tracked"), content: "old")
-  let added_old = git.Core.AddAllInRepo(repo: repo_path)
-  let committed_old = git.Core.CommitInRepo(repo: repo_path, message: "old")
-  let old = git.Core.RevParseInRepo(repo: repo_path, target: "HEAD" as GitRef)
-  let wrote_new = Filesystem.Write(path: concat(repo, "/tracked"), content: "new")
-  let added_new = git.Core.AddAllInRepo(repo: repo_path)
-  let committed_new = git.Core.CommitInRepo(repo: repo_path, message: "new")
-  let candidate = git.Core.RevParseInRepo(repo: repo_path, target: "HEAD" as GitRef)
-  let old_sha = trim(s: old.revision)
-  let candidate_sha = trim(s: candidate.revision)
-  let branch = run_git_argv_workdir_free(
-    argv: shape_git_branch_create_in_repo_args(repo: repo, branch: "dispatch-linked", sha: old_sha),
+  let email = extdeps.git.git.Core.ConfigLocalSetInRepo(repo: repo_path, key: "user.email", value: "witness@example.invalid")
+  let name = extdeps.git.git.Core.ConfigLocalSetInRepo(repo: repo_path, key: "user.name", value: "witness")
+  let wrote_old = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(repo, "/tracked"), content: "old")
+  let added_old = extdeps.git.git.Core.AddAllInRepo(repo: repo_path)
+  let committed_old = extdeps.git.git.Core.CommitInRepo(repo: repo_path, message: "old")
+  let old = extdeps.git.git.Core.RevParseInRepo(repo: repo_path, target: "HEAD" as std.types.GitRef)
+  let wrote_new = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(repo, "/tracked"), content: "new")
+  let added_new = extdeps.git.git.Core.AddAllInRepo(repo: repo_path)
+  let committed_new = extdeps.git.git.Core.CommitInRepo(repo: repo_path, message: "new")
+  let candidate = extdeps.git.git.Core.RevParseInRepo(repo: repo_path, target: "HEAD" as std.types.GitRef)
+  let old_sha = std.algebra.trim(s: old.revision)
+  let candidate_sha = std.algebra.trim(s: candidate.revision)
+  let branch = gunbc.git_workdir_free_route.run_git_argv_workdir_free(
+    argv: extdeps.git.shape_git_branch_create_in_repo_args(repo: repo, branch: "dispatch-linked", sha: old_sha),
   )
-  let worktree = git.Core.WorktreeAddInRepo(repo: repo_path, path: linked as FilePath, start_point: "dispatch-linked")
-  let packed_ref = run_git_argv_workdir_free(
-    argv: shape_git_update_ref_in_repo_args(repo: repo, ref: "refs/dispatch/packed", value: old_sha),
+  let worktree = extdeps.git.git.Core.WorktreeAddInRepo(repo: repo_path, path: linked as std.types.FilePath, start_point: "dispatch-linked")
+  let packed_ref = gunbc.git_workdir_free_route.run_git_argv_workdir_free(
+    argv: extdeps.git.shape_git_update_ref_in_repo_args(repo: repo, ref: "refs/dispatch/packed", value: old_sha),
   )
-  let pack = run_git_argv_workdir_free(
-    argv: shape_git_pack_refs_in_repo_args(repo: repo),
+  let pack = gunbc.git_workdir_free_route.run_git_argv_workdir_free(
+    argv: extdeps.git.shape_git_pack_refs_in_repo_args(repo: repo),
   )
-  let loose_ref = run_git_argv_workdir_free(
-    argv: shape_git_update_ref_in_repo_args(repo: repo, ref: "refs/dispatch/loose", value: old_sha),
+  let loose_ref = gunbc.git_workdir_free_route.run_git_argv_workdir_free(
+    argv: extdeps.git.shape_git_update_ref_in_repo_args(repo: repo, ref: "refs/dispatch/loose", value: old_sha),
   )
-  let remote_add = run_git_argv_workdir_free(
-    argv: shape_git_remote_add_in_repo_args(repo: repo_path, remote: "origin", url: remote),
+  let remote_add = gunbc.git_workdir_free_route.run_git_argv_workdir_free(
+    argv: extdeps.git.shape_git_remote_add_in_repo_args(repo: repo_path, remote: "origin", url: remote),
   )
-  let pushed = run_git_argv_workdir_free(
-    argv: shape_git_push_in_repo_args(
+  let pushed = gunbc.git_workdir_free_route.run_git_argv_workdir_free(
+    argv: extdeps.git.shape_git_push_in_repo_args(
       repo: repo, remote: "origin", refspec: concat(candidate_sha, ":refs/heads/main"),
     ),
   )
-  let detached = run_git_argv_workdir_free(
-    argv: shape_git_checkout_detached_in_repo_args(repo: repo, revision: old_sha),
+  let detached = gunbc.git_workdir_free_route.run_git_argv_workdir_free(
+    argv: extdeps.git.shape_git_checkout_detached_in_repo_args(repo: repo, revision: old_sha),
   )
-  let tracking = run_git_argv_workdir_free(
-    argv: shape_git_update_ref_in_repo_args(repo: repo, ref: "refs/remotes/origin/main", value: old_sha),
+  let tracking = gunbc.git_workdir_free_route.run_git_argv_workdir_free(
+    argv: extdeps.git.shape_git_update_ref_in_repo_args(repo: repo, ref: "refs/remotes/origin/main", value: old_sha),
   )
   let positioned = if already_candidate {
-    git.Core.ResetHardInRepo(repo: repo_path, target: candidate_sha).exit_code == 0
-      && shell.Copy.File(source: concat(repo, "/.git/index") as FilePath, destination: concat(root, "/good-index") as FilePath).success
-      && git_workdir_free_succeeded(
-        run: run_git_argv_workdir_free(
-          argv: shape_git_read_tree_in_repo_args(repo: repo, revision: old_sha),
+    extdeps.git.git.Core.ResetHardInRepo(repo: repo_path, target: candidate_sha).exit_code == 0
+      && extdeps.shell.shell.Copy.File(source: concat(repo, "/.git/index") as std.types.FilePath, destination: concat(root, "/good-index") as std.types.FilePath).success
+      && gunbc.git_workdir_free_route.git_workdir_free_succeeded(
+        run: gunbc.git_workdir_free_route.run_git_argv_workdir_free(
+          argv: extdeps.git.shape_git_read_tree_in_repo_args(repo: repo, revision: old_sha),
         ),
       )
   } else {
-    git.Core.ResetHardInRepo(repo: repo_path, target: old_sha).exit_code == 0
+    extdeps.git.git.Core.ResetHardInRepo(repo: repo_path, target: old_sha).exit_code == 0
   }
-  if dir.success && git_workdir_free_succeeded(run: bare) && git_workdir_free_succeeded(run: init) && email.success && name.success && wrote_old.success && added_old.exit_code == 0 && committed_old.exit_code == 0 && old.exit_code == 0 && wrote_new.success && added_new.exit_code == 0 && committed_new.exit_code == 0 && candidate.exit_code == 0 && git_workdir_free_succeeded(run: branch) && worktree.exit_code == 0 && git_workdir_free_succeeded(run: packed_ref) && git_workdir_free_succeeded(run: pack) && git_workdir_free_succeeded(run: loose_ref) && git_workdir_free_succeeded(run: remote_add) && git_workdir_free_succeeded(run: pushed) && git_workdir_free_succeeded(run: detached) && git_workdir_free_succeeded(run: tracking) && positioned {
+  if dir.success && gunbc.git_workdir_free_route.git_workdir_free_succeeded(run: bare) && gunbc.git_workdir_free_route.git_workdir_free_succeeded(run: init) && email.success && name.success && wrote_old.success && added_old.exit_code == 0 && committed_old.exit_code == 0 && old.exit_code == 0 && wrote_new.success && added_new.exit_code == 0 && committed_new.exit_code == 0 && candidate.exit_code == 0 && gunbc.git_workdir_free_route.git_workdir_free_succeeded(run: branch) && worktree.exit_code == 0 && gunbc.git_workdir_free_route.git_workdir_free_succeeded(run: packed_ref) && gunbc.git_workdir_free_route.git_workdir_free_succeeded(run: pack) && gunbc.git_workdir_free_route.git_workdir_free_succeeded(run: loose_ref) && gunbc.git_workdir_free_route.git_workdir_free_succeeded(run: remote_add) && gunbc.git_workdir_free_route.git_workdir_free_succeeded(run: pushed) && gunbc.git_workdir_free_route.git_workdir_free_succeeded(run: detached) && gunbc.git_workdir_free_route.git_workdir_free_succeeded(run: tracking) && positioned {
     Present { value: ScratchRepository { root: root, repo: repo, remote_path: remote, old: old_sha, candidate: candidate_sha } }
   } else { none }
 }
 
 fn remove_scratch(s: ScratchRepository) -> Bool {
-  shell.Remove.RecursiveForce(path: s.root as FilePath).success
+  extdeps.shell.shell.Remove.RecursiveForce(path: s.root as std.types.FilePath).success
 }
 
-fn run_scratch(s: ScratchRepository) -> ProcessExit {
-  repository_converge_wet(repo: s.repo, remote: "origin", base_ref: "refs/remotes/origin/main", candidate: s.candidate)
+fn run_scratch(s: ScratchRepository) -> std.process.ProcessExit {
+  gunbc.live_deploy.repository_convergence.repository_converge_wet(repo: s.repo, remote: "origin", base_ref: "refs/remotes/origin/main", candidate: s.candidate)
 }
 
 test fn detached_primary_transition_executes_and_preserves_packed_loose_refs_and_linked_worktree() -> Bool {
@@ -103,7 +93,7 @@ test fn detached_primary_transition_executes_and_preserves_packed_loose_refs_and
     Present { value: s } => {
       let outcome = run_scratch(s: s)
       let cleaned = remove_scratch(s: s)
-      match outcome { ExitSuccess => cleaned _ => false }
+      match outcome { std.process.ExitSuccess => cleaned _ => false }
     }
   }
 }
@@ -114,7 +104,7 @@ test fn already_at_candidate_repairs_a_stale_index() -> Bool {
     Present { value: s } => {
       let outcome = run_scratch(s: s)
       let cleaned = remove_scratch(s: s)
-      match outcome { ExitSuccess => cleaned _ => false }
+      match outcome { std.process.ExitSuccess => cleaned _ => false }
     }
   }
 }
@@ -123,10 +113,10 @@ test fn unreadable_head_refuses_before_fetch_or_mutation() -> Bool {
   match scratch_repository(already_candidate: false) {
     Absent => false
     Present { value: s } => {
-      let changed = Filesystem.Write(path: concat(s.repo, "/.git/HEAD"), content: "ref: refs/heads/missing\n").success
+      let changed = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(s.repo, "/.git/HEAD"), content: "ref: refs/heads/missing\n").success
       let outcome = run_scratch(s: s)
       let cleaned = remove_scratch(s: s)
-      changed && cleaned && match outcome { ExitFailure { code: _, reason: why } => string_contains(s: why, pattern: "before the transition could not be observed") _ => false }
+      changed && cleaned && match outcome { std.process.ExitFailure { code: _, reason: why } => string_contains(s: why, pattern: "before the transition could not be observed") _ => false }
     }
   }
 }
@@ -135,10 +125,10 @@ test fn undecodable_worktree_roster_refuses_before_mutation() -> Bool {
   match scratch_repository(already_candidate: false) {
     Absent => false
     Present { value: s } => {
-      let changed = Filesystem.Write(path: concat(s.repo, "/.git/worktrees/linked/HEAD"), content: "invalid").success
+      let changed = extdeps.filesystem.filesystem_io.Filesystem.Write(path: concat(s.repo, "/.git/worktrees/linked/HEAD"), content: "invalid").success
       let outcome = run_scratch(s: s)
       let cleaned = remove_scratch(s: s)
-      changed && cleaned && match outcome { ExitFailure { code: _, reason: why } => string_contains(s: why, pattern: "worktree") _ => false }
+      changed && cleaned && match outcome { std.process.ExitFailure { code: _, reason: why } => string_contains(s: why, pattern: "worktree") _ => false }
     }
   }
 }
@@ -148,9 +138,9 @@ test fn wrong_primary_standing_refuses_from_gits_roster() -> Bool {
     Absent => false
     Present { value: s } => {
       let linked_repo = concat(s.root, "/linked")
-      let outcome = repository_converge_wet(repo: linked_repo, remote: "origin", base_ref: "refs/remotes/origin/main", candidate: s.candidate)
+      let outcome = gunbc.live_deploy.repository_convergence.repository_converge_wet(repo: linked_repo, remote: "origin", base_ref: "refs/remotes/origin/main", candidate: s.candidate)
       let cleaned = remove_scratch(s: s)
-      cleaned && match outcome { ExitFailure { code: _, reason: _ } => true _ => false }
+      cleaned && match outcome { std.process.ExitFailure { code: _, reason: _ } => true _ => false }
     }
   }
 }
@@ -160,11 +150,11 @@ test fn a_legacy_derived_roster_file_is_retired_and_read_back_absent() -> Bool {
     Absent => false
     Present { value: s } => {
       let roster = join([s.repo, "/dag/gunbc/rung_drop/roster.dag"], "")
-      let planted = shell.Exec.RunArgv(program: "mkdir", arguments: ["-p", concat(s.repo, "/dag/gunbc/rung_drop")]).exit_code == 0 && Filesystem.Write(path: roster, content: "legacy").success
+      let planted = extdeps.shell.exec.shell.Exec.RunArgv(program: "mkdir", arguments: ["-p", concat(s.repo, "/dag/gunbc/rung_drop")]).exit_code == 0 && extdeps.filesystem.filesystem_io.Filesystem.Write(path: roster, content: "legacy").success
       let outcome = run_scratch(s: s)
-      let absent = shell.Exec.RunArgv(program: "test", arguments: ["!", "-e", roster]).exit_code == 0
+      let absent = extdeps.shell.exec.shell.Exec.RunArgv(program: "test", arguments: ["!", "-e", roster]).exit_code == 0
       let cleaned = remove_scratch(s: s)
-      let converged = match outcome { ExitSuccess => true _ => false }
+      let converged = match outcome { std.process.ExitSuccess => true _ => false }
       planted && converged && absent && cleaned
     }
   }

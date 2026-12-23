@@ -1,19 +1,5 @@
 module gunbc.apply
 
-import std.types { String, Bool, List }
-import std.algebra { length }
-import std.apply_mode { Plan, Apply, ModeParsed, ModeParseRefused, parse_apply_mode }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import gunbc.live_deploy.apply { live_deploy_apply_prod_role_wet, approval_broker_dark_install_wet }
-import gunbc.runner.runner_capacity_plan {
-  RunnerCapacityPlan,
-  HostCapacityPlanRefusal,
-  PlanReady,
-  PlanRefused,
-  runner_capacity_plan,
-}
-import gunbc.fleet.organization_runner_roster_read { organization_runner_roster_live_read }
-import gunbc.runner.runner_user_session_receipt_observed { runner_user_session_receipt_observed }
 
 type ApplyWorkflow
   = DashboardSrv1
@@ -36,7 +22,7 @@ fn parse_apply_workflow(value: String) -> ApplyWorkflowParse {
   }
 }
 
-fn plan_refusal_reason(refusals: List<HostCapacityPlanRefusal>) -> String {
+fn plan_refusal_reason(refusals: std.types.List<gunbc.runner.runner_capacity_plan.HostCapacityPlanRefusal>) -> String {
   fold(
     refusals,
     init: "plan refused for hosts: ",
@@ -44,28 +30,28 @@ fn plan_refusal_reason(refusals: List<HostCapacityPlanRefusal>) -> String {
   )
 }
 
-fn runner_capacity_plan_exit(plan: RunnerCapacityPlan) -> ProcessExit {
+fn runner_capacity_plan_exit(plan: gunbc.runner.runner_capacity_plan.RunnerCapacityPlan) -> std.process.ProcessExit {
   match plan {
-    PlanRefused { reason: r } => exit_failure(reason: r)
-    PlanReady { hosts: _, refusals: rs } =>
-      if length(rs) > 0 {
-        exit_failure(reason: plan_refusal_reason(refusals: rs))
+    gunbc.runner.runner_capacity_plan.PlanRefused { reason: r } => std.process.exit_failure(reason: r)
+    gunbc.runner.runner_capacity_plan.PlanReady { hosts: _, refusals: rs } =>
+      if std.algebra.length(rs) > 0 {
+        std.process.exit_failure(reason: plan_refusal_reason(refusals: rs))
       } else {
-        ExitSuccess
+        std.process.ExitSuccess
       }
   }
 }
 
-fn apply_runner_capacity_plan(mode: String) -> ProcessExit {
-  match parse_apply_mode(value: mode) {
-    ModeParseRefused { reason: r } => exit_failure(reason: r)
-    ModeParsed { mode: Apply } =>
-      exit_failure(reason: "runner-capacity apply has no executing route: slot adds actuate only through the converge (gunbc.runner.runner_host_file_converge runner_host_file_converge_ci_wet); the realize seam that preflighted this arm was deleted in B3b — gunbc.integration_concern runner_capacity_realize_apply_has_no_executing_route closed Integrated")
-    ModeParsed { mode: Plan } =>
+fn apply_runner_capacity_plan(mode: String) -> std.process.ProcessExit {
+  match std.apply_mode.parse_apply_mode(value: mode) {
+    std.apply_mode.ModeParseRefused { reason: r } => std.process.exit_failure(reason: r)
+    std.apply_mode.ModeParsed { mode: std.apply_mode.Apply } =>
+      std.process.exit_failure(reason: "runner-capacity apply has no executing route: slot adds actuate only through the converge (gunbc.runner.runner_host_file_converge runner_host_file_converge_ci_wet); the realize seam that preflighted this arm was deleted in B3b — gunbc.integration_concern runner_capacity_realize_apply_has_no_executing_route closed Integrated")
+    std.apply_mode.ModeParsed { mode: std.apply_mode.Plan } =>
       runner_capacity_plan_exit(
-        plan: runner_capacity_plan(
-          roster: organization_runner_roster_live_read(),
-          receipt_for: h => runner_user_session_receipt_observed(host: h),
+        plan: gunbc.runner.runner_capacity_plan.runner_capacity_plan(
+          roster: gunbc.fleet.organization_runner_roster_read.organization_runner_roster_live_read(),
+          receipt_for: h => gunbc.runner.runner_user_session_receipt_observed.runner_user_session_receipt_observed(host: h),
         )
       )
   }
@@ -74,26 +60,26 @@ fn apply_runner_capacity_plan(mode: String) -> ProcessExit {
 fn apply_dispatch(
   workflow: String,
   mode: String,
-) -> ProcessExit {
+) -> std.process.ProcessExit {
   match parse_apply_workflow(value: workflow) {
-    WorkflowParseRefused { reason: r } => exit_failure(reason: r)
+    WorkflowParseRefused { reason: r } => std.process.exit_failure(reason: r)
     WorkflowParsed { workflow: DashboardSrv1 } =>
       if mode == "apply" {
-        live_deploy_apply_prod_role_wet()
+        gunbc.live_deploy.apply.live_deploy_apply_prod_role_wet()
       } else {
-        exit_failure(reason: "dashboard-srv1 supports mode=apply only in this increment")
+        std.process.exit_failure(reason: "dashboard-srv1 supports mode=apply only in this increment")
       }
     WorkflowParsed { workflow: ApprovalBrokerDark } =>
       if mode == "apply" {
-        approval_broker_dark_install_wet()
+        gunbc.live_deploy.apply.approval_broker_dark_install_wet()
       } else {
-        exit_failure(reason: "approval-broker-dark supports mode=apply only: there is no plan pole for an additive unit install, and a plan arm that printed the script without a preflight would be a second, ungated path to the same mutation")
+        std.process.exit_failure(reason: "approval-broker-dark supports mode=apply only: there is no plan pole for an additive unit install, and a plan arm that printed the script without a preflight would be a second, ungated path to the same mutation")
       }
     WorkflowParsed { workflow: RunnerCapacity } =>
       apply_runner_capacity_plan(mode: mode)
   }
 }
 
-fn apply_wet(workflow: String, mode: String) -> ProcessExit {
+fn apply_wet(workflow: String, mode: String) -> std.process.ProcessExit {
   apply_dispatch(workflow: workflow, mode: mode)
 }

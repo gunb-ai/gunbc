@@ -1,19 +1,15 @@
 module v2.test.lens_cost.loop_unknown
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import v2.lens.cost { cost_lens }
-import v2.std.node { ComputationNode, Loop, Node, TypeNode }
-import v2.std.witness { Violates }
 
-data loop_unknown_input: Node = Node {
-  kind: ComputationNode { behavior: Loop },
+data loop_unknown_input: v2.std.node.Node = v2.std.node.Node {
+  kind: v2.std.node.ComputationNode { behavior: v2.std.node.Loop },
   children: [],
-  occurrence_id: OccurrenceSynthetic
+  occurrence_id: std.occurrence_identity.OccurrenceSynthetic
 }
 
 test fn loop_unknown_claim_holds() -> Bool {
-  match cost_lens(n: loop_unknown_input) {
-    Violates { diagnostic: _ } => true
+  match v2.lens.cost.cost_lens(n: loop_unknown_input) {
+    v2.std.witness.Violates { diagnostic: _ } => true
     _ => false
   }
 }

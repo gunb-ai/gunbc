@@ -1,91 +1,35 @@
 module v2.test.claim.bash_emit_constructs
 
-import std.algebra { list_at_optional, list_head }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.optional { Absent, Optional, Present }
-import v2.std.diagnostic { Accepted, diagnostics_reason_lexemes, Outcome, Rejected }
-import v2.extdeps.languages.bash {
-  bash_kw_case_arm_newline_text,
-  bash_kw_case_block_lead_text,
-  bash_kw_case_clause_indent_text,
-  bash_kw_case_clause_sep_text,
-  bash_kw_case_text,
-  bash_kw_done_text,
-  bash_kw_do_text,
-  bash_kw_esac_text,
-  bash_kw_for_text,
-  bash_kw_in_text
-}
-import v2.extdeps.languages.bash_build {
-  bash_build_word_exit_status,
-  bash_build_array_assign,
-  bash_build_brace_group_from_stmts,
-  bash_build_case,
-  bash_build_assign,
-  bash_build_case_clause_block,
-  bash_build_case_clause_inline,
-  bash_build_command_from_word_nodes,
-  bash_build_comment,
-  bash_build_for,
-  bash_build_function_def,
-  bash_build_word_array_expansion,
-  bash_build_word_bare,
-  bash_build_word_cmdsubst,
-  bash_build_word_lit,
-  bash_build_word_double_quoted,
-  bash_build_word_param_error,
-  bash_build_word_var_bare,
-  bash_build_quoted_text,
-  bash_build_word_positional_all,
-  bash_build_word_kinded,
-  bash_build_word_test_operator,
-  bash_build_test_comparison,
-  bash_build_test_bracket,
-  BracketQuoted,
-  BracketBare,
-  bash_build_with_redir_stderr_to_stdout,
-  bash_build_with_redir_stdout_to_stderr
-}
-import v2.extdeps.languages.bash_command_fold { bash_fold_relation_row_witness,
-  bash_fold_lex_rule,
-  bash_ingest_lex_rules
-}
-import v2.workflow.bash_emit { bash_emit_stmts }
-import v2.std.witness { Holds, Violates }
-import std.host_text { chars }
-import std.types { List }
-import v2.std.compilers.lexing { LexRule }
-import v2.std.node { Node, Symbol }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn word(text: String) -> Node {
-  match bash_build_word_bare(text: text) {
-    Present { value: n } => n
-    Absent => bash_build_word_lit(text: text)
+fn word(text: String) -> v2.std.node.Node {
+  match v2.extdeps.languages.bash_build.bash_build_word_bare(text: text) {
+    std.optional.Present { value: n } => n
+    std.optional.Absent => v2.extdeps.languages.bash_build.bash_build_word_lit(text: text)
   }
 }
 
-fn command(words: List<Node>) -> Node {
-  bash_build_command_from_word_nodes(words: words)
+fn command(words: std.types.List<v2.std.node.Node>) -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_command_from_word_nodes(words: words)
 }
 
-fn emits(stmt: Node, golden: String) -> Bool {
-  match bash_emit_stmts(statements: [stmt], set_e: false) {
-    Accepted { value: spelling, diagnostics: _ } => spelling == golden
-    Rejected { diagnostics: _ } => false
+fn emits(stmt: v2.std.node.Node, golden: String) -> Bool {
+  match v2.workflow.bash_emit.bash_emit_stmts(statements: [stmt], set_e: false) {
+    v2.std.diagnostic.Accepted { value: spelling, diagnostics: _ } => spelling == golden
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 data ev_logger_function_golden: String = "ev(){ echo up; }\n"
 
-fn ev_logger_function_statement() -> Node {
-  match bash_build_function_def(
+fn ev_logger_function_statement() -> v2.std.node.Node {
+  match v2.extdeps.languages.bash_build.bash_build_function_def(
     name: "ev",
     body: [command([word("echo"), word("up")])]
   ) {
-    Present { value: n } => n
-    Absent => command([word("unreachable")])
+    std.optional.Present { value: n } => n
+    std.optional.Absent => command([word("unreachable")])
   }
 }
 
@@ -94,19 +38,19 @@ test fn function_definition_serializes_installed_shape() -> Bool {
 }
 
 test fn function_definition_refuses_a_name_that_is_not_a_name() -> Bool {
-  match bash_build_function_def(
+  match v2.extdeps.languages.bash_build.bash_build_function_def(
     name: "ev; rm",
     body: [command([word("echo")])]
   ) {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn function_definition_refuses_an_empty_body() -> Bool {
-  match bash_build_function_def(name: "ev", body: []) {
-    Absent => true
-    Present { value: _ } => false
+  match v2.extdeps.languages.bash_build.bash_build_function_def(name: "ev", body: []) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
@@ -115,7 +59,7 @@ data merge_stdout_golden: String = "echo nope >&2\n"
 
 test fn merge_stderr_to_stdout_serializes() -> Bool {
   emits(
-    stmt: bash_build_with_redir_stderr_to_stdout(
+    stmt: v2.extdeps.languages.bash_build.bash_build_with_redir_stderr_to_stdout(
       inner: command([word("make"), word("build")])
     ),
     golden: merge_stderr_golden
@@ -124,7 +68,7 @@ test fn merge_stderr_to_stdout_serializes() -> Bool {
 
 test fn merge_stdout_to_stderr_serializes() -> Bool {
   emits(
-    stmt: bash_build_with_redir_stdout_to_stderr(
+    stmt: v2.extdeps.languages.bash_build.bash_build_with_redir_stdout_to_stderr(
       inner: command([word("echo"), word("nope")])
     ),
     golden: merge_stdout_golden
@@ -132,59 +76,59 @@ test fn merge_stdout_to_stderr_serializes() -> Bool {
 }
 
 test fn the_two_descriptor_merges_are_not_the_same_bytes() -> Bool {
-  match bash_emit_stmts(
+  match v2.workflow.bash_emit.bash_emit_stmts(
     statements: [
-      bash_build_with_redir_stderr_to_stdout(
+      v2.extdeps.languages.bash_build.bash_build_with_redir_stderr_to_stdout(
         inner: command([word("echo"), word("x")])
       )
     ],
     set_e: false
   ) {
-    Accepted { value: merged, diagnostics: _ } =>
-      match bash_emit_stmts(
+    v2.std.diagnostic.Accepted { value: merged, diagnostics: _ } =>
+      match v2.workflow.bash_emit.bash_emit_stmts(
         statements: [
-          bash_build_with_redir_stdout_to_stderr(
+          v2.extdeps.languages.bash_build.bash_build_with_redir_stdout_to_stderr(
             inner: command([word("echo"), word("x")])
           )
         ],
         set_e: false
       ) {
-        Accepted { value: reversed, diagnostics: _ } => merged != reversed
-        Rejected { diagnostics: _ } => true
+        v2.std.diagnostic.Accepted { value: reversed, diagnostics: _ } => merged != reversed
+        v2.std.diagnostic.Rejected { diagnostics: _ } => true
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 data roster_case_golden: String = "case $IDX in\n  0)\n    docker rm -f r0\n    ;;\n  *) echo bad >&2; exit 2 ;;\nesac\n"
 
-fn roster_case_statement() -> Node {
-  match bash_build_case_clause_block(
+fn roster_case_statement() -> v2.std.node.Node {
+  match v2.extdeps.languages.bash_build.bash_build_case_clause_block(
     pattern: "0",
     body: [command([word("docker"), word("rm"), word("-f"), word("r0")])]
   ) {
-    Present { value: block } =>
-      match bash_build_case_clause_inline(
+    std.optional.Present { value: block } =>
+      match v2.extdeps.languages.bash_build.bash_build_case_clause_inline(
         pattern: "*",
         body: [
-          bash_build_with_redir_stdout_to_stderr(
+          v2.extdeps.languages.bash_build.bash_build_with_redir_stdout_to_stderr(
             inner: command([word("echo"), word("bad")])
           ),
           command([word("exit"), word("2")])
         ]
       ) {
-        Present { value: inline } =>
-          match bash_build_word_var_bare(name: "IDX") {
-            Absent => command([word("unreachable")])
-            Present { value: w } =>
-              match bash_build_case(word: w, clauses: [block, inline]) {
-                Present { value: n } => n
-                Absent => command([word("unreachable")])
+        std.optional.Present { value: inline } =>
+          match v2.extdeps.languages.bash_build.bash_build_word_var_bare(name: "IDX") {
+            std.optional.Absent => command([word("unreachable")])
+            std.optional.Present { value: w } =>
+              match v2.extdeps.languages.bash_build.bash_build_case(word: w, clauses: [block, inline]) {
+                std.optional.Present { value: n } => n
+                std.optional.Absent => command([word("unreachable")])
               }
           }
-        Absent => command([word("unreachable")])
+        std.optional.Absent => command([word("unreachable")])
       }
-    Absent => command([word("unreachable")])
+    std.optional.Absent => command([word("unreachable")])
   }
 }
 
@@ -193,76 +137,76 @@ test fn case_serializes_the_installed_layout() -> Bool {
 }
 
 test fn case_refuses_a_pattern_with_a_space() -> Bool {
-  match bash_build_case_clause_block(pattern: "0 1", body: [command([word("true")])]) {
-    Absent => true
-    Present { value: _ } => false
+  match v2.extdeps.languages.bash_build.bash_build_case_clause_block(pattern: "0 1", body: [command([word("true")])]) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn case_refuses_no_arms() -> Bool {
-  match bash_build_case(word: word("X"), clauses: []) {
-    Absent => true
-    Present { value: _ } => false
+  match v2.extdeps.languages.bash_build.bash_build_case(word: word("X"), clauses: []) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn case_keywords_are_the_ingest_rows() -> Bool {
-  let rules = bash_ingest_lex_rules().rules
-  list_head(xs: rules) != Absent &&
-    list_contains_lex_rule(rules: rules, token_class: ^bash_ingest_kw_case, text: bash_kw_case_text) &&
-    list_contains_lex_rule(rules: rules, token_class: ^bash_ingest_kw_esac, text: bash_kw_esac_text) &&
+  let rules = v2.extdeps.languages.bash_command_fold.bash_ingest_lex_rules().rules
+  std.algebra.list_head(xs: rules) != std.optional.Absent &&
+    list_contains_lex_rule(rules: rules, token_class: ^bash_ingest_kw_case, text: v2.extdeps.languages.bash.bash_kw_case_text) &&
+    list_contains_lex_rule(rules: rules, token_class: ^bash_ingest_kw_esac, text: v2.extdeps.languages.bash.bash_kw_esac_text) &&
     list_contains_lex_rule(
       rules: rules,
       token_class: ^bash_ingest_kw_case_clause_sep,
-      text: bash_kw_case_clause_sep_text
+      text: v2.extdeps.languages.bash.bash_kw_case_clause_sep_text
     ) &&
-    list_contains_lex_rule(rules: rules, token_class: ^bash_ingest_kw_for, text: bash_kw_for_text) &&
-    list_contains_lex_rule(rules: rules, token_class: ^bash_ingest_kw_do, text: bash_kw_do_text) &&
-    list_contains_lex_rule(rules: rules, token_class: ^bash_ingest_kw_done, text: bash_kw_done_text)
+    list_contains_lex_rule(rules: rules, token_class: ^bash_ingest_kw_for, text: v2.extdeps.languages.bash.bash_kw_for_text) &&
+    list_contains_lex_rule(rules: rules, token_class: ^bash_ingest_kw_do, text: v2.extdeps.languages.bash.bash_kw_do_text) &&
+    list_contains_lex_rule(rules: rules, token_class: ^bash_ingest_kw_done, text: v2.extdeps.languages.bash.bash_kw_done_text)
 }
 
 fn list_contains_lex_rule_matches(
-  rules: List<LexRule>,
+  rules: std.types.List<v2.std.compilers.lexing.LexRule>,
   index: Int,
-  token_class: Symbol,
+  token_class: v2.std.node.Symbol,
   text: String
 ) -> Bool {
-  match list_at_optional(xs: rules, index: index) {
-    Present { value: rule } =>
+  match std.algebra.list_at_optional(xs: rules, index: index) {
+    std.optional.Present { value: rule } =>
       match rule {
         TokenRule { token_class: c, pattern: p } =>
           c != token_class ||
           (
             match p {
-              LiteralPattern { text: t } => t == chars(text: text)
+              LiteralPattern { text: t } => t == std.host_text.chars(text: text)
               _ => false
             }
           )
         _ => true
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
-fn list_contains_lex_rule(rules: List<LexRule>, token_class: Symbol, text: String) -> Bool {
+fn list_contains_lex_rule(rules: std.types.List<v2.std.compilers.lexing.LexRule>, token_class: v2.std.node.Symbol, text: String) -> Bool {
   list_contains_lex_rule_from(rules: rules, index: 0, token_class: token_class, text: text)
 }
 
 fn list_contains_lex_rule_from(
-  rules: List<LexRule>,
+  rules: std.types.List<v2.std.compilers.lexing.LexRule>,
   index: Int,
-  token_class: Symbol,
+  token_class: v2.std.node.Symbol,
   text: String
 ) -> Bool {
-  match list_at_optional(xs: rules, index: index) {
-    Absent => false
-    Present { value: rule } =>
+  match std.algebra.list_at_optional(xs: rules, index: index) {
+    std.optional.Absent => false
+    std.optional.Present { value: rule } =>
       match rule {
         TokenRule { token_class: c, pattern: p } =>
           c == token_class &&
           (
             match p {
-              LiteralPattern { text: t } => t == chars(text: text)
+              LiteralPattern { text: t } => t == std.host_text.chars(text: text)
               _ => false
             }
           ) ||
@@ -286,23 +230,23 @@ fn list_contains_lex_rule_from(
 data array_assign_golden: String = "ENGINE_ARGS=('a' 'b')\n"
 data array_expansion_golden: String = "exec \"$\{ENGINE_ARGS[@]}\" 2>&1\n"
 
-fn array_assign_statement() -> Node {
-  match bash_build_array_assign(
+fn array_assign_statement() -> v2.std.node.Node {
+  match v2.extdeps.languages.bash_build.bash_build_array_assign(
     name: "ENGINE_ARGS",
-    elements: [bash_build_word_lit(text: "a"), bash_build_word_lit(text: "b")]
+    elements: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "a"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "b")]
   ) {
-    Present { value: n } => n
-    Absent => command([word("unreachable")])
+    std.optional.Present { value: n } => n
+    std.optional.Absent => command([word("unreachable")])
   }
 }
 
-fn exec_array_statement() -> Node {
-  match bash_build_word_array_expansion(name: "ENGINE_ARGS") {
-    Present { value: expanded } =>
-      bash_build_with_redir_stderr_to_stdout(
+fn exec_array_statement() -> v2.std.node.Node {
+  match v2.extdeps.languages.bash_build.bash_build_word_array_expansion(name: "ENGINE_ARGS") {
+    std.optional.Present { value: expanded } =>
+      v2.extdeps.languages.bash_build.bash_build_with_redir_stderr_to_stdout(
         inner: command([word("exec"), expanded])
       )
-    Absent => command([word("unreachable")])
+    std.optional.Absent => command([word("unreachable")])
   }
 }
 
@@ -315,52 +259,52 @@ test fn array_expansion_keeps_its_quotes_and_stays_one_word() -> Bool {
 }
 
 test fn unquoted_array_expansion_cannot_be_built() -> Bool {
-  match bash_build_word_bare(text: "$\{ENGINE_ARGS[@]}") {
-    Absent => true
-    Present { value: _ } => false
+  match v2.extdeps.languages.bash_build.bash_build_word_bare(text: "$\{ENGINE_ARGS[@]}") {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn array_assign_refuses_no_elements() -> Bool {
-  match bash_build_array_assign(name: "ENGINE_ARGS", elements: []) {
-    Absent => true
-    Present { value: _ } => false
+  match v2.extdeps.languages.bash_build.bash_build_array_assign(name: "ENGINE_ARGS", elements: []) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 data comment_golden: String = "# lil-replica: rendered boot path\n"
 
 test fn comment_serializes() -> Bool {
-  match bash_build_comment(text: "# lil-replica: rendered boot path") {
-    Present { value: n } => emits(stmt: n, golden: comment_golden)
-    Absent => false
+  match v2.extdeps.languages.bash_build.bash_build_comment(text: "# lil-replica: rendered boot path") {
+    std.optional.Present { value: n } => emits(stmt: n, golden: comment_golden)
+    std.optional.Absent => false
   }
 }
 
 test fn comment_refuses_text_without_the_hash() -> Bool {
-  match bash_build_comment(text: "rm -rf /") {
-    Absent => true
-    Present { value: _ } => false
+  match v2.extdeps.languages.bash_build.bash_build_comment(text: "rm -rf /") {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn comment_refuses_an_embedded_newline() -> Bool {
-  match bash_build_comment(text: "# one\ntwo") {
-    Absent => true
-    Present { value: _ } => false
+  match v2.extdeps.languages.bash_build.bash_build_comment(text: "# one\ntwo") {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 data for_golden: String = "for i in 1 2; do echo up; done\n"
 
-fn for_statement() -> Node {
-  match bash_build_for(
+fn for_statement() -> v2.std.node.Node {
+  match v2.extdeps.languages.bash_build.bash_build_for(
     name: "i",
     words: [word("1"), word("2")],
     body: [command([word("echo"), word("up")])]
   ) {
-    Present { value: n } => n
-    Absent => command([word("unreachable")])
+    std.optional.Present { value: n } => n
+    std.optional.Absent => command([word("unreachable")])
   }
 }
 
@@ -369,13 +313,13 @@ test fn for_serializes() -> Bool {
 }
 
 test fn for_refuses_a_loop_variable_that_is_not_a_name() -> Bool {
-  match bash_build_for(
+  match v2.extdeps.languages.bash_build.bash_build_for(
     name: "i; rm",
     words: [word("1")],
     body: [command([word("true")])]
   ) {
-    Absent => true
-    Present { value: _ } => false
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
@@ -383,7 +327,7 @@ data brace_group_golden: String = "{ echo no; exit 3; }\n"
 
 test fn brace_group_serializes() -> Bool {
   emits(
-    stmt: bash_build_brace_group_from_stmts(
+    stmt: v2.extdeps.languages.bash_build.bash_build_brace_group_from_stmts(
       stmts: [
         command([word("echo"), word("no")]),
         command([word("exit"), word("3")])
@@ -396,97 +340,97 @@ test fn brace_group_serializes() -> Bool {
 data param_error_golden: String = "IDX=$\{1:?usage: replica index required}\n"
 data positional_all_golden: String = "ev $*\n"
 
-fn param_error_statement() -> Node {
-  match bash_build_word_param_error(
+fn param_error_statement() -> v2.std.node.Node {
+  match v2.extdeps.languages.bash_build.bash_build_word_param_error(
     index: "1",
     word: "usage: replica index required"
   ) {
-    Present { value: v } => bash_build_assign(name: "IDX", value: v)
-    Absent => command([word("unreachable")])
+    std.optional.Present { value: v } => v2.extdeps.languages.bash_build.bash_build_assign(name: "IDX", value: v)
+    std.optional.Absent => command([word("unreachable")])
   }
 }
 
 test fn positional_all_serializes() -> Bool {
-  match bash_build_word_positional_all(which: "*") {
-    Present { value: star } =>
+  match v2.extdeps.languages.bash_build.bash_build_word_positional_all(which: "*") {
+    std.optional.Present { value: star } =>
       emits(stmt: command([word("ev"), star]), golden: positional_all_golden)
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn positional_all_refuses_anything_but_star_and_at() -> Bool {
-  match bash_build_word_positional_all(which: "IDX") {
-    Absent => true
-    Present { value: _ } => false
+  match v2.extdeps.languages.bash_build.bash_build_word_positional_all(which: "IDX") {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn param_error_refuses_a_non_numeric_index() -> Bool {
-  match bash_build_word_param_error(index: "one", word: "usage") {
-    Absent => true
-    Present { value: _ } => false
+  match v2.extdeps.languages.bash_build.bash_build_word_param_error(index: "one", word: "usage") {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn bare_word_serializes_unquoted() -> Bool {
-  match bash_build_word_bare(text: "mapfile") {
-    Present { value: n } =>
+  match v2.extdeps.languages.bash_build.bash_build_word_bare(text: "mapfile") {
+    std.optional.Present { value: n } =>
       emits(stmt: command([n]), golden: "mapfile\n")
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 test fn bare_word_refuses_everything_that_would_split_or_expand() -> Bool {
-  match bash_build_word_bare(text: "two words") {
-    Absent =>
-      match bash_build_word_bare(text: "a;b") {
-        Absent =>
-          match bash_build_word_bare(text: "$X") {
-            Absent =>
-              match bash_build_word_bare(text: "*.log") {
-                Absent =>
-                  match bash_build_word_bare(text: "a|b") {
-                    Absent => match bash_build_word_bare(text: "") {
-                      Absent => true
-                      Present { value: _ } => false
+  match v2.extdeps.languages.bash_build.bash_build_word_bare(text: "two words") {
+    std.optional.Absent =>
+      match v2.extdeps.languages.bash_build.bash_build_word_bare(text: "a;b") {
+        std.optional.Absent =>
+          match v2.extdeps.languages.bash_build.bash_build_word_bare(text: "$X") {
+            std.optional.Absent =>
+              match v2.extdeps.languages.bash_build.bash_build_word_bare(text: "*.log") {
+                std.optional.Absent =>
+                  match v2.extdeps.languages.bash_build.bash_build_word_bare(text: "a|b") {
+                    std.optional.Absent => match v2.extdeps.languages.bash_build.bash_build_word_bare(text: "") {
+                      std.optional.Absent => true
+                      std.optional.Present { value: _ } => false
                     }
-                    Present { value: _ } => false
+                    std.optional.Present { value: _ } => false
                   }
-                Present { value: _ } => false
+                std.optional.Present { value: _ } => false
               }
-            Present { value: _ } => false
+            std.optional.Present { value: _ } => false
           }
-        Present { value: _ } => false
+        std.optional.Present { value: _ } => false
       }
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn bare_word_accepts_the_shapes_the_boot_path_needs() -> Bool {
-  match bash_build_word_bare(text: "/root/replicas/0/args") {
-    Present { value: _ } =>
-      match bash_build_word_bare(text: "--ulimit=memlock=-1:-1") {
-        Present { value: _ } =>
-          match bash_build_word_bare(text: "18860:18860") {
-            Present { value: _ } => true
-            Absent => false
+  match v2.extdeps.languages.bash_build.bash_build_word_bare(text: "/root/replicas/0/args") {
+    std.optional.Present { value: _ } =>
+      match v2.extdeps.languages.bash_build.bash_build_word_bare(text: "--ulimit=memlock=-1:-1") {
+        std.optional.Present { value: _ } =>
+          match v2.extdeps.languages.bash_build.bash_build_word_bare(text: "18860:18860") {
+            std.optional.Present { value: _ } => true
+            std.optional.Absent => false
           }
-        Absent => false
+        std.optional.Absent => false
       }
-    Absent => false
+    std.optional.Absent => false
   }
 }
 
 data quoted_message_golden: String = "ev \"START srv1 gpu3\" 2>&1\n"
 
-fn quoted_message_statement() -> Node {
-  match bash_build_quoted_text(text: "START srv1 gpu3") {
-    Absent => command([word("unreachable")])
-    Present { value: text } =>
-      match bash_build_word_double_quoted(parts: [text]) {
-        Absent => command([word("unreachable")])
-        Present { value: quoted } =>
-          bash_build_with_redir_stderr_to_stdout(
+fn quoted_message_statement() -> v2.std.node.Node {
+  match v2.extdeps.languages.bash_build.bash_build_quoted_text(text: "START srv1 gpu3") {
+    std.optional.Absent => command([word("unreachable")])
+    std.optional.Present { value: text } =>
+      match v2.extdeps.languages.bash_build.bash_build_word_double_quoted(parts: [text]) {
+        std.optional.Absent => command([word("unreachable")])
+        std.optional.Present { value: quoted } =>
+          v2.extdeps.languages.bash_build.bash_build_with_redir_stderr_to_stdout(
             inner: command([word("ev"), quoted])
           )
       }
@@ -499,15 +443,15 @@ test fn double_quoted_word_serializes_installed_shape() -> Bool {
 
 data ev_echo_argument_golden: String = "echo \"$(date -u +%FT%TZ) $*\"\n"
 
-fn ev_echo_argument_word() -> Optional<Node> {
-  match bash_build_quoted_text(text: " ") {
-    Absent => Absent
-    Present { value: space } =>
-      match bash_build_word_positional_all(which: "*") {
-        Absent => Absent
-        Present { value: every_positional } =>
-          bash_build_word_double_quoted(parts: [
-            bash_build_word_cmdsubst(
+fn ev_echo_argument_word() -> std.optional.Optional<v2.std.node.Node> {
+  match v2.extdeps.languages.bash_build.bash_build_quoted_text(text: " ") {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: space } =>
+      match v2.extdeps.languages.bash_build.bash_build_word_positional_all(which: "*") {
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: every_positional } =>
+          v2.extdeps.languages.bash_build.bash_build_word_double_quoted(parts: [
+            v2.extdeps.languages.bash_build.bash_build_word_cmdsubst(
               body: command([word("date"), word("-u"), word("+%FT%TZ")])
             ),
             space,
@@ -519,77 +463,77 @@ fn ev_echo_argument_word() -> Optional<Node> {
 
 test fn double_quoted_word_carries_a_command_substitution() -> Bool {
   match ev_echo_argument_word() {
-    Absent => false
-    Present { value: quoted_argument } =>
+    std.optional.Absent => false
+    std.optional.Present { value: quoted_argument } =>
       emits(stmt: command([word("echo"), quoted_argument]), golden: ev_echo_argument_golden)
   }
 }
 
 test fn quoted_text_refuses_a_dollar() -> Bool {
-  match bash_build_quoted_text(text: "cost $1") {
-    Absent => true
-    Present { value: _ } => false
+  match v2.extdeps.languages.bash_build.bash_build_quoted_text(text: "cost $1") {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn quoted_text_refuses_a_double_quote() -> Bool {
-  match bash_build_quoted_text(text: "say \"hi\"") {
-    Absent => true
-    Present { value: _ } => false
+  match v2.extdeps.languages.bash_build.bash_build_quoted_text(text: "say \"hi\"") {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn double_quoted_refuses_no_parts() -> Bool {
-  match bash_build_word_double_quoted(parts: []) {
-    Absent => true
-    Present { value: _ } => false
+  match v2.extdeps.languages.bash_build.bash_build_word_double_quoted(parts: []) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn bare_word_refuses_bytes_that_would_split_or_expand() -> Bool {
-  match bash_build_word_bare(text: "a b") {
-    Absent =>
-      match bash_build_word_bare(text: "a;b") {
-        Absent =>
-          match bash_build_word_bare(text: "a|b") {
-            Absent =>
-              match bash_build_word_bare(text: "a$b") {
-                Absent =>
-                  match bash_build_word_bare(text: "a*b") {
-                    Absent =>
-                      match bash_build_word_bare(text: "a(b") {
-                        Absent => true
-                        Present { value: _ } => false
+  match v2.extdeps.languages.bash_build.bash_build_word_bare(text: "a b") {
+    std.optional.Absent =>
+      match v2.extdeps.languages.bash_build.bash_build_word_bare(text: "a;b") {
+        std.optional.Absent =>
+          match v2.extdeps.languages.bash_build.bash_build_word_bare(text: "a|b") {
+            std.optional.Absent =>
+              match v2.extdeps.languages.bash_build.bash_build_word_bare(text: "a$b") {
+                std.optional.Absent =>
+                  match v2.extdeps.languages.bash_build.bash_build_word_bare(text: "a*b") {
+                    std.optional.Absent =>
+                      match v2.extdeps.languages.bash_build.bash_build_word_bare(text: "a(b") {
+                        std.optional.Absent => true
+                        std.optional.Present { value: _ } => false
                       }
-                    Present { value: _ } => false
+                    std.optional.Present { value: _ } => false
                   }
-                Present { value: _ } => false
+                std.optional.Present { value: _ } => false
               }
-            Present { value: _ } => false
+            std.optional.Present { value: _ } => false
           }
-        Present { value: _ } => false
+        std.optional.Present { value: _ } => false
       }
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   }
 }
 
 data test_comparison_golden: String = "[ \"a\" != \"b\" ]\n"
 
-fn quoted_literal(text: String) -> Optional<Node> {
-  match bash_build_quoted_text(text: text) {
-    Absent => Absent
-    Present { value: inert } => bash_build_word_double_quoted(parts: [inert])
+fn quoted_literal(text: String) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.extdeps.languages.bash_build.bash_build_quoted_text(text: text) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: inert } => v2.extdeps.languages.bash_build.bash_build_word_double_quoted(parts: [inert])
   }
 }
 
-fn test_comparison_statement() -> Node {
+fn test_comparison_statement() -> v2.std.node.Node {
   match quoted_literal(text: "a") {
-    Absent => command([word("unreachable")])
-    Present { value: left } =>
+    std.optional.Absent => command([word("unreachable")])
+    std.optional.Present { value: left } =>
       match quoted_literal(text: "b") {
-        Absent => command([word("unreachable")])
-        Present { value: right } =>
-          bash_build_test_comparison(left: left, op: "!=", right: right, spelling: BracketBare)
+        std.optional.Absent => command([word("unreachable")])
+        std.optional.Present { value: right } =>
+          v2.extdeps.languages.bash_build.bash_build_test_comparison(left: left, op: "!=", right: right, spelling: v2.extdeps.languages.bash_build.BracketBare)
       }
   }
 }
@@ -599,68 +543,68 @@ test fn bracket_test_with_operator_serializes_installed_shape() -> Bool {
 }
 
 test fn test_operator_refuses_an_unlisted_operator() -> Bool {
-  match bash_build_word_test_operator(op: "-ia") {
-    Absent => true
-    Present { value: _ } => false
+  match v2.extdeps.languages.bash_build.bash_build_word_test_operator(op: "-ia") {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn test_operator_refuses_the_operators_that_are_not_words() -> Bool {
-  match bash_build_word_test_operator(op: "!") {
-    Absent =>
-      match bash_build_word_test_operator(op: "<") {
-        Absent =>
-          match bash_build_word_test_operator(op: ">") {
-            Absent =>
-              match bash_build_word_test_operator(op: "(") {
-                Absent => true
-                Present { value: _ } => false
+  match v2.extdeps.languages.bash_build.bash_build_word_test_operator(op: "!") {
+    std.optional.Absent =>
+      match v2.extdeps.languages.bash_build.bash_build_word_test_operator(op: "<") {
+        std.optional.Absent =>
+          match v2.extdeps.languages.bash_build.bash_build_word_test_operator(op: ">") {
+            std.optional.Absent =>
+              match v2.extdeps.languages.bash_build.bash_build_word_test_operator(op: "(") {
+                std.optional.Absent => true
+                std.optional.Present { value: _ } => false
               }
-            Present { value: _ } => false
+            std.optional.Present { value: _ } => false
           }
-        Present { value: _ } => false
+        std.optional.Present { value: _ } => false
       }
-    Present { value: _ } => false
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn test_operator_unlisted_is_refused_by_the_emitter() -> Bool {
-  match bash_emit_stmts(
+  match v2.workflow.bash_emit.bash_emit_stmts(
     statements: [command([
       word("["),
-      bash_build_word_kinded(kind: ^bash_fold_word_kind_test_operator, value: "-ia"),
+      v2.extdeps.languages.bash_build.bash_build_word_kinded(kind: ^bash_fold_word_kind_test_operator, value: "-ia"),
       word("b"),
       word("]")
     ])],
     set_e: false
   ) {
-    Rejected { diagnostics: d } =>
-      diagnostics_reason_lexemes(diagnostics: d) == "bash_fold_serialize_test_operator_unlisted"
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d) == "bash_fold_serialize_test_operator_unlisted"
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 test fn quoted_operator_is_not_the_operator() -> Bool {
-  match bash_emit_stmts(
-    statements: [bash_build_test_bracket(words: [word("a"), bash_build_word_lit(text: "!="), word("b")], spelling: BracketBare)],
+  match v2.workflow.bash_emit.bash_emit_stmts(
+    statements: [v2.extdeps.languages.bash_build.bash_build_test_bracket(words: [word("a"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "!="), word("b")], spelling: v2.extdeps.languages.bash_build.BracketBare)],
     set_e: false
   ) {
-    Accepted { value: quoted_spelling, diagnostics: _ } =>
-      match bash_emit_stmts(statements: [test_comparison_statement()], set_e: false) {
-        Accepted { value: operator_spelling, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: quoted_spelling, diagnostics: _ } =>
+      match v2.workflow.bash_emit.bash_emit_stmts(statements: [test_comparison_statement()], set_e: false) {
+        v2.std.diagnostic.Accepted { value: operator_spelling, diagnostics: _ } =>
           quoted_spelling != operator_spelling && operator_spelling == test_comparison_golden
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }
 
 data exit_status_assign_golden: String = "GUNBC_FLOOR_EXIT=\"$?\"\n"
 
-fn exit_status_assign_stmt() -> Node {
-  bash_build_assign(
+fn exit_status_assign_stmt() -> v2.std.node.Node {
+  v2.extdeps.languages.bash_build.bash_build_assign(
     name: "GUNBC_FLOOR_EXIT",
-    value: bash_build_word_exit_status()
+    value: v2.extdeps.languages.bash_build.bash_build_word_exit_status()
   )
 }
 
@@ -669,30 +613,30 @@ test fn exit_status_parameter_serializes_the_installed_shape() -> Bool {
 }
 
 test fn exit_status_refuses_a_forged_value_at_the_emitter() -> Bool {
-  match bash_emit_stmts(
+  match v2.workflow.bash_emit.bash_emit_stmts(
     statements: [command([
-      bash_build_word_kinded(kind: ^bash_fold_word_kind_exit_status, value: "0")
+      v2.extdeps.languages.bash_build.bash_build_word_kinded(kind: ^bash_fold_word_kind_exit_status, value: "0")
     ])],
     set_e: false
   ) {
-    Rejected { diagnostics: d } =>
-      diagnostics_reason_lexemes(diagnostics: d) == "bash_fold_serialize_exit_status_unsafe"
-    Accepted { value: _, diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d) == "bash_fold_serialize_exit_status_unsafe"
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => false
   }
 }
 
 test fn var_row_still_refuses_the_exit_status_question_mark() -> Bool {
-  match bash_build_word_var_bare(name: "?") {
-    Absent => true
-    Present { value: _ } => false
+  match v2.extdeps.languages.bash_build.bash_build_word_var_bare(name: "?") {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
 test fn test_bracket_quoted_spelling_holds_the_committed_ci_bytes() -> Bool {
   emits(
-    stmt: bash_build_test_bracket(
-      words: [bash_build_word_lit(text: "-s"), bash_build_word_lit(text: "/root/engine.args")],
-      spelling: BracketQuoted
+    stmt: v2.extdeps.languages.bash_build.bash_build_test_bracket(
+      words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-s"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/root/engine.args")],
+      spelling: v2.extdeps.languages.bash_build.BracketQuoted
     ),
     golden: "'[' '-s' '/root/engine.args' ']'\n"
   )
@@ -700,25 +644,25 @@ test fn test_bracket_quoted_spelling_holds_the_committed_ci_bytes() -> Bool {
 
 test fn test_bracket_bare_spelling_holds_the_installed_host_bytes() -> Bool {
   emits(
-    stmt: bash_build_test_bracket(
-      words: [bash_build_word_lit(text: "-s"), bash_build_word_lit(text: "/root/engine.args")],
-      spelling: BracketBare
+    stmt: v2.extdeps.languages.bash_build.bash_build_test_bracket(
+      words: [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-s"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/root/engine.args")],
+      spelling: v2.extdeps.languages.bash_build.BracketBare
     ),
     golden: "[ '-s' '/root/engine.args' ]\n"
   )
 }
 
 test fn the_two_bracket_spellings_differ_only_in_the_brackets() -> Bool {
-  let words = [bash_build_word_lit(text: "-s"), bash_build_word_lit(text: "/root/engine.args")]
-  match bash_emit_stmts(statements: [bash_build_test_bracket(words: words, spelling: BracketQuoted)], set_e: false) {
-    Accepted { value: quoted, diagnostics: _ } =>
-      match bash_emit_stmts(statements: [bash_build_test_bracket(words: words, spelling: BracketBare)], set_e: false) {
-        Accepted { value: bare, diagnostics: _ } =>
+  let words = [v2.extdeps.languages.bash_build.bash_build_word_lit(text: "-s"), v2.extdeps.languages.bash_build.bash_build_word_lit(text: "/root/engine.args")]
+  match v2.workflow.bash_emit.bash_emit_stmts(statements: [v2.extdeps.languages.bash_build.bash_build_test_bracket(words: words, spelling: v2.extdeps.languages.bash_build.BracketQuoted)], set_e: false) {
+    v2.std.diagnostic.Accepted { value: quoted, diagnostics: _ } =>
+      match v2.workflow.bash_emit.bash_emit_stmts(statements: [v2.extdeps.languages.bash_build.bash_build_test_bracket(words: words, spelling: v2.extdeps.languages.bash_build.BracketBare)], set_e: false) {
+        v2.std.diagnostic.Accepted { value: bare, diagnostics: _ } =>
           quoted != bare
             && string_contains(s: quoted, pattern: "'-s' '/root/engine.args'")
             && string_contains(s: bare, pattern: "'-s' '/root/engine.args'")
-        Rejected { diagnostics: _ } => false
+        v2.std.diagnostic.Rejected { diagnostics: _ } => false
       }
-    Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
   }
 }

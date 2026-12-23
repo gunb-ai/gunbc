@@ -1,95 +1,74 @@
 module v2.test.claim.self_host.ref_transport_coverage
 
-import std.content_hash { Fnv1a64, Fnv1a64Structural }
-import v2.compiler.self_host.compiler_closure_emit_driver {
-  ClosureEmitPopulationAdmitted,
-  ClosureEmitPopulationRefused,
-  closure_emit_population_admission
-}
-import v2.compiler.source_authority {
-  SourceRootCoverage,
-  DiscoveredSourceRefsDigestFromList,
-  SourceRef,
-  SourceRootCoverageComplete,
-  SourceRootManifestAbsent,
-  SourceRootManifestElided,
-  SourceRootProvenanceCoverageReceipt,
-  SourceRootRowsMissing,
-  source_root_coverage_is_complete,
-  source_root_ref_transport_coverage_admits
-}
-import v2.std.cross_tree.import_model { V2Tree }
-import v2.std.node { Symbol }
-import v2.std.text { String }
 
-fn probe_ref(path: String) -> SourceRef {
-  SourceRef {
+fn probe_ref(path: String) -> v2.compiler.source_authority.SourceRef {
+  v2.compiler.source_authority.SourceRef {
     path: path,
-    source_root: V2Tree,
-    content_hash: Fnv1a64(Fnv1a64Structural { digest: "0000000000000000" })
+    source_root: v2.std.cross_tree.import_model.V2Tree,
+    content_hash: std.content_hash.Fnv1a64(std.content_hash.Fnv1a64Structural { digest: "0000000000000000" })
   }
 }
 
-data probe_refs: List<SourceRef> = [
+data probe_refs: List<v2.compiler.source_authority.SourceRef> = [
   probe_ref(path: "src/v2/pilot/probe_a.dag"),
   probe_ref(path: "src/v2/pilot/probe_b.dag")
 ]
 
-data wrong_population_digest: Fnv1a64Structural = Fnv1a64Structural {
+data wrong_population_digest: std.content_hash.Fnv1a64Structural = std.content_hash.Fnv1a64Structural {
   digest: "ffffffffffffffff"
 }
 
-fn probe_receipt(coverage: SourceRootCoverage) -> SourceRootProvenanceCoverageReceipt {
-  SourceRootProvenanceCoverageReceipt {
+fn probe_receipt(coverage: v2.compiler.source_authority.SourceRootCoverage) -> v2.compiler.source_authority.SourceRootProvenanceCoverageReceipt {
+  v2.compiler.source_authority.SourceRootProvenanceCoverageReceipt {
     ingest_read_count: 2,
     produced_row_count: 2,
-    discovered_source_refs_digest: DiscoveredSourceRefsDigestFromList {
+    discovered_source_refs_digest: v2.compiler.source_authority.DiscoveredSourceRefsDigestFromList {
       digest: wrong_population_digest
     },
     coverage: coverage
   }
 }
 
-fn probe_refusal_reason(coverage: SourceRootCoverage) -> Symbol {
-  match closure_emit_population_admission(
+fn probe_refusal_reason(coverage: v2.compiler.source_authority.SourceRootCoverage) -> v2.std.node.Symbol {
+  match v2.compiler.self_host.compiler_closure_emit_driver.closure_emit_population_admission(
     refs: probe_refs,
     receipt: probe_receipt(coverage: coverage)
   ) {
-    ClosureEmitPopulationRefused { reason: reason } => reason
-    ClosureEmitPopulationAdmitted { ingest: _ } => ^probe_admitted_unexpectedly
+    v2.compiler.self_host.compiler_closure_emit_driver.ClosureEmitPopulationRefused { reason: reason } => reason
+    v2.compiler.self_host.compiler_closure_emit_driver.ClosureEmitPopulationAdmitted { ingest: _ } => ^probe_admitted_unexpectedly
   }
 }
 
 test fn elided_inline_carrier_no_longer_refuses_a_ref_carrier_consumer() -> Bool {
-  probe_refusal_reason(coverage: SourceRootManifestElided { read_count: 107, cap: 64 })
+  probe_refusal_reason(coverage: v2.compiler.source_authority.SourceRootManifestElided { read_count: 107, cap: 64 })
     == ^closure_emit_driver_population_digest_mismatch
 }
 
 test fn complete_coverage_still_walks_past_coverage() -> Bool {
-  probe_refusal_reason(coverage: SourceRootCoverageComplete)
+  probe_refusal_reason(coverage: v2.compiler.source_authority.SourceRootCoverageComplete)
     == ^closure_emit_driver_population_digest_mismatch
 }
 
 test fn rows_missing_still_refuses_at_coverage() -> Bool {
   probe_refusal_reason(
-    coverage: SourceRootRowsMissing { read_count: 2, produced_row_count: 1 }
+    coverage: v2.compiler.source_authority.SourceRootRowsMissing { read_count: 2, produced_row_count: 1 }
   ) == ^closure_emit_driver_coverage_incomplete
 }
 
 test fn absent_manifest_still_refuses_at_coverage() -> Bool {
-  probe_refusal_reason(coverage: SourceRootManifestAbsent)
+  probe_refusal_reason(coverage: v2.compiler.source_authority.SourceRootManifestAbsent)
     == ^closure_emit_driver_coverage_incomplete
 }
 
 test fn the_two_coverage_questions_differ_on_exactly_the_elided_variant() -> Bool {
-  let elided = SourceRootManifestElided { read_count: 107, cap: 64 }
-  let rows_missing = SourceRootRowsMissing { read_count: 2, produced_row_count: 1 }
-  source_root_ref_transport_coverage_admits(coverage: elided)
-    && !source_root_coverage_is_complete(coverage: elided)
-    && (source_root_ref_transport_coverage_admits(coverage: SourceRootCoverageComplete)
-        == source_root_coverage_is_complete(coverage: SourceRootCoverageComplete))
-    && (source_root_ref_transport_coverage_admits(coverage: rows_missing)
-        == source_root_coverage_is_complete(coverage: rows_missing))
-    && (source_root_ref_transport_coverage_admits(coverage: SourceRootManifestAbsent)
-        == source_root_coverage_is_complete(coverage: SourceRootManifestAbsent))
+  let elided = v2.compiler.source_authority.SourceRootManifestElided { read_count: 107, cap: 64 }
+  let rows_missing = v2.compiler.source_authority.SourceRootRowsMissing { read_count: 2, produced_row_count: 1 }
+  v2.compiler.source_authority.source_root_ref_transport_coverage_admits(coverage: elided)
+    && !v2.compiler.source_authority.source_root_coverage_is_complete(coverage: elided)
+    && (v2.compiler.source_authority.source_root_ref_transport_coverage_admits(coverage: v2.compiler.source_authority.SourceRootCoverageComplete)
+        == v2.compiler.source_authority.source_root_coverage_is_complete(coverage: v2.compiler.source_authority.SourceRootCoverageComplete))
+    && (v2.compiler.source_authority.source_root_ref_transport_coverage_admits(coverage: rows_missing)
+        == v2.compiler.source_authority.source_root_coverage_is_complete(coverage: rows_missing))
+    && (v2.compiler.source_authority.source_root_ref_transport_coverage_admits(coverage: v2.compiler.source_authority.SourceRootManifestAbsent)
+        == v2.compiler.source_authority.source_root_coverage_is_complete(coverage: v2.compiler.source_authority.SourceRootManifestAbsent))
 }

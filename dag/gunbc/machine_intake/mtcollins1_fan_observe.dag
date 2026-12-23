@@ -1,20 +1,7 @@
 module gunbc.machine_intake.mtcollins1_fan_observe
 
-import extdeps.shell
-import std.algebra { string_contains, trim }
-import std.types { NonEmptyStr, String }
-import std.measure { ObservationRoundCount, Second, observation_round_count, observation_round_count_value, second, second_count }
-import std.process { ExitFailure, ExitSuccess, ProcessExit, exit_failure }
-import std.optional { Present, Absent }
-import extdeps.filesystem.filesystem_io { Filesystem, filesystem_read_outcome, FilesystemReadSucceeded, FilesystemReadRefused }
-import gunbc.host.managed_host { managed_host_binding_for }
-import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1 }
-import gunbc.machine_intake.fan_observe {
-  FanObserveAdmitted, FanObserveRefused, FanObservePolicy,
-  fan_boot_phase_refused_prefix, fan_observe_admission, fan_observe_boot_phase_with, fan_observe_refusal_text, fan_observe_with,
-}
 
-data mtcollins1_fan_credential_path_env: NonEmptyStr = "GUNBC_MTCOLLINS1_BMC_CREDENTIAL_FILE" as NonEmptyStr
+data mtcollins1_fan_credential_path_env: std.types.NonEmptyStr = "GUNBC_MTCOLLINS1_BMC_CREDENTIAL_FILE" as std.types.NonEmptyStr
 
 data mtcollins1_fan_observation_receipt_path: String = "target/mtcollins1-fan-observation.txt"
 
@@ -29,32 +16,32 @@ type MtCollins1FanCredentialFetchStatus
   | FetchRefused
   | FetchStatusUnobserved
 
-fn mtcollins1_fan_credential_fetch_status(credential_path: NonEmptyStr) -> MtCollins1FanCredentialFetchStatus {
-  let r = Filesystem.Read(path: concat(credential_path as String, mtcollins1_fan_credential_fetch_status_suffix))
-  match filesystem_read_outcome(content: r.content, success: r.success, error: r.error) {
-    FilesystemReadRefused { error: _ } => FetchStatusUnobserved
-    FilesystemReadSucceeded { content } => if content == "ok" { FetchOk } else { FetchRefused }
+fn mtcollins1_fan_credential_fetch_status(credential_path: std.types.NonEmptyStr) -> MtCollins1FanCredentialFetchStatus {
+  let r = extdeps.filesystem.filesystem_io.Filesystem.Read(path: concat(credential_path as String, mtcollins1_fan_credential_fetch_status_suffix))
+  match extdeps.filesystem.filesystem_io.filesystem_read_outcome(content: r.content, success: r.success, error: r.error) {
+    extdeps.filesystem.filesystem_io.FilesystemReadRefused { error: _ } => FetchStatusUnobserved
+    extdeps.filesystem.filesystem_io.FilesystemReadSucceeded { content } => if content == "ok" { FetchOk } else { FetchRefused }
   }
 }
 
-data mtcollins1_fan_observation_rounds: ObservationRoundCount = observation_round_count(count: 6)
-data mtcollins1_fan_observation_interval: Second = second(count: 10)
+data mtcollins1_fan_observation_rounds: std.measure.ObservationRoundCount = std.measure.observation_round_count(count: 6)
+data mtcollins1_fan_observation_interval: std.measure.Second = std.measure.second(count: 10)
 
-fn mtcollins1_fan_observe_probe_bound() -> Second {
-  second(count: (observation_round_count_value(c: mtcollins1_fan_observation_rounds) as Int) * (second_count(s: mtcollins1_fan_observation_interval) as Int))
+fn mtcollins1_fan_observe_probe_bound() -> std.measure.Second {
+  std.measure.second(count: (std.measure.observation_round_count_value(c: mtcollins1_fan_observation_rounds) as Int) * (std.measure.second_count(s: mtcollins1_fan_observation_interval) as Int))
 }
 
-data mtcollins1_fan_transition_window: Second = second(count: 60)
+data mtcollins1_fan_transition_window: std.measure.Second = std.measure.second(count: 60)
 
 type MtCollins1FanCredentialPath
-  = FanCredentialPathReady { path: NonEmptyStr }
+  = FanCredentialPathReady { path: std.types.NonEmptyStr }
   | FanCredentialPathUnset
   | FanCredentialPathEmpty
 
 fn mtcollins1_fan_credential_path() -> MtCollins1FanCredentialPath {
-  match shell.Env.Get(name: mtcollins1_fan_credential_path_env).value {
-    Absent => FanCredentialPathUnset
-    Present { value: raw } => classify_fan_credential_path(raw: trim(s: raw))
+  match extdeps.shell.shell.Env.Get(name: mtcollins1_fan_credential_path_env).value {
+    std.optional.Absent => FanCredentialPathUnset
+    std.optional.Present { value: raw } => classify_fan_credential_path(raw: std.algebra.trim(s: raw))
   }
 }
 
@@ -62,69 +49,69 @@ fn classify_fan_credential_path(raw: String) -> MtCollins1FanCredentialPath {
   if raw == "" {
     FanCredentialPathEmpty
   } else {
-    FanCredentialPathReady { path: raw as NonEmptyStr }
+    FanCredentialPathReady { path: raw as std.types.NonEmptyStr }
   }
 }
 
-data mtcollins1_fan_observe_policy: FanObservePolicy = FanObservePolicy {
+data mtcollins1_fan_observe_policy: gunbc.machine_intake.fan_observe.FanObservePolicy = gunbc.machine_intake.fan_observe.FanObservePolicy {
   rounds: mtcollins1_fan_observation_rounds,
   interval: mtcollins1_fan_observation_interval,
   transition_window: mtcollins1_fan_transition_window,
   receipt_path: mtcollins1_fan_observation_receipt_path,
 }
 
-fn mtcollins1_fan_observe_wet() -> ProcessExit
+fn mtcollins1_fan_observe_wet() -> std.process.ProcessExit
 {
-  match fan_observe_admission(lookup: managed_host_binding_for(host: operator_host_mtcollins1 as NonEmptyStr)) {
-    FanObserveRefused { cause: c } => exit_failure(reason: concat("mtcollins1 fan observation: ", fan_observe_refusal_text(cause: c) as String))
-    FanObserveAdmitted { host: admitted } =>
+  match gunbc.machine_intake.fan_observe.fan_observe_admission(lookup: gunbc.host.managed_host.managed_host_binding_for(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as std.types.NonEmptyStr)) {
+    gunbc.machine_intake.fan_observe.FanObserveRefused { cause: c } => std.process.exit_failure(reason: concat("mtcollins1 fan observation: ", gunbc.machine_intake.fan_observe.fan_observe_refusal_text(cause: c) as String))
+    gunbc.machine_intake.fan_observe.FanObserveAdmitted { host: admitted } =>
       match mtcollins1_fan_credential_path() {
         FanCredentialPathUnset =>
-          exit_failure(reason: join(["mtcollins1 fan observation: no ", mtcollins1_fan_credential_path_env as String, " in the environment, so this run materialized no controller credential; contacting NO host"], ""))
+          std.process.exit_failure(reason: join(["mtcollins1 fan observation: no ", mtcollins1_fan_credential_path_env as String, " in the environment, so this run materialized no controller credential; contacting NO host"], ""))
         FanCredentialPathEmpty =>
-          exit_failure(reason: join(["mtcollins1 fan observation: ", mtcollins1_fan_credential_path_env as String, " is set but empty, which is not a path - the prelude ran and materialized nothing; contacting NO host"], ""))
+          std.process.exit_failure(reason: join(["mtcollins1 fan observation: ", mtcollins1_fan_credential_path_env as String, " is set but empty, which is not a path - the prelude ran and materialized nothing; contacting NO host"], ""))
         FanCredentialPathReady { path: password_file } =>
-          fan_observe_with(host: admitted, password_file: password_file, policy: mtcollins1_fan_observe_policy)
+          gunbc.machine_intake.fan_observe.fan_observe_with(host: admitted, password_file: password_file, policy: mtcollins1_fan_observe_policy)
       }
   }
 }
 
-fn mtcollins1_fan_observe_boot_phase_receipt(content: String) -> ProcessExit {
-  let written = Filesystem.Write(path: mtcollins1_fan_observation_receipt_path, content: content)
+fn mtcollins1_fan_observe_boot_phase_receipt(content: String) -> std.process.ProcessExit {
+  let written = extdeps.filesystem.filesystem_io.Filesystem.Write(path: mtcollins1_fan_observation_receipt_path, content: content)
   if written.success {
-    ExitSuccess
+    std.process.ExitSuccess
   } else {
-    exit_failure(reason: concat("mtcollins1 fan observation boot phase: receipt could not be written: ", written.error))
+    std.process.exit_failure(reason: concat("mtcollins1 fan observation boot phase: receipt could not be written: ", written.error))
   }
 }
 
-fn mtcollins1_fan_observe_boot_phase_wet() -> ProcessExit
+fn mtcollins1_fan_observe_boot_phase_wet() -> std.process.ProcessExit
 {
-  match fan_observe_admission(lookup: managed_host_binding_for(host: operator_host_mtcollins1 as NonEmptyStr)) {
-    FanObserveRefused { cause: c } =>
+  match gunbc.machine_intake.fan_observe.fan_observe_admission(lookup: gunbc.host.managed_host.managed_host_binding_for(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1 as std.types.NonEmptyStr)) {
+    gunbc.machine_intake.fan_observe.FanObserveRefused { cause: c } =>
       mtcollins1_fan_observe_boot_phase_receipt(
-          content: join([fan_boot_phase_refused_prefix, " admission=", fan_observe_refusal_text(cause: c) as String], ""),
+          content: join([gunbc.machine_intake.fan_observe.fan_boot_phase_refused_prefix, " admission=", gunbc.machine_intake.fan_observe.fan_observe_refusal_text(cause: c) as String], ""),
         )
-    FanObserveAdmitted { host: admitted } =>
+    gunbc.machine_intake.fan_observe.FanObserveAdmitted { host: admitted } =>
       match mtcollins1_fan_credential_path() {
         FanCredentialPathUnset =>
           mtcollins1_fan_observe_boot_phase_receipt(
-              content: join([fan_boot_phase_refused_prefix, " credential=unset env=", mtcollins1_fan_credential_path_env as String], ""),
+              content: join([gunbc.machine_intake.fan_observe.fan_boot_phase_refused_prefix, " credential=unset env=", mtcollins1_fan_credential_path_env as String], ""),
             )
         FanCredentialPathEmpty =>
           mtcollins1_fan_observe_boot_phase_receipt(
-              content: join([fan_boot_phase_refused_prefix, " credential=empty env=", mtcollins1_fan_credential_path_env as String], ""),
+              content: join([gunbc.machine_intake.fan_observe.fan_boot_phase_refused_prefix, " credential=empty env=", mtcollins1_fan_credential_path_env as String], ""),
             )
         FanCredentialPathReady { path: password_file } =>
           match mtcollins1_fan_credential_fetch_status(credential_path: password_file) {
             FetchRefused =>
               mtcollins1_fan_observe_boot_phase_receipt(
-                content: join([fan_boot_phase_refused_prefix, " credential=fetch-failed env=", mtcollins1_fan_credential_path_env as String], ""),
+                content: join([gunbc.machine_intake.fan_observe.fan_boot_phase_refused_prefix, " credential=fetch-failed env=", mtcollins1_fan_credential_path_env as String], ""),
               )
             FetchOk =>
-              fan_observe_boot_phase_with(host: admitted, password_file: password_file, policy: mtcollins1_fan_observe_policy)
+              gunbc.machine_intake.fan_observe.fan_observe_boot_phase_with(host: admitted, password_file: password_file, policy: mtcollins1_fan_observe_policy)
             FetchStatusUnobserved =>
-              fan_observe_boot_phase_with(host: admitted, password_file: password_file, policy: mtcollins1_fan_observe_policy)
+              gunbc.machine_intake.fan_observe.fan_observe_boot_phase_with(host: admitted, password_file: password_file, policy: mtcollins1_fan_observe_policy)
           }
       }
   }

@@ -1,114 +1,51 @@
 module test.claim.host.anchored_host_transport_witness
 
-import std.types { Bool, List, String, NonEmptyStr }
-import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import std.decl_ref { decl_ref, declaration_ref_eq }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_known_hosts_anchor { ProbeLeg,SshTargetResolved, SshTargetRefused }
-import gunbc.fleet.fleet_ssh_locus { fleet_locus_ssh_target }
-import gunbc.fleet.fleet_host_identity { operator_host_srv2, operator_host_mtcollins1 }
-import gunbc.fleet.fleet_ssh_access { mtcollins1_ssh_host_key_secret }
-import gunbc.fleet.fleet_host_key_enrollment { KnownHostKeyRow, ScannedFirstContact, ProvisionedInstall, host_key_provenance_label, known_hosts_line, known_host_row_field, fleet_name_at_ssh_port }
-import gunbc.host.host_effect { HostEffectTransport, LocalShell, FleetSsh }
-import gunbc.host.host_operation_exec { HostOperationOutcome, HostOperationObserved }
-import gunbc.provisioning.network_install_receipt { ClientClassUnread, NetworkInstallReceipt, network_install_receipt, current_install_for_host_established, current_install_unestablished }
-import test.claim.provisioning.network_install_receipt_witness { all_fetches, client, good, installed_host, other_client, readings, subject }
-import extdeps.network.mac { Eui48Address }
-import gunbc.host.anchored_host_transport {
-  AnchoredBindingBound,
-  AnchoredBindingNotTheAnchoredHost,
-  AnchoredBindingAnchorNotForRow,
-  AnchoredBindingAnchorAbsent,
-  AnchoredBindingPresentedKeyMismatch,
-  AnchoredBindingPinFromAnotherBoot,
-  AnchoredBindingPinNotInstallRecord,
-  AnchoredBindingInstallNotAttested,
-  AnchoredBindingInstallSuperseded,
-  AnchoredBindingCurrentInstallUnestablished,
-  AnchoredBindingRefused,
-  mtcollins1_anchored_host_row,
-  anchored_host_row_for,
-  anchored_host_trusted_row,
-  anchored_host_transport_of,
-  anchored_host_transport_against,
-  anchored_host_transport_per_boot,
-  anchored_host_binding_on_pinned_boot,
-  anchored_host_transport_provisioned,
-  anchored_host_binding_refusal_reason,
-  anchored_host_key_scan_effect,
-  anchored_host_key_readback_go_step,
-  anchored_host_key_scan_argv_text,
-  anchored_host_pattern_citation,
-  anchored_host_token_source_citation,
-  anchored_host_transport_frontier_rows,
-  mtcollins1_host_key_anchor,
-  mtcollins1_host_key_read_obligation,
-}
-import gunbc.host.per_boot_console_pin { AnchoredHostRow, PerBootHostPin, checked_host_key, per_boot_pin_from_checked_key }
-import gunbc.host.mtcollins1_ssh_host_key_mint { mtcollins1_host_key_mint_receipt_path }
-import gunbc.host.fleet_keypair_mint { mtcollins1_host_keypair_mint_subject }
-import extdeps.dns.domain_name { DnsLabel }
-import std.roster_frontier { FrontierRow, frontier_rows_well_formed }
-import extdeps.filesystem.filesystem_io
-import std.human_intervention { FleetOnce }
-import gunbc.auth.privileged_effect_registry {
-  privileged_effect_registry, PrivilegedEffectSite, RealizedFederatedGrant, site_verdict, SiteVerdict,
-  Conforms, DivergesWithReason, Diverges, SiteNotDecidable, mtcollins1_host_key_mint_effect,
-}
-import gunbc.auth.authorization_pattern_selection { HumanSurfaceOnly, PatternSelected, FederatedScopedGrant }
-import gunbc.auth.access_token_source { selected_access_token_source }
-import test.claim.typed_remote_file_write_fleet_ssh_fixture {
-  fleet_ssh_execution_context_hermetic_witness_fixture,
-  fixture_public_key,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
-fn fleet_transport_to(host: HostIdentity) -> HostEffectTransport? admit_callers: [
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "per_boot_bound"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "per_boot_binding"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_wrong_presented_key_refuses_the_transport"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_unanchored_host_refuses_the_transport"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "no_anchor_refuses_the_transport"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "matching_presented_key_binds_the_anchored_host"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_transport_to_another_machine_never_binds_the_anchored_host"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_empty_presented_line_never_binds"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_anchor_for_another_machine_refuses_the_row"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "anchored_pin_and_current_install_record_bind_the_host"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_reinstall_without_re_enrolment_refuses_the_old_pin"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_wrong_key_refuses_a_provisioned_pin"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_unattested_install_never_binds_a_provisioned_pin"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_pin_from_another_record_never_vouches_an_installed_contact"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_transport_to_another_machine_never_binds_a_provisioned_pin"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_install_record_of_another_machine_never_vouches_a_provisioned_pin"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_current_install_carrier_for_another_host_never_binds"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_unestablished_current_install_never_binds_a_provisioned_pin"),
+fn fleet_transport_to(host: product.host_identity.HostIdentity) -> gunbc.host.host_effect.HostEffectTransport? admit_callers: [
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "per_boot_bound"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "per_boot_binding"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_wrong_presented_key_refuses_the_transport"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_unanchored_host_refuses_the_transport"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "no_anchor_refuses_the_transport"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "matching_presented_key_binds_the_anchored_host"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_transport_to_another_machine_never_binds_the_anchored_host"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_empty_presented_line_never_binds"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_anchor_for_another_machine_refuses_the_row"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "anchored_pin_and_current_install_record_bind_the_host"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_reinstall_without_re_enrolment_refuses_the_old_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_wrong_key_refuses_a_provisioned_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_unattested_install_never_binds_a_provisioned_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_pin_from_another_record_never_vouches_an_installed_contact"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_transport_to_another_machine_never_binds_a_provisioned_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_install_record_of_another_machine_never_vouches_a_provisioned_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_current_install_carrier_for_another_host_never_binds"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_unestablished_current_install_never_binds_a_provisioned_pin"),
 ] {
-  match fleet_ssh_execution_context_hermetic_witness_fixture() {
-    Absent => none
-    Present { value: ctx } =>
-      match fleet_locus_ssh_target(host: host) {
-        SshTargetRefused { endpoint: _, refusal: _ } => none
-        SshTargetResolved { target: t } => Present { value: FleetSsh {kind: ProbeLeg, target: t, context: ctx } }
+  match test.claim.typed_remote_file_write_fleet_ssh_fixture.fleet_ssh_execution_context_hermetic_witness_fixture() {
+    std.optional.Absent => none
+    std.optional.Present { value: ctx } =>
+      match gunbc.fleet.fleet_ssh_locus.fleet_locus_ssh_target(host: host) {
+        gunbc.fleet.fleet_known_hosts_anchor.SshTargetRefused { endpoint: _, refusal: _ } => none
+        gunbc.fleet.fleet_known_hosts_anchor.SshTargetResolved { target: t } => std.optional.Present { value: gunbc.host.host_effect.FleetSsh {kind: gunbc.fleet.fleet_known_hosts_anchor.ProbeLeg, target: t, context: ctx } }
       }
   }
 }
 
-fn anchored_fixture_row() -> AnchoredHostRow {
-  let base = mtcollins1_anchored_host_row
-  let anchor = anchored_host_trusted_row(
+fn anchored_fixture_row() -> gunbc.host.per_boot_console_pin.AnchoredHostRow {
+  let base = gunbc.host.anchored_host_transport.mtcollins1_anchored_host_row
+  let anchor = gunbc.host.anchored_host_transport.anchored_host_trusted_row(
     host: base.host,
     address: base.address,
     host_key_secret: base.host_key_secret,
     read_obligation: base.read_obligation,
-    public_key_base64: fixture_public_key.material as String,
+    public_key_base64: test.claim.typed_remote_file_write_fleet_ssh_fixture.fixture_public_key.material as String,
     sha256_fingerprint: "SHA256:HERMETICWITNESSFIXTUREFINGERPRINT0",
   )
-  AnchoredHostRow {
+  gunbc.host.per_boot_console_pin.AnchoredHostRow {
     host: base.host,
-    anchor: Present { value: anchor },
+    anchor: std.optional.Present { value: anchor },
     read_obligation: base.read_obligation,
     host_key_secret: base.host_key_secret,
     address: base.address,
@@ -119,119 +56,119 @@ data wrong_public_key_base64: String = "AAAAC3NzaC1lZDI1NTE5AAAAIADIFFERENTDIFFE
 
 test fn a_wrong_presented_key_refuses_the_transport() -> Bool {
   let row = anchored_fixture_row()
-  match fleet_transport_to(host: operator_host_mtcollins1) {
-    Absent => false
-    Present { value: t } =>
-      match anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: t, presented_key_line: join([known_host_row_field(k: the_present_anchor(row: row)), " ssh-ed25519 ", wrong_public_key_base64], "")) {
-        AnchoredBindingBound { bound: _, anchor: _ } => false
-        AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
-        AnchoredBindingPresentedKeyMismatch { expected_line: expected, observed_line: observed } =>
+  match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
+      match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: t, presented_key_line: join([gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: the_present_anchor(row: row)), " ssh-ed25519 ", wrong_public_key_base64], "")) {
+        gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: expected, observed_line: observed } =>
           expected != observed
-          && string_contains(s: observed, pattern: wrong_public_key_base64)
-          && !string_contains(s: observed, pattern: fixture_public_key.material as String)
-        AnchoredBindingAnchorNotForRow { cause: _ } => false
-    AnchoredBindingAnchorAbsent { cause: _ } => false
-        AnchoredBindingNotTheAnchoredHost { cause: _ } => false
-        AnchoredBindingRefused { cause: _ } => false
-        AnchoredBindingPinNotInstallRecord { cause: _ } => false
-        AnchoredBindingInstallNotAttested { why: _ } => false
-        AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
-        AnchoredBindingCurrentInstallUnestablished { why: _ } => false
+          && std.algebra.string_contains(s: observed, pattern: wrong_public_key_base64)
+          && !std.algebra.string_contains(s: observed, pattern: test.claim.typed_remote_file_write_fleet_ssh_fixture.fixture_public_key.material as String)
+        gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingAnchorAbsent { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPinNotInstallRecord { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingInstallNotAttested { why: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: _ } => false
       }
   }
 }
 
-fn the_present_anchor(row: AnchoredHostRow) -> KnownHostKeyRow admit_callers: [
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "per_boot_bound"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_per_boot_pin_carries_its_own_provenance_arm"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "per_boot_binding"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_wrong_presented_key_refuses_the_transport"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "no_anchor_refuses_the_transport"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "matching_presented_key_binds_the_anchored_host"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_transport_to_another_machine_never_binds_the_anchored_host"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_local_shell_refuses_before_any_key_is_read"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_empty_presented_line_never_binds"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_anchor_for_another_machine_refuses_the_row"),
+fn the_present_anchor(row: gunbc.host.per_boot_console_pin.AnchoredHostRow) -> gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow admit_callers: [
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "per_boot_bound"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_per_boot_pin_carries_its_own_provenance_arm"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "per_boot_binding"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_wrong_presented_key_refuses_the_transport"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "no_anchor_refuses_the_transport"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "matching_presented_key_binds_the_anchored_host"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_transport_to_another_machine_never_binds_the_anchored_host"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_local_shell_refuses_before_any_key_is_read"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_empty_presented_line_never_binds"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_anchor_for_another_machine_refuses_the_row"),
 ] {
   match row.anchor {
-    Present { value: anchor } => anchor
-    Absent => mtcollins1_placeholder_anchor
+    std.optional.Present { value: anchor } => anchor
+    std.optional.Absent => mtcollins1_placeholder_anchor
   }
 }
 
-data mtcollins1_placeholder_anchor: KnownHostKeyRow = KnownHostKeyRow {
-  host: operator_host_mtcollins1,
-  address: mtcollins1_anchored_host_row.address,
+data mtcollins1_placeholder_anchor: gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow = gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
+  host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1,
+  address: gunbc.host.anchored_host_transport.mtcollins1_anchored_host_row.address,
   key_type: "ssh-ed25519",
   public_key_base64: "AAAAC3NzaC1lZDI1NTE5AAAAIPLACEHOLDERPLACEHOLDERPLACEHOLDER0",
   sha256_fingerprint: "SHA256:PLACEHOLDERPLACEHOLDERPLACEHOLDER0",
-  provenance: ScannedFirstContact { scanned_from: "never used: placeholder for a comparison the fixture never runs" as NonEmptyStr },
+  provenance: gunbc.fleet.fleet_host_key_enrollment.ScannedFirstContact { scanned_from: "never used: placeholder for a comparison the fixture never runs" as std.types.NonEmptyStr },
 }
 
 test fn an_empty_presented_line_never_binds() -> Bool {
   let row = anchored_fixture_row()
-  match fleet_transport_to(host: operator_host_mtcollins1) {
-    Absent => false
-    Present { value: t } =>
-      match anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: t, presented_key_line: "") {
-        AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: observed } => observed == ""
-        AnchoredBindingBound { bound: _, anchor: _ } => false
-        AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
-        AnchoredBindingAnchorNotForRow { cause: _ } => false
-    AnchoredBindingAnchorAbsent { cause: _ } => false
-        AnchoredBindingNotTheAnchoredHost { cause: _ } => false
-        AnchoredBindingRefused { cause: _ } => false
-        AnchoredBindingPinNotInstallRecord { cause: _ } => false
-        AnchoredBindingInstallNotAttested { why: _ } => false
-        AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
-        AnchoredBindingCurrentInstallUnestablished { why: _ } => false
+  match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
+      match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: t, presented_key_line: "") {
+        gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: observed } => observed == ""
+        gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingAnchorAbsent { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPinNotInstallRecord { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingInstallNotAttested { why: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: _ } => false
       }
   }
 }
 
 test fn an_unanchored_host_refuses_the_transport() -> Bool {
-  match fleet_transport_to(host: operator_host_srv2) {
-    Absent => false
-    Present { value: t } =>
-      match anchored_host_transport_of(transport: t, presented_key_line: "mtcollins1 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITOTALGARBAGEKEY0") {
-        AnchoredBindingRefused { cause: cause } => string_contains(s: cause, pattern: "not the endpoint of any managed host")
-        AnchoredBindingBound { bound: _, anchor: _ } => false
-        AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
-        AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
-        AnchoredBindingAnchorNotForRow { cause: _ } => false
-    AnchoredBindingAnchorAbsent { cause: _ } => false
-        AnchoredBindingPinNotInstallRecord { cause: _ } => false
-        AnchoredBindingInstallNotAttested { why: _ } => false
-        AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
-        AnchoredBindingCurrentInstallUnestablished { why: _ } => false
-        AnchoredBindingNotTheAnchoredHost { cause: _ } => false
+  match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
+      match gunbc.host.anchored_host_transport.anchored_host_transport_of(transport: t, presented_key_line: "mtcollins1 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITOTALGARBAGEKEY0") {
+        gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: cause } => std.algebra.string_contains(s: cause, pattern: "not the endpoint of any managed host")
+        gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingAnchorAbsent { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPinNotInstallRecord { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingInstallNotAttested { why: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: _ } => false
       }
   }
 }
 
 test fn no_anchor_refuses_the_transport() -> Bool {
-  match anchored_host_row_for(host: operator_host_mtcollins1) {
-    Absent => false
-    Present { value: row } => match row.anchor {
-      Present { value: _ } => false
-      Absent =>
-        match fleet_transport_to(host: operator_host_mtcollins1) {
-          Absent => false
-          Present { value: t } =>
-            match anchored_host_transport_of(transport: t, presented_key_line: known_hosts_line(k: the_present_anchor(row: anchored_fixture_row()))) {
-              AnchoredBindingAnchorAbsent { cause: cause } =>
-                string_contains(s: cause, pattern: "Read obligation")
-                && string_contains(s: cause, pattern: "mtcollins1-ssh-host-key")
-              AnchoredBindingAnchorNotForRow { cause: _ } => false
-              AnchoredBindingBound { bound: _, anchor: _ } => false
-              AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
-              AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
-              AnchoredBindingNotTheAnchoredHost { cause: _ } => false
-              AnchoredBindingRefused { cause: _ } => false
-              AnchoredBindingPinNotInstallRecord { cause: _ } => false
-              AnchoredBindingInstallNotAttested { why: _ } => false
-              AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
-              AnchoredBindingCurrentInstallUnestablished { why: _ } => false
+  match gunbc.host.anchored_host_transport.anchored_host_row_for(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+    std.optional.Absent => false
+    std.optional.Present { value: row } => match row.anchor {
+      std.optional.Present { value: _ } => false
+      std.optional.Absent =>
+        match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+          std.optional.Absent => false
+          std.optional.Present { value: t } =>
+            match gunbc.host.anchored_host_transport.anchored_host_transport_of(transport: t, presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: the_present_anchor(row: anchored_fixture_row()))) {
+              gunbc.host.anchored_host_transport.AnchoredBindingAnchorAbsent { cause: cause } =>
+                std.algebra.string_contains(s: cause, pattern: "Read obligation")
+                && std.algebra.string_contains(s: cause, pattern: "mtcollins1-ssh-host-key")
+              gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: _ } => false
+              gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => false
+              gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
+              gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
+              gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: _ } => false
+              gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: _ } => false
+              gunbc.host.anchored_host_transport.AnchoredBindingPinNotInstallRecord { cause: _ } => false
+              gunbc.host.anchored_host_transport.AnchoredBindingInstallNotAttested { why: _ } => false
+              gunbc.host.anchored_host_transport.AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
+              gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: _ } => false
             }
         }
     }
@@ -240,91 +177,91 @@ test fn no_anchor_refuses_the_transport() -> Bool {
 
 test fn matching_presented_key_binds_the_anchored_host() -> Bool {
   let row = anchored_fixture_row()
-  match fleet_transport_to(host: operator_host_mtcollins1) {
-    Absent => false
-    Present { value: t } =>
-      let outcome = anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: t, presented_key_line: known_hosts_line(k: the_present_anchor(row: row)))
+  match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
+      let outcome = gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: t, presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: the_present_anchor(row: row)))
       match outcome {
-        AnchoredBindingBound { bound: _, anchor: _ } => anchored_host_binding_refusal_reason(b: outcome) == "bound; not a refusal"
-        AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
-        AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
-        AnchoredBindingAnchorNotForRow { cause: _ } => false
-    AnchoredBindingAnchorAbsent { cause: _ } => false
-        AnchoredBindingNotTheAnchoredHost { cause: _ } => false
-        AnchoredBindingRefused { cause: _ } => false
-        AnchoredBindingPinNotInstallRecord { cause: _ } => false
-        AnchoredBindingInstallNotAttested { why: _ } => false
-        AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
-        AnchoredBindingCurrentInstallUnestablished { why: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => gunbc.host.anchored_host_transport.anchored_host_binding_refusal_reason(b: outcome) == "bound; not a refusal"
+        gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingAnchorAbsent { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPinNotInstallRecord { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingInstallNotAttested { why: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: _ } => false
       }
   }
 }
 
 test fn a_transport_to_another_machine_never_binds_the_anchored_host() -> Bool {
   let row = anchored_fixture_row()
-  match fleet_transport_to(host: operator_host_srv2) {
-    Absent => false
-    Present { value: t } =>
-      match anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: t, presented_key_line: known_hosts_line(k: the_present_anchor(row: row))) {
-        AnchoredBindingRefused { cause: cause } => string_contains(s: cause, pattern: "is not the endpoint of any managed host")
-        AnchoredBindingNotTheAnchoredHost { cause: cause } => string_contains(s: cause, pattern: "srv2") && string_contains(s: cause, pattern: "mtcollins1")
-        AnchoredBindingBound { bound: _, anchor: _ } => false
-        AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
-        AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
-        AnchoredBindingAnchorNotForRow { cause: _ } => false
-    AnchoredBindingAnchorAbsent { cause: _ } => false
-        AnchoredBindingPinNotInstallRecord { cause: _ } => false
-        AnchoredBindingInstallNotAttested { why: _ } => false
-        AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
-        AnchoredBindingCurrentInstallUnestablished { why: _ } => false
+  match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
+      match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: t, presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: the_present_anchor(row: row))) {
+        gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: cause } => std.algebra.string_contains(s: cause, pattern: "is not the endpoint of any managed host")
+        gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: cause } => std.algebra.string_contains(s: cause, pattern: "srv2") && std.algebra.string_contains(s: cause, pattern: "mtcollins1")
+        gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingAnchorAbsent { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPinNotInstallRecord { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingInstallNotAttested { why: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: _ } => false
       }
   }
 }
 
 test fn a_local_shell_refuses_before_any_key_is_read() -> Bool {
   let row = anchored_fixture_row()
-  match anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: LocalShell, presented_key_line: known_hosts_line(k: the_present_anchor(row: row))) {
-    AnchoredBindingRefused { cause: cause } => string_contains(s: cause, pattern: "local shell")
-    AnchoredBindingBound { bound: _, anchor: _ } => false
-    AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
-    AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
-    AnchoredBindingAnchorNotForRow { cause: _ } => false
-    AnchoredBindingAnchorAbsent { cause: _ } => false
-        AnchoredBindingPinNotInstallRecord { cause: _ } => false
-        AnchoredBindingInstallNotAttested { why: _ } => false
-        AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
-        AnchoredBindingCurrentInstallUnestablished { why: _ } => false
-    AnchoredBindingNotTheAnchoredHost { cause: _ } => false
+  match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: the_present_anchor(row: row), transport: gunbc.host.host_effect.LocalShell, presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: the_present_anchor(row: row))) {
+    gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: cause } => std.algebra.string_contains(s: cause, pattern: "local shell")
+    gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingAnchorAbsent { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPinNotInstallRecord { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingInstallNotAttested { why: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: _ } => false
   }
 }
 
 test fn an_anchor_for_another_machine_refuses_the_row() -> Bool {
   let row = anchored_fixture_row()
   let anchor = the_present_anchor(row: row)
-  match fleet_transport_to(host: operator_host_mtcollins1) {
-    Absent => false
-    Present { value: t } => {
-      let foreign_host_anchor = KnownHostKeyRow {
-        host: operator_host_srv2,
+  match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+    std.optional.Absent => false
+    std.optional.Present { value: t } => {
+      let foreign_host_anchor = gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
+        host: gunbc.fleet.fleet_host_identity.operator_host_srv2,
         address: anchor.address,
         key_type: anchor.key_type,
         public_key_base64: anchor.public_key_base64,
         sha256_fingerprint: anchor.sha256_fingerprint,
         provenance: anchor.provenance,
       }
-      let foreign_address_anchor = KnownHostKeyRow {
+      let foreign_address_anchor = gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
         host: anchor.host,
-        address: fleet_name_at_ssh_port(labels: ["srv2" as DnsLabel]),
+        address: gunbc.fleet.fleet_host_key_enrollment.fleet_name_at_ssh_port(labels: ["srv2" as extdeps.dns.domain_name.DnsLabel]),
         key_type: anchor.key_type,
         public_key_base64: anchor.public_key_base64,
         sha256_fingerprint: anchor.sha256_fingerprint,
         provenance: anchor.provenance,
       }
-      let presented_by_host = known_hosts_line(k: foreign_host_anchor)
-      let presented_by_address = known_hosts_line(k: foreign_address_anchor)
-      let by_host = anchored_host_transport_against(row: row, anchor: foreign_host_anchor, transport: t, presented_key_line: presented_by_host)
-      let by_address = anchored_host_transport_against(row: row, anchor: foreign_address_anchor, transport: t, presented_key_line: presented_by_address)
-      let host_sibling = KnownHostKeyRow {
+      let presented_by_host = gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: foreign_host_anchor)
+      let presented_by_address = gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: foreign_address_anchor)
+      let by_host = gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: foreign_host_anchor, transport: t, presented_key_line: presented_by_host)
+      let by_address = gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: foreign_address_anchor, transport: t, presented_key_line: presented_by_address)
+      let host_sibling = gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
         host: row.host,
         address: foreign_host_anchor.address,
         key_type: foreign_host_anchor.key_type,
@@ -332,7 +269,7 @@ test fn an_anchor_for_another_machine_refuses_the_row() -> Bool {
         sha256_fingerprint: foreign_host_anchor.sha256_fingerprint,
         provenance: foreign_host_anchor.provenance,
       }
-      let address_sibling = KnownHostKeyRow {
+      let address_sibling = gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
         host: foreign_address_anchor.host,
         address: row.address,
         key_type: foreign_address_anchor.key_type,
@@ -340,33 +277,33 @@ test fn an_anchor_for_another_machine_refuses_the_row() -> Bool {
         sha256_fingerprint: foreign_address_anchor.sha256_fingerprint,
         provenance: foreign_address_anchor.provenance,
       }
-      let host_sibling_binds = match anchored_host_transport_against(row: row, anchor: host_sibling, transport: t, presented_key_line: known_hosts_line(k: host_sibling)) {
-        AnchoredBindingBound { bound: _, anchor: _ } => true
-        AnchoredBindingNotTheAnchoredHost { cause: _ } => false
-        AnchoredBindingAnchorNotForRow { cause: _ } => false
-        AnchoredBindingAnchorAbsent { cause: _ } => false
-        AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
-        AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
-        AnchoredBindingRefused { cause: _ } => false
-        AnchoredBindingPinNotInstallRecord { cause: _ } => false
-        AnchoredBindingInstallNotAttested { why: _ } => false
-        AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
-        AnchoredBindingCurrentInstallUnestablished { why: _ } => false
+      let host_sibling_binds = match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: host_sibling, transport: t, presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: host_sibling)) {
+        gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => true
+        gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingAnchorAbsent { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPinNotInstallRecord { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingInstallNotAttested { why: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: _ } => false
       }
-      let address_sibling_binds = match anchored_host_transport_against(row: row, anchor: address_sibling, transport: t, presented_key_line: known_hosts_line(k: address_sibling)) {
-        AnchoredBindingBound { bound: _, anchor: _ } => true
-        AnchoredBindingNotTheAnchoredHost { cause: _ } => false
-        AnchoredBindingAnchorNotForRow { cause: _ } => false
-        AnchoredBindingAnchorAbsent { cause: _ } => false
-        AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
-        AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
-        AnchoredBindingRefused { cause: _ } => false
-        AnchoredBindingPinNotInstallRecord { cause: _ } => false
-        AnchoredBindingInstallNotAttested { why: _ } => false
-        AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
-        AnchoredBindingCurrentInstallUnestablished { why: _ } => false
+      let address_sibling_binds = match gunbc.host.anchored_host_transport.anchored_host_transport_against(row: row, anchor: address_sibling, transport: t, presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: address_sibling)) {
+        gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => true
+        gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingAnchorAbsent { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingPinNotInstallRecord { cause: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingInstallNotAttested { why: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
+        gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: _ } => false
       }
-      let host_case_lines_are_identical = presented_by_host == known_hosts_line(k: anchor)
+      let host_case_lines_are_identical = presented_by_host == gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: anchor)
       anchored_pairing_refused(b: by_host) && anchored_pairing_refused(b: by_address)
         && host_sibling_binds && address_sibling_binds && host_case_lines_are_identical
     }
@@ -374,79 +311,79 @@ test fn an_anchor_for_another_machine_refuses_the_row() -> Bool {
 }
 
 fn anchored_pairing_refused(b: AnchoredHostBinding) -> Bool admit_callers: [
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_anchor_for_another_machine_refuses_the_row"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_anchor_for_another_machine_refuses_the_row"),
 ] {
   match b {
-    AnchoredBindingAnchorNotForRow { cause: cause } =>
-      string_contains(s: cause, pattern: "srv2")
-      && string_contains(s: cause, pattern: "mtcollins1")
-      && !string_contains(s: cause, pattern: "PRIVATE")
-    AnchoredBindingBound { bound: _, anchor: _ } => false
-    AnchoredBindingNotTheAnchoredHost { cause: _ } => false
-    AnchoredBindingAnchorAbsent { cause: _ } => false
-    AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
-    AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
-    AnchoredBindingRefused { cause: _ } => false
-    AnchoredBindingPinNotInstallRecord { cause: _ } => false
-    AnchoredBindingInstallNotAttested { why: _ } => false
-    AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
-    AnchoredBindingCurrentInstallUnestablished { why: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: cause } =>
+      std.algebra.string_contains(s: cause, pattern: "srv2")
+      && std.algebra.string_contains(s: cause, pattern: "mtcollins1")
+      && !std.algebra.string_contains(s: cause, pattern: "PRIVATE")
+    gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingAnchorAbsent { cause: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingPinNotInstallRecord { cause: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingInstallNotAttested { why: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => false
+    gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: _ } => false
   }
 }
 
 test fn the_private_key_never_appears_in_argv_or_rendered_text() -> Bool {
-  let argv = anchored_host_key_scan_argv_text(row: mtcollins1_anchored_host_row)
-  let secret_name = mtcollins1_ssh_host_key_secret.secret as String
+  let argv = gunbc.host.anchored_host_transport.anchored_host_key_scan_argv_text(row: gunbc.host.anchored_host_transport.mtcollins1_anchored_host_row)
+  let secret_name = gunbc.fleet.fleet_ssh_access.mtcollins1_ssh_host_key_secret.secret as String
   let refusals = join([
-    anchored_host_binding_refusal_reason(b: AnchoredBindingAnchorAbsent { cause: "anchor absent" }),
-    anchored_host_binding_refusal_reason(b: AnchoredBindingNotTheAnchoredHost { cause: "not the anchored host" }),
-    anchored_host_binding_refusal_reason(b: AnchoredBindingRefused { cause: "binding refused" }),
-    anchored_host_binding_refusal_reason(b: AnchoredBindingPinFromAnotherBoot { pinned_boot: "boot-a", expected_boot: "boot-b" }),
-    anchored_host_binding_refusal_reason(b: AnchoredBindingPresentedKeyMismatch { expected_line: "exp", observed_line: "obs" }),
-    anchored_host_key_scan_effect(host: operator_host_mtcollins1).subject as String,
+    gunbc.host.anchored_host_transport.anchored_host_binding_refusal_reason(b: gunbc.host.anchored_host_transport.AnchoredBindingAnchorAbsent { cause: "anchor absent" }),
+    gunbc.host.anchored_host_transport.anchored_host_binding_refusal_reason(b: gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: "not the anchored host" }),
+    gunbc.host.anchored_host_transport.anchored_host_binding_refusal_reason(b: gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: "binding refused" }),
+    gunbc.host.anchored_host_transport.anchored_host_binding_refusal_reason(b: gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: "boot-a", expected_boot: "boot-b" }),
+    gunbc.host.anchored_host_transport.anchored_host_binding_refusal_reason(b: gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: "exp", observed_line: "obs" }),
+    gunbc.host.anchored_host_transport.anchored_host_key_scan_effect(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1).subject as String,
   ], "\n")
-  !string_contains(s: argv, pattern: secret_name)
-  && !string_contains(s: argv, pattern: "PRIVATE")
-  && !string_contains(s: argv, pattern: "-----BEGIN")
-  && string_contains(s: argv, pattern: "ssh-keyscan")
-  && string_contains(s: argv, pattern: "mtcollins1")
-  && !string_contains(s: refusals, pattern: "PRIVATE")
-  && !string_contains(s: refusals, pattern: "-----BEGIN")
+  !std.algebra.string_contains(s: argv, pattern: secret_name)
+  && !std.algebra.string_contains(s: argv, pattern: "PRIVATE")
+  && !std.algebra.string_contains(s: argv, pattern: "-----BEGIN")
+  && std.algebra.string_contains(s: argv, pattern: "ssh-keyscan")
+  && std.algebra.string_contains(s: argv, pattern: "mtcollins1")
+  && !std.algebra.string_contains(s: refusals, pattern: "PRIVATE")
+  && !std.algebra.string_contains(s: refusals, pattern: "-----BEGIN")
 }
 
 test fn the_readback_scan_effect_is_census_classified() -> Bool {
-  let go = anchored_host_key_readback_go_step(host: operator_host_mtcollins1)
-  let rows = filter(privileged_effect_registry, r => declaration_ref_eq(a: r.site, b: decl_ref(module_path: "gunbc.host.anchored_host_transport", decl_name: "anchored_host_key_scan_wet")))
-  match anchored_host_key_scan_effect(host: operator_host_mtcollins1).surface {
-    HumanSurfaceOnly { step: step } =>
+  let go = gunbc.host.anchored_host_transport.anchored_host_key_readback_go_step(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)
+  let rows = filter(gunbc.auth.privileged_effect_registry.privileged_effect_registry, r => std.decl_ref.declaration_ref_eq(a: r.site, b: std.decl_ref.decl_ref(module_path: "gunbc.host.anchored_host_transport", decl_name: "anchored_host_key_scan_wet")))
+  match gunbc.host.anchored_host_transport.anchored_host_key_scan_effect(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1).surface {
+    gunbc.auth.authorization_pattern_selection.HumanSurfaceOnly { step: step } =>
       step.identity == go.identity
       && count(rows) == 1
-      && all(rows, r => match site_verdict(row: r).conformance { Conforms => true DivergesWithReason { reason: _ } => false Diverges => false SiteNotDecidable { standing: _ } => false })
+      && all(rows, r => match gunbc.auth.privileged_effect_registry.site_verdict(row: r).conformance { gunbc.auth.privileged_effect_registry.Conforms => true gunbc.auth.privileged_effect_registry.DivergesWithReason { reason: _ } => false gunbc.auth.privileged_effect_registry.Diverges => false gunbc.auth.privileged_effect_registry.SiteNotDecidable { standing: _ } => false })
     _ => false
   }
 }
 
 test fn the_transport_route_cites_the_executed_selectors() -> Bool {
-  let pattern_cited = anchored_host_pattern_citation(host: operator_host_mtcollins1)
-  let selected_cited = anchored_host_token_source_citation(selection: selected_access_token_source(workload_present: true, supplied: none))
-  let unavailable_cited = anchored_host_token_source_citation(selection: selected_access_token_source(workload_present: false, supplied: none))
-  string_contains(s: pattern_cited, pattern: "select_authorization_pattern:")
-  && string_contains(s: selected_cited, pattern: "select_access_token_source: AccessTokenSourceSelected")
-  && string_contains(s: unavailable_cited, pattern: "select_access_token_source: AccessTokenSourceUnavailable")
+  let pattern_cited = gunbc.host.anchored_host_transport.anchored_host_pattern_citation(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1)
+  let selected_cited = gunbc.host.anchored_host_transport.anchored_host_token_source_citation(selection: gunbc.auth.access_token_source.selected_access_token_source(workload_present: true, supplied: none))
+  let unavailable_cited = gunbc.host.anchored_host_transport.anchored_host_token_source_citation(selection: gunbc.auth.access_token_source.selected_access_token_source(workload_present: false, supplied: none))
+  std.algebra.string_contains(s: pattern_cited, pattern: "select_authorization_pattern:")
+  && std.algebra.string_contains(s: selected_cited, pattern: "select_access_token_source: AccessTokenSourceSelected")
+  && std.algebra.string_contains(s: unavailable_cited, pattern: "select_access_token_source: AccessTokenSourceUnavailable")
 }
 
 test fn the_open_gaps_are_well_formed_frontier_rows() -> Bool {
-  count(anchored_host_transport_frontier_rows) == 4
-  && frontier_rows_well_formed(rows: anchored_host_transport_frontier_rows)
+  count(gunbc.host.anchored_host_transport.anchored_host_transport_frontier_rows) == 4
+  && std.roster_frontier.frontier_rows_well_formed(rows: gunbc.host.anchored_host_transport.anchored_host_transport_frontier_rows)
 }
 
-fn host_mint_census_rows() -> List<PrivilegedEffectSite> {
-  filter(privileged_effect_registry, r => declaration_ref_eq(a: r.site, b: decl_ref(module_path: "gunbc.host.mtcollins1_ssh_host_key_mint", decl_name: "mtcollins1_host_key_mint_wet")))
+fn host_mint_census_rows() -> std.types.List<gunbc.auth.privileged_effect_registry.PrivilegedEffectSite> {
+  filter(gunbc.auth.privileged_effect_registry.privileged_effect_registry, r => std.decl_ref.declaration_ref_eq(a: r.site, b: std.decl_ref.decl_ref(module_path: "gunbc.host.mtcollins1_ssh_host_key_mint", decl_name: "mtcollins1_host_key_mint_wet")))
 }
 
-fn host_mint_verdict_selects_federated(v: SiteVerdict) -> Bool {
+fn host_mint_verdict_selects_federated(v: gunbc.auth.privileged_effect_registry.SiteVerdict) -> Bool {
   match v.selection {
-    PatternSelected { pattern: FederatedScopedGrant, receipt: _ } => true
+    gunbc.auth.authorization_pattern_selection.PatternSelected { pattern: gunbc.auth.authorization_pattern_selection.FederatedScopedGrant, receipt: _ } => true
     _ => false
   }
 }
@@ -454,32 +391,32 @@ fn host_mint_verdict_selects_federated(v: SiteVerdict) -> Bool {
 test fn the_mint_effect_is_censused_as_a_federated_grant_that_the_fold_selects() -> Bool {
   let rows = host_mint_census_rows()
   count(rows) == 1
-    && all(rows, r => host_mint_verdict_selects_federated(v: site_verdict(row: r)))
+    && all(rows, r => host_mint_verdict_selects_federated(v: gunbc.auth.privileged_effect_registry.site_verdict(row: r)))
     && all(rows, r => match r.realized {
-      RealizedFederatedGrant => true
+      gunbc.auth.privileged_effect_registry.RealizedFederatedGrant => true
       _ => false
     })
-    && all(rows, r => match r.divergence_reason { Absent => true  Present { value: _ } => false })
-    && count(filter(privileged_effect_registry, r => declaration_ref_eq(a: r.site, b: decl_ref(module_path: "gunbc.host.anchored_host_transport", decl_name: "anchored_host_key_mint_intervention")))) == 0
-    && string_contains(s: mtcollins1_host_key_mint_effect().subject as String, pattern: "mtcollins1-ssh-host-key")
-    && match mtcollins1_host_key_mint_effect().frequency {
-      FleetOnce => true
+    && all(rows, r => match r.divergence_reason { std.optional.Absent => true  std.optional.Present { value: _ } => false })
+    && count(filter(gunbc.auth.privileged_effect_registry.privileged_effect_registry, r => std.decl_ref.declaration_ref_eq(a: r.site, b: std.decl_ref.decl_ref(module_path: "gunbc.host.anchored_host_transport", decl_name: "anchored_host_key_mint_intervention")))) == 0
+    && std.algebra.string_contains(s: gunbc.auth.privileged_effect_registry.mtcollins1_host_key_mint_effect().subject as String, pattern: "mtcollins1-ssh-host-key")
+    && match gunbc.auth.privileged_effect_registry.mtcollins1_host_key_mint_effect().frequency {
+      std.human_intervention.FleetOnce => true
       _ => false
     }
 }
 
 test fn the_anchor_standing_and_the_mint_receipt_are_still_one_door() -> Bool {
-  match mtcollins1_host_key_anchor() {
-    Absent => true
-    Present { value: row } =>
+  match gunbc.host.anchored_host_transport.mtcollins1_host_key_anchor() {
+    std.optional.Absent => true
+    std.optional.Present { value: row } =>
       row.key_type == "ssh-ed25519"
         && row.public_key_base64 != ""
-        && string_contains(s: row.sha256_fingerprint, pattern: "SHA256:")
+        && std.algebra.string_contains(s: row.sha256_fingerprint, pattern: "SHA256:")
   }
-    && string_contains(s: mtcollins1_host_key_read_obligation as String, pattern: mtcollins1_ssh_host_key_secret.secret as String)
-    && string_contains(s: mtcollins1_host_key_read_obligation as String, pattern: "anchor row")
-    && mtcollins1_anchored_host_row.host_key_secret.secret == mtcollins1_host_keypair_mint_subject.privkey_secret.secret
-    && mtcollins1_host_key_mint_receipt_path == "target/mtcollins1-ssh-host-key-mint.txt"
+    && std.algebra.string_contains(s: gunbc.host.anchored_host_transport.mtcollins1_host_key_read_obligation as String, pattern: gunbc.fleet.fleet_ssh_access.mtcollins1_ssh_host_key_secret.secret as String)
+    && std.algebra.string_contains(s: gunbc.host.anchored_host_transport.mtcollins1_host_key_read_obligation as String, pattern: "anchor row")
+    && gunbc.host.anchored_host_transport.mtcollins1_anchored_host_row.host_key_secret.secret == gunbc.host.fleet_keypair_mint.mtcollins1_host_keypair_mint_subject.privkey_secret.secret
+    && gunbc.host.mtcollins1_ssh_host_key_mint.mtcollins1_host_key_mint_receipt_path == "target/mtcollins1-ssh-host-key-mint.txt"
 }
 
 fn anchored_runbook_text() -> String {
@@ -489,17 +426,17 @@ fn anchored_runbook_text() -> String {
 test fn the_runbook_mints_nothing_and_still_installs_the_anchor() -> Bool {
   let doc = anchored_runbook_text()
   doc != ""
-    && !string_contains(s: doc, pattern: "ssh-keygen")
-    && !string_contains(s: doc, pattern: "add-version")
-    && !string_contains(s: doc, pattern: "secrets create")
-    && !string_contains(s: doc, pattern: "--data-file")
-    && !string_contains(s: doc, pattern: "mc-hostkey")
-    && !string_contains(s: doc, pattern: "one shell session")
-    && string_contains(s: doc, pattern: "FleetKeypairMint")
-    && string_contains(s: doc, pattern: "fleet_keypair_mint_subject_rows")
-    && string_contains(s: doc, pattern: "mtcollins1-ssh-host-key")
-    && string_contains(s: doc, pattern: "fingerprint")
-    && string_contains(s: doc, pattern: "known_hosts")
+    && !std.algebra.string_contains(s: doc, pattern: "ssh-keygen")
+    && !std.algebra.string_contains(s: doc, pattern: "add-version")
+    && !std.algebra.string_contains(s: doc, pattern: "secrets create")
+    && !std.algebra.string_contains(s: doc, pattern: "--data-file")
+    && !std.algebra.string_contains(s: doc, pattern: "mc-hostkey")
+    && !std.algebra.string_contains(s: doc, pattern: "one shell session")
+    && std.algebra.string_contains(s: doc, pattern: "FleetKeypairMint")
+    && std.algebra.string_contains(s: doc, pattern: "fleet_keypair_mint_subject_rows")
+    && std.algebra.string_contains(s: doc, pattern: "mtcollins1-ssh-host-key")
+    && std.algebra.string_contains(s: doc, pattern: "fingerprint")
+    && std.algebra.string_contains(s: doc, pattern: "known_hosts")
 }
 
 data per_boot_valid_key_b64: String = "AAAAC3NzaC1lZDI1NTE5AAAAIErU2itxhvGPRx1UxiuCYkikYIV9DtuXiELy64bQpAXL"
@@ -509,162 +446,162 @@ data per_boot_fixture_fingerprint: String = "SHA256:hIxG0YT2jIxXbxs4XGqwehgoA63k
 data per_boot_a: String = "aaaaaaaa-0000-4000-8000-00000000000a"
 data per_boot_b: String = "bbbbbbbb-0000-4000-8000-00000000000b"
 
-fn per_boot_pin_of(boot_id: String, key_type: String, key_b64: String, fingerprint: String) -> PerBootHostPin? {
+fn per_boot_pin_of(boot_id: String, key_type: String, key_b64: String, fingerprint: String) -> gunbc.host.per_boot_console_pin.PerBootHostPin? {
   if boot_id == "" { none } else {
-    match checked_host_key(boot_id: boot_id as NonEmptyStr, key_type: key_type, key_b64: key_b64, fingerprint: fingerprint) {
-      Absent => none
-      Present { value: checked } => Present { value: per_boot_pin_from_checked_key(row: anchored_fixture_row(), parsed: checked) }
+    match gunbc.host.per_boot_console_pin.checked_host_key(boot_id: boot_id as std.types.NonEmptyStr, key_type: key_type, key_b64: key_b64, fingerprint: fingerprint) {
+      std.optional.Absent => none
+      std.optional.Present { value: checked } => std.optional.Present { value: gunbc.host.per_boot_console_pin.per_boot_pin_from_checked_key(row: anchored_fixture_row(), parsed: checked) }
     }
   }
 }
 
-fn per_boot_pin_ok(boot_id: String, key_b64: String) -> PerBootHostPin? {
+fn per_boot_pin_ok(boot_id: String, key_b64: String) -> gunbc.host.per_boot_console_pin.PerBootHostPin? {
   per_boot_pin_of(boot_id: boot_id, key_type: "ssh-ed25519", key_b64: key_b64, fingerprint: per_boot_fixture_fingerprint)
 }
 
 fn per_boot_binding_kind(b: AnchoredHostBinding) -> String {
   match b {
-    AnchoredBindingBound { bound: _, anchor: _ } => "bound"
-    AnchoredBindingNotTheAnchoredHost { cause: _ } => "not-the-anchored-host"
-    AnchoredBindingAnchorNotForRow { cause: _ } => "anchor-not-for-row"
-    AnchoredBindingAnchorAbsent { cause: _ } => "anchor-absent"
-    AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => "presented-key-mismatch"
-    AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => "pin-from-another-boot"
-    AnchoredBindingRefused { cause: _ } => "refused"
-    AnchoredBindingPinNotInstallRecord { cause: _ } => "pin-not-install-record"
-    AnchoredBindingInstallNotAttested { why: _ } => "install-not-attested"
-    AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => "install-superseded"
-    AnchoredBindingCurrentInstallUnestablished { why: _ } => "current-install-unestablished"
+    gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: _ } => "bound"
+    gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: _ } => "not-the-anchored-host"
+    gunbc.host.anchored_host_transport.AnchoredBindingAnchorNotForRow { cause: _ } => "anchor-not-for-row"
+    gunbc.host.anchored_host_transport.AnchoredBindingAnchorAbsent { cause: _ } => "anchor-absent"
+    gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: _, observed_line: _ } => "presented-key-mismatch"
+    gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: _, expected_boot: _ } => "pin-from-another-boot"
+    gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: _ } => "refused"
+    gunbc.host.anchored_host_transport.AnchoredBindingPinNotInstallRecord { cause: _ } => "pin-not-install-record"
+    gunbc.host.anchored_host_transport.AnchoredBindingInstallNotAttested { why: _ } => "install-not-attested"
+    gunbc.host.anchored_host_transport.AnchoredBindingInstallSuperseded { pinned_install: _, current_install: _ } => "install-superseded"
+    gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: _ } => "current-install-unestablished"
   }
 }
 
-fn per_boot_binding(pin_in: PerBootHostPin?, expected_boot: NonEmptyStr, key_b64: String) -> String {
+fn per_boot_binding(pin_in: gunbc.host.per_boot_console_pin.PerBootHostPin?, expected_boot: std.types.NonEmptyStr, key_b64: String) -> String {
   let row = anchored_fixture_row()
-  match fleet_transport_to(host: operator_host_mtcollins1) {
-    Absent => "no-transport"
-    Present { value: t } => per_boot_binding_kind(b: anchored_host_transport_per_boot(
+  match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+    std.optional.Absent => "no-transport"
+    std.optional.Present { value: t } => per_boot_binding_kind(b: gunbc.host.anchored_host_transport.anchored_host_transport_per_boot(
       transport: t,
       expected_boot_id: expected_boot,
       pin: pin_in,
-      presented_key_line: join([known_host_row_field(k: the_present_anchor(row: row)), " ssh-ed25519 ", key_b64], ""),
+      presented_key_line: join([gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: the_present_anchor(row: row)), " ssh-ed25519 ", key_b64], ""),
     ))
   }
 }
 
 test fn a_per_boot_pin_binds_the_key_printed_at_that_boot() -> Bool {
-  per_boot_binding(pin_in: per_boot_pin_ok(boot_id: per_boot_a, key_b64: per_boot_valid_key_b64), expected_boot: per_boot_a as NonEmptyStr, key_b64: per_boot_valid_key_b64) == "bound"
+  per_boot_binding(pin_in: per_boot_pin_ok(boot_id: per_boot_a, key_b64: per_boot_valid_key_b64), expected_boot: per_boot_a as std.types.NonEmptyStr, key_b64: per_boot_valid_key_b64) == "bound"
 }
 
 test fn a_per_boot_pin_carries_its_own_provenance_arm() -> Bool {
   match per_boot_pin_ok(boot_id: per_boot_a, key_b64: per_boot_valid_key_b64) {
-    Present { value: pin } => host_key_provenance_label(p: pin.anchor.provenance) == "console-per-boot"
-    Absent => false
+    std.optional.Present { value: pin } => gunbc.fleet.fleet_host_key_enrollment.host_key_provenance_label(p: pin.anchor.provenance) == "console-per-boot"
+    std.optional.Absent => false
   }
-  && host_key_provenance_label(p: the_present_anchor(row: anchored_fixture_row()).provenance) == "scanned-first-contact"
+  && gunbc.fleet.fleet_host_key_enrollment.host_key_provenance_label(p: the_present_anchor(row: anchored_fixture_row()).provenance) == "scanned-first-contact"
 }
 
 test fn a_pin_from_another_boot_refuses() -> Bool {
-  per_boot_binding(pin_in: per_boot_pin_ok(boot_id: per_boot_a, key_b64: per_boot_valid_key_b64), expected_boot: per_boot_b as NonEmptyStr, key_b64: per_boot_valid_key_b64) == "pin-from-another-boot"
+  per_boot_binding(pin_in: per_boot_pin_ok(boot_id: per_boot_a, key_b64: per_boot_valid_key_b64), expected_boot: per_boot_b as std.types.NonEmptyStr, key_b64: per_boot_valid_key_b64) == "pin-from-another-boot"
 }
 
 test fn a_mismatched_key_under_a_per_boot_pin_refuses() -> Bool {
-  per_boot_binding(pin_in: per_boot_pin_ok(boot_id: per_boot_a, key_b64: per_boot_valid_key_b64), expected_boot: per_boot_a as NonEmptyStr, key_b64: wrong_public_key_base64) == "presented-key-mismatch"
+  per_boot_binding(pin_in: per_boot_pin_ok(boot_id: per_boot_a, key_b64: per_boot_valid_key_b64), expected_boot: per_boot_a as std.types.NonEmptyStr, key_b64: wrong_public_key_base64) == "presented-key-mismatch"
 }
 
 test fn no_per_boot_pin_refuses_and_so_does_every_key_the_checked_constructor_refuses() -> Bool {
   let key = per_boot_valid_key_b64
   let fp = per_boot_fixture_fingerprint
-  per_boot_binding(pin_in: none, expected_boot: per_boot_a as NonEmptyStr, key_b64: key) == "anchor-absent"
-  && per_boot_binding(pin_in: per_boot_pin_of(boot_id: "", key_type: "ssh-ed25519", key_b64: key, fingerprint: fp), expected_boot: per_boot_a as NonEmptyStr, key_b64: key) == "anchor-absent"
-  && per_boot_binding(pin_in: per_boot_pin_of(boot_id: "boot-a", key_type: "ssh-ed25519", key_b64: key, fingerprint: fp), expected_boot: per_boot_a as NonEmptyStr, key_b64: key) == "anchor-absent"
-  && per_boot_binding(pin_in: per_boot_pin_of(boot_id: concat(per_boot_a, "\u{1b}"), key_type: "ssh-ed25519", key_b64: key, fingerprint: fp), expected_boot: per_boot_a as NonEmptyStr, key_b64: key) == "anchor-absent"
-  && per_boot_binding(pin_in: per_boot_pin_of(boot_id: per_boot_a, key_type: "ssh-rsa", key_b64: key, fingerprint: fp), expected_boot: per_boot_a as NonEmptyStr, key_b64: key) == "anchor-absent"
-  && per_boot_binding(pin_in: per_boot_pin_of(boot_id: per_boot_a, key_type: "ssh-ed25519", key_b64: key, fingerprint: "SHA256:hIxG0YT2jIxXbxs4XGqwehgoA63kxD4xKP2j6YjG86x"), expected_boot: per_boot_a as NonEmptyStr, key_b64: key) == "anchor-absent"
-  && per_boot_binding(pin_in: per_boot_pin_of(boot_id: per_boot_a, key_type: "ssh-ed25519", key_b64: key, fingerprint: ""), expected_boot: per_boot_a as NonEmptyStr, key_b64: key) == "anchor-absent"
-  && per_boot_binding(pin_in: per_boot_pin_ok(boot_id: per_boot_a, key_b64: "AAAAC3NzaC1lZDI1NTE5"), expected_boot: per_boot_a as NonEmptyStr, key_b64: key) == "anchor-absent"
+  per_boot_binding(pin_in: none, expected_boot: per_boot_a as std.types.NonEmptyStr, key_b64: key) == "anchor-absent"
+  && per_boot_binding(pin_in: per_boot_pin_of(boot_id: "", key_type: "ssh-ed25519", key_b64: key, fingerprint: fp), expected_boot: per_boot_a as std.types.NonEmptyStr, key_b64: key) == "anchor-absent"
+  && per_boot_binding(pin_in: per_boot_pin_of(boot_id: "boot-a", key_type: "ssh-ed25519", key_b64: key, fingerprint: fp), expected_boot: per_boot_a as std.types.NonEmptyStr, key_b64: key) == "anchor-absent"
+  && per_boot_binding(pin_in: per_boot_pin_of(boot_id: concat(per_boot_a, "\u{1b}"), key_type: "ssh-ed25519", key_b64: key, fingerprint: fp), expected_boot: per_boot_a as std.types.NonEmptyStr, key_b64: key) == "anchor-absent"
+  && per_boot_binding(pin_in: per_boot_pin_of(boot_id: per_boot_a, key_type: "ssh-rsa", key_b64: key, fingerprint: fp), expected_boot: per_boot_a as std.types.NonEmptyStr, key_b64: key) == "anchor-absent"
+  && per_boot_binding(pin_in: per_boot_pin_of(boot_id: per_boot_a, key_type: "ssh-ed25519", key_b64: key, fingerprint: "SHA256:hIxG0YT2jIxXbxs4XGqwehgoA63kxD4xKP2j6YjG86x"), expected_boot: per_boot_a as std.types.NonEmptyStr, key_b64: key) == "anchor-absent"
+  && per_boot_binding(pin_in: per_boot_pin_of(boot_id: per_boot_a, key_type: "ssh-ed25519", key_b64: key, fingerprint: ""), expected_boot: per_boot_a as std.types.NonEmptyStr, key_b64: key) == "anchor-absent"
+  && per_boot_binding(pin_in: per_boot_pin_ok(boot_id: per_boot_a, key_b64: "AAAAC3NzaC1lZDI1NTE5"), expected_boot: per_boot_a as std.types.NonEmptyStr, key_b64: key) == "anchor-absent"
 }
 
 fn per_boot_bound() -> AnchoredHostBinding {
   let row = anchored_fixture_row()
-  match fleet_transport_to(host: operator_host_mtcollins1) {
-    Absent => AnchoredBindingRefused { cause: "no hermetic fleet transport to mtcollins1" }
-    Present { value: t } => anchored_host_transport_per_boot(
+  match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+    std.optional.Absent => gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: "no hermetic fleet transport to mtcollins1" }
+    std.optional.Present { value: t } => gunbc.host.anchored_host_transport.anchored_host_transport_per_boot(
       transport: t,
-      expected_boot_id: per_boot_a as NonEmptyStr,
+      expected_boot_id: per_boot_a as std.types.NonEmptyStr,
       pin: per_boot_pin_ok(boot_id: per_boot_a, key_b64: per_boot_valid_key_b64),
-      presented_key_line: join([known_host_row_field(k: the_present_anchor(row: row)), " ssh-ed25519 ", per_boot_valid_key_b64], ""),
+      presented_key_line: join([gunbc.fleet.fleet_host_key_enrollment.known_host_row_field(k: the_present_anchor(row: row)), " ssh-ed25519 ", per_boot_valid_key_b64], ""),
     )
   }
 }
 
-fn live_boot_read(stdout: String) -> HostOperationOutcome {
-  HostOperationObserved { stdout: stdout, success: true, stderr: none }
+fn live_boot_read(stdout: String) -> gunbc.host.host_operation_exec.HostOperationOutcome {
+  gunbc.host.host_operation_exec.HostOperationObserved { stdout: stdout, success: true, stderr: none }
 }
 
 test fn a_pinned_host_on_the_pins_boot_stays_bound() -> Bool {
   per_boot_binding_kind(b: per_boot_bound()) == "bound"
-    && per_boot_binding_kind(b: anchored_host_binding_on_pinned_boot(binding: per_boot_bound(), pinned_boot: per_boot_a as NonEmptyStr, read: live_boot_read(stdout: concat(per_boot_a, "\n")))) == "bound"
+    && per_boot_binding_kind(b: gunbc.host.anchored_host_transport.anchored_host_binding_on_pinned_boot(binding: per_boot_bound(), pinned_boot: per_boot_a as std.types.NonEmptyStr, read: live_boot_read(stdout: concat(per_boot_a, "\n")))) == "bound"
 }
 
 test fn a_pinned_host_reporting_another_boot_refuses() -> Bool {
-  (match anchored_host_binding_on_pinned_boot(binding: per_boot_bound(), pinned_boot: per_boot_a as NonEmptyStr, read: live_boot_read(stdout: concat(per_boot_b, "\n"))) {
-    AnchoredBindingPinFromAnotherBoot { pinned_boot: p, expected_boot: e } => p == per_boot_a && e == per_boot_b
+  (match gunbc.host.anchored_host_transport.anchored_host_binding_on_pinned_boot(binding: per_boot_bound(), pinned_boot: per_boot_a as std.types.NonEmptyStr, read: live_boot_read(stdout: concat(per_boot_b, "\n"))) {
+    gunbc.host.anchored_host_transport.AnchoredBindingPinFromAnotherBoot { pinned_boot: p, expected_boot: e } => p == per_boot_a && e == per_boot_b
     _ => false
   })
-    && per_boot_binding_kind(b: anchored_host_binding_on_pinned_boot(binding: per_boot_bound(), pinned_boot: per_boot_a as NonEmptyStr, read: live_boot_read(stdout: "not a boot id\n"))) == "refused"
+    && per_boot_binding_kind(b: gunbc.host.anchored_host_transport.anchored_host_binding_on_pinned_boot(binding: per_boot_bound(), pinned_boot: per_boot_a as std.types.NonEmptyStr, read: live_boot_read(stdout: "not a boot id\n"))) == "refused"
 }
 
-fn provisioned_pin_fixture(install_attempt: String, install_client_mac: Eui48Address) -> KnownHostKeyRow admit_callers: [
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "anchored_pin_and_current_install_record_bind_the_host"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_reinstall_without_re_enrolment_refuses_the_old_pin"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_wrong_key_refuses_a_provisioned_pin"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_unattested_install_never_binds_a_provisioned_pin"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_transport_to_another_machine_never_binds_a_provisioned_pin"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_install_record_of_another_machine_never_vouches_a_provisioned_pin"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_current_install_carrier_for_another_host_never_binds"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_unestablished_current_install_never_binds_a_provisioned_pin"),
+fn provisioned_pin_fixture(install_attempt: String, install_client_mac: extdeps.network.mac.Eui48Address) -> gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow admit_callers: [
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "anchored_pin_and_current_install_record_bind_the_host"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_reinstall_without_re_enrolment_refuses_the_old_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_wrong_key_refuses_a_provisioned_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_unattested_install_never_binds_a_provisioned_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_transport_to_another_machine_never_binds_a_provisioned_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_install_record_of_another_machine_never_vouches_a_provisioned_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_current_install_carrier_for_another_host_never_binds"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_unestablished_current_install_never_binds_a_provisioned_pin"),
 ] {
-  let base = mtcollins1_anchored_host_row
-  KnownHostKeyRow {
+  let base = gunbc.host.anchored_host_transport.mtcollins1_anchored_host_row
+  gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
     host: base.host,
     address: base.address,
     key_type: "ssh-ed25519",
-    public_key_base64: fixture_public_key.material as String,
+    public_key_base64: test.claim.typed_remote_file_write_fleet_ssh_fixture.fixture_public_key.material as String,
     sha256_fingerprint: "SHA256:HERMETICWITNESSFIXTUREFINGERPRINT0",
-    provenance: ProvisionedInstall {
+    provenance: gunbc.fleet.fleet_host_key_enrollment.ProvisionedInstall {
       install_client_mac: install_client_mac,
-      install_attempt: install_attempt as NonEmptyStr,
-      authority: "fixture: the install-boot console capture and the complete install receipt" as NonEmptyStr,
+      install_attempt: install_attempt as std.types.NonEmptyStr,
+      authority: "fixture: the install-boot console capture and the complete install receipt" as std.types.NonEmptyStr,
     },
   }
 }
 
-fn attested_fixture_receipt() -> NetworkInstallReceipt? admit_callers: [
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "anchored_pin_and_current_install_record_bind_the_host"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_reinstall_without_re_enrolment_refuses_the_old_pin"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_wrong_key_refuses_a_provisioned_pin"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_pin_from_another_record_never_vouches_an_installed_contact"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_transport_to_another_machine_never_binds_a_provisioned_pin"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_install_record_of_another_machine_never_vouches_a_provisioned_pin"),
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_current_install_carrier_for_another_host_never_binds"),
+fn attested_fixture_receipt() -> gunbc.provisioning.network_install_receipt.NetworkInstallReceipt? admit_callers: [
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "anchored_pin_and_current_install_record_bind_the_host"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_reinstall_without_re_enrolment_refuses_the_old_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_wrong_key_refuses_a_provisioned_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_pin_from_another_record_never_vouches_an_installed_contact"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_transport_to_another_machine_never_binds_a_provisioned_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_install_record_of_another_machine_never_vouches_a_provisioned_pin"),
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "a_current_install_carrier_for_another_host_never_binds"),
 ] {
-  match subject() {
-    Absent => Absent
-    Present { value: s } => Present { value: network_install_receipt(subject: s, readings: good(secure_boot: SecureBootDisabled)) }
+  match test.claim.provisioning.network_install_receipt_witness.subject() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: s } => std.optional.Present { value: gunbc.provisioning.network_install_receipt.network_install_receipt(subject: s, readings: test.claim.provisioning.network_install_receipt_witness.good(secure_boot: SecureBootDisabled)) }
   }
 }
 
-fn unattested_fixture_receipt() -> NetworkInstallReceipt? admit_callers: [
-  decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_unattested_install_never_binds_a_provisioned_pin"),
+fn unattested_fixture_receipt() -> gunbc.provisioning.network_install_receipt.NetworkInstallReceipt? admit_callers: [
+  std.decl_ref.decl_ref(module_path: "test.claim.host.anchored_host_transport_witness", decl_name: "an_unattested_install_never_binds_a_provisioned_pin"),
 ] {
-  match subject() {
-    Absent => Absent
-    Present { value: s } => Present { value: network_install_receipt(
+  match test.claim.provisioning.network_install_receipt_witness.subject() {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: s } => std.optional.Present { value: gunbc.provisioning.network_install_receipt.network_install_receipt(
       subject: s,
-      readings: readings(
-        class: ClientClassUnread { why: "fixture: the client class was never read" },
-        fetches: all_fetches(),
-        host: installed_host(secure_boot: SecureBootDisabled),
+      readings: test.claim.provisioning.network_install_receipt_witness.readings(
+        class: gunbc.provisioning.network_install_receipt.ClientClassUnread { why: "fixture: the client class was never read" },
+        fetches: test.claim.provisioning.network_install_receipt_witness.all_fetches(),
+        host: test.claim.provisioning.network_install_receipt_witness.installed_host(secure_boot: SecureBootDisabled),
       ),
     ) }
   }
@@ -672,18 +609,18 @@ fn unattested_fixture_receipt() -> NetworkInstallReceipt? admit_callers: [
 
 test fn anchored_pin_and_current_install_record_bind_the_host() -> Bool {
   match attested_fixture_receipt() {
-    Absent => false
-    Present { value: receipt } => match fleet_transport_to(host: operator_host_mtcollins1) {
-      Absent => false
-      Present { value: t } =>
-        let pin = provisioned_pin_fixture(install_attempt: "attempt-1", install_client_mac: client)
-        match anchored_host_transport_provisioned(
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } => match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+      std.optional.Absent => false
+      std.optional.Present { value: t } =>
+        let pin = provisioned_pin_fixture(install_attempt: "attempt-1", install_client_mac: test.claim.provisioning.network_install_receipt_witness.client)
+        match gunbc.host.anchored_host_transport.anchored_host_transport_provisioned(
           pin: pin,
-          current_install: current_install_for_host_established(host: operator_host_mtcollins1, install: receipt),
+          current_install: gunbc.provisioning.network_install_receipt.current_install_for_host_established(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, install: receipt),
           transport: t,
-          presented_key_line: known_hosts_line(k: pin),
+          presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: pin),
         ) {
-          AnchoredBindingBound { bound: _, anchor: a } => known_hosts_line(k: a) == known_hosts_line(k: pin)
+          gunbc.host.anchored_host_transport.AnchoredBindingBound { bound: _, anchor: a } => gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: a) == gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: pin)
           _ => false
         }
     }
@@ -692,22 +629,22 @@ test fn anchored_pin_and_current_install_record_bind_the_host() -> Bool {
 
 test fn a_reinstall_without_re_enrolment_refuses_the_old_pin() -> Bool {
   match attested_fixture_receipt() {
-    Absent => false
-    Present { value: receipt } => match fleet_transport_to(host: operator_host_mtcollins1) {
-      Absent => false
-      Present { value: t } =>
-        let pin = provisioned_pin_fixture(install_attempt: "attempt-0", install_client_mac: client)
-        let outcome = anchored_host_transport_provisioned(
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } => match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+      std.optional.Absent => false
+      std.optional.Present { value: t } =>
+        let pin = provisioned_pin_fixture(install_attempt: "attempt-0", install_client_mac: test.claim.provisioning.network_install_receipt_witness.client)
+        let outcome = gunbc.host.anchored_host_transport.anchored_host_transport_provisioned(
           pin: pin,
-          current_install: current_install_for_host_established(host: operator_host_mtcollins1, install: receipt),
+          current_install: gunbc.provisioning.network_install_receipt.current_install_for_host_established(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, install: receipt),
           transport: t,
-          presented_key_line: known_hosts_line(k: pin),
+          presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: pin),
         )
         match outcome {
-          AnchoredBindingInstallSuperseded { pinned_install: pinned, current_install: current } =>
+          gunbc.host.anchored_host_transport.AnchoredBindingInstallSuperseded { pinned_install: pinned, current_install: current } =>
             pinned == "attempt-0"
               && current == "attempt-1"
-              && string_contains(s: anchored_host_binding_refusal_reason(b: outcome), pattern: "reinstall invalidates the old pin")
+              && std.algebra.string_contains(s: gunbc.host.anchored_host_transport.anchored_host_binding_refusal_reason(b: outcome), pattern: "reinstall invalidates the old pin")
           _ => false
         }
     }
@@ -716,18 +653,18 @@ test fn a_reinstall_without_re_enrolment_refuses_the_old_pin() -> Bool {
 
 test fn a_wrong_key_refuses_a_provisioned_pin() -> Bool {
   match attested_fixture_receipt() {
-    Absent => false
-    Present { value: receipt } => match fleet_transport_to(host: operator_host_mtcollins1) {
-      Absent => false
-      Present { value: t } => match anchored_host_transport_provisioned(
-        pin: provisioned_pin_fixture(install_attempt: "attempt-1", install_client_mac: client),
-        current_install: current_install_for_host_established(host: operator_host_mtcollins1, install: receipt),
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } => match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+      std.optional.Absent => false
+      std.optional.Present { value: t } => match gunbc.host.anchored_host_transport.anchored_host_transport_provisioned(
+        pin: provisioned_pin_fixture(install_attempt: "attempt-1", install_client_mac: test.claim.provisioning.network_install_receipt_witness.client),
+        current_install: gunbc.provisioning.network_install_receipt.current_install_for_host_established(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, install: receipt),
         transport: t,
         presented_key_line: join(["ssh-ed25519 ", wrong_public_key_base64], ""),
       ) {
-        AnchoredBindingPresentedKeyMismatch { expected_line: expected, observed_line: observed } =>
-          string_contains(s: expected, pattern: fixture_public_key.material as String)
-            && string_contains(s: observed, pattern: wrong_public_key_base64)
+        gunbc.host.anchored_host_transport.AnchoredBindingPresentedKeyMismatch { expected_line: expected, observed_line: observed } =>
+          std.algebra.string_contains(s: expected, pattern: test.claim.typed_remote_file_write_fleet_ssh_fixture.fixture_public_key.material as String)
+            && std.algebra.string_contains(s: observed, pattern: wrong_public_key_base64)
         _ => false
       }
     }
@@ -736,18 +673,18 @@ test fn a_wrong_key_refuses_a_provisioned_pin() -> Bool {
 
 test fn an_unattested_install_never_binds_a_provisioned_pin() -> Bool {
   match unattested_fixture_receipt() {
-    Absent => false
-    Present { value: receipt } => match fleet_transport_to(host: operator_host_mtcollins1) {
-      Absent => false
-      Present { value: t } =>
-        let pin = provisioned_pin_fixture(install_attempt: "attempt-1", install_client_mac: client)
-        match anchored_host_transport_provisioned(
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } => match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+      std.optional.Absent => false
+      std.optional.Present { value: t } =>
+        let pin = provisioned_pin_fixture(install_attempt: "attempt-1", install_client_mac: test.claim.provisioning.network_install_receipt_witness.client)
+        match gunbc.host.anchored_host_transport.anchored_host_transport_provisioned(
           pin: pin,
-          current_install: current_install_for_host_established(host: operator_host_mtcollins1, install: receipt),
+          current_install: gunbc.provisioning.network_install_receipt.current_install_for_host_established(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, install: receipt),
           transport: t,
-          presented_key_line: known_hosts_line(k: pin),
+          presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: pin),
         ) {
-          AnchoredBindingInstallNotAttested { why: why } => string_contains(s: why, pattern: "attempt-1")
+          gunbc.host.anchored_host_transport.AnchoredBindingInstallNotAttested { why: why } => std.algebra.string_contains(s: why, pattern: "attempt-1")
         _ => false
       }
     }
@@ -756,25 +693,25 @@ test fn an_unattested_install_never_binds_a_provisioned_pin() -> Bool {
 
 test fn a_pin_from_another_record_never_vouches_an_installed_contact() -> Bool {
   match attested_fixture_receipt() {
-    Absent => false
-    Present { value: receipt } => match fleet_transport_to(host: operator_host_mtcollins1) {
-      Absent => false
-      Present { value: t } =>
-        let scanned_pin = KnownHostKeyRow {
-          host: mtcollins1_anchored_host_row.host,
-          address: mtcollins1_anchored_host_row.address,
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } => match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+      std.optional.Absent => false
+      std.optional.Present { value: t } =>
+        let scanned_pin = gunbc.fleet.fleet_host_key_enrollment.KnownHostKeyRow {
+          host: gunbc.host.anchored_host_transport.mtcollins1_anchored_host_row.host,
+          address: gunbc.host.anchored_host_transport.mtcollins1_anchored_host_row.address,
           key_type: "ssh-ed25519",
-          public_key_base64: fixture_public_key.material as String,
+          public_key_base64: test.claim.typed_remote_file_write_fleet_ssh_fixture.fixture_public_key.material as String,
           sha256_fingerprint: "SHA256:HERMETICWITNESSFIXTUREFINGERPRINT0",
-          provenance: ScannedFirstContact { scanned_from: "fixture: a scan, not an install record" as NonEmptyStr },
+          provenance: gunbc.fleet.fleet_host_key_enrollment.ScannedFirstContact { scanned_from: "fixture: a scan, not an install record" as std.types.NonEmptyStr },
         }
-        match anchored_host_transport_provisioned(
+        match gunbc.host.anchored_host_transport.anchored_host_transport_provisioned(
           pin: scanned_pin,
-          current_install: current_install_for_host_established(host: operator_host_mtcollins1, install: receipt),
+          current_install: gunbc.provisioning.network_install_receipt.current_install_for_host_established(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, install: receipt),
           transport: t,
-          presented_key_line: known_hosts_line(k: scanned_pin),
+          presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: scanned_pin),
         ) {
-        AnchoredBindingPinNotInstallRecord { cause: cause } => string_contains(s: cause, pattern: "scanned first contact")
+        gunbc.host.anchored_host_transport.AnchoredBindingPinNotInstallRecord { cause: cause } => std.algebra.string_contains(s: cause, pattern: "scanned first contact")
         _ => false
       }
     }
@@ -783,21 +720,21 @@ test fn a_pin_from_another_record_never_vouches_an_installed_contact() -> Bool {
 
 test fn a_transport_to_another_machine_never_binds_a_provisioned_pin() -> Bool {
   match attested_fixture_receipt() {
-    Absent => false
-    Present { value: receipt } => match fleet_transport_to(host: operator_host_srv2) {
-      Absent => false
-      Present { value: t } =>
-        let pin = provisioned_pin_fixture(install_attempt: "attempt-1", install_client_mac: client)
-        match anchored_host_transport_provisioned(
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } => match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_srv2) {
+      std.optional.Absent => false
+      std.optional.Present { value: t } =>
+        let pin = provisioned_pin_fixture(install_attempt: "attempt-1", install_client_mac: test.claim.provisioning.network_install_receipt_witness.client)
+        match gunbc.host.anchored_host_transport.anchored_host_transport_provisioned(
           pin: pin,
-          current_install: current_install_for_host_established(host: operator_host_mtcollins1, install: receipt),
+          current_install: gunbc.provisioning.network_install_receipt.current_install_for_host_established(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, install: receipt),
           transport: t,
-          presented_key_line: known_hosts_line(k: pin),
+          presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: pin),
         ) {
-        AnchoredBindingNotTheAnchoredHost { cause: cause } =>
-          string_contains(s: cause, pattern: "srv2") && string_contains(s: cause, pattern: "mtcollins1")
-        AnchoredBindingRefused { cause: cause } =>
-          string_contains(s: cause, pattern: "not the endpoint of any managed host")
+        gunbc.host.anchored_host_transport.AnchoredBindingNotTheAnchoredHost { cause: cause } =>
+          std.algebra.string_contains(s: cause, pattern: "srv2") && std.algebra.string_contains(s: cause, pattern: "mtcollins1")
+        gunbc.host.anchored_host_transport.AnchoredBindingRefused { cause: cause } =>
+          std.algebra.string_contains(s: cause, pattern: "not the endpoint of any managed host")
         _ => false
       }
     }
@@ -806,19 +743,19 @@ test fn a_transport_to_another_machine_never_binds_a_provisioned_pin() -> Bool {
 
 test fn an_install_record_of_another_machine_never_vouches_a_provisioned_pin() -> Bool {
   match attested_fixture_receipt() {
-    Absent => false
-    Present { value: receipt } => match fleet_transport_to(host: operator_host_mtcollins1) {
-      Absent => false
-      Present { value: t } =>
-        let pin = provisioned_pin_fixture(install_attempt: "attempt-1", install_client_mac: other_client)
-        match anchored_host_transport_provisioned(
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } => match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+      std.optional.Absent => false
+      std.optional.Present { value: t } =>
+        let pin = provisioned_pin_fixture(install_attempt: "attempt-1", install_client_mac: test.claim.provisioning.network_install_receipt_witness.other_client)
+        match gunbc.host.anchored_host_transport.anchored_host_transport_provisioned(
           pin: pin,
-          current_install: current_install_for_host_established(host: operator_host_mtcollins1, install: receipt),
+          current_install: gunbc.provisioning.network_install_receipt.current_install_for_host_established(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1, install: receipt),
           transport: t,
-          presented_key_line: known_hosts_line(k: pin),
+          presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: pin),
         ) {
-        AnchoredBindingInstallNotAttested { why: why } =>
-          string_contains(s: why, pattern: "not this machine's")
+        gunbc.host.anchored_host_transport.AnchoredBindingInstallNotAttested { why: why } =>
+          std.algebra.string_contains(s: why, pattern: "not this machine's")
         _ => false
       }
     }
@@ -827,19 +764,19 @@ test fn an_install_record_of_another_machine_never_vouches_a_provisioned_pin() -
 
 test fn a_current_install_carrier_for_another_host_never_binds() -> Bool {
   match attested_fixture_receipt() {
-    Absent => false
-    Present { value: receipt } => match fleet_transport_to(host: operator_host_mtcollins1) {
-      Absent => false
-      Present { value: t } =>
-        let pin = provisioned_pin_fixture(install_attempt: "attempt-1", install_client_mac: client)
-        match anchored_host_transport_provisioned(
+    std.optional.Absent => false
+    std.optional.Present { value: receipt } => match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+      std.optional.Absent => false
+      std.optional.Present { value: t } =>
+        let pin = provisioned_pin_fixture(install_attempt: "attempt-1", install_client_mac: test.claim.provisioning.network_install_receipt_witness.client)
+        match gunbc.host.anchored_host_transport.anchored_host_transport_provisioned(
           pin: pin,
-          current_install: current_install_for_host_established(host: operator_host_srv2, install: receipt),
+          current_install: gunbc.provisioning.network_install_receipt.current_install_for_host_established(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, install: receipt),
           transport: t,
-          presented_key_line: known_hosts_line(k: pin),
+          presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: pin),
         ) {
-        AnchoredBindingCurrentInstallUnestablished { why: why } =>
-          string_contains(s: why, pattern: "not the transport's bound host")
+        gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: why } =>
+          std.algebra.string_contains(s: why, pattern: "not the transport's bound host")
         _ => false
       }
     }
@@ -847,18 +784,18 @@ test fn a_current_install_carrier_for_another_host_never_binds() -> Bool {
 }
 
 test fn an_unestablished_current_install_never_binds_a_provisioned_pin() -> Bool {
-  match fleet_transport_to(host: operator_host_mtcollins1) {
-    Absent => false
-    Present { value: t } =>
-      let pin = provisioned_pin_fixture(install_attempt: "attempt-1", install_client_mac: client)
-      match anchored_host_transport_provisioned(
+  match fleet_transport_to(host: gunbc.fleet.fleet_host_identity.operator_host_mtcollins1) {
+    std.optional.Absent => false
+    std.optional.Present { value: t } =>
+      let pin = provisioned_pin_fixture(install_attempt: "attempt-1", install_client_mac: test.claim.provisioning.network_install_receipt_witness.client)
+      match gunbc.host.anchored_host_transport.anchored_host_transport_provisioned(
         pin: pin,
-        current_install: current_install_unestablished(why: "no selection of the latest complete install exists for this host yet" as NonEmptyStr),
+        current_install: gunbc.provisioning.network_install_receipt.current_install_unestablished(why: "no selection of the latest complete install exists for this host yet" as std.types.NonEmptyStr),
         transport: t,
-        presented_key_line: known_hosts_line(k: pin),
+        presented_key_line: gunbc.fleet.fleet_host_key_enrollment.known_hosts_line(k: pin),
       ) {
-      AnchoredBindingCurrentInstallUnestablished { why: why } =>
-        string_contains(s: why, pattern: "latest complete install")
+      gunbc.host.anchored_host_transport.AnchoredBindingCurrentInstallUnestablished { why: why } =>
+        std.algebra.string_contains(s: why, pattern: "latest complete install")
       _ => false
     }
   }

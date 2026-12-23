@@ -1,169 +1,155 @@
 module test.claim.pareto_selection_witness
 
-import std.types { Bool, List, NonEmptyStr, Int, String }
-import std.decl_ref { DeclarationRef, WholeDeclaration, declaration_ref_eq }
-import std.interval { degenerate_interval, closed_interval, IntervalConstruction, IntervalReady, IntervalRefused, OrderedClosedInterval }
-import std.pareto {
-  axis_roster_contradiction,
-  AxisGoal, HigherIsBetter, LowerIsBetter,
-  SelectionAxis, AxisReading, ParetoEntry, ParetoStanding, Domination,
-  ProvisionallyNonDominated, DominatedBy, NotComputable, PendingEvidence, SelectionRefused,
-  PairStanding, PairDominates, PairNoDominance, PairRefused, PairPendingEvidence,
-  PairEvidenceIncomplete,
-  AxisComparison, Better, Same, Worse, UndecidedOnEvidence, axis_comparison_interval,
-  compare_pair, entry_standing, pareto_label, entry_contradicts_its_declaration,
-  AxisGap,
-}
 
-data axis_cost_id: DeclarationRef = DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "axis_cost", field: WholeDeclaration }
-data axis_power_id: DeclarationRef = DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "axis_power", field: WholeDeclaration }
+data axis_cost_id: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "axis_cost", field: std.decl_ref.WholeDeclaration }
+data axis_power_id: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "axis_power", field: std.decl_ref.WholeDeclaration }
 
-data axis_cost: SelectionAxis = SelectionAxis { identity: axis_cost_id, goal: LowerIsBetter }
-data axis_power: SelectionAxis = SelectionAxis { identity: axis_power_id, goal: HigherIsBetter }
+data axis_cost: std.pareto.SelectionAxis = std.pareto.SelectionAxis { identity: axis_cost_id, goal: std.pareto.LowerIsBetter }
+data axis_power: std.pareto.SelectionAxis = std.pareto.SelectionAxis { identity: axis_power_id, goal: std.pareto.HigherIsBetter }
 
-data both_axes: List<SelectionAxis> = [axis_cost, axis_power]
-data cost_only: List<SelectionAxis> = [axis_cost]
-data power_only: List<SelectionAxis> = [axis_power]
+data both_axes: std.types.List<std.pareto.SelectionAxis> = [axis_cost, axis_power]
+data cost_only: std.types.List<std.pareto.SelectionAxis> = [axis_cost]
+data power_only: std.types.List<std.pareto.SelectionAxis> = [axis_power]
 
-data axis_cost_duplicate: SelectionAxis = SelectionAxis { identity: axis_cost_id, goal: HigherIsBetter }
-data axis_power_duplicate: SelectionAxis = SelectionAxis { identity: axis_power_id, goal: LowerIsBetter }
-data duplicated_axes: List<SelectionAxis> = [axis_cost, axis_cost_duplicate, axis_power]
+data axis_cost_duplicate: std.pareto.SelectionAxis = std.pareto.SelectionAxis { identity: axis_cost_id, goal: std.pareto.HigherIsBetter }
+data axis_power_duplicate: std.pareto.SelectionAxis = std.pareto.SelectionAxis { identity: axis_power_id, goal: std.pareto.LowerIsBetter }
+data duplicated_axes: std.types.List<std.pareto.SelectionAxis> = [axis_cost, axis_cost_duplicate, axis_power]
 
-data no_missing: List<AxisGap> = []
+data no_missing: std.types.List<std.pareto.AxisGap> = []
 
-data id_cheap_strong: DeclarationRef = DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_cheap_strong", field: WholeDeclaration }
-data id_dear_weak: DeclarationRef = DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_dear_weak", field: WholeDeclaration }
-data id_dear_strong: DeclarationRef = DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_dear_strong", field: WholeDeclaration }
-data id_quote_pending: DeclarationRef = DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_quote_pending", field: WholeDeclaration }
-data id_reading_hole: DeclarationRef = DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_reading_hole", field: WholeDeclaration }
-data id_twin_dominated: DeclarationRef = DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_twin_dominated", field: WholeDeclaration }
-data id_double_reading: DeclarationRef = DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_double_reading", field: WholeDeclaration }
+data id_cheap_strong: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_cheap_strong", field: std.decl_ref.WholeDeclaration }
+data id_dear_weak: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_dear_weak", field: std.decl_ref.WholeDeclaration }
+data id_dear_strong: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_dear_strong", field: std.decl_ref.WholeDeclaration }
+data id_quote_pending: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_quote_pending", field: std.decl_ref.WholeDeclaration }
+data id_reading_hole: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_reading_hole", field: std.decl_ref.WholeDeclaration }
+data id_twin_dominated: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_twin_dominated", field: std.decl_ref.WholeDeclaration }
+data id_double_reading: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_double_reading", field: std.decl_ref.WholeDeclaration }
 
-data entry_cheap_strong: ParetoEntry = ParetoEntry {
+data entry_cheap_strong: std.pareto.ParetoEntry = std.pareto.ParetoEntry {
   identity: id_cheap_strong,
   display_label: "twin",
   readings: [
-    AxisReading { axis: axis_cost_id, interval_micro: degenerate_interval(point: 100) },
-    AxisReading { axis: axis_power_id, interval_micro: degenerate_interval(point: 500) },
+    std.pareto.AxisReading { axis: axis_cost_id, interval_micro: std.interval.degenerate_interval(point: 100) },
+    std.pareto.AxisReading { axis: axis_power_id, interval_micro: std.interval.degenerate_interval(point: 500) },
   ],
   missing_inputs: no_missing,
 }
 
-data entry_dear_weak: ParetoEntry = ParetoEntry {
+data entry_dear_weak: std.pareto.ParetoEntry = std.pareto.ParetoEntry {
   identity: id_dear_weak,
   display_label: "dear-weak",
   readings: [
-    AxisReading { axis: axis_cost_id, interval_micro: degenerate_interval(point: 200) },
-    AxisReading { axis: axis_power_id, interval_micro: degenerate_interval(point: 400) },
+    std.pareto.AxisReading { axis: axis_cost_id, interval_micro: std.interval.degenerate_interval(point: 200) },
+    std.pareto.AxisReading { axis: axis_power_id, interval_micro: std.interval.degenerate_interval(point: 400) },
   ],
   missing_inputs: no_missing,
 }
 
-data entry_twin_dominated: ParetoEntry = ParetoEntry {
+data entry_twin_dominated: std.pareto.ParetoEntry = std.pareto.ParetoEntry {
   identity: id_twin_dominated,
   display_label: "twin",
   readings: [
-    AxisReading { axis: axis_cost_id, interval_micro: degenerate_interval(point: 300) },
-    AxisReading { axis: axis_power_id, interval_micro: degenerate_interval(point: 300) },
+    std.pareto.AxisReading { axis: axis_cost_id, interval_micro: std.interval.degenerate_interval(point: 300) },
+    std.pareto.AxisReading { axis: axis_power_id, interval_micro: std.interval.degenerate_interval(point: 300) },
   ],
   missing_inputs: no_missing,
 }
 
-data entry_dear_strong: ParetoEntry = ParetoEntry {
+data entry_dear_strong: std.pareto.ParetoEntry = std.pareto.ParetoEntry {
   identity: id_dear_strong,
   display_label: "dear-strong",
   readings: [
-    AxisReading { axis: axis_cost_id, interval_micro: degenerate_interval(point: 200) },
-    AxisReading { axis: axis_power_id, interval_micro: degenerate_interval(point: 600) },
+    std.pareto.AxisReading { axis: axis_cost_id, interval_micro: std.interval.degenerate_interval(point: 200) },
+    std.pareto.AxisReading { axis: axis_power_id, interval_micro: std.interval.degenerate_interval(point: 600) },
   ],
   missing_inputs: no_missing,
 }
 
-data entry_quote_pending: ParetoEntry = ParetoEntry {
+data entry_quote_pending: std.pareto.ParetoEntry = std.pareto.ParetoEntry {
   identity: id_quote_pending,
   display_label: "quote-pending",
   readings: [
-    AxisReading { axis: axis_cost_id, interval_micro: degenerate_interval(point: 1) },
-    AxisReading { axis: axis_power_id, interval_micro: degenerate_interval(point: 1) },
+    std.pareto.AxisReading { axis: axis_cost_id, interval_micro: std.interval.degenerate_interval(point: 1) },
+    std.pareto.AxisReading { axis: axis_power_id, interval_micro: std.interval.degenerate_interval(point: 1) },
   ],
-  missing_inputs: [AxisGap { axis: axis_cost_id, cause: "a written quote is outstanding" }],
+  missing_inputs: [std.pareto.AxisGap { axis: axis_cost_id, cause: "a written quote is outstanding" }],
 }
 
-data entry_reading_hole: ParetoEntry = ParetoEntry {
+data entry_reading_hole: std.pareto.ParetoEntry = std.pareto.ParetoEntry {
   identity: id_reading_hole,
   display_label: "reading-hole",
   readings: [
-    AxisReading { axis: axis_cost_id, interval_micro: degenerate_interval(point: 50) },
+    std.pareto.AxisReading { axis: axis_cost_id, interval_micro: std.interval.degenerate_interval(point: 50) },
   ],
   missing_inputs: no_missing,
 }
 
-data entry_double_reading: ParetoEntry = ParetoEntry {
+data entry_double_reading: std.pareto.ParetoEntry = std.pareto.ParetoEntry {
   identity: id_double_reading,
   display_label: "double-reading",
   readings: [
-    AxisReading { axis: axis_cost_id, interval_micro: degenerate_interval(point: 10) },
-    AxisReading { axis: axis_cost_id, interval_micro: degenerate_interval(point: 999) },
-    AxisReading { axis: axis_power_id, interval_micro: degenerate_interval(point: 700) },
+    std.pareto.AxisReading { axis: axis_cost_id, interval_micro: std.interval.degenerate_interval(point: 10) },
+    std.pareto.AxisReading { axis: axis_cost_id, interval_micro: std.interval.degenerate_interval(point: 999) },
+    std.pareto.AxisReading { axis: axis_power_id, interval_micro: std.interval.degenerate_interval(point: 700) },
   ],
   missing_inputs: no_missing,
 }
 
-data id_gap_but_best: DeclarationRef = DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_gap_but_best", field: WholeDeclaration }
+data id_gap_but_best: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_gap_but_best", field: std.decl_ref.WholeDeclaration }
 
-data entry_gap_but_best: ParetoEntry = ParetoEntry {
+data entry_gap_but_best: std.pareto.ParetoEntry = std.pareto.ParetoEntry {
   identity: id_gap_but_best,
   display_label: "gap-but-best",
   readings: [
-    AxisReading { axis: axis_cost_id, interval_micro: degenerate_interval(point: 1) },
-    AxisReading { axis: axis_power_id, interval_micro: degenerate_interval(point: 999) },
+    std.pareto.AxisReading { axis: axis_cost_id, interval_micro: std.interval.degenerate_interval(point: 1) },
+    std.pareto.AxisReading { axis: axis_power_id, interval_micro: std.interval.degenerate_interval(point: 999) },
   ],
-  missing_inputs: [AxisGap { axis: axis_cost_id, cause: "a written quote is outstanding, so this row's cost is not evidence" }],
+  missing_inputs: [std.pareto.AxisGap { axis: axis_cost_id, cause: "a written quote is outstanding, so this row's cost is not evidence" }],
 }
 
-data id_gap_hides_a_hole: DeclarationRef = DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_gap_hides_a_hole", field: WholeDeclaration }
-data id_gap_declared_and_complete: DeclarationRef = DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_gap_declared_and_complete", field: WholeDeclaration }
+data id_gap_hides_a_hole: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_gap_hides_a_hole", field: std.decl_ref.WholeDeclaration }
+data id_gap_declared_and_complete: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_gap_declared_and_complete", field: std.decl_ref.WholeDeclaration }
 
-data entry_gap_hides_a_hole: ParetoEntry = ParetoEntry {
+data entry_gap_hides_a_hole: std.pareto.ParetoEntry = std.pareto.ParetoEntry {
   identity: id_gap_hides_a_hole,
   display_label: "gap-hides-a-hole",
   readings: [
-    AxisReading { axis: axis_power_id, interval_micro: degenerate_interval(point: 700) },
+    std.pareto.AxisReading { axis: axis_power_id, interval_micro: std.interval.degenerate_interval(point: 700) },
   ],
-  missing_inputs: [AxisGap { axis: axis_power_id, cause: "power is unmeasured pending a metered pilot" }],
+  missing_inputs: [std.pareto.AxisGap { axis: axis_power_id, cause: "power is unmeasured pending a metered pilot" }],
 }
 
-data entry_gap_declared_and_complete: ParetoEntry = ParetoEntry {
+data entry_gap_declared_and_complete: std.pareto.ParetoEntry = std.pareto.ParetoEntry {
   identity: id_gap_declared_and_complete,
   display_label: "gap-covers-its-own-hole",
   readings: [
-    AxisReading { axis: axis_cost_id, interval_micro: degenerate_interval(point: 50) },
+    std.pareto.AxisReading { axis: axis_cost_id, interval_micro: std.interval.degenerate_interval(point: 50) },
   ],
-  missing_inputs: [AxisGap { axis: axis_power_id, cause: "power is unmeasured pending a metered pilot" }],
+  missing_inputs: [std.pareto.AxisGap { axis: axis_power_id, cause: "power is unmeasured pending a metered pilot" }],
 }
 
-data id_gap_names_an_unfunded_axis: DeclarationRef = DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_gap_names_an_unfunded_axis", field: WholeDeclaration }
-data axis_bandwidth_id: DeclarationRef = DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "axis_bandwidth", field: WholeDeclaration }
+data id_gap_names_an_unfunded_axis: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_gap_names_an_unfunded_axis", field: std.decl_ref.WholeDeclaration }
+data axis_bandwidth_id: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "axis_bandwidth", field: std.decl_ref.WholeDeclaration }
 
-data axis_bandwidth: SelectionAxis = SelectionAxis { identity: axis_bandwidth_id, goal: HigherIsBetter }
+data axis_bandwidth: std.pareto.SelectionAxis = std.pareto.SelectionAxis { identity: axis_bandwidth_id, goal: std.pareto.HigherIsBetter }
 
-data entry_gap_names_an_unfunded_axis: ParetoEntry = ParetoEntry {
+data entry_gap_names_an_unfunded_axis: std.pareto.ParetoEntry = std.pareto.ParetoEntry {
   identity: id_gap_names_an_unfunded_axis,
   display_label: "gap-names-an-unfunded-axis",
   readings: [
-    AxisReading { axis: axis_cost_id, interval_micro: degenerate_interval(point: 120) },
-    AxisReading { axis: axis_power_id, interval_micro: degenerate_interval(point: 480) },
+    std.pareto.AxisReading { axis: axis_cost_id, interval_micro: std.interval.degenerate_interval(point: 120) },
+    std.pareto.AxisReading { axis: axis_power_id, interval_micro: std.interval.degenerate_interval(point: 480) },
   ],
-  missing_inputs: [AxisGap { axis: axis_bandwidth_id, cause: "uplink is unmeasured pending a carrier turn-up" }],
+  missing_inputs: [std.pareto.AxisGap { axis: axis_bandwidth_id, cause: "uplink is unmeasured pending a carrier turn-up" }],
 }
 
-data gap_best_field: List<ParetoEntry> = [
+data gap_best_field: std.types.List<std.pareto.ParetoEntry> = [
   entry_gap_but_best,
   entry_dear_weak,
   entry_cheap_strong,
 ]
 
-data clean_field: List<ParetoEntry> = [
+data clean_field: std.types.List<std.pareto.ParetoEntry> = [
   entry_cheap_strong,
   entry_dear_weak,
   entry_dear_strong,
@@ -171,7 +157,7 @@ data clean_field: List<ParetoEntry> = [
   entry_twin_dominated,
 ]
 
-data clean_field_reversed: List<ParetoEntry> = [
+data clean_field_reversed: std.types.List<std.pareto.ParetoEntry> = [
   entry_twin_dominated,
   entry_quote_pending,
   entry_dear_strong,
@@ -179,7 +165,7 @@ data clean_field_reversed: List<ParetoEntry> = [
   entry_cheap_strong,
 ]
 
-data holed_field: List<ParetoEntry> = [
+data holed_field: std.types.List<std.pareto.ParetoEntry> = [
   entry_cheap_strong,
   entry_dear_weak,
   entry_dear_strong,
@@ -187,7 +173,7 @@ data holed_field: List<ParetoEntry> = [
   entry_reading_hole,
 ]
 
-data holed_field_hole_first: List<ParetoEntry> = [
+data holed_field_hole_first: std.types.List<std.pareto.ParetoEntry> = [
   entry_reading_hole,
   entry_cheap_strong,
   entry_dear_weak,
@@ -195,116 +181,116 @@ data holed_field_hole_first: List<ParetoEntry> = [
   entry_quote_pending,
 ]
 
-data duplicated_field: List<ParetoEntry> = [
+data duplicated_field: std.types.List<std.pareto.ParetoEntry> = [
   entry_cheap_strong,
   entry_dear_weak,
   entry_cheap_strong,
 ]
 
-data spine_sensitivities: List<NonEmptyStr> = ["a planted sensitivity so frontier survivors carry their caveat"]
+data spine_sensitivities: std.types.List<std.types.NonEmptyStr> = ["a planted sensitivity so frontier survivors carry their caveat"]
 
-fn dominators_of(s: ParetoStanding) -> List<Domination> {
+fn dominators_of(s: std.pareto.ParetoStanding) -> std.types.List<std.pareto.Domination> {
   match s {
-    DominatedBy { dominators } => dominators,
-    ProvisionallyNonDominated { sensitivities } => no_dominations,
-    NotComputable { missing } => no_dominations,
-    PendingEvidence { undecided } => no_dominations,
-    SelectionRefused { cause } => no_dominations,
+    std.pareto.DominatedBy { dominators } => dominators,
+    std.pareto.ProvisionallyNonDominated { sensitivities } => no_dominations,
+    std.pareto.NotComputable { missing } => no_dominations,
+    std.pareto.PendingEvidence { undecided } => no_dominations,
+    std.pareto.SelectionRefused { cause } => no_dominations,
   }
 }
 
-data no_dominations: List<Domination> = []
+data no_dominations: std.types.List<std.pareto.Domination> = []
 
-fn has_dominator(s: ParetoStanding, expected: DeclarationRef) -> Bool {
-  fold(dominators_of(s: s), init: false, f: fn(acc, d) { acc || declaration_ref_eq(a: d.candidate, b: expected) })
+fn has_dominator(s: std.pareto.ParetoStanding, expected: std.decl_ref.DeclarationRef) -> Bool {
+  fold(dominators_of(s: s), init: false, f: fn(acc, d) { acc || std.decl_ref.declaration_ref_eq(a: d.candidate, b: expected) })
 }
 
-fn winning_axis_count_of(s: ParetoStanding, dominator: DeclarationRef) -> Int {
+fn winning_axis_count_of(s: std.pareto.ParetoStanding, dominator: std.decl_ref.DeclarationRef) -> Int {
   fold(dominators_of(s: s), init: 0, f: fn(acc, d) {
-    if declaration_ref_eq(a: d.candidate, b: dominator) { acc + count(d.winning_axes) } else { acc }
+    if std.decl_ref.declaration_ref_eq(a: d.candidate, b: dominator) { acc + count(d.winning_axes) } else { acc }
   })
 }
 
-fn standing_is_incomparable(s: ParetoStanding) -> Bool {
+fn standing_is_incomparable(s: std.pareto.ParetoStanding) -> Bool {
   match s {
-    NotComputable { missing } => true,
-    PendingEvidence { undecided } => false,
-    ProvisionallyNonDominated { sensitivities } => false,
-    DominatedBy { dominators } => false,
-    SelectionRefused { cause } => false,
+    std.pareto.NotComputable { missing } => true,
+    std.pareto.PendingEvidence { undecided } => false,
+    std.pareto.ProvisionallyNonDominated { sensitivities } => false,
+    std.pareto.DominatedBy { dominators } => false,
+    std.pareto.SelectionRefused { cause } => false,
   }
 }
 
-fn standing_is_refused(s: ParetoStanding) -> Bool {
+fn standing_is_refused(s: std.pareto.ParetoStanding) -> Bool {
   match s {
-    SelectionRefused { cause } => true,
-    NotComputable { missing } => false,
-    PendingEvidence { undecided } => false,
-    ProvisionallyNonDominated { sensitivities } => false,
-    DominatedBy { dominators } => false,
+    std.pareto.SelectionRefused { cause } => true,
+    std.pareto.NotComputable { missing } => false,
+    std.pareto.PendingEvidence { undecided } => false,
+    std.pareto.ProvisionallyNonDominated { sensitivities } => false,
+    std.pareto.DominatedBy { dominators } => false,
   }
 }
 
-fn witness_not_dominated(s: ParetoStanding) -> Bool {
+fn witness_not_dominated(s: std.pareto.ParetoStanding) -> Bool {
   match s {
-    DominatedBy { dominators } => false,
-    ProvisionallyNonDominated { sensitivities } => true,
-    NotComputable { missing } => false,
-    PendingEvidence { undecided } => false,
-    SelectionRefused { cause } => false,
+    std.pareto.DominatedBy { dominators } => false,
+    std.pareto.ProvisionallyNonDominated { sensitivities } => true,
+    std.pareto.NotComputable { missing } => false,
+    std.pareto.PendingEvidence { undecided } => false,
+    std.pareto.SelectionRefused { cause } => false,
   }
 }
 
 test fn witness_dominated_entry_names_its_dominator() -> Bool {
-  let standing = entry_standing(subject: entry_dear_weak, field: clean_field, axes: both_axes, sensitivities: spine_sensitivities)
+  let standing = std.pareto.entry_standing(subject: entry_dear_weak, field: clean_field, axes: both_axes, sensitivities: spine_sensitivities)
   count(dominators_of(s: standing)) == 2
     && has_dominator(s: standing, expected: id_cheap_strong)
     && has_dominator(s: standing, expected: id_dear_strong)
     && winning_axis_count_of(s: standing, dominator: id_cheap_strong) == 2
     && winning_axis_count_of(s: standing, dominator: id_dear_strong) == 1
-    && string_contains(s: pareto_label(s: standing), pattern: "dominated by ")
-    && string_contains(s: pareto_label(s: standing), pattern: "test.claim.pareto_selection_witness::entry_cheap_strong")
+    && string_contains(s: std.pareto.pareto_label(s: standing), pattern: "dominated by ")
+    && string_contains(s: std.pareto.pareto_label(s: standing), pattern: "test.claim.pareto_selection_witness::entry_cheap_strong")
 }
 
 test fn witness_tradeoff_pair_both_survive() -> Bool {
-  let cheap = entry_standing(subject: entry_cheap_strong, field: clean_field, axes: both_axes, sensitivities: spine_sensitivities)
-  let strong = entry_standing(subject: entry_dear_strong, field: clean_field, axes: both_axes, sensitivities: spine_sensitivities)
+  let cheap = std.pareto.entry_standing(subject: entry_cheap_strong, field: clean_field, axes: both_axes, sensitivities: spine_sensitivities)
+  let strong = std.pareto.entry_standing(subject: entry_dear_strong, field: clean_field, axes: both_axes, sensitivities: spine_sensitivities)
   let cheap_carries_sensitivities = match cheap {
-    ProvisionallyNonDominated { sensitivities } => count(sensitivities) > 0,
-    DominatedBy { dominators } => false,
-    NotComputable { missing } => false,
-    PendingEvidence { undecided } => false,
-    SelectionRefused { cause } => false,
+    std.pareto.ProvisionallyNonDominated { sensitivities } => count(sensitivities) > 0,
+    std.pareto.DominatedBy { dominators } => false,
+    std.pareto.NotComputable { missing } => false,
+    std.pareto.PendingEvidence { undecided } => false,
+    std.pareto.SelectionRefused { cause } => false,
   }
   witness_not_dominated(s: cheap) && witness_not_dominated(s: strong)
     && cheap_carries_sensitivities
 }
 
 test fn witness_missing_inputs_neither_dominate_nor_die() -> Bool {
-  let pending = entry_standing(subject: entry_quote_pending, field: clean_field, axes: both_axes, sensitivities: spine_sensitivities)
-  let cheap_unmoved = witness_not_dominated(s: entry_standing(subject: entry_cheap_strong, field: clean_field, axes: both_axes, sensitivities: spine_sensitivities))
-  standing_is_incomparable(s: pending) && cheap_unmoved && pareto_label(s: pending) == "not computable"
+  let pending = std.pareto.entry_standing(subject: entry_quote_pending, field: clean_field, axes: both_axes, sensitivities: spine_sensitivities)
+  let cheap_unmoved = witness_not_dominated(s: std.pareto.entry_standing(subject: entry_cheap_strong, field: clean_field, axes: both_axes, sensitivities: spine_sensitivities))
+  standing_is_incomparable(s: pending) && cheap_unmoved && std.pareto.pareto_label(s: pending) == "not computable"
 }
 
 test fn witness_absent_reading_refuses_the_pair() -> Bool {
-  let pair = compare_pair(a: entry_cheap_strong, b: entry_reading_hole, axes: both_axes)
+  let pair = std.pareto.compare_pair(a: entry_cheap_strong, b: entry_reading_hole, axes: both_axes)
   let pair_refuses = match pair {
-    PairRefused { cause } => true,
-    PairDominates { winning_axes } => false,
-    PairNoDominance => false,
-    PairPendingEvidence { undecided_axes } => false,
-    PairEvidenceIncomplete { missing } => false,
+    std.pareto.PairRefused { cause } => true,
+    std.pareto.PairDominates { winning_axes } => false,
+    std.pareto.PairNoDominance => false,
+    std.pareto.PairPendingEvidence { undecided_axes } => false,
+    std.pareto.PairEvidenceIncomplete { missing } => false,
   }
-  let standing_surfaces_it = standing_is_refused(s: entry_standing(subject: entry_reading_hole, field: holed_field, axes: both_axes, sensitivities: spine_sensitivities))
-  let hole_never_dominates = match compare_pair(a: entry_reading_hole, b: entry_dear_weak, axes: both_axes) {
-    PairRefused { cause } => true,
-    PairDominates { winning_axes } => false,
-    PairNoDominance => false,
-    PairPendingEvidence { undecided_axes } => false,
-    PairEvidenceIncomplete { missing } => false,
+  let standing_surfaces_it = standing_is_refused(s: std.pareto.entry_standing(subject: entry_reading_hole, field: holed_field, axes: both_axes, sensitivities: spine_sensitivities))
+  let hole_never_dominates = match std.pareto.compare_pair(a: entry_reading_hole, b: entry_dear_weak, axes: both_axes) {
+    std.pareto.PairRefused { cause } => true,
+    std.pareto.PairDominates { winning_axes } => false,
+    std.pareto.PairNoDominance => false,
+    std.pareto.PairPendingEvidence { undecided_axes } => false,
+    std.pareto.PairEvidenceIncomplete { missing } => false,
   }
-  let hole_poisons_the_field = standing_is_refused(s: entry_standing(subject: entry_cheap_strong, field: holed_field, axes: both_axes, sensitivities: spine_sensitivities))
-  let hole_poisons_from_the_front = standing_is_refused(s: entry_standing(subject: entry_dear_weak, field: holed_field_hole_first, axes: both_axes, sensitivities: spine_sensitivities))
+  let hole_poisons_the_field = standing_is_refused(s: std.pareto.entry_standing(subject: entry_cheap_strong, field: holed_field, axes: both_axes, sensitivities: spine_sensitivities))
+  let hole_poisons_from_the_front = standing_is_refused(s: std.pareto.entry_standing(subject: entry_dear_weak, field: holed_field_hole_first, axes: both_axes, sensitivities: spine_sensitivities))
   pair_refuses && standing_surfaces_it && hole_never_dominates && hole_poisons_the_field && hole_poisons_from_the_front
 }
 
@@ -314,220 +300,220 @@ test fn witness_axis_orientation_is_consulted() -> Bool {
     && !standing_dominates(a: entry_dear_strong, b: entry_cheap_strong, axes: cost_only)
 }
 
-fn standing_dominates(a: ParetoEntry, b: ParetoEntry, axes: List<SelectionAxis>) -> Bool {
-  match compare_pair(a: a, b: b, axes: axes) {
-    PairDominates { winning_axes } => true,
-    PairNoDominance => false,
-    PairRefused { cause } => false,
-    PairPendingEvidence { undecided_axes } => false,
-    PairEvidenceIncomplete { missing } => false,
+fn standing_dominates(a: std.pareto.ParetoEntry, b: std.pareto.ParetoEntry, axes: std.types.List<std.pareto.SelectionAxis>) -> Bool {
+  match std.pareto.compare_pair(a: a, b: b, axes: axes) {
+    std.pareto.PairDominates { winning_axes } => true,
+    std.pareto.PairNoDominance => false,
+    std.pareto.PairRefused { cause } => false,
+    std.pareto.PairPendingEvidence { undecided_axes } => false,
+    std.pareto.PairEvidenceIncomplete { missing } => false,
   }
 }
 
 test fn witness_shared_label_still_compares() -> Bool {
-  let twin = entry_standing(subject: entry_twin_dominated, field: clean_field, axes: both_axes, sensitivities: spine_sensitivities)
+  let twin = std.pareto.entry_standing(subject: entry_twin_dominated, field: clean_field, axes: both_axes, sensitivities: spine_sensitivities)
   has_dominator(s: twin, expected: id_cheap_strong) && count(dominators_of(s: twin)) == 3
 }
 
 test fn witness_field_order_is_irrelevant() -> Bool {
-  let forward = entry_standing(subject: entry_dear_weak, field: clean_field, axes: both_axes, sensitivities: spine_sensitivities)
-  let reversed = entry_standing(subject: entry_dear_weak, field: clean_field_reversed, axes: both_axes, sensitivities: spine_sensitivities)
+  let forward = std.pareto.entry_standing(subject: entry_dear_weak, field: clean_field, axes: both_axes, sensitivities: spine_sensitivities)
+  let reversed = std.pareto.entry_standing(subject: entry_dear_weak, field: clean_field_reversed, axes: both_axes, sensitivities: spine_sensitivities)
   count(dominators_of(s: forward)) == 2 && count(dominators_of(s: reversed)) == 2
     && has_dominator(s: forward, expected: id_cheap_strong) && has_dominator(s: reversed, expected: id_cheap_strong)
     && has_dominator(s: forward, expected: id_dear_strong) && has_dominator(s: reversed, expected: id_dear_strong)
-    && witness_not_dominated(s: entry_standing(subject: entry_cheap_strong, field: clean_field_reversed, axes: both_axes, sensitivities: spine_sensitivities))
+    && witness_not_dominated(s: std.pareto.entry_standing(subject: entry_cheap_strong, field: clean_field_reversed, axes: both_axes, sensitivities: spine_sensitivities))
 }
 
 test fn witness_duplicate_axis_identity_refuses() -> Bool {
-  standing_is_refused(s: entry_standing(subject: entry_dear_weak, field: clean_field, axes: duplicated_axes, sensitivities: spine_sensitivities))
-    && pareto_label(s: entry_standing(subject: entry_dear_weak, field: clean_field, axes: duplicated_axes, sensitivities: spine_sensitivities)) == "selection refused"
+  standing_is_refused(s: std.pareto.entry_standing(subject: entry_dear_weak, field: clean_field, axes: duplicated_axes, sensitivities: spine_sensitivities))
+    && std.pareto.pareto_label(s: std.pareto.entry_standing(subject: entry_dear_weak, field: clean_field, axes: duplicated_axes, sensitivities: spine_sensitivities)) == "selection refused"
 }
 
 test fn witness_duplicate_candidate_identity_refuses() -> Bool {
-  standing_is_refused(s: entry_standing(subject: entry_dear_weak, field: duplicated_field, axes: both_axes, sensitivities: spine_sensitivities))
+  standing_is_refused(s: std.pareto.entry_standing(subject: entry_dear_weak, field: duplicated_field, axes: both_axes, sensitivities: spine_sensitivities))
 }
 
 test fn witness_duplicate_reading_refuses_the_pair() -> Bool {
-  match compare_pair(a: entry_double_reading, b: entry_dear_weak, axes: both_axes) {
-    PairRefused { cause } => true,
-    PairDominates { winning_axes } => false,
-    PairNoDominance => false,
-    PairPendingEvidence { undecided_axes } => false,
-    PairEvidenceIncomplete { missing } => false,
+  match std.pareto.compare_pair(a: entry_double_reading, b: entry_dear_weak, axes: both_axes) {
+    std.pareto.PairRefused { cause } => true,
+    std.pareto.PairDominates { winning_axes } => false,
+    std.pareto.PairNoDominance => false,
+    std.pareto.PairPendingEvidence { undecided_axes } => false,
+    std.pareto.PairEvidenceIncomplete { missing } => false,
   }
 }
 
 test fn a_declared_gap_is_ineligible_to_dominate() -> Bool {
-  let would_win_on_readings = match compare_pair(a: entry_gap_but_best, b: entry_dear_weak, axes: both_axes) {
-    PairEvidenceIncomplete { missing } => count(missing) > 0
-    PairDominates { winning_axes } => false
-    PairNoDominance => false
-    PairPendingEvidence { undecided_axes } => false
-    PairRefused { cause } => false
+  let would_win_on_readings = match std.pareto.compare_pair(a: entry_gap_but_best, b: entry_dear_weak, axes: both_axes) {
+    std.pareto.PairEvidenceIncomplete { missing } => count(missing) > 0
+    std.pareto.PairDominates { winning_axes } => false
+    std.pareto.PairNoDominance => false
+    std.pareto.PairPendingEvidence { undecided_axes } => false
+    std.pareto.PairRefused { cause } => false
   }
-  let not_shown_dominated = match compare_pair(a: entry_cheap_strong, b: entry_gap_but_best, axes: both_axes) {
-    PairEvidenceIncomplete { missing } => true
-    PairDominates { winning_axes } => false
-    PairNoDominance => false
-    PairPendingEvidence { undecided_axes } => false
-    PairRefused { cause } => false
+  let not_shown_dominated = match std.pareto.compare_pair(a: entry_cheap_strong, b: entry_gap_but_best, axes: both_axes) {
+    std.pareto.PairEvidenceIncomplete { missing } => true
+    std.pareto.PairDominates { winning_axes } => false
+    std.pareto.PairNoDominance => false
+    std.pareto.PairPendingEvidence { undecided_axes } => false
+    std.pareto.PairRefused { cause } => false
   }
   would_win_on_readings && not_shown_dominated
 }
 
 test fn the_pair_api_and_the_standing_path_agree_about_a_gap() -> Bool {
-  let gapped_row_is_not_computable = match entry_standing(subject: entry_gap_but_best, field: gap_best_field, axes: both_axes, sensitivities: spine_sensitivities) {
-    NotComputable { missing } => count(missing) > 0
-    ProvisionallyNonDominated { sensitivities } => false
-    DominatedBy { dominators } => false
-    PendingEvidence { undecided } => false
-    SelectionRefused { cause } => false
+  let gapped_row_is_not_computable = match std.pareto.entry_standing(subject: entry_gap_but_best, field: gap_best_field, axes: both_axes, sensitivities: spine_sensitivities) {
+    std.pareto.NotComputable { missing } => count(missing) > 0
+    std.pareto.ProvisionallyNonDominated { sensitivities } => false
+    std.pareto.DominatedBy { dominators } => false
+    std.pareto.PendingEvidence { undecided } => false
+    std.pareto.SelectionRefused { cause } => false
   }
-  let never_a_dominator = match entry_standing(subject: entry_dear_weak, field: gap_best_field, axes: both_axes, sensitivities: spine_sensitivities) {
-    DominatedBy { dominators } => count(filter(dominators, d => declaration_ref_eq(a: d.candidate, b: id_gap_but_best))) == 0
-    ProvisionallyNonDominated { sensitivities } => false
-    NotComputable { missing } => false
-    PendingEvidence { undecided } => false
-    SelectionRefused { cause } => false
+  let never_a_dominator = match std.pareto.entry_standing(subject: entry_dear_weak, field: gap_best_field, axes: both_axes, sensitivities: spine_sensitivities) {
+    std.pareto.DominatedBy { dominators } => count(filter(dominators, d => std.decl_ref.declaration_ref_eq(a: d.candidate, b: id_gap_but_best))) == 0
+    std.pareto.ProvisionallyNonDominated { sensitivities } => false
+    std.pareto.NotComputable { missing } => false
+    std.pareto.PendingEvidence { undecided } => false
+    std.pareto.SelectionRefused { cause } => false
   }
   gapped_row_is_not_computable && never_a_dominator
 }
 
 test fn an_honest_gap_does_not_mask_a_contradiction_on_the_other_side() -> Bool {
-  let hole_as_challenger = match compare_pair(a: entry_reading_hole, b: entry_gap_but_best, axes: both_axes) {
-    PairRefused { cause } => count(cause) > 0
-    PairEvidenceIncomplete { missing } => false
-    PairDominates { winning_axes } => false
-    PairNoDominance => false
-    PairPendingEvidence { undecided_axes } => false
+  let hole_as_challenger = match std.pareto.compare_pair(a: entry_reading_hole, b: entry_gap_but_best, axes: both_axes) {
+    std.pareto.PairRefused { cause } => count(cause) > 0
+    std.pareto.PairEvidenceIncomplete { missing } => false
+    std.pareto.PairDominates { winning_axes } => false
+    std.pareto.PairNoDominance => false
+    std.pareto.PairPendingEvidence { undecided_axes } => false
   }
-  let hole_as_subject = match compare_pair(a: entry_gap_but_best, b: entry_reading_hole, axes: both_axes) {
-    PairRefused { cause } => count(cause) > 0
-    PairEvidenceIncomplete { missing } => false
-    PairDominates { winning_axes } => false
-    PairNoDominance => false
-    PairPendingEvidence { undecided_axes } => false
+  let hole_as_subject = match std.pareto.compare_pair(a: entry_gap_but_best, b: entry_reading_hole, axes: both_axes) {
+    std.pareto.PairRefused { cause } => count(cause) > 0
+    std.pareto.PairEvidenceIncomplete { missing } => false
+    std.pareto.PairDominates { winning_axes } => false
+    std.pareto.PairNoDominance => false
+    std.pareto.PairPendingEvidence { undecided_axes } => false
   }
   hole_as_challenger && hole_as_subject
 }
 
 test fn a_duplicated_axis_roster_refuses_the_pair_too() -> Bool {
-  let refused = match compare_pair(a: entry_cheap_strong, b: entry_dear_weak, axes: duplicated_axes) {
-    PairRefused { cause } => count(cause) > 0
-    PairNoDominance => false
-    PairDominates { winning_axes } => false
-    PairEvidenceIncomplete { missing } => false
-    PairPendingEvidence { undecided_axes } => false
+  let refused = match std.pareto.compare_pair(a: entry_cheap_strong, b: entry_dear_weak, axes: duplicated_axes) {
+    std.pareto.PairRefused { cause } => count(cause) > 0
+    std.pareto.PairNoDominance => false
+    std.pareto.PairDominates { winning_axes } => false
+    std.pareto.PairEvidenceIncomplete { missing } => false
+    std.pareto.PairPendingEvidence { undecided_axes } => false
   }
-  let standing_agrees = standing_is_refused(s: entry_standing(subject: entry_cheap_strong, field: clean_field, axes: duplicated_axes, sensitivities: spine_sensitivities))
+  let standing_agrees = standing_is_refused(s: std.pareto.entry_standing(subject: entry_cheap_strong, field: clean_field, axes: duplicated_axes, sensitivities: spine_sensitivities))
   refused && standing_agrees
 }
 
-fn names_identity(causes: List<NonEmptyStr>, id: DeclarationRef) -> Int {
+fn names_identity(causes: std.types.List<std.types.NonEmptyStr>, id: std.decl_ref.DeclarationRef) -> Int {
   count(filter(causes, c => string_contains(s: c as String, pattern: declaration_ref_display_key(ref: id))))
 }
 
 test fn a_cause_population_is_sized_by_distinct_defects() -> Bool {
-  let two_copies = axis_roster_contradiction(axes: [axis_cost, axis_cost_duplicate])
-  let three_copies = axis_roster_contradiction(axes: [axis_cost, axis_cost_duplicate, axis_cost])
-  let two_defects = axis_roster_contradiction(axes: [axis_cost, axis_cost_duplicate, axis_power, axis_power_duplicate])
+  let two_copies = std.pareto.axis_roster_contradiction(axes: [axis_cost, axis_cost_duplicate])
+  let three_copies = std.pareto.axis_roster_contradiction(axes: [axis_cost, axis_cost_duplicate, axis_cost])
+  let two_defects = std.pareto.axis_roster_contradiction(axes: [axis_cost, axis_cost_duplicate, axis_power, axis_power_duplicate])
   count(two_copies) == 1 && names_identity(causes: two_copies, id: axis_cost_id) == 1
     && count(three_copies) == 1 && names_identity(causes: three_copies, id: axis_cost_id) == 1
     && count(two_defects) == 2
     && names_identity(causes: two_defects, id: axis_cost_id) == 1
     && names_identity(causes: two_defects, id: axis_power_id) == 1
-    && count(axis_roster_contradiction(axes: both_axes)) == 0
+    && count(std.pareto.axis_roster_contradiction(axes: both_axes)) == 0
 }
 
-fn pair_is_no_dominance(p: PairStanding) -> Bool {
+fn pair_is_no_dominance(p: std.pareto.PairStanding) -> Bool {
   match p {
-    PairNoDominance => true
-    PairDominates { winning_axes } => false
-    PairPendingEvidence { undecided_axes } => false
-    PairRefused { cause } => false
-    PairEvidenceIncomplete { missing } => false
+    std.pareto.PairNoDominance => true
+    std.pareto.PairDominates { winning_axes } => false
+    std.pareto.PairPendingEvidence { undecided_axes } => false
+    std.pareto.PairRefused { cause } => false
+    std.pareto.PairEvidenceIncomplete { missing } => false
   }
 }
 
-fn pair_is_refused(p: PairStanding) -> Bool {
+fn pair_is_refused(p: std.pareto.PairStanding) -> Bool {
   match p {
-    PairRefused { cause } => count(cause) > 0
-    PairNoDominance => false
-    PairDominates { winning_axes } => false
-    PairPendingEvidence { undecided_axes } => false
-    PairEvidenceIncomplete { missing } => false
+    std.pareto.PairRefused { cause } => count(cause) > 0
+    std.pareto.PairNoDominance => false
+    std.pareto.PairDominates { winning_axes } => false
+    std.pareto.PairPendingEvidence { undecided_axes } => false
+    std.pareto.PairEvidenceIncomplete { missing } => false
   }
 }
 
 test fn a_subject_does_not_dominate_itself() -> Bool {
-  let wide_vs_self = pair_is_no_dominance(p: compare_pair(a: entry_wide_twin, b: entry_wide_twin, axes: both_axes))
-  let same_id_differing_readings = pair_is_no_dominance(p: compare_pair(a: entry_same_id_other_readings, b: entry_cheap_strong, axes: both_axes))
-  let field_still_refuses = standing_is_refused(s: entry_standing(subject: entry_cheap_strong, field: [entry_cheap_strong, entry_same_id_other_readings], axes: both_axes, sensitivities: spine_sensitivities))
-  let malformed_axes_outrank_self = pair_is_refused(p: compare_pair(a: entry_cheap_strong, b: entry_cheap_strong, axes: duplicated_axes))
-  let malformed_projector_outranks_self = pair_is_refused(p: compare_pair(a: entry_reading_hole, b: entry_reading_hole, axes: both_axes))
-  let self_outranks_an_honest_gap = pair_is_no_dominance(p: compare_pair(a: entry_gap_but_best, b: entry_gap_but_best, axes: both_axes))
+  let wide_vs_self = pair_is_no_dominance(p: std.pareto.compare_pair(a: entry_wide_twin, b: entry_wide_twin, axes: both_axes))
+  let same_id_differing_readings = pair_is_no_dominance(p: std.pareto.compare_pair(a: entry_same_id_other_readings, b: entry_cheap_strong, axes: both_axes))
+  let field_still_refuses = standing_is_refused(s: std.pareto.entry_standing(subject: entry_cheap_strong, field: [entry_cheap_strong, entry_same_id_other_readings], axes: both_axes, sensitivities: spine_sensitivities))
+  let malformed_axes_outrank_self = pair_is_refused(p: std.pareto.compare_pair(a: entry_cheap_strong, b: entry_cheap_strong, axes: duplicated_axes))
+  let malformed_projector_outranks_self = pair_is_refused(p: std.pareto.compare_pair(a: entry_reading_hole, b: entry_reading_hole, axes: both_axes))
+  let self_outranks_an_honest_gap = pair_is_no_dominance(p: std.pareto.compare_pair(a: entry_gap_but_best, b: entry_gap_but_best, axes: both_axes))
   wide_vs_self && same_id_differing_readings && field_still_refuses
     && malformed_axes_outrank_self && malformed_projector_outranks_self && self_outranks_an_honest_gap
 }
 
 test fn a_gap_on_one_axis_does_not_excuse_a_hole_on_another() -> Bool {
-  let defect_is_named = count(entry_contradicts_its_declaration(e: entry_gap_hides_a_hole, axes: both_axes)) > 0
-  let honest_row_is_not_named = count(entry_contradicts_its_declaration(e: entry_gap_declared_and_complete, axes: both_axes)) == 0
+  let defect_is_named = count(std.pareto.entry_contradicts_its_declaration(e: entry_gap_hides_a_hole, axes: both_axes)) > 0
+  let honest_row_is_not_named = count(std.pareto.entry_contradicts_its_declaration(e: entry_gap_declared_and_complete, axes: both_axes)) == 0
   defect_is_named && honest_row_is_not_named
 }
 
 test fn a_gap_must_name_an_axis_this_selection_funds() -> Bool {
-  let typo_gap_refuses = count(entry_contradicts_its_declaration(e: entry_gap_names_an_unfunded_axis, axes: both_axes)) > 0
-  let funded_gap_is_not_named = count(entry_contradicts_its_declaration(e: entry_quote_pending, axes: both_axes)) == 0
+  let typo_gap_refuses = count(std.pareto.entry_contradicts_its_declaration(e: entry_gap_names_an_unfunded_axis, axes: both_axes)) > 0
+  let funded_gap_is_not_named = count(std.pareto.entry_contradicts_its_declaration(e: entry_quote_pending, axes: both_axes)) == 0
   typo_gap_refuses && funded_gap_is_not_named
 }
 
 
 fn le_int(a: Int, b: Int) -> Bool { a <= b }
 
-data entry_wide_twin: ParetoEntry = ParetoEntry {
+data entry_wide_twin: std.pareto.ParetoEntry = std.pareto.ParetoEntry {
   identity: id_wide_twin,
   display_label: "wide twin",
   readings: [
-    AxisReading { axis: axis_cost_id, interval_micro: span(low: 10, high: 20) },
-    AxisReading { axis: axis_power_id, interval_micro: span(low: 30, high: 40) },
+    std.pareto.AxisReading { axis: axis_cost_id, interval_micro: span(low: 10, high: 20) },
+    std.pareto.AxisReading { axis: axis_power_id, interval_micro: span(low: 30, high: 40) },
   ],
   missing_inputs: no_missing,
 }
 
-data entry_same_id_other_readings: ParetoEntry = ParetoEntry {
+data entry_same_id_other_readings: std.pareto.ParetoEntry = std.pareto.ParetoEntry {
   identity: id_cheap_strong,
   display_label: "same identity, better readings",
   readings: [
-    AxisReading { axis: axis_cost_id, interval_micro: degenerate_interval(point: 50) },
-    AxisReading { axis: axis_power_id, interval_micro: degenerate_interval(point: 900) },
+    std.pareto.AxisReading { axis: axis_cost_id, interval_micro: std.interval.degenerate_interval(point: 50) },
+    std.pareto.AxisReading { axis: axis_power_id, interval_micro: std.interval.degenerate_interval(point: 900) },
   ],
   missing_inputs: no_missing,
 }
 
-data id_wide_twin: DeclarationRef = DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_wide_twin", field: WholeDeclaration }
+data id_wide_twin: std.decl_ref.DeclarationRef = std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_wide_twin", field: std.decl_ref.WholeDeclaration }
 
-fn span(low: Int, high: Int) -> OrderedClosedInterval<Int> {
-  match closed_interval(low: low, high: high, le: le_int) {
-    IntervalReady { interval } => interval
-    IntervalRefused { reason } => degenerate_interval(point: 0)
+fn span(low: Int, high: Int) -> std.interval.OrderedClosedInterval<Int> {
+  match std.interval.closed_interval(low: low, high: high, le: le_int) {
+    std.interval.IntervalReady { interval } => interval
+    std.interval.IntervalRefused { reason } => std.interval.degenerate_interval(point: 0)
   }
 }
 
-fn cmp_lower_better(a: OrderedClosedInterval<Int>, b: OrderedClosedInterval<Int>) -> AxisComparison {
-  axis_comparison_interval(goal: LowerIsBetter, a: a, b: b)
+fn cmp_lower_better(a: std.interval.OrderedClosedInterval<Int>, b: std.interval.OrderedClosedInterval<Int>) -> std.pareto.AxisComparison {
+  std.pareto.axis_comparison_interval(goal: std.pareto.LowerIsBetter, a: a, b: b)
 }
 
-fn is_undecided(c: AxisComparison) -> Bool {
-  match c { UndecidedOnEvidence => true  Better => false  Same => false  Worse => false }
+fn is_undecided(c: std.pareto.AxisComparison) -> Bool {
+  match c { std.pareto.UndecidedOnEvidence => true  std.pareto.Better => false  std.pareto.Same => false  std.pareto.Worse => false }
 }
 
-fn is_same(c: AxisComparison) -> Bool {
-  match c { Same => true  Better => false  Worse => false  UndecidedOnEvidence => false }
+fn is_same(c: std.pareto.AxisComparison) -> Bool {
+  match c { std.pareto.Same => true  std.pareto.Better => false  std.pareto.Worse => false  std.pareto.UndecidedOnEvidence => false }
 }
 
-fn is_better(c: AxisComparison) -> Bool {
-  match c { Better => true  Same => false  Worse => false  UndecidedOnEvidence => false }
+fn is_better(c: std.pareto.AxisComparison) -> Bool {
+  match c { std.pareto.Better => true  std.pareto.Same => false  std.pareto.Worse => false  std.pareto.UndecidedOnEvidence => false }
 }
 
 test fn separated_intervals_decide_and_touching_ones_do_not() -> Bool {
@@ -538,141 +524,141 @@ test fn separated_intervals_decide_and_touching_ones_do_not() -> Bool {
 
 test fn identical_wide_intervals_are_undecided_not_same() -> Bool {
   is_undecided(c: cmp_lower_better(a: span(low: 10, high: 20), b: span(low: 10, high: 20)))
-    && is_same(c: cmp_lower_better(a: degenerate_interval(point: 15), b: degenerate_interval(point: 15)))
+    && is_same(c: cmp_lower_better(a: std.interval.degenerate_interval(point: 15), b: std.interval.degenerate_interval(point: 15)))
 }
 
-data entry_wide_a: ParetoEntry = ParetoEntry {
-  identity: DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_wide_a", field: WholeDeclaration },
+data entry_wide_a: std.pareto.ParetoEntry = std.pareto.ParetoEntry {
+  identity: std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_wide_a", field: std.decl_ref.WholeDeclaration },
   display_label: "wide a",
   readings: [
-    AxisReading { axis: axis_cost_id, interval_micro: span(low: 100, high: 200) },
-    AxisReading { axis: axis_power_id, interval_micro: degenerate_interval(point: 500) },
+    std.pareto.AxisReading { axis: axis_cost_id, interval_micro: span(low: 100, high: 200) },
+    std.pareto.AxisReading { axis: axis_power_id, interval_micro: std.interval.degenerate_interval(point: 500) },
   ],
   missing_inputs: no_missing,
 }
 
-data entry_wide_b: ParetoEntry = ParetoEntry {
-  identity: DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_wide_b", field: WholeDeclaration },
+data entry_wide_b: std.pareto.ParetoEntry = std.pareto.ParetoEntry {
+  identity: std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_wide_b", field: std.decl_ref.WholeDeclaration },
   display_label: "wide b",
   readings: [
-    AxisReading { axis: axis_cost_id, interval_micro: span(low: 150, high: 250) },
-    AxisReading { axis: axis_power_id, interval_micro: degenerate_interval(point: 400) },
+    std.pareto.AxisReading { axis: axis_cost_id, interval_micro: span(low: 150, high: 250) },
+    std.pareto.AxisReading { axis: axis_power_id, interval_micro: std.interval.degenerate_interval(point: 400) },
   ],
   missing_inputs: no_missing,
 }
 
-data entry_wide_c: ParetoEntry = ParetoEntry {
-  identity: DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_wide_c", field: WholeDeclaration },
+data entry_wide_c: std.pareto.ParetoEntry = std.pareto.ParetoEntry {
+  identity: std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_wide_c", field: std.decl_ref.WholeDeclaration },
   display_label: "wide c",
   readings: [
-    AxisReading { axis: axis_cost_id, interval_micro: span(low: 150, high: 250) },
-    AxisReading { axis: axis_power_id, interval_micro: degenerate_interval(point: 100) },
+    std.pareto.AxisReading { axis: axis_cost_id, interval_micro: span(low: 150, high: 250) },
+    std.pareto.AxisReading { axis: axis_power_id, interval_micro: std.interval.degenerate_interval(point: 100) },
   ],
   missing_inputs: no_missing,
 }
 
 test fn overlap_with_no_worse_axis_is_pending_not_dominance() -> Bool {
-  match compare_pair(a: entry_wide_a, b: entry_wide_b, axes: both_axes) {
-    PairPendingEvidence { undecided_axes } => count(undecided_axes) == 1
-    PairDominates { winning_axes } => false
-    PairNoDominance => false
-    PairRefused { cause } => false
-    PairEvidenceIncomplete { missing } => false
+  match std.pareto.compare_pair(a: entry_wide_a, b: entry_wide_b, axes: both_axes) {
+    std.pareto.PairPendingEvidence { undecided_axes } => count(undecided_axes) == 1
+    std.pareto.PairDominates { winning_axes } => false
+    std.pareto.PairNoDominance => false
+    std.pareto.PairRefused { cause } => false
+    std.pareto.PairEvidenceIncomplete { missing } => false
   }
 }
 
 test fn a_known_worse_axis_is_no_dominance_not_pending() -> Bool {
-  match compare_pair(a: entry_wide_c, b: entry_wide_a, axes: both_axes) {
-    PairNoDominance => true
-    PairPendingEvidence { undecided_axes } => false
-    PairDominates { winning_axes } => false
-    PairRefused { cause } => false
-    PairEvidenceIncomplete { missing } => false
+  match std.pareto.compare_pair(a: entry_wide_c, b: entry_wide_a, axes: both_axes) {
+    std.pareto.PairNoDominance => true
+    std.pareto.PairPendingEvidence { undecided_axes } => false
+    std.pareto.PairDominates { winning_axes } => false
+    std.pareto.PairRefused { cause } => false
+    std.pareto.PairEvidenceIncomplete { missing } => false
   }
 }
 
-data entry_wide_d: ParetoEntry = ParetoEntry {
-  identity: DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_wide_d", field: WholeDeclaration },
+data entry_wide_d: std.pareto.ParetoEntry = std.pareto.ParetoEntry {
+  identity: std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_wide_d", field: std.decl_ref.WholeDeclaration },
   display_label: "wide d",
   readings: [
-    AxisReading { axis: axis_cost_id, interval_micro: span(low: 150, high: 250) },
-    AxisReading { axis: axis_power_id, interval_micro: degenerate_interval(point: 500) },
+    std.pareto.AxisReading { axis: axis_cost_id, interval_micro: span(low: 150, high: 250) },
+    std.pareto.AxisReading { axis: axis_power_id, interval_micro: std.interval.degenerate_interval(point: 500) },
   ],
   missing_inputs: no_missing,
 }
 
 test fn pending_evidence_reaches_the_standing_rather_than_the_frontier() -> Bool {
-  match entry_standing(subject: entry_wide_a, field: [entry_wide_a, entry_wide_d], axes: both_axes, sensitivities: spine_sensitivities) {
-    PendingEvidence { undecided } => true
-    NotComputable { missing } => false
-    ProvisionallyNonDominated { sensitivities } => false
-    DominatedBy { dominators } => false
-    SelectionRefused { cause } => false
+  match std.pareto.entry_standing(subject: entry_wide_a, field: [entry_wide_a, entry_wide_d], axes: both_axes, sensitivities: spine_sensitivities) {
+    std.pareto.PendingEvidence { undecided } => true
+    std.pareto.NotComputable { missing } => false
+    std.pareto.ProvisionallyNonDominated { sensitivities } => false
+    std.pareto.DominatedBy { dominators } => false
+    std.pareto.SelectionRefused { cause } => false
   }
 }
 
 test fn a_proven_domination_outranks_pending_evidence_at_field_grain() -> Bool {
-  match entry_standing(subject: entry_wide_c, field: [entry_wide_a, entry_wide_c], axes: [axis_power], sensitivities: spine_sensitivities) {
-    DominatedBy { dominators } => count(dominators) == 1
-    NotComputable { missing } => false
-    PendingEvidence { undecided } => false
-    ProvisionallyNonDominated { sensitivities } => false
-    SelectionRefused { cause } => false
+  match std.pareto.entry_standing(subject: entry_wide_c, field: [entry_wide_a, entry_wide_c], axes: [axis_power], sensitivities: spine_sensitivities) {
+    std.pareto.DominatedBy { dominators } => count(dominators) == 1
+    std.pareto.NotComputable { missing } => false
+    std.pareto.PendingEvidence { undecided } => false
+    std.pareto.ProvisionallyNonDominated { sensitivities } => false
+    std.pareto.SelectionRefused { cause } => false
   }
 }
 
 
 test fn the_three_non_standings_are_distinct() -> Bool {
-  let honest_gap = entry_standing(subject: entry_quote_pending, field: clean_field, axes: both_axes, sensitivities: spine_sensitivities)
-  let contradiction = entry_standing(subject: entry_reading_hole, field: holed_field, axes: both_axes, sensitivities: spine_sensitivities)
-  let too_coarse = entry_standing(subject: entry_wide_a, field: [entry_wide_a, entry_wide_d], axes: both_axes, sensitivities: spine_sensitivities)
+  let honest_gap = std.pareto.entry_standing(subject: entry_quote_pending, field: clean_field, axes: both_axes, sensitivities: spine_sensitivities)
+  let contradiction = std.pareto.entry_standing(subject: entry_reading_hole, field: holed_field, axes: both_axes, sensitivities: spine_sensitivities)
+  let too_coarse = std.pareto.entry_standing(subject: entry_wide_a, field: [entry_wide_a, entry_wide_d], axes: both_axes, sensitivities: spine_sensitivities)
   standing_is_incomparable(s: honest_gap) && !standing_is_refused(s: honest_gap)
     && standing_is_refused(s: contradiction) && !standing_is_incomparable(s: contradiction)
     && match too_coarse {
-         PendingEvidence { undecided } => true
-         NotComputable { missing } => false
-         SelectionRefused { cause } => false
-         ProvisionallyNonDominated { sensitivities } => false
-         DominatedBy { dominators } => false
+         std.pareto.PendingEvidence { undecided } => true
+         std.pareto.NotComputable { missing } => false
+         std.pareto.SelectionRefused { cause } => false
+         std.pareto.ProvisionallyNonDominated { sensitivities } => false
+         std.pareto.DominatedBy { dominators } => false
        }
-    && pareto_label(s: honest_gap) == "not computable"
-    && pareto_label(s: too_coarse) == "pending evidence"
-    && pareto_label(s: contradiction) == "selection refused"
+    && std.pareto.pareto_label(s: honest_gap) == "not computable"
+    && std.pareto.pareto_label(s: too_coarse) == "pending evidence"
+    && std.pareto.pareto_label(s: contradiction) == "selection refused"
 }
 
 
 test fn a_contradiction_is_named_once_not_once_per_spelling() -> Bool {
-  let subject_in_field = entry_standing(subject: entry_reading_hole, field: holed_field, axes: both_axes, sensitivities: spine_sensitivities)
-  let subject_outside_field = entry_standing(subject: entry_reading_hole, field: [entry_cheap_strong], axes: both_axes, sensitivities: spine_sensitivities)
+  let subject_in_field = std.pareto.entry_standing(subject: entry_reading_hole, field: holed_field, axes: both_axes, sensitivities: spine_sensitivities)
+  let subject_outside_field = std.pareto.entry_standing(subject: entry_reading_hole, field: [entry_cheap_strong], axes: both_axes, sensitivities: spine_sensitivities)
   match subject_in_field {
-    SelectionRefused { cause: c_in } => match subject_outside_field {
-      SelectionRefused { cause: c_out } => c_in == c_out
-      NotComputable { missing } => false
-      PendingEvidence { undecided } => false
-      ProvisionallyNonDominated { sensitivities } => false
-      DominatedBy { dominators } => false
+    std.pareto.SelectionRefused { cause: c_in } => match subject_outside_field {
+      std.pareto.SelectionRefused { cause: c_out } => c_in == c_out
+      std.pareto.NotComputable { missing } => false
+      std.pareto.PendingEvidence { undecided } => false
+      std.pareto.ProvisionallyNonDominated { sensitivities } => false
+      std.pareto.DominatedBy { dominators } => false
     }
-    NotComputable { missing } => false
-    PendingEvidence { undecided } => false
-    ProvisionallyNonDominated { sensitivities } => false
-    DominatedBy { dominators } => false
+    std.pareto.NotComputable { missing } => false
+    std.pareto.PendingEvidence { undecided } => false
+    std.pareto.ProvisionallyNonDominated { sensitivities } => false
+    std.pareto.DominatedBy { dominators } => false
   }
 }
 
 
-data entry_gap_and_duplicate: ParetoEntry = ParetoEntry {
-  identity: DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_gap_and_duplicate", field: WholeDeclaration },
+data entry_gap_and_duplicate: std.pareto.ParetoEntry = std.pareto.ParetoEntry {
+  identity: std.decl_ref.DeclarationRef { module_path: "test.claim.pareto_selection_witness", decl_name: "entry_gap_and_duplicate", field: std.decl_ref.WholeDeclaration },
   display_label: "declares a gap and hides a duplicate",
   readings: [
-    AxisReading { axis: axis_cost_id, interval_micro: degenerate_interval(point: 10) },
-    AxisReading { axis: axis_cost_id, interval_micro: degenerate_interval(point: 999) },
+    std.pareto.AxisReading { axis: axis_cost_id, interval_micro: std.interval.degenerate_interval(point: 10) },
+    std.pareto.AxisReading { axis: axis_cost_id, interval_micro: std.interval.degenerate_interval(point: 999) },
   ],
-  missing_inputs: [AxisGap { axis: axis_power_id, cause: "the power quote has not come back" }],
+  missing_inputs: [std.pareto.AxisGap { axis: axis_power_id, cause: "the power quote has not come back" }],
 }
 
 test fn a_declared_gap_does_not_excuse_a_duplicate_reading() -> Bool {
-  let with_duplicate = entry_standing(subject: entry_gap_and_duplicate, field: [entry_gap_and_duplicate, entry_cheap_strong], axes: both_axes, sensitivities: spine_sensitivities)
-  let honest_gap = entry_standing(subject: entry_quote_pending, field: clean_field, axes: both_axes, sensitivities: spine_sensitivities)
+  let with_duplicate = std.pareto.entry_standing(subject: entry_gap_and_duplicate, field: [entry_gap_and_duplicate, entry_cheap_strong], axes: both_axes, sensitivities: spine_sensitivities)
+  let honest_gap = std.pareto.entry_standing(subject: entry_quote_pending, field: clean_field, axes: both_axes, sensitivities: spine_sensitivities)
   standing_is_refused(s: with_duplicate)
     && !standing_is_incomparable(s: with_duplicate)
     && standing_is_incomparable(s: honest_gap)
@@ -680,19 +666,19 @@ test fn a_declared_gap_does_not_excuse_a_duplicate_reading() -> Bool {
 }
 
 test fn a_duplicate_reading_outranks_a_declared_gap_in_the_pair_api() -> Bool {
-  let as_challenger = match compare_pair(a: entry_gap_and_duplicate, b: entry_dear_weak, axes: both_axes) {
-    PairRefused { cause } => count(cause) > 0
-    PairEvidenceIncomplete { missing } => false
-    PairDominates { winning_axes } => false
-    PairNoDominance => false
-    PairPendingEvidence { undecided_axes } => false
+  let as_challenger = match std.pareto.compare_pair(a: entry_gap_and_duplicate, b: entry_dear_weak, axes: both_axes) {
+    std.pareto.PairRefused { cause } => count(cause) > 0
+    std.pareto.PairEvidenceIncomplete { missing } => false
+    std.pareto.PairDominates { winning_axes } => false
+    std.pareto.PairNoDominance => false
+    std.pareto.PairPendingEvidence { undecided_axes } => false
   }
-  let as_subject = match compare_pair(a: entry_cheap_strong, b: entry_gap_and_duplicate, axes: both_axes) {
-    PairRefused { cause } => true
-    PairEvidenceIncomplete { missing } => false
-    PairDominates { winning_axes } => false
-    PairNoDominance => false
-    PairPendingEvidence { undecided_axes } => false
+  let as_subject = match std.pareto.compare_pair(a: entry_cheap_strong, b: entry_gap_and_duplicate, axes: both_axes) {
+    std.pareto.PairRefused { cause } => true
+    std.pareto.PairEvidenceIncomplete { missing } => false
+    std.pareto.PairDominates { winning_axes } => false
+    std.pareto.PairNoDominance => false
+    std.pareto.PairPendingEvidence { undecided_axes } => false
   }
   as_challenger && as_subject
 }

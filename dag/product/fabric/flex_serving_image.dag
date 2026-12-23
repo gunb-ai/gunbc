@@ -1,30 +1,27 @@
 module product.fabric.flex_serving_image
 
-import std.types { String, NonEmptyStr, Port }
-import std.measure { ByteSize, gibibyte, gibibyte_to_byte_size, Mebibyte, mebibyte, mebibyte_count }
-import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
 
 type FlexServingImage {
-  repository: NonEmptyStr
-  digest_sha256: NonEmptyStr
-  port: Port
-  shm: ByteSize
+  repository: std.types.NonEmptyStr
+  digest_sha256: std.types.NonEmptyStr
+  port: std.types.Port
+  shm: std.measure.ByteSize
   onstart: String
 }
 
-data flex_serving_profile: NonEmptyStr = "qwen38-flash-next" as NonEmptyStr
-data flex_serving_hardware: NonEmptyStr = "rtx-pro-6000-pcie" as NonEmptyStr
+data flex_serving_profile: std.types.NonEmptyStr = "qwen38-flash-next" as std.types.NonEmptyStr
+data flex_serving_hardware: std.types.NonEmptyStr = "rtx-pro-6000-pcie" as std.types.NonEmptyStr
 
 fn flex_serving_profile_flags_text() -> String {
   join(["--profile ", flex_serving_profile as String, " --hardware ", flex_serving_hardware as String], "")
 }
 
-data flex_serving_host_resident_floor: Mebibyte = mebibyte(count: 27444)
-data flex_serving_host_resident_floor_standing: CitedFigureStanding = TranscribedUncited { read_obligation: "read the Flash-Next PLE table size and the serving process's resident overhead from the lil image (lil-serve --print-config or a measured RSS on a served card); the 26.8 GiB is the operator's figure" }
+data flex_serving_host_resident_floor: std.measure.Mebibyte = std.measure.mebibyte(count: 27444)
+data flex_serving_host_resident_floor_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited { read_obligation: "read the Flash-Next PLE table size and the serving process's resident overhead from the lil image (lil-serve --print-config or a measured RSS on a served card); the 26.8 GiB is the operator's figure" }
 
 data flex_serving_host_headroom_gib: Int = 8
 
-fn flex_serving_mib_to_gib_ceil(m: Mebibyte) -> Int { ((mebibyte_count(m) as Int) + 1023) / 1024 }
+fn flex_serving_mib_to_gib_ceil(m: std.measure.Mebibyte) -> Int { ((std.measure.mebibyte_count(m) as Int) + 1023) / 1024 }
 
 data flex_serving_onstart: String = join([
   "#!/bin/bash\n# Qwen3.8-Flash-Next on the local-inference-lab vLLM build; the model from Hugging Face.\n# Needs: driver 580+ (CUDA 13.x; tested on 595, 610 and 615), ~400 GB disk, env POOL_API_KEY and PORT.\n# Serves HTTPS with a certificate made on first start; the dashboard pins it on first contact.\n# Logs: /root/serve/events.log (steps) and /root/serve/serve.log (server, including the download)\nD=/root/serve; mkdir -p $D /cache/kv; ev()\{ echo \"$(date -u +%FT%TZ) $*\" >> $D/events.log; }\n# Template env is on PID 1; an on-start shell may not inherit it.\nfor v in POOL_API_KEY PORT CACHE_MODE; do\n  [ -n \"$\{!v}\" ] || export $v=\"$(tr '\\0' '\\n' < /proc/1/environ | sed -n \"s/^$v=//p\")\"\ndone\nfor v in POOL_API_KEY PORT; do [ -n \"$\{!v}\" ] || \{ ev \"REFUSED: $v not set in template env\"; exit 1; }; done\nDRV=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -1)\n[ \"$\{DRV%%.*}\" -ge 580 ] || \{ ev \"REFUSED: driver $DRV; this image needs 580+ (CUDA 13.x)\"; exit 1; }\numask 077; printf %s \"$POOL_API_KEY\" > /root/.pool_key\n# TLS: one key per card, kept across restarts so its pin holds. No TLS, no start.\n[ -s $D/tls.key ] && [ -s $D/tls.crt ] || openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \\\n  -days 3650 -subj \"/CN=pool-card\" -keyout $D/tls.key -out $D/tls.crt >> $D/events.log 2>&1\numask 022\n[ -s $D/tls.key ] && [ -s $D/tls.crt ] || \{ ev \"REFUSED: no TLS certificate could be made\"; exit 1; }\nTLS=\"--ssl-keyfile $D/tls.key --ssl-certfile $D/tls.crt\"\n\n# Session caches: ram-disk (default) = LMCache, sessions evicted from the GPU go to RAM, then disk.\n# vram = GPU only; set CACHE_MODE=vram in the template env to use it.\nCACHE_MODE=$\{CACHE_MODE:-ram-disk}\n# RAM tier: half of what this container may use AFTER the model's resident host tables and a headroom,\n# at most 60 GB. MemAvailable is read before the model loads, so it still counts memory the PLE table will\n# take; sizing the tier from it alone OOM-killed the engine on a 64 GiB host (2026-11-25). The container's own limit\n# (cgroup memory.max) can be far below the host's RAM (183 of 251 GB seen 2026-10-16).\nAVAIL=$(awk '/MemAvailable/\{print int($2/1048576)}' /proc/meminfo)\nMAX=$(cat /sys/fs/cgroup/memory.max 2>/dev/null); CUR=$(cat /sys/fs/cgroup/memory.current 2>/dev/null)\n[[ \"$MAX\" =~ ^[0-9]+$ ]] && [[ \"$CUR\" =~ ^[0-9]+$ ]] && \{ C=$(( (MAX - CUR) / 1073741824 )); [ $C -lt $AVAIL ] && AVAIL=$C; }\n",
@@ -33,13 +30,13 @@ data flex_serving_onstart: String = join([
 ], "")
 
 data flex_lil_serving_image: FlexServingImage = FlexServingImage {
-  repository: "ghcr.io/local-inference-lab/vllm" as NonEmptyStr,
-  digest_sha256: "751ee72beb242b163e1124b2e0b825a509e20bacaf1423f467d65f6b8b664bc7" as NonEmptyStr,
+  repository: "ghcr.io/local-inference-lab/vllm" as std.types.NonEmptyStr,
+  digest_sha256: "751ee72beb242b163e1124b2e0b825a509e20bacaf1423f467d65f6b8b664bc7" as std.types.NonEmptyStr,
   port: 18000,
-  shm: gibibyte_to_byte_size(g: gibibyte(count: 80)),
+  shm: std.measure.gibibyte_to_byte_size(g: std.measure.gibibyte(count: 80)),
   onstart: flex_serving_onstart,
 }
 
-fn flex_serving_image_reference(image: FlexServingImage) -> NonEmptyStr {
-  join([image.repository as String, "@sha256:", image.digest_sha256 as String], "") as NonEmptyStr
+fn flex_serving_image_reference(image: FlexServingImage) -> std.types.NonEmptyStr {
+  join([image.repository as String, "@sha256:", image.digest_sha256 as String], "") as std.types.NonEmptyStr
 }

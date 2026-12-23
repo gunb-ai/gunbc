@@ -1,24 +1,20 @@
 module gunbc.rung_drop.spool_directory_writers_not_kernel_refused
 
-import std.types { NonEmptyStr }
-import std.algebra { FreeSemigroup }
-import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, Enumerated, ReplacementStaged }
-import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 
-data spool_directory_writers_not_kernel_refused: RungDrop = RungDrop {
-  identity: "spool_directory_writers_not_kernel_refused" as NonEmptyStr,
+data spool_directory_writers_not_kernel_refused: gunbc.rung_drop.RungDrop = gunbc.rung_drop.RungDrop {
+  identity: "spool_directory_writers_not_kernel_refused" as std.types.NonEmptyStr,
 
   subject: "Whether only the principals gunbc.spool_queue spool_role_writers names can create an entry in a spool directory, every other principal refused by the kernel",
 
   declared: "2026-11-02",
 
-  standing: Standing { declaration: TypedDeclaration {
-    previous: MechanicallyPreventable,
-    temporary: Mitigatable,
-    reason: ReplacementStaged {
+  standing: gunbc.rung_drop.Standing { declaration: gunbc.rung_drop.TypedDeclaration {
+    previous: gunbc.guarantee_rung.MechanicallyPreventable,
+    temporary: gunbc.guarantee_rung.Mitigatable,
+    reason: gunbc.rung_drop.ReplacementStaged {
       replacement: "directory owner, group and mode derived from spool_role_writers by gunbc.live_deploy.apply_legs spool_role_leg_mode and spool_role_leg_group, for the unit pending and claimed directories and the publication pending directory. The other roles (answers, stalled, receipt, staging) have no writers row and are Blocked on the follow-up that models them."
     },
-    population: Enumerated { members: FreeSemigroup { head: "the three spools Sbb01362f unit-spool, S4df2b101 exit-spool and S29c50e03 publication requests, as roled by gunbc.spool_queue", tail: ["the PrincipalExternalHook (ExecStopPost) writer of the exit spool, which runs outside the corpus", "any principal in the group of a PrincipalRequester directory whose shape is SpoolDirectoryGroupBlindWrite"] } },
+    population: gunbc.rung_drop.Enumerated { members: std.algebra.FreeSemigroup { head: "the three spools Sbb01362f unit-spool, S4df2b101 exit-spool and S29c50e03 publication requests, as roled by gunbc.spool_queue", tail: ["the PrincipalExternalHook (ExecStopPost) writer of the exit spool, which runs outside the corpus", "any principal in the group of a PrincipalRequester directory whose shape is SpoolDirectoryGroupBlindWrite"] } },
     restoration_trigger: "THE CAPABILITY: each spool directory creatable only by the principals spool_role_writers names, every other principal refused by the kernel, proved by a wet probe from a non-declared principal that is refused AND a probe from each declared principal that succeeds (a positive control), sufficient to delete this row and the out-of-corpus writers frontier row in gunbc.spool_queue."
   } }
 }

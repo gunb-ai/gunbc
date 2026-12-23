@@ -1,32 +1,26 @@
 module extdeps.docker.cgroup
 
-import std.types { NonEmptyStr, Bool, Int, List }
-import std.filesystem { path_basename }
-import std.content_hash { content_hash_validate_lower_hex_syntax, content_hash_validate_lower_hex_length }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.docker.com/engine/daemon/alternative-runtimes/"
   }
 }
 
-data docker_cgroup_driver_authority: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data docker_cgroup_driver_authority: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "docs.docker.com/engine/containers/runmetrics/"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.docker.cgroup",
       decl_name: "DockerCgroupMembership",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: docker_cgroup_driver_authority,
@@ -34,25 +28,25 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
 }
 
 type DockerCgroupMembership
-  = DockerContainerScope { container_id: NonEmptyStr }
-  | NotADockerContainerCgroup { relative_path: NonEmptyStr }
+  = DockerContainerScope { container_id: std.types.NonEmptyStr }
+  | NotADockerContainerCgroup { relative_path: std.types.NonEmptyStr }
 
-data docker_systemd_scope_prefix: NonEmptyStr = "docker-" as NonEmptyStr
-data docker_systemd_scope_suffix: NonEmptyStr = ".scope" as NonEmptyStr
-data docker_cgroupfs_parent: NonEmptyStr = "docker" as NonEmptyStr
+data docker_systemd_scope_prefix: std.types.NonEmptyStr = "docker-" as std.types.NonEmptyStr
+data docker_systemd_scope_suffix: std.types.NonEmptyStr = ".scope" as std.types.NonEmptyStr
+data docker_cgroupfs_parent: std.types.NonEmptyStr = "docker" as std.types.NonEmptyStr
 
 data docker_container_id_hex_digits: Int = 64
 
 fn docker_container_id_syntax_ok(text: String) -> Bool {
-  content_hash_validate_lower_hex_syntax(text: text)
-    && content_hash_validate_lower_hex_length(text: text, expected_hex_digits: docker_container_id_hex_digits)
+  std.content_hash.content_hash_validate_lower_hex_syntax(text: text)
+    && std.content_hash.content_hash_validate_lower_hex_length(text: text, expected_hex_digits: docker_container_id_hex_digits)
 }
 
-fn docker_cgroup_last_segment(relative_path: NonEmptyStr) -> String {
-  path_basename(path: relative_path as String)
+fn docker_cgroup_last_segment(relative_path: std.types.NonEmptyStr) -> String {
+  std.filesystem.path_basename(path: relative_path as String)
 }
 
-fn docker_cgroup_parent_segment(relative_path: NonEmptyStr) -> String {
+fn docker_cgroup_parent_segment(relative_path: std.types.NonEmptyStr) -> String {
   let segments = filter(split(s: relative_path as String, delimiter: "/"), seg => seg != "")
   if count(segments) < 2 {
     ""
@@ -81,19 +75,19 @@ fn docker_strip_scope_affixes(segment: String) -> String? {
   }
 }
 
-fn docker_cgroup_membership(relative_path: NonEmptyStr) -> DockerCgroupMembership {
+fn docker_cgroup_membership(relative_path: std.types.NonEmptyStr) -> DockerCgroupMembership {
   let last = docker_cgroup_last_segment(relative_path: relative_path)
   match docker_strip_scope_affixes(segment: last) {
     Present { value: id } =>
       if docker_container_id_syntax_ok(text: id) {
-        DockerContainerScope { container_id: id as NonEmptyStr }
+        DockerContainerScope { container_id: id as std.types.NonEmptyStr }
       } else {
         NotADockerContainerCgroup { relative_path: relative_path }
       }
     Absent =>
       if docker_cgroup_parent_segment(relative_path: relative_path) == (docker_cgroupfs_parent as String)
           && docker_container_id_syntax_ok(text: last) {
-        DockerContainerScope { container_id: last as NonEmptyStr }
+        DockerContainerScope { container_id: last as std.types.NonEmptyStr }
       } else {
         NotADockerContainerCgroup { relative_path: relative_path }
       }

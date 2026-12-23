@@ -1,33 +1,27 @@
 module test.claim.roadmap.sandbox_touch_reading_witness
 
-import std.types { Bool }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import test.claim.roadmap.sandbox_touch_reading {
-  SandboxTouchRan, SandboxTouchUnrunnable, SandboxTouchNeverRan, SandboxTouchWroteReading,
-  SandboxTouchRefusedReading, SandboxTouchInconclusive, sandbox_touch_reading_of,
-}
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 test fn an_exec_setup_status_never_reads_as_a_refused_write() -> Bool {
-  match sandbox_touch_reading_of(touch: SandboxTouchRan { exit_code: 218 }, path_present: false) {
-    SandboxTouchNeverRan => true
+  match test.claim.roadmap.sandbox_touch_reading.sandbox_touch_reading_of(touch: (test.claim.roadmap.sandbox_touch_reading.SandboxTouchRan { exit_code: 218 }), path_present: false) {
+    test.claim.roadmap.sandbox_touch_reading.SandboxTouchNeverRan => true
     _ => false
   }
 }
 
 test fn a_touch_that_ran_and_failed_with_the_path_absent_reads_as_refused() -> Bool {
-  match sandbox_touch_reading_of(touch: SandboxTouchRan { exit_code: 1 }, path_present: false) {
-    SandboxTouchRefusedReading => true
+  match test.claim.roadmap.sandbox_touch_reading.sandbox_touch_reading_of(touch: (test.claim.roadmap.sandbox_touch_reading.SandboxTouchRan { exit_code: 1 }), path_present: false) {
+    test.claim.roadmap.sandbox_touch_reading.SandboxTouchRefusedReading => true
     _ => false
   }
 }
 
 test fn a_failed_touch_whose_path_exists_and_a_success_and_a_transport_refusal_are_not_refusals() -> Bool {
-  match sandbox_touch_reading_of(touch: SandboxTouchRan { exit_code: 1 }, path_present: true) {
-    SandboxTouchInconclusive => match sandbox_touch_reading_of(touch: SandboxTouchRan { exit_code: 0 }, path_present: true) {
-      SandboxTouchWroteReading => match sandbox_touch_reading_of(touch: SandboxTouchUnrunnable, path_present: false) {
-        SandboxTouchNeverRan => true
+  match test.claim.roadmap.sandbox_touch_reading.sandbox_touch_reading_of(touch: (test.claim.roadmap.sandbox_touch_reading.SandboxTouchRan { exit_code: 1 }), path_present: true) {
+    test.claim.roadmap.sandbox_touch_reading.SandboxTouchInconclusive => match test.claim.roadmap.sandbox_touch_reading.sandbox_touch_reading_of(touch: (test.claim.roadmap.sandbox_touch_reading.SandboxTouchRan { exit_code: 0 }), path_present: true) {
+      test.claim.roadmap.sandbox_touch_reading.SandboxTouchWroteReading => match test.claim.roadmap.sandbox_touch_reading.sandbox_touch_reading_of(touch: test.claim.roadmap.sandbox_touch_reading.SandboxTouchUnrunnable, path_present: false) {
+        test.claim.roadmap.sandbox_touch_reading.SandboxTouchNeverRan => true
         _ => false
       }
       _ => false
@@ -37,8 +31,8 @@ test fn a_failed_touch_whose_path_exists_and_a_success_and_a_transport_refusal_a
 }
 
 test fn a_zero_status_with_the_path_absent_from_the_host_is_not_a_write() -> Bool {
-  match sandbox_touch_reading_of(touch: SandboxTouchRan { exit_code: 0 }, path_present: false) {
-    SandboxTouchInconclusive => true
+  match test.claim.roadmap.sandbox_touch_reading.sandbox_touch_reading_of(touch: (test.claim.roadmap.sandbox_touch_reading.SandboxTouchRan { exit_code: 0 }), path_present: false) {
+    test.claim.roadmap.sandbox_touch_reading.SandboxTouchInconclusive => true
     _ => false
   }
 }

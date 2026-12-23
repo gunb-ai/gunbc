@@ -1,77 +1,44 @@
 module test.claim.roadmap.session_standing_one_stream_wet_witness
 
-import gunbc.planning.piece { MintedIdentity }
-import gunbc.roadmap.roadmap_deployment_stage { DeploymentStage, Prod, Stage, Test, Dev }
-import std.types { Bool, String, List, NonEmptyStr, Int, FilePath }
-import std.optional { Present, Absent }
-import extdeps.shell
-import extdeps.filesystem.filesystem_io { Filesystem }
-import gunbc.deployment_risk { deployment_id }
-import gunbc.host.host_layout { srv1_host_layout }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating }
-import gunbc.roadmap.roadmap_attempt_state_store {
-  AttemptDirectoryWorker, AttemptWorkerEvents, attempt_state_provision, attempt_state_provision_directory, attempt_log_provision_path,
-}
-import gunbc.roadmap.roadmap_model { RoadmapNodeId }
-import gunbc.roadmap.roadmap_belt_actuate {
-  belt_prior_attempt_recovery, belt_attempt_provider_stream, belt_attempt_worker_terminal, belt_worker_never_started_over,
-  provider_event_projection_readable, provider_event_projection_events,
-}
-import gunbc.roadmap.roadmap_belt_obligation { belt_attempt_outstanding, belt_capture_obligation_standing, CaptureObligationStanding, CaptureObligationNothingRan }
-import gunbc.roadmap.roadmap_attempt_continuation {
-  PriorExecutionObservation, WorktreeStands, OperatorNotConfirmed, ContinuationPlan, NextAttempt, continuation_plan,
-}
-import gunbc.roadmap.roadmap_submission { CaptureNotAttempted }
-import gunbc.roadmap.roadmap_session_placement { SessionWorkerOrdinals }
-import gunbc.roadmap.roadmap_dispatch_actuator { AttemptUnitNeverStarted }
-import gunbc.roadmap.roadmap_refused_retry { RefusedRetryOperatorOnly }
-import gunbc.systemd_unit_invocation_liveness { HolderLivenessUnobservable }
-import gunbc.worker_lifecycle { WorkerProcessAbsent }
-import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptProgress, workflow_attempt_progress }
-import gunbc.roadmap.roadmap_provider_events { ProviderRunning, ProviderCompleted, ProviderEventsRefused }
-import gunbc.harness.harness_session_recovery { SessionRecovery, SessionRecoveryRequestPending, SessionRecoveryNone }
-import test.claim.roadmap.roadmap_belt_obligation_witness {
-  standing_node, standing_key, standing_evidence, standing_evidence_with_process, lab_stream, lab_pending_line, malformed_pending_line, recovery_word, keys,
-}
 
-fn standing_instance(root: String) -> HostDashboardInstance {
-  isolated_dashboard_instance(
-    deployment: deployment_id(name: "session-standing-witness" as NonEmptyStr),
-    instance_id: "session-standing-witness" as NonEmptyStr,
-    stage: Dev,
-    layout: srv1_host_layout(),
-    root: root as FilePath,
-    serve_function: "session_standing_witness_serve" as NonEmptyStr,
+fn standing_instance(root: String) -> gunbc.roadmap.roadmap_dashboard_instance.HostDashboardInstance {
+  gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance(
+    deployment: gunbc.deployment_risk.deployment_id(name: "session-standing-witness" as std.types.NonEmptyStr),
+    instance_id: "session-standing-witness" as std.types.NonEmptyStr,
+    stage: gunbc.roadmap.roadmap_deployment_stage.Dev,
+    layout: gunbc.host.host_layout.srv1_host_layout(),
+    root: root as std.types.FilePath,
+    serve_function: "session_standing_witness_serve" as std.types.NonEmptyStr,
     listen_port: 18123,
-    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
-    actuation: DashboardActuating,
-    actuator_host: srv1_host_layout().host_identity,
+    source_anchor_ref: "refs/heads/main" as std.types.NonEmptyStr,
+    actuation: gunbc.roadmap.roadmap_dashboard_instance.DashboardActuating,
+    actuator_host: gunbc.host.host_layout.srv1_host_layout().host_identity,
   )
 }
 
 type StandingRouteReading {
   setup: Bool
   projected: String
-  continuation: SessionRecovery
-  progress: WorkflowAttemptProgress
+  continuation: gunbc.harness.harness_session_recovery.SessionRecovery
+  progress: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress
   outstanding: String
 }
 
 fn standing_route_read(text: String, exit_code: Int) -> StandingRouteReading {
-  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_session_standing.XXXXXX").path
+  let root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_session_standing.XXXXXX").path
   let inst = standing_instance(root: root)
-  let prov = attempt_state_provision(instance: inst, node: standing_node, attempt_key: standing_key)
-  let made_worker = shell.Mkdir.Parents(path: attempt_state_provision_directory(provision: prov, directory: AttemptDirectoryWorker) as FilePath).success
-  let made_repo = shell.Mkdir.Parents(path: inst.repo_root).success
-  let wrote = Filesystem.Write(path: attempt_log_provision_path(provision: prov, member: AttemptWorkerEvents), content: text).success
-  let stream = belt_attempt_provider_stream(instance: inst, node_id: standing_node as MintedIdentity, attempt_key: standing_key)
-  let continuation = belt_prior_attempt_recovery(instance: inst, node_id: standing_node as MintedIdentity, attempt_key: standing_key)
-  let progress = workflow_attempt_progress(evidence: standing_evidence(stream: stream, exit_code: exit_code))
-  let outstanding = keys(kinds: belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments))
-  let projected = provider_event_projection_events(observation: stream.events)
-  let removed = shell.Remove.RecursiveForce(path: root).success
+  let prov = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision(instance: inst, node: test.claim.roadmap.roadmap_belt_obligation_witness.standing_node, attempt_key: test.claim.roadmap.roadmap_belt_obligation_witness.standing_key)
+  let made_worker = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision_directory(provision: prov, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryWorker) as std.types.FilePath).success
+  let made_repo = extdeps.shell.shell.Mkdir.Parents(path: inst.repo_root).success
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_log_provision_path(provision: prov, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents), content: text).success
+  let stream = gunbc.roadmap.roadmap_belt_actuate.belt_attempt_provider_stream(instance: inst, node_id: test.claim.roadmap.roadmap_belt_obligation_witness.standing_node as gunbc.planning.piece.MintedIdentity, attempt_key: test.claim.roadmap.roadmap_belt_obligation_witness.standing_key)
+  let continuation = gunbc.roadmap.roadmap_belt_actuate.belt_prior_attempt_recovery(instance: inst, node_id: test.claim.roadmap.roadmap_belt_obligation_witness.standing_node as gunbc.planning.piece.MintedIdentity, attempt_key: test.claim.roadmap.roadmap_belt_obligation_witness.standing_key)
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: test.claim.roadmap.roadmap_belt_obligation_witness.standing_evidence(stream: stream, exit_code: exit_code))
+  let outstanding = test.claim.roadmap.roadmap_belt_obligation_witness.keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments))
+  let projected = gunbc.roadmap.roadmap_belt_actuate.provider_event_projection_events(observation: stream.events)
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root).success
   StandingRouteReading {
-    setup: made_worker && made_repo && wrote && removed && provider_event_projection_readable(observation: stream.events),
+    setup: made_worker && made_repo && wrote && removed && gunbc.roadmap.roadmap_belt_actuate.provider_event_projection_readable(observation: stream.events),
     projected: projected,
     continuation: continuation,
     progress: progress,
@@ -84,35 +51,35 @@ fn projection_stripped_the_pending_members(r: StandingRouteReading) -> Bool {
 }
 
 test fn a_redelivered_round_that_completed_owes_its_capture_through_the_real_projection() -> Bool {
-  let r = standing_route_read(text: lab_stream(pending: lab_pending_line(), completed: true), exit_code: 0)
+  let r = standing_route_read(text: test.claim.roadmap.roadmap_belt_obligation_witness.lab_stream(pending: test.claim.roadmap.roadmap_belt_obligation_witness.lab_pending_line(), completed: true), exit_code: 0)
   r.setup && projection_stripped_the_pending_members(r: r)
-    && recovery_word(r: r.continuation) == "none"
+    && test.claim.roadmap.roadmap_belt_obligation_witness.recovery_word(r: r.continuation) == "none"
     && (match r.progress.provider {
-      ProviderCompleted { activity: _ } => true
+      gunbc.roadmap.roadmap_provider_events.ProviderCompleted { activity: _ } => true
       _ => false
     })
     && r.outstanding == "capture"
 }
 
 test fn a_pending_round_without_a_completion_stands_open_through_the_real_projection() -> Bool {
-  let r = standing_route_read(text: lab_stream(pending: lab_pending_line(), completed: false), exit_code: 1)
+  let r = standing_route_read(text: test.claim.roadmap.roadmap_belt_obligation_witness.lab_stream(pending: test.claim.roadmap.roadmap_belt_obligation_witness.lab_pending_line(), completed: false), exit_code: 1)
   r.setup && projection_stripped_the_pending_members(r: r)
     && (match r.continuation {
-      SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: n, wakes_made: _, last_delivery_at: _, resumable: ok, interrupted_calls: _, resume_round: round } => n == 1 && ok && round == 50
+      gunbc.harness.harness_session_recovery.SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: n, wakes_made: _, last_delivery_at: _, resumable: ok, interrupted_calls: _, resume_round: round } => n == 1 && ok && round == 50
       _ => false
     })
     && (match r.progress.provider {
-      ProviderRunning { activity } => activity.starts_with(prefix: "request pending at round 50")
+      gunbc.roadmap.roadmap_provider_events.ProviderRunning { activity } => activity.starts_with(prefix: "request pending at round 50")
       _ => false
     })
     && r.outstanding == ""
 }
 
 test fn a_malformed_lifecycle_line_refuses_in_both_readers_through_the_real_projection() -> Bool {
-  let r = standing_route_read(text: lab_stream(pending: malformed_pending_line, completed: true), exit_code: 0)
-  r.setup && recovery_word(r: r.continuation) == "malformed"
+  let r = standing_route_read(text: test.claim.roadmap.roadmap_belt_obligation_witness.lab_stream(pending: test.claim.roadmap.roadmap_belt_obligation_witness.malformed_pending_line, completed: true), exit_code: 0)
+  r.setup && test.claim.roadmap.roadmap_belt_obligation_witness.recovery_word(r: r.continuation) == "malformed"
     && (match r.progress.provider {
-      ProviderEventsRefused { activity, detail } => activity == "session recovery record malformed" && detail.contains("round")
+      gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity, detail } => activity == "session recovery record malformed" && detail.contains("round")
       _ => false
     })
     && r.outstanding == ""
@@ -120,51 +87,51 @@ test fn a_malformed_lifecycle_line_refuses_in_both_readers_through_the_real_proj
 
 type NeverStartedRouteReading {
   setup: Bool
-  continuation: SessionRecovery
-  progress: WorkflowAttemptProgress
+  continuation: gunbc.harness.harness_session_recovery.SessionRecovery
+  progress: gunbc.roadmap.roadmap_workflow_progress.WorkflowAttemptProgress
   outstanding: String
-  capture: CaptureObligationStanding
-  plan: ContinuationPlan
+  capture: gunbc.roadmap.roadmap_belt_obligation.CaptureObligationStanding
+  plan: gunbc.roadmap.roadmap_attempt_continuation.ContinuationPlan
 }
 
 fn never_started_route_read() -> NeverStartedRouteReading {
-  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_never_started.XXXXXX").path
+  let root = extdeps.shell.shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_never_started.XXXXXX").path
   let inst = standing_instance(root: root)
-  let prov = attempt_state_provision(instance: inst, node: standing_node, attempt_key: standing_key)
-  let made_worker = shell.Mkdir.Parents(path: attempt_state_provision_directory(provision: prov, directory: AttemptDirectoryWorker) as FilePath).success
-  let made_repo = shell.Mkdir.Parents(path: inst.repo_root).success
-  let wrote = Filesystem.Write(path: attempt_log_provision_path(provision: prov, member: AttemptWorkerEvents), content: "").success
-  let stream = belt_attempt_provider_stream(instance: inst, node_id: standing_node as MintedIdentity, attempt_key: standing_key)
-  let continuation = belt_prior_attempt_recovery(instance: inst, node_id: standing_node as MintedIdentity, attempt_key: standing_key)
-  let progress = workflow_attempt_progress(evidence: standing_evidence_with_process(stream: stream, process: WorkerProcessAbsent))
-  let capture = belt_capture_obligation_standing(
+  let prov = gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision(instance: inst, node: test.claim.roadmap.roadmap_belt_obligation_witness.standing_node, attempt_key: test.claim.roadmap.roadmap_belt_obligation_witness.standing_key)
+  let made_worker = extdeps.shell.shell.Mkdir.Parents(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_state_provision_directory(provision: prov, directory: gunbc.roadmap.roadmap_attempt_state_store.AttemptDirectoryWorker) as std.types.FilePath).success
+  let made_repo = extdeps.shell.shell.Mkdir.Parents(path: inst.repo_root).success
+  let wrote = extdeps.filesystem.filesystem_io.Filesystem.Write(path: gunbc.roadmap.roadmap_attempt_state_store.attempt_log_provision_path(provision: prov, member: gunbc.roadmap.roadmap_attempt_state_store.AttemptWorkerEvents), content: "").success
+  let stream = gunbc.roadmap.roadmap_belt_actuate.belt_attempt_provider_stream(instance: inst, node_id: test.claim.roadmap.roadmap_belt_obligation_witness.standing_node as gunbc.planning.piece.MintedIdentity, attempt_key: test.claim.roadmap.roadmap_belt_obligation_witness.standing_key)
+  let continuation = gunbc.roadmap.roadmap_belt_actuate.belt_prior_attempt_recovery(instance: inst, node_id: test.claim.roadmap.roadmap_belt_obligation_witness.standing_node as gunbc.planning.piece.MintedIdentity, attempt_key: test.claim.roadmap.roadmap_belt_obligation_witness.standing_key)
+  let progress = gunbc.roadmap.roadmap_workflow_progress.workflow_attempt_progress(evidence: test.claim.roadmap.roadmap_belt_obligation_witness.standing_evidence_with_process(stream: stream, process: gunbc.worker_lifecycle.WorkerProcessAbsent))
+  let capture = gunbc.roadmap.roadmap_belt_obligation.belt_capture_obligation_standing(
     provider: progress.provider,
     run_gone_session_ended: false,
     segments: progress.segments,
-    worker_never_started: belt_worker_never_started_over(ordinals: SessionWorkerOrdinals { ordinals: [0] }, start_of: o => AttemptUnitNeverStarted),
+    worker_never_started: gunbc.roadmap.roadmap_belt_actuate.belt_worker_never_started_over(ordinals: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [0] }, start_of: o => gunbc.roadmap.roadmap_dispatch_actuator.AttemptUnitNeverStarted),
   )
-  let plan = continuation_plan(obs: Present { value: PriorExecutionObservation {
-    attempt_key: standing_key,
+  let plan = gunbc.roadmap.roadmap_attempt_continuation.continuation_plan(obs: std.optional.Present { value: gunbc.roadmap.roadmap_attempt_continuation.PriorExecutionObservation {
+    attempt_key: test.claim.roadmap.roadmap_belt_obligation_witness.standing_key,
     branch: "dispatch/session-standing-node-a5e5510e5e5510e55",
-    worker_terminal: belt_attempt_worker_terminal(provider: progress.provider, evidence: progress.process),
-    prior_run_host_liveness: HolderLivenessUnobservable { cause: "no held unit ever started" as NonEmptyStr },
-    operator_worker_gone: OperatorNotConfirmed,
-    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [0] },
+    worker_terminal: gunbc.roadmap.roadmap_belt_actuate.belt_attempt_worker_terminal(provider: progress.provider, evidence: progress.process),
+    prior_run_host_liveness: std.durable_exclusive_hold.HolderLivenessUnobservable { cause: "no held unit ever started" as std.types.NonEmptyStr },
+    operator_worker_gone: gunbc.roadmap.roadmap_attempt_continuation.OperatorNotConfirmed,
+    worker_slot_ordinals: gunbc.roadmap.roadmap_session_placement.SessionWorkerOrdinals { ordinals: [0] },
     capture_obligation: capture,
-    standing: WorktreeStands { path: "/wt/session-standing", capture: CaptureNotAttempted { reason: "the belt's commit step has not run for this attempt" }, recovery: continuation },
+    standing: gunbc.roadmap.roadmap_attempt_continuation.WorktreeStands { path: "/wt/session-standing", capture: gunbc.roadmap.roadmap_submission.CaptureNotAttempted { reason: "the belt's commit step has not run for this attempt" }, recovery: continuation },
     verification: none,
     review: none,
     goal_audit: none,
-    verification_retry: RefusedRetryOperatorOnly,
-    review_retry: RefusedRetryOperatorOnly,
+    verification_retry: gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly,
+    review_retry: gunbc.roadmap.roadmap_refused_retry.RefusedRetryOperatorOnly,
     now: none,
   } })
-  let removed = shell.Remove.RecursiveForce(path: root).success
+  let removed = extdeps.shell.shell.Remove.RecursiveForce(path: root).success
   NeverStartedRouteReading {
-    setup: made_worker && made_repo && wrote && removed && provider_event_projection_readable(observation: stream.events),
+    setup: made_worker && made_repo && wrote && removed && gunbc.roadmap.roadmap_belt_actuate.provider_event_projection_readable(observation: stream.events),
     continuation: continuation,
     progress: progress,
-    outstanding: keys(kinds: belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments)),
+    outstanding: test.claim.roadmap.roadmap_belt_obligation_witness.keys(kinds: gunbc.roadmap.roadmap_belt_obligation.belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments)),
     capture: capture,
     plan: plan,
   }
@@ -173,15 +140,15 @@ fn never_started_route_read() -> NeverStartedRouteReading {
 test fn a_never_started_worker_owes_no_capture_and_continue_starts_a_worker_through_the_real_route() -> Bool {
   let r = never_started_route_read()
   r.setup
-    && recovery_word(r: r.continuation) == "none"
+    && test.claim.roadmap.roadmap_belt_obligation_witness.recovery_word(r: r.continuation) == "none"
     && (match r.progress.provider {
-      ProviderEventsRefused { activity, detail: _ } => activity == "provider process absent"
+      gunbc.roadmap.roadmap_provider_events.ProviderEventsRefused { activity, detail: _ } => activity == "provider process absent"
       _ => false
     })
     && r.outstanding == ""
-    && (match r.capture { CaptureObligationNothingRan => true, _ => false })
+    && (match r.capture { gunbc.roadmap.roadmap_belt_obligation.CaptureObligationNothingRan => true, _ => false })
     && (match r.plan {
-      NextAttempt { reason: _, from_branch } => from_branch == "dispatch/session-standing-node-a5e5510e5e5510e55"
+      gunbc.roadmap.roadmap_attempt_continuation.NextAttempt { reason: _, from_branch } => from_branch == "dispatch/session-standing-node-a5e5510e5e5510e55"
       _ => false
     })
 }

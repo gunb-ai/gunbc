@@ -1,15 +1,12 @@
 module std.primitive_projection
 
-import std.algebra { collection_concat_shape }
-import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
-import std.types { List, NonEmptyStr, String }
 
 data primitive_identity_slug_prefix: String = "primitive."
 
-type PrimitiveIdentity { slug: NonEmptyStr }
+type PrimitiveIdentity { slug: std.types.NonEmptyStr }
 
 fn primitive_identity_slug(name: String) -> PrimitiveIdentity {
-  PrimitiveIdentity { slug: concat(primitive_identity_slug_prefix, name) as NonEmptyStr }
+  PrimitiveIdentity { slug: concat(primitive_identity_slug_prefix, name) as std.types.NonEmptyStr }
 }
 
 fn primitive_identity_runtime_name(identity: PrimitiveIdentity) -> String {
@@ -20,11 +17,11 @@ fn primitive_identity_runtime_name(identity: PrimitiveIdentity) -> String {
 type ProjectionFidelity
   = HostRealizedSeam
   | ModeledProjection
-  | DivergentProjection { divergence: NonEmptyStr }
+  | DivergentProjection { divergence: std.types.NonEmptyStr }
 
 type PrimitiveProjection {
   primitive: PrimitiveIdentity
-  declaration: DeclarationRef
+  declaration: std.decl_ref.DeclarationRef
   fidelity: ProjectionFidelity
 }
 
@@ -34,7 +31,7 @@ type PrimitiveProjectionAnswer
       fidelity: ProjectionFidelity
     }
   | DeclarationProjectsNoPrimitive
-  | DeclarationPrimitiveUndisposed { authored_symbol: NonEmptyStr }
+  | DeclarationPrimitiveUndisposed { authored_symbol: std.types.NonEmptyStr }
 
 data primitive_length: PrimitiveIdentity = primitive_identity_slug(name: "length")
 data primitive_map_insert: PrimitiveIdentity = primitive_identity_slug(name: "map_insert")
@@ -52,13 +49,13 @@ data primitive_pure_dag_seam_unreachable: PrimitiveIdentity = primitive_identity
 data primitive_to_string: PrimitiveIdentity = primitive_identity_slug(name: "to_string")
 data primitive_filesystem_read: PrimitiveIdentity = primitive_identity_slug(name: "filesystem_read")
 
-data never_type_declaration: DeclarationRef = decl_ref(module_path: "std.error_primitives", decl_name: "Never")
-data never_eliminator_declaration: DeclarationRef = decl_ref(module_path: "std.error_primitives", decl_name: "absurd")
-data never_projection_declarations: List<DeclarationRef> = [
-  decl_ref(module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable_int"),
-  decl_ref(module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable_float"),
-  decl_ref(module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable_string"),
-  decl_ref(module_path: "std.host_text", decl_name: "string_split_on_empty_delimiter")
+data never_type_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "std.error_primitives", decl_name: "Never")
+data never_eliminator_declaration: std.decl_ref.DeclarationRef = std.decl_ref.decl_ref(module_path: "std.error_primitives", decl_name: "absurd")
+data never_projection_declarations: std.types.List<std.decl_ref.DeclarationRef> = [
+  std.decl_ref.decl_ref(module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable_int"),
+  std.decl_ref.decl_ref(module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable_float"),
+  std.decl_ref.decl_ref(module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable_string"),
+  std.decl_ref.decl_ref(module_path: "std.host_text", decl_name: "string_split_on_empty_delimiter")
 ]
 
 fn never_type_qualified_path() -> String {
@@ -106,10 +103,10 @@ WHAT MAKES THE RUST REALIZATION HONEST RATHER THAN A SHIM: extdeps.languages.rus
 THE RESIDUE IS NAMED, NOT CLOSED: a self-call body is a DECIDABLE structural marker of a host seam, so the compiler could refuse an unrealized one instead of emitting it. It does not yet, and until it does this roster is the only thing standing between a new v4_bridge declaration and another silently nonterminating emission. That check is this class's next-rung trigger."
 
 fn primitive_projection_row(primitive: PrimitiveIdentity, module_path: String, decl_name: String, fidelity: ProjectionFidelity) -> PrimitiveProjection {
-  PrimitiveProjection { primitive: primitive, declaration: decl_ref(module_path: module_path, decl_name: decl_name), fidelity: fidelity }
+  PrimitiveProjection { primitive: primitive, declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name), fidelity: fidelity }
 }
 
-fn primitive_projection_roster() -> List<PrimitiveProjection> {
+fn primitive_projection_roster() -> std.types.List<PrimitiveProjection> {
   [
     primitive_projection_row(primitive: primitive_empty_map, module_path: "std.algebra", decl_name: "empty_map_primitive_delegate", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_map_insert, module_path: "std.algebra", decl_name: "map_insert_primitive_delegate", fidelity: HostRealizedSeam),
@@ -160,7 +157,7 @@ fn primitive_projection_roster() -> List<PrimitiveProjection> {
     primitive_projection_row(primitive: primitive_lookup, module_path: "std.algebra", decl_name: "map_lookup", fidelity: ModeledProjection),
     primitive_projection_row(primitive: primitive_get, module_path: "std.algebra", decl_name: "list_at_optional", fidelity: ModeledProjection),
     primitive_projection_row(primitive: primitive_empty_map, module_path: "std.algebra", decl_name: "empty_map", fidelity: ModeledProjection),
-    primitive_projection_row(primitive: primitive_map_get, module_path: "v2.std.witness", decl_name: "map_get_checked", fidelity: DivergentProjection { divergence: "declared return Outcome<Optional<V>> against the primitive's Optional<V>" as NonEmptyStr }),
+    primitive_projection_row(primitive: primitive_map_get, module_path: "v2.std.witness", decl_name: "map_get_checked", fidelity: DivergentProjection { divergence: "declared return Outcome<Optional<V>> against the primitive's Optional<V>" as std.types.NonEmptyStr }),
   ]
 }
 
@@ -182,12 +179,12 @@ fn primitive_projection_row_for_primitive(primitive: PrimitiveIdentity) -> Primi
   }
 }
 
-fn primitive_projection_row_for_declaration(declaration: DeclarationRef) -> PrimitiveProjection? {
+fn primitive_projection_row_for_declaration(declaration: std.decl_ref.DeclarationRef) -> PrimitiveProjection? {
   primitive_projection_roster()
     |> fold(init: none, f: fn(acc, row) {
       match acc {
         Present { value: _ } => acc
-        Absent => if declaration_ref_eq(a: row.declaration, b: declaration) { Present { value: row } } else { acc }
+        Absent => if std.decl_ref.declaration_ref_eq(a: row.declaration, b: declaration) { Present { value: row } } else { acc }
       }
     })
 }

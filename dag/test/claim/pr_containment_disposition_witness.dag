@@ -1,36 +1,5 @@
 module test.claim.pr_containment_disposition_witness
 
-import std.types { Bool, Int, String, List }
-import gunbc.instruments.pr_containment_instrument {
-  AddedLine,
-  ContainmentTally,
-  ContainmentDisposition,
-  ContentContained,
-  PositionOnlyDivergence,
-  ResidueCandidate,
-  ContributesNewContent,
-  BranchUnobserved,
-  MergeCompleted,
-  MergeDidNotComplete,
-  MergeDidNotCompleteReading,
-  added_lines_of_diff,
-  containment_disposition_of,
-  containment_per_mille,
-  disposition_name,
-  ContainmentSubject,
-  TallyReading,
-  TallyRead,
-  TallyUnreadable,
-  tally_added_lines,
-  tally_file,
-  base_path_set
-}
-import extdeps.git.inspect {
-  MergeTreeClean,
-  MergeTreeConflicted,
-  MergeTreeRefused,
-  merge_tree_outcome
-}
 
 data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
@@ -38,46 +7,46 @@ data base_tree_oid: String = "2ade8738f29ec8a27bf1aba85a591c80a3fbab3f"
 
 data other_tree_oid: String = "60607861251d30a4c48ee40e655a26aa3d90af21"
 
-fn tally(added: Int, present: Int) -> ContainmentTally {
-  ContainmentTally { added: added, present: present, residue: [] }
+fn tally(added: Int, present: Int) -> gunbc.instruments.pr_containment_instrument.ContainmentTally {
+  gunbc.instruments.pr_containment_instrument.ContainmentTally { added: added, present: present, residue: [] }
 }
 
-data three_residue_lines: List<AddedLine> = [
-  AddedLine { path: "dag/std/logic.dag", text: "data a: String = \"a\"" },
-  AddedLine { path: "dag/std/logic.dag", text: "data b: String = \"b\"" },
-  AddedLine { path: "dag/std/logic.dag", text: "data c: String = \"c\"" }
+data three_residue_lines: std.types.List<gunbc.instruments.pr_containment_instrument.AddedLine> = [
+  gunbc.instruments.pr_containment_instrument.AddedLine { path: "dag/std/logic.dag", text: "data a: String = \"a\"" },
+  gunbc.instruments.pr_containment_instrument.AddedLine { path: "dag/std/logic.dag", text: "data b: String = \"b\"" },
+  gunbc.instruments.pr_containment_instrument.AddedLine { path: "dag/std/logic.dag", text: "data c: String = \"c\"" }
 ]
 
-fn tally_with_residue(added: Int, present: Int) -> ContainmentTally {
-  ContainmentTally { added: added, present: present, residue: three_residue_lines }
+fn tally_with_residue(added: Int, present: Int) -> gunbc.instruments.pr_containment_instrument.ContainmentTally {
+  gunbc.instruments.pr_containment_instrument.ContainmentTally { added: added, present: present, residue: three_residue_lines }
 }
 
 data probe_head_commit: String = "aff2c4ba8236b72dd8f7f8bf885b310c92173c7f"
 
-fn name_of(base_tree: String, merged_tree: String, t: ContainmentTally) -> String {
-  disposition_name(
-    d: containment_disposition_of(
+fn name_of(base_tree: String, merged_tree: String, t: gunbc.instruments.pr_containment_instrument.ContainmentTally) -> String {
+  gunbc.instruments.pr_containment_instrument.disposition_name(
+    d: gunbc.instruments.pr_containment_instrument.containment_disposition_of(
       base_tree: base_tree,
       head_commit: probe_head_commit,
-      tree_answer: MergeCompleted { merged_tree: merged_tree },
+      tree_answer: gunbc.instruments.pr_containment_instrument.MergeCompleted { merged_tree: merged_tree },
       tally: t
     )
   )
 }
 
-fn head_of(base_tree: String, merged_tree: String, t: ContainmentTally) -> String {
-  match containment_disposition_of(
+fn head_of(base_tree: String, merged_tree: String, t: gunbc.instruments.pr_containment_instrument.ContainmentTally) -> String {
+  match gunbc.instruments.pr_containment_instrument.containment_disposition_of(
     base_tree: base_tree,
     head_commit: probe_head_commit,
-    tree_answer: MergeCompleted { merged_tree: merged_tree },
+    tree_answer: (gunbc.instruments.pr_containment_instrument.MergeCompleted { merged_tree: merged_tree }),
     tally: t
   ) {
-    ContentContained { head_commit: h, merged_tree: _, added: _ } => h
-    PositionOnlyDivergence { head_commit: h, merged_tree: _, added: _ } => h
-    ResidueCandidate { head_commit: h, per_mille: _, added: _, present: _, residue: _ } => h
-    ContributesNewContent { head_commit: h, per_mille: _, added: _, present: _ } => h
-    MergeDidNotCompleteReading { head_commit: h, per_mille: _, added: _, present: _, residue: _ } => h
-    BranchUnobserved { branch_ref: _, cause: _ } => ""
+    gunbc.instruments.pr_containment_instrument.ContentContained { head_commit: h, merged_tree: _, added: _ } => h
+    gunbc.instruments.pr_containment_instrument.PositionOnlyDivergence { head_commit: h, merged_tree: _, added: _ } => h
+    gunbc.instruments.pr_containment_instrument.ResidueCandidate { head_commit: h, per_mille: _, added: _, present: _, residue: _ } => h
+    gunbc.instruments.pr_containment_instrument.ContributesNewContent { head_commit: h, per_mille: _, added: _, present: _ } => h
+    gunbc.instruments.pr_containment_instrument.MergeDidNotCompleteReading { head_commit: h, per_mille: _, added: _, present: _, residue: _ } => h
+    gunbc.instruments.pr_containment_instrument.BranchUnobserved { branch_ref: _, cause: _ } => ""
   }
 }
 
@@ -115,7 +84,7 @@ test fn just_below_the_threshold_is_ordinary_new_content() -> Bool {
 }
 
 test fn a_branch_with_no_added_lines_is_not_a_ratio() -> Bool {
-  containment_per_mille(tally: tally(added: 0, present: 0)) == 0
+  gunbc.instruments.pr_containment_instrument.containment_per_mille(tally: tally(added: 0, present: 0)) == 0
     && name_of(base_tree: base_tree_oid, merged_tree: other_tree_oid, t: tally(added: 0, present: 0))
       == "contributes-new-content"
 }
@@ -129,7 +98,7 @@ data added_line_diff: String = concat(
 )
 
 test fn the_diff_fold_counts_content_lines_only_and_trims_them() -> Bool {
-  let lines = added_lines_of_diff(diff_text: added_line_diff)
+  let lines = gunbc.instruments.pr_containment_instrument.added_lines_of_diff(diff_text: added_line_diff)
   count(lines) == 2
     && all(lines, l => l.path == "dag/std/logic.dag")
     && all(lines, l => starts_with(s: l.text, prefix: "data probe"))
@@ -139,22 +108,22 @@ test fn the_diff_fold_counts_content_lines_only_and_trims_them() -> Bool {
 data headerless_diff: String = "+data orphan: String = \"no file\"\n"
 
 test fn an_added_line_outside_any_file_is_not_counted() -> Bool {
-  count(added_lines_of_diff(diff_text: headerless_diff)) == 0
+  count(gunbc.instruments.pr_containment_instrument.added_lines_of_diff(diff_text: headerless_diff)) == 0
 }
 
 fn outcome_is_clean(exit_code: Int, stdout: String) -> Bool {
-  match merge_tree_outcome(exit_code: exit_code, stdout: stdout, stderr: "") {
-    MergeTreeClean { tree_hex: _ } => true
-    MergeTreeConflicted { tree_hex: _ } => false
-    MergeTreeRefused { exit_code: _, stderr: _ } => false
+  match extdeps.git.inspect.merge_tree_outcome(exit_code: exit_code, stdout: stdout, stderr: "") {
+    extdeps.git.inspect.MergeTreeClean { tree_hex: _ } => true
+    extdeps.git.inspect.MergeTreeConflicted { tree_hex: _ } => false
+    extdeps.git.inspect.MergeTreeRefused { exit_code: _, stderr: _ } => false
   }
 }
 
 fn outcome_tree(exit_code: Int, stdout: String) -> String {
-  match merge_tree_outcome(exit_code: exit_code, stdout: stdout, stderr: "") {
-    MergeTreeClean { tree_hex: t } => t
-    MergeTreeConflicted { tree_hex: t } => t
-    MergeTreeRefused { exit_code: _, stderr: _ } => ""
+  match extdeps.git.inspect.merge_tree_outcome(exit_code: exit_code, stdout: stdout, stderr: "") {
+    extdeps.git.inspect.MergeTreeClean { tree_hex: t } => t
+    extdeps.git.inspect.MergeTreeConflicted { tree_hex: t } => t
+    extdeps.git.inspect.MergeTreeRefused { exit_code: _, stderr: _ } => ""
   }
 }
 
@@ -166,19 +135,19 @@ test fn a_conflicted_merge_carries_its_tree_on_the_first_line() -> Bool {
 }
 
 test fn an_answering_exit_with_no_tree_refuses() -> Bool {
-  match merge_tree_outcome(exit_code: 0, stdout: "", stderr: "") {
-    MergeTreeRefused { exit_code: _, stderr: _ } => true
-    MergeTreeClean { tree_hex: _ } => false
-    MergeTreeConflicted { tree_hex: _ } => false
+  match extdeps.git.inspect.merge_tree_outcome(exit_code: 0, stdout: "", stderr: "") {
+    extdeps.git.inspect.MergeTreeRefused { exit_code: _, stderr: _ } => true
+    extdeps.git.inspect.MergeTreeClean { tree_hex: _ } => false
+    extdeps.git.inspect.MergeTreeConflicted { tree_hex: _ } => false
   }
 }
 
-fn name_of_incomplete_merge(t: ContainmentTally) -> String {
-  disposition_name(
-    d: containment_disposition_of(
+fn name_of_incomplete_merge(t: gunbc.instruments.pr_containment_instrument.ContainmentTally) -> String {
+  gunbc.instruments.pr_containment_instrument.disposition_name(
+    d: gunbc.instruments.pr_containment_instrument.containment_disposition_of(
       base_tree: base_tree_oid,
       head_commit: probe_head_commit,
-      tree_answer: MergeDidNotComplete,
+      tree_answer: gunbc.instruments.pr_containment_instrument.MergeDidNotComplete,
       tally: t
     )
   )
@@ -200,14 +169,14 @@ test fn the_same_tallies_under_a_completed_merge_still_discriminate() -> Bool {
       == "contributes-new-content"
 }
 
-fn incomplete_residue_count(t: ContainmentTally) -> Int {
-  match containment_disposition_of(
+fn incomplete_residue_count(t: gunbc.instruments.pr_containment_instrument.ContainmentTally) -> Int {
+  match gunbc.instruments.pr_containment_instrument.containment_disposition_of(
     base_tree: base_tree_oid,
     head_commit: probe_head_commit,
-    tree_answer: MergeDidNotComplete,
+    tree_answer: gunbc.instruments.pr_containment_instrument.MergeDidNotComplete,
     tally: t
   ) {
-    MergeDidNotCompleteReading { head_commit: _, per_mille: _, added: _, present: _, residue: r } => count(r)
+    gunbc.instruments.pr_containment_instrument.MergeDidNotCompleteReading { head_commit: _, per_mille: _, added: _, present: _, residue: r } => count(r)
     d => 0 - 1
   }
 }
@@ -224,8 +193,8 @@ test fn the_same_tally_under_a_completed_merge_does_report_containment() -> Bool
 
 data probe_subject_path: String = "dag/gunbc/instruments/pr_containment_instrument.dag"
 
-fn absent_subject() -> ContainmentSubject {
-  ContainmentSubject {
+fn absent_subject() -> gunbc.instruments.pr_containment_instrument.ContainmentSubject {
+  gunbc.instruments.pr_containment_instrument.ContainmentSubject {
     base_ref: "origin/main",
     base_commit: probe_head_commit,
     base_tree: base_tree_oid,
@@ -235,44 +204,44 @@ fn absent_subject() -> ContainmentSubject {
   }
 }
 
-fn tally_of_reading(r: TallyReading) -> Int {
+fn tally_of_reading(r: gunbc.instruments.pr_containment_instrument.TallyReading) -> Int {
   match r {
-    TallyUnreadable { path: _, cause: _ } => 0 - 1
-    TallyRead { tally: t } => t.present
+    gunbc.instruments.pr_containment_instrument.TallyUnreadable { path: _, cause: _ } => 0 - 1
+    gunbc.instruments.pr_containment_instrument.TallyRead { tally: t } => t.present
   }
 }
 
-fn added_of_reading(r: TallyReading) -> Int {
+fn added_of_reading(r: gunbc.instruments.pr_containment_instrument.TallyReading) -> Int {
   match r {
-    TallyUnreadable { path: _, cause: _ } => 0 - 1
-    TallyRead { tally: t } => t.added
+    gunbc.instruments.pr_containment_instrument.TallyUnreadable { path: _, cause: _ } => 0 - 1
+    gunbc.instruments.pr_containment_instrument.TallyRead { tally: t } => t.added
   }
 }
 
 test fn a_path_outside_the_base_tree_is_absent_without_a_read() -> Bool {
-  let r = tally_added_lines(
+  let r = gunbc.instruments.pr_containment_instrument.tally_added_lines(
     subject: absent_subject(),
     lines: [
-      AddedLine { path: probe_subject_path, text: "let x = 1" },
-      AddedLine { path: probe_subject_path, text: "let y = 2" }
+      gunbc.instruments.pr_containment_instrument.AddedLine { path: probe_subject_path, text: "let x = 1" },
+      gunbc.instruments.pr_containment_instrument.AddedLine { path: probe_subject_path, text: "let y = 2" }
     ]
   )
   added_of_reading(r: r) == 2 && tally_of_reading(r: r) == 0
 }
 
 test fn an_unreadable_file_refuses_every_later_file() -> Bool {
-  match tally_file(
-    acc: TallyUnreadable { path: "a.dag", cause: "unreadable" },
+  match gunbc.instruments.pr_containment_instrument.tally_file(
+    acc: (gunbc.instruments.pr_containment_instrument.TallyUnreadable { path: "a.dag", cause: "unreadable" }),
     subject: absent_subject(),
     path: probe_subject_path,
-    lines: [AddedLine { path: probe_subject_path, text: "let x = 1" }]
+    lines: [(gunbc.instruments.pr_containment_instrument.AddedLine { path: probe_subject_path, text: "let x = 1" })]
   ) {
-    TallyUnreadable { path: p, cause: _ } => p == "a.dag"
-    TallyRead { tally: _ } => false
+    gunbc.instruments.pr_containment_instrument.TallyUnreadable { path: p, cause: _ } => p == "a.dag"
+    gunbc.instruments.pr_containment_instrument.TallyRead { tally: _ } => false
   }
 }
 
 test fn the_base_path_set_drops_the_trailing_empty_member() -> Bool {
-  let s = base_path_set(paths_nul: concat("a.dag", concat("\u{0}", concat("b.dag", "\u{0}"))))
+  let s = gunbc.instruments.pr_containment_instrument.base_path_set(paths_nul: concat("a.dag", concat("\u{0}", concat("b.dag", "\u{0}"))))
   map_contains_key(s, "a.dag") && map_contains_key(s, "b.dag") && !map_contains_key(s, "")
 }

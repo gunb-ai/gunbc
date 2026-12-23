@@ -1,23 +1,16 @@
 module test.claim.method_arg_declared_contract_cross_module_alias_witness
 
-import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow,
-  inline_fixture_module,
-  row_refused,
-  row_with_emitted_text,
-  single_module_fixture
-}
 
 fn method_arg_cross_module_alias_fixture_source() -> String {
   "module fixture.cross_module_call\n\nimport test.fixture.cross_module_alias_handler.definer { Boxed }\n\nfn probe(b: Boxed, good_arg: Int) -> Int {\n  b.handler(good_arg)\n}\n"
 }
 
-test data w_method_arg_infers_against_cross_module_alias_contract_test: CompileFixtureRow =
-  row_with_emitted_text(single_module_fixture(inline_fixture_module(method_arg_cross_module_alias_fixture_source())), "src/fixture_cross_module_call.rs", [], [])
+test data w_method_arg_infers_against_cross_module_alias_contract_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_with_emitted_text(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(method_arg_cross_module_alias_fixture_source())), "src/fixture_cross_module_call.rs", [], [])
 
 fn method_arg_contract_unavailable_fixture_source() -> String {
   "module fixture.contract_unavailable_probe\n\ntype Plain {\n  count: Int\n}\n\nfn probe(p: Plain, bad_arg: Int) -> Int {\n  p.count(bad_arg)\n}\n"
 }
 
-test data w_method_arg_contract_unavailable_boundary_unchanged_test: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(method_arg_contract_unavailable_fixture_source())), "src/fixture_contract_unavailable_probe.rs")
+test data w_method_arg_contract_unavailable_boundary_unchanged_test: gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow =
+  gunbc.instruments.multi_module_compile_fixture.row_refused(gunbc.instruments.multi_module_compile_fixture.single_module_fixture(gunbc.instruments.multi_module_compile_fixture.inline_fixture_module(method_arg_contract_unavailable_fixture_source())), "src/fixture_contract_unavailable_probe.rs")

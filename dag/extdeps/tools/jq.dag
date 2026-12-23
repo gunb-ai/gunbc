@@ -1,49 +1,23 @@
 module extdeps.tools.jq
 
-import extdeps.exec.program { ProgramIdentity, cataloged_program }
 
-import std.occurrence_identity { OccurrenceSynthetic }
-import std.types { NonEmptyStr, Bool, Int, List, Unit, Map }
-import std.algebra { Cons, Empty, trim, list_append, list_snoc_item, fold_list, empty_map, map_insert, map_lookup }
 
-import v2.std.compilers.cli_surface { CliArgumentSyntax, CliSurface, cli_long_option_spelling, process_argv_expansion, serialize_cli_arguments }
-import v2.std.compilers.lexing { LexRuleSet, LiteralPattern, ModeledLexRules, TokenRule }
-import v2.std.compilers.target_model { BoundToken, FixedToken }
-import v2.std.diagnostic {
-  Diagnostic,
-  ExternalContractUnknown,
-  Outcome,
-  Unavailable,
-  bind_outcome,
-  node_locus,
-  outcome_accepted,
-  outcome_rejected
-}
-import v2.std.node { Atom, Node, Symbol, TypeNode, symbol_intern_lexeme }
-import std.optional { Absent, Optional, Present }
-import std.types { FilePath }
-import extdeps.languages.json.emit { JsonValue, serialize_json }
-import extdeps.external_authority { ExternalAuthority }
-import extdeps.uri { Uri, Https }
-import extdeps.shell.exec { ProcessObservation, process_observation }
-import extdeps.tools { CliTool, SourceApt }
-import extdeps.package_managers.apt { apt_bin_dir, package_jq }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "jqlang.org/manual/"
   }
 }
 
-data jq_authority: ExternalAuthority = extdeps_external_authority_anchor
+data jq_authority: extdeps.external_authority.ExternalAuthority = extdeps_external_authority_anchor
 
-fn jq_program() -> ProgramIdentity = cataloged_program(invocation: "jq")
+fn jq_program() -> extdeps.exec.program.ProgramIdentity = extdeps.exec.program.cataloged_program(invocation: "jq")
 
-data jq_cli_tool: CliTool = CliTool {
+data jq_cli_tool: extdeps.tools.CliTool = extdeps.tools.CliTool {
   program: jq_program(),
   min_version: none,
-  installable_via: [SourceApt { package: package_jq, bin_dir: apt_bin_dir }],
+  installable_via: [extdeps.tools.SourceApt { package: extdeps.package_managers.apt.package_jq, bin_dir: extdeps.package_managers.apt.apt_bin_dir }],
 }
 
 service jq.Process {
@@ -85,16 +59,16 @@ service jq.Process {
   }
 }
 
-type JqProgram { source: NonEmptyStr }
+type JqProgram { source: std.types.NonEmptyStr }
 
-type JqBindingName { name: NonEmptyStr }
+type JqBindingName { name: std.types.NonEmptyStr }
 
 type JqBinding
-  = JqJsonBinding { name: JqBindingName, value: JsonValue }
+  = JqJsonBinding { name: JqBindingName, value: extdeps.languages.json.emit.JsonValue }
   | JqTextBinding { name: JqBindingName, value: String }
 
 type JqInput
-  = JqInputFile { path: FilePath }
+  = JqInputFile { path: std.types.FilePath }
   | JqInputStdin { content: String }
 
 type JqOutputEncoding
@@ -107,7 +81,7 @@ type JqExitPolicy
 
 type JqInvocation {
   program: JqProgram
-  bindings: List<JqBinding>
+  bindings: std.types.List<JqBinding>
   input: JqInput
   output_encoding: JqOutputEncoding
   exit_policy: JqExitPolicy
@@ -136,7 +110,7 @@ fn jq_selection_for_exit_policy(policy: JqExitPolicy) -> JqCliSelection {
   }
 }
 
-fn jq_option_token_class(option: JqCliOption) -> Symbol {
+fn jq_option_token_class(option: JqCliOption) -> v2.std.node.Symbol {
   match option {
     JqCliOptionRawOutput => ^jq_opt_raw_output
     JqCliOptionExitStatus => ^jq_opt_exit_status
@@ -144,7 +118,7 @@ fn jq_option_token_class(option: JqCliOption) -> Symbol {
   }
 }
 
-fn jq_option_long_name(option: JqCliOption) -> NonEmptyStr {
+fn jq_option_long_name(option: JqCliOption) -> std.types.NonEmptyStr {
   match option {
     JqCliOptionRawOutput => "raw-output"
     JqCliOptionExitStatus => "exit-status"
@@ -152,25 +126,25 @@ fn jq_option_long_name(option: JqCliOption) -> NonEmptyStr {
   }
 }
 
-fn jq_option_canonical_spelling(option: JqCliOption) -> NonEmptyStr {
-  cli_long_option_spelling(name: jq_option_long_name(option: option))
+fn jq_option_canonical_spelling(option: JqCliOption) -> std.types.NonEmptyStr {
+  v2.std.compilers.cli_surface.cli_long_option_spelling(name: jq_option_long_name(option: option))
 }
 
-fn jq_cli_lex_rules() -> ModeledLexRules {
-  ModeledLexRules {
-    root: LexRuleSet {
+fn jq_cli_lex_rules() -> v2.std.compilers.lexing.ModeledLexRules {
+  v2.std.compilers.lexing.ModeledLexRules {
+    root: v2.std.compilers.lexing.LexRuleSet {
       rules: [
-        TokenRule {
+        v2.std.compilers.lexing.TokenRule {
           token_class: jq_option_token_class(option: JqCliOptionRawOutput),
-          pattern: LiteralPattern { text: jq_option_canonical_spelling(option: JqCliOptionRawOutput) }
+          pattern: v2.std.compilers.lexing.LiteralPattern { text: jq_option_canonical_spelling(option: JqCliOptionRawOutput) }
         },
-        TokenRule {
+        v2.std.compilers.lexing.TokenRule {
           token_class: jq_option_token_class(option: JqCliOptionExitStatus),
-          pattern: LiteralPattern { text: jq_option_canonical_spelling(option: JqCliOptionExitStatus) }
+          pattern: v2.std.compilers.lexing.LiteralPattern { text: jq_option_canonical_spelling(option: JqCliOptionExitStatus) }
         },
-        TokenRule {
+        v2.std.compilers.lexing.TokenRule {
           token_class: jq_option_token_class(option: JqCliOptionArgJson),
-          pattern: LiteralPattern { text: jq_option_canonical_spelling(option: JqCliOptionArgJson) }
+          pattern: v2.std.compilers.lexing.LiteralPattern { text: jq_option_canonical_spelling(option: JqCliOptionArgJson) }
         },
       ],
       modes: []
@@ -178,11 +152,11 @@ fn jq_cli_lex_rules() -> ModeledLexRules {
   }
 }
 
-data jq_executable: NonEmptyStr = "jq"
+data jq_executable: std.types.NonEmptyStr = "jq"
 
 type JqProcessPlan {
-  arguments: List<CliArgumentSyntax>
-  binding_spellings: Map<Symbol, String>
+  arguments: std.types.List<v2.std.compilers.cli_surface.CliArgumentSyntax>
+  binding_spellings: std.types.Map<v2.std.node.Symbol, String>
   process_input: JqProcessInput
 }
 
@@ -197,76 +171,76 @@ type JqLowering
 data jq_binding_name_key_prefix: String = "gunbc.jq.binding.name."
 data jq_binding_value_key_prefix: String = "gunbc.jq.binding.value."
 
-fn jq_binding_name_key(binding_name: String) -> Symbol {
-  symbol_intern_lexeme(lexeme: concat(jq_binding_name_key_prefix, binding_name))
+fn jq_binding_name_key(binding_name: String) -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(lexeme: concat(jq_binding_name_key_prefix, binding_name))
 }
 
-fn jq_binding_value_key(binding_name: String) -> Symbol {
-  symbol_intern_lexeme(lexeme: concat(jq_binding_value_key_prefix, binding_name))
+fn jq_binding_value_key(binding_name: String) -> v2.std.node.Symbol {
+  v2.std.node.symbol_intern_lexeme(lexeme: concat(jq_binding_value_key_prefix, binding_name))
 }
 
 type JqBindingsResult
-  = JqBindingsLowered { arguments: List<CliArgumentSyntax>, spellings: Map<Symbol, String> }
+  = JqBindingsLowered { arguments: std.types.List<v2.std.compilers.cli_surface.CliArgumentSyntax>, spellings: std.types.Map<v2.std.node.Symbol, String> }
   | JqBindingsRefused { cause: JqLoweringRefusal }
 
 type JqBindingArgumentGroup {
-  option_word: CliArgumentSyntax
-  name_word: CliArgumentSyntax
-  value_word: CliArgumentSyntax
+  option_word: v2.std.compilers.cli_surface.CliArgumentSyntax
+  name_word: v2.std.compilers.cli_surface.CliArgumentSyntax
+  value_word: v2.std.compilers.cli_surface.CliArgumentSyntax
 }
 
-fn jq_binding_group_argv(group: JqBindingArgumentGroup) -> List<CliArgumentSyntax> {
+fn jq_binding_group_argv(group: JqBindingArgumentGroup) -> std.types.List<v2.std.compilers.cli_surface.CliArgumentSyntax> {
   [group.option_word, group.name_word, group.value_word]
 }
 
 fn jq_bindings_lower(
-  bindings: List<JqBinding>,
-  seen: Map<Symbol, String>,
-  groups: List<JqBindingArgumentGroup>,
-  spellings: Map<Symbol, String>
+  bindings: std.types.List<JqBinding>,
+  seen: std.types.Map<v2.std.node.Symbol, String>,
+  groups: std.types.List<JqBindingArgumentGroup>,
+  spellings: std.types.Map<v2.std.node.Symbol, String>
 ) -> JqBindingsResult {
   match bindings {
-    Empty =>
+    std.algebra.Empty =>
       JqBindingsLowered {
-        arguments: fold_list(
+        arguments: std.algebra.fold_list(
           xs: groups,
-          empty: Empty,
-          cons: fn(acc, g) { list_append(left: acc, right: jq_binding_group_argv(group: g)) }
+          empty: std.algebra.Empty,
+          cons: fn(acc, g) { std.algebra.list_append(left: acc, right: jq_binding_group_argv(group: g)) }
         ),
         spellings: spellings
       }
-    Cons { head: binding, tail: rest } =>
+    std.algebra.Cons { head: binding, tail: rest } =>
       match binding {
         JqTextBinding { name: _, value: _ } =>
           JqBindingsRefused { cause: JqTextBindingUnwired }
         JqJsonBinding { name: JqBindingName { name: binding_name }, value: value } =>
-          match map_lookup(m: seen, key: symbol_intern_lexeme(lexeme: binding_name as String)) {
-            Present { value: _ } =>
+          match std.algebra.map_lookup(m: seen, key: v2.std.node.symbol_intern_lexeme(lexeme: binding_name as String)) {
+            std.optional.Present { value: _ } =>
               JqBindingsRefused { cause: JqBindingNameDuplicate }
-            Absent =>
+            std.optional.Absent =>
               let name_key = jq_binding_name_key(binding_name: binding_name as String)
               let value_key = jq_binding_value_key(binding_name: binding_name as String)
               let new_group = JqBindingArgumentGroup {
-                option_word: CliArgumentSyntax {
-                  fragments: [FixedToken { token_class: jq_option_token_class(option: JqCliOptionArgJson) }]
+                option_word: v2.std.compilers.cli_surface.CliArgumentSyntax {
+                  fragments: [v2.std.compilers.target_model.FixedToken { token_class: jq_option_token_class(option: JqCliOptionArgJson) }]
                 },
-                name_word: CliArgumentSyntax {
-                  fragments: [BoundToken { token_class: ^jq_binding_name, binding: name_key }]
+                name_word: v2.std.compilers.cli_surface.CliArgumentSyntax {
+                  fragments: [v2.std.compilers.target_model.BoundToken { token_class: ^jq_binding_name, binding: name_key }]
                 },
-                value_word: CliArgumentSyntax {
-                  fragments: [BoundToken { token_class: ^jq_binding_value, binding: value_key }]
+                value_word: v2.std.compilers.cli_surface.CliArgumentSyntax {
+                  fragments: [v2.std.compilers.target_model.BoundToken { token_class: ^jq_binding_value, binding: value_key }]
                 },
               }
-              let new_spellings = map_insert(
-                m: map_insert(m: spellings, key: name_key, value: binding_name as String),
+              let new_spellings = std.algebra.map_insert(
+                m: std.algebra.map_insert(m: spellings, key: name_key, value: binding_name as String),
                 key: value_key,
-                value: serialize_json(v: value)
+                value: extdeps.languages.json.emit.serialize_json(v: value)
               )
-              let new_seen = map_insert(m: seen, key: symbol_intern_lexeme(lexeme: binding_name as String), value: binding_name as String)
+              let new_seen = std.algebra.map_insert(m: seen, key: v2.std.node.symbol_intern_lexeme(lexeme: binding_name as String), value: binding_name as String)
               jq_bindings_lower(
                 bindings: rest,
                 seen: new_seen,
-                groups: list_append(left: groups, right: [new_group]),
+                groups: std.algebra.list_append(left: groups, right: [new_group]),
                 spellings: new_spellings
               )
           }
@@ -275,7 +249,7 @@ fn jq_bindings_lower(
 }
 
 fn jq_invocation_lower(invocation: JqInvocation) -> JqLowering {
-  match jq_bindings_lower(bindings: invocation.bindings, seen: empty_map(), groups: Empty, spellings: empty_map()) {
+  match jq_bindings_lower(bindings: invocation.bindings, seen: std.algebra.empty_map(), groups: std.algebra.Empty, spellings: std.algebra.empty_map()) {
     JqBindingsRefused { cause: cause } =>
       JqLoweringRefused { cause: cause }
     JqBindingsLowered { arguments: binding_arguments, spellings: binding_spellings } =>
@@ -288,8 +262,8 @@ fn jq_invocation_lower(invocation: JqInvocation) -> JqLowering {
                 binding_arguments: binding_arguments,
                 path: path
               ),
-              binding_spellings: map_insert(
-                m: map_insert(m: binding_spellings, key: ^jq_program_text, value: invocation.program.source as String),
+              binding_spellings: std.algebra.map_insert(
+                m: std.algebra.map_insert(m: binding_spellings, key: ^jq_program_text, value: invocation.program.source as String),
                 key: ^jq_file_input_text,
                 value: path as String
               ),
@@ -303,7 +277,7 @@ fn jq_invocation_lower(invocation: JqInvocation) -> JqLowering {
                 invocation: invocation,
                 binding_arguments: binding_arguments
               ),
-              binding_spellings: map_insert(
+              binding_spellings: std.algebra.map_insert(
                 m: binding_spellings,
                 key: ^jq_program_text,
                 value: invocation.program.source as String
@@ -315,36 +289,36 @@ fn jq_invocation_lower(invocation: JqInvocation) -> JqLowering {
   }
 }
 
-fn jq_file_input_arguments(invocation: JqInvocation, binding_arguments: List<CliArgumentSyntax>, path: NonEmptyStr) -> List<CliArgumentSyntax> {
-  list_snoc_item(
+fn jq_file_input_arguments(invocation: JqInvocation, binding_arguments: std.types.List<v2.std.compilers.cli_surface.CliArgumentSyntax>, path: std.types.NonEmptyStr) -> std.types.List<v2.std.compilers.cli_surface.CliArgumentSyntax> {
+  std.algebra.list_snoc_item(
     xs: jq_option_arguments(invocation: invocation, binding_arguments: binding_arguments),
-    item: CliArgumentSyntax {
-      fragments: [BoundToken { token_class: ^jq_file_input_operand, binding: ^jq_file_input_text }]
+    item: v2.std.compilers.cli_surface.CliArgumentSyntax {
+      fragments: [v2.std.compilers.target_model.BoundToken { token_class: ^jq_file_input_operand, binding: ^jq_file_input_text }]
     }
   )
 }
 
-fn jq_option_arguments(invocation: JqInvocation, binding_arguments: List<CliArgumentSyntax>) -> List<CliArgumentSyntax> {
-  list_snoc_item(
-    xs: list_append(
-      left: list_append(
+fn jq_option_arguments(invocation: JqInvocation, binding_arguments: std.types.List<v2.std.compilers.cli_surface.CliArgumentSyntax>) -> std.types.List<v2.std.compilers.cli_surface.CliArgumentSyntax> {
+  std.algebra.list_snoc_item(
+    xs: std.algebra.list_append(
+      left: std.algebra.list_append(
         left: jq_selected_option_argument(selection: jq_selection_for_output_encoding(encoding: invocation.output_encoding)),
         right: jq_selected_option_argument(selection: jq_selection_for_exit_policy(policy: invocation.exit_policy))
       ),
       right: binding_arguments
     ),
-    item: CliArgumentSyntax {
-      fragments: [BoundToken { token_class: ^jq_program_operand, binding: ^jq_program_text }]
+    item: v2.std.compilers.cli_surface.CliArgumentSyntax {
+      fragments: [v2.std.compilers.target_model.BoundToken { token_class: ^jq_program_operand, binding: ^jq_program_text }]
     }
   )
 }
 
-fn jq_selected_option_argument(selection: JqCliSelection) -> List<CliArgumentSyntax> {
+fn jq_selected_option_argument(selection: JqCliSelection) -> std.types.List<v2.std.compilers.cli_surface.CliArgumentSyntax> {
   match selection {
-    JqCliNoOptionRequired => Empty
+    JqCliNoOptionRequired => std.algebra.Empty
     JqCliOptionSelected { option: chosen } =>
-      [CliArgumentSyntax {
-        fragments: [FixedToken { token_class: jq_option_token_class(option: chosen) }]
+      [v2.std.compilers.cli_surface.CliArgumentSyntax {
+        fragments: [v2.std.compilers.target_model.FixedToken { token_class: jq_option_token_class(option: chosen) }]
       }]
   }
 }
@@ -354,7 +328,7 @@ type JqProcessInput
   | JqProcessNoStdin
 
 type JqAdmittedProcessPlan sole_constructor {
-  surface: CliSurface
+  surface: v2.std.compilers.cli_surface.CliSurface
   process_input: JqProcessInput
   exit_policy: JqExitPolicy
 }
@@ -364,12 +338,12 @@ type JqOutcome
   | JqOutputAbsent
   | JqExecutionRefused { exit_code: Int, stderr: String }
 
-fn jq_classify_observation(plan: JqAdmittedProcessPlan, observation: ProcessObservation) -> JqOutcome {
+fn jq_classify_observation(plan: JqAdmittedProcessPlan, observation: extdeps.shell.exec.ProcessObservation) -> JqOutcome {
   match plan.exit_policy {
     JqProgramExit =>
       if observation.exit_code != 0 {
         JqExecutionRefused { exit_code: observation.exit_code, stderr: observation.stderr }
-      } else if trim(observation.stdout) == "" {
+      } else if std.algebra.trim(observation.stdout) == "" {
         JqOutputAbsent
       } else {
         JqOutputPresent { text: observation.stdout }
@@ -378,7 +352,7 @@ fn jq_classify_observation(plan: JqAdmittedProcessPlan, observation: ProcessObse
       if observation.exit_code == 4 {
         JqOutputAbsent
       } else if observation.exit_code == 0 || observation.exit_code == 1 {
-        if trim(observation.stdout) == "" {
+        if std.algebra.trim(observation.stdout) == "" {
           JqOutputAbsent
         } else {
           JqOutputPresent { text: observation.stdout }
@@ -389,23 +363,23 @@ fn jq_classify_observation(plan: JqAdmittedProcessPlan, observation: ProcessObse
   }
 }
 
-fn jq_admitted_plan_surface(plan: JqAdmittedProcessPlan) -> CliSurface { plan.surface }
+fn jq_admitted_plan_surface(plan: JqAdmittedProcessPlan) -> v2.std.compilers.cli_surface.CliSurface { plan.surface }
 
 fn jq_admitted_plan_input(plan: JqAdmittedProcessPlan) -> JqProcessInput { plan.process_input }
 
-fn jq_invocation_process_plan(invocation: JqInvocation) -> Outcome<JqAdmittedProcessPlan> {
+fn jq_invocation_process_plan(invocation: JqInvocation) -> v2.std.diagnostic.Outcome<JqAdmittedProcessPlan> {
   match jq_invocation_lower(invocation: invocation) {
     JqLoweringRefused { cause: cause } =>
-      outcome_rejected(jq_lowering_refused_diagnostic(cause: cause))
+      v2.std.diagnostic.outcome_rejected(jq_lowering_refused_diagnostic(cause: cause))
     JqLowered { plan: plan } =>
-      bind_outcome(
-        o: serialize_cli_arguments(
+      v2.std.diagnostic.bind_outcome(
+        o: v2.std.compilers.cli_surface.serialize_cli_arguments(
           arguments: plan.arguments,
           lex: jq_cli_lex_rules(),
           binding_spellings: plan.binding_spellings
         ),
         f: fn(surface) {
-          outcome_accepted(JqAdmittedProcessPlan {
+          v2.std.diagnostic.outcome_accepted(JqAdmittedProcessPlan {
             surface: surface,
             process_input: plan.process_input,
             exit_policy: invocation.exit_policy
@@ -415,12 +389,12 @@ fn jq_invocation_process_plan(invocation: JqInvocation) -> Outcome<JqAdmittedPro
   }
 }
 
-fn jq_invocation_cli_arguments(invocation: JqInvocation) -> Outcome<CliSurface> {
+fn jq_invocation_cli_arguments(invocation: JqInvocation) -> v2.std.diagnostic.Outcome<v2.std.compilers.cli_surface.CliSurface> {
   match jq_invocation_lower(invocation: invocation) {
     JqLoweringRefused { cause: cause } =>
-      outcome_rejected(jq_lowering_refused_diagnostic(cause: cause))
+      v2.std.diagnostic.outcome_rejected(jq_lowering_refused_diagnostic(cause: cause))
     JqLowered { plan: plan } =>
-      serialize_cli_arguments(
+      v2.std.compilers.cli_surface.serialize_cli_arguments(
         arguments: plan.arguments,
         lex: jq_cli_lex_rules(),
         binding_spellings: plan.binding_spellings
@@ -428,35 +402,35 @@ fn jq_invocation_cli_arguments(invocation: JqInvocation) -> Outcome<CliSurface> 
   }
 }
 
-fn jq_lowering_refusal_identity(cause: JqLoweringRefusal) -> Symbol {
+fn jq_lowering_refusal_identity(cause: JqLoweringRefusal) -> v2.std.node.Symbol {
   match cause {
     JqBindingNameDuplicate => ^jq_binding_name_duplicate
     JqTextBindingUnwired => ^jq_text_binding_unwired
   }
 }
 
-fn jq_lowering_refused_diagnostic(cause: JqLoweringRefusal) -> Diagnostic {
-  Diagnostic {
+fn jq_lowering_refused_diagnostic(cause: JqLoweringRefusal) -> v2.std.diagnostic.Diagnostic {
+  v2.std.diagnostic.Diagnostic {
     reason: jq_lowering_refusal_identity(cause: cause),
-    at: node_locus(node: Node {
-      kind: TypeNode { connective: Atom { identity: ^jq_invocation_lowering } },
+    at: v2.std.diagnostic.node_locus(node: v2.std.node.Node {
+      kind: v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: ^jq_invocation_lowering } },
       children: [],
-      occurrence_id: OccurrenceSynthetic
+      occurrence_id: std.occurrence_identity.OccurrenceSynthetic
     }),
-    correction: Unavailable { reason: ExternalContractUnknown }
+    correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
   }
 }
 
-fn jq_execute_admitted_plan(plan: JqAdmittedProcessPlan) -> ProcessObservation {
-  let arguments = process_argv_expansion(surface: plan.surface)
+fn jq_execute_admitted_plan(plan: JqAdmittedProcessPlan) -> extdeps.shell.exec.ProcessObservation {
+  let arguments = v2.std.compilers.cli_surface.process_argv_expansion(surface: plan.surface)
   match plan.process_input {
     JqProcessStdin { content: payload } => {
       let ran = jq.Process.RunWithStdin(arguments: arguments, stdin_payload: payload)
-      process_observation(exit_code: ran.exit_code, stdout: ran.stdout, stderr: ran.stderr)
+      extdeps.shell.exec.process_observation(exit_code: ran.exit_code, stdout: ran.stdout, stderr: ran.stderr)
     }
     JqProcessNoStdin => {
       let ran = jq.Process.RunWithoutStdin(arguments: arguments)
-      process_observation(exit_code: ran.exit_code, stdout: ran.stdout, stderr: ran.stderr)
+      extdeps.shell.exec.process_observation(exit_code: ran.exit_code, stdout: ran.stdout, stderr: ran.stderr)
     }
   }
 }

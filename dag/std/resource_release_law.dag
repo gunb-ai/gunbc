@@ -1,16 +1,12 @@
 module std.resource_release_law
 
-import std.types { String, Bool, EpochSecs }
-import std.durable_exclusive_hold {
-  DurableHoldHolderLiveness, HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable,
-}
 
 type ReleaseLaw
   = FencedResource
   | QuiescenceRequired
 
 type CapacityAfterExpiry
-  = LeaseNotExpired { until: EpochSecs }
+  = LeaseNotExpired { until: std.types.EpochSecs }
   | CapacityFreed
   | CapacityHeldPendingQuiescence
 
@@ -23,9 +19,9 @@ fn release_law_wire(law: ReleaseLaw) -> String {
 
 fn resource_capacity_after_expiry(
   law: ReleaseLaw,
-  expires_at: EpochSecs,
-  at: EpochSecs,
-  holder: DurableHoldHolderLiveness,
+  expires_at: std.types.EpochSecs,
+  at: std.types.EpochSecs,
+  holder: std.durable_exclusive_hold.DurableHoldHolderLiveness,
 ) -> CapacityAfterExpiry {
   if expires_at > at {
     LeaseNotExpired { until: expires_at }
@@ -34,9 +30,9 @@ fn resource_capacity_after_expiry(
       FencedResource => CapacityFreed
       QuiescenceRequired =>
         match holder {
-          HolderObservedDead { evidence: _ } => CapacityFreed
-          HolderObservedLive { evidence: _ } => CapacityHeldPendingQuiescence
-          HolderLivenessUnobservable { cause: _ } => CapacityHeldPendingQuiescence
+          std.durable_exclusive_hold.HolderObservedDead { evidence: _ } => CapacityFreed
+          std.durable_exclusive_hold.HolderObservedLive { evidence: _ } => CapacityHeldPendingQuiescence
+          std.durable_exclusive_hold.HolderLivenessUnobservable { cause: _ } => CapacityHeldPendingQuiescence
         }
     }
   }

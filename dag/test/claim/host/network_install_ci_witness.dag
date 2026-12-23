@@ -1,68 +1,24 @@
 module test.claim.host.network_install_ci_witness
 
-import std.types { EpochMs, NonEmptyStr, PathSegment, String }
-import std.optional { Optional, Present, Absent }
-import std.algebra { length, string_contains }
-import std.decl_ref { decl_ref, declaration_ref_eq }
-import gunbc.instruments.ci_run_step_roster { gunbc_run_step_targets }
-import gunbc.host.network_install_ci_step { gunbc_ci_managed_host_network_install_target }
-import extdeps.board_authority { board_authority_ref_eq }
-import gunbc.site_pxe_edge { site_edge_chain_audience_word, SiteEdgeChainAudience, InstallBoundClients }
-import product.host_identity { HostIdentity }
-import extdeps.bmc.endpoint { BmcControllerEndpoint }
-import extdeps.network.mac { render_mac_address }
-import extdeps.toolchain.types { Architecture }
-import gunbc.fleet.fleet_host_identity { operator_host_021171, operator_host_srv4 }
-import gunbc.auth.managed_accessor_credential { with_managed_accessor_credential, managed_accessor_credential_refusal, ManagedAccessorCredentialCompleted, ManagedAccessorCredentialRefused }
-import gunbc.actions_run_binding { fleet_converge_arrival_subject_env_name }
-import gunbc.fleet.fleet_intent { host_021171_baseboard }
-import gunbc.fleet.machine_target_disk_observations { target_disk_reading_for }
-import gunbc.fleet.site_pxe_edge_converge { site_pxe_edge_binding_mac, site_pxe_edge_chain_pins, SitePxeEdgeChainPinned, SitePxeEdgeChainUnpinned }
-import gunbc.host.network_install {
-  InstalledOsNotObserved, InstalledOsObserved, InstalledOsUnreadable, network_install_client_for, network_install_request_for,
-}
-import gunbc.host.network_install_ci {
-  CiEdgeReady, CiEdgeRefused, NetworkInstallCiEdgeEffects, NetworkInstallCiIncomplete, NetworkInstallCiMissing,
-  network_install_ci_edge_view,
-  network_install_ci_binding, network_install_ci_chain, network_install_ci_missing, network_install_ci_os_observation,
-  network_install_ci_identity_route, network_install_ci_resolve, network_install_ci_route,
-  network_install_ci_unit_row,
-  NetworkInstallCiConflated, NetworkInstallCiRouted,
-  network_install_ci_reported_serial, network_install_ci_unit_refusal, network_install_ci_conflation_refusal,
-  network_install_ci_credential_pair_refusal, network_install_ci_credential_pin_refusal,
-  network_install_ci_credential_token_refusal, network_install_ci_credential_fetch_refusal,
-  network_install_ci_credential_bracket_refusal,
-}
-import gunbc.host.network_install_host_reader { network_install_host_readings_unauthorized }
-import gunbc.machine_intake.arrival_subject { arrival_converge_population, arrival_population_row_in }
-import gunbc.fleet.fleet_ssh_locus { FleetSshContextRefused }
-import gunbc.machine_intake.bmc_write_controller {
-  BmcWriteAdmission, BmcWriteControllerRow, BmcWriteRoute, ByPerWriteApproval, ByStandingGrant,
-  PerWriteApprovalOnly, StandingGrantOrPerWriteApproval, UntilRunnerQualified, WritesAdmitted, WritesHeld,
-  bmc_write_controller_row,
-}
-import gunbc.machine_intake.srv15_host_nic_observation { srv15_host_nic_mac }
-import gunbc.provisioning.install_target_disk { DiskReported }
-import gunbc.provisioning.network_install_receipt { ClientClassUnread, InstalledRootUnread, InstallerRecordUnread }
 
-data ci_host: HostIdentity = operator_host_021171
-data ci_decided_at: EpochMs = 1793300001000
-data ci_dispatch_id: NonEmptyStr = "network-install-2c-0001"
+data ci_host: product.host_identity.HostIdentity = gunbc.fleet.fleet_host_identity.operator_host_021171
+data ci_decided_at: std.types.EpochMs = 1793300001000
+data ci_dispatch_id: std.types.NonEmptyStr = "network-install-2c-0001"
 data ci_password_path: String = join(["/run/credentials/gunbc-network-install/", ci_host as String, ".bmc-password"], "")
 
 test fn w_host_021171_s_committed_controller_row_resolves_endpoint_board_and_route() -> Bool {
-  match bmc_write_controller_row(host: ci_host) {
-    Absent => false
-    Present { value: row } =>
+  match gunbc.machine_intake.bmc_write_controller.bmc_write_controller_row(host: ci_host) {
+    std.optional.Absent => false
+    std.optional.Present { value: row } =>
       (row.endpoint.host as String) == host_021171_bmc_address
         && match row.board {
-          Absent => false
-          Present { value: board } => board_authority_ref_eq(a: board, b: host_021171_baseboard.catalog.model)
+          std.optional.Absent => false
+          std.optional.Present { value: board } => extdeps.board_authority.board_authority_ref_eq(a: board, b: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model)
         }
-        && match network_install_ci_route(row: row) {
-          Present { value: ByPerWriteApproval } => true
-          Present { value: ByStandingGrant } => false
-          Absent => false
+        && match gunbc.host.network_install_ci.network_install_ci_route(row: row) {
+          std.optional.Present { value: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval } => true
+          std.optional.Present { value: gunbc.machine_intake.bmc_write_controller.ByStandingGrant } => false
+          std.optional.Absent => false
         }
   }
 }
@@ -70,233 +26,233 @@ test fn w_host_021171_s_committed_controller_row_resolves_endpoint_board_and_rou
 data host_021171_bmc_address: String = "192.168.0.48"
 
 test fn w_the_expected_serial_is_read_from_the_dated_row_and_not_typed_by_the_entry() -> Bool {
-  match network_install_ci_reported_serial(host: ci_host) {
-    Absent => false
-    Present { value: serial } =>
+  match gunbc.host.network_install_ci.network_install_ci_reported_serial(host: ci_host) {
+    std.optional.Absent => false
+    std.optional.Present { value: serial } =>
       match target_disk_row_serial() {
-        Absent => false
-        Present { value: row_serial } =>
+        std.optional.Absent => false
+        std.optional.Present { value: row_serial } =>
           (serial as String) == (row_serial as String) && (serial as String) == "25466Q801557"
       }
   }
 }
 
-fn target_disk_row_serial() -> Optional<NonEmptyStr> {
-  match target_disk_reading_for(host: ci_host) {
-    DiskReported { reported_serial: serial } => serial
-    _ => Absent
+fn target_disk_row_serial() -> std.optional.Optional<std.types.NonEmptyStr> {
+  match gunbc.fleet.machine_target_disk_observations.target_disk_reading_for(host: ci_host) {
+    gunbc.provisioning.install_target_disk.DiskReported { reported_serial: serial } => serial
+    _ => std.optional.Absent
   }
 }
 
 test fn w_the_admitted_binding_carries_bobo_s_bound_mac_from_his_nic_row() -> Bool {
-  match network_install_request_for(host: ci_host) {
-    Absent => false
-    Present { value: request } =>
-      match network_install_ci_binding(request: request, decided_at: ci_decided_at) {
-        Absent => false
-        Present { value: binding } =>
-          (render_mac_address(addr: site_pxe_edge_binding_mac(binding: binding)) as String)
-            == (srv15_host_nic_mac as String)
+  match gunbc.host.network_install.network_install_request_for(host: ci_host) {
+    std.optional.Absent => false
+    std.optional.Present { value: request } =>
+      match gunbc.host.network_install_ci.network_install_ci_binding(request: request, decided_at: ci_decided_at) {
+        std.optional.Absent => false
+        std.optional.Present { value: binding } =>
+          (extdeps.network.mac.render_mac_address(addr: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_binding_mac(binding: binding)) as String)
+            == (gunbc.machine_intake.srv15_host_nic_observation.srv15_host_nic_mac as String)
       }
   }
 }
 
 test fn w_the_chain_resolver_reports_the_pin_ledger_and_never_a_chain_of_its_own() -> Bool {
-  match network_install_client_for(host: ci_host) {
-    Absent => false
-    Present { value: client_row } =>
-      match network_install_ci_chain(architecture: client_row.architecture) {
-        Absent => ! any(xs: site_pxe_edge_chain_pins, where: pin => pin_pinned_for(architecture: client_row.architecture, pin: pin))
-        Present { value: chain } =>
+  match gunbc.host.network_install.network_install_client_for(host: ci_host) {
+    std.optional.Absent => false
+    std.optional.Present { value: client_row } =>
+      match gunbc.host.network_install_ci.network_install_ci_chain(architecture: client_row.architecture) {
+        std.optional.Absent => ! any(xs: gunbc.fleet.site_pxe_edge_converge.site_pxe_edge_chain_pins, where: pin => pin_pinned_for(architecture: client_row.architecture, pin: pin))
+        std.optional.Present { value: chain } =>
           chain.architecture == client_row.architecture
-            && site_edge_chain_audience_word(audience: chain.audience)
-              == site_edge_chain_audience_word(audience: InstallBoundClients)
+            && gunbc.site_pxe_edge.site_edge_chain_audience_word(audience: chain.audience)
+              == gunbc.site_pxe_edge.site_edge_chain_audience_word(audience: gunbc.site_pxe_edge.InstallBoundClients)
       }
   }
 }
 
-fn pin_pinned_for(architecture: Architecture, pin: SitePxeEdgeChainPin) -> Bool {
+fn pin_pinned_for(architecture: extdeps.toolchain.types.Architecture, pin: SitePxeEdgeChainPin) -> Bool {
   match pin {
-    SitePxeEdgeChainPinned { chain: chain } =>
-      chain.architecture == architecture && chain.audience == InstallBoundClients
-    SitePxeEdgeChainUnpinned { architecture: _, audience: _, obligation: _ } => false
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainPinned { chain: chain } =>
+      chain.architecture == architecture && chain.audience == gunbc.site_pxe_edge.InstallBoundClients
+    gunbc.fleet.site_pxe_edge_converge.SitePxeEdgeChainUnpinned { architecture: _, audience: _, obligation: _ } => false
   }
 }
 
 test fn w_host_021171_is_not_dispatched_today_and_the_refusal_names_everything_missing() -> Bool {
-  match network_install_ci_resolve(
-    host: ci_host, executor: operator_host_srv4, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
-    password_file: Present { value: ci_password_path }, edge_view: Present { value: CiEdgeReady },
-    edge_context: Absent,
+  match gunbc.host.network_install_ci.network_install_ci_resolve(
+    host: ci_host, executor: gunbc.fleet.fleet_host_identity.operator_host_srv4, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
+    password_file: (std.optional.Present { value: ci_password_path }), edge_view: (std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady }),
+    edge_context: std.optional.Absent,
   ) {
-    NetworkInstallCiIncomplete { missing: missing } => length(xs: missing) > 0
+    gunbc.host.network_install_ci.NetworkInstallCiIncomplete { missing: missing } => std.algebra.length(xs: missing) > 0
     _ => false
   }
 }
 
 test fn w_the_refusal_names_the_missing_bmc_secure_standing_and_the_1d_c_frontier() -> Bool {
   any(
-    xs: network_install_ci_missing(
+    xs: gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
-    password_file: Present { value: ci_password_path }, edge_view: Present { value: CiEdgeReady },
+    password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
   ),
     where: item =>
-      string_contains(s: item.input as String, pattern: "BmcSecureStanding")
-        && string_contains(s: item.cause as String, pattern: "managed_host_binding_for")
-        && string_contains(s: item.cause as String, pattern: "1d-c")
+      std.algebra.string_contains(s: item.input as String, pattern: "BmcSecureStanding")
+        && std.algebra.string_contains(s: item.cause as String, pattern: "managed_host_binding_for")
+        && std.algebra.string_contains(s: item.cause as String, pattern: "1d-c")
   )
 }
 
 test fn w_the_refusal_names_the_arrival_row_and_the_unit_key_binding_too() -> Bool {
-  let missing = network_install_ci_missing(
+  let missing = gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
-    password_file: Present { value: ci_password_path }, edge_view: Present { value: CiEdgeReady },
+    password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
   )
-  let arrival_absent = match arrival_population_row_in(population: arrival_converge_population, wire: ci_host as String) {
-    Absent => true
-    Present { value: _ } => false
+  let arrival_absent = match gunbc.machine_intake.arrival_subject.arrival_population_row_in(population: gunbc.machine_intake.arrival_subject.arrival_converge_population, wire: ci_host as String) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
-  let unit_absent = match network_install_ci_unit_row(host: ci_host) {
-    Absent => true
-    Present { value: _ } => false
+  let unit_absent = match gunbc.host.network_install_ci.network_install_ci_unit_row(host: ci_host) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
   let names_arrival = any(xs: missing, where: item =>
-    string_contains(s: item.input as String, pattern: "arrival population row"))
+    std.algebra.string_contains(s: item.input as String, pattern: "arrival population row"))
   let names_unit = any(xs: missing, where: item =>
-    string_contains(s: item.input as String, pattern: "unit key"))
+    std.algebra.string_contains(s: item.input as String, pattern: "unit key"))
   arrival_absent == names_arrival && unit_absent == names_unit
 }
 
 test fn w_the_entry_refuses_to_write_the_fact_that_authorizes_its_own_erase() -> Bool {
   any(
-    xs: network_install_ci_missing(
+    xs: gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
-    password_file: Present { value: ci_password_path }, edge_view: Present { value: CiEdgeReady },
+    password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
   ),
     where: item =>
-      string_contains(s: item.input as String, pattern: "disk-contents")
-        && string_contains(s: item.cause as String, pattern: "network_install_disk_contents")
+      std.algebra.string_contains(s: item.input as String, pattern: "disk-contents")
+        && std.algebra.string_contains(s: item.cause as String, pattern: "network_install_disk_contents")
   )
 }
 
 test fn w_the_installed_os_reading_is_reported_as_the_reading_the_entry_does_not_have() -> Bool {
-  match network_install_ci_os_observation(host: ci_host) {
-    InstalledOsUnreadable { detail: detail } => string_contains(s: detail as String, pattern: ci_host as String)
-    InstalledOsObserved { host: _, evidence: _ } => false
-    InstalledOsNotObserved => false
+  match gunbc.host.network_install_ci.network_install_ci_os_observation(host: ci_host) {
+    gunbc.host.network_install.InstalledOsUnreadable { detail: detail } => std.algebra.string_contains(s: detail as String, pattern: ci_host as String)
+    gunbc.host.network_install.InstalledOsObserved { host: _, evidence: _ } => false
+    gunbc.host.network_install.InstalledOsNotObserved => false
   }
 }
 
 test fn w_no_password_file_path_is_invented_when_the_fetch_did_not_name_one() -> Bool {
-  let without = network_install_ci_missing(
+  let without = gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
-    password_file: Absent, edge_view: Present { value: CiEdgeReady },
+    password_file: std.optional.Absent, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
   )
-  let with_path = network_install_ci_missing(
+  let with_path = gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
-    password_file: Present { value: ci_password_path }, edge_view: Present { value: CiEdgeReady },
+    password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
   )
-  any(xs: without, where: item => string_contains(s: item.input as String, pattern: "BMC password file"))
-    && ! any(xs: with_path, where: item => string_contains(s: item.input as String, pattern: "BMC password file"))
+  any(xs: without, where: item => std.algebra.string_contains(s: item.input as String, pattern: "BMC password file"))
+    && ! any(xs: with_path, where: item => std.algebra.string_contains(s: item.input as String, pattern: "BMC password file"))
 }
 
 test fn w_the_edge_refusal_the_receipt_prints_is_produced_by_the_module_not_by_this_file() -> Bool {
-  let produced = network_install_ci_edge_view(outcome: FleetSshContextRefused {
+  let produced = gunbc.host.network_install_ci.network_install_ci_edge_view(outcome: gunbc.fleet.fleet_ssh_locus.FleetSshContextRefused {
     cause: "fleet ssh context refused: SSH_AUTH_SOCK is empty, so no agent could be reached",
   })
   match produced {
-    NetworkInstallCiEdgeEffects { context: produced_context, view: produced_view } =>
+    gunbc.host.network_install_ci.NetworkInstallCiEdgeEffects { context: produced_context, view: produced_view } =>
       match produced_context {
-        Present { value: _ } => false
-        Absent => any(
-          xs: network_install_ci_missing(
+        std.optional.Present { value: _ } => false
+        std.optional.Absent => any(
+          xs: gunbc.host.network_install_ci.network_install_ci_missing(
             host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
-            password_file: Present { value: ci_password_path }, edge_view: produced_view,
+            password_file: std.optional.Present { value: ci_password_path }, edge_view: produced_view,
           ),
           where: item =>
-            string_contains(s: item.input as String, pattern: "ssh execution context")
-              && string_contains(s: item.cause as String, pattern: "SSH_AUTH_SOCK is empty"),
+            std.algebra.string_contains(s: item.input as String, pattern: "ssh execution context")
+              && std.algebra.string_contains(s: item.cause as String, pattern: "SSH_AUTH_SOCK is empty"),
         )
       }
   }
 }
 
 test fn w_a_refused_edge_agent_context_is_refused_by_name_and_a_ready_one_is_not_reported() -> Bool {
-  let refused = network_install_ci_missing(
+  let refused = gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
-    password_file: Present { value: ci_password_path },
-    edge_view: Present { value: CiEdgeRefused { cause: "no agent, no key loaded" } },
+    password_file: std.optional.Present { value: ci_password_path },
+    edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeRefused { cause: "no agent, no key loaded" } },
   )
-  let ready = network_install_ci_missing(
+  let ready = gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
-    password_file: Present { value: ci_password_path }, edge_view: Present { value: CiEdgeReady },
+    password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
   )
   any(xs: refused, where: item =>
-    string_contains(s: item.input as String, pattern: "ssh execution context")
-      && string_contains(s: item.cause as String, pattern: "no agent, no key loaded"))
-    && ! any(xs: ready, where: item => string_contains(s: item.input as String, pattern: "ssh execution context"))
+    std.algebra.string_contains(s: item.input as String, pattern: "ssh execution context")
+      && std.algebra.string_contains(s: item.cause as String, pattern: "no agent, no key loaded"))
+    && ! any(xs: ready, where: item => std.algebra.string_contains(s: item.input as String, pattern: "ssh execution context"))
 }
 
 test fn w_an_edge_view_that_was_never_produced_refuses_the_edge_too() -> Bool {
-  let never_prepared = network_install_ci_missing(
+  let never_prepared = gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
-    password_file: Present { value: ci_password_path }, edge_view: Absent,
+    password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Absent,
   )
   any(xs: never_prepared, where: item =>
-    string_contains(s: item.input as String, pattern: "ssh execution context"))
+    std.algebra.string_contains(s: item.input as String, pattern: "ssh execution context"))
 }
 
 test fn w_a_write_row_under_hold_offers_no_route() -> Bool {
-  match network_install_ci_route(row: held_controller_row()) {
-    Absent => true
-    Present { value: _ } => false
+  match gunbc.host.network_install_ci.network_install_ci_route(row: held_controller_row()) {
+    std.optional.Absent => true
+    std.optional.Present { value: _ } => false
   }
 }
 
-fn held_controller_row() -> BmcWriteControllerRow {
-  BmcWriteControllerRow {
+fn held_controller_row() -> gunbc.machine_intake.bmc_write_controller.BmcWriteControllerRow {
+  gunbc.machine_intake.bmc_write_controller.BmcWriteControllerRow {
     host: ci_host
-    endpoint: BmcControllerEndpoint { host: host_021171_bmc_address as NonEmptyStr }
-    board: Present { value: host_021171_baseboard.catalog.model }
-    admission: WritesHeld {
-      reason: "the qualification run has not sealed an assessment" as NonEmptyStr
-      until: UntilRunnerQualified { host: ci_host }
-      discharge_on_release: PerWriteApprovalOnly
+    endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint { host: host_021171_bmc_address as std.types.NonEmptyStr }
+    board: std.optional.Present { value: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model }
+    admission: gunbc.machine_intake.bmc_write_controller.WritesHeld {
+      reason: "the qualification run has not sealed an assessment" as std.types.NonEmptyStr
+      until: gunbc.machine_intake.bmc_write_controller.UntilRunnerQualified { host: ci_host }
+      discharge_on_release: gunbc.machine_intake.bmc_write_controller.PerWriteApprovalOnly
     }
   }
 }
 
 test fn w_the_two_admitted_discharges_name_their_own_routes() -> Bool {
-  match network_install_ci_route(row: controller_row_with(admission: WritesAdmitted { discharge: StandingGrantOrPerWriteApproval })) {
-    Present { value: ByStandingGrant } =>
-      match network_install_ci_route(row: controller_row_with(admission: WritesAdmitted { discharge: PerWriteApprovalOnly })) {
-        Present { value: ByPerWriteApproval } => true
+  match gunbc.host.network_install_ci.network_install_ci_route(row: controller_row_with(admission: (gunbc.machine_intake.bmc_write_controller.WritesAdmitted { discharge: gunbc.machine_intake.bmc_write_controller.StandingGrantOrPerWriteApproval }))) {
+    std.optional.Present { value: gunbc.machine_intake.bmc_write_controller.ByStandingGrant } =>
+      match gunbc.host.network_install_ci.network_install_ci_route(row: controller_row_with(admission: (gunbc.machine_intake.bmc_write_controller.WritesAdmitted { discharge: gunbc.machine_intake.bmc_write_controller.PerWriteApprovalOnly }))) {
+        std.optional.Present { value: gunbc.machine_intake.bmc_write_controller.ByPerWriteApproval } => true
         _ => false
       }
     _ => false
   }
 }
 
-fn controller_row_with(admission: BmcWriteAdmission) -> BmcWriteControllerRow {
-  BmcWriteControllerRow {
+fn controller_row_with(admission: gunbc.machine_intake.bmc_write_controller.BmcWriteAdmission) -> gunbc.machine_intake.bmc_write_controller.BmcWriteControllerRow {
+  gunbc.machine_intake.bmc_write_controller.BmcWriteControllerRow {
     host: ci_host
-    endpoint: BmcControllerEndpoint { host: host_021171_bmc_address as NonEmptyStr }
-    board: Present { value: host_021171_baseboard.catalog.model }
+    endpoint: extdeps.bmc.endpoint.BmcControllerEndpoint { host: host_021171_bmc_address as std.types.NonEmptyStr }
+    board: std.optional.Present { value: gunbc.fleet.fleet_intent.host_021171_baseboard.catalog.model }
     admission: admission
   }
 }
 
 test fn w_a_run_that_never_authorized_a_disk_gets_a_reading_that_cannot_complete() -> Bool {
-  let readings = network_install_host_readings_unauthorized(decided_at: ci_decided_at)
+  let readings = gunbc.host.network_install_host_reader.network_install_host_readings_unauthorized(decided_at: ci_decided_at)
   match readings.host.root {
-    InstalledRootUnread { why: why } =>
-      string_contains(s: why as String, pattern: "no target disk")
+    gunbc.provisioning.network_install_receipt.InstalledRootUnread { why: why } =>
+      std.algebra.string_contains(s: why as String, pattern: "no target disk")
         && match readings.host.installer_record {
-          InstallerRecordUnread { why: _ } => true
+          gunbc.provisioning.network_install_receipt.InstallerRecordUnread { why: _ } => true
           _ => false
         }
         && match readings.client_class {
-          ClientClassUnread { why: _ } => true
+          gunbc.provisioning.network_install_receipt.ClientClassUnread { why: _ } => true
           _ => false
         }
     _ => false
@@ -306,83 +262,83 @@ test fn w_a_run_that_never_authorized_a_disk_gets_a_reading_that_cannot_complete
 test fn w_the_registered_run_step_target_names_the_entry_that_exists() -> Bool {
   count(
     filter(
-      gunbc_run_step_targets(),
-      t => declaration_ref_eq(a: t.declaration, b: decl_ref(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_wet"))
+      gunbc.instruments.ci_run_step_roster.gunbc_run_step_targets(),
+      t => std.decl_ref.declaration_ref_eq(a: t.declaration, b: std.decl_ref.decl_ref(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_wet"))
     )
   ) == 1
-    && declaration_ref_eq(
-      a: gunbc_ci_managed_host_network_install_target.declaration,
-      b: decl_ref(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_wet")
+    && std.decl_ref.declaration_ref_eq(
+      a: gunbc.host.network_install_ci_step.gunbc_ci_managed_host_network_install_target.declaration,
+      b: std.decl_ref.decl_ref(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_wet")
     )
     && count(
       filter(
-        gunbc_run_step_targets(),
+        gunbc.instruments.ci_run_step_roster.gunbc_run_step_targets(),
         t =>
           t.declaration.decl_name as String == "network_install_ci_wet"
-            && !declaration_ref_eq(a: t.declaration, b: decl_ref(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_wet"))
+            && !std.decl_ref.declaration_ref_eq(a: t.declaration, b: std.decl_ref.decl_ref(module_path: "gunbc.host.network_install_ci", decl_name: "network_install_ci_wet"))
       )
     ) == 0
 }
 
 test fn w_the_account_is_keyed_by_the_unit_and_the_executor_resolves_no_unit_rows() -> Bool {
-  let unit_missing = network_install_ci_missing(
+  let unit_missing = gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
-    password_file: Present { value: ci_password_path }, edge_view: Present { value: CiEdgeReady },
+    password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
   )
-  let executor_missing = network_install_ci_missing(
-    host: operator_host_srv4, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
-    password_file: Present { value: ci_password_path }, edge_view: Present { value: CiEdgeReady },
+  let executor_missing = gunbc.host.network_install_ci.network_install_ci_missing(
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv4, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
+    password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
   )
   any(
     xs: unit_missing,
-    where: item => string_contains(s: item.input as String, pattern: "firmware release capability row")
+    where: item => std.algebra.string_contains(s: item.input as String, pattern: "firmware release capability row")
   )
     && !any(
       xs: unit_missing,
       where: item =>
-        string_contains(s: item.input as String, pattern: "write-controller row")
-          || string_contains(s: item.input as String, pattern: "dated target-disk reading")
-          || string_contains(s: item.input as String, pattern: "arrival population row")
+        std.algebra.string_contains(s: item.input as String, pattern: "write-controller row")
+          || std.algebra.string_contains(s: item.input as String, pattern: "dated target-disk reading")
+          || std.algebra.string_contains(s: item.input as String, pattern: "arrival population row")
     )
     && any(
       xs: executor_missing,
-      where: item => string_contains(s: item.input as String, pattern: "write-controller row")
+      where: item => std.algebra.string_contains(s: item.input as String, pattern: "write-controller row")
     )
     && any(
       xs: executor_missing,
-      where: item => string_contains(s: item.input as String, pattern: "firmware release capability row")
+      where: item => std.algebra.string_contains(s: item.input as String, pattern: "firmware release capability row")
     )
     && any(
       xs: executor_missing,
-      where: item => string_contains(s: item.input as String, pattern: "dated target-disk reading")
+      where: item => std.algebra.string_contains(s: item.input as String, pattern: "dated target-disk reading")
     )
     && any(
       xs: executor_missing,
-      where: item => string_contains(s: item.input as String, pattern: "arrival population row")
+      where: item => std.algebra.string_contains(s: item.input as String, pattern: "arrival population row")
     )
 }
 
 test fn w_the_entry_route_keys_lookups_by_the_unit_and_carries_the_executor_apart() -> Bool {
-  match network_install_ci_identity_route(host: operator_host_srv4, install_unit: ci_host) {
-    NetworkInstallCiRouted { lookup: lookup, executor: executor } =>
+  match gunbc.host.network_install_ci.network_install_ci_identity_route(host: gunbc.fleet.fleet_host_identity.operator_host_srv4, install_unit: ci_host) {
+    gunbc.host.network_install_ci.NetworkInstallCiRouted { lookup: lookup, executor: executor } =>
       (lookup as String) == (ci_host as String)
-        && (executor as String) == (operator_host_srv4 as String)
-        && match network_install_ci_resolve(
+        && (executor as String) == (gunbc.fleet.fleet_host_identity.operator_host_srv4 as String)
+        && match gunbc.host.network_install_ci.network_install_ci_resolve(
           host: lookup,
           executor: executor,
           dispatch_id: ci_dispatch_id,
           decided_at: ci_decided_at,
-          password_file: Present { value: ci_password_path },
-          edge_context: Absent,
-          edge_view: Present { value: CiEdgeReady },
+          password_file: (std.optional.Present { value: ci_password_path }),
+          edge_context: std.optional.Absent,
+          edge_view: (std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady }),
         ) {
-          NetworkInstallCiIncomplete { missing: missing } =>
+          gunbc.host.network_install_ci.NetworkInstallCiIncomplete { missing: missing } =>
             any(xs: missing, where: item =>
-              string_contains(s: item.input as String, pattern: "firmware release capability row"))
+              std.algebra.string_contains(s: item.input as String, pattern: "firmware release capability row"))
               && !any(xs: missing, where: item =>
-                string_contains(s: item.input as String, pattern: "write-controller row"))
+                std.algebra.string_contains(s: item.input as String, pattern: "write-controller row"))
               && !any(xs: missing, where: item =>
-                string_contains(s: item.input as String, pattern: "arrival population row"))
+                std.algebra.string_contains(s: item.input as String, pattern: "arrival population row"))
           _ => false
         }
     _ => false
@@ -390,99 +346,99 @@ test fn w_the_entry_route_keys_lookups_by_the_unit_and_carries_the_executor_apar
 }
 
 test fn w_the_route_itself_refuses_a_conflated_pair() -> Bool {
-  match network_install_ci_identity_route(host: ci_host, install_unit: ci_host) {
-    NetworkInstallCiConflated { refusal: refusal } =>
-      string_contains(s: refusal, pattern: "conflates executor and unit")
+  match gunbc.host.network_install_ci.network_install_ci_identity_route(host: ci_host, install_unit: ci_host) {
+    gunbc.host.network_install_ci.NetworkInstallCiConflated { refusal: refusal } =>
+      std.algebra.string_contains(s: refusal, pattern: "conflates executor and unit")
     _ => false
   }
 }
 
 test fn w_an_absent_unit_refusal_names_the_arrival_subject_input_and_denies_the_host() -> Bool {
-  let text = network_install_ci_unit_refusal(
-    variable: fleet_converge_arrival_subject_env_name as NonEmptyStr,
-    detail: "workflow_dispatch carried no arrival_subject value" as NonEmptyStr
+  let text = gunbc.host.network_install_ci.network_install_ci_unit_refusal(
+    variable: gunbc.actions_run_binding.fleet_converge_arrival_subject_env_name as std.types.NonEmptyStr,
+    detail: "workflow_dispatch carried no arrival_subject value" as std.types.NonEmptyStr
   )
-  string_contains(s: text, pattern: "FLEET_CONVERGE_ARRIVAL_SUBJECT")
-    && string_contains(s: text, pattern: "arrival_subject")
-    && string_contains(s: text, pattern: "never from the executor host")
+  std.algebra.string_contains(s: text, pattern: "FLEET_CONVERGE_ARRIVAL_SUBJECT")
+    && std.algebra.string_contains(s: text, pattern: "arrival_subject")
+    && std.algebra.string_contains(s: text, pattern: "never from the executor host")
 }
 
 test fn w_a_conflated_dispatch_is_refused_naming_the_identity_and_both_roles() -> Bool {
-  let text = network_install_ci_conflation_refusal(host: ci_host, install_unit: ci_host)
-  string_contains(s: text, pattern: ci_host as String)
-    && string_contains(s: text, pattern: "executor")
-    && string_contains(s: text, pattern: "unit")
+  let text = gunbc.host.network_install_ci.network_install_ci_conflation_refusal(host: ci_host, install_unit: ci_host)
+  std.algebra.string_contains(s: text, pattern: ci_host as String)
+    && std.algebra.string_contains(s: text, pattern: "executor")
+    && std.algebra.string_contains(s: text, pattern: "unit")
     && text
-      != network_install_ci_unit_refusal(
-        variable: fleet_converge_arrival_subject_env_name as NonEmptyStr,
-        detail: "x" as NonEmptyStr
+      != gunbc.host.network_install_ci.network_install_ci_unit_refusal(
+        variable: gunbc.actions_run_binding.fleet_converge_arrival_subject_env_name as std.types.NonEmptyStr,
+        detail: "x" as std.types.NonEmptyStr
       )
 }
 
 test fn w_the_credential_stage_refusals_are_discriminated() -> Bool {
-  let pair = network_install_ci_credential_pair_refusal(unit: ci_host)
-  let pin = network_install_ci_credential_pin_refusal(unit: ci_host)
-  let token = network_install_ci_credential_token_refusal(unit: ci_host, cause: "no workload identity token" as NonEmptyStr)
-  let fetch = network_install_ci_credential_fetch_refusal(unit: ci_host)
-  let bracket = network_install_ci_credential_bracket_refusal(unit: ci_host)
-  string_contains(s: pair, pattern: "arrival federation pair")
-    && !string_contains(s: pair, pattern: "pin")
-    && string_contains(s: pin, pattern: "pin")
-    && !string_contains(s: pin, pattern: "federation pair row")
-    && string_contains(s: token, pattern: "no workload identity token")
-    && string_contains(s: fetch, pattern: "access upsert")
-    && string_contains(s: bracket, pattern: "residue")
+  let pair = gunbc.host.network_install_ci.network_install_ci_credential_pair_refusal(unit: ci_host)
+  let pin = gunbc.host.network_install_ci.network_install_ci_credential_pin_refusal(unit: ci_host)
+  let token = gunbc.host.network_install_ci.network_install_ci_credential_token_refusal(unit: ci_host, cause: "no workload identity token" as std.types.NonEmptyStr)
+  let fetch = gunbc.host.network_install_ci.network_install_ci_credential_fetch_refusal(unit: ci_host)
+  let bracket = gunbc.host.network_install_ci.network_install_ci_credential_bracket_refusal(unit: ci_host)
+  std.algebra.string_contains(s: pair, pattern: "arrival federation pair")
+    && !std.algebra.string_contains(s: pair, pattern: "pin")
+    && std.algebra.string_contains(s: pin, pattern: "pin")
+    && !std.algebra.string_contains(s: pin, pattern: "federation pair row")
+    && std.algebra.string_contains(s: token, pattern: "no workload identity token")
+    && std.algebra.string_contains(s: fetch, pattern: "access upsert")
+    && std.algebra.string_contains(s: bracket, pattern: "residue")
 }
 
 test fn w_every_credential_stage_refusal_names_the_unit_and_refuses_outright() -> Bool {
-  let pair = network_install_ci_credential_pair_refusal(unit: ci_host)
-  let pin = network_install_ci_credential_pin_refusal(unit: ci_host)
-  let fetch = network_install_ci_credential_fetch_refusal(unit: ci_host)
-  let bracket = network_install_ci_credential_bracket_refusal(unit: ci_host)
-  string_contains(s: pair, pattern: ci_host as String)
-    && string_contains(s: pin, pattern: ci_host as String)
-    && string_contains(s: fetch, pattern: ci_host as String)
-    && string_contains(s: bracket, pattern: ci_host as String)
-    && string_contains(s: pair, pattern: "no install is dispatched")
-    && string_contains(s: pin, pattern: "never invented")
-    && string_contains(s: fetch, pattern: "not written")
-    && string_contains(s: bracket, pattern: "did not open")
+  let pair = gunbc.host.network_install_ci.network_install_ci_credential_pair_refusal(unit: ci_host)
+  let pin = gunbc.host.network_install_ci.network_install_ci_credential_pin_refusal(unit: ci_host)
+  let fetch = gunbc.host.network_install_ci.network_install_ci_credential_fetch_refusal(unit: ci_host)
+  let bracket = gunbc.host.network_install_ci.network_install_ci_credential_bracket_refusal(unit: ci_host)
+  std.algebra.string_contains(s: pair, pattern: ci_host as String)
+    && std.algebra.string_contains(s: pin, pattern: ci_host as String)
+    && std.algebra.string_contains(s: fetch, pattern: ci_host as String)
+    && std.algebra.string_contains(s: bracket, pattern: ci_host as String)
+    && std.algebra.string_contains(s: pair, pattern: "no install is dispatched")
+    && std.algebra.string_contains(s: pin, pattern: "never invented")
+    && std.algebra.string_contains(s: fetch, pattern: "not written")
+    && std.algebra.string_contains(s: bracket, pattern: "did not open")
 }
 
 test fn w_the_capability_refusal_names_the_hpm_check_and_forbids_typing_a_release() -> Bool {
-  let missing = network_install_ci_missing(
+  let missing = gunbc.host.network_install_ci.network_install_ci_missing(
     host: ci_host, dispatch_id: ci_dispatch_id, decided_at: ci_decided_at,
-    password_file: Present { value: ci_password_path }, edge_view: Present { value: CiEdgeReady },
+    password_file: std.optional.Present { value: ci_password_path }, edge_view: std.optional.Present { value: gunbc.host.network_install_ci.CiEdgeReady },
   )
   any(
     xs: missing,
     where: item =>
-      string_contains(s: item.input as String, pattern: "firmware release capability row")
-        && string_contains(s: item.cause as String, pattern: "hpm check")
-        && string_contains(s: item.cause as String, pattern: "arrival run does NOT take")
-        && string_contains(s: item.cause as String, pattern: "no release may be typed in")
+      std.algebra.string_contains(s: item.input as String, pattern: "firmware release capability row")
+        && std.algebra.string_contains(s: item.cause as String, pattern: "hpm check")
+        && std.algebra.string_contains(s: item.cause as String, pattern: "arrival run does NOT take")
+        && std.algebra.string_contains(s: item.cause as String, pattern: "no release may be typed in")
   )
 }
 
 test fn w_the_real_credential_route_refuses_a_pairless_unit_at_the_pair_gate() -> Bool {
-  let outcome = with_managed_accessor_credential(
-    host: operator_host_srv4,
-    file_name: "network-install-bmc-password" as PathSegment,
+  let outcome = gunbc.auth.managed_accessor_credential.with_managed_accessor_credential(
+    host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
+    file_name: "network-install-bmc-password" as std.types.PathSegment,
     use: fn(bundle) { "the closure ran" },
   )
   match outcome {
-    ManagedAccessorCredentialRefused { stage: stage } => {
-      let text = managed_accessor_credential_refusal(
-        lane: "network-install" as NonEmptyStr,
-        host: operator_host_srv4,
+    gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialRefused { stage: stage } => {
+      let text = gunbc.auth.managed_accessor_credential.managed_accessor_credential_refusal(
+        lane: "network-install" as std.types.NonEmptyStr,
+        host: gunbc.fleet.fleet_host_identity.operator_host_srv4,
         stage: stage,
-        consequence: "the credential is not written and no install is dispatched" as NonEmptyStr,
+        consequence: "the credential is not written and no install is dispatched" as std.types.NonEmptyStr,
       )
-      string_contains(s: text, pattern: "srv4")
-        && string_contains(s: text, pattern: "federation pair")
-        && string_contains(s: text, pattern: "no install is dispatched")
-        && !string_contains(s: text, pattern: "the closure ran")
+      std.algebra.string_contains(s: text, pattern: "srv4")
+        && std.algebra.string_contains(s: text, pattern: "federation pair")
+        && std.algebra.string_contains(s: text, pattern: "no install is dispatched")
+        && !std.algebra.string_contains(s: text, pattern: "the closure ran")
     }
-    ManagedAccessorCredentialCompleted { value: _ } => false
+    gunbc.auth.managed_accessor_credential.ManagedAccessorCredentialCompleted { value: _ } => false
   }
 }

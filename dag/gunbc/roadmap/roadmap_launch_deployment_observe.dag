@@ -1,30 +1,6 @@
 module gunbc.roadmap.roadmap_launch_deployment_observe
 
-import gunbc.spool_queue { SpoolRole, SpoolAttemptExit, RolePending, RoleHandedOff, RoleClaimed, RoleDone, RoleRefused, spool_role_label }
-import std.measure { Second, second, second_count }
-import std.checked_arithmetic { checked_int_magnitude, CheckedNat, CheckedNatReady, CheckedNatOverflow }
 
-import std.types { String, Bool, NonEmptyStr, Int, List }
-import std.algebra { trim }
-import extdeps.units.iso8601_calendar { Iso8601CivilDate, iso8601_gregorian_days_in_month, iso8601_seconds_since_midnight, iso8601_unix_seconds_at, iso8601_utc_epoch_seconds }
-import extdeps.http.client
-import extdeps.languages.json.emit { JsonValue, JsonString, JsonBool, serialize_json }
-import extdeps.languages.json.parse {
-  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
-  json_object_unique_member,
-  JsonMemberFound, JsonMemberAbsent, JsonMemberDuplicated, JsonMemberNotAnObject,
-}
-import gunbc.actions_run_binding { json_required_string_member, JsonStringMemberFound, JsonStringMemberRefused }
-import gunbc.running_release_identity { RunningReleaseIdentity, observe_running_release_identity }
-import gunbc.durable_handoff_host {
-  HostSpoolHealthEntry, HostSpoolHealthBound, HostSpoolHealthClear, HostSpoolHealthStale, HostSpoolHealthUnobserved,
-  host_spool_health_judge,
-}
-import gunbc.live_deploy.belt_cadence { belt_tick_run_bound }
-import gunbc.roadmap.roadmap_belt_actuate {
-  BeltTickReceipt, BeltTickReceiptRead, BeltTickReceiptPresent, BeltTickReceiptAbsent, BeltTickReceiptUnreadable,
-  belt_tick_receipt_decode,
-}
 
 type HttpBodyRead
   = HttpBodyServed { body: String }
@@ -36,7 +12,7 @@ fn local_route_url(port: Int, path: String) -> String {
 
 fn observe_local_route(port: Int, path: String) -> HttpBodyRead {
   let url = local_route_url(port: port, path: path)
-  let got = http.Client.GetLocalhostBounded(url: url as NonEmptyStr)
+  let got = extdeps.http.client.http.Client.GetLocalhostBounded(url: url as std.types.NonEmptyStr)
   if got.success {
     HttpBodyServed { body: got.body }
   } else {
@@ -46,7 +22,7 @@ fn observe_local_route(port: Int, path: String) -> HttpBodyRead {
 
 fn observe_routed_route(base_url: String, path: String) -> HttpBodyRead {
   let url = concat(base_url, path)
-  let got = http.Client.GetBounded(url: url as NonEmptyStr)
+  let got = extdeps.http.client.http.Client.GetBounded(url: url as std.types.NonEmptyStr)
   if got.success {
     HttpBodyServed { body: got.body }
   } else {
@@ -59,13 +35,13 @@ data instance_route_path: String = "/instance.json"
 data workflow_route_path: String = "/workflow.json"
 
 type HealthzObservation
-  = HealthzServed { body: String, identity: RunningReleaseIdentity }
+  = HealthzServed { body: String, identity: gunbc.running_release_identity.RunningReleaseIdentity }
   | HealthzRefused { detail: String }
 
 fn healthz_observation_of_read(read: HttpBodyRead) -> HealthzObservation {
   match read {
     HttpBodyRefused { url: u, detail: d } => HealthzRefused { detail: join([u, ": ", d], "") }
-    HttpBodyServed { body: b } => HealthzServed { body: b, identity: observe_running_release_identity(healthz_body: b) }
+    HttpBodyServed { body: b } => HealthzServed { body: b, identity: gunbc.running_release_identity.observe_running_release_identity(healthz_body: b) }
   }
 }
 
@@ -92,42 +68,42 @@ type DashboardInstanceObservation
   | InstanceDocumentRefused { detail: String }
 
 fn dashboard_instance_document_decode(raw: String) -> DashboardInstanceObservation {
-  match parse_json_document(s: raw) {
-    JsonDocumentUnreadable { gap: gap } =>
-      InstanceDocumentRefused { detail: join(["/instance.json is ", json_document_gap_text(gap: gap)], "") }
-    JsonDocumentParsed { value: doc } =>
-      match json_required_string_member(doc: doc, key: "schema") {
-        JsonStringMemberRefused { reason: r } => InstanceDocumentRefused { detail: r }
-        JsonStringMemberFound { value: schema } =>
+  match extdeps.languages.json.parse.parse_json_document(s: raw) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
+      InstanceDocumentRefused { detail: join(["/instance.json is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "schema") {
+        gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => InstanceDocumentRefused { detail: r }
+        gunbc.actions_run_binding.JsonStringMemberFound { value: schema } =>
           if schema != dashboard_instance_document_schema {
             InstanceDocumentRefused { detail: join(["/instance.json schema is not ", dashboard_instance_document_schema, ": ", schema], "") }
           } else {
-            match json_required_string_member(doc: doc, key: "instance_id") {
-              JsonStringMemberRefused { reason: r } => InstanceDocumentRefused { detail: r }
-              JsonStringMemberFound { value: instance_id } =>
-                match json_required_string_member(doc: doc, key: "host_identity") {
-                  JsonStringMemberRefused { reason: r } => InstanceDocumentRefused { detail: r }
-                  JsonStringMemberFound { value: host_identity } =>
-                    match json_required_string_member(doc: doc, key: "actuation") {
-                      JsonStringMemberRefused { reason: r } => InstanceDocumentRefused { detail: r }
-                      JsonStringMemberFound { value: actuation } =>
-                        match json_required_string_member(doc: doc, key: "repo_root") {
-                          JsonStringMemberRefused { reason: r } => InstanceDocumentRefused { detail: r }
-                          JsonStringMemberFound { value: repo_root } =>
-                            match json_object_unique_member(v: doc, key: "listen_port") {
-                              JsonMemberFound { value: port_value } =>
+            match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "instance_id") {
+              gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => InstanceDocumentRefused { detail: r }
+              gunbc.actions_run_binding.JsonStringMemberFound { value: instance_id } =>
+                match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "host_identity") {
+                  gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => InstanceDocumentRefused { detail: r }
+                  gunbc.actions_run_binding.JsonStringMemberFound { value: host_identity } =>
+                    match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "actuation") {
+                      gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => InstanceDocumentRefused { detail: r }
+                      gunbc.actions_run_binding.JsonStringMemberFound { value: actuation } =>
+                        match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "repo_root") {
+                          gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => InstanceDocumentRefused { detail: r }
+                          gunbc.actions_run_binding.JsonStringMemberFound { value: repo_root } =>
+                            match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "listen_port") {
+                              extdeps.languages.json.parse.JsonMemberFound { value: port_value } =>
                                 InstanceDocumentServed {
                                   document: DashboardInstanceDocument {
                                     instance_id: instance_id,
                                     host_identity: host_identity,
                                     actuation: actuation,
                                     repo_root: repo_root,
-                                    listen_port: serialize_json(v: port_value),
+                                    listen_port: extdeps.languages.json.emit.serialize_json(v: port_value),
                                   },
                                 }
-                              JsonMemberAbsent => InstanceDocumentRefused { detail: "listen_port is missing" }
-                              JsonMemberDuplicated { count: _ } => InstanceDocumentRefused { detail: "listen_port is duplicated" }
-                              JsonMemberNotAnObject => InstanceDocumentRefused { detail: "/instance.json is not an object" }
+                              extdeps.languages.json.parse.JsonMemberAbsent => InstanceDocumentRefused { detail: "listen_port is missing" }
+                              extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => InstanceDocumentRefused { detail: "listen_port is duplicated" }
+                              extdeps.languages.json.parse.JsonMemberNotAnObject => InstanceDocumentRefused { detail: "/instance.json is not an object" }
                             }
                         }
                     }
@@ -156,68 +132,68 @@ data roadmap_workflow_document_schema: String = "roadmap-workflow/v1"
 
 type RoadmapWorkflowDocument {
   observe_refused: Bool
-  belt_tick: BeltTickReceiptRead
+  belt_tick: gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptRead
 }
 
 type RoadmapWorkflowObservation
   = WorkflowDocumentServed { document: RoadmapWorkflowDocument }
   | WorkflowDocumentRefused { detail: String }
 
-fn workflow_belt_tick_of_member(doc: JsonValue) -> BeltTickReceiptRead {
-  match json_object_unique_member(v: doc, key: "belt_tick") {
-    JsonMemberFound { value: tick } =>
-      match json_object_unique_member(v: tick, key: "present") {
-        JsonMemberFound { value: JsonBool { value: present } } =>
+fn workflow_belt_tick_of_member(doc: extdeps.languages.json.emit.JsonValue) -> gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptRead {
+  match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "belt_tick") {
+    extdeps.languages.json.parse.JsonMemberFound { value: tick } =>
+      match extdeps.languages.json.parse.json_object_unique_member(v: tick, key: "present") {
+        extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: present } } =>
           if present {
-            match json_object_unique_member(v: tick, key: "receipt") {
-              JsonMemberFound { value: receipt } => belt_tick_receipt_decode(raw: serialize_json(v: receipt))
-              JsonMemberAbsent => BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick is present but carries no receipt" }
-              JsonMemberDuplicated { count: _ } => BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick receipt is duplicated" }
-              JsonMemberNotAnObject => BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick is not an object" }
+            match extdeps.languages.json.parse.json_object_unique_member(v: tick, key: "receipt") {
+              extdeps.languages.json.parse.JsonMemberFound { value: receipt } => gunbc.roadmap.roadmap_belt_actuate.belt_tick_receipt_decode(raw: extdeps.languages.json.emit.serialize_json(v: receipt))
+              extdeps.languages.json.parse.JsonMemberAbsent => gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick is present but carries no receipt" }
+              extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick receipt is duplicated" }
+              extdeps.languages.json.parse.JsonMemberNotAnObject => gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick is not an object" }
             }
           } else {
-            match json_object_unique_member(v: tick, key: "unreadable_reason") {
-              JsonMemberFound { value: JsonString { value: why } } => BeltTickReceiptUnreadable { reason: why }
-              JsonMemberFound { value: _ } => BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick unreadable_reason is not a string" }
-              JsonMemberAbsent => BeltTickReceiptAbsent
-              JsonMemberDuplicated { count: _ } => BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick unreadable_reason is duplicated" }
-              JsonMemberNotAnObject => BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick is not an object" }
+            match extdeps.languages.json.parse.json_object_unique_member(v: tick, key: "unreadable_reason") {
+              extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonString { value: why } } => gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: why }
+              extdeps.languages.json.parse.JsonMemberFound { value: _ } => gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick unreadable_reason is not a string" }
+              extdeps.languages.json.parse.JsonMemberAbsent => gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptAbsent
+              extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick unreadable_reason is duplicated" }
+              extdeps.languages.json.parse.JsonMemberNotAnObject => gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick is not an object" }
             }
           }
-        JsonMemberFound { value: _ } => BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick present is not a boolean" }
-        JsonMemberAbsent => BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick carries no present member" }
-        JsonMemberDuplicated { count: _ } => BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick present is duplicated" }
-        JsonMemberNotAnObject => BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick is not an object" }
+        extdeps.languages.json.parse.JsonMemberFound { value: _ } => gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick present is not a boolean" }
+        extdeps.languages.json.parse.JsonMemberAbsent => gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick carries no present member" }
+        extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick present is duplicated" }
+        extdeps.languages.json.parse.JsonMemberNotAnObject => gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick is not an object" }
       }
-    JsonMemberAbsent => BeltTickReceiptUnreadable { reason: "/workflow.json carries no belt_tick member" }
-    JsonMemberDuplicated { count: _ } => BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick is duplicated" }
-    JsonMemberNotAnObject => BeltTickReceiptUnreadable { reason: "/workflow.json is not an object" }
+    extdeps.languages.json.parse.JsonMemberAbsent => gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: "/workflow.json carries no belt_tick member" }
+    extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: "/workflow.json belt_tick is duplicated" }
+    extdeps.languages.json.parse.JsonMemberNotAnObject => gunbc.roadmap.roadmap_belt_actuate.BeltTickReceiptUnreadable { reason: "/workflow.json is not an object" }
   }
 }
 
 fn roadmap_workflow_document_decode(raw: String) -> RoadmapWorkflowObservation {
-  match parse_json_document(s: raw) {
-    JsonDocumentUnreadable { gap: gap } =>
-      WorkflowDocumentRefused { detail: join(["/workflow.json is ", json_document_gap_text(gap: gap)], "") }
-    JsonDocumentParsed { value: doc } =>
-      match json_required_string_member(doc: doc, key: "schema") {
-        JsonStringMemberRefused { reason: r } => WorkflowDocumentRefused { detail: r }
-        JsonStringMemberFound { value: schema } =>
+  match extdeps.languages.json.parse.parse_json_document(s: raw) {
+    extdeps.languages.json.parse.JsonDocumentUnreadable { gap: gap } =>
+      WorkflowDocumentRefused { detail: join(["/workflow.json is ", extdeps.languages.json.parse.json_document_gap_text(gap: gap)], "") }
+    extdeps.languages.json.parse.JsonDocumentParsed { value: doc } =>
+      match gunbc.actions_run_binding.json_required_string_member(doc: doc, key: "schema") {
+        gunbc.actions_run_binding.JsonStringMemberRefused { reason: r } => WorkflowDocumentRefused { detail: r }
+        gunbc.actions_run_binding.JsonStringMemberFound { value: schema } =>
           if schema != roadmap_workflow_document_schema {
             WorkflowDocumentRefused { detail: join(["/workflow.json schema is not ", roadmap_workflow_document_schema, ": ", schema], "") }
           } else {
-            match json_object_unique_member(v: doc, key: "observe_refused") {
-              JsonMemberFound { value: JsonBool { value: refused } } =>
+            match extdeps.languages.json.parse.json_object_unique_member(v: doc, key: "observe_refused") {
+              extdeps.languages.json.parse.JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: refused } } =>
                 WorkflowDocumentServed {
                   document: RoadmapWorkflowDocument {
                     observe_refused: refused,
                     belt_tick: workflow_belt_tick_of_member(doc: doc),
                   },
                 }
-              JsonMemberFound { value: _ } => WorkflowDocumentRefused { detail: "/workflow.json observe_refused is not a boolean" }
-              JsonMemberAbsent => WorkflowDocumentRefused { detail: "/workflow.json observe_refused is missing" }
-              JsonMemberDuplicated { count: _ } => WorkflowDocumentRefused { detail: "/workflow.json observe_refused is duplicated" }
-              JsonMemberNotAnObject => WorkflowDocumentRefused { detail: "/workflow.json is not an object" }
+              extdeps.languages.json.parse.JsonMemberFound { value: _ } => WorkflowDocumentRefused { detail: "/workflow.json observe_refused is not a boolean" }
+              extdeps.languages.json.parse.JsonMemberAbsent => WorkflowDocumentRefused { detail: "/workflow.json observe_refused is missing" }
+              extdeps.languages.json.parse.JsonMemberDuplicated { count: _ } => WorkflowDocumentRefused { detail: "/workflow.json observe_refused is duplicated" }
+              extdeps.languages.json.parse.JsonMemberNotAnObject => WorkflowDocumentRefused { detail: "/workflow.json is not an object" }
             }
           }
       }
@@ -238,65 +214,65 @@ fn observe_workflow_document_routed(base_url: String) -> RoadmapWorkflowObservat
   }
 }
 
-data event_backlog_drain_bound: Second = second(count: 900)
+data event_backlog_drain_bound: std.measure.Second = std.measure.second(count: 900)
 
-fn event_backlog_queued_bound() -> Second? {
-  Present { value: second(count: second_count(s: belt_tick_run_bound) + second_count(s: event_backlog_drain_bound)) }
+fn event_backlog_queued_bound() -> std.measure.Second? {
+  Present { value: std.measure.second(count: std.measure.second_count(s: gunbc.live_deploy.belt_cadence.belt_tick_run_bound) + std.measure.second_count(s: event_backlog_drain_bound)) }
 }
 
-fn event_backlog_bound(stage: SpoolRole) -> Second? {
+fn event_backlog_bound(stage: gunbc.spool_queue.SpoolRole) -> std.measure.Second? {
   match stage {
-    RolePending => Present { value: event_backlog_drain_bound }
-    RoleHandedOff => event_backlog_queued_bound()
-    RoleClaimed => event_backlog_queued_bound()
-    RoleDone => none
-    RoleRefused => none
+    gunbc.spool_queue.RolePending => Present { value: event_backlog_drain_bound }
+    gunbc.spool_queue.RoleHandedOff => event_backlog_queued_bound()
+    gunbc.spool_queue.RoleClaimed => event_backlog_queued_bound()
+    gunbc.spool_queue.RoleDone => none
+    gunbc.spool_queue.RoleRefused => none
     RoleDeferred => none
     RoleWithheld => none
   }
 }
 
 type EventBacklogEntry {
-  stage: SpoolRole
+  stage: gunbc.spool_queue.SpoolRole
   entry: String
-  age: Second
+  age: std.measure.Second
 }
 
 type EventBacklogFact
   = EventBacklogClear { inbox: Int, queued: Int }
-  | StaleBacklog { stage: SpoolRole, entry: String, age: Second, bound: Second }
+  | StaleBacklog { stage: gunbc.spool_queue.SpoolRole, entry: String, age: std.measure.Second, bound: std.measure.Second }
   | EventSpoolStalled { waiting: Int, head: String }
   | EventBacklogUnobserved { detail: String }
 
-fn event_backlog_health_bounds() -> List<HostSpoolHealthBound> {
+fn event_backlog_health_bounds() -> std.types.List<gunbc.durable_handoff_host.HostSpoolHealthBound> {
   concat([
-    HostSpoolHealthBound { stage: RolePending, bound: event_backlog_drain_bound },
+    gunbc.durable_handoff_host.HostSpoolHealthBound { stage: gunbc.spool_queue.RolePending, bound: event_backlog_drain_bound },
   ], match event_backlog_queued_bound() {
     Present { value: q } => [
-      HostSpoolHealthBound { stage: RoleHandedOff, bound: q },
-      HostSpoolHealthBound { stage: RoleClaimed, bound: q },
+      gunbc.durable_handoff_host.HostSpoolHealthBound { stage: gunbc.spool_queue.RoleHandedOff, bound: q },
+      gunbc.durable_handoff_host.HostSpoolHealthBound { stage: gunbc.spool_queue.RoleClaimed, bound: q },
     ]
     Absent => []
   })
 }
 
-fn event_backlog_judge(stalled: List<String>, entries: List<EventBacklogEntry>) -> EventBacklogFact {
+fn event_backlog_judge(stalled: std.types.List<String>, entries: std.types.List<EventBacklogEntry>) -> EventBacklogFact {
   match stalled.first() {
-    Present { value: head } => EventSpoolStalled { waiting: count(entries |> filter(e => e.stage == RolePending || e.stage == RoleHandedOff)), head: head }
+    Present { value: head } => EventSpoolStalled { waiting: count(entries |> filter(e => e.stage == gunbc.spool_queue.RolePending || e.stage == gunbc.spool_queue.RoleHandedOff)), head: head }
     Absent => event_backlog_aged_judge(entries: entries)
   }
 }
 
-fn event_backlog_aged_judge(entries: List<EventBacklogEntry>) -> EventBacklogFact {
-  match host_spool_health_judge(
-    entries: map(entries, e => HostSpoolHealthEntry { stage: e.stage, entry: e.entry, age: e.age }),
+fn event_backlog_aged_judge(entries: std.types.List<EventBacklogEntry>) -> EventBacklogFact {
+  match gunbc.durable_handoff_host.host_spool_health_judge(
+    entries: map(entries, e => (gunbc.durable_handoff_host.HostSpoolHealthEntry { stage: e.stage, entry: e.entry, age: e.age })),
     bounds: event_backlog_health_bounds(),
   ) {
-    HostSpoolHealthClear { depth_pending: inbox, depth_handed_off: queued, depth_claimed: _ } =>
+    gunbc.durable_handoff_host.HostSpoolHealthClear { depth_pending: inbox, depth_handed_off: queued, depth_claimed: _ } =>
       EventBacklogClear { inbox: inbox, queued: queued }
-    HostSpoolHealthStale { stage: stage, entry: entry, age: age, bound: bound } =>
+    gunbc.durable_handoff_host.HostSpoolHealthStale { stage: stage, entry: entry, age: age, bound: bound } =>
       StaleBacklog { stage: stage, entry: entry, age: age, bound: bound }
-    HostSpoolHealthUnobserved { detail: detail } => EventBacklogUnobserved { detail: detail }
+    gunbc.durable_handoff_host.HostSpoolHealthUnobserved { detail: detail } => EventBacklogUnobserved { detail: detail }
   }
 }
 
@@ -304,7 +280,7 @@ fn event_backlog_text(f: EventBacklogFact) -> String {
   match f {
     EventBacklogClear { inbox, queued } => join(["clear (", to_string(value: inbox), " in inbox, ", to_string(value: queued), " queued, none past bound)"], "")
     EventSpoolStalled { waiting, head } => join(["exit spool stalled: ", to_string(value: waiting), " entries waiting behind ", head], "")
-    StaleBacklog { stage, entry, age, bound } => join(["StaleBacklog: ", spool_role_label(kind: SpoolAttemptExit, role: stage), " entry ", entry, " is ", to_string(value: second_count(s: age)), "s old, past the ", to_string(value: second_count(s: bound)), "s bound"], "")
+    StaleBacklog { stage, entry, age, bound } => join(["StaleBacklog: ", gunbc.spool_queue.spool_role_label(kind: gunbc.spool_queue.SpoolAttemptExit, role: stage), " entry ", entry, " is ", to_string(value: std.measure.second_count(s: age)), "s old, past the ", to_string(value: std.measure.second_count(s: bound)), "s bound"], "")
     EventBacklogUnobserved { detail } => join(["unobserved: ", detail], "")
   }
 }

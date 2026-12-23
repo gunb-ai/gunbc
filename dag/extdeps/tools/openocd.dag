@@ -1,52 +1,46 @@
 module extdeps.tools.openocd
 
-import std.types { Int, List, NonEmptyStr, String }
-import std.nat { Nat, nat_range_inclusive }
-import std.optional { Absent, Present }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
-import extdeps.uri { Uri, Https }
 
-data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
-  uri: Uri {
-    scheme: Https
+data extdeps_external_authority_anchor: extdeps.external_authority.ExternalAuthority = extdeps.external_authority.ExternalAuthority {
+  uri: extdeps.uri.Uri {
+    scheme: extdeps.uri.Https
     locator: "openocd.org/doc/html/JTAG-Commands.html"
   }
 }
 
-data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
-  subject: ExternalSubjectRef {
-    declaration: DeclarationRef {
+data extdeps_model_scope: extdeps.external_authority.ExternalModelScope = extdeps.external_authority.ExternalModelScope {
+  subject: extdeps.external_authority.ExternalSubjectRef {
+    declaration: std.decl_ref.DeclarationRef {
       module_path: "extdeps.tools.openocd",
       decl_name: "openocd_drscan_fields",
-      field: WholeDeclaration
+      field: std.decl_ref.WholeDeclaration
     }
   },
   first_citation: extdeps_external_authority_anchor,
   further_citations: [
-    ExternalAuthority { uri: Uri { scheme: Https, locator: "openocd.org/doc/html/TAP-Declaration.html" } },
-    ExternalAuthority { uri: Uri { scheme: Https, locator: "github.com/openocd-org/openocd/blob/v0.12.0/src/jtag/core.c" } },
+    extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "openocd.org/doc/html/TAP-Declaration.html" } },
+    extdeps.external_authority.ExternalAuthority { uri: extdeps.uri.Uri { scheme: extdeps.uri.Https, locator: "github.com/openocd-org/openocd/blob/v0.12.0/src/jtag/core.c" } },
   ]
 }
 
-data openocd_source_version: NonEmptyStr = "0.12.0"
+data openocd_source_version: std.types.NonEmptyStr = "0.12.0"
 
-data openocd_longest_instruction_bits: Nat = 60
-data openocd_validation_sentinel_bits: Nat = 2
+data openocd_longest_instruction_bits: std.nat.Nat = 60
+data openocd_validation_sentinel_bits: std.nat.Nat = 2
 
-fn openocd_startup_ones(declared_instruction_bits: Nat) -> Nat {
+fn openocd_startup_ones(declared_instruction_bits: std.nat.Nat) -> std.nat.Nat {
   declared_instruction_bits + openocd_validation_sentinel_bits
 }
 
-data openocd_portable_field_bits: Nat = 32
+data openocd_portable_field_bits: std.nat.Nat = 32
 
-data openocd_field_hex_digits: Nat = 8
+data openocd_field_hex_digits: std.nat.Nat = 8
 
-fn openocd_tap(chip: NonEmptyStr) -> String {
+fn openocd_tap(chip: std.types.NonEmptyStr) -> String {
   join([chip as String, ".tap"], "")
 }
 
-fn openocd_newtap(chip: NonEmptyStr, instruction_length: Nat, expected_id: Int) -> String {
+fn openocd_newtap(chip: std.types.NonEmptyStr, instruction_length: std.nat.Nat, expected_id: Int) -> String {
   join(["jtag newtap ", chip as String, " tap -irlen ", to_string(instruction_length), " -expected-id ", to_string(expected_id)], "")
 }
 
@@ -54,32 +48,32 @@ fn openocd_stop_unless_version() -> String {
   join(["if \{[string first \{", openocd_source_version as String, "} [version]] < 0} \{ echo \{UNTESTED OPENOCD VERSION: stopped before the chain was touched} ; shutdown }"], "")
 }
 
-fn openocd_stop_unless_identified(chip: NonEmptyStr, expected_id: Int) -> String {
+fn openocd_stop_unless_identified(chip: std.types.NonEmptyStr, expected_id: Int) -> String {
   join(["if \{[jtag cget ", openocd_tap(chip: chip), " -idcode] != ", to_string(expected_id), "} \{ echo \{NOT THE EXPECTED DEVICE: stopped before any scan step} ; shutdown }"], "")
 }
 
-fn openocd_report_identified(chip: NonEmptyStr) -> String {
+fn openocd_report_identified(chip: std.types.NonEmptyStr) -> String {
   join(["echo [format \{IDENTIFIED 0x%08x} [jtag cget ", openocd_tap(chip: chip), " -idcode]]"], "")
 }
 
-fn times_two_to(value: Int, bits: Nat) -> Int {
-  if bits == 0 { value } else { fold(nat_range_inclusive(lo: 1, hi: bits), init: value, f: (acc, step) => acc * 2) }
+fn times_two_to(value: Int, bits: std.nat.Nat) -> Int {
+  if bits == 0 { value } else { fold(std.nat.nat_range_inclusive(lo: 1, hi: bits), init: value, f: (acc, step) => acc * 2) }
 }
 
-fn openocd_irscan_within(chip: NonEmptyStr, instruction: Int, device_bits: Nat, declared_bits: Nat) -> String? {
-  if device_bits > declared_bits { Absent } else {
-    Present { value: join(["irscan ", openocd_tap(chip: chip), " ", to_string(times_two_to(value: instruction, bits: declared_bits - device_bits))], "") }
+fn openocd_irscan_within(chip: std.types.NonEmptyStr, instruction: Int, device_bits: std.nat.Nat, declared_bits: std.nat.Nat) -> String? {
+  if device_bits > declared_bits { std.optional.Absent } else {
+    std.optional.Present { value: join(["irscan ", openocd_tap(chip: chip), " ", to_string(times_two_to(value: instruction, bits: declared_bits - device_bits))], "") }
   }
 }
 
-fn openocd_drscan_fields(bits: Nat) -> String {
+fn openocd_drscan_fields(bits: std.nat.Nat) -> String {
   let whole = bits / openocd_portable_field_bits
   let rest = bits % openocd_portable_field_bits
-  let full = if whole == 0 { [] } else { map(nat_range_inclusive(lo: 1, hi: whole), _ => join([to_string(openocd_portable_field_bits), " 0"], "")) }
+  let full = if whole == 0 { [] } else { map(std.nat.nat_range_inclusive(lo: 1, hi: whole), _ => join([to_string(openocd_portable_field_bits), " 0"], "")) }
   let tail = if rest == 0 { [] } else { [join([to_string(rest), " 0"], "")] }
   join(concat(full, tail), " ")
 }
 
-fn openocd_report_register(chip: NonEmptyStr, label: NonEmptyStr, bits: Nat) -> String {
+fn openocd_report_register(chip: std.types.NonEmptyStr, label: std.types.NonEmptyStr, bits: std.nat.Nat) -> String {
   join(["echo [concat ", label as String, " [drscan ", openocd_tap(chip: chip), " ", openocd_drscan_fields(bits: bits), "]]"], "")
 }

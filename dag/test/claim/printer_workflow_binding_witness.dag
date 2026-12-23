@@ -1,72 +1,51 @@
 module test.claim.printer_workflow_binding_witness
 
-import std.types { Bool, String }
-import std.optional { Present, Absent }
-import v2.std.diagnostic { outcome_accepted_value }
-import extdeps.github.actions { Step, RunStep, UsesStep }
-import extdeps.github.action_release { action_release_uses_text }
-import gunbc.fleet.fleet_converge_workflow {
-  PrinterWorkflow, FleetSshKeyNotConsumed,
-  fleet_converge_mode_options, fleet_converge_mode_fleet_ssh_key_demand,
-  fleet_converge_printer_job, fleet_converge_shared_job_if,
-}
-import test.claim.fleet.fleet_converge_checkout_trust { fleet_converge_checkout_trust_holds, fleet_converge_shared_job_runs_all_but }
-import gunbc.instruments.ci_run_step_roster { gunbc_run_step_targets }
-import gunbc.fleet.printer_federation {
-  printer_service_account, printer_provider_resource, printer_federated_workload_token_lifetime,
-}
-import gunbc.fleet.printer_federation_provision { printer_dedicated_federation }
-import gunbc.fleet.fleet_printer_access {printer_access_code_loci}
-import std.decl_ref { decl_ref, declaration_ref_eq }
-import gunbc.fleet.printer_mint_at_use { printer_federated_workload_mint }
-import gunbc.action_use_admission { google_auth_action }
-import extdeps.cloud.gcp.gcp { cloud_platform_scope }
 
-fn requests_google_credential(st: Step) -> Bool {
+fn requests_google_credential(st: extdeps.github.actions.Step) -> Bool {
   match st {
-    UsesStep { name: _, id: _, uses: u, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
-      action_release_uses_text(action_release: u) == action_release_uses_text(action_release: google_auth_action)
+    extdeps.github.actions.UsesStep { name: _, id: _, uses: u, with: _, env: _, if_condition: _, continue_on_error: _, timeout_minutes: _ } =>
+      extdeps.github.action_release.action_release_uses_text(action_release: u) == extdeps.github.action_release.action_release_uses_text(action_release: gunbc.action_use_admission.google_auth_action)
     _ => false
   }
 }
 
 test fn separate_job_uses_dedicated_identity() -> Bool {
-  match outcome_accepted_value(fleet_converge_printer_job()) {
-    Absent => false
-    Present { value: job } => job.id == "printer" && match job.environment { Present { value } => value == "printer-lan" Absent => false }
+  match v2.std.diagnostic.outcome_accepted_value(gunbc.fleet.fleet_converge_workflow.fleet_converge_printer_job()) {
+    std.optional.Absent => false
+    std.optional.Present { value: job } => job.id == "printer" && match job.environment { std.optional.Present { value } => value == "printer-lan" std.optional.Absent => false }
     && !any(job.steps, s => requests_google_credential(st: s))
     && any(job.needs, n => n == "build")
   }
 }
 
 test fn mint_requests_the_printers_own_identity() -> Bool {
-  let m = printer_federated_workload_mint()
-  m.service_account == printer_service_account
-    && m.assertion_audience == concat("https://iam.googleapis.com/", printer_provider_resource()) as NonEmptyStr
-    && m.exchange_audience == concat("//iam.googleapis.com/", printer_provider_resource()) as NonEmptyStr
-    && m.scope == (cloud_platform_scope as String)
-    && m.lifetime == printer_federated_workload_token_lifetime
+  let m = gunbc.fleet.printer_mint_at_use.printer_federated_workload_mint()
+  m.service_account == gunbc.fleet.printer_federation.printer_service_account
+    && m.assertion_audience == concat("https://iam.googleapis.com/", gunbc.fleet.printer_federation.printer_provider_resource()) as NonEmptyStr
+    && m.exchange_audience == concat("//iam.googleapis.com/", gunbc.fleet.printer_federation.printer_provider_resource()) as NonEmptyStr
+    && m.scope == (extdeps.cloud.gcp.gcp.cloud_platform_scope as String)
+    && m.lifetime == gunbc.fleet.printer_federation.printer_federated_workload_token_lifetime
 }
 
 test fn observer_has_no_fleet_ssh_demand() -> Bool {
-  match fleet_converge_mode_fleet_ssh_key_demand(mode: PrinterWorkflow) { FleetSshKeyNotConsumed => true _ => false }
+  match gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_fleet_ssh_key_demand(mode: gunbc.fleet.fleet_converge_workflow.PrinterWorkflow) { gunbc.fleet.fleet_converge_workflow.FleetSshKeyNotConsumed => true _ => false }
 }
 test fn trusted_code_cannot_be_replaced_by_dispatch_revision() -> Bool {
-  fleet_converge_checkout_trust_holds()
-    && fleet_converge_shared_job_runs_all_but(excluded: PrinterWorkflow)
+  test.claim.fleet.fleet_converge_checkout_trust.fleet_converge_checkout_trust_holds()
+    && test.claim.fleet.fleet_converge_checkout_trust.fleet_converge_shared_job_runs_all_but(excluded: gunbc.fleet.fleet_converge_workflow.PrinterWorkflow)
 }
 test fn observer_is_a_registered_dispatch_and_run_target() -> Bool {
-  any(fleet_converge_mode_options, m => m == "printer")
-    && count(filter(gunbc_run_step_targets(), t => declaration_ref_eq(a: t.declaration, b: decl_ref(module_path: "gunbc.fleet.printer_workflow_run", decl_name: "run")))) == 1
+  any(gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_options, m => m == "printer")
+    && count(filter(gunbc.instruments.ci_run_step_roster.gunbc_run_step_targets(), t => std.decl_ref.declaration_ref_eq(a: t.declaration, b: std.decl_ref.decl_ref(module_path: "gunbc.fleet.printer_workflow_run", decl_name: "run")))) == 1
 }
 
 test fn printer_identity_reads_only_the_two_printer_secrets() -> Bool {
-  let f = printer_dedicated_federation()
-  length(f.secret_grants) == length(printer_access_code_loci) &&
+  let f = gunbc.fleet.printer_federation_provision.printer_dedicated_federation()
+  length(f.secret_grants) == length(gunbc.fleet.fleet_printer_access.printer_access_code_loci) &&
   all(f.secret_grants, g => g.role == "roles/secretmanager.secretAccessor" &&
-    any(printer_access_code_loci,p=>(p.secret.secret as String)==(g.target.secret as String)))
+    any(gunbc.fleet.fleet_printer_access.printer_access_code_loci,p=>(p.secret.secret as String)==(g.target.secret as String)))
 }
 
 test fn printer_and_main_workspace_modes_remain_dispatchable() -> Bool {
- all(["printer","workspace_commissioning_plan","r2_workspace_object_read_mint","r2_workspace_object_write_mint"],mode=>count(filter(fleet_converge_mode_options,m=>m==mode))==1)
+ all(["printer","workspace_commissioning_plan","r2_workspace_object_read_mint","r2_workspace_object_write_mint"],mode=>count(filter(gunbc.fleet.fleet_converge_workflow.fleet_converge_mode_options,m=>m==mode))==1)
 }

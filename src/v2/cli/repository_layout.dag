@@ -1,97 +1,78 @@
 module v2.cli.repository_layout
 
-import std.types { Bool, List }
-import std.optional { Optional, optional_absent, optional_present, Absent, Present }
-import v2.std.text { String }
-import std.algebra { list_head, collection_concat_shape, collection_map_shape }
-import std.host_text { string_length, substring }
-import v2.std.cross_tree.import_model { DagTree, SourceRootRef, V2Tree }
-import v2.compiler.source_authority { ModuleFileRef, SourceStorageLayout, StorageDerivedRoster, StorageNamespaceRoot, source_storage_layout }
-import gunbc.source_layout {
-  LayoutDerivedRoster,
-  LayoutNamespaceRoot,
-  LayoutTree,
-  LayoutTreeDag,
-  LayoutTreeV2,
-  layout_default_tree,
-  layout_derived_rosters,
-  layout_namespace_roots,
-  layout_tree_directory
-}
-import gunbc.source_layout_namespaces { layout_namespaces }
 
-fn source_root_ref_of_layout_tree(tree: LayoutTree) -> SourceRootRef {
+fn source_root_ref_of_layout_tree(tree: gunbc.source_layout.LayoutTree) -> v2.std.cross_tree.import_model.SourceRootRef {
   match tree {
-    LayoutTreeV2 => V2Tree
-    LayoutTreeDag => DagTree
+    gunbc.source_layout.LayoutTreeV2 => v2.std.cross_tree.import_model.V2Tree
+    gunbc.source_layout.LayoutTreeDag => v2.std.cross_tree.import_model.DagTree
   }
 }
 
-fn layout_tree_of_source_root_ref(tree: SourceRootRef) -> LayoutTree {
+fn layout_tree_of_source_root_ref(tree: v2.std.cross_tree.import_model.SourceRootRef) -> gunbc.source_layout.LayoutTree {
   match tree {
-    V2Tree => LayoutTreeV2 {}
-    DagTree => LayoutTreeDag {}
+    v2.std.cross_tree.import_model.V2Tree => gunbc.source_layout.LayoutTreeV2 {}
+    v2.std.cross_tree.import_model.DagTree => gunbc.source_layout.LayoutTreeDag {}
   }
 }
 
-fn storage_namespace_root_of_layout(root: LayoutNamespaceRoot) -> StorageNamespaceRoot {
-  StorageNamespaceRoot {
+fn storage_namespace_root_of_layout(root: gunbc.source_layout.LayoutNamespaceRoot) -> v2.compiler.source_authority.StorageNamespaceRoot {
+  v2.compiler.source_authority.StorageNamespaceRoot {
     namespace: root.namespace,
     tree: source_root_ref_of_layout_tree(tree: root.tree),
     elides_namespace: root.elides_namespace
   }
 }
 
-fn storage_derived_roster_of_layout(roster: LayoutDerivedRoster) -> StorageDerivedRoster {
-  StorageDerivedRoster { row_namespace: roster.row_namespace, row_type: roster.row_type }
+fn storage_derived_roster_of_layout(roster: gunbc.source_layout.LayoutDerivedRoster) -> v2.compiler.source_authority.StorageDerivedRoster {
+  v2.compiler.source_authority.StorageDerivedRoster { row_namespace: roster.row_namespace, row_type: roster.row_type }
 }
 
-fn repository_storage_layout() -> SourceStorageLayout {
-  source_storage_layout(
-    namespace_roots: layout_namespace_roots() |> map(root => storage_namespace_root_of_layout(root: root)),
-    default_tree: source_root_ref_of_layout_tree(tree: layout_default_tree()),
-    namespace_rows: layout_namespaces(),
-    derived_rosters: layout_derived_rosters() |> map(roster => storage_derived_roster_of_layout(roster: roster))
+fn repository_storage_layout() -> v2.compiler.source_authority.SourceStorageLayout {
+  v2.compiler.source_authority.source_storage_layout(
+    namespace_roots: gunbc.source_layout.layout_namespace_roots() |> map(root => storage_namespace_root_of_layout(root: root)),
+    default_tree: source_root_ref_of_layout_tree(tree: gunbc.source_layout.layout_default_tree()),
+    namespace_rows: gunbc.source_layout_namespaces.layout_namespaces(),
+    derived_rosters: gunbc.source_layout.layout_derived_rosters() |> map(roster => storage_derived_roster_of_layout(roster: roster))
   )
 }
 
-fn repository_tree_directory(tree: SourceRootRef) -> String {
-  layout_tree_directory(tree: layout_tree_of_source_root_ref(tree: tree))
+fn repository_tree_directory(tree: v2.std.cross_tree.import_model.SourceRootRef) -> String {
+  gunbc.source_layout.layout_tree_directory(tree: layout_tree_of_source_root_ref(tree: tree))
 }
 
-fn repository_path_of_module_file(file: ModuleFileRef) -> String {
+fn repository_path_of_module_file(file: v2.compiler.source_authority.ModuleFileRef) -> String {
   concat(repository_tree_directory(tree: file.tree), "/", file.relative_path)
 }
 
-fn repository_tree_owns_path(tree: SourceRootRef, path: String) -> Bool {
+fn repository_tree_owns_path(tree: v2.std.cross_tree.import_model.SourceRootRef, path: String) -> Bool {
   path.starts_with(prefix: concat(repository_tree_directory(tree: tree), "/"))
 }
 
-fn repository_module_file_of_path(path: String) -> Optional<ModuleFileRef> {
-  match list_head(xs: [V2Tree, DagTree] |> filter(fn(tree) { repository_tree_owns_path(tree: tree, path: path) })) {
-    Present { value: tree } => {
-      let directory_length = std.nat.nat_add(a: string_length(text: repository_tree_directory(tree: tree)), b: 1)
-      optional_present(value: ModuleFileRef { tree: tree, relative_path: substring(text: path, start: directory_length, end: string_length(text: path)) })
+fn repository_module_file_of_path(path: String) -> std.optional.Optional<v2.compiler.source_authority.ModuleFileRef> {
+  match std.algebra.list_head(xs: [v2.std.cross_tree.import_model.V2Tree, v2.std.cross_tree.import_model.DagTree] |> filter(fn(tree) { repository_tree_owns_path(tree: tree, path: path) })) {
+    std.optional.Present { value: tree } => {
+      let directory_length = std.nat.nat_add(a: std.host_text.string_length(text: repository_tree_directory(tree: tree)), b: 1)
+      std.optional.optional_present(value: v2.compiler.source_authority.ModuleFileRef { tree: tree, relative_path: std.host_text.substring(text: path, start: directory_length, end: std.host_text.string_length(text: path)) })
     }
-    Absent => optional_absent()
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
 fn trim_trailing_slash(argument: String) -> String {
-  let len = string_length(text: argument)
+  let len = std.host_text.string_length(text: argument)
   let end = if argument.ends_with(suffix: "/") { std.nat.nat_saturating_sub(a: len, b: 1) } else { len }
-  substring(text: argument, start: 0, end: end)
+  std.host_text.substring(text: argument, start: 0, end: end)
 }
 
-fn repository_root_argument_names_tree(tree: SourceRootRef, argument: String) -> Bool {
+fn repository_root_argument_names_tree(tree: v2.std.cross_tree.import_model.SourceRootRef, argument: String) -> Bool {
   let directory = repository_tree_directory(tree: tree)
   let trimmed = trim_trailing_slash(argument: argument)
   (trimmed == directory) || trimmed.ends_with(suffix: concat("/", directory))
 }
 
-fn repository_tree_of_root_argument(argument: String) -> Optional<SourceRootRef> {
-  match list_head(xs: [V2Tree, DagTree] |> filter(fn(tree) { repository_root_argument_names_tree(tree: tree, argument: argument) })) {
-    Present { value: tree } => optional_present(value: tree)
-    Absent => optional_absent()
+fn repository_tree_of_root_argument(argument: String) -> std.optional.Optional<v2.std.cross_tree.import_model.SourceRootRef> {
+  match std.algebra.list_head(xs: [v2.std.cross_tree.import_model.V2Tree, v2.std.cross_tree.import_model.DagTree] |> filter(fn(tree) { repository_root_argument_names_tree(tree: tree, argument: argument) })) {
+    std.optional.Present { value: tree } => std.optional.optional_present(value: tree)
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
