@@ -619,6 +619,21 @@ pub fn callable_resolution_verdict(
     }
 }
 
+pub fn is_direct_type_variable_node(n: Rc<Node>) -> bool {
+    match n.inferred.clone() {
+        Some(inf) => is_type_variable(inf.clone()),
+        std::option::Option::None => false,
+    }
+}
+
+pub fn verdict_child_type_node(ch: Rc<Node>) -> Rc<Node> {
+    if is_direct_type_variable_node(ch.clone()) {
+        ch
+    } else {
+        child_type_node(ch)
+    }
+}
+
 pub fn type_resolution_verdict(
     n: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
@@ -645,9 +660,9 @@ pub fn type_resolution_verdict(
     crate::v1_std_core::ContainerSpellingVerdict::ContainerSpellingDeclared { arity: expected, .. } => if ((n.children.clone().len() as i64) < expected.clone()) {
                             Rc::new(TypeResolutionVerdict::UnderResolved)
                         } else {
-                            n.children.clone().iter().cloned().fold(Rc::new(TypeResolutionVerdict::FullyResolved), |acc: Rc<TypeResolutionVerdict>, ch: Rc<Node>| combine_resolution_verdicts(acc, type_resolution_verdict(child_type_node(ch.clone()), source_indices.clone())))
+                            n.children.clone().iter().cloned().fold(Rc::new(TypeResolutionVerdict::FullyResolved), |acc: Rc<TypeResolutionVerdict>, ch: Rc<Node>| combine_resolution_verdicts(acc, type_resolution_verdict(verdict_child_type_node(ch.clone()), source_indices.clone())))
                         },
-    crate::v1_std_core::ContainerSpellingVerdict::NotAContainerSpelling => n.children.clone().iter().cloned().fold(Rc::new(TypeResolutionVerdict::FullyResolved), |acc: Rc<TypeResolutionVerdict>, ch: Rc<Node>| combine_resolution_verdicts(acc, type_resolution_verdict(child_type_node(ch.clone()), source_indices.clone()))),
+    crate::v1_std_core::ContainerSpellingVerdict::NotAContainerSpelling => n.children.clone().iter().cloned().fold(Rc::new(TypeResolutionVerdict::FullyResolved), |acc: Rc<TypeResolutionVerdict>, ch: Rc<Node>| combine_resolution_verdicts(acc, type_resolution_verdict(verdict_child_type_node(ch.clone()), source_indices.clone()))),
 }
                     }
                 }
