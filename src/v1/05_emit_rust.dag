@@ -309,7 +309,7 @@ fn emit_rust_host_to_dag_string_via_seam(host_expr: String) -> String {
 }
 
 fn emit_rust_map_literal_key(field_name: String, key_is_string: Bool) -> String {
-  let key_literal = concat("\"", v1.compiler.emit_core_support.escape_string_literal_body(s: field_name), "\"")
+  let key_literal = v1.compiler.emit.emit_string_literal(s: field_name, suffix: "")
   let host_expr = if key_is_string {
     concat(key_literal, ".to_string()")
   } else {
@@ -1805,16 +1805,16 @@ fn rust_string_policy_for_naming(naming: v1.std.core.Node, source_indices: Map<S
 fn rust_internal_policy_for_naming(tag_field: String, naming: v1.std.core.Node, source_indices: Map<String, v1.std.core.NewlineIndex>) -> RustEnumWireSerde {
   let naming_name = v1.std.core.authored_name_at(source_indices: source_indices, node: naming)
   if naming_name == "AsAuthored" {
-    rust_serde_policy(enum_attr: concat("#[serde(tag = \"", tag_field, "\")]"), rename_prefix: none, rename_suffix: none, rename_style: none)
+    rust_serde_policy(enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ")]"), rename_prefix: none, rename_suffix: none, rename_style: none)
   } else if naming_name == "SnakeCase" {
-    rust_serde_policy(enum_attr: concat("#[serde(tag = \"", tag_field, "\", rename_all = \"snake_case\")]"), rename_prefix: none, rename_suffix: none, rename_style: none)
+    rust_serde_policy(enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ", rename_all = \"snake_case\")]"), rename_prefix: none, rename_suffix: none, rename_style: none)
   } else if naming_name == "ScreamingSnakeCase" {
-    rust_serde_policy(enum_attr: concat("#[serde(tag = \"", tag_field, "\", rename_all = \"SCREAMING_SNAKE_CASE\")]"), rename_prefix: none, rename_suffix: none, rename_style: none)
+    rust_serde_policy(enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ", rename_all = \"SCREAMING_SNAKE_CASE\")]"), rename_prefix: none, rename_suffix: none, rename_style: none)
   } else if naming_name == "StripPrefixAndSnakeCase" {
     match required_literal_string_policy_field(record: naming, field_name: "prefix", source_indices: source_indices) {
       Present { value: prefix } =>
         rust_serde_policy(
-          enum_attr: concat("#[serde(tag = \"", tag_field, "\")]"),
+          enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ")]"),
           rename_prefix: Present { value: prefix },
           rename_suffix: none,
           rename_style: Present { value: "StripAffixAndSnakeCase" }
@@ -1825,7 +1825,7 @@ fn rust_internal_policy_for_naming(tag_field: String, naming: v1.std.core.Node, 
     match required_literal_string_policy_field(record: naming, field_name: "suffix", source_indices: source_indices) {
       Present { value: suffix } =>
         rust_serde_policy(
-          enum_attr: concat("#[serde(tag = \"", tag_field, "\")]"),
+          enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ")]"),
           rename_prefix: none,
           rename_suffix: Present { value: suffix },
           rename_style: Present { value: "StripAffixAndSnakeCase" }
@@ -1838,7 +1838,7 @@ fn rust_internal_policy_for_naming(tag_field: String, naming: v1.std.core.Node, 
         match required_literal_string_policy_field(record: naming, field_name: "suffix", source_indices: source_indices) {
           Present { value: suffix } =>
             rust_serde_policy(
-              enum_attr: concat("#[serde(tag = \"", tag_field, "\")]"),
+              enum_attr: concat("#[serde(tag = ", v1.compiler.emit.emit_string_literal(s: tag_field, suffix: ""), ")]"),
               rename_prefix: Present { value: prefix },
               rename_suffix: Present { value: suffix },
               rename_style: Present { value: "StripAffixAndSnakeCase" }
@@ -11923,7 +11923,7 @@ fn discriminant_zero_field_variant_tag(arg: v1.std.core.Node, scope: v1.compiler
 }
 
 fn discriminant_tag_string_expr(tag: String) -> String {
-  concat("\"", tag, "\".to_string()")
+  concat(v1.compiler.emit.emit_string_literal(s: tag, suffix: ""), ".to_string()")
 }
 
 fn emit_discriminant_call_lowering(value_arg: v1.std.core.Node, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
@@ -13889,8 +13889,8 @@ fn emit_typed_match_arm(arm: v1.std.core.Node, registry: Map<String, v1.compiler
     match arm_pat {
       LitPattern { value: v } => match v {
         LitStr { value: s } =>
-          if present_binding { concat("Some(ref __s) if __s == \"", v1.compiler.emit_core_support.escape_string_literal_body(s: s), "\"") }
-          else { concat("ref __s if __s == \"", v1.compiler.emit_core_support.escape_string_literal_body(s: s), "\"") }
+          if present_binding { concat("Some(ref __s) if __s == ", v1.compiler.emit.emit_string_literal(s: s, suffix: "")) }
+          else { concat("ref __s if __s == ", v1.compiler.emit.emit_string_literal(s: s, suffix: "")) }
         _ => v1.compiler.emit.rust_literal_for_pattern(value: v)
       }
       _ =>
@@ -16927,7 +16927,7 @@ fn emit_shell_argv_word_list_element(arg: v1.std.core.Node, registry: Map<String
 fn emit_shell_argv_element(arg: v1.std.core.Node, optional_params: Map<String, Bool>, registry: Map<String, v1.compiler.infer_items.ItemInfo>, scope: v1.compiler.infer.InferScope, depth: Int, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, v1.std.core.NewlineIndex>, emit_info: v1.compiler.infer_emit_info.EmitGraphInfo) -> String {
   match arg.expr_data {
     v1.std.core.ExprLiteral { value: LitStr { value: s } } =>
-      concat("\"", v1.compiler.emit_core_support.escape_string_literal_body(s: s), "\"")
+      v1.compiler.emit.emit_string_literal(s: s, suffix: "")
     v1.std.core.ExprStringInterp => {
       let parts = arg.children |> map(child => match child.expr_data {
         v1.std.core.ExprLiteral { value: LitStr { value: text } } => v1.compiler.emit.FormatText { text: text }
@@ -17517,7 +17517,7 @@ fn emit_mock_prop_setup(mock_prop: v1.std.core.Node, depth: Int, source_indices:
 
 fn emit_cargo_dep(name: String, version: String, features: List<String>) -> String {
   if features |> count > 0 {
-    let feat_strs = features |> map(f => concat("\"", f, "\""))
+    let feat_strs = features |> map(f => v1.compiler.emit.emit_string_literal(s: f, suffix: ""))
     concat(name, " = { version = \"", version, "\", features = [", feat_strs |> join(separator: ", "), "] }\n")
   } else {
     concat(name, " = \"", version, "\"\n")
@@ -17525,7 +17525,7 @@ fn emit_cargo_dep(name: String, version: String, features: List<String>) -> Stri
 }
 
 fn emit_cargo_dep_no_default_features(name: String, version: String, features: List<String>) -> String {
-  let feat_strs = features |> map(f => concat("\"", f, "\""))
+  let feat_strs = features |> map(f => v1.compiler.emit.emit_string_literal(s: f, suffix: ""))
   concat(name, " = { version = \"", version, "\", default-features = false, features = [", feat_strs |> join(separator: ", "), "] }\n")
 }
 
@@ -17533,7 +17533,7 @@ fn emit_cargo_feature(feature: extdeps.rust.cargo.CargoFeature) -> String {
   if (feature.dependencies |> count) == 0 {
     concat(feature.name, " = []\n")
   } else {
-    let dep_names = feature.dependencies |> map(d => concat("\"", d, "\"")) |> join(separator: ", ")
+    let dep_names = feature.dependencies |> map(d => v1.compiler.emit.emit_string_literal(s: d, suffix: "")) |> join(separator: ", ")
     concat(feature.name, " = [", dep_names, "]\n")
   }
 }
@@ -19468,14 +19468,14 @@ fn native_ingress_argument_line(index: Int, p: NativeIngressParameter) -> String
   let var = concat("binding_argument_", v1.compiler.emit_core_support.to_string(value: index))
   match p.kind {
     NativeIngressTextArgument => concat(
-      "    let ", var, ": String = match http_ingress_native_text_argument(arguments.clone(), \"", p.name, "\".to_string()) \{", "\n",
+      "    let ", var, ": String = match http_ingress_native_text_argument(arguments.clone(), ", v1.compiler.emit.emit_string_literal(s: p.name, suffix: ""), ".to_string()) \{", "\n",
       "        Some(value) => value,", "\n",
-      "        None => refuse_launch(http_ingress_native_argument_refused(\"", p.name, "\".to_string(), \"text\".to_string())),", "\n",
+      "        None => refuse_launch(http_ingress_native_argument_refused(", v1.compiler.emit.emit_string_literal(s: p.name, suffix: ""), ".to_string(), \"text\".to_string())),", "\n",
       "    \};", "\n")
     NativeIngressIntArgument => concat(
-      "    let ", var, ": i64 = match http_ingress_native_int_argument(arguments.clone(), \"", p.name, "\".to_string()) \{", "\n",
+      "    let ", var, ": i64 = match http_ingress_native_int_argument(arguments.clone(), ", v1.compiler.emit.emit_string_literal(s: p.name, suffix: ""), ".to_string()) \{", "\n",
       "        Some(value) => value,", "\n",
-      "        None => refuse_launch(http_ingress_native_argument_refused(\"", p.name, "\".to_string(), \"an integer\".to_string())),", "\n",
+      "        None => refuse_launch(http_ingress_native_argument_refused(", v1.compiler.emit.emit_string_literal(s: p.name, suffix: ""), ".to_string(), \"an integer\".to_string())),", "\n",
       "    \};", "\n")
   }
 }
@@ -19501,7 +19501,7 @@ fn emit_native_ingress_driver_main_rs(crate_name: String, program: NativeIngress
   let binding_path = native_ingress_rust_path(crate_name: crate_name, r: program.binding)
   let program_path = native_ingress_rust_path(crate_name: crate_name, r: program.program)
   let parameters = program.binding_parameters
-  let declared_names = parameters |> map(p => concat("\"", p.name, "\".to_string()")) |> join(separator: ", ")
+  let declared_names = parameters |> map(p => concat(v1.compiler.emit.emit_string_literal(s: p.name, suffix: ""), ".to_string()")) |> join(separator: ", ")
   let has_text = parameters |> any(p => p.kind == NativeIngressTextArgument)
   let has_int = parameters |> any(p => p.kind == NativeIngressIntArgument)
   let argument_imports = concat(if has_text { " http_ingress_native_text_argument," } else { "" }, if has_int { " http_ingress_native_int_argument," } else { "" })
@@ -20069,7 +20069,7 @@ fn emit_native_ingress_driver_main_rs(crate_name: String, program: NativeIngress
 }
 
 fn native_ingress_request_parameter_values(parameters: List<NativeIngressRequestParameter>) -> String {
-  parameters |> map(p => concat("Rc::new(HttpIngressDeclaredParameter \{ name: \"", p.name, "\".to_string(), shape: HttpIngressArgumentShape::", match p.shape { NativeIngressTextShape => "HttpIngressTextShape"  NativeIngressHeadersShape => "HttpIngressHeadersShape" }, " \})")) |> join(separator: ", ")
+  parameters |> map(p => concat("Rc::new(HttpIngressDeclaredParameter \{ name: ", v1.compiler.emit.emit_string_literal(s: p.name, suffix: ""), ".to_string(), shape: HttpIngressArgumentShape::", match p.shape { NativeIngressTextShape => "HttpIngressTextShape"  NativeIngressHeadersShape => "HttpIngressHeadersShape" }, " \})")) |> join(separator: ", ")
 }
 
 type NativeIngressPositionalRender {
@@ -21561,11 +21561,11 @@ fn entry_point_absent_refusal_text(crate_name: String) -> String {
 }
 
 fn emit_cli_root_struct(binary_name: String, about: String, public: Bool) -> String {
-  let about_attr = if about != "" { concat(", about = \"", about, "\"") } else { "" }
+  let about_attr = if about != "" { concat(", about = ", v1.compiler.emit.emit_string_literal(s: about, suffix: "")) } else { "" }
   let visibility = if public { "pub " } else { "" }
   concat(
     "#[derive(Parser)]\n",
-    "#[command(name = \"", binary_name, "\"", about_attr, ")]\n",
+    "#[command(name = ", v1.compiler.emit.emit_string_literal(s: binary_name, suffix: ""), "", about_attr, ")]\n",
     visibility, "struct Cli {\n",
     "    #[command(subcommand)]\n",
     "    ", visibility, "command: Commands,\n",
@@ -21603,8 +21603,8 @@ fn emit_modeled_operand_field(operand: gunbc.cli_dispatch_surface.CliOperandRow,
   let indent = v1.compiler.emit_core_support.make_indent(level: depth)
   let doc_str = operand.doc |> map(d => concat(indent, "/// ", d, "\n")) |> join(separator: "")
   match operand.arity {
-    CliExactlyOneOperand => concat(doc_str, indent, "#[arg(value_name = \"", operand.placeholder, "\")]\n", indent, operand.field, ": String,\n")
-    CliOneOrMoreOperands => concat(doc_str, indent, "#[arg(value_name = \"", operand.placeholder, "\", num_args = 1..)]\n", indent, operand.field, ": Vec<String>,\n")
+    CliExactlyOneOperand => concat(doc_str, indent, "#[arg(value_name = ", v1.compiler.emit.emit_string_literal(s: operand.placeholder, suffix: ""), ")]\n", indent, operand.field, ": String,\n")
+    CliOneOrMoreOperands => concat(doc_str, indent, "#[arg(value_name = ", v1.compiler.emit.emit_string_literal(s: operand.placeholder, suffix: ""), ", num_args = 1..)]\n", indent, operand.field, ": Vec<String>,\n")
   }
 }
 
@@ -21622,10 +21622,10 @@ fn cli_option_arg_attribute_body(opt: gunbc.cli_dispatch_surface.CliOptionRow) -
   let long_part = if derived_long == opt.long {
     "long"
   } else {
-    concat("long = \"", opt.long, "\"")
+    concat("long = ", v1.compiler.emit.emit_string_literal(s: opt.long, suffix: ""))
   }
   match cli_option_default_literal(value: opt.value) {
-    Present { value: v } => concat(long_part, ", default_value = \"", v, "\"")
+    Present { value: v } => concat(long_part, ", default_value = ", v1.compiler.emit.emit_string_literal(s: v, suffix: ""))
     Absent => long_part
   }
 }
@@ -21675,10 +21675,10 @@ fn emit_bootstrap_dag_operation_match_arm(sub: gunbc.cli_dispatch_surface.CliSub
   let launcher = bootstrap_dag_operation_launcher(origin: binding.source_origin)
   let fields = gunbc.cli_dispatch_surface.modeled_subcommand_bound_fields(sub: sub)
   let binds = fields |> join(separator: ", ")
-  let roots = binding.source_roots |> map(root => concat("\"", root, "\".to_string()")) |> join(separator: ", ")
+  let roots = binding.source_roots |> map(root => concat(v1.compiler.emit.emit_string_literal(s: root, suffix: ""), ".to_string()")) |> join(separator: ", ")
   let public_args = concat(
-      binding.public_operands |> map(arg => concat("(\"", arg.parameter, "\".to_string(), ", arg.operand_field, ")")),
-      binding.public_options |> map(opt => concat("(\"", opt.parameter, "\".to_string(), ", opt.option_field, ")")),
+      binding.public_operands |> map(arg => concat("(", v1.compiler.emit.emit_string_literal(s: arg.parameter, suffix: ""), ".to_string(), ", arg.operand_field, "))"),
+      binding.public_options |> map(opt => concat("(", v1.compiler.emit.emit_string_literal(s: opt.parameter, suffix: ""), ".to_string(), ", opt.option_field, "))"),
     )
     |> join(separator: ", ")
   let runtime_module = gunbc.rust_emitted_edge.module_to_filename(name: cli_dispatch_runtime_module())
@@ -21690,12 +21690,12 @@ fn emit_bootstrap_dag_operation_match_arm(sub: gunbc.cli_dispatch_surface.CliSub
         "(Commands::", sub.variant, " { .. }, true) => { eprintln!(\"REFUSED: --dry-run cannot execute a bootstrap successor operation\"); std::process::exit(2); },\n",
         "        (Commands::", sub.variant, " { ", binds, " }, false) => crate::", runtime_module, "::", launcher, "(\n",
         "            &[", roots, "],\n",
-        "            &crate::", runtime_module, "::bootstrap_declaration_entry(\"", operation.module_path, "\"),\n",
-        "            \"", operation.module_path, "\",\n",
-        "            \"", operation.decl_name, "\",\n",
+        "            &crate::", runtime_module, "::bootstrap_declaration_entry(", v1.compiler.emit.emit_string_literal(s: operation.module_path, suffix: ""), "),\n",
+        "            ", v1.compiler.emit.emit_string_literal(s: operation.module_path, suffix: ""), ",\n",
+        "            ", v1.compiler.emit.emit_string_literal(s: operation.decl_name, suffix: ""), ",\n",
         "            vec![", public_args, "],\n",
-        "            \"", binding.receipt.parameter, "\",\n",
-        "            \"", binding.receipt.path, "\",\n",
+        "            ", v1.compiler.emit.emit_string_literal(s: binding.receipt.parameter, suffix: ""), ",\n",
+        "            ", v1.compiler.emit.emit_string_literal(s: binding.receipt.path, suffix: ""), ",\n",
         "        ),"),
       crate_targets: [runtime_module] } }
   }
