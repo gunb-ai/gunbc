@@ -666,9 +666,9 @@ fn local_store_extension_release_text(outcome: LocalStoreHoldRelease) -> String 
   }
 }
 
-fn local_store_marker_extension_held(all: LocalStoreAllFamiliesHeld, root_path: String, marker_path: String, offered: List<LocalStoreFamilyBudget>) -> LocalStoreMarkerExtension {
+fn local_store_marker_extension_held(all: LocalStoreAllFamiliesHeld, root_path: String, marker_path: String, offered: List<LocalStoreFamilyBudget>, first: FilesystemExactRead) -> LocalStoreMarkerExtension {
   let root = all.binding.root
-  let second_read = local_store_read(root: root, name: materialization_store_marker_name)
+  let second_read = first
   match second_read {
     FilesystemExactPathAbsent { path: _ } =>
       MarkerExtensionRefused { cause: LocalStoreMarkerUnavailable { fault: StoreFault { class: StoreFaultUnreachable, detail: join([marker_path, ": the marker disappeared during the widening"], "") } } }
@@ -726,7 +726,7 @@ fn local_store_marker_extension_under_holds(root: MaterializationStoreRoot, firs
         LocalStoreAllHeldRefused { family: f, refusal: r, released: _ } =>
           MarkerExtensionRefused { cause: LocalStoreExtensionHoldRefused { family: f, refusal: r } }
         LocalStoreAllHeldAcquired { all: a } => {
-          let answer = local_store_marker_extension_held(all: a, root_path: root_path, marker_path: marker_path, offered: offered)
+          let answer = local_store_marker_extension_held(all: a, root_path: root_path, marker_path: marker_path, offered: offered, first: first_read)
           let releases: List<LocalStoreExtensionReleaseItem> = fold(a.held, init: [], f: (acc, h) => list_push(acc, LocalStoreExtensionReleaseItem { family: h.family, outcome: local_store_release_family_hold(held: h) }))
           let unlanded: LocalStoreExtensionReleaseItem? = fold(releases, init: none, f: (acc, item) => match acc {
             Present { value: _ } => acc
