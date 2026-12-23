@@ -354,6 +354,9 @@ type LocalStoreUnavailableCause
   | LocalStoreCatalogInadmissible { detail: String }
   | LocalStoreMarkerUnavailable { fault: StoreFault }
   | LocalStoreSweepIncomplete { sweep: LocalStoreSweep }
+  | LocalStoreExtensionHoldRefused { family: ArtifactKindId, refusal: LocalStoreHoldRefusal }
+  | LocalStoreExtensionHoldStale { family: ArtifactKindId, detail: String }
+  | LocalStoreMarkerReplaceRefused { marker_path: String, detail: String }
 
 type LocalStoreBinding sole_constructor {
   root: MaterializationStoreRoot
@@ -391,6 +394,8 @@ fn local_store_open_decide(root: MaterializationStoreRoot, marker_read: Filesyst
   admit_callers: [
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_open"),
     decl_ref(module_path: "test.claim.materialization_store_witness", decl_name: "a_store_opens_only_on_its_own_marker"),
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_marker_extension_read"),
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_marker_extension_under_holds"),
   ]
 {
   let root_path = materialization_store_root_path(root: root)
@@ -562,35 +567,124 @@ type LocalStoreMarkerExtension
   | MarkerExtensionRefused { cause: LocalStoreUnavailableCause }
   | MarkerExtensionApplied
 
+fn local_store_marker_staged_output_id_text() -> String { "materialization_store_marker" }
+
+fn local_store_marker_staged_name(content: String) -> String {
+  let digest = serialize_content_hash(hash: content_hash_of_value(value: content as NonEmptyStr)) as String
+  join([digest, local_store_object_suffix(), ".part.", local_store_marker_staged_output_id_text(), ".copy"], "")
+}
+
+type LocalStoreExtensionDecision
+  = ExtensionDecisionNotNeeded
+  | ExtensionDecisionRefused { cause: LocalStoreUnavailableCause }
+  | ExtensionDecisionPropose { stored: List<LocalStoreFamilyBudget>, content: String }
+
+fn local_store_marker_extension_decide(root: MaterializationStoreRoot, marker_path: String, head_content: String, offered: List<LocalStoreFamilyBudget>) -> LocalStoreExtensionDecision {
+  match store_marker_decode(root: root, content: head_content) {
+    StoreMarkerDecoded { catalog: decoded } =>
+      if store_marker_catalog_field(budgets: decoded) == store_marker_catalog_field(budgets: offered) {
+        ExtensionDecisionNotNeeded
+      } else {
+        match local_store_catalog_extension(existing: decoded, offered: offered) {
+          CatalogExtensionAdmitted { added: _ } =>
+            match local_store_marker_instance_label(content: head_content) {
+              Present { value: stored_label } =>
+                if !store_marker_label_admissible(instance_label: stored_label as NonEmptyStr) {
+                  ExtensionDecisionRefused { cause: LocalStoreCatalogInadmissible { detail: "the stored marker's instance label is not one line" } }
+                } else {
+                  ExtensionDecisionPropose { stored: decoded, content: store_marker_content(root: root, instance_label: stored_label as NonEmptyStr, budgets: offered) }
+                }
+              none => ExtensionDecisionRefused { cause: LocalStoreMarkerMalformed { marker_path: marker_path, detail: "the stored marker names no instance label" } }
+            }
+          CatalogExtensionRefused { difference: d } =>
+            ExtensionDecisionRefused { cause: LocalStoreCatalogExtensionRefused { marker_path: marker_path, difference: d } }
+        }
+      }
+    _ => ExtensionDecisionNotNeeded
+  }
+}
+
+fn local_store_extension_hold_stale_detail(check: LocalStoreHoldCheck) -> String {
+  match check {
+    LocalStoreHoldCurrent => ""
+    LocalStoreHoldNotCurrent { observed: _ } => "the hold is no longer the slot head"
+    LocalStoreHoldNamedWindowMoved { named: _ } => "the hold's named window head moved"
+  }
+}
+
+fn local_store_marker_extension_under_holds(root: MaterializationStoreRoot, first_read: FilesystemExactRead, stored: List<LocalStoreFamilyBudget>, offered: List<LocalStoreFamilyBudget>, proposal: String) -> LocalStoreMarkerExtension {
+  let root_path = materialization_store_root_path(root: root)
+  let marker_path = store_path(root_path: root_path, name: materialization_store_marker_name)
+  match local_store_open_decide(root: root, marker_read: first_read, budgets: stored) {
+    LocalStorePreOpenRefused { root_path: _, cause: c } => MarkerExtensionRefused { cause: c }
+    LocalStorePreOpened { pre: p, durability: _ } =>
+      match local_store_acquire_all_waiting_out(binding: p.binding, attempts_left: local_store_hold_attempts) {
+        LocalStoreAllHeldRefused { family: f, refusal: r, released: _ } =>
+          MarkerExtensionRefused { cause: LocalStoreExtensionHoldRefused { family: f, refusal: r } }
+        LocalStoreAllHeldAcquired { all: a } => {
+          let second_read = local_store_read(root: root, name: materialization_store_marker_name)
+          let second_content = match second_read {
+            FilesystemExactPathRead { path: _, content: c } => c
+            _ => ""
+          }
+          match local_store_marker_extension_decide(root: root, marker_path: marker_path, head_content: second_content, offered: offered) {
+            ExtensionDecisionNotNeeded => {
+              let _releases = a.held |> map(h => local_store_release_family_hold(held: h))
+              MarkerExtensionNotNeeded
+            }
+            ExtensionDecisionRefused { cause } => {
+              let _releases = a.held |> map(h => local_store_release_family_hold(held: h))
+              MarkerExtensionRefused { cause: cause }
+            }
+            ExtensionDecisionPropose { stored: _, content: fresh } => {
+              let stale: LocalStoreFamilyHeld? = fold(a.held, init: none, f: (acc, h) => match acc {
+                Present { value: _ } => acc
+                Absent => match local_store_hold_check(held: h) {
+                  LocalStoreHoldCurrent => none
+                  LocalStoreHoldNotCurrent { observed: _ } => Present { value: h }
+                  LocalStoreHoldNamedWindowMoved { named: _ } => Present { value: h }
+                }
+              })
+              match stale {
+                Present { value: h } => {
+                  let _releases = a.held |> map(h => local_store_release_family_hold(held: h))
+                  MarkerExtensionRefused { cause: LocalStoreExtensionHoldStale { family: h.family, detail: local_store_extension_hold_stale_detail(check: local_store_hold_check(held: h)) } }
+                }
+                Absent => {
+                  let staged_path = store_path(root_path: root_path, name: local_store_marker_staged_name(content: fresh))
+                  let staged = Filesystem.Write(path: staged_path, content: fresh)
+                  if !staged.success {
+                    let _releases = a.held |> map(h => local_store_release_family_hold(held: h))
+                    MarkerExtensionRefused { cause: LocalStoreMarkerUnavailable { fault: StoreFault { class: StoreFaultUnreachable, detail: join([staged_path, ": ", staged.error], "") } } }
+                  } else {
+                    let moved = shell.Move.Replace(source: staged_path, destination: marker_path)
+                    let _releases = a.held |> map(h => local_store_release_family_hold(held: h))
+                    if moved.success {
+                      MarkerExtensionApplied
+                    } else {
+                      MarkerExtensionRefused { cause: LocalStoreMarkerReplaceRefused { marker_path: marker_path, detail: "mv -f could not replace the marker at the observed head" } }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+  }
+}
+
 fn local_store_marker_extension_read(root: MaterializationStoreRoot, instance_label: NonEmptyStr, budgets: List<LocalStoreFamilyBudget>) -> LocalStoreMarkerExtension {
   let root_path = materialization_store_root_path(root: root)
   let marker_path = store_path(root_path: root_path, name: materialization_store_marker_name)
-  match local_store_read(root: root, name: materialization_store_marker_name) {
+  let first_read = local_store_read(root: root, name: materialization_store_marker_name)
+  match first_read {
     FilesystemExactPathRead { path: _, content: c } =>
-      match store_marker_decode(root: root, content: c) {
-        StoreMarkerDecoded { catalog: decoded } =>
-          if store_marker_catalog_field(budgets: decoded) == store_marker_catalog_field(budgets: budgets) {
-            MarkerExtensionNotNeeded
-          } else {
-            match local_store_catalog_extension(existing: decoded, offered: budgets) {
-              CatalogExtensionAdmitted { added: _ } =>
-                match local_store_marker_instance_label(content: c) {
-                  Present { value: stored_label } =>
-                    if !store_marker_label_admissible(instance_label: stored_label as NonEmptyStr) {
-                      MarkerExtensionRefused { cause: LocalStoreCatalogInadmissible { detail: "the stored marker's instance label is not one line" } }
-                    } else {
-                      let w = Filesystem.Write(path: marker_path, content: store_marker_content(root: root, instance_label: stored_label as NonEmptyStr, budgets: budgets))
-                      if w.success { MarkerExtensionApplied } else {
-                        MarkerExtensionRefused { cause: LocalStoreMarkerUnavailable { fault: StoreFault { class: StoreFaultUnreachable, detail: join([marker_path, ": ", w.error], "") } } }
-                      }
-                    }
-                  none => MarkerExtensionRefused { cause: LocalStoreMarkerMalformed { marker_path: marker_path, detail: "the stored marker names no instance label" } }
-                }
-              CatalogExtensionRefused { difference: d } =>
-                MarkerExtensionRefused { cause: LocalStoreCatalogExtensionRefused { marker_path: marker_path, difference: d } }
-            }
-          }
-        _ => MarkerExtensionNotNeeded
+      match local_store_marker_extension_decide(root: root, marker_path: marker_path, head_content: c, offered: budgets) {
+        ExtensionDecisionNotNeeded => MarkerExtensionNotNeeded
+        ExtensionDecisionRefused { cause } => MarkerExtensionRefused { cause: cause }
+        ExtensionDecisionPropose { stored: stored, content: proposal } =>
+          local_store_marker_extension_under_holds(root: root, first_read: first_read, stored: stored, offered: budgets, proposal: proposal)
       }
     _ => MarkerExtensionNotNeeded
   }
@@ -1325,6 +1419,7 @@ fn local_store_hold_check(held: LocalStoreFamilyHeld) -> LocalStoreHoldCheck
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_record_recency_held"),
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_under"),
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_commit_verified"),
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_marker_extension_under_holds"),
   ]
 {
   match cas_verify_named_window_head(root: local_store_binding_path(b: held.binding) as NonEmptyStr, key: local_store_hold_key(family: held.family), generation: held.generation) {
@@ -1399,6 +1494,7 @@ fn local_store_release_family_hold(held: LocalStoreFamilyHeld) -> LocalStoreHold
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_with_family_of"),
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_sweep"),
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_all"),
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_marker_extension_under_holds"),
   ]
 {
   match file_hold_release_assess_windowed_at(root: local_store_binding_path(b: held.binding) as NonEmptyStr, slot_key: local_store_hold_key(family: held.family), owner: held.owner, presented: held.acquisition_fence, released_by: local_store_hold_release_ref, window: held.window) {
@@ -1734,6 +1830,9 @@ fn local_store_acquire_all_waiting_out(binding: LocalStoreBinding, attempts_left
   admit_callers: [
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_sweep"),
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_all_waiting_out"),
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_marker_extension_under_holds"),
+    decl_ref(module_path: "test.claim.materialization_store_witness", decl_name: "a_live_holder_refuses_the_widening_by_name_and_the_marker_stands_by_hermetic_execution"),
+    decl_ref(module_path: "test.claim.materialization_store_witness", decl_name: "probe_seed_held"),
   ]
 {
   match local_store_acquire_all(binding: binding) {

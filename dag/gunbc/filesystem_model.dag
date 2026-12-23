@@ -200,6 +200,7 @@ fn filesystem_bindings<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, ModeledFil
     OperationBinding { at: filesystem_operation(operation: "WriteCreateNew"), handler: writing(get: get, put: put, cwd: cwd, create_new: true) },
     OperationBinding { at: filesystem_operation(operation: "WriteCreateNewWithMode"), handler: writing(get: get, put: put, cwd: cwd, create_new: true) },
     OperationBinding { at: shell_move_file_operation, handler: moving(get: get, put: put, cwd: cwd) },
+    OperationBinding { at: shell_move_replace_operation, handler: moving(get: get, put: put, cwd: cwd) },
     OperationBinding { at: shell_mkdir_parents_operation, handler: making_parents(get: get, put: put, cwd: cwd) },
     OperationBinding { at: shell_path_canonical_operation, handler: canonicalising(get: get, cwd: cwd) },
   ]
@@ -221,6 +222,8 @@ fn writing<S>(get: fn(S) -> ModeledFilesystem, put: fn(S, ModeledFilesystem) -> 
 }
 
 data shell_move_file_operation: OperationRef = OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Move", operation: "File" }
+
+data shell_move_replace_operation: OperationRef = OperationRef { path: "dag/extdeps/shell.dag", service: "shell.Move", operation: "Replace" }
 
 fn fs_move(fs: ModeledFilesystem, source: String, destination: String) -> ModeledFileWrite {
   match fs_file(fs: fs, path: source) {

@@ -86,6 +86,11 @@ import extdeps.realization.materialization_store_local {
   local_store_probe, LocalStoreProbed, LocalStoreUnprovisioned, LocalStoreProbeUnavailable,
   LocalStoreProbe, store_path,
   local_store_initialize, local_store_commit, LocalStoreInitialized, LocalStoreOpened, LocalStoreUnavailable,
+  local_store_marker_extension_read, LocalStoreMarkerExtension,
+  MarkerExtensionApplied, MarkerExtensionRefused,
+  LocalStoreExtensionHoldRefused, LocalStoreCatalogExtensionRefused,
+  LocalStoreAllHeldAcquired, LocalStoreAllHeldRefused, local_store_acquire_all_waiting_out,
+  local_store_marker_staged_name,
 }
 import std.materialization_ladder { Frame, SharedStateFrame }
 import v2.std.operation_realization {
@@ -97,7 +102,7 @@ import std.operation_argv { OperationRef }
 import v2.std.witness_evaluation { WitnessEvaluationFrame, WitnessReturned, evaluate_in_witness_frame }
 import gunbc.filesystem_model {
   ModeledFilesystem, ModeledFile, filesystem_bindings, filesystem_ownership_bindings, filesystem_operation,
-  file_step, fs_read, failed_with,
+  file_step, fs_read, failed_with, fs_with_file,
 }
 import extdeps.filesystem.filesystem_io { FilesystemPermissionDenied }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -1144,3 +1149,246 @@ test fn a_probe_control_with_both_marker_reads_clean_by_hermetic_execution() -> 
   probe_answers_from_marker_reads(second_read_fails: false)
 }
 
+type ExtFixture {
+  fs: ModeledFilesystem
+  marker_path: String
+  marker_reads: Int
+  inject_upto: Int
+  inject_text: String
+}
+
+fn ext_handler(state: ExtFixture, call: OperationCall) -> OperationStep<ExtFixture> {
+  match operation_input_text(invocation: call.invocation, name: "path") {
+    Absent => OperationHarnessFault { reason: "a filesystem read was dispatched without a path" as NonEmptyStr }
+    Present { value: path } =>
+      if path == state.marker_path && state.marker_reads < state.inject_upto {
+        let shown = fs_with_file(fs: state.fs, path: path, content: state.inject_text)
+        file_step(
+          state: ExtFixture { fs: state.fs, marker_path: state.marker_path, marker_reads: state.marker_reads + 1, inject_upto: state.inject_upto, inject_text: state.inject_text },
+          observation: fs_read(fs: shown, path: path),
+        )
+      } else if path == state.marker_path {
+        file_step(
+          state: ExtFixture { fs: state.fs, marker_path: state.marker_path, marker_reads: state.marker_reads + 1, inject_upto: state.inject_upto, inject_text: state.inject_text },
+          observation: fs_read(fs: state.fs, path: path),
+        )
+      } else {
+        file_step(state: state, observation: fs_read(fs: state.fs, path: path))
+      }
+  }
+}
+
+fn ext_frame(initial: ExtFixture) -> WitnessEvaluationFrame<ExtFixture> {
+  let standard = filesystem_bindings(
+    get: fn(s) { s.fs },
+    put: fn(s, next) { ExtFixture { fs: next, marker_path: s.marker_path, marker_reads: s.marker_reads, inject_upto: s.inject_upto, inject_text: s.inject_text } },
+    cwd: fn(_s) { "/" }
+  )
+  let readings = standard |> filter(b => b.at.operation != "Read")
+  let custom = OperationBinding { at: filesystem_operation(operation: "Read"), handler: fn(s, c) { ext_handler(state: s, call: c) } }
+  let ownership = filesystem_ownership_bindings(get: fn(s) { s.fs }, put: fn(s, next) { ExtFixture { fs: next, marker_path: s.marker_path, marker_reads: s.marker_reads, inject_upto: s.inject_upto, inject_text: s.inject_text } }, cwd: fn(_s) { "/" }, principal: fn(_s) { "probe" })
+  WitnessEvaluationFrame {
+    envelope: Envelope {
+      frame: Frame { name: "materialization-store-extension-witness", kind: SharedStateFrame }
+      grants: probe_grants()
+    }
+    rest_fixtures: []
+    realization: Present { value: OperationRealization {
+      identity: probe_fs_identity,
+      initial: initial,
+      epoch: virtual_clock_origin(),
+      bindings: probe_concat(probe_concat(list_push(readings, custom), ownership), [OperationBinding { at: probe_run_argv_ref, handler: fn(s, c) { probe_run_argv_state(state: s, call: c) } }]),
+      advance: fn(s, _now) { s },
+    } }
+  }
+}
+
+fn ext_join(left: List<LocalStoreFamilyBudget>, right: List<LocalStoreFamilyBudget>) -> List<LocalStoreFamilyBudget> {
+  fold(right, init: left, f: (acc, item) => list_push(acc, item))
+}
+
+fn ext_row(family: String, bytes: Int) -> LocalStoreFamilyBudget {
+  budget_row(family: family, bytes: bytes)
+}
+
+fn ext_a_text() -> String {
+  store_marker_content(root: probe_root(), instance_label: "probe-witness", budgets: probe_budgets())
+}
+
+fn ext_abeta_text() -> String {
+  store_marker_content(root: probe_root(), instance_label: "probe-witness", budgets: ext_join(probe_budgets(), [ ext_row(family: "beta", bytes: 4096) ]))
+}
+
+fn ext_agamma_publish() -> String {
+  store_marker_content(root: probe_root(), instance_label: "probe-witness", budgets: ext_join(probe_budgets(), [ ext_row(family: "gamma", bytes: 2048) ]))
+}
+
+fn ext_abetagamma_text() -> String {
+  store_marker_content(root: probe_root(), instance_label: "probe-witness", budgets: ext_join(probe_budgets(), [ ext_row(family: "beta", bytes: 4096), ext_row(family: "gamma", bytes: 2048) ]))
+}
+
+fn ext_staged_path_for(content: String) -> String {
+  store_path(root_path: materialization_store_root_path(root: probe_root()), name: local_store_marker_staged_name(content: content))
+}
+
+fn ext_marker_text_in(fs: ModeledFilesystem) -> String {
+  match fs_read(fs: fs, path: probe_marker_path()) {
+    FileOperationSucceeded { content: content } => content
+    FileOperationFailed { kind: _, error: _ } => "~unreadable~"
+  }
+}
+
+fn ext_contains_family(content: String, family: String) -> Bool {
+  match store_marker_decode(root: probe_root(), content: content) {
+    StoreMarkerDecoded { catalog: catalog } =>
+      count(catalog |> filter(b => (b.family as String) == family)) > 0
+    StoreMarkerForeign => false
+    StoreMarkerMalformed { detail: _ } => false
+  }
+}
+
+type ExtOutcome {
+  extension: LocalStoreMarkerExtension
+  final_marker: String
+  staged_present: Bool
+}
+
+fn ext_outcome(seed_fs: ModeledFilesystem, inject_upto: Int, inject_text: String, staged_path: String, offered: List<LocalStoreFamilyBudget>) -> ExtOutcome? {
+  let run = evaluate_in_witness_frame(
+    frame: ext_frame(initial: ExtFixture { fs: seed_fs, marker_path: probe_marker_path(), marker_reads: 0, inject_upto: inject_upto, inject_text: inject_text }),
+    subject: fn(_scope) { local_store_marker_extension_read(root: probe_root(), instance_label: "probe-witness", budgets: offered) },
+  )
+  match run {
+    WitnessReturned { value: value, route: _, state: Present { value: final_fs } } =>
+      Present { value: ExtOutcome {
+        extension: value,
+        final_marker: ext_marker_text_in(fs: final_fs.fs),
+        staged_present: match fs_read(fs: final_fs.fs, path: staged_path) {
+          FileOperationSucceeded { content: _ } => true
+          FileOperationFailed { kind: _, error: _ } => false
+        },
+      } }
+    _ => none
+  }
+}
+
+test fn a_stale_marker_extension_writer_is_refused_against_the_new_head_by_hermetic_execution() -> Bool {
+  match probe_seed() {
+    Present { value: seed_fs } => {
+      let head = fs_with_file(fs: seed_fs, path: probe_marker_path(), content: ext_abeta_text())
+      let offered = ext_join(probe_budgets(), [ ext_row(family: "gamma", bytes: 2048) ])
+      match ext_outcome(seed_fs: head, inject_upto: 1, inject_text: ext_a_text(), staged_path: ext_staged_path_for(content: ext_agamma_publish()), offered: offered) {
+        Present { value: outcome } =>
+          match outcome.extension {
+            MarkerExtensionRefused { cause: LocalStoreCatalogExtensionRefused { marker_path: _, difference: d } } => string_contains(s: d, pattern: "beta")
+            _ => false
+          }
+            && outcome.final_marker == ext_abeta_text()
+        Absent => false
+      }
+    }
+    Absent => false
+  }
+}
+
+fn probe_seed_held() -> ModeledFilesystem? {
+  let empty = ModeledFilesystem { directories: ["/", "/tmp", "/tmp/gunbc_matstore_witness"], files: probe_proc_files(), refused_reads: [], stats: [] }
+  let run = evaluate_in_witness_frame(
+    frame: WitnessEvaluationFrame {
+      envelope: Envelope {
+        frame: Frame { name: "materialization-store-probe-seed-held", kind: SharedStateFrame }
+        grants: probe_grants()
+      }
+      rest_fixtures: []
+      realization: Present { value: OperationRealization {
+        identity: probe_fs_identity,
+        initial: empty,
+        epoch: virtual_clock_origin(),
+        bindings: probe_concat(probe_concat(filesystem_bindings(get: fn(fs) { fs }, put: fn(_fs, next) { next }, cwd: fn(_fs) { "/" }), filesystem_ownership_bindings(get: fn(fs) { fs }, put: fn(_fs, next) { next }, cwd: fn(_fs) { "/" }, principal: fn(_fs) { "probe" })), [OperationBinding { at: probe_run_argv_ref, handler: fn(s, c) { probe_run_argv_state(state: s, call: c) } }]),
+        advance: fn(fs, _now) { fs },
+      } }
+    },
+    subject: fn(_scope) {
+      match local_store_initialize(root: probe_root(), instance_label: "probe-witness", budgets: probe_budgets()) {
+        LocalStoreInitialized { opening: LocalStoreOpened { capability: c, durability: _ } } =>
+          match local_store_acquire_all_waiting_out(binding: c.binding, attempts_left: 1) {
+            LocalStoreAllHeldAcquired { all: _ } => true
+            LocalStoreAllHeldRefused { family: _, refusal: _, released: _ } => false
+          }
+        _ => false
+      }
+    },
+  )
+  match run {
+    WitnessReturned { value: true, route: _, state: Present { value: fs } } => Present { value: fs }
+    _ => none
+  }
+}
+
+fn ext_read_failed(fs: ModeledFilesystem, path: String) -> Bool {
+  match fs_read(fs: fs, path: path) {
+    FileOperationSucceeded { content: _ } => false
+    FileOperationFailed { kind: _, error: _ } => true
+  }
+}
+
+test fn a_sequential_marker_extensions_both_land_by_hermetic_execution() -> Bool {
+  match probe_seed() {
+    Present { value: seed_fs } => {
+      let run = evaluate_in_witness_frame(
+        frame: ext_frame(initial: ExtFixture { fs: seed_fs, marker_path: probe_marker_path(), marker_reads: 0, inject_upto: 0, inject_text: "" }),
+        subject: fn(_scope) {
+          let first = local_store_marker_extension_read(root: probe_root(), instance_label: "probe-witness", budgets: ext_join(probe_budgets(), [ ext_row(family: "beta", bytes: 4096) ]))
+          let second = local_store_marker_extension_read(root: probe_root(), instance_label: "probe-witness", budgets: ext_join(probe_budgets(), [ ext_row(family: "beta", bytes: 4096), ext_row(family: "gamma", bytes: 2048) ]))
+          first == MarkerExtensionApplied && second == MarkerExtensionApplied
+        },
+      )
+      match run {
+        WitnessReturned { value: true, route: _, state: Present { value: final_fs } } => {
+          let final_text = ext_marker_text_in(fs: final_fs.fs)
+          final_text == ext_abetagamma_text()
+            && ext_contains_family(content: final_text, family: "beta")
+            && ext_contains_family(content: final_text, family: "gamma")
+            && ext_read_failed(fs: final_fs.fs, path: ext_staged_path_for(content: ext_abeta_text()))
+            && ext_read_failed(fs: final_fs.fs, path: ext_staged_path_for(content: ext_abetagamma_text()))
+        }
+        _ => false
+      }
+    }
+    Absent => false
+  }
+}
+
+test fn a_live_holder_refuses_the_widening_by_name_and_the_marker_stands_by_hermetic_execution() -> Bool {
+  match probe_seed_held() {
+    Present { value: seed_fs } => {
+      let offered = ext_join(probe_budgets(), [ ext_row(family: "beta", bytes: 4096) ])
+      match ext_outcome(seed_fs: seed_fs, inject_upto: 0, inject_text: "", staged_path: ext_staged_path_for(content: ext_abeta_text()), offered: offered) {
+        Present { value: outcome } =>
+          match outcome.extension {
+            MarkerExtensionRefused { cause: LocalStoreExtensionHoldRefused { family: family, refusal: _ } } =>
+              count(filter(probe_budgets(), b => (b.family as String) == (family as String))) > 0
+            _ => false
+          }
+            && outcome.final_marker == ext_a_text()
+        Absent => false
+      }
+    }
+    Absent => false
+  }
+}
+
+test fn a_crash_leftover_stage_is_overwritten_and_the_widening_lands_by_hermetic_execution() -> Bool {
+  match probe_seed() {
+    Present { value: seed_fs } => {
+      let staged = ext_staged_path_for(content: ext_abeta_text())
+      let planted = fs_with_file(fs: seed_fs, path: staged, content: "~leftover bytes from a crashed widening~")
+      match ext_outcome(seed_fs: planted, inject_upto: 0, inject_text: "", staged_path: staged, offered: ext_join(probe_budgets(), [ ext_row(family: "beta", bytes: 4096) ])) {
+        Present { value: outcome } =>
+          outcome.extension == MarkerExtensionApplied && outcome.final_marker == ext_abeta_text() && !outcome.staged_present
+        Absent => false
+      }
+    }
+    Absent => false
+  }
+}
