@@ -110,33 +110,66 @@ test fn an_unreadable_emitted_hand_file_cannot_be_skipped() -> Bool {
     && any(declared, f => match f { gunbc.heal_check.DivergenceDeclarationUnproduced { basename: b } => b == name  _ => false })
 }
 
-data heal_gate_stub_path: String = "test/heal_check_witness/stub_gunbc_stale_carried_slice.sh"
+data heal_gate_slice_checkout: String = "sha256:cafe00000000000000000000000000000000000000000000000000000000000"
 
-data heal_gate_stub_checkout: String = "sha256:cafe000000000000000000000000000000000000000000000000000000000000"
+data heal_gate_slice_carried: String = "sha256:beef000000000000000000000000000000000000000000000000000000000000"
 
-data heal_gate_stub_carried: String = "sha256:beef000000000000000000000000000000000000000000000000000000000000"
+data heal_gate_candidate_binary: String = "candidate-gunbc-under-heal-gate"
+
+fn gate_verb_output(checkout: String, carried: String) -> String {
+  concat(concat(concat(concat(concat(gunbc.heal_check.heal_build_slice_checkout_label, " "), checkout), "\n"), concat(concat(gunbc.heal_check.heal_build_slice_carried_label, " "), carried)), "\n")
+}
 
 test fn the_build_slice_gate_proceeds_when_the_candidate_matches_the_checkout() -> Bool {
-  match gunbc.heal_check.heal_binary_admits(checkout_root: ".") {
-    gunbc.heal_check.HealBinaryProceed { identity: i } => i != ""
+  match gunbc.heal_check.heal_binary_admit_of(
+    binary: heal_gate_candidate_binary,
+    run: gunbc.heal_check.HealRan { exit_code: 0, stdout: gate_verb_output(checkout: heal_gate_slice_checkout, carried: heal_gate_slice_checkout), stderr: "" },
+  ) {
+    gunbc.heal_check.HealBinaryProceed { identity: i } => i == heal_gate_slice_checkout
     gunbc.heal_check.HealBinaryRefused { cause: _, carried: _, checkout: _ } => false
   }
 }
 
 test fn the_build_slice_gate_refuses_a_stale_candidate_naming_both_slices() -> Bool {
-  match gunbc.heal_check.heal_binary_admits_program(
-    program: extdeps.exec.program.uncataloged_program(invocation: heal_gate_stub_path as std.types.NonEmptyStr),
-    checkout_root: ".",
+  match gunbc.heal_check.heal_binary_admit_of(
+    binary: heal_gate_candidate_binary,
+    run: gunbc.heal_check.HealRan { exit_code: 0, stdout: gate_verb_output(checkout: heal_gate_slice_checkout, carried: heal_gate_slice_carried), stderr: "" },
   ) {
     gunbc.heal_check.HealBinaryProceed { identity: _ } => false
     gunbc.heal_check.HealBinaryRefused { cause: c, carried: cc, checkout: ck } =>
-      c != "" && cc == heal_gate_stub_carried && ck == heal_gate_stub_checkout
+      c != "" && cc == heal_gate_slice_carried && ck == heal_gate_slice_checkout
+  }
+}
+
+test fn the_build_slice_gate_refuses_when_the_verb_exits_nonzero() -> Bool {
+  match gunbc.heal_check.heal_binary_admit_of(
+    binary: heal_gate_candidate_binary,
+    run: gunbc.heal_check.HealRan { exit_code: 1, stdout: gate_verb_output(checkout: heal_gate_slice_checkout, carried: heal_gate_slice_checkout), stderr: "the candidate refused the verb" },
+  ) {
+    gunbc.heal_check.HealBinaryProceed { identity: _ } => false
+    gunbc.heal_check.HealBinaryRefused { cause: c, carried: cc, checkout: ck } =>
+      c != "" && cc == "" && ck == ""
+  }
+}
+
+test fn the_build_slice_gate_refuses_when_the_verb_cannot_be_spawned() -> Bool {
+  match gunbc.heal_check.heal_binary_admit_of(
+    binary: heal_gate_candidate_binary,
+    run: gunbc.heal_check.HealNotSpawned { cause: "no such file or directory" },
+  ) {
+    gunbc.heal_check.HealBinaryProceed { identity: _ } => false
+    gunbc.heal_check.HealBinaryRefused { cause: c, carried: cc, checkout: ck } =>
+      c != "" && cc == "" && ck == ""
   }
 }
 
 test fn the_build_slice_gate_refuses_when_the_checkout_cannot_be_confirmed() -> Bool {
-  match gunbc.heal_check.heal_binary_admits(checkout_root: "no-such-checkout-dir-for-heal-gate") {
+  match gunbc.heal_check.heal_binary_admit_of(
+    binary: heal_gate_candidate_binary,
+    run: gunbc.heal_check.HealRan { exit_code: 0, stdout: concat(gunbc.heal_check.heal_build_slice_checkout_label, " only"), stderr: "" },
+  ) {
     gunbc.heal_check.HealBinaryProceed { identity: _ } => false
-    gunbc.heal_check.HealBinaryRefused { cause: c, carried: _, checkout: _ } => c != ""
+    gunbc.heal_check.HealBinaryRefused { cause: c, carried: cc, checkout: ck } =>
+      c != "" && cc == "" && ck == ""
   }
 }

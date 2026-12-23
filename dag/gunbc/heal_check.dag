@@ -213,9 +213,8 @@ fn heal_slice_line_into(acc: HealSlicePair, line: String) -> HealSlicePair {
   }
 }
 
-fn heal_binary_admits_program(program: extdeps.exec.program.ProgramIdentity, checkout_root: String) -> HealBinaryAdmit {
-  let cmd = gunbc.gunbc_cli_command.gunbc_build_slice_identity_command(program: program, checkout_root: checkout_root)
-  match heal_run(command: cmd) {
+fn heal_binary_admit_of(binary: String, run: HealRun) -> HealBinaryAdmit {
+  match run {
     HealNotSpawned { cause: c } =>
       HealBinaryRefused { cause: concat("the build-slice identity verb could not be spawned: ", c), carried: "", checkout: "" }
     HealRan { exit_code: code, stdout: out, stderr: err } =>
@@ -225,9 +224,9 @@ fn heal_binary_admits_program(program: extdeps.exec.program.ProgramIdentity, che
         let pair = fold(heal_lines(text: out), init: HealSlicePairRecord { checkout: std.optional.Absent, carried: std.optional.Absent }, f: fn(acc, line) { heal_slice_line_into(acc: acc, line: line) })
         let observed = match pair {
           HealSlicePairRecord { checkout: std.optional.Present { value: k }, carried: std.optional.Present { value: c } } =>
-            gunbc.test_admission.ProvenanceObserved { binary: cmd.program.invocation as String, carried: c, checkout: k }
+            gunbc.test_admission.ProvenanceObserved { binary: binary, carried: c, checkout: k }
           HealSlicePairRecord { checkout: _, carried: _ } =>
-            gunbc.test_admission.CheckoutSliceUnreadable { binary: cmd.program.invocation as String, reason: "the build-slice identity verb printed no checkout and carried line" }
+            gunbc.test_admission.CheckoutSliceUnreadable { binary: binary, reason: "the build-slice identity verb printed no checkout and carried line" }
         }
         match gunbc.test_admission.assess_binary_freshness(observed: observed) {
           gunbc.test_admission.BinaryFresh { binary: _, identity: i } => HealBinaryProceed { identity: i }
@@ -238,6 +237,11 @@ fn heal_binary_admits_program(program: extdeps.exec.program.ProgramIdentity, che
         }
       }
   }
+}
+
+fn heal_binary_admits_program(program: extdeps.exec.program.ProgramIdentity, checkout_root: String) -> HealBinaryAdmit {
+  let cmd = gunbc.gunbc_cli_command.gunbc_build_slice_identity_command(program: program, checkout_root: checkout_root)
+  heal_binary_admit_of(binary: cmd.program.invocation as String, run: heal_run(command: cmd))
 }
 
 fn heal_binary_admits(checkout_root: String) -> HealBinaryAdmit {
