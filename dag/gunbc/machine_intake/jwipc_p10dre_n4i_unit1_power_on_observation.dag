@@ -370,14 +370,65 @@ fn filmed_patterns(start: FilmedStart) -> std.types.List<std.types.List<std.nat.
   concat([start.lit_before_green], map(start.changes, c => c.lit))
 }
 
-fn patterns_without_a_state(start: FilmedStart, installed: InstalledCpldImage, tables: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeTable>) -> std.types.List<std.types.List<std.nat.Nat>> {
-  filter(filmed_patterns(start: start), lit => match extdeps.boards.jwipc_p10dre_n4i_cpld.debug_led_state(
+fn filmed_step(image: std.types.NonEmptyStr, tables: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeTable>, lit: std.types.List<std.nat.Nat>) -> extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep? {
+  extdeps.boards.jwipc_p10dre_n4i_cpld.debug_led_step(
     tables: tables,
-    reading: extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedReading { image: installed.version, observed_positions: p10dre_unit1_filmed_positions, lit: lit },
-  ) {
+    reading: extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedReading { image: image, observed_positions: p10dre_unit1_filmed_positions, lit: lit },
+  )
+}
+
+fn patterns_without_a_step(start: FilmedStart, image: std.types.NonEmptyStr, tables: std.types.List<extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeTable>) -> std.types.List<std.types.List<std.nat.Nat>> {
+  filter(filmed_patterns(start: start), lit => match filmed_step(image: image, tables: tables, lit: lit) {
     std.optional.Present { value: _ } => false
     std.optional.Absent => true
   })
+}
+
+type FaultedSupplyScan
+  = NoFaultYet { starting: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequencedSupply? }
+  | FaultedWhileStarting { supply: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequencedSupply? }
+
+fn after_filmed_step(scan: FaultedSupplyScan, step: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequenceStep?) -> FaultedSupplyScan {
+  match scan {
+    FaultedWhileStarting { supply: s } => FaultedWhileStarting { supply: s }
+    NoFaultYet { starting: s } => match step {
+      std.optional.Absent => NoFaultYet { starting: std.optional.Absent }
+      std.optional.Present { value: x } => match x {
+        extdeps.boards.jwipc_p10dre_n4i_cpld.SupplyStarting { supply: next } => NoFaultYet { starting: std.optional.Present { value: next } }
+        extdeps.boards.jwipc_p10dre_n4i_cpld.PowerFaultRecorded => FaultedWhileStarting { supply: s }
+        extdeps.boards.jwipc_p10dre_n4i_cpld.WaitingForHostStart => NoFaultYet { starting: std.optional.Absent }
+        extdeps.boards.jwipc_p10dre_n4i_cpld.SuppliesSettling => NoFaultYet { starting: std.optional.Absent }
+        extdeps.boards.jwipc_p10dre_n4i_cpld.HostPowered => NoFaultYet { starting: std.optional.Absent }
+      }
+    }
+  }
+}
+
+fn supply_starting_at_the_fault(start: FilmedStart, table: extdeps.boards.jwipc_p10dre_n4i_cpld.DebugLedCodeTable) -> extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreSequencedSupply? {
+  match fold(filmed_patterns(start: start), init: NoFaultYet { starting: std.optional.Absent }, f: fn(scan, lit) {
+    after_filmed_step(scan: scan, step: filmed_step(image: table.image, tables: [table], lit: lit))
+  }) {
+    FaultedWhileStarting { supply: s } => s
+    NoFaultYet { starting: _ } => std.optional.Absent
+  }
+}
+
+fn first_seen(start: FilmedStart, lit: std.types.List<std.nat.Nat>) -> FrameBracket? {
+  match std.list.sole_where(xs: start.changes, keep: c => c.lit == lit) {
+    std.list.SoleMatchOne { value: c } => std.optional.Present { value: c.seen }
+    std.list.SoleMatchNone => std.optional.Absent
+    std.list.SoleMatchRepeated { occurrences: _ } => std.optional.Absent
+  }
+}
+
+fn filmed_dwell(start: FilmedStart, lit: std.types.List<std.nat.Nat>, next: std.types.List<std.nat.Nat>) -> ElapsedBounds? {
+  match first_seen(start: start, lit: lit) {
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: from } => match first_seen(start: start, lit: next) {
+      std.optional.Absent => std.optional.Absent
+      std.optional.Present { value: to } => elapsed_between(from: from, to: to)
+    }
+  }
 }
 
 type StatusLampPhase { color: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreLedColor, blink: extdeps.boards.jwipc_p10dre_n4i_cpld.P10dreLedBlink }
@@ -410,6 +461,10 @@ data p10dre_unit1_tested_fit_standing: extdeps.external_authority.CitedFigureSta
   read_obligation: "ask the operator which accelerator power cables were unplugged for records 533 to 543, and whether the second processor's memory stayed fitted for records 559 to 578",
 }
 
+data p10dre_unit1_filmed_step_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
+  read_obligation: "every filmed pattern has a V10 code but the filmed board runs P10DRE08: with both processors out and J2 closed, read the processor VCCIN sensors through the BMC and see whether the supply the V10 codes name is the one that stays down",
+}
+
 data p10dre_unit1_cpld_applicability_standing: extdeps.external_authority.CitedFigureStanding = extdeps.external_authority.TranscribedUncited {
   read_obligation: "the V10 package lists two changes and does not name the images that need them: ask JWIPC support whether P10DRE08 has either fault and whether it may be updated straight to V10",
 }
@@ -429,6 +484,8 @@ fn p10dre_unit1_owed_readings() -> std.types.List<std.types.NonEmptyStr> {
   fold(
     [
       extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_signal_meaning_standing,
+      extdeps.boards.jwipc_p10dre_n4i_cpld.jwipc_p10dre_n4i_debug_led_code_standing,
+      p10dre_unit1_filmed_step_standing,
       extdeps.boards.jwipc_p10dre_n4i.jwipc_p10dre_n4i_extents_standing,
       p10dre_unit1_tested_fit_standing,
       p10dre_unit1_cpld_applicability_standing,
