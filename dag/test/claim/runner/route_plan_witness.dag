@@ -85,6 +85,26 @@ fn modules_upto(count: Int) -> List<gunbc.instruments.multi_module_compile_fixtu
   }
 }
 
+fn measure_check(expectation: gunbc.instruments.multi_module_compile_fixture.CompileExpectation) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureCheck {
+  gunbc.instruments.multi_module_compile_fixture.compile_fixture_check(
+    fixture: gunbc.instruments.multi_module_compile_fixture.single_module_fixture(
+      source: gunbc.instruments.multi_module_compile_fixture.inline_fixture_module_at(
+        path: "test.dag",
+        content: "module a\n"
+      )
+    ),
+    expectation: expectation
+  )
+}
+
+fn measure_evidence_for_fixture(content: String) -> gunbc.instruments.multi_module_compile_fixture.FixtureRouteEvidence {
+  gunbc.instruments.multi_module_compile_fixture.FixtureRouteEvidence {
+    single_module_path: "test.dag",
+    body: InlineBody { content: content },
+    first_tree_file_read_from: Absent
+  }
+}
+
 fn census_expectation() -> gunbc.instruments.multi_module_compile_fixture.CompileExpectation {
   CensusExpected {
     predicate: Count {
@@ -110,28 +130,47 @@ fn refusal_expectation(rendered: String) -> gunbc.instruments.multi_module_compi
 
 test fn the_census_plan_carries_the_predicate_the_row_stated() -> Bool {
   let expectation = census_expectation()
-  let plan = gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(
+  let hermetic = gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(
     check: manifest_of(count: 1, expectation: expectation),
-    evidence: measure_evidence(module_path: "test.dag", content: "x")
+    evidence: hermetic_evidence()
+  )
+  let measured = gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(
+    check: measure_check(expectation: expectation),
+    evidence: measure_evidence_for_fixture(content: "module a\n")
   )
   match expectation {
-    CensusExpected { predicate: stated } => match plan {
-      RouteCensus { predicate: carried } => carried == stated
-      _ => false
-    }
+    CensusExpected { predicate: stated } =>
+      match hermetic {
+        RouteCensus { predicate: carried_h } =>
+          match measured {
+            RouteCensus { predicate: carried_m } =>
+              carried_h == stated && carried_m == stated
+            _ => false
+          }
+        _ => false
+      }
     _ => false
   }
 }
 
 test fn the_readout_plan_carries_the_path_the_row_named() -> Bool {
   let plan = gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(
-    check: manifest_of(count: 1, expectation: refusal_expectation(rendered: "out.dag")),
-    evidence: measure_evidence(module_path: "test.dag", content: "x")
+    check: measure_check(expectation: refusal_expectation(rendered: "out.dag")),
+    evidence: measure_evidence_for_fixture(content: "module a\n")
   )
   match plan {
-    RouteReadout { source: _, read_from: Present { value: read_from } } => read_from == "out.dag"
+    RouteReadout { source: _, read_from: Present { value: read_from } } =>
+      read_from == "out.dag"
     _ => false
   }
+}
+
+test fn a_refusal_row_on_a_hermetic_manifest_is_refused_as_an_unsupported_arm() -> Bool {
+  let plan = gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(
+    check: manifest_of(count: 1, expectation: refusal_expectation(rendered: "out.dag")),
+    evidence: hermetic_evidence()
+  )
+  refusal_name(plan: plan) == "manifest_arm_unsupported:refusal"
 }
 
 test fn the_hermetic_readout_plan_carries_the_row_text_contract() -> Bool {
@@ -290,29 +329,4 @@ test fn every_expectation_gets_a_plan() -> Bool {
         )
       ) != "unknown"
   })
-}
-
-fn probe_refusal_row_plan() -> gunbc.instruments.multi_module_compile_fixture.FixtureRoutePlan {
-  gunbc.instruments.multi_module_compile_fixture.fixture_route_plan_for(
-    check: manifest_of(count: 1, expectation: refusal_expectation(rendered: "out.dag")),
-    evidence: measure_evidence(module_path: "test.dag", content: "x")
-  )
-}
-
-test fn probe_the_refusal_row_plan_reaches_the_readout_arm() -> Bool {
-  plan_name(plan: probe_refusal_row_plan()) == "readout"
-}
-
-test fn probe_the_refusal_row_plan_carries_a_present_path() -> Bool {
-  match probe_refusal_row_plan() {
-    RouteReadout { source: _, read_from: Present { value: _ } } => true
-    _ => false
-  }
-}
-
-test fn probe_the_refusal_row_plan_carries_the_source() -> Bool {
-  match probe_refusal_row_plan() {
-    RouteReadout { source: source, read_from: _ } => source == "module a\n"
-    _ => false
-  }
 }
