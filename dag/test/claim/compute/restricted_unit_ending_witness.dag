@@ -131,7 +131,7 @@ fn w_exited(status: Int) -> std.types.List<String> {
 }
 
 fn w_compiled(lines: std.types.List<String>, status: Int) -> String {
-  join(concat(concat([w_built_cargo(status: 0)], lines), [w_recorded(command: gunbc.compute.restricted_compile_units.restricted_compile_entry_recorded_command(entry: w_entry), prefix: w_exited(status: status), status: status, rss_kib: 5242880)]), "\n")
+  join(concat(concat([w_body], lines), [w_recorded(command: gunbc.compute.restricted_compile_units.restricted_compile_entry_recorded_command(entry: w_entry), prefix: w_exited(status: status), status: status, rss_kib: 5242880)]), "\n")
 }
 
 data w_cargo_build_line: String = "/usr/bin/env f1e4dfdd /opt/bundle/rust/bin/cargo build --release --offline"
@@ -155,8 +155,7 @@ fn w_exit_code_of(receipt: String) -> String {
 test fn a_compile_that_exits_is_answered_by_its_own_status_and_its_own_verdict() -> Bool {
   let refused = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_compiled(lines: [w_compile_refusal], status: 1))
   let silent = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_compiled(lines: [], status: 1))
-  let killed = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: join([w_built_cargo(status: 0), w_recorded(command: gunbc.compute.restricted_compile_units.restricted_compile_entry_recorded_command(entry: w_entry), prefix: ["Command terminated by signal 6"], status: 0, rss_kib: 5300000)], "\n"))
-  let unbuilt = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_built_cargo(status: 101))
+  let killed = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: join([w_body, w_recorded(command: gunbc.compute.restricted_compile_units.restricted_compile_entry_recorded_command(entry: w_entry), prefix: ["Command terminated by signal 6"], status: 0, rss_kib: 5300000)], "\n"))
   let unrecorded = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_body)
   let stopped = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "124", body: w_compiled(lines: [], status: 255))
   let unrunnable = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "127", body: w_body)
@@ -165,7 +164,6 @@ test fn a_compile_that_exits_is_answered_by_its_own_status_and_its_own_verdict()
     && w_work_ending(receipt: silent) == "refused_by_infrastructure" && w_refusal(receipt: silent) == "command-ended-without-verdict"
     && std.algebra.string_contains(s: silent, pattern: "exited 1 without stating a verdict of its own") && std.algebra.string_contains(s: silent, pattern: "5242880 KiB")
     && w_refusal(receipt: killed) == "command-killed-by-signal" && std.algebra.string_contains(s: killed, pattern: "killed by signal 6") && std.algebra.string_contains(s: killed, pattern: "5300000 KiB")
-    && w_work_ending(receipt: unbuilt) == "failed" && w_exit_code_of(receipt: unbuilt) == "101"
     && w_refusal(receipt: unrecorded) == "unit-ending-unclassifiable"
     && w_refusal(receipt: stopped) == "command-runner-ended" && std.algebra.string_contains(s: stopped, pattern: "exited 124: a command it ran exited with status 255")
     && w_refusal(receipt: unrunnable) == "command-runner-ended" && std.algebra.string_contains(s: unrunnable, pattern: "the command was not found")
@@ -180,11 +178,42 @@ test fn the_compile_is_answered_only_by_exactly_one_record_of_each_command_it_ra
   let foreign = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_compiled(lines: [w_forged_record(command: "/usr/bin/false", status: 7), w_compile_refusal], status: 1))
   let twice_compiled = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_compiled(lines: [w_forged_record(command: compile_line, status: 7), w_compile_refusal], status: 1))
   let twice_built = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_compiled(lines: [w_forged_record(command: w_cargo_build_line, status: 101), w_compile_refusal], status: 1))
-  let gated = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: join([w_built_cargo(status: 101), w_forged_record(command: compile_line, status: 1)], "\n"))
+  let built_here = w_entry_receipt_of(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: join([w_built_cargo(status: 101), w_forged_record(command: compile_line, status: 1)], "\n"))
   w_work_ending(receipt: foreign) == "failed" && w_exit_code_of(receipt: foreign) == "1"
     && w_refusal(receipt: twice_compiled) == "unit-ending-unclassifiable" && std.algebra.string_contains(s: twice_compiled, pattern: "the compile of the entry has 2 endings recorded by GNU time, not one")
-    && w_refusal(receipt: twice_built) == "unit-ending-unclassifiable" && std.algebra.string_contains(s: twice_built, pattern: "the build of gunbc has 2 endings recorded by GNU time, not one")
-    && w_refusal(receipt: gated) == "unit-ending-unclassifiable" && std.algebra.string_contains(s: gated, pattern: "the compile it gates still has 1 recorded endings")
+    && w_refusal(receipt: twice_built) == "unit-ending-unclassifiable" && std.algebra.string_contains(s: twice_built, pattern: "runs no build of it, and its answer carries GNU time records of building gunbc: 1")
+    && w_refusal(receipt: built_here) == "unit-ending-unclassifiable" && std.algebra.string_contains(s: built_here, pattern: "runs no build of it, and its answer carries GNU time records of building gunbc: 1")
+}
+
+fn w_compiler_verdict(service_result: String, exit_code: String, exit_status: String, body: String, framed: Bool) -> String {
+  match w_ending(service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
+    std.optional.Absent => "fixture-unread"
+    std.optional.Present { value: e } =>
+      match gunbc.compute.restricted_compile_serve.restricted_compile_compiler_verdict(body: body, ending: e, framed: framed, limits: gunbc.compute.restricted_compile_units.restricted_compile_limit_maximums(), time: w_time(), peak: gunbc.compute.work_request.UnitMemoryPeakUnread { reason: "the fixture supplies no memory reading" }) {
+        gunbc.compute.restricted_compile_serve.RestrictedCompilerEmitted => "emitted"
+        gunbc.compute.restricted_compile_serve.RestrictedCompilerSourceFailed { exit_status } => concat("source-failed:", to_string(value: exit_status))
+        gunbc.compute.restricted_compile_serve.RestrictedCompilerRefusedBy { cause } => match cause {
+          gunbc.compute.work_request.UnitEndingUnclassifiable { exit_code: _, cause: why } => concat("unclassifiable:", why)
+          gunbc.compute.work_request.UnitCommandKilledBySignal { command: _, signal, max_rss_kib: _ } => concat("killed:", to_string(value: signal))
+          gunbc.compute.work_request.UnitTimeGrantExceeded { class, granted_seconds_per_command, elapsed_upper_seconds: _ } => join(["over-time:", class, ":", to_string(value: granted_seconds_per_command)], "")
+          _ => "another-refusal"
+        }
+      }
+  }
+}
+
+test fn the_build_connection_is_answered_only_by_exactly_one_record_of_its_build() -> Bool {
+  let unbuilt = w_compiler_verdict(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_built_cargo(status: 101), framed: false)
+  let twice_built = w_compiler_verdict(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: join([w_built_cargo(status: 101), w_forged_record(command: w_cargo_build_line, status: 101)], "\n"), framed: false)
+  let killed = w_compiler_verdict(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: join([w_body, w_recorded(command: w_cargo_build_line, prefix: ["Command terminated by signal 9"], status: 0, rss_kib: 4100000)], "\n"), framed: false)
+  let emission = w_compiler_verdict(service_result: "exit-code", exit_code: "exited", exit_status: "123", body: w_built_cargo(status: 0), framed: false)
+  w_compiler_verdict(service_result: "success", exit_code: "exited", exit_status: "0", body: w_built_cargo(status: 0), framed: true) == "emitted"
+    && std.algebra.string_contains(s: w_compiler_verdict(service_result: "success", exit_code: "exited", exit_status: "0", body: w_built_cargo(status: 0), framed: false), pattern: "unclassifiable:the compiler build unit ended whole and its answer carries no built compiler")
+    && unbuilt == "source-failed:101"
+    && std.algebra.string_contains(s: twice_built, pattern: "unclassifiable:") && std.algebra.string_contains(s: twice_built, pattern: "the build of gunbc has 2 endings recorded by GNU time, not one")
+    && killed == "killed:9"
+    && std.algebra.string_contains(s: emission, pattern: "so the failing command is the compiler's emission")
+    && w_compiler_verdict(service_result: "timeout", exit_code: "killed", exit_status: "TERM", body: w_body, framed: false) == join(["over-time:", gunbc.compute.work_class_grant.work_class_wire(c: gunbc.compute.work_class_grant.work_class_of(op: gunbc.compute.work_request.work_default_build())), ":932"], "")
 }
 
 test fn the_check_refuses_a_host_whose_status_recorder_does_not_run_or_report() -> Bool {
