@@ -425,10 +425,10 @@ test fn a_store_opens_only_on_its_own_marker() -> Bool {
 }
 
 fn budget_row(family: String, bytes: Int) -> extdeps.realization.materialization_store_local.LocalStoreFamilyBudget {
-  extdeps.realization.materialization_store_local.LocalStoreFamilyBudget { at_capacity: std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed }, family: family as ArtifactKindId, budget: std.measure.byte_size(count: bytes) }
+  extdeps.realization.materialization_store_local.LocalStoreFamilyBudget { at_capacity: std.retention.ReplaceExisting { strategy: std.retention.LeastRecentlyUsed }, family: family as std.cache_identity.ArtifactKindId, budget: std.measure.byte_size(count: bytes) }
 }
 
-fn decodes_to(root: MaterializationStoreRoot, content: String, expected: std.types.List<extdeps.realization.materialization_store_local.LocalStoreFamilyBudget>) -> Bool {
+fn decodes_to(root: std.materialization_store_grant.MaterializationStoreRoot, content: String, expected: std.types.List<extdeps.realization.materialization_store_local.LocalStoreFamilyBudget>) -> Bool {
   match extdeps.realization.materialization_store_local.store_marker_decode(root: root, content: content) {
     extdeps.realization.materialization_store_local.StoreMarkerDecoded { catalog: c } => c == expected
     extdeps.realization.materialization_store_local.StoreMarkerForeign => false
@@ -436,7 +436,7 @@ fn decodes_to(root: MaterializationStoreRoot, content: String, expected: std.typ
   }
 }
 
-fn is_malformed(root: MaterializationStoreRoot, content: String) -> Bool {
+fn is_malformed(root: std.materialization_store_grant.MaterializationStoreRoot, content: String) -> Bool {
   match extdeps.realization.materialization_store_local.store_marker_decode(root: root, content: content) {
     extdeps.realization.materialization_store_local.StoreMarkerMalformed { detail: _ } => true
     extdeps.realization.materialization_store_local.StoreMarkerDecoded { catalog: _ } => false
@@ -444,13 +444,13 @@ fn is_malformed(root: MaterializationStoreRoot, content: String) -> Bool {
   }
 }
 
-fn hand_marker(root: MaterializationStoreRoot, after_head: String) -> String {
+fn hand_marker(root: std.materialization_store_grant.MaterializationStoreRoot, after_head: String) -> String {
   concat(extdeps.realization.materialization_store_local.store_marker_head(root: root), after_head)
 }
 
 test fn marker_retention_is_bound_and_legacy_lru_keeps_its_meaning() -> Bool {
   let root = std.materialization_store_grant.WitnessScratchRoot { root: "/tmp/gunbc_matstore_witness" }
-  let retained = [extdeps.realization.materialization_store_local.LocalStoreFamilyBudget { family: "x" as ArtifactKindId, budget: std.measure.byte_size(count: 10), at_capacity: std.retention.RefuseNewStore }]
+  let retained = [extdeps.realization.materialization_store_local.LocalStoreFamilyBudget { family: "x" as std.cache_identity.ArtifactKindId, budget: std.measure.byte_size(count: 10), at_capacity: std.retention.RefuseNewStore }]
   let lru = [budget_row(family: "x", bytes: 10)]
   let old_head = replace(extdeps.realization.materialization_store_local.store_marker_head(root: root), "gunbc-materialization-store v4", "gunbc-materialization-store v3")
   let old = concat(old_head, "1:x=10;\ninstance legacy\n")
