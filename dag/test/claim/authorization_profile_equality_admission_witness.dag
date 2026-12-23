@@ -17,6 +17,16 @@ data case_bound_generic_cell_source: String = "module eq_probe_bound_generic_cel
 
 data case_join_only_source: String = "module eq_probe_join_only\ntype AudienceSet<P>\n  = UniversalAudience\n  | EnumeratedAudience { members: std.types.Set<P> }\nfn audience_join<P>(left: AudienceSet<P>, right: AudienceSet<P>) -> AudienceSet<P> {\n  match left {\n    UniversalAudience => UniversalAudience\n    EnumeratedAudience { members: left_members } => match right {\n      UniversalAudience => UniversalAudience\n      EnumeratedAudience { members: right_members } => EnumeratedAudience {\n        members: set_union(left_members, right_members)\n      }\n    }\n  }\n}\n"
 
+data case_declared_generic_record_field_source: String = "module eq_probe_declared_generic_record_field\ntype Vendor<Domain> {\n  legal_name: std.types.NonEmptyStr\n}\ntype ProcessorCoolingMount {\n  platform_owner: Vendor<Int>\n  designation: std.types.NonEmptyStr\n}\nfn cooling_mount_eq(a: ProcessorCoolingMount, b: ProcessorCoolingMount) -> Bool {\n  a.platform_owner == b.platform_owner && a.designation == b.designation\n}\n"
+
+data case_set_of_function_values_source: String = "module eq_probe_set_of_function_values\nType Handlers = std.types.Set<fn(Int) -> Int>\ntype Registry {\n  handlers: Handlers\n}\nfn registry_same(left: Registry, right: Registry) -> Bool {\n  left.handlers == right.handlers\n}\n"
+
+data case_foreign_set_spelling_source: String = "module eq_probe_foreign_set_spelling\ntype Set<element> {\n  tags: std.types.Set<Int>\n  tick: fn(Int) -> Int\n}\ntype Carrier {\n  held: Set<Int>\n}\nfn carrier_same(left: Carrier, right: Carrier) -> Bool {\n  left.held == right.held\n}\n"
+
+data case_unbounded_type_parameter_source: String = "module eq_probe_unbounded_type_parameter\nfn judge_pair<P>(left: P, right: P) -> Bool {\n  left == right\n}\n"
+
+data case_set_over_distinct_string_type_source: String = "module eq_probe_set_over_distinct_string_type\ntype Slug {\n  spelling: std.types.NonEmptyStr\n}\ntype SlugSet = std.types.Set<Slug>\ntype Catalog {\n  slugs: SlugSet\n}\nfn catalog_same(left: Catalog, right: Catalog) -> Bool {\n  left.slugs == right.slugs\n}\n"
+
 fn refuses_row(name: String, source: String) -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   gunbc.instruments.multi_module_compile_fixture.row_count(eq_fixture(source), gunbc.instruments.multi_module_compile_fixture.selector_classes(["EqualityMemberUnjudgeable"], gunbc.instruments.multi_module_compile_fixture.severity_blocking()), gunbc.instruments.multi_module_compile_fixture.cmp_at_least(), 1, measure: gunbc.instruments.multi_module_compile_fixture.measure_occurrences())
 }
@@ -63,4 +73,44 @@ test fn case_five_join_only_refuses() -> gunbc.instruments.multi_module_compile_
 
 test fn case_five_join_only_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
   admits_row(source: case_join_only_source)
+}
+
+test fn case_six_declared_generic_record_field_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_row(name: "case_six", source: case_declared_generic_record_field_source)
+}
+
+test fn case_six_declared_generic_record_field_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  admits_row(source: case_declared_generic_record_field_source)
+}
+
+test fn case_seven_set_of_function_values_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_row(name: "case_seven", source: case_set_of_function_values_source)
+}
+
+test fn case_seven_set_of_function_values_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  admits_row(source: case_set_of_function_values_source)
+}
+
+test fn case_eight_foreign_set_spelling_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_row(name: "case_eight", source: case_foreign_set_spelling_source)
+}
+
+test fn case_eight_foreign_set_spelling_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  admits_row(source: case_foreign_set_spelling_source)
+}
+
+test fn case_nine_unbounded_type_parameter_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_row(name: "case_nine", source: case_unbounded_type_parameter_source)
+}
+
+test fn case_nine_unbounded_type_parameter_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  admits_row(source: case_unbounded_type_parameter_source)
+}
+
+test fn case_ten_set_over_distinct_string_type_refuses() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  refuses_row(name: "case_ten", source: case_set_over_distinct_string_type_source)
+}
+
+test fn case_ten_set_over_distinct_string_type_admits() -> gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow {
+  admits_row(source: case_set_over_distinct_string_type_source)
 }
